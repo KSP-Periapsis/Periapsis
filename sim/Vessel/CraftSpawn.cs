@@ -17,7 +17,12 @@ public readonly record struct CraftSpawnResult(
     double DryMass,
     int PartCount,
     CraftAssembly? Assembly,
-    Vec3? AssemblyCentreOfMass);
+    Vec3? AssemblyCentreOfMass,
+    IReadOnlyList<string>? ResourceWarnings = null)
+{
+    public double WetMass => Inventory.TotalMass;
+    public double PropellantMass => Inventory.TotalMass - DryMass;
+}
 
 /// <summary>
 /// Smoke bridge: craft document + part catalogue → single circular rails vessel.
@@ -38,7 +43,8 @@ public static class CraftSpawn
         double altitudeAboveSurface,
         double universalTime,
         bool allowMissingParts = false,
-        bool useAssemblyCom = false)
+        bool useAssemblyCom = false,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -54,7 +60,8 @@ public static class CraftSpawn
             radiusFromCentre: R + altitudeAboveSurface,
             universalTime,
             allowMissingParts,
-            useAssemblyCom);
+            useAssemblyCom,
+            resourceDensities);
     }
 
     /// <summary>Circular orbit at absolute radius from body centre.</summary>
@@ -65,7 +72,8 @@ public static class CraftSpawn
         double radiusFromCentre,
         double universalTime,
         bool allowMissingParts = false,
-        bool useAssemblyCom = false)
+        bool useAssemblyCom = false,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         ArgumentNullException.ThrowIfNull(craft);
         ArgumentNullException.ThrowIfNull(partCatalogue);
@@ -87,11 +95,11 @@ public static class CraftSpawn
         {
             assembly = CraftAssembly.Build(craft, partCatalogue);
             com = assembly.CentreOfMass;
-            // Still one point-mass vessel: CoM is recorded; orbital radius is for the vessel CoM on rails.
         }
 
-        var dryMass = est.TotalMass > 0 ? est.TotalMass : 1.0;
-        var inventory = new ResourceInventory(dryMass);
+        var built = CraftResourceBuilder.BuildInventory(craft, partCatalogue, resourceDensities);
+        var inventory = built.Inventory;
+        var dryMass = built.DryMass;
 
         var elements = new OrbitalElements(
             SemiMajorAxis: radiusFromCentre,
@@ -104,7 +112,8 @@ public static class CraftSpawn
             BodyRefId: body.Id);
 
         var vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
-        return new CraftSpawnResult(vessel, inventory, dryMass, craft.Parts.Count, assembly, com);
+        return new CraftSpawnResult(
+            vessel, inventory, dryMass, craft.Parts.Count, assembly, com, built.Warnings);
     }
 
     /// <summary>Overload using <see cref="PartCatalogue.ByName"/>.</summary>
@@ -115,11 +124,12 @@ public static class CraftSpawn
         double altitudeAboveSurface,
         double universalTime,
         bool allowMissingParts = false,
-        bool useAssemblyCom = false)
+        bool useAssemblyCom = false,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         ArgumentNullException.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
             craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
-            allowMissingParts, useAssemblyCom);
+            allowMissingParts, useAssemblyCom, resourceDensities);
     }
 }

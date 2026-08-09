@@ -40,6 +40,8 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 10 --dt 1
 # default: demo bodies + demo craft when content/ files are present
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg --bodies content/demo-bodies.cfg --body 2 --alt 200000
+# vacuum physics burn (demo tanks + LiquidFuel)
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
 ```
 
 ## Demo content
@@ -47,9 +49,10 @@ dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-cra
 Committed under `content/` (synthetic only — not stock):
 
 - `content/demo-bodies.cfg` — Periapsis `BODY` catalogue for Headless / SOI tests  
-- `content/demo-parts.cfg` — two PART defs (different masses)  
+- `content/demo-parts.cfg` — two PART defs; fuel tank has `RESOURCE` LiquidFuel 80  
 - `content/demo-craft.craft` — two-part craft with links + CoM offset  
-- `content/README.md` — what the numbers mean  
+- `content/demo-resources.cfg` — `RESOURCE_DEFINITION` LiquidFuel density 0.005  
+- `content/README.md` — what the numbers mean; Headless thruster constants  
 
 ## Validate against an install
 
@@ -109,7 +112,9 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Mesh extract (neutral) | MuMeshExtractor → MeshData/MaterialData |
 | Headless session | `tools/Headless` rails tick; demo craft spawn |
 | Demo craft + parts | `content/demo-*.cfg|.craft` synthetic fixtures |
+| PART RESOURCE → tanks | CraftResourceBuilder + wet spawn inventory |
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
+| Headless physics burn | `--physics --burn-seconds` vacuum thruster |
 | Orbit situation | BoundEllipse / Escaping classifier |
 | Headless craft path | demo craft spawn; dry mass print |
 

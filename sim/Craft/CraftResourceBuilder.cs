@@ -1,0 +1,204 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Resources;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>One parsed <c>RESOURCE</c> block under a PART definition or craft instance.</summary>
+public readonly record struct PartResourceSpec(
+    string Name,
+    double Amount,
+    double MaxAmount,
+    int Stage,
+    ResourceFlowMode FlowMode);
+
+/// <summary>Result of building wet inventory from craft + parts + densities.</summary>
+public readonly record struct CraftInventoryBuild(
+    ResourceInventory Inventory,
+    double DryMass,
+    double PropellantMass,
+    double WetMass,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> UnknownResourceNames);
+
+/// <summary>
+/// Map PART nested <c>RESOURCE</c> blocks → <see cref="ResourceTank"/> list for a craft.
+/// Density from a name→density table; unknown names use density <b>1.0</b> and a warning (no throw).
+/// </summary>
+public static class CraftResourceBuilder
+{
+    public const string ResourceNodeName = "RESOURCE";
+    public const double DefaultUnknownDensity = 1.0;
+
+    /// <summary>
+    /// Collect <c>RESOURCE</c> children of a PART config node (definition or craft instance).
+    /// </summary>
+    public static IReadOnlyList<PartResourceSpec> ParseResourceNodes(ConfigNode partNode)
+    {
+        ArgumentNullException.ThrowIfNull(partNode);
+        var list = new List<PartResourceSpec>();
+        foreach (var child in partNode.Nodes)
+        {
+            if (!string.Equals(child.Name, ResourceNodeName, StringComparison.Ordinal))
+                continue;
+            if (TryParseResourceNode(child, out var spec))
+                list.Add(spec);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Resources for a craft part instance: craft-instance <c>RESOURCE</c> children if any,
+    /// else resources from the catalogue part definition.
+    /// </summary>
+    public static IReadOnlyList<PartResourceSpec> ResourcesForInstance(
+        CraftPart craftPart,
+        PartDefinition? definition)
+    {
+        ArgumentNullException.ThrowIfNull(craftPart);
+
+        // Instance-level RESOURCE (stock craft often stores amounts here)
+        var fromInstance = new List<PartResourceSpec>();
+        foreach (var child in craftPart.ChildNodes)
+        {
+            if (!string.Equals(child.Name, ResourceNodeName, StringComparison.Ordinal))
+                continue;
+            if (TryParseResourceNode(child, out var spec))
+                fromInstance.Add(spec);
+        }
+
+        if (fromInstance.Count > 0)
+            return fromInstance;
+
+        if (definition is null)
+            return Array.Empty<PartResourceSpec>();
+
+        return ParseResourceNodes(definition.SourceNode);
+    }
+
+    /// <summary>
+    /// Build inventory: dry mass from PART <c>mass</c>; tanks in craft PART order, then RESOURCE order.
+    /// </summary>
+    /// <param name="densities">Resource name → density (kg/unit). Missing → <see cref="DefaultUnknownDensity"/>.</param>
+    public static CraftInventoryBuild BuildInventory(
+        CraftDocument craft,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        IReadOnlyDictionary<string, double>? densities = null,
+        int currentStage = 0)
+    {
+        ArgumentNullException.ThrowIfNull(craft);
+        ArgumentNullException.ThrowIfNull(partCatalogue);
+
+        densities ??= new Dictionary<string, double>(StringComparer.Ordinal);
+
+        var dryEst = CraftMassEstimate.EstimateDryMass(craft, partCatalogue);
+        var dryMass = dryEst.TotalMass > 0 ? dryEst.TotalMass : 1.0;
+
+        var tanks = new List<ResourceTank>();
+        var warnings = new List<string>();
+        var unknown = new List<string>();
+        var unknownSet = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var craftPart in craft.Parts)
+        {
+            partCatalogue.TryGetValue(craftPart.GetPartName(), out var def);
+            var specs = ResourcesForInstance(craftPart, def);
+            foreach (var spec in specs)
+            {
+                double density;
+                if (densities.TryGetValue(spec.Name, out var d))
+                {
+                    density = d;
+                }
+                else
+                {
+                    density = DefaultUnknownDensity;
+                    if (unknownSet.Add(spec.Name))
+                    {
+                        unknown.Add(spec.Name);
+                        warnings.Add(
+                            $"Unknown resource '{spec.Name}': density defaulted to {DefaultUnknownDensity}.");
+                    }
+                }
+
+                var defn = ResourceDefinition.Create(spec.Name, density);
+                tanks.Add(ResourceTank.Create(
+                    defn, spec.Amount, spec.MaxAmount, spec.Stage, spec.FlowMode));
+            }
+        }
+
+        var inv = new ResourceInventory(dryMass, tanks, currentStage);
+        var propMass = inv.TotalMass - dryMass;
+        return new CraftInventoryBuild(inv, dryMass, propMass, inv.TotalMass, warnings, unknown);
+    }
+
+    /// <summary>Overload using <see cref="PartCatalogue.ByName"/>.</summary>
+    public static CraftInventoryBuild BuildInventory(
+        CraftDocument craft,
+        PartCatalogue partCatalogue,
+        IReadOnlyDictionary<string, double>? densities = null,
+        int currentStage = 0)
+    {
+        ArgumentNullException.ThrowIfNull(partCatalogue);
+        return BuildInventory(craft, partCatalogue.ByName, densities, currentStage);
+    }
+
+    /// <summary>
+    /// Build name→density map from <see cref="ResourceDefinition"/> list (first wins).
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> DensityMap(IEnumerable<ResourceDefinition> definitions)
+    {
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var d in definitions)
+            map.TryAdd(d.Name, d.Density);
+        return map;
+    }
+
+    public static bool TryParseResourceNode(ConfigNode node, out PartResourceSpec spec)
+    {
+        spec = default;
+        ArgumentNullException.ThrowIfNull(node);
+        if (!string.Equals(node.Name, ResourceNodeName, StringComparison.Ordinal))
+            return false;
+
+        var names = node.GetValues("name");
+        if (names.Count == 0 || string.IsNullOrWhiteSpace(names[0]))
+            return false;
+
+        var amount = 0.0;
+        var amounts = node.GetValues("amount");
+        if (amounts.Count > 0
+            && !double.TryParse(amounts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out amount))
+            return false;
+
+        var maxAmount = amount;
+        var maxVals = node.GetValues("maxAmount");
+        if (maxVals.Count > 0)
+        {
+            if (!double.TryParse(maxVals[0], NumberStyles.Float, CultureInfo.InvariantCulture, out maxAmount))
+                return false;
+        }
+
+        if (maxAmount < 0 || amount < 0)
+            return false;
+        if (amount > maxAmount)
+            amount = maxAmount;
+
+        var stage = 0;
+        var stageVals = node.GetValues("stage");
+        if (stageVals.Count > 0
+            && int.TryParse(stageVals[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var st))
+            stage = st;
+
+        var flowMode = ResourceFlowMode.AllVessel;
+        var flowVals = node.GetValues("flowMode");
+        if (flowVals.Count > 0)
+            flowMode = ResourceFlowModeParser.Parse(flowVals[0]);
+
+        spec = new PartResourceSpec(names[0].Trim(), amount, maxAmount, stage, flowMode);
+        return true;
+    }
+}

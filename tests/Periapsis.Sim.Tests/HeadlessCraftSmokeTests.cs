@@ -13,7 +13,9 @@ public class HeadlessCraftSmokeTests
         var session = HeadlessSession.Create(preferDemoCraft: true);
         Assert.NotNull(session.CraftSource);
         Assert.NotNull(session.Mass);
-        Assert.Equal(5.5, session.Mass!.Value, precision: 12);
+        // dry 5.5 + 80 * 0.005 = 5.9 wet
+        Assert.Equal(5.9, session.Mass!.Value, precision: 12);
+        Assert.Equal(5.5, session.DryMass!.Value, precision: 12);
 
         session.Step(1.0);
         var line = session.FormatLine();
@@ -28,5 +30,29 @@ public class HeadlessCraftSmokeTests
         Assert.Null(session.CraftSource);
         session.Step(1.0);
         Assert.Contains("HeadlessProbe", session.FormatLine());
+    }
+
+    [Fact]
+    public void Headless_physics_burn_decreases_propellant()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            physicsMode: true,
+            burnSeconds: 2.0);
+
+        Assert.NotNull(session.Inventory);
+        var prop0 = session.Inventory!.PropellantMass("LiquidFuel");
+        Assert.True(prop0 > 0);
+
+        session.Step(1.0);
+        session.Step(1.0);
+
+        var prop1 = session.Inventory.PropellantMass("LiquidFuel");
+        Assert.True(prop1 < prop0, $"Expected propellant drop: {prop0} → {prop1}");
+        Assert.Equal(5.9 - (prop0 - prop1), session.Mass!.Value, precision: 6);
+
+        var line = session.FormatLine();
+        Assert.Contains("mode=Physics", line);
+        Assert.Contains("mass=", line);
     }
 }

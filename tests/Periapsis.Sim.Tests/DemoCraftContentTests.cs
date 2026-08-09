@@ -90,15 +90,21 @@ public class DemoCraftContentTests
 
         var craft = CraftDocument.Parse(File.ReadAllText(FindContentFile("demo-craft.craft")));
         var cat = PartCatalogue.FromText(File.ReadAllText(FindContentFile("demo-parts.cfg")));
+        var densities = CraftResourceBuilder.DensityMap(
+            ResourceDefinitionConfig.ParseAll(File.ReadAllText(FindContentFile("demo-resources.cfg"))));
 
         var spawn = CraftSpawn.ToCircularOrbit(
-            craft, cat, single, altitudeAboveSurface: 200_000, universalTime: 0, useAssemblyCom: true);
+            craft, cat, single, altitudeAboveSurface: 200_000, universalTime: 0,
+            useAssemblyCom: true, resourceDensities: densities);
 
         Assert.Equal(5.5, spawn.DryMass, precision: 12);
         Assert.Equal(2, spawn.PartCount);
         Assert.NotNull(spawn.AssemblyCentreOfMass);
         Assert.True(spawn.AssemblyCentreOfMass!.Value.Magnitude > 0.1);
         Assert.Equal("Demo Probe", spawn.Vessel.Name);
+        Assert.NotEmpty(spawn.Inventory.Tanks);
+        // wet = 5.5 + 80 * 0.005 = 5.9
+        Assert.Equal(5.9, spawn.WetMass, precision: 12);
 
         // Advance ≥1 rails step without throw
         var world = new Periapsis.Sim.World.World(
@@ -109,4 +115,55 @@ public class DemoCraftContentTests
         world.AdvanceRails(1.0, maxStep: 1.0);
         Assert.Equal(1.0, world.UniversalTime, precision: 9);
     }
+
+    [Fact]
+    public void Demo_inventory_builder_wet_mass_hand_calculation()
+    {
+        var craft = CraftDocument.Parse(File.ReadAllText(FindContentFile("demo-craft.craft")));
+        var cat = PartCatalogue.FromText(File.ReadAllText(FindContentFile("demo-parts.cfg")));
+        var densities = CraftResourceBuilder.DensityMap(
+            ResourceDefinitionConfig.ParseAll(File.ReadAllText(FindContentFile("demo-resources.cfg"))));
+
+        var built = CraftResourceBuilder.BuildInventory(craft, cat, densities);
+        Assert.Equal(5.5, built.DryMass, precision: 12);
+        Assert.Equal(80 * 0.005, built.PropellantMass, precision: 12);
+        Assert.Equal(5.9, built.WetMass, precision: 12);
+        Assert.Single(built.Inventory.Tanks);
+        Assert.Equal("LiquidFuel", built.Inventory.Tanks[0].Definition.Name);
+        Assert.Equal(80, built.Inventory.Tanks[0].Amount, precision: 12);
+        Assert.Empty(built.UnknownResourceNames);
+    }
+
+    [Fact]
+    public void Unknown_resource_density_defaults_to_one_with_warning()
+    {
+        var craft = CraftDocument.Parse("""
+            ship = T
+            PART
+            {
+            	part = a_1
+            	pos = 0,0,0
+            }
+            """);
+        var cat = PartCatalogue.FromText("""
+            PART
+            {
+            	name = a
+            	mass = 2
+            	RESOURCE
+            	{
+            		name = MysteryGoo
+            		amount = 3
+            		maxAmount = 3
+            	}
+            }
+            """);
+
+        var built = CraftResourceBuilder.BuildInventory(craft, cat, densities: null);
+        Assert.Equal(2.0, built.DryMass, precision: 12);
+        Assert.Equal(3.0, built.PropellantMass, precision: 12); // density 1.0
+        Assert.Contains("MysteryGoo", built.UnknownResourceNames);
+        Assert.NotEmpty(built.Warnings);
+    }
 }
+
