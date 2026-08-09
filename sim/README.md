@@ -35,6 +35,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Dual-mode session + handoff | `Physics.FlightSession`, `HandoffPolicy` |
 | Resources + rocket thrust | `Resources.*`, `Physics.PoweredPhysics` |
 | Atmosphere + drag | `Aero.*` (synthetic exponential; not stock) |
+| Simple thermal | `Thermal.*` (synthetic heating/cooling) |
 | Orbital local basis | `Orbit.OrbitalBasis` |
 | Situation label | `Orbit.OrbitSituation` |
 
@@ -287,6 +288,23 @@ v_{\mathrm{rel}}=\text{velocity relative to body centre}
 
 Physics step total extra: \(a_{\mathrm{extra}}=a_{\mathrm{thrust}}+a_{\mathrm{drag}}\) (drag re-evaluated each RK4 stage).  
 Above \(h_{\mathrm{top}}\), drag is zero so rails handoff can still apply when thruster is off.
+
+## Simple thermal (synthetic)
+
+Point-mass vessel heat capacity \(C\) in **J/K** (absolute). Net power (W):
+
+\[
+P_{\mathrm{conv}} = k_{\mathrm{conv}}\,\rho\,\|v\|^3 A_{\mathrm{ref}},\quad
+P_{\mathrm{rad}} = -\varepsilon\,\sigma\,A_{\mathrm{rad}}\,T^4,\quad
+\sigma = 5.670374419\times10^{-8}
+\]
+
+- Default \(k_{\mathrm{conv}} = 10^{-4}\) (design constant for tests — **not** stock).  
+- \(\rho\) from exponential atmosphere; vacuum if none / above top.  
+- \(A_{\mathrm{ref}}\): aero reference area when aero is attached, else radiating area.  
+- Euler: \(T \leftarrow T + (P_{\mathrm{conv}}+P_{\mathrm{rad}})\Delta t / C\), clamp \(T \ge 3\,\mathrm{K}\).  
+- \(T > T_{\max}\) → sticky `IsFailed` (does **not** block physics or rails handoff).  
+- Solar term omitted. `PoweredPhysics.StepCoastThermal` advances motion + thermal.
 
 ## Out of scope
 

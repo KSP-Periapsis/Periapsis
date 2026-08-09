@@ -1,6 +1,7 @@
 using Periapsis.Sim.Aero;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Resources;
+using Periapsis.Sim.Thermal;
 
 namespace Periapsis.Sim.Physics;
 
@@ -72,6 +73,35 @@ public static class PoweredPhysics
         if (deltaTime == 0)
             return state with { Mass = mass };
         return StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+    }
+
+    /// <summary>
+    /// Coast + synthetic thermal step. Motion uses start-of-step thermal rates (Euler).
+    /// Overheat sets sticky fail; does not block physics or rails handoff.
+    /// </summary>
+    public static (PhysicsState State, ThermalState Thermal) StepCoastThermal(
+        PhysicsState state,
+        double mu,
+        double deltaTime,
+        double mass,
+        ThermalState thermal,
+        ThermalProfile thermalProfile,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null,
+        double convectiveCoefficient = ThermalModel.DefaultConvectiveCoefficient)
+    {
+        var thermalAfter = ThermalModel.Step(
+            thermal,
+            thermalProfile,
+            state.Position,
+            state.Velocity,
+            atmosphere,
+            aeroProfile,
+            deltaTime,
+            convectiveCoefficient);
+
+        var phys = StepCoast(state, mu, deltaTime, mass, atmosphere, aeroProfile);
+        return (phys, thermalAfter);
     }
 
     private static (PhysicsState, ResourceInventory, Vec3) StepWithThruster(
