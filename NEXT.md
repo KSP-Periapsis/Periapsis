@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** relative phase + Hohmann wait + sibling SOI — **accepted** (`STATUS.md`; 124 sim + 44 data green).
+**Previous brief:** minimal `.craft` document — **accepted** (`STATUS.md`; 53 data + 124 sim green).
 
 ---
 
@@ -11,85 +11,95 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths. Optional `--root` only for stretch A.
+4. Install path only via `--root` for corpus modes; never hardcode.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Keep **all existing tests green** (data + sim).
+6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. This brief is **data-layer craft structure**, not full editor UI or flight spawning.
+8. No Unity / editor UI.
 
 ---
 
-## Context
+## Already done
 
-Orbital/physics sim is in good shape. Next product gap toward **M2 (editor / craft)** is reading vessel files.
+| Area | Notes |
+|---|---|
+| `CraftDocument` / `CraftPart` | `data/Craft/` — structure only |
+| Config, textures, `.mu` | `data/` |
+| Full sim stack | `sim/` |
+
+---
+
+## Primary task — PART catalogue snippet + craft CLI
 
 ### Read
 
-1. `docs/01-config-container-format.md` §3 (tree), §10.1 (`.craft` root pairs + depth), §12.6 (`.craft` header + PART shape)
-2. Existing `data/Config/*` parser/writer — **reuse**, do not fork
+1. `docs/01` §5.1 / §7 (`PART` keys: `name`, `mass`, …), §12.6 craft  
+2. `docs/13-validation-harness.md` (CLI reporting spirit)  
+3. Existing `tools/Validate/Program.cs` modes  
 
----
+### 1) Minimal part definition **[required]**
 
-## Primary task — minimal `.craft` document model
-
-### 1) DTOs **[required]**
-
-```text
-CraftDocument
-  Header: ordered list of file-scope pairs (or typed fields you document)
-  Parts: ordered list of CraftPart
-
-CraftPart
-  PartName / raw `part` value (e.g. mk1pod.v2_4292451412)
-  Pairs: all key → ordered values (or retain full element list)
-  Child nodes: MODULE, RESOURCE, etc. as opaque ConfigNode subtrees if easy
-```
-
-Minimum typed conveniences (parse from pairs when present):
-
-| Key | Use |
-|---|---|
-| `part` | required identity string |
-| `pos` / `rot` | optional Vec3 / quaternion doubles if present |
-| `link` | **ordered list** of linked part id strings (duplicate keys) |
-| `attN` | ordered list of raw strings (do not fully parse attachment math yet) |
-
-Header: preserve at least `ship`, `version`, `type`, `size` when present; keep unknown header pairs.
-
-### 2) Parse API **[required]**
+From a config **string** or tree representing one `PART { … }`:
 
 ```text
-CraftDocument.Parse(text) → CraftDocument
-CraftDocument.Parse(ConfigFile/tree) → CraftDocument
+PartDefinition
+  Name      // required (key name)
+  Mass      // dry mass if present (double); optional
+  Title     // optional string
+  Category  // optional
+  // retain full node for later
 ```
-
-- Uses existing config parser.  
-- File-scope pairs then `PART` nodes (`docs/01` §12.6).  
-- Empty values preserved.  
-- Round-trip optional but valuable: write back via ConfigWriter to a tree that re-parses with same part count and link multiset.
-
-### 3) Graph helpers **[required]**
 
 ```text
-GetPartName(part) → name without trailing _id if pattern is name_digits (document heuristic)
-BuildLinkGroups / adjacency: part index → list of linked part tokens
+PartDefinition.TryParse(ConfigNode/PART text) → PartDefinition
+PartCatalogue.FromConfigFile(text) → all PART nodes in a multi-part cfg file or directory walk helper
 ```
 
-**Tests (string fixtures only — no install for primary):**
+**Tests (fixtures, no install):**
 
-1. Minimal craft: header + one PART with `part = foo_1` → count 1.  
-2. Two PARTS with mutual or one-way `link` lines → ordered links preserved.  
-3. Duplicate `link` keys all kept.  
-4. Empty `stateString = ` does not drop key.  
-5. Malformed: zero PART → empty list or clear error (document).  
-6. All prior data + sim tests still green.
+1. Parse `name` + `mass`.  
+2. Missing `name` → fail/empty skip (document).  
+3. Multiple PART in one text → list count.  
+4. `title = #autoLOC_…` kept as raw string (no localization expand).
 
-### 4) Library placement
+### 2) Craft dry-mass estimate **[required]**
 
-Prefer `data/Craft/` (config loaders belong in `data/`).  
-`sim` must **not** be required for craft parse tests.
+Using a `Dictionary<string, PartDefinition>` keyed by **part name** (not instance id):
 
-Add `data/README.md` (short) describing craft support level: **structure only**, no flight spawn.
+```text
+EstimateDryMass(craft, catalogue) → (totalMass, missingNames[])
+```
+
+- For each craft part, resolve `GetPartName(part)` → catalogue.  
+- Sum `Mass` when present; collect names missing from catalogue.  
+- Do **not** add resource mass unless resource amounts exist on the craft part and you already have densities — optional bonus, not required.
+
+**Tests:** two-part craft + catalogue → expected sum; unknown part listed in missing.
+
+### 3) Validator CLI **[required]**
+
+Extend `tools/Validate`:
+
+```text
+--mode craft --root <install>
+```
+
+- Find `**/*.craft` under install (at least `Ships/` tree; also GameData if present).  
+- Parse each with `CraftDocument`.  
+- Report: total, pass, fail (path + message).  
+- Exit 0 if fail == 0.  
+
+Optional second mode:
+
+```text
+--mode parts --root <install>
+```
+
+- Walk `GameData/**/*.cfg`, parse PART nodes (best-effort: may skip non-part cfgs).  
+- Report count of PART definitions found + parse errors.  
+- Do not fail entire run on a single bad cfg if you can isolate; document policy.
+
+**Unit tests** for CLI optional; **manual acceptance** when human provides `--root` is enough if you document the command. Prefer automated tests with temp craft files for craft mode without full install.
 
 ### Acceptance
 
@@ -98,28 +108,31 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-Primary needs **no** `--root`.
+Primary unit tests green without install.  
+Document install commands in `tools/Validate` help or README:
+
+```text
+dotnet run --project tools/Validate -- --root "<install>" --mode craft
+```
 
 ---
 
 ## Stretch (at most one)
 
-**A.** CLI: `--root <install> --mode craft` — parse all `Ships/**/*.craft` + `GameData/**/*.craft` if any; report pass/fail counts (expect 220 stock ships if path matches docs). Exit 0 if zero parse failures.  
-
-**B.** Write `CraftDocument` → text with `ConfigWriter` and structural equality after re-parse.  
-
-**C.** Extract `PART` `name` from save-style part nodes (different schema) — only if cleanly separated from craft schema.
+**A.** On `--mode craft`, also report total parts across all crafts + histogram of part counts.  
+**B.** Load resource amounts from craft PART `RESOURCE` child nodes into mass estimate using `ResourceDefinitionConfig`.  
+**C.** Spawn a single-part `RailsVessel` on a circular orbit from catalogue mass only (smoke) — still synthetic body.
 
 ---
 
 ## Out of scope
 
-- Editor UI, attachment snapping rules, symmetry  
-- Spawning `RailsVessel` from craft (later brief)  
-- Running stock modules / animations  
+- Attachment rules / editor snapping  
+- Full module behaviour  
+- Localization dictionary  
 - Unity  
-- Sim feature work (unless a one-line fix)  
-- Residual `.mu`  
+- Patch language  
+- Closing residual `.mu`  
 
 ---
 
@@ -134,5 +147,5 @@ Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 ```text
 Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
-git log -1 --oneline   # should mention craft brief
+git log -1 --oneline
 ```

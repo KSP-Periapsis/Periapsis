@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (minimal `.craft` document model)  
 **Date:** 2026-08-09  
 **Prior:** relative phase + Hohmann wait + sibling SOI accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 53 data + 124 sim green; next brief is PART catalogue + craft CLI.
 
 ## 1. Paths added/changed
 
