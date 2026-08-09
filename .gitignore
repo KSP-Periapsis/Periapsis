@@ -1,0 +1,48 @@
+# Build
+bin/
+obj/
+[Bb]uild/
+[Ll]og/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.DotSettings.user
+
+# Test / coverage
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# NuGet
+*.nupkg
+**/packages/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+*~
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# Local secrets / machine paths — never commit install locations
+*.local.json
+appsettings.*.local.json
+.env
+.env.*
+
+# Optional local notes (keep STATUS.md tracked if the team wants it)
+# STATUS.md
+
+# Large or generated
+*.log
+*.tmp

@@ -1,0 +1,137 @@
+# Periapsis
+
+An open-source, independently-implemented spaceflight simulation engine that loads the data files of a
+legitimately-owned install of the original game it is compatible with.
+
+Original code. Player-supplied assets. **No game content is redistributed, ever.**
+
+The model is OpenMW and OpenTTD: the engine is ours, the content is the player's.
+
+---
+
+## Status
+
+**Pre-implementation.** No engine code exists yet. Current work is the data layer — specifying the file
+formats a reference install uses, so that an independent engine can read them.
+
+| Format / layer | State |
+|---|---|
+| Text container (`.cfg`, `.craft`, `.sfs`, `.loadmeta`) | **Specified (read + write).** One format for all four; read: zero anomalies across 1,048 files; write: `01` §12 |
+| Texture pipeline (`.mbm`, DDS, PNG) | **Specified.** Including the reference-resolution rule, which is the non-obvious part |
+| Model container (`.mu`) | **Nearly complete.** Every chunk type decoded; **701/702** byte-exact (`02` draft 9); 1 residual file |
+| Audio (`.wav`, `.ogg`) | Standard formats, characterised |
+| Archives (`.ksp`) | Unity AssetBundles; directory reader 219/228; node payloads not yet parsed |
+| **Simulation core (Phase 2)** | **Requirements skeleton** in `09` — contracts and textbook maths; no `sim/` code yet |
+| **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; no `unity/` code yet |
+
+---
+
+## Documents
+
+Read in this order.
+
+| | Document | What it is |
+|---|---|---|
+| — | [`CONTRIBUTING.md`](CONTRIBUTING.md) | **Read first.** Two hard rules on how knowledge enters this project |
+| 00 | [`00-project-plan.md`](00-project-plan.md) | Full plan: phases, milestones, risks, next actions |
+| 01 | [`01-config-container-format.md`](01-config-container-format.md) | The text container carrying nearly all non-binary content |
+| 02 | [`02-mu-model-container.md`](02-mu-model-container.md) | The binary model container: hierarchy, meshes, materials |
+| 03 | [`03-texture-pipeline.md`](03-texture-pipeline.md) | Texture formats and how references actually resolve |
+| 04 | [`04-specification-standard.md`](04-specification-standard.md) | How specifications here are written, evidenced, validated |
+| 05 | [`05-reverse-engineering-method.md`](05-reverse-engineering-method.md) | The method that produced 01–03, and the traps it hit |
+| 06 | [`06-terminology.md`](06-terminology.md) | Canonical vocabulary; the one place naming is mapped |
+| 07 | [`07-architecture-decisions.md`](07-architecture-decisions.md) | Decision records with the reasoning preserved |
+| 08 | [`08-archives-and-audio.md`](08-archives-and-audio.md) | Unity AssetBundles, audio, and craft metadata |
+| 09 | [`09-simulation-core.md`](09-simulation-core.md) | Phase 2 sim requirements: frames, orbits, physics/resource data contracts |
+| 10 | [`10-presentation-layer.md`](10-presentation-layer.md) | Phase 3 presentation: sim→render seam, shaders, UI, localization |
+| 11 | [`11-behavioural-observation.md`](11-behavioural-observation.md) | How behavioural knowledge enters; promotion into specs |
+| 12 | [`12-moddability.md`](12-moddability.md) | Phase 4: content, patches, plugins, runtime options |
+| 13 | [`13-validation-harness.md`](13-validation-harness.md) | Corpus validation CLI/profiles/exit codes |
+| — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
+
+---
+
+## The two rules that shape everything
+
+**Provenance.** A decompilation of the original exists and must never enter this project. Knowledge arrives
+through exactly two audited channels — a specification derived from data files, or a dated behavioural
+observation. A contributor who has read the decompilation of a subsystem does not author that subsystem.
+
+This is not caution for its own sake. Projects derived from decompilation have been taken down and litigated;
+independently-reimplemented projects on this same player-supplied-assets model have not. The distinguishing
+variable is authorship provenance, not licence and not intent. `CONTRIBUTING.md` §2.
+
+**Naming.** The project does not use the original's marks in its own naming — no title, abbreviation, crew
+species name, or celestial body names in project-authored text. Strings a loader must *byte-match* are
+preserved verbatim and quoted as literals, because renaming them would make the specifications wrong.
+`CONTRIBUTING.md` §3, vocabulary in `06`.
+
+---
+
+## Architecture in brief
+
+- **`sim/`** — simulation core. Authoritative world state in float64/int64. **Zero engine types**, enforced in
+  CI. Headless and unit-testable without a renderer.
+- **`data/`** — format loaders, written against the specifications in this directory.
+- **`unity/`** — presentation only. Consumes simulation state projected into a camera-local float32 frame.
+- **`tools/`** — analysis and validation harnesses.
+
+The layering exists so the engine choice stays reversible and the simulation stays testable. Target engine is
+Unity 6; the original's floating-origin problem is solved deliberately at the projection boundary rather than
+retrofitted. See `07` for the reasoning on each decision.
+
+---
+
+## Tools
+
+Analysis tools take the corpus path as an argument. **No install path is ever hardcoded** — the repository
+does not know where copyrighted content lives.
+
+```bash
+dotnet run --project muprobe -- <GameData-path> spans
+```
+
+Modes: `walk` (the chunk-table validator), `sizes`, `final`, `confirm`, `t25b`, `t2`, `matidx`, `spans`,
+`meshhdr`, `arrays`, `normals`, `term`, `dump`, `trace`, `tagscan`. Each answers one structural question and
+reports distributions with denominators.
+
+The text-container census takes a filter, so it validates all four text formats:
+
+```bash
+powershell -File census.ps1 -Root <install-path> -OutDir . -Filter "*.sfs"
+```
+
+---
+
+## Acceptance bar
+
+A format loader is not done when it parses the files someone tried. It is done when it consumes the **entire**
+shipped corpus with zero parse failures, zero unknown constructs, zero unconsumed bytes, and zero unexplained
+anomalies. That standard is what makes the configuration container specification worth building on, and it
+applies to every remaining format. `04` §3.
+
+---
+
+## Non-goals
+
+- No features from the original's sequel — colonies, interstellar, multiplayer.
+- No reproduction of the original's UI. Function, not appearance.
+- No binary compatibility with the original's mods (`07` ADR-007).
+- No redistribution of game assets in any form, including icons.
+- No pixel-exact fidelity target. Behavioural fidelity where it affects play.
+
+---
+
+## Licence
+
+Apache-2.0. Chosen over copyleft primarily because plain GPLv3 would likely encumber every mod — plugins
+linked against an engine API are generally derivative works — which is self-defeating for a project whose
+central value is its mod ecosystem. Reasoning in full at `07` ADR-005.
+
+---
+
+## Legal
+
+Periapsis is an independent reimplementation. It is not affiliated with, endorsed by, or derived from the
+source code of the original game or its rights holders. It ships no game content and requires the user to
+supply their own legitimately-obtained install.

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.cs text diff=csharp
+*.csproj text
+*.sln text
+*.md text
+*.json text
+*.txt text

@@ -1,0 +1,79 @@
+namespace Periapsis.Data.Config;
+
+/// <summary>
+/// Ordered tree element: a key/value pair or a named node (docs/01 §3, §12.1).
+/// </summary>
+public abstract class ConfigElement
+{
+}
+
+/// <summary>
+/// A key/value pair. Duplicate keys are represented as multiple pairs in document order.
+/// Empty values are present empty strings, not absence.
+/// </summary>
+public sealed class ConfigPair : ConfigElement
+{
+    public ConfigPair(string key, string value)
+    {
+        Key = key ?? throw new ArgumentNullException(nameof(key));
+        Value = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    public string Key { get; }
+    public string Value { get; }
+
+    public override string ToString() => $"{Key} = {Value}";
+}
+
+/// <summary>
+/// A named brace-delimited group of ordered elements.
+/// </summary>
+public sealed class ConfigNode : ConfigElement
+{
+    public ConfigNode(string name, IEnumerable<ConfigElement>? children = null)
+    {
+        Name = name ?? throw new ArgumentNullException(nameof(name));
+        Children = children is null ? new List<ConfigElement>() : new List<ConfigElement>(children);
+    }
+
+    public string Name { get; }
+    public List<ConfigElement> Children { get; }
+
+    public IEnumerable<ConfigPair> Pairs => Children.OfType<ConfigPair>();
+    public IEnumerable<ConfigNode> Nodes => Children.OfType<ConfigNode>();
+
+    /// <summary>All values for a key in document order (duplicate keys are normal).</summary>
+    public IReadOnlyList<string> GetValues(string key)
+    {
+        var list = new List<string>();
+        foreach (var pair in Pairs)
+        {
+            if (pair.Key == key)
+                list.Add(pair.Value);
+        }
+        return list;
+    }
+
+    public void Add(ConfigElement element) => Children.Add(element);
+
+    public override string ToString() => $"{Name} {{ {Children.Count} }}";
+}
+
+/// <summary>
+/// File-scope container: ordered list of elements (pairs and/or nodes).
+/// Models the file as a node-like root so file-scope pairs are first-class (docs/01 §3.3).
+/// </summary>
+public sealed class ConfigFile
+{
+    public ConfigFile(IEnumerable<ConfigElement>? elements = null)
+    {
+        Elements = elements is null ? new List<ConfigElement>() : new List<ConfigElement>(elements);
+    }
+
+    public List<ConfigElement> Elements { get; }
+
+    public IEnumerable<ConfigPair> Pairs => Elements.OfType<ConfigPair>();
+    public IEnumerable<ConfigNode> Nodes => Elements.OfType<ConfigNode>();
+
+    public void Add(ConfigElement element) => Elements.Add(element);
+}

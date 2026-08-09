@@ -1,0 +1,69 @@
+# Periapsis
+
+Clean-room engine codebase. **Original code only.** Player-supplied install for game data.  
+Specifications live in `docs/` (and are maintained upstream in the monorepo’s `format-docs/` for RE work).
+
+## Git
+
+This directory is its **own git repository** (`main`), separate from any parent workshop folder.
+
+- History should contain only clean-room code and specs — never game binaries or decompiled sources.
+- Clone/push this repo alone when sharing implementation work.
+- Spec authors may still edit `format-docs/` elsewhere; refresh `docs/` here when starting a new implementer brief.
+
+## Layout
+
+```
+Periapsis/
+  data/           # Format loaders (Periapsis.Data) — config, textures, .mu
+  tools/Validate/ # Corpus validator CLI
+  tests/          # Unit tests
+  docs/           # Format & architecture specs (clean-room inputs)
+  allowlists/     # Known residuals (e.g. one .mu file)
+  sim/            # (future) simulation core
+  unity/          # (future) presentation
+```
+
+This tree is the **product**. Do not implement against decompiled or reconstructed game sources.
+
+## Requirements
+
+- .NET 8 SDK  
+- A legally owned game install (path passed at runtime; never committed)
+
+## Build & test
+
+```powershell
+cd Periapsis
+dotnet test Periapsis.sln
+```
+
+## Validate against an install
+
+```powershell
+cd Periapsis
+dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode cfg
+dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode tex-ref
+dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode mu --allow-residual
+```
+
+Modes and exit codes: `docs/13-validation-harness.md`.
+
+## Current implementer task
+
+See **[`NEXT.md`](NEXT.md)** — single brief for the clean-room implementer.  
+Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation only. **NEXT.md** is authoritative for what to code now.
+
+## Provenance
+
+- Specs: derived from shipped data files / textbooks (`docs/CONTRIBUTING.md`).  
+- Code: written from those specs (clean-room data layer + ongoing `sim/`).  
+- **Off-limits for authors of this tree:** decompiled game code, reconstruction notes, and any parent monorepo paths used only for testing Activity B.
+
+## Status (data layer)
+
+| Area | State |
+|---|---|
+| Config `.cfg`/`.craft`/`.sfs`/`.loadmeta` | Parse + write |
+| Texture stem resolve | 1341/1341 stock |
+| `.mu` structural reader | 701/702 byte-exact; 1 residual allowlisted |

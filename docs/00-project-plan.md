@@ -1,0 +1,493 @@
+# Periapsis — Project Plan
+
+**Goal.** Periapsis is an open-source, independently-implemented game engine that loads the data files of a
+legitimately-owned install of the original game, runs on Unity 6, keeps 64-bit-scale world coordinates, and is
+moddable by design rather than by accident.
+
+**Model.** OpenMW / OpenTTD: original code, player-supplied assets, no game data redistributed.
+
+Every item below is a checkbox with a verifiable done-condition. `[x]` items are actually complete.
+
+---
+
+## 0. Velocity — what accelerates and what doesn't
+
+Prior-art timelines (OpenTTD ~5 years to mature, OpenRCT2 ~8, OpenMW ~12) calibrate **scope**, not **rate**.
+None of those projects had current tooling, and the rate difference is not marginal — the three format specs
+in this repository, including a corpus-validated parser harness that overturned two of its own earlier
+conclusions, were produced in a single working session. That would have been a multi-week effort by hand.
+
+Being precise about where that leverage applies, because it changes the plan's shape:
+
+**Collapses to hours or days:** binary format reverse-engineering, loaders and serialisers, shader
+authoring, UI scaffolding, test harnesses, corpus-validation tooling, the orbital-mechanics maths (textbook
+material with closed-form test cases).
+
+**Does not collapse — these set the calendar:**
+
+- **Behavioural observation.** Someone has to fly the original, set up the scenario, and read the numbers.
+  Irreducibly serial on human time.
+- **The multibody solver.** Numerical stability and performance are empirical. You profile, tune, and
+  discover the failure modes at 300 parts. Iteration is bounded by run time, not authoring time.
+- **Unity integration debugging.** This project is its own evidence: the terrain and VAB-interior shader
+  work took many rounds, and the decisive step was a human clicking an object in the Inspector and reading
+  its name. Visual verification cannot be delegated.
+- **Taste.** UI layout, control feel, what "good" flight handling is.
+
+So the realistic model is: the data layer and simulation maths go fast; **M3 (launch to orbit) is where the
+serialised human work concentrates**, because that is where physics tuning, visual verification and feel all
+land at once. Plan for breadth to be cheap and M3 to be the wall.
+
+---
+
+## 1. Phase 0 — Foundations
+
+### 1.1 Naming policy — trademark avoidance
+
+Follows the OpenMW convention: the project does not use the original's marks in its own naming, and refers to
+the original obliquely. **Decided: no use of the original game's title, its abbreviation, the species name, or
+any celestial body name anywhere in project-authored text, identifiers, or user-facing strings.**
+
+The governing distinction, which matters because a blanket find-and-replace would break the format specs:
+
+| | Rule |
+|---|---|
+| **Project-authored text** — prose, docs, type and member names, log messages, UI strings, file and directory names | **Marks must not appear.** Use "the original game", "the reference install", "the home body", "the outer gas giant". |
+| **Data identifiers** — strings a loader must byte-match against the shipped files | **Preserved verbatim, no exceptions.** Shader names such as `KSP/Bumped Specular`, the `.mbm` magic bytes `KSP`, asset paths beginning `Squad/`, the `.ksp` archive extension, and body names appearing as config values. |
+
+The second row is not a loophole; it is the same principle as the provenance boundary in §1.3. These are
+data-contract identifiers, quoted as data. Renaming them would make the specification wrong and the loader
+non-functional. Where such a string appears in a document it should read as a quoted literal, never as prose.
+
+- [x] Existing specs `01`–`03` scrubbed under this rule; all remaining occurrences are quoted data literals.
+- [x] **Public project name: Periapsis.** Cannot follow the OpenMW/OpenTTD initials pattern, since the
+      abbreviation is itself a mark to avoid. An orbital term: unencumbered, and thematically exact.
+- [x] Neutral role-based names for celestial bodies established in `06` §3, with the data-literal mapping and
+      the three pseudo-value selectors verified against the corpus. Single source of truth;
+      the remaining work is the CI check and the one-module implementation.
+- [ ] CI check: project-authored files contain no marks outside an allowlist of quoted data literals.
+
+### 1.2 Licence — Apache-2.0, deferred to implementation
+
+Settled in principle: **Apache-2.0**. It matches the stated intent of unrestricted reuse, avoids two real
+GPLv3 problems for this project, and adds an explicit patent grant that MIT lacks.
+
+Recorded for the record, since the reasoning should not have to be rediscovered: plain GPLv3 would likely
+force **every mod to be GPLv3**, because plugins linked against the engine API are generally derivative works
+— fatal for a project whose central selling point is the mod ecosystem. GPLv3 also sits awkwardly with a
+proprietary engine runtime and with some distribution platforms' terms. If copyleft is ever wanted, use
+GPLv3 *with a linking exception*, never plain GPLv3.
+
+This is an implementation-phase concern, not a documentation-phase one — it does not gate any spec work.
+
+- [ ] Add `LICENSE` when the first code lands.
+- [ ] Dependency licence audit at the same time. **Anything requiring a commercial licence is out** — this
+      already excludes the Lingoona grammar engine (§4.4).
+
+### 1.3 Provenance discipline
+
+The single decision most likely to determine whether the project survives contact with a rightsholder. The
+difference between OpenMW (never troubled) and re3/reVC (DMCA'd and litigated) is authorship provenance, not
+intent and not licence.
+
+- [x] `CONTRIBUTING.md` exists, stating all of the following, **before the first external contribution**.
+- [ ] No decompiled source in the repository — not in code, comments, commit messages, or issues. Not as
+      reference, not commented out, not temporarily.
+- [ ] A contributor who has read the decompilation of a subsystem does not author that subsystem. The
+      existing `unity-merged/` tree is a *testing* asset and an *authorship* liability.
+- [ ] All behavioural knowledge enters through one of two documented channels: a format spec derived from
+      data files (as `01`–`03` are), or a dated behavioural observation record (§6).
+- [x] Every format/requirements spec states its derivation method (`01`–`03`, `08`–`10`). Standard in `04`.
+- [ ] Continuous enforcement: no decompiled material lands in-repo; authorship rule applied per contributor
+      (process, not a one-time checkbox — keep open until CI + culture exist).
+
+### 1.4 Asset-ownership gate
+
+- [ ] Game refuses to start without a user-supplied path to an original-game install.
+- [ ] First-run flow locates the install, validates it, reports what was found.
+- [ ] No game data in the repository or in any release artifact, including icons.
+
+### 1.5 Engineering baseline
+
+- [ ] Repo layout: `sim/` (engine-independent), `data/` (format loaders), `unity/` (presentation),
+      `docs/` (specs), `tools/` (analysis + validation).
+- [ ] `sim/` in C#, with **zero references to UnityEngine types**. Enforced by a CI check, not by intent.
+- [ ] Unity **6** (latest), not the original's 2019.4 engine. Record the exact version; upgrades are a
+      deliberate decision, not drift.
+- [ ] CI on commit one: build, unit tests, corpus-validation harness (§2.4).
+- [ ] Fixed architectural decisions recorded in-repo:
+      float64/int64 authoritative coordinates; engine as presentation only, fed camera-local float32;
+      data-driven content; versioned plugin API.
+
+---
+
+## 2. Phase 1 — Data layer
+
+### 2.1 Complete
+
+- [x] **Config container spec** (`01`) — full lexical/structural spec; zero parse anomalies across 753 files.
+      Draft 4: clean-room trial feedback (G1–G5) — `//` after `=` only, surplus-`}` empty-stack rule,
+      `.loadmeta`, stock quirk tolerances §10.3, write empty `key = `.
+- [x] **Texture pipeline spec** (`03`) — `.mbm` fully specified; DDS/PNG subset characterised; stem-search
+      reference resolution rule established (100% resolution, versus 1.4% for naive filename matching).
+      Draft 2: subpath resolve rules + empty-table note (clean-room Round 2 G6–G7); counts re-verified
+      independently (1341/1341).
+- [x] **Model container, nearly complete** (`02` draft 9) — every chunk type decoded; **701/702** byte-exact
+      under corrected mesh rules (multi-submesh `[19]` repeat, mesh sub-tag 20 = bone weights, `vc=0` empty
+      tag 20 — G10–G12). Residual: **1** file (`decouplerRadialHDM.mu`). Materials both schemes; 27 shaders;
+      animation (tag 2) and skinned mesh (tag 9) fully laid out. Open: 13 old shader indices; product loader
+      still to land in main `data/`.
+
+### 2.2 Model container — close the gaps
+
+- [x] **Mesh payload fully decoded** — tagged sub-array stream, all arrays optional except positions;
+      **2121 of 2131 mesh chunks parse exactly (99.5%)**. See `02` §8.2.
+- [x] **Normals vs tangents settled.** Sub-array 17 = normals (mean \|dot(face normal)\| = 0.9884),
+      sub-array 18 = tangents (0.0414, \|w\| = 1 in 87,886 of 87,886). Both are stored; neither needs
+      synthesising. `02` §8.3.
+- [x] **Tag 25 characterised** — was the largest unknown. A wrapper: two flag bytes then an embedded mesh in
+      the tag-7 layout. **1005 of 1006 parse (99.9%)**, header constants matched 1006 of 1006. `02` §8.7.
+- [x] **Tags 22 and 32 discovered** — neither appeared in the earlier vocabulary scan, which only sampled the
+      position after a tag-24 chunk. Tag 22 is the renderer, following the mesh in 2097 of 2121 objects.
+      The `02` §6 vocabulary is a lower bound, not an enumeration.
+- [x] **Child-object framing settled** — a tag-0 chunk immediately precedes every child object, 1851 of 1851
+      occurrences. `02` §8.9.
+- [x] **Tag 22 extent and shape decoded** — size is exactly `18 + 4k`; constant prefix, six invariant flag
+      bytes, then a run of `1` values whose semantics are unexplained. `02` §8.8.
+- [x] **Termination dependency corrected.** It cannot be validated before every chunk extent is known, because
+      the only sound test is a parser consuming an object tree exactly. Earlier drafts had this backwards.
+      Trailing child counts refuted. `02` §8.9.
+- [x] **Chunk size table established** — exact sizes for tags 0, 1, 2, 8, 22, 23, 24, 26–31, plus computed
+      extents for 7 and 25. **A walker consumes 5397 of 5613 object spans exactly (96.2%), zero overshoots.**
+      `02` §8.8.
+- [x] **Key insight: runs of `01 00 00 00` are sequences of tag-1 chunks, not payload.** This corrected tag 22
+      from 18 bytes to 4 and revealed tag 8 as the real renderer. `02` §8.8.
+- [x] **Tag 2 identified as the animation carrier** — clip count then named clips (`IntakeCircularHeat`,
+      `InflatableHS`). Reassigns an earlier guess that put animation on tag 9. `02` §8.10.
+- [x] **Tag 9 identified as skinned mesh** — payload carries a bone-name run (`Joint01`…`Joint06`,
+      `Joint_Center`, `FlagFin`). 27 occurrences, on exactly the articulated parts one would expect. This is
+      what blocks crew models. `02` §8.11.
+- [x] **Tag 32 signature found** — first six `uint32` are `0xFFFFFFFF` in all 29 occurrences (`distinct == 1`
+      per position). Meaning unknown, but recognisable unambiguously. `02` §8.12.
+- [x] **Proved these chunks are not length-prefixed** — tested the first six payload fields of tags 2, 9 and 32
+      against size, size−4 and size−8: zero matches anywhere. A loader cannot skip them, it must decode them.
+      `02` §8.13.
+- [x] **Tag 2 (animation) fully decoded** — clips, curves, five-field keyframes, and the trailer.
+      **140 of 144 parse exactly.** Empty strings are legitimate for both target path and default clip name.
+      `02` §8.10.
+- [x] **Tag 32 fully decoded** — a per-vertex `int32` array. Size ÷ mesh vertex count = 4.00 across all 29;
+      the smallest is `-1` × 136 where the mesh has 136 vertices. `02` §8.11.
+- [x] **Tag 9 (skinned mesh) fully decoded — 27 of 27 parse exactly.** Bone names, then a mesh, then sub-tag 20
+      bone weights at 32 bytes/vertex (Unity `BoneWeight`), then a constant `21` plus a repeat of `boneCount`
+      (previously "8 unidentified bytes", the values are now known even though `21`'s purpose isn't), and
+      bind-pose 4×4 matrices at 64 bytes/bone. Solved by fitting the distance to the index marker, not by
+      guessing composition. `02` §8.12.
+- [x] **Every chunk type in the corpus is now decoded** — 18 tags. **The walker consumes 5593 of 5613 object
+      spans exactly (99.6%), zero overshoots at every stage.** `02` §8.8.
+- [x] **Termination hypothesis space narrowed by recursive testing** — chunk-count-after-transform refuted
+      (702/702 fail), trailing child count refuted, tag 1/22 terminators no better than stopping at an unknown
+      tag. Best rule reaches 467/702 files but finds only 3,644 objects against 5,613, so it is structurally
+      wrong where it is arithmetically right. `02` §8.9.
+- [x] **Object chunk-list termination — solved.** Root cause of the earlier 235-file gap: an object can
+      begin with no preceding tag-0 marker at all (a "naked" header), which the previous "stop on unknown
+      tag" rule couldn't recognise; a second, independent gap was one extra trailing float some object
+      records carry before their tag-24 chunk; a third was that tag 24 can be entirely absent (format
+      version 0); a fourth, found last, was that tag 8 (renderer) is variable-length, not the fixed 14
+      bytes previously assumed (see `02` §8.8.1 — a genuine spec correction, not just a termination fix).
+      Fixing all four took byte-exact whole-file parsing from 467/702 to **690/702 (98.3%)**. See `02` §8.9.
+      Residual 12 files: 11 trace to the pre-existing chunk-payload edge cases below, and exactly one
+      (`decouplerRadialHDM.mu`) has a still-open 28-byte gap documented with exact byte offsets in `02` §8.9.
+      Open follow-up: true parent/child depth for naked continuations isn't independently verified (byte
+      consumption is).
+- [x] **Mesh edge cases that blocked whole-file parse — closed** (G10–G12 / `02` draft 9). Older “20 span
+      edge cases” list was largely multi-submesh + sub-tag 20 misreads, not unknown tags.
+- [x] **Unidentified fields inside sized chunks — mostly closed out.** Texture-table trailing `uint32`:
+      narrowed to "not referenced by any material property in this file's own list" with a real
+      cross-reference (904 property-bound texture refs across 396 files, 100% trailer-0; not full corpus
+      coverage — older-scheme materials aren't cross-referenced). Material property type 2: measured
+      4-byte payload, occurs only on int/enum-flavoured properties; type 1 confirmed absent from the whole
+      corpus. Tag 9's 8 mystery bytes: a constant `21` then a repeat of `boneCount`. Still genuinely
+      unknown: tag 8's two flag bytes, its zero-material 6-byte constant suffix, and the mesh header's
+      constant `13`. `02` §10.
+- [x] **Cross-checked naked-continuation depth attribution against animation target-path strings (§8.10).**
+      99.6% (10,485/10,531) of hierarchy-relative paths are consistent with the parser's tree depths, zero
+      outright contradictions. Not fully conclusive — see `02` §8.9 for the 46 unmatched paths and an
+      unresolved discrepancy (exact immediate-child depth only matches 14.8% of paths; "any descendant"
+      matches 99.6%, and the two readings haven't been reconciled).
+- [x] **Animation data (tag 2) fully decoded** — clips, curves, keyframes; **140/144** parse exactly.
+      Runtime wiring still needed for gear/panels/ports/robotics. `02` §8.10.
+      *(Plan previously mislabeled this as tag 9.)*
+- [x] **Skinned meshes (tag 9) fully decoded — 27/27.** Runtime skinning still needed for crew models.
+      `02` §8.12.
+- [x] **Mesh sub-tag 20** — bone-weight block (not vertex colour); empty when `vertexCount = 0` (`02` §8.2.2).
+- [ ] Shader index → name for the 13 unmapped old-format indices.
+- [ ] Write / merge the real `.mu` loader into main product `data/` (clean-room `MuReader` is a candidate).
+      Done when it consumes all 702 files with zero unknown tags and zero unconsumed bytes. Current bar:
+      **701/702**; sole residual `decouplerRadialHDM.mu` (`02` §8.9).
+
+### 2.3 Remaining formats
+
+- [x] **`.craft` and `.sfs` are the same format as `.cfg`** — the check paid off. The document-01 parser reads
+      both unchanged: **220 `.craft` files, 0 anomalies**; **75 `.sfs` files, 1 anomaly** which is a genuinely
+      malformed shipped file. Two planned specs collapse into one already-complete spec. `01` §10.
+- [x] **Extended-corpus stress properties documented** — empty values go from 8 in `.cfg` to **48,735** in
+      `.sfs`; depth from 4 to 9; `.craft` puts 2,619 pairs at file scope. A parser validated only against
+      `GameData` looks correct and then corrupts saves. `01` §10.1.
+- [x] **A stock save file is malformed** (`saves/training/J_Asteroid2.sfs`, surplus `}` at EOF), so the
+      original parser tolerates an unmatched closing brace and an independent one must too. `01` §10.2.
+- [x] **`.sfs` / `.craft` writing specified** — container emission rules, `GAME`/`ORBIT`/`VESSEL` shape,
+      craft file-scope headers, round-trip tests W1–W7: `01` §12. Implementation still open; byte-identical
+      stock files are a non-goal.
+- [x] **`.ksp` archives identified as Unity AssetBundles** (`UnityFS` signature). **Five different producing
+      Unity versions ship together** (5.4.0p4 through 2019.4.18f1), so loading them via a modern engine API is
+      not viable across the range — an independent reader or skipping them are the two options. `08` §1.
+- [x] **Audio is standard** — 85 `.wav` (24-bit stereo PCM, 48 kHz) and 1 `.ogg`. No proprietary wrapper. `08` §2.
+- [x] **`.loadmeta` is the same text container** — file-scope pairs only, exercises empty values and repeated
+      keys. `08` §3.
+- [x] **Bundle directory reader written** — header, LZ4HC blocks-info decompression, node table. **219 of 228
+      bundles read.** All use LZ4HC, no LZMA; headers are big-endian unlike every other format here. `08` §1.3.
+- [x] **Non-encyclopaedia bundle sizes measured** — the core bundle holds ~21 MB uncompressed (2.3 MB
+      serialised + 18.5 MB resource stream), so it is not incidental content. `08` §1.4.
+- [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
+      gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
+- [ ] Fix the 9-bundle edge case in the directory reader.
+
+### 2.4 Validation harness
+
+- [x] **Contract written** — CLI, exit codes, format modules, profiles (`ci-minimal` / `m1-gate` /
+      `nightly-full`), JSON report, allowlists: `13-validation-harness.md`.
+- [ ] One command walks a stock install and reports files parsed, files failed, unknown constructs, bytes
+      unconsumed — *implementation* (`13`). **"Zero anomalies across the corpus"** remains the bar for
+      completed formats.
+- [ ] Wired into CI (skip gracefully when no `--root`).
+
+---
+
+## 3. Phase 2 — Simulation core
+
+Headless, unit-testable, built from published physics. No behavioural extraction needed — this is textbook
+material, which is why it should come from textbooks.
+
+**Requirements surface:** `09-simulation-core.md` (rev.2). Pure contracts and equations; no `sim/` code yet.
+Body \(\mu/R/R_{\mathrm{SOI}}\) tables are **not** in GameData text nor as plaintext field/value pairs in
+scanned Unity assets (`09` §1.2.1). Residual extraction path: Unity `PSystemBody` serialisation or
+behavioural dump.
+
+### 3.1 Coordinates and frames
+
+- [x] **Contract written** — frame set, projection purity, precision regimes: `09` §1.1, §2.1.
+- [ ] float64/int64 world state; frame hierarchy (inertial, body-fixed, vessel-local) — *implementation*.
+- [ ] Camera-local float32 projection for presentation — the original's floating origin done deliberately.
+- [ ] Precision test suite asserting positional error bounds at home-body surface, low home orbit, and outer-gas-giant distance.
+      Done when the sim/render seam has its own regression tests.
+
+### 3.2 Orbital mechanics
+
+- [x] **Contract written** — `ORBIT` eight-field save schema (SMA/ECC/INC/LPE/LAN/MNA/EPH/REF), situation
+      tokens, SOI state machine, rails/physics modes: `09` §1.3, §2.2–§2.4.
+- [x] **`ORBIT` angle units closed** — `INC`/`LPE`/`LAN` = degrees, `MNA` = radians, falsified on **138 / 138**
+      stock scenario orbits (`09` Q2, §1.3).
+- [x] **Partial `REF` map** — indices 0,1,2,3,6,8,13,16 locked to roles via scenario+SMA evidence (`09` §1.2).
+- [ ] Keplerian elements; state-vector ↔ elements conversion — *implementation*.
+- [ ] Universal-variable propagation, validated against closed-form cases.
+- [ ] **Patched conics with SOI transitions.** The transition logic is where subtle bugs live.
+- [ ] Manoeuvre nodes, Δv budgeting, transfer solving.
+- [ ] Time warp: on-rails propagation, physics integration, and the handoff between them.
+
+### 3.3 Atmosphere and aerodynamics
+
+- [x] **Data contracts inventoried** — `Physics.cfg` drag/lift multipliers, seven `DRAG_*` curves,
+      four `LIFTING_SURFACE` sets, thermal/mach blend scalars; `PartDatabase` drag-cube **787 / 787** lines
+      with exactly 24 floats; engine `atmosphereCurve`: `09` §1.4–§1.5, §2.5–§2.7.
+- [ ] Atmospheric model driven by per-body curve data from the config layer — *needs body catalogue (Q1)*.
+- [ ] Per-part drag and lift; body-oriented aero, parameterised from part data.
+- [ ] Reentry heating — feeds `_TemperatureColor` / `_BurnColor` (§4.2).
+
+### 3.4 Structural dynamics — **top risk, also the biggest prize**
+
+- [x] **Principles recorded** — graph cut/merge invariants, joint break global factors from `Physics.cfg`,
+      ADR-008 prototype gate restated: `09` §2.8.
+- [ ] **Prototype first, commit second.** Set a performance target in part count before writing the real
+      implementation.
+- [ ] Reduced-coordinate multibody formulation, joint flex as a modelled property rather than solver noise.
+      This is the one place to be decisively better than the original, whose wobble is an artefact of
+      per-part rigidbodies in a general-purpose solver.
+- [ ] Fallback if too slow at high part counts: constrained rigidbodies with stiff joints, i.e. the
+      original's approach done carefully.
+- [ ] Profile at 50 / 150 / 300 / 600 parts. Done when the target holds at the chosen ceiling.
+
+### 3.5 Vessel systems
+
+- [x] **Resource definition table complete** — all 10 stock `RESOURCE_DEFINITION` rows with density,
+      `flowMode`, `transfer`; five `flowMode` tokens counted on parts; transfer radius 250 m in saves:
+      `09` §1.6. Reachability algorithms still **[H]** (`09` Q4).
+- [ ] Resource flow honouring the `flowMode` semantics enumerated in the config data — *implementation*.
+- [ ] Staging, decoupling, docking.
+- [ ] Electrical, thermal, comms-range models.
+
+---
+
+## 4. Phase 3 — Presentation
+
+**Requirements surface:** `10-presentation-layer.md` (first revision). Contracts only; no `unity/` code yet.
+Shader list and localization schema are grounded in `02` / `01` / corpus recounts.
+
+### 4.1 Unity integration
+
+- [x] **Contract written** — sim→render DTO seam, camera-origin policy, scene-graph from `.mu`, terrain
+      placeholder rules, mode state machine: `10` §1.1–§1.3, §2.1–§2.3, §2.7.
+- [ ] Sim→render adapter: camera-local frame, interpolation, LOD — *implementation*.
+- [ ] Scene-graph construction from loaded `.mu` hierarchies.
+- [ ] Planetary terrain: quadsphere LOD, heightmaps from body data (blocked on body/surface assets or ADR-013).
+
+### 4.2 Shaders — bounded scope, 27 total
+
+- [x] **Full 27-name vocabulary restated with tiers** — top six = **74.5%** of 608 material refs; gameplay
+      properties `_Opacity` / `_TemperatureColor` / `_BurnColor` / `_UnderwaterFogFactor` called out: `10` §1.4.
+- [ ] Verify UV vertical orientation against mesh data **before** building on it (`03` §4, `10` P1). Cheap; easy to
+      misdiagnose later.
+- [ ] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
+      `Emissive/Specular`.
+- [ ] Alpha/translucent family.
+- [ ] Particle shaders.
+- [ ] Long tail (four are ordinary Unity built-ins).
+- [ ] Wire the four **gameplay-state** properties from sim/editor state.
+
+### 4.3 UI
+
+- [x] **Functional surface specified** — flight HUD, map, editor catalogue (`category` literals inventoried),
+      craft fixtures (26 VAB + 33 SPH), explicit non-reproduction: `10` §1.6, §2.5.
+- [ ] Deliberately **not** a reproduction — function, not appearance — *implementation*.
+- [ ] Flight HUD: navball, altimeter, staging, resources.
+- [ ] Map view and manoeuvre editing.
+- [ ] Editor (VAB/SPH equivalent): catalogue, attachment, symmetry, staging.
+
+### 4.4 Localization
+
+- [x] **Contract written** — dictionary paths, `en-us` only in this install (12,034 + 724 Serenity keys),
+      positional `<<n>>` vs Lingoona grammar exclusion, abstract API: `10` §1.7, §2.6.
+- [ ] Dictionary loading per `01` §4.4 / `10` §1.7 — *implementation*.
+- [ ] **Original grammar-agreement implementation** replacing Lingoona markup (non-positional tags; English
+      loses nothing with positional-only degrade).
+
+---
+
+## 5. Phase 4 — Moddability
+
+Designed in, not retrofitted. Note §1.1 — the licence choice gates this.
+
+**Requirements surface:** `12-moddability.md` (first revision). Capabilities and acceptance for M6;
+concrete patch syntax and ADR-011 still open.
+
+- [x] **Requirements skeleton** — content-as-data domains, patch capabilities, plugin stability rules,
+      example-mod acceptance, runtime options R1–R4: `12`.
+- [ ] Content as data: parts, planets, resources, agencies definable without compilation — *implementation*
+      (+ body schema, `12` M4).
+- [ ] **Config patching mechanism** — capabilities specified (`12` §2); syntax RFC still open (`12` M2).
+- [ ] Versioned plugin API with an explicit written stability commitment — *implementation* (`12` §3).
+- [ ] Embedded scripting for the long tail — deferred post-M6 (`12` §3.4).
+- [ ] **Decide the C# runtime deliberately (ADR-011).** Options + provisional hybrid R4 in `12` §4;
+      formal ADR acceptance still required before M6 DLL example.
+- [ ] Publish an example mod that exercises the API end to end (`12` §7).
+- [x] **No binary compatibility with the original game's *plugins*** — ADR-007. **Best-effort
+      content/patch portability** is an explicit goal (`12` §0.1 ladder); full Workshop compatibility is not
+      a release criterion.
+
+---
+
+## 6. Cross-cutting — behavioural observation
+
+The legitimate channel for everything the data files don't state. Runs continuously alongside Phases 2–4.
+
+- [x] **Standing method documented** — `11-behavioural-observation.md`: six-step procedure, overlay rules,
+      promotion into specs, anti-patterns. Template + queue under `observations/`.
+- [x] **First test plan queued** — `observations/QUEUE.md` expands `01` §9 (attachRules, size class,
+      duplicate-key precedence, unknown-key, case sensitivity, …) plus save/sim/presentation follow-ups.
+      *Runs themselves are still open* — no completed records yet (`observations/README.md` index empty).
+- [ ] Numerical observation set: known-vessel Δv, terminal velocity, time-to-apoapsis, heating rates. These
+      double as acceptance tests for §3. Skeleton ids `N-dv`…`N-heat` in the queue; procedures not yet run.
+- [x] Observations kept separate from specs — `format-docs/observations/` only; specs cite by path.
+
+---
+
+## 7. Milestones
+
+| | Milestone | Done when |
+|---|---|---|
+| [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
+| [ ] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials |
+| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` |
+| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0* |
+| [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
+| [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
+| [ ] **M6** | Modding | Published API, working example mod, config patching |
+| [ ] **M7** | Career | Progression, contracts, funds/science/reputation |
+
+---
+
+## 8. Risk register
+
+| Risk | Severity | Mitigation |
+|---|---|---|
+| Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
+| GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
+| Stock body catalogue not extractable from GameData text (`09` Q1) | **high for M3** | SerializedFile parse of `sharedassets0/9`, or observation dump, or independent system (Q10) |
+| `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
+| Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
+| Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |
+| Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced |
+| Provenance challenge | low-but-severe | §1.3 discipline; documented derivation in every spec |
+| Behavioural observations not yet **run** (§6 method exists) | medium | Execute `observations/QUEUE.md` P0 items; blocks attachRules / flowMode / stock aero claims |
+
+---
+
+## 9. Non-goals
+
+- No features from the original's sequel — colonies, interstellar, multiplayer.
+- No reproduction of the original UI.
+- No binary mod compatibility.
+- No redistribution of game assets, in any form.
+- No attempt to recover unrecoverable assets — the Ultra-terrain texture array, VAB interior lightmaps and
+  flag-plant animation clip are documented extraction gaps with nothing to restore from. Build originals or
+  omit.
+- No pixel-exact fidelity target. Behavioural fidelity where it affects play; visual approximation elsewhere.
+
+---
+
+## 10. Next actions, in order
+
+- [x] 1. Settle normals-vs-tangents in `.mu` sub-array 17 — resolved, both arrays identified.
+- [x] 2. Characterise `.mu` tag 25 — resolved, wrapper carrying an embedded mesh.
+- [x] 6. Licence chosen (Apache-2.0, §1.2).
+- [x] 7. `CONTRIBUTING.md` written with the provenance policy, plus `04`–`07` and `README.md`.
+- [x] 3. Determine object chunk-list termination — solved (naked headers, extra-float tolerance,
+      tag-24-absence tolerance, and the tag-8 variable-length fix), 690/702 files byte-exact. See `02` §8.9.
+- [x] 4. Decode tag 22 (renderer) and tag 32 field layouts — done; tag 22 is a payload-less marker, tag 8
+      (not 22) is the renderer, and tag 8 itself is variable-length (§8.8.1). See `02` §8.8, §8.11.
+- [x] 8. **Phase 2 requirements skeleton** — `09-simulation-core.md`: I/O contracts, orbital invariants,
+      `Physics.cfg` / resource / `ORBIT` inventories, open questions Q1–Q10. No sim code.
+- [x] 9. **Body catalogue location narrowed (`09` Q1 rev.2)** — refuted GameData text and plaintext asset
+      embedding; residual = Unity `PSystemBody` serialisation path or behavioural dump. Numeric values still
+      not extracted.
+- [x] 10. **`ORBIT` angle units closed (`09` Q2)** — degrees/degrees/degrees/radians on 138 scenario orbits.
+- [ ] 5. Merge/ship `.mu` loader in product tree; acceptance = 702/702 (or 701/702 + documented residual).
+      Clean-room reader already at **701/702** (`02` draft 9).
+- [x] 6. Check whether `.craft` and `.sfs` use config-container syntax — yes; collapsed into `01` (§2.3).
+- [x] 7. Animation (tag 2) and skinned mesh (tag 9) **layouts** decoded — runtime still open under loader / M5.
+- [ ] 11. **Extract body numeric catalogue** — SerializedFile parse of `sharedassets0/9` (or observation
+      dump); without \(\mu, R, R_{\mathrm{SOI}}\) stock-flight acceptance cannot close.
+- [ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
+      (synthetic bodies until item 11).
+- [x] 13. **Phase 3 requirements skeleton** — `10-presentation-layer.md`: adapter, 27 shaders, UI functions,
+      localization, open questions P1–P8. No presentation code.
+- [ ] 14. **UV orientation falsification ( `10` P1 )** — one-part textured render before top-six shader investment.
+- [x] 15. **`.sfs` / `.craft` write spec** — `01` §12 (emission style, schemas, W1–W7). Product writer code still open.
+- [x] 16. **Behavioural observation method doc** (§6) — `11` + `observations/{_TEMPLATE,QUEUE,README}`.
+- [ ] 16b. **Run P0 observation queue** — optional; needs interactive reference install (see `11`).
+- [x] 17. **Phase 4 moddability requirements skeleton** — `12-moddability.md`.
+- [x] 18. **Validation harness contract** — `13-validation-harness.md` (implementation still open).
+- [ ] 19. **Patch language syntax RFC** — freeze `12` M2 with fixtures (no game required).
+- [ ] 20. **Accept ADR-011** — pick R1–R4; provisional lean is R4 hybrid (`12` §4).
+- [ ] 21. **Body catalogue extraction or schema** — SerializedFile / synthetic body cfg (`09` Q1, `12` M4);
+      no game UI required for file parse attempts.
+- [ ] 22. **Implement harness v0** — `cfg`+`craft`+`mu` against `--root` (`13`).

@@ -1,0 +1,12 @@
+# Residual .mu files not byte-exact under the docs/02 §8.9 structural walk.
+#
+# Round 3 result on stock GameData (Steam build matching docs/02 corpus size 702):
+#   701/702 byte-exact — better than the published 690/702 bar (docs/02 §8.9 / §10).
+#
+# Remaining residual (1), named in docs/02 §8.9:
+#   decouplerRadialHDM — unexplained 28-byte gap after a child object's transform
+#   (exact offsets documented in §8.9; not a missing chunk-type).
+#
+# Paths relative to install root. Do not add failures outside this documented set.
+
+GameData/Squad/Parts/Utility/decouplerRadialHDM/model.mu

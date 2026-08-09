@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Data</RootNamespace>
+    <AssemblyName>Periapsis.Data</AssemblyName>
+    <Description>Format loaders for Periapsis (config container, textures, .mu). Clean-room data layer.</Description>
+  </PropertyGroup>
+
+</Project>
