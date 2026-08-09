@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (ORBIT bridge + rails step)  
 **Date:** 2026-08-09  
-**Prior:** hyperbola + synthetic SOI accepted
+**Prior:** hyperbola + synthetic SOI accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 32 sim + 44 data green; next brief is multi-step rails + impulsive Δv.
 
 ## 1. Paths added/changed
 
