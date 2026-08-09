@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** minimal `.craft` document — **accepted** (`STATUS.md`; 53 data + 124 sim green).
+**Previous brief:** PART catalogue + craft dry mass + CLI — **accepted** (`STATUS.md`; 60 data + 124 sim green).
 
 ---
 
@@ -11,11 +11,11 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. Install path only via `--root` for corpus modes; never hardcode.
+4. No hardcoded install paths (tests use fixtures / synthetic bodies).
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
 6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. No Unity / editor UI.
+8. Spawn is a **smoke bridge** data→sim, not full multi-body craft physics.
 
 ---
 
@@ -23,83 +23,78 @@
 
 | Area | Notes |
 |---|---|
-| `CraftDocument` / `CraftPart` | `data/Craft/` — structure only |
-| Config, textures, `.mu` | `data/` |
-| Full sim stack | `sim/` |
+| CraftDocument / mass estimate / PART catalogue | `data/Craft`, `data/Parts` |
+| RailsVessel, circular orbit helpers | `sim/` |
+| Validate craft/parts modes | `tools/Validate` |
 
 ---
 
-## Primary task — PART catalogue snippet + craft CLI
+## Primary task — attachment nodes + craft orbit spawn
 
 ### Read
 
-1. `docs/01` §5.1 / §7 (`PART` keys: `name`, `mass`, …), §12.6 craft  
-2. `docs/13-validation-harness.md` (CLI reporting spirit)  
-3. Existing `tools/Validate/Program.cs` modes  
+1. `docs/01` §7.1 (`node_stack_*`, `node_attach` — 6–7 comma-separated numbers)  
+2. Existing `PartDefinition`, `CraftDocument`, `RailsVessel` / `TwoBody`  
 
-### 1) Minimal part definition **[required]**
+### 1) Attachment node parse **[required]**
 
-From a config **string** or tree representing one `PART { … }`:
+From a `PART` definition (pairs with keys starting `node_stack_` or key `node_attach`):
 
 ```text
-PartDefinition
-  Name      // required (key name)
-  Mass      // dry mass if present (double); optional
-  Title     // optional string
-  Category  // optional
-  // retain full node for later
+AttachmentNode
+  Key          // e.g. node_stack_top or node_attach
+  Position     // first 3 numbers (part-local)
+  Direction    // next 3 numbers
+  SizeClass    // optional 7th number as int
 ```
 
 ```text
-PartDefinition.TryParse(ConfigNode/PART text) → PartDefinition
-PartCatalogue.FromConfigFile(text) → all PART nodes in a multi-part cfg file or directory walk helper
+PartDefinition.GetAttachmentNodes() → IReadOnlyList<AttachmentNode>
+// or free function ParseAttachmentNodes(PartDefinition)
 ```
 
-**Tests (fixtures, no install):**
+**Tests:**
 
-1. Parse `name` + `mass`.  
-2. Missing `name` → fail/empty skip (document).  
-3. Multiple PART in one text → list count.  
-4. `title = #autoLOC_…` kept as raw string (no localization expand).
+1. `node_stack_top = 0, 1, 0, 0, 1, 0, 1` → position/dir/size.  
+2. Six-field form (no size) works.  
+3. Whitespace after commas tolerated.  
+4. Non-node keys ignored.
 
-### 2) Craft dry-mass estimate **[required]**
+### 2) Craft → single-body circular spawn **[required]**
 
-Using a `Dictionary<string, PartDefinition>` keyed by **part name** (not instance id):
+Treat the whole craft as **one point mass** on rails (no joint graph):
 
 ```text
-EstimateDryMass(craft, catalogue) → (totalMass, missingNames[])
+CraftSpawn.ToCircularOrbit(
+  craft,
+  partCatalogue,
+  body,           // BodyRecord with μ (and optional R)
+  altitude,       // circular altitude above R if R set, else interpret as radius-from-centre policy — document
+  ut
+) → RailsVessel
 ```
 
-- For each craft part, resolve `GetPartName(part)` → catalogue.  
-- Sum `Mass` when present; collect names missing from catalogue.  
-- Do **not** add resource mass unless resource amounts exist on the craft part and you already have densities — optional bonus, not required.
+Rules:
 
-**Tests:** two-part craft + catalogue → expected sum; unknown part listed in missing.
+- `EstimateDryMass`; if any parts missing from catalogue, **fail** with missing names (or allow partial with flag — default fail).  
+- Mass is recorded if you extend vessel/inventory; minimum: vessel can fly with default mass 1 if you only need orbit geometry — **prefer** setting dry mass on a small inventory or documenting that mass is unused for pure rails.  
+- Build circular elements about `body` at radius \(R + h\) (require body radius for altitude API) or absolute radius if you expose `ToCircularOrbitRadius`.  
+- Dominant body id = body.Id.  
+- UT set.
 
-### 3) Validator CLI **[required]**
+**Tests (synthetic body + fixture craft + catalogue):**
 
-Extend `tools/Validate`:
+1. One-part craft → circular orbit: \(e \approx 0\), \(a \approx R+h\).  
+2. Two-part craft mass sum used if you attach inventory; at least part count ≥ 1 and orbit valid.  
+3. Missing catalogue entry → clear failure.  
+4. Situation BoundEllipse (or equivalent).
 
-```text
---mode craft --root <install>
-```
+Placement of API: `sim/Craft/` or `sim/Vessel/CraftSpawn.cs` with reference to `data` (already exists).
 
-- Find `**/*.craft` under install (at least `Ships/` tree; also GameData if present).  
-- Parse each with `CraftDocument`.  
-- Report: total, pass, fail (path + message).  
-- Exit 0 if fail == 0.  
+### 3) Docs
 
-Optional second mode:
-
-```text
---mode parts --root <install>
-```
-
-- Walk `GameData/**/*.cfg`, parse PART nodes (best-effort: may skip non-part cfgs).  
-- Report count of PART definitions found + parse errors.  
-- Do not fail entire run on a single bad cfg if you can isolate; document policy.
-
-**Unit tests** for CLI optional; **manual acceptance** when human provides `--root` is enough if you document the command. Prefer automated tests with temp craft files for craft mode without full install.
+- `data/README.md`: attachment node support.  
+- `sim/README.md`: craft spawn = point-mass rails only.
 
 ### Acceptance
 
@@ -108,31 +103,26 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-Primary unit tests green without install.  
-Document install commands in `tools/Validate` help or README:
-
-```text
-dotnet run --project tools/Validate -- --root "<install>" --mode craft
-```
+No install required.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** On `--mode craft`, also report total parts across all crafts + histogram of part counts.  
-**B.** Load resource amounts from craft PART `RESOURCE` child nodes into mass estimate using `ResourceDefinitionConfig`.  
-**C.** Spawn a single-part `RailsVessel` on a circular orbit from catalogue mass only (smoke) — still synthetic body.
+**A.** Include propellant mass from craft `RESOURCE` children using densities from a small resource catalogue fixture.  
+**B.** CLI: craft mode reports vessels whose parts are all in a prebuilt parts catalogue loaded from `--root` GameData (may be slow; optional).  
+**C.** Spawn then one Hohmann raise as smoke (reuse planner).
 
 ---
 
 ## Out of scope
 
-- Attachment rules / editor snapping  
-- Full module behaviour  
-- Localization dictionary  
+- Multi-body structural craft / joints  
+- Attachment compatibility rules (`docs/01` §9)  
+- Editor UI  
+- Stock body μ from install  
 - Unity  
-- Patch language  
-- Closing residual `.mu`  
+- Residual `.mu`  
 
 ---
 
