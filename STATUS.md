@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (staging + multi-tank drain + ascent smoke)  
 **Date:** 2026-08-09  
 **Prior:** simple atmosphere + drag accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 98 sim + 44 data green; next brief is config catalogues + time to true anomaly.
 
 ## 1. Paths added/changed
 

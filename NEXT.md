@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** simple atmosphere + drag — **accepted** (`STATUS.md`; 92 sim + 44 data green).
+**Previous brief:** staging + multi-tank drain + ascent smoke — **accepted** (`STATUS.md`; 98 sim + 44 data green).
 
 ---
 
@@ -11,9 +11,9 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths; no game assets in git.
-5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. All scenarios stay **synthetic** (μ, atmosphere, Cd·A, Isp). No stock body tables.
+4. No hardcoded install paths in code. Optional `--root` **only** for stretch B.
+5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`. Data literals in config schemas are fine as keys you define (prefer neutral keys like `mu`, `radius`, `soi`).
+6. Do **not** embed stock body numbers as “the truth.” Fixtures may use any synthetic values. If you load stock resource **names/densities** from install (stretch only), treat them as data, not as proven physics.
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,79 +21,90 @@
 
 ## Already done (do not re-do)
 
-You already have a large sim surface: rails, SOI, manoeuvres, Hohmann, RK4 physics, handoff, resources/thrust, exponential atmosphere, drag.  
-**This brief glues them** with staging + one end-to-end smoke scenario — not a new physics domain.
+Large sim surface including ascent smoke. This brief is **data↔sim catalogue wiring** + one orbital timing utility — not new aero/rails physics.
 
-Skim: `FlightSession`, `PoweredPhysics`, `ResourceInventory`, `SimpleThruster`, `ExponentialAtmosphere`, `RailsPropagator`.
+Reuse: `data/Config`, `BodyRecord`, `ResourceDefinition`, `Orbit` math.
 
 ---
 
-## Primary task — staging + multi-tank drain + ascent smoke
+## Primary task — config catalogues + time to true anomaly
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.8 (graph cut / decouple — **mass/tank jettison only**, no structural solver), §2.9 (resources)
-2. Existing resource + powered physics APIs
+1. `docs/09-simulation-core.md` §1.2 (body fields needed), §1.6 (resource definition fields — name + density minimum)
+2. `docs/01` config tree model (nodes/pairs)
+3. Existing `OrbitConfigMap` as a pattern for config ↔ sim mapping
 
-### 1) Multi-tank drain order **[required]**
+### 1) Resource definition from config **[required]**
 
-When multiple tanks hold the same resource name:
-
-- Drain in **list order** (first tank with amount > 0).
-- Document in `sim/README.md`.
-
-**Tests:** two tanks A then B; thruster empties A before B; mass tracks correctly.
-
-### 2) Staging / jettison **[required]**
-
-Minimal API (names yours), e.g. on inventory or a small `StageStack`:
+Support loading from a **string snippet** (no install):
 
 ```text
-Jettison(dryMassToDrop, tanksToRemove) → inventory'
-// or detach a "stage" record: dry mass + tank list
+RESOURCE_DEFINITION
+{
+	name = TestPropellant
+	density = 0.005
+}
+```
+
+(Keys as above; ignore unknown pairs. Density is mass per resource unit in **your SI convention** already used in sim — document.)
+
+API e.g. `ResourceDefinitionConfig.Parse(tree or text) → ResourceDefinition`  
+Multiple definitions in one file → list.
+
+**Tests:** parse one/two defs; density/name; reject missing name.
+
+### 2) Body catalogue from config **[required]**
+
+Define a **Periapsis-owned** schema (not claimed as stock file format), e.g.:
+
+```text
+BODY
+{
+	id = 1
+	mu = 3.986004418e14
+	radius = 6371000
+	soi = 1e9
+	parent = 0
+	atmRho0 = 1.225
+	atmScaleHeight = 8500
+	atmTop = 120000
+}
 ```
 
 Rules:
 
-- After jettison, vessel dry mass decreases by dropped dry mass (≥ ε remaining dry mass).  
-- Removed tanks no longer contribute mass or propellant.  
-- No staging tree UI; no part graph — **bookkeeping only**.
+- `parent = 0` or absent → no parent (root).  
+- Atmosphere fields optional; if present, can build `ExponentialAtmosphere`.  
+- `soi` → `R_SOI`.  
+- Multiple `BODY` nodes → catalogue `IReadOnlyDictionary<int, BodyRecord>` (and optional atmosphere map).
+
+**Tests:** two-body hierarchy snippet; lookup by id; atmosphere parameters round-trip into exponential model sample at h=0.
+
+### 3) Time to true anomaly **[required]**
+
+On an **elliptical** orbit about μ:
+
+```text
+TimeToTrueAnomaly(elements, μ, nuTarget) → Δt ≥ 0
+```
+
+- Propagate along the current branch to the next occurrence of true anomaly `nuTarget` (radians internal).  
+- Document multi-rev policy: **next future time only** (0 ≤ Δt < period for ellipses when already at target → 0 or full period — pick one and test).
 
 **Tests:**
 
-1. Jettison empty tanks + dry mass → mass drops by dry amount.  
-2. Jettison tank with propellant → lose that propellant mass too.  
-3. Cannot drive dry mass to ≤ 0.
+1. Circular: time between two anomalies = \(\Delta\nu / n\).  
+2. Eccentric ellipse: from periapsis (\(\nu=0\)) to \(\nu=\pi\) ≈ half period.  
+3. Consistency: propagate by returned Δt → true anomaly ≈ target.
 
-### 3) End-to-end ascent smoke (synthetic) **[required]**
+### 4) Small integration **[required]**
 
-One integration test (or small fixture class) that runs **without** an install:
+One test that:
 
-**Setup (example — tune freely, document numbers in test):**
-
-- Body: μ synthetic, R set, exponential atmosphere with finite \(h_{\mathrm{top}}\)  
-- Vessel: dry mass, propellant tank, thruster, aero profile  
-- Start: near surface (\(h \approx 0\) or small), mostly vertical or slight loft inertial direction  
-
-**Sequence:**
-
-1. **Physics mode:** fire thruster while atmosphere may apply drag; integrate until either  
-   - propellant low / burnout, or  
-   - altitude \(> h_{\mathrm{top}}\) and thrust off long enough for handoff policy, or  
-   - a fixed UT budget (fail test if never leaves dense air reasonably)  
-2. **Handoff to rails** when policy allows (above atmosphere, coasting).  
-3. If not yet roughly circular, apply **one** prograde impulsive burn or a small manoeuvre (existing APIs) to raise apoapsis / circularise enough that:  
-   - situation is **BoundEllipse** (or energy bound), and  
-   - periapsis altitude \(> h_{\mathrm{top}}\) (no longer intersecting the atmosphere top)  
-
-**Assert (pick achievable thresholds, document them):**
-
-- Peak altitude during burn or after > some fraction of \(h_{\mathrm{top}}\)  
-- Final mode is Rails (or Physics only if you document why handoff blocked)  
-- Final orbit bound with periapsis above atmosphere top  
-- Mass decreased by propellant used; staging optional mid-ascent (nice: jettison a dry “booster” mass once)
-
-This is a **smoke test of composition**, not a fidelity launch to stock orbit.
+1. Loads bodies + resource def from config **strings**.  
+2. Builds inventory/thruster or rails vessel from those defs.  
+3. Uses time-to-true-anomaly **or** catalogue bodies in a short rails/physics smoke (need not be full ascent again).
 
 ### Acceptance
 
@@ -102,28 +113,33 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-All prior tests + multi-tank + jettison + ascent smoke green. No install.
+No install for primary. Update `sim/README.md` (and `data/` notes if parsers live there) with schema keys.
 
-Update `sim/README.md` with staging/drain notes and a one-paragraph description of the ascent smoke.
+**Layering:** parsers may live in `data/` or `sim/Config/`; avoid circular project refs. Prefer:
+
+- `data` stays free of sim maths  
+- `sim` may reference `data` (already does) for config trees  
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Piecewise-linear density table atmosphere (in addition to exponential).  
-**B.** Sibling moon deepest-SOI under the ascent or a separate test.  
-**C.** Parse `RESOURCE_DEFINITION` name+density from a config string snippet.
+**A.** Tabular atmosphere from config list of `key = h rho` style pairs.  
+
+**B.** Optional CLI: `--root <install> --mode resources` counts `RESOURCE_DEFINITION` nodes under GameData (names+density only); do not fail on unknown keys.  
+
+**C.** Sibling moon deepest-SOI test using catalogue-loaded bodies.
 
 ---
 
 ## Out of scope
 
-- Stock atmospheres, drag cubes, heating  
-- Real part attachment graph / decoupler modules  
-- `flowMode` vessel search  
+- Stock body μ extraction from Unity assets  
+- Full `PART` module simulation  
+- `flowMode` graph  
 - Unity  
+- Patch language  
 - Residual `.mu`  
-- Full career / contracts  
 
 ---
 
@@ -138,6 +154,5 @@ Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 ```text
 Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
+git log -1 --oneline   # should mention catalogue / true anomaly brief
 ```
-
-No doubt intended — `NEXT.md` is this file after the orchestrator commit.
