@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** simple thermal heating — **accepted** (`STATUS.md`; 65 data + 161 sim green).
+**Previous brief:** localization dictionary — **accepted** (`STATUS.md`; 76 data + 161 sim green).
 
 ---
 
@@ -11,9 +11,9 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths (fixtures for primary; optional `--root` only for stretch).
+4. No hardcoded install paths.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. **Do not** implement commercial Lingoona grammar. Positional substitution only (`docs/10` / `docs/01` §4.5).
+6. Patch syntax is **Periapsis-owned** (see below). Do **not** copy third-party patcher source or claim ModuleManager compatibility.
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,87 +21,112 @@
 
 ## Already done
 
-Data + sim stack is broad (craft, world, thermal, aero, orbit).  
-This brief is **localization data-layer** for UI/content strings — no Unity UI yet.
+Config tree, PART/craft catalogues, localization, full sim.  
+This brief: **in-memory config patch apply** for moddability (`docs/12` §2 capabilities — subset).
 
 ### Read
 
-1. `docs/01-config-container-format.md` §4.3–§4.5 (autoLOC refs, dictionary structure, escapes, `<<n>>` markup)  
-2. `docs/10-presentation-layer.md` §1.7 (localization contract)  
-3. Existing `ConfigParser`
+1. `docs/12-moddability.md` §2 (patch capabilities — implement a **minimal subset** only)  
+2. `docs/01` config tree model  
+3. Existing `ConfigParser` / element types  
 
 ---
 
-## Primary task — localization dictionary + format
+## Primary task — minimal patch engine
 
-### 1) Load dictionary **[required]**
+### Design (normative for this brief)
 
-From text (snippet or full file shape):
+Patches are config-container documents. Use this **simple Periapsis syntax** (document in `data/README.md`):
 
 ```text
-Localization
+@PATCH
 {
-	en-us
+	id = example-patch
+	// optional: after = other-id   (ordering hint; may ignore if single-pass sorted by id)
+	@EDIT
 	{
-		#autoLOC_1 = Hello
-		#autoLOC_2 = Value <<1>> and <<2>>
+		// select first node with this name at any depth (document: depth-first)
+		selectName = PART
+		// optional: require pair name = value
+		whereKey = name
+		whereValue = testPod
+		// edits:
+		set:mass = 1.25
+		// or use pair: set_mass = 1.25  if colon awkward — prefer keys:
+		// set_mass = 1.25
 	}
 }
 ```
 
-```text
-LocalizationDictionary
-  Load(text) → dictionary
-  // languages: map lang code → (key → raw value string)
-  Lookup(lang, key) → string?
-  Format(template, args[]) → string
-```
-
-Rules:
-
-- Language node names may contain hyphens (`en-us`).  
-- Keys may start with `#`.  
-- On load, apply value escapes from `docs/01` §4.4: at least `\n`, `\t`, `\"` (and `\uXXXX` if straightforward).  
-- Missing key → return null or the key itself — **document**; prefer return key with a bool `found` or separate TryLookup.
-
-**Tests:**
-
-1. Lookup existing key.  
-2. Missing key policy.  
-3. Escape `\n` becomes newline in stored/display value.  
-4. Multiple languages: only requested lang used.
-
-### 2) Positional format **[required]**
-
-`Format(template, args)`:
-
-- Replace `<<1>>` … `<<n>>` with `args[0]` … (1-based index as in docs).  
-- Leave unknown `<<…>>` (grammar tags like `<<g:…>>`) **unchanged** or strip to empty — **prefer leave unchanged** so English still readable.  
-- No Lingoona evaluation.
-
-**Tests:**
-
-1. `Value <<1>>` + `["A"]` → `Value A`.  
-2. Multiple placeholders.  
-3. Grammar-like `<<g:2,1>>` remains in output.  
-4. Missing arg index → leave placeholder or empty (document).
-
-### 3) Resolve content strings **[required]**
-
-Helper:
+**Actually use only valid config pair/node syntax** (no `set:mass` if `:` breaks keys). Prefer:
 
 ```text
-Resolve(lang, valueOrAutoLoc, args?) 
-// if value looks like #autoLOC_… lookup then format; else return value (then format if args)
+@PATCH
+{
+	id = example-patch
+	EDIT
+	{
+		selectName = PART
+		whereKey = name
+		whereValue = testPod
+		op = set
+		key = mass
+		value = 1.25
+	}
+	EDIT
+	{
+		selectName = PART
+		whereKey = name
+		whereValue = testPod
+		op = insertPair
+		key = category
+		value = Pods
+	}
+	EDIT
+	{
+		selectName = PART
+		whereKey = name
+		whereValue = gone
+		op = deleteNode
+	}
+}
 ```
 
-**Test:** raw `#autoLOC_1` resolves; plain `Hello` passes through.
+### Required operations
 
-### 4) Placement
+| `op` | Behaviour |
+|---|---|
+| `set` | Find matching nodes; set **all** values of `key` to single `value` (replace value list with one entry), or add pair if missing |
+| `insertPair` | Append a new pair `key`/`value` (allows duplicates) |
+| `deletePair` | Remove all pairs with `key` on match |
+| `deleteNode` | Remove matching node from its parent |
 
-Prefer `data/Localization/` (data layer). No sim dependency required.
+**Select:** nodes whose **name** equals `selectName`, and if `whereKey` present, have a pair `whereKey` with any value equal to `whereValue`.
 
-Update `data/README.md`.
+**Apply:**
+
+```text
+PatchEngine.Apply(baseTree, patchTextsInOrder) → new tree
+```
+
+- Non-destructive: do not mutate input tree (copy-on-write or deep copy).  
+- Multiple EDIT blocks in order.  
+- Multiple patches: apply in given list order.  
+- Zero matches for an EDIT: **warn** (collect messages), do not throw (default).
+
+### Tests (fixtures only)
+
+1. `set` mass on named PART.  
+2. `insertPair` adds category.  
+3. `deletePair` removes description.  
+4. `deleteNode` removes PART.  
+5. Original tree unchanged after apply.  
+6. Zero-match EDIT produces warning, tree unchanged for that op.  
+7. Two patches sequential: second sees first’s edits.
+
+### Placement
+
+`data/Patch/` preferred. Update `data/README.md` with syntax.
 
 ### Acceptance
 
@@ -110,24 +135,24 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install for primary.
+No install.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** CLI `--root --mode loc`: load `GameData/**/Localization/dictionary.cfg`, report language codes + key count (read-only).  
-**B.** Wire export `sit` from `OrbitSituation` on world write-back.  
-**C.** Solar term on thermal (prior thermal stretch).
+**A.** `op = multiply` numeric value (parse double, multiply, write back invariant).  
+**B.** CLI `--mode loc` key count from install dictionaries.  
+**C.** `needsMod = id` skip patch if id not in a provided enabled-mod set.
 
 ---
 
 ## Out of scope
 
-- Full Lingoona / gender agreement  
-- Unity UI  
-- Font rendering  
-- Patch language  
+- Full ModuleManager dialect  
+- Wildcard select / regex  
+- Plugin DLL loading  
+- Unity  
 - Stock body catalogue  
 - Residual `.mu`  
 

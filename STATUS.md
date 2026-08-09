@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (localization dictionary + format)  
 **Date:** 2026-08-09  
 **Prior:** simple thermal heating accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 76 data + 161 sim green; next brief is minimal config patch engine.
 
 ## 1. Paths added/changed
 
