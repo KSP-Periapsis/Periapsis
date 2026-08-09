@@ -23,6 +23,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
 | Point-mass physics (RK4) | `Physics.PhysicsState`, `PhysicsIntegrator` |
 | Dual-mode session + handoff | `Physics.FlightSession`, `HandoffPolicy` |
+| Resources + rocket thrust | `Resources.*`, `Physics.PoweredPhysics` |
 | Orbital local basis | `Orbit.OrbitalBasis` |
 | Situation label | `Orbit.OrbitSituation` |
 
@@ -124,10 +125,33 @@ a_g = -\mu \frac{r}{\|r\|^3},\quad a = a_g + a_{\mathrm{extra}}
 - **Rails → Physics:** `EnterPhysics()`, or auto when `Advance` sees non-zero `a_extra`.
 - **Physics → Rails:** after coasting steps meeting policy, re-elementise continuous \(r,v\).
 
+## Resources + thrust (local tank only)
+
+Mass coupling (docs/09 §1.6):
+
+\[
+m = m_{\mathrm{dry}} + \sum_i \rho_i q_i,\quad m_{\mathrm{dry}} > 0
+\]
+
+- Density 0 resources do not add mass.
+- **No** vessel-wide `flowMode` routing — first matching tank by name only.
+
+Rocket thruster (SI design, **not** stock):
+
+\[
+F = I_{sp}\, g_0\, \dot m,\quad g_0 = 9.80665\,\mathrm{m/s^2}
+\]
+
+- \(\dot q = \dot m / \rho\) for \(\rho > 0\); \(\rho \le 0\) propellant rejected for mass thrusters.
+- Acceleration \(a = (F/m)\,\hat u\) with **mass at start of burn segment**.
+- Drain: forward Euler; if propellant runs out mid-step, **split**: fire until empty, then coast remainder.
+- Direction: fixed inertial unit vector, or prograde (\(\hat v\)) at fire time.
+- `PoweredPhysics.Step` / `FlightSession.AdvancePowered`; \(\mu = 0\) disables gravity (vacuum Δv tests).
+
 ## Out of scope
 
 - Atmosphere, drag, multibody gravity  
-- Continuous propellant / Isp (stretch)  
+- Stock `flowMode` graphs, cross-feed, staging  
 - Stock body catalogue  
 - Unity  
 

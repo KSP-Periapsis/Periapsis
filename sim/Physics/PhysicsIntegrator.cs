@@ -18,8 +18,8 @@ public static class PhysicsIntegrator
         double deltaTime,
         Vec3? extraAcceleration = null)
     {
-        if (mu <= 0)
-            throw new ArgumentOutOfRangeException(nameof(mu), "μ must be positive.");
+        if (mu < 0)
+            throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime), "Δt must be ≥ 0.");
         if (deltaTime == 0)
@@ -60,9 +60,12 @@ public static class PhysicsIntegrator
         };
     }
 
-    /// <summary>Two-body gravity + extra: <c>−μ r/|r|³ + a_extra</c>.</summary>
+    /// <summary>Two-body gravity + extra: <c>−μ r/|r|³ + a_extra</c>. Gravity omitted when μ = 0.</summary>
     public static Vec3 Acceleration(double mu, Vec3 position, Vec3 extraAcceleration)
     {
+        if (mu == 0)
+            return extraAcceleration;
+
         var r2 = position.SqrMagnitude;
         if (r2 == 0)
             throw new ArgumentException("Position at attractor centre; gravity undefined.", nameof(position));

@@ -1,6 +1,7 @@
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Resources;
 using Periapsis.Sim.Vessel;
 
 namespace Periapsis.Sim.Physics;
@@ -206,6 +207,81 @@ public sealed class FlightSession
             session = session.TryHandoffToRails(bodies, aExtra);
 
         return session;
+    }
+
+    /// <summary>
+    /// Physics advance with optional local-tank thruster. Returns updated inventory.
+    /// When <paramref name="firing"/>, auto-enters physics from rails; thrust acceleration
+    /// is fed into handoff coasting checks when the thruster is off or propellant empty.
+    /// </summary>
+    public (FlightSession Session, ResourceInventory Inventory) AdvancePowered(
+        double deltaTime,
+        double maxStep,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        ResourceInventory inventory,
+        SimpleThruster thruster,
+        bool firing,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
+        bool tryRailsHandoffWhenCoasting = true)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(thruster);
+        ArgumentNullException.ThrowIfNull(bodies);
+        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        if (maxStep <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxStep));
+
+        var session = this;
+        if (firing && session.Mode == FlightMode.Rails)
+            session = session.EnterPhysics(bodies, inventory.TotalMass);
+
+        if (session.Mode == FlightMode.Rails)
+        {
+            // Not firing: plain rails advance
+            var advanced = session.Advance(
+                deltaTime, maxStep, bodies, bodyPositionsInertial,
+                extraAcceleration: Vec3.Zero, bodyVelocitiesInertial, tryRailsHandoffWhenCoasting);
+            return (advanced, inventory);
+        }
+
+        var remaining = deltaTime;
+        var phys = session.ActivePhysics!.Value with { Mass = inventory.TotalMass };
+        var inv = inventory;
+        var coastSteps = session.ConsecutiveCoastSteps;
+        var lastAThrust = Vec3.Zero;
+
+        while (remaining > 0)
+        {
+            var dt = remaining < maxStep ? remaining : maxStep;
+            var body = FindBody(bodies, phys.DominantBodyId);
+            (phys, inv, lastAThrust) = PoweredPhysics.Step(
+                phys, inv, body.Mu, dt, thruster, firing);
+            phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
+            phys = phys with { Mass = inv.TotalMass };
+
+            if (session.Policy.IsCoasting(lastAThrust.Magnitude))
+                coastSteps++;
+            else
+                coastSteps = 0;
+
+            remaining -= dt;
+        }
+
+        session = new FlightSession(
+            FlightMode.Physics,
+            rails: null,
+            phys,
+            session.Policy,
+            coastSteps,
+            session.Name);
+
+        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAThrust.Magnitude))
+            session = session.TryHandoffToRails(bodies, lastAThrust);
+
+        return (session, inv);
     }
 
     private static PhysicsState RebindSoi(
