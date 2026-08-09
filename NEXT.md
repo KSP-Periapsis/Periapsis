@@ -1,21 +1,21 @@
 # NEXT — implementer brief (clean-room)
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
-**Orchestrator:** separate session; you only need this file + `docs/` + existing code.  
-**Previous brief:** sim skeleton (frames + elliptical two-body) — **accepted** (`STATUS.md`, tests green).
+**Orchestrator:** separate session.  
+**Previous brief:** hyperbola + synthetic SOI — **accepted** (`STATUS.md`; `dotnet test` 21 sim + 44 data green).
 
 ---
 
 ## Hard constraints
 
-1. Work **only** inside this repository root. Do not browse parent directories.
-2. Use only: existing `data/`, `sim/`, `tools/`, `tests/`, `docs/`, this `NEXT.md`, `README.md`, `STATUS.md`.
-3. No decompiled / reconstructed game sources. If unsure whether a path is allowed: **it is not.**
-4. No hardcoded install paths. No game assets in git.
-5. Naming: `docs/06-terminology.md` + `docs/CONTRIBUTING.md` (no original-game marks in new identifiers/prose).
-6. Where docs say open / `[H]` / needs observation: **do not invent stock numbers or stock behaviour.** Synthetic bodies only.
-7. Extend `sim/`; do not rewrite the data layer unless you hit a real bug.
-8. Prefer small commits on `main` or a short-lived branch.
+1. Work **only** inside this repository. Do not browse parent directories.
+2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
+3. No decompiled / reconstructed game sources.
+4. No hardcoded install paths; no game assets in git.
+5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
+6. No inventing stock body constants or stock gameplay behaviour marked open/`[H]` in docs.
+7. Keep **all existing tests green**. Extend `sim/` (and `data/` only where this brief requires).
+8. Prefer small commits.
 
 ---
 
@@ -23,141 +23,125 @@
 
 | Area | Notes |
 |---|---|
-| `data/` | Config, textures, `.mu` (701/702) |
-| `sim/` | Vec3, camera projection, elliptical state↔elements, Kepler propagate |
-| Tests | Data + 12 sim tests — must stay green |
+| Config parse/write | `data/Config/` |
+| Textures + `.mu` | `data/Texture/`, `data/Model/` |
+| Ellipse + hyperbola two-body | `sim/Orbit/TwoBody.cs` |
+| Synthetic SOI select / transition | `sim/Bodies/` |
+| Camera projection | `sim/Frames/` |
 
-Read `sim/README.md` and skim `sim/Orbit/*` before adding APIs so you match existing conventions (internal radians; save-boundary ° helpers).
+Skim `sim/README.md` and `STATUS.md` before coding.
 
 ---
 
-## Primary task — hyperbola + synthetic SOI domain
+## Primary task — ORBIT bridge + rails step
+
+Connect **save-shaped orbit text** to **sim propagation**, then take one (or many) **on-rails** steps with SOI re-selection.
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.2 (two-body, including hyperbolic guards), §2.3 (patched conics / SOI state machine), §1.2 (body schema fields you need: \(\mu\), \(R_{\mathrm{SOI}}\), parent id — **not** stock values)
-2. `docs/07` ADR-001 / ADR-002 (sim stays engine-free)
+1. `docs/09-simulation-core.md` §1.3 (`ORBIT` eight fields + units), §2.3 (SOI), §2.4 (rails vs physics — implement **rails only**)
+2. `docs/01-config-container-format.md` §12.5 (`ORBIT` emission order) and whatever you need of §2–§3 for parsing a snippet
+3. Existing `data/Config/*` API (reuse; do not fork a second parser)
 
-### 1) Hyperbolic two-body **[required]**
+### 1) `ORBIT` DTO map **[required]**
 
-Extend `sim/Orbit` (or clear sibling types) so that for \(e > 1\) and \(a < 0\) (or your consistent hyperbolic convention):
+From an in-memory config tree (parsed with `Periapsis.Data.Config`):
 
-- State \((r,v)\) → elements  
-- Elements → state at a given true/mean anomaly (or equivalent)  
-- Propagate forward in time along the hyperbola (universal variable or hyperbolic anomaly — your choice if tests pass)
+- Locate a child node named `ORBIT` (or parse a standalone snippet whose root elements include `ORBIT { … }`).
+- Read keys: `SMA`, `ECC`, `INC`, `LPE`, `LAN`, `MNA`, `EPH`, `REF` (`docs/09` §1.3 / `docs/01` §12.5).
+- Map into existing `OrbitalElements` (or a thin wrapper) with **correct units**:
+  - `INC`, `LPE`, `LAN` → **degrees** on the wire → convert to internal radians if that is still the sim convention
+  - `MNA` → **radians** on the wire
+  - `SMA` metres, `ECC` dimensionless, `EPH` seconds, `REF` body id
 
-**Tests (synthetic \(\mu\)):**
+Also provide the reverse: elements → ordered pairs/node suitable for writing with `ConfigWriter` (field order as §12.5).
 
-- Round-trip state → elements → state within a tight tolerance for a clear hyperbolic flyby geometry  
-- \(v_\infty\) / energy consistent with \(a < 0\) (see `docs/09` §2.2 table)  
-- Propagation: position moves outward after periapsis on an escape branch  
+**Tests:** hand-written string snippets only (no install). Round-trip parse → elements → write → parse ≈ equal (angles within a tight tolerance).
 
-Elliptical tests must still pass.
+### 2) Vessel rails state **[required]**
 
-### 2) Synthetic body catalogue + SOI domain **[required]**
-
-Implement a **minimal** in-memory body record (not loaded from install):
+Minimal vessel (names yours):
 
 | Field | Role |
 |---|---|
-| Id | int or string |
-| \(\mu\) | m³/s² |
-| \(R_{\mathrm{SOI}}\) | m (sphere of influence radius) |
-| ParentId | optional (null/none for system root) |
+| Dominant body id | matches `REF` / SOI result |
+| Elements about dominant body | or state vector + ability to re-elementise |
+| Optional display name | ignore for physics |
 
-Provide a tiny **synthetic hierarchy** in tests only, e.g.:
+Factory: build vessel from `ORBIT` node + a **synthetic** `BodyRecord` catalogue (test-provided μ; `REF` indexes your synthetic list, **not** stock).
 
-- Body **P** (parent): large SOI, given \(\mu_P\)  
-- Body **C** (child of P): smaller SOI, \(\mu_C\), centre moving on a simple prescribed orbit **or** fixed offset in parent-inertial for the test (document which)
-
-You do **not** need a full ephemeris. For the handoff test it is enough that:
-
-- You can express vessel position in a shared **star-inertial** (or parent-inertial) frame  
-- You can evaluate \(\|r - r_C\|\) vs \(R_{\mathrm{SOI},C}\)
-
-### 3) Domain state machine **[required]**
-
-Per `docs/09` §2.3:
-
-- At most one **dominant** body at a time  
-- Enter child SOI when inside \(R_{\mathrm{SOI}}\) of the child (and child is the deepest such body)  
-- Exit child when outside its SOI  
-- On transition: **position and velocity continuous** in the shared inertial frame; only the dominant-body id / element set rewrite  
-
-API sketch (names yours):
+### 3) On-rails step **[required]**
 
 ```text
-DominantBodyId SelectDominant(bodies, vesselPositionInertial, bodyPositionsInertial)
-OnTransition: re-elementise about new μ if you expose elements; state vector unchanged in inertial frame
+RailsStep(vessel, bodies, bodyPositions, Δt) → vessel'
 ```
 
-**Tests:**
+Behaviour:
 
-1. Vessel far from C → dominant = P  
-2. Vessel moved inside C’s SOI → dominant = C  
-3. Vessel moved back out → dominant = P  
-4. Across a transition, inertial \(r,v\) are unchanged (bit-identical or exact equality)  
-5. Optional: re-derived elements about the new body are finite and usable (ellipse or hyperbola as geometry dictates)
+1. Propagate two-body about **current** dominant μ for duration `Δt` (`docs/09` §2.4 rails).  
+2. Obtain inertial state (use same frame conventions as SOI tests — document in `sim/README.md`).  
+3. `SelectDominant` with current body positions.  
+4. If dominant changed: `TransitionToBody` / re-elementise; inertial \(r,v\) continuous.  
+5. Return updated vessel (elements and/or state + new dominant id).
 
-**Out of scope for SOI this brief:** hysteresis (docs mark `[H]`), multi-moon deep trees beyond one parent+one child, stock body indices.
+**Tests (synthetic):**
+
+1. Ellipse on parent: step ¼ period → radius still ~a (or match your geometry).  
+2. Vessel starts outside child SOI, after steps (or one large step) geometry places it inside → dominant becomes child; inertial state continuous across the step that crosses.  
+3. Hyperbola about parent still propagates under rails step (smoke).  
+4. All prior tests green.
+
+You may keep child body **fixed** in inertial space for tests (as in the previous SOI fixture), or move it slowly; document the choice.
 
 ### 4) Wiring
 
-- Keep **zero** engine references in `sim/`  
-- Prefer **no** new `data/` dependency unless stretch B  
-- Update `sim/README.md` with hyperbolic + SOI notes  
-- All tests: `dotnet test Periapsis.sln` green  
+- `sim` may reference `data` **for this brief** (config types only). Do not reference engines.
+- If project reference `sim` → `data` is added, keep layering documented in `sim/README.md` (sim still has no Unity).
+- Alternatively: put the ORBIT mapper in a small `data` or `sim` adapter project — prefer **simplest**: mapper in `sim` with project reference to `data`, or mapper in `data` that returns POCOs consumed by sim. Pick one; avoid circular references.
 
-### Acceptance (primary)
+### Acceptance
 
 ```powershell
-cd Periapsis   # repo root
+cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-- Prior data + ellipse tests pass  
-- New hyperbola + SOI tests pass  
-- No install path required  
+No install required. Primary features covered by new tests.
 
 ---
 
-## Stretch (optional — at most one, only if primary is green)
+## Stretch (at most one, only if primary green)
 
-**A.** Second child body (sibling moons): deepest-SOI wins when nested/overlapping per a documented rule.  
+**A.** Multi-step rails loop helper: `PropagateRails(vessel, bodies, positions, t0, t1, maxStep)` with simple max step size.  
 
-**B.** Map eight `ORBIT` keys from an in-memory config tree (`data` config types) into `OrbitalElements` with correct units; unit test from a string snippet only.  
+**B.** Second moon sibling: deepest SOI wins (document rule).  
 
-**C.** Simple “rails step”: given dominant body + elements + Δt, propagate and re-run SOI select once (no full mission loop).
+**C.** Impulsive Δv: apply Δv in inertial frame at a UT, re-elementise (`docs/09` §2.10 sketch).
 
 ---
 
-## Explicitly out of scope
+## Out of scope
 
-- Stock \(\mu / R / R_{\mathrm{SOI}}\) from the real game  
-- Atmosphere, aero, thermal, resources, staging  
-- Unity / rendering  
-- Full time-warp UI modes  
-- Closing the residual `.mu` file  
-- Observation queue  
+- Stock body catalogue / reading μ from install  
+- Physics integration (forces, joints, aero)  
+- Atmosphere, resources, staging  
+- Unity  
+- Time-warp UI factors  
+- Fixing residual `.mu`  
+- Full career `GAME` save load  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`** with:
-
-1. Paths added/changed  
-2. How to test  
-3. Doc gaps (section refs into `docs/` only)  
-4. What you skipped  
-
-Do not start a new roadmap without a replacement `NEXT.md` from the orchestrator.
+Update **`STATUS.md`**: paths, how to test, doc gaps (`docs/` refs only), skipped work.  
+Stop until a new `NEXT.md` appears.
 
 ---
 
 ## Human hand-off
 
 ```text
-Working directory: Periapsis repository root
+Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
 ```

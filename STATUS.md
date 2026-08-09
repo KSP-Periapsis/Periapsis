@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (hyperbola + synthetic SOI domain)  
 **Date:** 2026-08-09  
-**Prior:** sim skeleton accepted (frames + elliptical two-body)
+**Prior:** sim skeleton accepted (frames + elliptical two-body)  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — `dotnet test` 21 sim + 44 data green; next brief is ORBIT bridge + rails step.
 
 ## 1. Paths added/changed
 
