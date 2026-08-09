@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (relative phase + intercept Hohmann + sibling SOI)  
 **Date:** 2026-08-09  
 **Prior:** config catalogues + time to true anomaly accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 124 sim + 44 data green; next brief is minimal `.craft` load.
 
 ## 1. Paths added/changed
 

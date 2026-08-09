@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** config catalogues + time to true anomaly — **accepted** (`STATUS.md`; 110 sim + 44 data green).
+**Previous brief:** relative phase + Hohmann wait + sibling SOI — **accepted** (`STATUS.md`; 124 sim + 44 data green).
 
 ---
 
@@ -11,92 +11,85 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths; no game assets in git.
+4. No hardcoded install paths. Optional `--root` only for stretch A.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Synthetic μ / bodies only. No stock catalogue claims.
-7. Keep **all existing tests green**.
-8. Prefer small commits.
+6. Keep **all existing tests green** (data + sim).
+7. Prefer small commits.
+8. This brief is **data-layer craft structure**, not full editor UI or flight spawning.
 
 ---
 
-## Already done (do not re-do)
+## Context
 
-Catalogue configs, true-anomaly timing, Hohmann planner, full rails/physics stack.  
-**This brief:** relative phasing between two coplanar circular vessels + wait-then-Hohmann, plus sibling SOI.
-
-Reuse: `TrueAnomalyTiming`, `HohmannTransfer` / `HohmannPlanner`, `RailsPropagator`, `SphereOfInfluence`, `BodyCatalogueConfig`.
-
----
-
-## Primary task — relative phase + intercept Hohmann
+Orbital/physics sim is in good shape. Next product gap toward **M2 (editor / craft)** is reading vessel files.
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.10 (transfers — extend with **phasing**, still textbook)
-2. Existing `HohmannPlanner`, `TrueAnomalyTiming`, `RailsVessel`
+1. `docs/01-config-container-format.md` §3 (tree), §10.1 (`.craft` root pairs + depth), §12.6 (`.craft` header + PART shape)
+2. Existing `data/Config/*` parser/writer — **reuse**, do not fork
 
-### 1) Coplanar circular phase angle **[required]**
+---
 
-For two vessels (or one vessel + target orbit radius with a target true anomaly / position on that circle) about the **same** body, coplanar circular:
+## Primary task — minimal `.craft` document model
 
-```text
-PhaseAngle(chaserTrueAnomaly, targetTrueAnomaly) → Δθ in (-π, π] or [0, 2π)
-```
-
-Document the sign convention (e.g. positive = target ahead in the prograde sense).
-
-Also:
+### 1) DTOs **[required]**
 
 ```text
-PhaseAngleFromStates(r1, v1, r2, v2) 
+CraftDocument
+  Header: ordered list of file-scope pairs (or typed fields you document)
+  Parts: ordered list of CraftPart
+
+CraftPart
+  PartName / raw `part` value (e.g. mk1pod.v2_4292451412)
+  Pairs: all key → ordered values (or retain full element list)
+  Child nodes: MODULE, RESOURCE, etc. as opaque ConfigNode subtrees if easy
 ```
 
-using planar angles from position (and optionally velocity to resolve plane). Reject non-coplanar beyond a small inclination/ mutual plane tolerance (throw or return false — test coplanar only for success path).
+Minimum typed conveniences (parse from pairs when present):
 
-**Tests:** known 0, ±90°, 180° fixtures.
+| Key | Use |
+|---|---|
+| `part` | required identity string |
+| `pos` / `rot` | optional Vec3 / quaternion doubles if present |
+| `link` | **ordered list** of linked part id strings (duplicate keys) |
+| `attN` | ordered list of raw strings (do not fully parse attachment math yet) |
 
-### 2) Time until Hohmann departure phase **[required]**
+Header: preserve at least `ship`, `version`, `type`, `size` when present; keep unknown header pairs.
 
-For coplanar circular orbits radii \(r_1\) (chaser) and \(r_2\) (target **orbit**, not necessarily a second ship):
-
-Textbook: lead/lag angle for Hohmann intercept with a target already on the outer/inner circular orbit.
-
-Implement:
+### 2) Parse API **[required]**
 
 ```text
-HohmannPhase.RequiredLeadAngle(r1, r2) → φ   // radians, document formula
-TimeToHohmannPhase(chaserElements, targetTrueAnomaly, μ, r2) → Δt ≥ 0
+CraftDocument.Parse(text) → CraftDocument
+CraftDocument.Parse(ConfigFile/tree) → CraftDocument
 ```
 
-Or equivalent API: given chaser circular elements and a target angle on the \(r_2\) circle (or second circular vessel’s anomaly), return wait time until the relative phase matches the Hohmann lead angle, then departure can be `PlanHohmann` / `ExecuteHohmann`.
+- Uses existing config parser.  
+- File-scope pairs then `PART` nodes (`docs/01` §12.6).  
+- Empty values preserved.  
+- Round-trip optional but valuable: write back via ConfigWriter to a tree that re-parses with same part count and link multiset.
 
-**Minimum viable:**
-
-- Target is a **circular orbit** at \(r_2\) with a known true anomaly as a function of time (mean motion \(n_2\)):  
-  \(\nu_2(t) = \nu_{20} + n_2 t\).  
-- Chaser circular at \(r_1\), \(\nu_1(t) = \nu_{10} + n_1 t\).  
-- Solve smallest \(\Delta t \ge 0\) such that relative phase equals required Hohmann phase (mod \(2\pi\)).
-
-**Tests:**
-
-1. Formula for lead angle matches textbook for \(r_2 = 2 r_1\) within tight tolerance.  
-2. Construct geometry already at correct phase → `TimeToHohmannPhase` ≈ 0.  
-3. Construct geometry 90° off → wait time positive; after `Propagate(Δt)`, phase matches within tolerance.  
-4. Then `ExecuteHohmann` (existing) reaches near-circular \(r_2\) as before.
-
-### 3) Two-vessel relative helper **[required]**
+### 3) Graph helpers **[required]**
 
 ```text
-RelativeState(chaser, target, μ or bodies) → { r_rel, v_rel }  // same body frame
+GetPartName(part) → name without trailing _id if pattern is name_digits (document heuristic)
+BuildLinkGroups / adjacency: part index → list of linked part tokens
 ```
 
-**Test:** target fixed on circular orbit; chaser same orbit different anomaly → \|r_rel\| matches chord length.
+**Tests (string fixtures only — no install for primary):**
 
-### 4) Sibling moon SOI **[required]**
+1. Minimal craft: header + one PART with `part = foo_1` → count 1.  
+2. Two PARTS with mutual or one-way `link` lines → ordered links preserved.  
+3. Duplicate `link` keys all kept.  
+4. Empty `stateString = ` does not drop key.  
+5. Malformed: zero PART → empty list or clear error (document).  
+6. All prior data + sim tests still green.
 
-Using catalogue or hand-built bodies: parent + **two** children with different SOI radii/positions.
+### 4) Library placement
 
-**Test:** `SelectDominant` picks the deeper/closer child when inside both or the correct one when only in one (document deepest-vs-closest rule you implement; prefer **smallest enclosing SOI** / deepest in tree when nested, and when siblings overlap pick **closest centre** or **smallest R_SOI** — **state the rule and test it**).
+Prefer `data/Craft/` (config loaders belong in `data/`).  
+`sim` must **not** be required for craft parse tests.
+
+Add `data/README.md` (short) describing craft support level: **structure only**, no flight spawn.
 
 ### Acceptance
 
@@ -105,26 +98,28 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install. Update `sim/README.md` with phase sign convention and Hohmann lead-angle formula.
+Primary needs **no** `--root`.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** CLI `--root` count of `RESOURCE_DEFINITION` in GameData.  
-**B.** Tabular atmosphere from config.  
-**C.** Hyperbolic time-to-true-anomaly (limited).
+**A.** CLI: `--root <install> --mode craft` — parse all `Ships/**/*.craft` + `GameData/**/*.craft` if any; report pass/fail counts (expect 220 stock ships if path matches docs). Exit 0 if zero parse failures.  
+
+**B.** Write `CraftDocument` → text with `ConfigWriter` and structural equality after re-parse.  
+
+**C.** Extract `PART` `name` from save-style part nodes (different schema) — only if cleanly separated from craft schema.
 
 ---
 
 ## Out of scope
 
-- Full Lambert / non-coplanar rendezvous  
-- Stock ephemerides  
-- Docking constraints / capture radius gameplay  
+- Editor UI, attachment snapping rules, symmetry  
+- Spawning `RailsVessel` from craft (later brief)  
+- Running stock modules / animations  
 - Unity  
+- Sim feature work (unless a one-line fix)  
 - Residual `.mu`  
-- Patch language  
 
 ---
 
@@ -139,5 +134,5 @@ Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 ```text
 Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
-git log -1 --oneline
+git log -1 --oneline   # should mention craft brief
 ```
