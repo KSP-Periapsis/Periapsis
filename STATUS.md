@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (demo content + OBJ + mu-mesh CLI)  
 **Date:** 2026-08-09  
 **Prior:** mesh extract + headless accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 163 sim green; next brief is demo craft + minimal flowMode.
 
 ## 1. Paths added/changed
 

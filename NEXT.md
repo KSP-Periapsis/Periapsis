@@ -2,20 +2,20 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** mesh/material extract + headless session — **accepted** (`STATUS.md`; 86 data + 162 sim green; Headless runs).
+**Previous brief:** demo content + OBJ + mu-mesh CLI — **accepted** (`STATUS.md`; 90 data + 163 sim green).
 
-**Unity:** still deferred. Keep shaving pre-Unity gaps.
+**Unity:** still deferred.
 
 ---
 
 ## Hard constraints
 
 1. Work **only** inside this repository. Do not browse parent directories.
-2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
+2. Use only existing projects, `docs/`, `content/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths; `--root` only for install-based CLI modes.
+4. No hardcoded install paths.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Demo body numbers are **Periapsis content**, not claimed stock ephemerides.
+6. Demo content stays **synthetic** (not stock).
 7. Keep **all existing tests green**.
 8. Prefer small commits. No Unity.
 
@@ -25,10 +25,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| No first-party body content | `content/` demo bodies (+ optional craft) |
-| Mesh extract not corpus-wired | Validate `--mode mu-mesh` |
-| Mesh DTOs hard to inspect | Wavefront **OBJ** export (engine-neutral) |
-| Headless only hardcodes body | Headless loads demo content by default |
+| Headless only hardcodes a probe vessel | Demo craft + parts in `content/` |
+| `flowMode` open | **Minimal** local policies (not full stock graph) |
+| End-to-end content path | Headless can spawn demo craft on demo body |
+
+Not this brief: stock µ extract, joints, shaders, residual `.mu`.
 
 ---
 
@@ -36,72 +37,75 @@
 
 | Area | Location |
 |---|---|
-| `MuMeshExtractor` / DTOs | `data/Model/` |
-| `BodyCatalogueConfig` | `sim/Config/` |
+| `content/demo-bodies.cfg` | demo system |
+| CraftDocument, PartCatalogue, CraftSpawn | `data/`, `sim/Vessel` |
+| ResourceInventory, SimpleThruster, list-order drain | `sim/Resources` |
 | Headless | `tools/Headless` |
-| Validate | `tools/Validate` |
 
 ---
 
-## Primary task A — demo content pack **[required]**
+## Primary task A — demo craft + parts **[required]**
 
-Create `content/` in the repo (committed text only):
+Add committed text under `content/`:
 
 ```text
 content/
-  demo-bodies.cfg      # BODY nodes (existing schema)
-  README.md            # what the numbers mean (synthetic demo system)
+  demo-bodies.cfg          # already exists
+  demo-parts.cfg           # one or more PART { name=... mass=... }
+  demo-craft.craft         # header + PART instances using those names
+  README.md                # update
 ```
 
 Requirements:
 
-1. At least **two** bodies: a root (e.g. star or primary) and one child with SOI + optional atmosphere params.  
-2. Values may be Earth-like / toy scale — label clearly as **demo**, not stock.  
-3. Headless defaults: load `content/demo-bodies.cfg` (path relative to cwd or app base — try several, document). Flags can override.  
-4. Unit test: catalogue loads from the committed file and `SelectDominant` works for a point inside the child’s SOI.
-
-Optional third body (moon) if easy.
+1. At least **two** part definitions with different masses.  
+2. Craft uses both parts (with `pos` offsets so CoM is interesting).  
+3. `link` lines valid between instances.  
+4. Unit tests: catalogue loads parts file; craft parses; dry mass = sum of masses; `CraftAssembly` CoM not at origin if positions differ.
 
 ---
 
-## Primary task B — OBJ export **[required]**
+## Primary task B — Headless craft spawn **[required]**
+
+Extend Headless:
 
 ```text
-MeshObjExport.Write(MeshData mesh, TextWriter) 
-// or Write(ModelExtract, directory) producing one .obj per mesh / combined
+dotnet run --project tools/Headless -- --steps 5 --dt 1
+# default: may keep probe OR prefer demo craft if files found
+
+dotnet run --project tools/Headless -- --craft content/demo-craft.craft --parts content/demo-parts.cfg --bodies content/demo-bodies.cfg --body <id> --alt 200000 --steps 5
 ```
 
-- Positions required; emit `v`.  
-- Normals → `vn` if present.  
-- Uv0 → `vt` if present.  
-- Faces from submesh indices (OBJ is 1-based; document).  
-- No materials file required (optional stub `mtllib` skip).
+- Spawn via `CraftSpawn.ToCircularOrbit` (+ `useAssemblyCom: true` recommended).  
+- Print mass once at start if inventory present.  
+- Fail with clear message if files missing.
 
-**Tests:** construct tiny `MeshData` (e.g. one triangle) → OBJ string contains `v` and `f` lines; re-parse counts match.
-
-CLI convenience (Validate or Headless subcommand is fine):
-
-```text
-dotnet run --project tools/Validate -- --mode mu-obj --mu path/to/file.mu --out dir/
-```
-
-If `--mu` file missing in CI, unit tests alone satisfy export; CLI still implemented.
+**Test:** automated smoke that loads committed content paths (relative to repo) and advances ≥1 step without throw.
 
 ---
 
-## Primary task C — Validate `--mode mu-mesh` **[required]**
+## Primary task C — minimal `flowMode` **[required]**
 
-```text
---root <install> --mode mu-mesh
-```
+This is a **design subset**, not stock-complete algorithms (`docs/09` Q4 remains open for full fidelity).
 
-- Walk `GameData/**/*.mu`.  
-- Run extract; count success / fail.  
-- Print total meshes, total vertices (sum).  
-- Exit 0 if fail == 0 **or** failures ⊆ same residual allowlist as `--mode mu` (document).  
-- Must not break existing `--mode mu`.
+Extend resource drain API:
 
-**Automated test without install:** temp dir with zero mus → 0/0 pass; or skip corpus assert in unit tests and document manual command.
+| Mode | Behaviour |
+|---|---|
+| `NoFlow` | Tank cannot supply thrusters (skip). |
+| `AllVessel` | Any tank with matching resource name, **list order**. |
+| `StagePriority` | Prefer tanks whose `Stage` equals vessel `CurrentStage` (new optional int on tank + vessel); then lower stages; then list order. Document exact priority. |
+
+`SimpleThruster` / powered burn selects tanks using a mode enum (default = current list-order = AllVessel).
+
+**Tests:**
+
+1. `NoFlow` tank never drains when firing.  
+2. `AllVessel` drains first matching tank in list.  
+3. `StagePriority`: stage-1 tank preferred over stage-0 when current stage is 1.  
+4. Prior thruster tests still pass with default mode.
+
+Optional: parse `flowMode` string from a resource definition snippet (`NO_FLOW`, `ALL_VESSEL`, `STAGE_PRIORITY_FLOW`) mapping to the enum — map unknown → AllVessel + warn.
 
 ---
 
@@ -110,29 +114,28 @@ If `--mu` file missing in CI, unit tests alone satisfy export; CLI still impleme
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 5 --dt 1
-# should still work; preferably using content/demo-bodies.cfg
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg
 ```
 
-Update root `README.md` with content path + mu-mesh + obj commands.
+(Adjust flags to match your CLI; document in README.)
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Combined OBJ for whole model with object name groups (`o name`).  
-**B.** `content/demo-craft.craft` minimal + Headless can spawn it.  
-**C.** Bone weights into MeshData + note in OBJ skip.
+**A.** Headless `--physics` short burn with demo tank + atmosphere off.  
+**B.** OBJ export of a repo fixture `.mu` if you add a tiny committed binary (avoid large binaries; skip if unsure).  
+**C.** `needsMod` on patches.
 
 ---
 
 ## Out of scope
 
-- Unity / glTF / shaders  
-- Stock body extraction from game assets  
-- Multibody joints  
-- flowMode  
-- Residual `.mu` hex archaeology  
+- Full stock `flowMode` stack/search graph  
+- Unity  
+- Stock body extract  
+- Jointed craft  
+- Residual `.mu`  
 
 ---
 
