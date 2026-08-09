@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (attachment nodes + craft orbit spawn)  
 **Date:** 2026-08-09  
 **Prior:** PART catalogue + craft dry mass + CLI accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 64 data + 128 sim green; next brief is craft assembly poses + CoM.
 
 ## 1. Paths added/changed
 

@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** PART catalogue + craft dry mass + CLI — **accepted** (`STATUS.md`; 60 data + 124 sim green).
+**Previous brief:** attachment nodes + craft orbit spawn — **accepted** (`STATUS.md`; 64 data + 128 sim green).
 
 ---
 
@@ -11,11 +11,11 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths (tests use fixtures / synthetic bodies).
+4. No hardcoded install paths.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
 6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. Spawn is a **smoke bridge** data→sim, not full multi-body craft physics.
+8. Still **no** multibody joint solver — rigid assembly bookkeeping only.
 
 ---
 
@@ -23,78 +23,82 @@
 
 | Area | Notes |
 |---|---|
-| CraftDocument / mass estimate / PART catalogue | `data/Craft`, `data/Parts` |
-| RailsVessel, circular orbit helpers | `sim/` |
-| Validate craft/parts modes | `tools/Validate` |
+| CraftDocument, PART catalogue, mass estimate | `data/` |
+| Attachment nodes | `AttachmentNode` |
+| Point-mass `CraftSpawn.ToCircularOrbit` | `sim/Vessel/CraftSpawn.cs` |
+| Full orbital/physics stack | `sim/` |
 
 ---
 
-## Primary task — attachment nodes + craft orbit spawn
+## Primary task — craft assembly poses + centre of mass
 
 ### Read
 
-1. `docs/01` §7.1 (`node_stack_*`, `node_attach` — 6–7 comma-separated numbers)  
-2. Existing `PartDefinition`, `CraftDocument`, `RailsVessel` / `TwoBody`  
+1. `docs/01` §12.6 (craft PART `pos` / `rot` / `link`)  
+2. Existing `CraftPart`, `CraftDocument`, `CraftSpawn`, `Vec3` (and add quaternion type if missing)
 
-### 1) Attachment node parse **[required]**
+### 1) Quaternion / pose math **[required]**
 
-From a `PART` definition (pairs with keys starting `node_stack_` or key `node_attach`):
+If not already present, add minimal double-precision:
 
 ```text
-AttachmentNode
-  Key          // e.g. node_stack_top or node_attach
-  Position     // first 3 numbers (part-local)
-  Direction    // next 3 numbers
-  SizeClass    // optional 7th number as int
+Quat  // unit quaternion, rotate vector, multiply, from craft `rot = x,y,z,w` (document component order — stock craft uses x,y,z,w as in docs samples)
+Pose  // position + rotation
 ```
 
-```text
-PartDefinition.GetAttachmentNodes() → IReadOnlyList<AttachmentNode>
-// or free function ParseAttachmentNodes(PartDefinition)
-```
+**Tests:** identity; 90° about axis; compose two poses; parse `0,0,0,1` as identity-like.
 
-**Tests:**
+### 2) Assembly from craft **[required]**
 
-1. `node_stack_top = 0, 1, 0, 0, 1, 0, 1` → position/dir/size.  
-2. Six-field form (no size) works.  
-3. Whitespace after commas tolerated.  
-4. Non-node keys ignored.
-
-### 2) Craft → single-body circular spawn **[required]**
-
-Treat the whole craft as **one point mass** on rails (no joint graph):
+Build a rigid snapshot of all parts in a **root-relative** frame:
 
 ```text
-CraftSpawn.ToCircularOrbit(
-  craft,
-  partCatalogue,
-  body,           // BodyRecord with μ (and optional R)
-  altitude,       // circular altitude above R if R set, else interpret as radius-from-centre policy — document
-  ut
-) → RailsVessel
+CraftAssembly.Build(craft, catalogue?) → 
+  RootIndex
+  Parts: { PartInstanceId, PartName, LocalPose (from craft pos/rot), Mass? }[]
+  CentreOfMass  // mass-weighted using catalogue dry mass; skip zero/unknown mass with documented policy
 ```
 
 Rules:
 
-- `EstimateDryMass`; if any parts missing from catalogue, **fail** with missing names (or allow partial with flag — default fail).  
-- Mass is recorded if you extend vessel/inventory; minimum: vessel can fly with default mass 1 if you only need orbit geometry — **prefer** setting dry mass on a small inventory or documenting that mass is unused for pure rails.  
-- Build circular elements about `body` at radius \(R + h\) (require body radius for altitude API) or absolute radius if you expose `ToCircularOrbitRadius`.  
-- Dominant body id = body.Id.  
-- UT set.
+- Use each part’s `pos` / `rot` as stored in the craft file (editor/assembly space).  
+- If `pos`/`rot` missing, use origin / identity.  
+- `CentreOfMass`: among parts with known positive mass from catalogue; if none known, CoM = origin or average of positions — **document**.  
+- Links: optional connectivity check (warn if link token does not match any part id) — nice for tests, not required to fail build.
 
-**Tests (synthetic body + fixture craft + catalogue):**
+**Tests:**
 
-1. One-part craft → circular orbit: \(e \approx 0\), \(a \approx R+h\).  
-2. Two-part craft mass sum used if you attach inventory; at least part count ≥ 1 and orbit valid.  
-3. Missing catalogue entry → clear failure.  
-4. Situation BoundEllipse (or equivalent).
+1. Single part at origin → CoM origin.  
+2. Two equal masses at known offsets → CoM midpoint.  
+3. Unequal masses → CoM closer to heavier.  
+4. Rotated part: pose retained (rotation not identity when rot set).
 
-Placement of API: `sim/Craft/` or `sim/Vessel/CraftSpawn.cs` with reference to `data` (already exists).
+### 3) Spawn using CoM frame **[required]**
 
-### 3) Docs
+Extend spawn (or add overload):
 
-- `data/README.md`: attachment node support.  
-- `sim/README.md`: craft spawn = point-mass rails only.
+```text
+CraftSpawn.ToCircularOrbit(..., useAssemblyCom: true)
+```
+
+- Build assembly; place **CoM** on the circular orbit (not necessarily root part origin).  
+- Point-mass rails vessel as today (still one body).  
+- Preserve existing API behaviour when flag false / default documented.
+
+**Tests:** two-part craft with offset masses; vessel orbit radius still \(R+h\); does not throw.
+
+### 4) Optional propellant mass on estimate **[required light]**
+
+Extend dry-mass helper or add:
+
+```text
+EstimateWetMass(craft, partCatalogue, resourceCatalogue) 
+```
+
+- Sum dry mass + for each PART child node `RESOURCE` with `name` + `amount` (and optional `maxAmount`), add \(\rho \times amount\) when density known.  
+- Missing resource def → skip with list of missing names (like parts).
+
+**Tests:** fixture with one RESOURCE and known density → wet > dry.
 
 ### Acceptance
 
@@ -103,25 +107,24 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install required.
+No install. Update `data/README.md` + `sim/README.md` briefly.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Include propellant mass from craft `RESOURCE` children using densities from a small resource catalogue fixture.  
-**B.** CLI: craft mode reports vessels whose parts are all in a prebuilt parts catalogue loaded from `--root` GameData (may be slow; optional).  
-**C.** Spawn then one Hohmann raise as smoke (reuse planner).
+**A.** World poses: if a part has no pos, leave at origin (already); or attempt root-relative from link order — only if simple.  
+**B.** CLI craft mode reports average parts-per-craft histogram.  
+**C.** After CoM spawn, run one Hohmann raise smoke.
 
 ---
 
 ## Out of scope
 
-- Multi-body structural craft / joints  
-- Attachment compatibility rules (`docs/01` §9)  
-- Editor UI  
-- Stock body μ from install  
-- Unity  
+- Joint flex / physics per part  
+- Attachment snap / size-class rules  
+- Unity rendering of hierarchy  
+- Stock body catalogue  
 - Residual `.mu`  
 
 ---
