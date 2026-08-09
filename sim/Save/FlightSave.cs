@@ -134,5 +134,3 @@ public static class FlightSave
     }
 }
 
-// need OrbitalElements import - it's in Orbit namespace
-// Fix file - add using
