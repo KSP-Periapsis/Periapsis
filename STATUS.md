@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (multi-step rails + impulsive Δv + situation)  
 **Date:** 2026-08-09  
-**Prior:** ORBIT bridge + single rails step accepted
+**Prior:** ORBIT bridge + single rails step accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 46 sim + 44 data green; next brief is orbital local frame + manoeuvre node.
 
 ## 1. Paths added/changed
 

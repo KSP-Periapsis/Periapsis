@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** ORBIT bridge + rails step — **accepted** (`STATUS.md`; 32 sim + 44 data tests green).
+**Previous brief:** multi-step rails + impulsive Δv + situation — **accepted** (`STATUS.md`; 46 sim + 44 data green).
 
 ---
 
@@ -21,88 +21,88 @@
 
 ## Already done (do not re-do)
 
-| Area | Location |
+| Area | Notes |
 |---|---|
-| Ellipse / hyperbola two-body | `sim/Orbit/` |
-| SOI select / transition | `sim/Bodies/` |
-| `ORBIT` config map | `sim/Config/OrbitConfigMap.cs` |
-| Single `RailsStep` | `sim/Vessel/RailsPropagator.cs` |
-| Data loaders | `data/` |
+| Two-body ellipse/hyperbola, SOI, rails multi-step | `sim/` |
+| Inertial impulsive Δv | `RailsPropagator.ApplyImpulsiveDeltaV` |
+| `ORBIT` config map | `OrbitConfigMap` |
+| Situation BoundEllipse / Escaping | `OrbitSituation` |
 
-Skim `sim/README.md` and current `RailsPropagator` / `RailsVessel` APIs first.
+Read current `RailsPropagator` / `RailsVessel` APIs and `sim/README.md` first.
 
 ---
 
-## Primary task — multi-step rails + impulsive Δv
+## Primary task — orbital local frame + manoeuvre node
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.4 (rails vs physics — still **rails only**), §2.10 (impulsive Δv / manoeuvre sketch)
-2. Existing vessel/rails types you already have
+1. `docs/09-simulation-core.md` §2.10 (impulsive Δv / manoeuvre sketch)  
+2. Existing inertial Δv path (reuse; do not duplicate physics)
 
-### 1) Multi-step rails propagation **[required]**
+### 1) Orbital local basis **[required]**
 
-Add a helper (name yours), e.g.:
+From inertial state \((r, v)\) about the current attractor, build an orthonormal basis (document handedness in `sim/README.md`):
+
+| Axis | Definition (use this unless you document a clear equivalent) |
+|---|---|
+| **Prograde** | \(\hat v = v / \|v\|\) |
+| **Normal** | \(\widehat{r \times v}\) (orbit plane normal; if near-zero cross product, fail clearly or freeze a conventional basis — test non-degenerate cases) |
+| **Radial** | complete the right-handed triad (e.g. \(\hat n \times \hat v\) or \(\hat v \times \hat n\) — **pick one, document, test**) |
+
+Provide:
 
 ```text
-PropagateRails(vessel, bodies, bodyPositions, tEnd, maxStep) → vessel'
+OrbitalBasis.FromState(r, v) → { Prograde, Normal, Radial }  // unit Vec3 each
+ToInertial(dV_prograde, dV_normal, dV_radial) → Vec3 inertial
 ```
 
-or equivalently `(t0, t1, maxStep)` using vessel UT.
+**Tests:** unit lengths ≈ 1; mutual orthogonality; prograde parallel to \(v\); for a circular equatorial-style fixture, normal roughly along \(+\hat z\) if motion is in xy.
 
-Rules:
+### 2) Local-frame impulsive burn **[required]**
 
-- Advance from current vessel UT to `tEnd` using steps of size at most `maxStep` (last step may be shorter).
-- Each sub-step uses the same semantics as today’s single step: two-body propagate about dominant → SOI reselect → re-elementise if needed.
-- `bodyPositions` may be a fixed map (as in current tests) or a callback `Func<double, …>` if easy; **fixed positions are enough** if documented.
-- Reject non-positive `maxStep` / `tEnd < UT` with a clear error (or no-op policy — document + test).
+```text
+ApplyImpulsiveDeltaVLocal(vessel, bodies, bodyPositions, dVp, dVn, dVr) → vessel'
+```
+
+- Build basis from pre-burn state.  
+- \(\Delta v_{\mathrm{inertial}} =\) linear combination of basis vectors.  
+- Delegate to existing inertial burn (or shared core) so behaviour stays one code path.  
+- \(r\) continuous; UT unchanged.
 
 **Tests:**
 
-1. Many small steps over ¼ period ≈ one large step (positions agree within a modest tolerance; SOI id same).  
-2. Crossing into a child SOI still works when the crossing falls mid-interval (maxStep small enough to resolve).  
-3. Zero total duration leaves state unchanged.
+1. Pure prograde local burn matches pure inertial \(\Delta v = |\Delta v|\,\hat v\) (same resulting \(a\) within tolerance).  
+2. Pure radial or normal burn changes elements differently from prograde (assert at least one clear inequality, e.g. inclination change for normal on a suitable orbit).  
+3. Prior inertial Δv tests still pass.
 
-### 2) Impulsive Δv **[required]**
+### 3) Manoeuvre node **[required]**
 
-Per `docs/09` §2.10:
+A pure data record + executor:
+
+| Field | Meaning |
+|---|---|
+| `UT` | burn epoch (seconds, same clock as vessel UT) |
+| `DeltaVPrograde`, `DeltaVNormal`, `DeltaVRadial` | m/s in **orbital local** frame at burn time |
 
 ```text
-ApplyImpulsiveDeltaV(vessel, bodies, bodyPositions, deltaV_inertial) → vessel'
+ExecuteManoeuvre(vessel, bodies, bodyPositions, node, maxStep) → vessel'
 ```
 
 Behaviour:
 
-1. Obtain inertial state about current dominant (and body frame as you already do).  
-2. \(v^+ = v^- + \Delta v\), \(r^+ = r^-\).  
-3. Re-elementise about current dominant μ.  
-4. Optionally re-run SOI select (should usually be unchanged if Δv is pure velocity).  
-5. UT unchanged unless you document otherwise (prefer **unchanged**).
+1. If `node.UT < vessel.UT` → error (or documented reject).  
+2. `Propagate` rails from current UT to `node.UT` with `maxStep`.  
+3. Apply local-frame impulsive burn at that state.  
+4. Return vessel (UT should equal `node.UT` after success).
 
-**Tests (synthetic):**
+**Tests:**
 
-1. Circular orbit + prograde Δv → new \(a\) larger; still ellipse (for moderate burn).  
-2. Retrograde Δv sufficient to produce \(e\) increase or lower periapsis — assert a clear inequality.  
-3. Round-trip: Δv then −Δv returns near original elements (within tolerance).  
-4. State position continuous (identical \(r\)) across the burn.
+1. Future prograde node on circular orbit: after execute, \(a\) increased; UT == node.UT.  
+2. Node at current UT: no propagation, burn only.  
+3. Past UT: throws / fails as documented.  
+4. Optional: two sequential nodes (execute first, then second) — nice but not required if one is solid.
 
-Coordinate frame for Δv: **same inertial frame** as SOI/rails (document in `sim/README.md`). Do not invent vessel-local burn axes unless you also implement attitude (out of scope).
-
-### 3) Situation label (lightweight) **[required]**
-
-Add a pure function classifying orbit **about the current dominant body** into a small enum, e.g.:
-
-| Label | Rule (document exactly what you implement) |
-|---|---|
-| BoundEllipse | \(e < 1\), \(a > 0\), periapsis radius \(> R_{\mathrm{body}}\) if you have radius; else skip surface check |
-| Escaping | \(e \ge 1\) or hyperbolic \(a < 0\) |
-| Suborbital | bound but apoapsis radius \(\le R_{\mathrm{body}} + h_{\mathrm{atm}}\) **only if** you add optional atmosphere height on `BodyRecord`; otherwise **omit** this label |
-| Unknown / Other | fallback |
-
-Minimum acceptable: **BoundEllipse** vs **Escaping** from elements + μ only, with tests.  
-If you extend `BodyRecord` with optional `Radius` / `AtmosphereHeight`, keep them **synthetic** in tests; do not load stock.
-
-Map to save tokens later is **not** required (`ORBITING` / `ESCAPING` string names may be used as enum names only if you treat them as data-contract-ish labels — prefer neutral names like `Bound` / `Escape` to avoid trademark noise).
+Do **not** build a planner/optimizer (Lambert, porkchop, etc.).
 
 ### Acceptance
 
@@ -111,35 +111,34 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-All prior tests + new multi-step + Δv (+ situation) tests green. No install.
+All prior + new basis / local burn / manoeuvre tests green. No install.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Burn in a simple local frame: given a basis from \(r, v\) (prograde = \(\hat v\), normal = \(\widehat{r\times v}\), radial = \(\hat v \times\) normal), accept Δv components and convert to inertial.  
+**A.** Predicted post-burn elements without mutating vessel (`PreviewManoeuvre` → elements or vessel copy).  
 
-**B.** Sibling moon: two children; deepest SOI wins.  
+**B.** Sibling moon deepest-SOI.  
 
-**C.** Serialize vessel back to a minimal `ORBIT` node after propagate/burn (reuse `OrbitConfigMap`).
+**C.** Map situation enum ↔ save-like tokens as **data literals only** if you quote them as contract strings — optional; neutral names remain fine.
 
 ---
 
 ## Out of scope
 
-- Continuous thrust / physics integration  
-- Atmosphere, aero, drag  
-- Stock body tables  
-- Unity  
-- Full manoeuvre-node UI / planner  
-- Staging, resources  
+- Continuous thrust / force integration  
+- Atmosphere, aero, resources, staging  
+- Stock body catalogue  
+- Unity / map UI  
+- Transfer solvers  
 - Residual `.mu`  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**: paths, test command, doc gaps, skipped work. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**: paths, tests, doc gaps, skipped. Stop for a new `NEXT.md`.
 
 ---
 
