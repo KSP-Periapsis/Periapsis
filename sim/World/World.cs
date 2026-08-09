@@ -52,6 +52,16 @@ public sealed class World
         _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit));
     }
 
+    /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
+    public void ReplaceVessel(int index, RailsVessel vessel)
+    {
+        ArgumentNullException.ThrowIfNull(vessel);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { Vessel = vessel };
+    }
+
     /// <summary>
     /// Advance every rails vessel to <c>UniversalTime + deltaTime</c> (shared clock).
     /// Body positions fixed for the interval. Each vessel UT is set to the shared UT.

@@ -83,9 +83,24 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 
 # low-altitude atmosphere + drag (body 2 atm fields; synthetic Cd=0.2, A=0.001 m²)
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
+
+# rails impulsive Δv in orbital local frame (prograde / normal / radial-out), m/s
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Impulsive Δv (rails only)
+
+| Flag | Unit | Meaning |
+|---|---|---|
+| `--dv-prograde` | m/s | signed Δv along prograde |
+| `--dv-normal` | m/s | signed Δv along orbit normal |
+| `--dv-radial` | m/s | signed Δv along radial-out |
+| `--dv-at` | s (UT) | apply once when `UT >=` value (default 0 = session start) |
+
+Uses `RailsPropagator.ApplyImpulsiveDeltaVLocal` (P/N/R orbital basis). **Incompatible with `--physics`** (exit 2 / throw). Zero components → no burn.  
+stderr after apply: `dv: applied …` then `orbit: UT=… sma=… e=… sit=…`.
 
 Mode transitions are printed on **stderr** as `mode: physics` / `mode: rails`.  
 Stage activate is checked **after** each step when `UT >= --activate-stage-at` (once only).

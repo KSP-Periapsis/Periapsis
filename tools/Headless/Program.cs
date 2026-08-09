@@ -68,6 +68,10 @@ public static class Program
         var useAtmosphere = false;
         double? activateStageAt = null;
         var stageDryDrop = 0.0;
+        var dvPrograde = 0.0;
+        var dvNormal = 0.0;
+        var dvRadial = 0.0;
+        var dvAt = 0.0;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -129,6 +133,18 @@ public static class Program
                 case "--stage-dry-drop" when i + 1 < args.Length:
                     stageDryDrop = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--dv-prograde" when i + 1 < args.Length:
+                    dvPrograde = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--dv-normal" when i + 1 < args.Length:
+                    dvNormal = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--dv-radial" when i + 1 < args.Length:
+                    dvRadial = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--dv-at" when i + 1 < args.Length:
+                    dvAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -140,9 +156,17 @@ public static class Program
             }
         }
 
-        if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0)
+        if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0 || dvAt < 0)
         {
-            Console.Error.WriteLine("Invalid steps/dt/every/alt/burn-seconds/stage-dry-drop.");
+            Console.Error.WriteLine("Invalid steps/dt/every/alt/burn-seconds/stage-dry-drop/dv-at.");
+            return 2;
+        }
+
+        var hasDv = dvPrograde != 0 || dvNormal != 0 || dvRadial != 0;
+        if (hasDv && physics)
+        {
+            Console.Error.WriteLine(
+                "error: impulsive Δv flags require rails mode (omit --physics). Use continuous burn under --physics.");
             return 2;
         }
 
@@ -156,7 +180,11 @@ public static class Program
             currentStage: currentStage,
             useAtmosphere: useAtmosphere,
             activateStageAt: activateStageAt,
-            stageDryDrop: stageDryDrop);
+            stageDryDrop: stageDryDrop,
+            dvPrograde: dvPrograde,
+            dvNormal: dvNormal,
+            dvRadial: dvRadial,
+            dvAt: dvAt);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -198,6 +226,15 @@ public static class Program
             Console.Error.WriteLine("mode: physics");
         }
 
+        if (hasDv)
+        {
+            Console.Error.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"dv: pending prograde={dvPrograde} normal={dvNormal} radial={dvRadial} at UT>={dvAt} (orbital local P/N/R, m/s)"));
+            // Apply at start when dv-at is already reached (default UT=0).
+            session.TryApplyImpulsiveDvIfDue();
+        }
+
         for (var s = 0; s < steps; s++)
         {
             session.Step(dt);
@@ -235,12 +272,18 @@ public static class Program
               --stage N         Vessel CurrentStage at spawn (default 1 for demo)
               --activate-stage-at UT  Once when UT >= value, Staging.ActivateStage (after step)
               --stage-dry-drop KG     Dry mass dropped on activate (default 0)
+              --dv-prograde M/S   Impulsive Δv along prograde (rails only; default 0)
+              --dv-normal M/S     Impulsive Δv along orbit normal (default 0)
+              --dv-radial M/S     Impulsive Δv along radial-out (default 0)
+              --dv-at UT          Apply impulsive Δv once when UT >= value (default 0)
               -h, --help
 
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
+            Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
             Aero (with --atmosphere): Cd=0.2, A=0.001 m² synthetic (stable at demo speeds).
             Mode transitions print on stderr: "mode: physics" then "mode: rails".
             Stage activate prints: "stage: A -> B tanks=N".
+            Impulsive burn prints: "dv: applied …" then orbit snapshot (SMA, e, situation).
 
             Exit: 0 ok, 1 error, 2 usage
             """);
@@ -262,6 +305,10 @@ public sealed class HeadlessSession
     private readonly AeroProfile? _aeroProfile;
     private readonly double? _activateStageAt;
     private readonly double _stageDryDrop;
+    private readonly double _dvPrograde;
+    private readonly double _dvNormal;
+    private readonly double _dvRadial;
+    private readonly double _dvAt;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
@@ -269,6 +316,7 @@ public sealed class HeadlessSession
     private string? _vesselName;
     private FlightMode? _lastAnnouncedMode;
     private bool _stageActivated;
+    private bool _dvApplied;
 
     public HeadlessSession(
         World world,
@@ -293,7 +341,11 @@ public sealed class HeadlessSession
         AeroProfile? aeroProfile = null,
         double? activateStageAt = null,
         double stageDryDrop = 0,
-        bool thrusterFromModule = false)
+        bool thrusterFromModule = false,
+        double dvPrograde = 0,
+        double dvNormal = 0,
+        double dvRadial = 0,
+        double dvAt = 0)
     {
         _world = world;
         _mu = mu;
@@ -319,6 +371,10 @@ public sealed class HeadlessSession
         _activateStageAt = activateStageAt;
         _stageDryDrop = stageDryDrop;
         ThrusterFromModule = thrusterFromModule;
+        _dvPrograde = dvPrograde;
+        _dvNormal = dvNormal;
+        _dvRadial = dvRadial;
+        _dvAt = dvAt;
     }
 
     public World World => _world;
@@ -336,6 +392,37 @@ public sealed class HeadlessSession
     public SimpleThruster? Thruster => _thruster;
     public bool ThrusterFromModule { get; }
     public bool StageActivated => _stageActivated;
+    public bool ImpulsiveDvApplied => _dvApplied;
+    public bool HasPendingImpulsiveDv =>
+        !_dvApplied && (_dvPrograde != 0 || _dvNormal != 0 || _dvRadial != 0);
+
+    /// <summary>Primary vessel elements (rails world vessel or flight rails after handoff).</summary>
+    public OrbitalElements? CurrentElements
+    {
+        get
+        {
+            if (_physicsMode && _flight is not null)
+            {
+                if (_flight.Mode == FlightMode.Rails && _flight.Rails is not null)
+                    return _flight.Rails.Elements;
+                return null;
+            }
+
+            if (_world.Vessels.Count > 0)
+                return _world.Vessels[0].Vessel.Elements;
+            return null;
+        }
+    }
+
+    public double CurrentUniversalTime
+    {
+        get
+        {
+            if (_physicsMode && _flight is not null)
+                return _flight.UniversalTime;
+            return _world.UniversalTime;
+        }
+    }
 
     /// <summary>
     /// Load demo bodies and spawn either demo craft (if files found / requested) or a probe.
@@ -355,8 +442,15 @@ public sealed class HeadlessSession
         int currentStage = Program.DemoCurrentStage,
         bool useAtmosphere = false,
         double? activateStageAt = null,
-        double stageDryDrop = 0)
+        double stageDryDrop = 0,
+        double dvPrograde = 0,
+        double dvNormal = 0,
+        double dvRadial = 0,
+        double dvAt = 0)
     {
+        if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
+            throw new InvalidOperationException(
+                "Impulsive Δv requires rails mode (omit --physics).");
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
@@ -473,7 +567,7 @@ public sealed class HeadlessSession
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
-            thrusterFromModule);
+            thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -508,6 +602,7 @@ public sealed class HeadlessSession
             _world.AdvanceRails(dt, maxStep);
             // Stage activate after rails step if requested (UT from world).
             TryActivateStage(_world.UniversalTime);
+            TryApplyImpulsiveDvIfDue();
             return;
         }
 
@@ -554,9 +649,62 @@ public sealed class HeadlessSession
 
             // After the integration sub-step: fire stage once when UT reaches threshold.
             TryActivateStage(_flight.UniversalTime);
+            // Impulsive Δv only on rails branch after handoff.
+            if (_flight.Mode == FlightMode.Rails)
+                TryApplyImpulsiveDvIfDue();
             AnnounceModeIfChanged();
             remaining -= stepDt;
         }
+    }
+
+    /// <summary>
+    /// Once when UT ≥ <c>--dv-at</c>, apply orbital-local impulsive Δv via
+    /// <see cref="RailsPropagator.ApplyImpulsiveDeltaVLocal"/> (rails only).
+    /// </summary>
+    public void TryApplyImpulsiveDvIfDue()
+    {
+        if (_dvApplied)
+            return;
+        if (_dvPrograde == 0 && _dvNormal == 0 && _dvRadial == 0)
+            return;
+
+        var ut = CurrentUniversalTime;
+        if (ut + 1e-12 < _dvAt)
+            return;
+
+        if (_physicsMode)
+        {
+            if (_flight is null || _flight.Mode != FlightMode.Rails || _flight.Rails is null)
+                return; // wait until rails handoff, or never if stuck in physics
+            var burned = RailsPropagator.ApplyImpulsiveDeltaVLocal(
+                _flight.Rails, _bodies, _bodyPositions, _dvPrograde, _dvNormal, _dvRadial);
+            _flight = FlightSession.FromRails(burned, _flight.Policy);
+            _dvApplied = true;
+            PrintDvApplied(burned, ut);
+            return;
+        }
+
+        if (_world.Vessels.Count == 0)
+            return;
+
+        var vessel = _world.Vessels[0].Vessel;
+        var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(
+            vessel, _bodies, _bodyPositions, _dvPrograde, _dvNormal, _dvRadial);
+        _world.ReplaceVessel(0, after);
+        _dvApplied = true;
+        PrintDvApplied(after, ut);
+    }
+
+    private void PrintDvApplied(RailsVessel vessel, double ut)
+    {
+        var el = vessel.Elements;
+        var sit = OrbitSituationClassifier.Classify(el);
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"dv: applied prograde={_dvPrograde} normal={_dvNormal} radial={_dvRadial} UT={ut:F3}"));
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"orbit: UT={ut:F3} sma={el.SemiMajorAxis:F3} e={el.Eccentricity:F6} sit={sit}"));
     }
 
     /// <summary>

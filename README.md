@@ -47,6 +47,8 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-second
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
 # thruster from demo.engine MODULE; stage drop at UT=5
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
+# rails impulsive Δv (orbital local P/N/R, m/s); SMA rises after burn
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
 ```
 
 ## Demo content
@@ -122,6 +124,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless physics burn | `--physics --burn-seconds`; dual-mode → rails |
 | Headless atmosphere | `--atmosphere` + demo body atm + synthetic Cd·A |
 | Thruster from MODULE | `demo.engine` isp/massFlow/resource |
+| Impulsive Δv (rails) | `--dv-prograde/normal/radial` + `--dv-at` |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |
