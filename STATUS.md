@@ -3,7 +3,8 @@
 **Brief:** `NEXT.md` (minimal config patch engine)  
 **Date:** 2026-08-09  
 **Prior:** localization dictionary accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 83 data + 161 sim green.  
+**Next brief:** on hold (orchestrator pause before Unity-facing work).
 
 ## 1. Paths added/changed
 
