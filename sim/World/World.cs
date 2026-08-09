@@ -63,6 +63,17 @@ public sealed class World
     }
 
     /// <summary>
+    /// Set shared mission clock (e.g. after multi-burn rails execute that advances vessel UT).
+    /// Does not re-propagate vessels.
+    /// </summary>
+    public void SetUniversalTime(double universalTime)
+    {
+        if (universalTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(universalTime), "UT must be ≥ 0.");
+        UniversalTime = universalTime;
+    }
+
+    /// <summary>
     /// Advance every rails vessel to <c>UniversalTime + deltaTime</c> (shared clock).
     /// Body positions fixed for the interval. Each vessel UT is set to the shared UT.
     /// </summary>

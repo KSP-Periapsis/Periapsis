@@ -72,6 +72,7 @@ public static class Program
         var dvNormal = 0.0;
         var dvRadial = 0.0;
         var dvAt = 0.0;
+        double? hohmannToAlt = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -145,6 +146,9 @@ public static class Program
                 case "--dv-at" when i + 1 < args.Length:
                     dvAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--hohmann-to-alt" when i + 1 < args.Length:
+                    hohmannToAlt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -162,11 +166,31 @@ public static class Program
             return 2;
         }
 
+        if (hohmannToAlt is double hBad && hBad < 0)
+        {
+            Console.Error.WriteLine("error: --hohmann-to-alt must be ≥ 0.");
+            return 2;
+        }
+
         var hasDv = dvPrograde != 0 || dvNormal != 0 || dvRadial != 0;
         if (hasDv && physics)
         {
             Console.Error.WriteLine(
                 "error: impulsive Δv flags require rails mode (omit --physics). Use continuous burn under --physics.");
+            return 2;
+        }
+
+        if (hohmannToAlt is not null && physics)
+        {
+            Console.Error.WriteLine(
+                "error: --hohmann-to-alt requires rails mode (omit --physics).");
+            return 2;
+        }
+
+        if (hohmannToAlt is not null && hasDv)
+        {
+            Console.Error.WriteLine(
+                "error: --hohmann-to-alt is mutually exclusive with non-zero --dv-prograde/normal/radial.");
             return 2;
         }
 
@@ -184,7 +208,8 @@ public static class Program
             dvPrograde: dvPrograde,
             dvNormal: dvNormal,
             dvRadial: dvRadial,
-            dvAt: dvAt);
+            dvAt: dvAt,
+            hohmannToAlt: hohmannToAlt);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -235,6 +260,9 @@ public static class Program
             session.TryApplyImpulsiveDvIfDue();
         }
 
+        if (hohmannToAlt is not null)
+            session.ExecuteHohmannToAltitude();
+
         for (var s = 0; s < steps; s++)
         {
             session.Step(dt);
@@ -276,14 +304,17 @@ public static class Program
               --dv-normal M/S     Impulsive Δv along orbit normal (default 0)
               --dv-radial M/S     Impulsive Δv along radial-out (default 0)
               --dv-at UT          Apply impulsive Δv once when UT >= value (default 0)
+              --hohmann-to-alt M  Circular→circular Hohmann to altitude (m, rails only)
               -h, --help
 
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
+            Hohmann: rails-only; exclusive with non-zero --dv-*; near-circular departure (e≤1e-6).
             Aero (with --atmosphere): Cd=0.2, A=0.001 m² synthetic (stable at demo speeds).
             Mode transitions print on stderr: "mode: physics" then "mode: rails".
             Stage activate prints: "stage: A -> B tanks=N".
             Impulsive burn prints: "dv: applied …" then orbit snapshot (SMA, e, situation).
+            Hohmann prints: "hohmann: r1=… r2=… dv1=… dv2=… dt=…" then orbit snapshot.
 
             Exit: 0 ok, 1 error, 2 usage
             """);
@@ -309,6 +340,7 @@ public sealed class HeadlessSession
     private readonly double _dvNormal;
     private readonly double _dvRadial;
     private readonly double _dvAt;
+    private readonly double? _hohmannToAlt;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
@@ -317,6 +349,7 @@ public sealed class HeadlessSession
     private FlightMode? _lastAnnouncedMode;
     private bool _stageActivated;
     private bool _dvApplied;
+    private bool _hohmannExecuted;
 
     public HeadlessSession(
         World world,
@@ -345,7 +378,8 @@ public sealed class HeadlessSession
         double dvPrograde = 0,
         double dvNormal = 0,
         double dvRadial = 0,
-        double dvAt = 0)
+        double dvAt = 0,
+        double? hohmannToAlt = null)
     {
         _world = world;
         _mu = mu;
@@ -375,6 +409,7 @@ public sealed class HeadlessSession
         _dvNormal = dvNormal;
         _dvRadial = dvRadial;
         _dvAt = dvAt;
+        _hohmannToAlt = hohmannToAlt;
     }
 
     public World World => _world;
@@ -393,6 +428,7 @@ public sealed class HeadlessSession
     public bool ThrusterFromModule { get; }
     public bool StageActivated => _stageActivated;
     public bool ImpulsiveDvApplied => _dvApplied;
+    public bool HohmannExecuted => _hohmannExecuted;
     public bool HasPendingImpulsiveDv =>
         !_dvApplied && (_dvPrograde != 0 || _dvNormal != 0 || _dvRadial != 0);
 
@@ -446,11 +482,20 @@ public sealed class HeadlessSession
         double dvPrograde = 0,
         double dvNormal = 0,
         double dvRadial = 0,
-        double dvAt = 0)
+        double dvAt = 0,
+        double? hohmannToAlt = null)
     {
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "Impulsive Δv requires rails mode (omit --physics).");
+        if (physicsMode && hohmannToAlt is not null)
+            throw new InvalidOperationException(
+                "Hohmann transfer requires rails mode (omit --physics).");
+        if (hohmannToAlt is not null && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
+            throw new InvalidOperationException(
+                "Hohmann transfer is mutually exclusive with non-zero impulsive Δv flags.");
+        if (hohmannToAlt is double h && h < 0)
+            throw new ArgumentOutOfRangeException(nameof(hohmannToAlt), "Target altitude must be ≥ 0.");
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
@@ -567,7 +612,7 @@ public sealed class HeadlessSession
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
-            thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt);
+            thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -705,6 +750,60 @@ public sealed class HeadlessSession
         Console.Error.WriteLine(
             string.Create(CultureInfo.InvariantCulture,
                 $"orbit: UT={ut:F3} sma={el.SemiMajorAxis:F3} e={el.Eccentricity:F6} sit={sit}"));
+    }
+
+    /// <summary>
+    /// Plan and execute coplanar circular→circular Hohmann to altitude above body surface.
+    /// Advances vessel UT through both burns; syncs world clock. Rails only.
+    /// </summary>
+    public void ExecuteHohmannToAltitude()
+    {
+        if (_hohmannExecuted)
+            return;
+        if (_hohmannToAlt is not double targetAlt)
+            return;
+        if (_physicsMode)
+            throw new InvalidOperationException("Hohmann transfer requires rails mode (omit --physics).");
+        if (_world.Vessels.Count == 0)
+            throw new InvalidOperationException("No vessel for Hohmann transfer.");
+
+        var body = _bodies[0];
+        for (var i = 0; i < _bodies.Count; i++)
+        {
+            if (_bodies[i].Id == _world.Vessels[0].Vessel.DominantBodyId)
+            {
+                body = _bodies[i];
+                break;
+            }
+        }
+
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new InvalidOperationException("Hohmann requires body equatorial radius > 0.");
+
+        var r2 = R + targetAlt;
+        if (r2 <= 0)
+            throw new InvalidOperationException($"Target radius r2={r2} is not positive.");
+        if (r2 >= body.SphereOfInfluenceRadius)
+            throw new InvalidOperationException(
+                $"Target radius r2={r2} is outside SOI ({body.SphereOfInfluenceRadius}).");
+
+        var vessel = _world.Vessels[0].Vessel;
+        var (_, _, transfer) = HohmannPlanner.Plan(vessel, _bodies, r2);
+        var maxStep = System.Math.Max(1.0, TwoBody.Period(_mu, vessel.Elements.SemiMajorAxis) / 40.0);
+        var final = HohmannPlanner.Execute(vessel, _bodies, _bodyPositions, r2, maxStep);
+
+        _world.ReplaceVessel(0, final);
+        _world.SetUniversalTime(final.UniversalTime);
+        _hohmannExecuted = true;
+
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"hohmann: r1={transfer.Radius1:G17} r2={transfer.Radius2:G17} dv1={transfer.DeltaV1Prograde:G17} dv2={transfer.DeltaV2Prograde:G17} dt={transfer.TransferTime:G17}"));
+        var el = final.Elements;
+        var sit = OrbitSituationClassifier.Classify(el);
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"orbit: UT={final.UniversalTime:F3} sma={el.SemiMajorAxis:F3} e={el.Eccentricity:F6} sit={sit}"));
     }
 
     /// <summary>

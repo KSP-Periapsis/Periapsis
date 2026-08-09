@@ -49,6 +49,8 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
 # rails impulsive Δv (orbital local P/N/R, m/s); SMA rises after burn
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
+# circular→circular Hohmann to altitude (m); rails-only
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-to-alt 400000
 ```
 
 ## Demo content
@@ -125,6 +127,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless atmosphere | `--atmosphere` + demo body atm + synthetic Cd·A |
 | Thruster from MODULE | `demo.engine` isp/massFlow/resource |
 | Impulsive Δv (rails) | `--dv-prograde/normal/radial` + `--dv-at` |
+| Hohmann transfer (rails) | `--hohmann-to-alt` circular→circular |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |

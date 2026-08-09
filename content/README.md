@@ -86,9 +86,21 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 
 # rails impulsive Δv in orbital local frame (prograde / normal / radial-out), m/s
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
+
+# circular→circular Hohmann (altitude m above surface); rails-only
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-to-alt 400000
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Hohmann transfer (rails only)
+
+| Flag | Unit | Meaning |
+|---|---|---|
+| `--hohmann-to-alt` | m | target circular altitude above body surface (`r2 = R + alt`) |
+
+Uses `HohmannPlanner` (two impulsive burns). Requires near-circular departure (`e ≤ 1e-6`). **Incompatible with `--physics`** and with non-zero `--dv-*`. Rejects target radius outside SOI or below surface.  
+stderr: `hohmann: r1=… r2=… dv1=… dv2=… dt=…` then `orbit: UT=… sma=… e=… sit=…` (Δv in m/s, dt in s).
 
 ### Impulsive Δv (rails only)
 
