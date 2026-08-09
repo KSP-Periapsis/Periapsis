@@ -89,6 +89,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Flight VESSEL + dock check | save extract; synthetic docking proximity |
 | Multi-vessel world | shared UT advance; dock/undock; partial FLIGHTSTATE write |
 | Simple thermal | synthetic conv+rad heating; sticky fail |
+| Localization dictionary | autoLOC load; <<n>> format; no Lingoona |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

@@ -47,6 +47,22 @@ dotnet run --project tools/Validate -- --root "<install>" --mode parts
 
 Flight-save **VESSEL** extract lives in `sim/Save` (needs `OrbitConfigMap`); this package remains structure-only for craft/cfg.
 
+## Localization
+
+`Localization/` — dictionary load + positional format (docs/01 §4.4–§4.5, docs/10 §1.7):
+
+```text
+LocalizationDictionary.Load(text)
+TryLookup(lang, key) → found? value : key fallback
+Format(template, args…)   // <<1>> = args[0]; leave <<g:…>> unchanged
+Resolve(lang, valueOrAutoLoc, args…)
+```
+
+- Language nodes may be `en-us` (hyphens). Keys may start with `#`.
+- On load: expand `\n`, `\t`, `\"`, `\\`, `\uXXXX`.
+- Missing key: `TryLookup` → false + key string; `Lookup` → null.
+- **No** Lingoona / gender grammar evaluation.
+
 No game install required for unit tests (string / temp-dir fixtures only).
 
 ## Other

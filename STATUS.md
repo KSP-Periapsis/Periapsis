@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (simple thermal heating)  
+**Brief:** `NEXT.md` (localization dictionary + format)  
 **Date:** 2026-08-09  
-**Prior:** save write-back + undock accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 161 sim green; next brief is localization dictionary.
+**Prior:** simple thermal heating accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,25 +11,23 @@
 
 | Path | Role |
 |---|---|
-| `sim/Thermal/ThermalProfile.cs` | C (J/K), area, ε, T_max, α |
-| `sim/Thermal/ThermalState.cs` | T, sticky IsFailed |
-| `sim/Thermal/ThermalModel.cs` | P_conv, P_rad, Euler step |
-| `tests/.../ThermalModelTests.cs` | vacuum cool, air heat, fail, smoke |
+| `data/Localization/LocalizationDictionary.cs` | Load, lookup, Format, Resolve, Unescape |
+| `tests/.../LocalizationDictionaryTests.cs` | keys, escapes, multi-lang, format, resolve |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/Physics/PoweredPhysics.cs` | `StepCoastThermal` |
-| `sim/README.md` | thermal formulae |
+| `data/README.md` | localization section |
 | `README.md` | status row |
 
 ### Policies
 
-- Synthetic only; not stock Physics.cfg thermal.
-- \(C\) = absolute J/K; \(k_{\mathrm{conv}}\) default \(10^{-4}\); \(T_{\min}=3\,\mathrm{K}\).
-- \(A_{\mathrm{ref}}\) from aero area when set, else radiating area.
-- Overheat → sticky fail; does not destroy vessel or block rails.
+- Missing key: `TryLookup` → false + return key; `Lookup` → null.
+- Escapes on load: `\n`, `\t`, `\"`, `\\`, `\uXXXX`.
+- `<<n>>` 1-based positional; grammar tags left unchanged.
+- Missing arg index → leave `<<n>>` placeholder.
+- No Lingoona evaluation.
 
 ## 2. How to test
 
@@ -40,19 +38,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 65 + sim 161 = **226** (prior 156 + 5 thermal).
+**Counts:** data 76 + sim 161 = **237** (prior 65 data + 11 loc tests).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Stock thermal / shock tables | docs/09 §2.7 | Open; simple model only. |
-| Ablator / multi-part conduction | — | Out of scope. |
+| Lingoona grammar | docs/01 §4.5 / 10 | Explicitly out of scope. |
+| Multi-file dict merge | — | Single text load only. |
 
 ## 4. Skipped
 
-- Stretch A (solar heating)  
-- Stretch B (CLI sfs-vessels)  
-- Stretch C (sit from OrbitSituation)  
+- Stretch A (CLI `--mode loc`)  
+- Stretch B (sit from OrbitSituation)  
+- Stretch C (thermal solar)  
 
 Primary acceptance only.
