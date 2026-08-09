@@ -127,6 +127,75 @@ public static class RailsPropagator
             bodyVelocitiesInertial);
     }
 
+    /// <summary>
+    /// Impulsive burn in the orbital local frame at the current vessel state.
+    /// Builds <see cref="OrbitalBasis"/> from relative (r,v), maps components to inertial,
+    /// then delegates to <see cref="ApplyImpulsiveDeltaV"/>. UT unchanged; r continuous.
+    /// </summary>
+    public static RailsVessel ApplyImpulsiveDeltaVLocal(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        double deltaVPrograde,
+        double deltaVNormal,
+        double deltaVRadial,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
+    {
+        ArgumentNullException.ThrowIfNull(vessel);
+        ArgumentNullException.ThrowIfNull(bodies);
+        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+
+        var byId = IndexBodies(bodies);
+        if (!byId.TryGetValue(vessel.DominantBodyId, out var currentBody))
+            throw new InvalidOperationException($"Unknown dominant body id {vessel.DominantBodyId}.");
+
+        var relative = vessel.RelativeState(currentBody.Mu);
+        var basis = OrbitalBasis.FromState(relative);
+        var dvInertial = basis.ToInertial(deltaVPrograde, deltaVNormal, deltaVRadial);
+        return ApplyImpulsiveDeltaV(vessel, bodies, bodyPositionsInertial, dvInertial, bodyVelocitiesInertial);
+    }
+
+    /// <summary>
+    /// Rails-propagate to the manoeuvre epoch, then apply the node's local-frame impulsive burn.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// When <c>node.UniversalTime &lt; vessel.UniversalTime</c> or <paramref name="maxStep"/> ≤ 0.
+    /// </exception>
+    public static RailsVessel ExecuteManoeuvre(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        ManoeuvreNode node,
+        double maxStep,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
+    {
+        ArgumentNullException.ThrowIfNull(vessel);
+        ArgumentNullException.ThrowIfNull(bodies);
+        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+
+        if (node.UniversalTime < vessel.UniversalTime)
+            throw new ArgumentOutOfRangeException(
+                nameof(node),
+                "Manoeuvre UT is in the past relative to vessel UniversalTime.");
+
+        var atBurn = Propagate(
+            vessel,
+            bodies,
+            bodyPositionsInertial,
+            node.UniversalTime,
+            maxStep,
+            bodyVelocitiesInertial);
+
+        return ApplyImpulsiveDeltaVLocal(
+            atBurn,
+            bodies,
+            bodyPositionsInertial,
+            node.DeltaVPrograde,
+            node.DeltaVNormal,
+            node.DeltaVRadial,
+            bodyVelocitiesInertial);
+    }
+
     private static RailsVessel RebindAtInertial(
         string? name,
         double universalTime,
