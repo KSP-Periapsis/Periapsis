@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (resources + rocket-equation thrust)  
 **Date:** 2026-08-09  
-**Prior:** point-mass physics + rails handoff accepted
+**Prior:** point-mass physics + rails handoff accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 82 sim + 44 data green; next brief is simple atmosphere + drag.
 
 ## 1. Paths added/changed
 

@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** point-mass physics + rails handoff — **accepted** (`STATUS.md`; 73 sim + 44 data green).
+**Previous brief:** resources + rocket-equation thrust — **accepted** (`STATUS.md`; 82 sim + 44 data green).
 
 ---
 
@@ -13,7 +13,7 @@
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths; no game assets in git.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. No inventing stock body constants or stock `flowMode` algorithms (`docs/09` Q4 still open). Use **simple local tank drain** only.
+6. Atmosphere / drag models in this brief are **synthetic design models** for engineering tests. Do **not** claim stock fidelity or load stock body atmosphere tables (`docs/09` Q1 still open).
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -23,86 +23,87 @@
 
 | Area | Notes |
 |---|---|
-| Full rails / manoeuvre / Hohmann stack | `sim/Orbit`, `sim/Vessel` |
-| RK4 physics + FlightSession handoff | `sim/Physics/` |
-| Config parse | `data/Config` — optional for this brief |
+| Rails / manoeuvres / Hohmann | `sim/Orbit`, `sim/Vessel` |
+| RK4 physics, handoff, FlightSession | `sim/Physics/` |
+| Resources + SimpleThruster + PoweredPhysics | `sim/Resources/`, `PoweredPhysics` |
 
-This brief adds **resources + variable-mass thrust**, not more orbital geometry.
+Skim how `a_extra` is applied in physics before wiring drag.
 
 ---
 
-## Primary task — resources + rocket-equation thrust
+## Primary task — simple atmosphere sample + drag force
 
 ### Read
 
-1. `docs/09-simulation-core.md` §1.6 (resource definitions, mass coupling formula), §2.9 (conservation / flow — implement **local tank only**)
-2. `docs/09` §2.2 / existing physics integrator (extra acceleration hook)
-3. Optional: `docs/01` resource table examples as **shape** of definitions (name, density) — do not require loading stock `ResourcesGeneric.cfg` unless you choose stretch B
+1. `docs/09-simulation-core.md` §2.5 (atmosphere sampling shape), §2.6 (drag dimensional skeleton only)
+2. `docs/01` §6 (curve key idea) — **optional**; exponential model is enough for primary
+3. Existing `BodyRecord` (optional radius already exists)
 
-### 1) Resource model **[required]**
+### 1) Atmosphere model **[required]**
 
-Types (names yours):
+Minimal interface, e.g.:
 
 ```text
-ResourceDefinition { Name, Density }  // density in mass per resource unit (same units as docs/09 table conceptually)
-ResourceTank { Definition or name, Amount, MaxAmount }
+Sample(altitude) → { Density, (optional Pressure, Temperature) }
 ```
 
-Vessel / physics mass:
+Implement at least one:
+
+**Exponential (required minimum):**
 
 \[
-m = m_{\mathrm{dry}} + \sum_i \rho_i q_i
+\rho(h) = \rho_0 \exp(-h/H) \quad \text{for } 0 \le h < h_{\mathrm{top}},\quad
+\rho = 0 \text{ for } h \ge h_{\mathrm{top}},\quad
+\text{define } h < 0 \text{ (clamp to } \rho_0 \text{ or sea-level — document)}
 \]
 
-with \(m \ge m_{\min} > 0\) (clamp or throw — document; prefer throw on non-positive dry mass at construction).
+Parameters on a small record attached to a body or passed explicitly: \(\rho_0\), scale height \(H\), top \(h_{\mathrm{top}}\).
+
+Altitude: \(h = \|r\| - R\) using body equatorial radius when set; if radius missing, tests must supply \(R\) or absolute \(\|r\|\) policy — **prefer requiring \(R\)** for atmosphere-enabled bodies.
+
+**Tests:** \(\rho(0)=\rho_0\); \(\rho(h_{\mathrm{top}})=0\) (or at/above); monotone decrease with \(h\).
+
+### 2) Drag acceleration **[required]**
+
+Simple model (no lift, no cubes):
+
+\[
+F_d = -\tfrac{1}{2} \rho \|v_{\mathrm{rel}}\|^2 C_d A \, \hat v_{\mathrm{rel}}
+\qquad
+a_d = F_d / m
+\]
+
+- \(v_{\mathrm{rel}}\): for this brief use **inertial velocity relative to body centre** (no atmosphere co-rotation — document; co-rotation is `[P]` open in docs).  
+- \(C_d, A\): constants on a simple aero profile record.  
+- \(m\): current vessel mass (from `ResourceInventory` if present, else physics mass).
 
 **Tests:**
 
-1. Empty tanks → mass = dry.  
-2. Fill tank → mass increases by \(\rho \times q\).  
-3. Density 0 resource (like electric-style) does not change mass.
-
-### 2) Simple thruster **[required]**
-
-Synthetic constants (SI design, **not** stock claims):
-
-| Symbol | Meaning | Suggested default |
-|---|---|---|
-| \(I_{sp}\) | specific impulse (s) | test-chosen |
-| \(g_0\) | 9.80665 m/s² | fixed standard |
-| \(\dot m\) | propellant mass flow (kg/s) when firing | test-chosen |
-| direction | unit vector inertial **or** prograde at fire time | document |
-
-Thrust magnitude \(F = I_{sp} g_0 \dot m\) (mass flow of **propellant mass**, not resource units).  
-If resource density \(\rho > 0\), resource drain rate \(\dot q = \dot m / \rho\).  
-If \(\rho = 0\), thruster may not use that resource for mass flow (reject or ignore — document).
-
-While firing over a physics step of duration \(\Delta t\):
-
-- Consume \(\min(q, \dot q \Delta t)\) (or integrate consistently if mass varies mid-step — simple **forward Euler on propellant** is OK if documented).  
-- Acceleration \(a_{\mathrm{thrust}} = (F / m) \hat u\) using mass at start of step (or average — document).  
-- If propellant exhausted mid-step, either split the step or zero thrust for full step after empty — pick one; test “stops when empty.”
+1. In vacuum (\(\rho=0\)) drag acceleration is zero.  
+2. Head-on velocity: drag opposes \(v\).  
+3. Doubling \(A\) or \(C_d\) doubles \(\|a_d\|\) at fixed state.  
+4. Higher density (lower altitude) increases drag magnitude.
 
 ### 3) Wire into physics **[required]**
 
-Extend `PhysicsStep` / `FlightSession` (or a small wrapper) so that:
+Each physics step (or powered step):
 
-- Optional thruster can supply \(a_{\mathrm{extra}}\) each step  
-- Mass updates as propellant depletes  
-- Handoff policy still sees near-zero \(a_{\mathrm{extra}}\) when thruster off  
+\[
+a_{\mathrm{extra,total}} = a_{\mathrm{thrust}} + a_{\mathrm{drag}}
+\]
 
-**Tests:**
+(order/sum documented). When thruster off and drag → 0 above atmosphere, handoff-to-rails can still occur under existing policy.
 
-1. **Rocket equation check:** vacuum burn, no gravity (or \(\mu\to 0\) / gravity disabled flag for this test only):  
-   \(\Delta v \approx I_{sp} g_0 \ln(m_0/m_f)\) within a few percent for moderate propellant fraction.  
-2. With gravity on circular orbit, short prograde burn raises \(a\) or energy (assert inequality).  
-3. Tank empties → further steps have zero thrust; amount stays 0.  
-4. Mass after burn matches dry + residual propellant.  
-5. All prior tests green.
+**Integration tests:**
 
-### 4) Docs in tree
+1. Circular orbit **in vacuum** (no atmosphere or \(h > h_{\mathrm{top}}\)): behaviour unchanged vs prior (smoke / reuse tolerance).  
+2. Low circular-ish state **inside** atmosphere with drag, no thrust: specific energy decreases over time (assert energy drop).  
+3. Ballistic suborbital arc with drag falls short of vacuum arc (compare apoapsis or range proxy with same IC).  
+4. All prior tests green.
 
-Update `sim/README.md` with mass formula, \(g_0\), drain policy, and that `flowMode` vessel-wide routing is **not** implemented.
+### 4) Docs
+
+Update `sim/README.md`: atmosphere parameters, drag formula, no co-rotation, not stock.
 
 ### Acceptance
 
@@ -111,29 +112,29 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install required for primary.
+No install.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Parse a minimal `RESOURCE_DEFINITION`-like snippet via config parser into `ResourceDefinition` (name + density only).  
+**A.** Linear interpolate density from a small sorted `(h, ρ)` table (piecewise linear), in addition to exponential.  
 
-**B.** Sibling moon deepest-SOI.  
+**B.** Parse `RESOURCE_DEFINITION` density from a config string snippet into `ResourceDefinition`.  
 
-**C.** Multiple tanks of same resource: drain order = list order (document).
+**C.** Multi-tank drain order = list order for the thruster.
 
 ---
 
 ## Out of scope
 
-- Stock `flowMode` graph algorithms (`STAGE_PRIORITY_FLOW`, etc.)  
-- Cross-feed, staging  
-- Atmosphere / aero / heating  
-- Full engine `atmosphereCurve` Isp  
+- Stock atmosphere curves / body catalogue  
+- Lift, drag cubes, mach curves (`Physics.cfg`)  
+- Heating / ablation  
+- Wind / rotating atmosphere  
 - Unity  
 - Residual `.mu`  
-- Loading stock resource cfg from install (unless stretch A with a **string snippet**, not `--root`)  
+- Full `flowMode` graph  
 
 ---
 
