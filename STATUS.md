@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (multi-vessel Headless + range print + try-dock)  
 **Date:** 2026-08-09  
 **Prior:** Hohmann CLI accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 215 sim green; next brief is Headless FLIGHTSTATE save/load.
 
 ## 1. Paths added/changed
 
@@ -38,7 +38,7 @@ dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
 ```
 
-**Counts:** data 94 + sim 215 = **309**.
+**Counts:** data 94 + sim 215 = **309** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 

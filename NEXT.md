@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** Headless `--hohmann-to-alt` — **accepted** (`STATUS.md`; 94 data + 208 sim green).
+**Previous brief:** multi-vessel Headless — **accepted** (`STATUS.md`; 94 data + 215 sim green).
 
 **Unity:** still deferred.
 
@@ -12,12 +12,13 @@
 
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, `content/`, this file, `README.md`, `STATUS.md`.
-3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths.
-5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Demo content stays **synthetic** (not stock).
-7. Keep **all existing tests green**.
-8. Prefer small commits. No Unity.
+3. No decompiled / reconstructed game sources.  
+4. No hardcoded install paths.  
+5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.  
+6. Demo content stays **synthetic** (not stock).  
+7. Keep **all existing tests green**.  
+8. Prefer small commits. No Unity.  
+9. **Do not write under any game install.** Save files go to cwd, `out/`, or a path the user passes.
 
 ---
 
@@ -25,11 +26,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| Headless is single-vessel only | Second rails vessel in the same World |
-| Multi-vessel World unused on CLI | Relative range / phase print each sample |
-| Dock API unused on CLI | Optional proximity dock attempt |
+| World FLIGHTSTATE write unused on CLI | Headless `--save <path>` |
+| No resume path | Headless `--load <path>` (partial) |
+| Multi-vessel persistence | Save includes all vessels when present |
 
-Not this brief: stock µ, automatic rendezvous guidance, Unity, joints, finite-burn, `forbidsMod`, full save UI.
+Not this brief: full career `.sfs`, roster, contracts, Unity, stock saves as regression corpus (optional smoke only if path passed — do not require install).
 
 ---
 
@@ -37,76 +38,76 @@ Not this brief: stock µ, automatic rendezvous guidance, Unity, joints, finite-b
 
 | Area | Location |
 |---|---|
-| `World.AddVessel`, `TryDock`, `FindDockablePairs` | `sim/World` |
-| `DockingProximity` | sim docking helpers |
-| Relative phase / Hohmann wait | `HohmannPhase` (optional; print-only is enough) |
-| Craft spawn circular | `CraftSpawn` |
-| Headless single craft session | `tools/Headless` |
+| `World.ToFlightStateTree` / serialize | `sim/World/World.cs` |
+| `FlightSave` / vessel extract | `sim/Save` |
+| `ConfigWriter` | `data` config |
+| Multi-vessel Headless | `--target-alt`, dock |
+| ORBIT config map | existing bridge |
 
 ---
 
-## Primary task A — second vessel **[required]**
-
-Add Headless support for a **target** vessel on the same demo body (rails).
-
-Suggested CLI:
+## Primary task A — `--save` **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 20 --dt 10 --target-alt 400000 --target-phase-deg 30
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
+dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 20 --save out/two.cfg
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--target-alt <m>` | If set, spawn a **second** circular vessel at this altitude (same body as primary). |
-| `--target-phase-deg <deg>` | True-anomaly / mean-anomaly offset of target vs primary at spawn (default **0**). Document which anomaly you use. |
+| `--save <path>` | After the run (all steps + post-actions like dock), write partial FLIGHTSTATE text to this path. |
 
 Rules:
 
-1. Primary vessel remains the existing demo craft / probe path (`--craft`, `--alt`, etc.).  
-2. Target may be a lightweight probe (no craft file required) — name it e.g. `Target`.  
-3. Both vessels live in one `World`; `--steps` advance **shared UT** (already World behaviour).  
-4. Incompatible with `--physics` for this brief → **error** if `--target-alt` + `--physics` (keep multi-vessel rails-only).  
-5. Hohmann / impulsive Δv on the **primary only** still allowed when target present (target coasts). Document that burns do not retarget automatically.
+1. Reuse `World` serialization (partial FLIGHTSTATE: UT + VESSEL/ORBIT as already implemented).  
+2. Create parent directories if missing (or document that parent must exist — prefer create).  
+3. stderr once: `save: <path> vessels=N`.  
+4. File must be parseable by existing config parser / `FlightSave` extractors.  
+5. Works for 1 or 2 vessels.
 
 **Tests:**
 
-1. With `--target-alt`, World has **2** vessels after create.  
-2. Different `--target-phase-deg` → different relative angle or separation vs phase 0 (assert distance or phase metric).  
-3. Existing single-vessel tests unchanged (no `--target-alt` ⇒ 1 vessel).
+1. Run session with save to temp path; file exists; contains `FLIGHTSTATE` and at least one `VESSEL`.  
+2. Two-vessel session → two `VESSEL` nodes (or whatever the writer emits today — assert count matches World).  
+3. UT in file matches session UT after steps (within reason).
 
 ---
 
-## Primary task B — relative print **[required]**
+## Primary task B — `--load` **[required]**
 
-When a target exists, each sample line (or a dedicated stderr/stdout channel — document) includes:
-
-- distance between primary and target (m)  
-- optional: relative speed (m/s)  
-- optional: phase angle (deg)
-
-Minimum: **distance** every `--every` sample.
-
-Print once at start: `vessels: 2 primary=… target=…`.
-
-**Test:** distance is finite, ≥ 0; after spawn with large phase offset at same altitude, distance is clearly &gt; 0.
-
----
-
-## Primary task C — optional dock attempt **[required]**
+```text
+dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+```
 
 | Flag | Meaning |
 |---|---|
-| `--try-dock` | After each step (or once when in range), call `World.TryDock` / proximity with documented max distance & rel speed. |
-| `--dock-distance <m>` | Override max distance (pick a default generous for co-located tests, e.g. 100 or 1000 — document). |
+| `--load <path>` | Build World from a previously saved partial FLIGHTSTATE (and body catalogue). |
 
 Rules:
 
-1. Default without `--try-dock`: never dock.  
-2. On success: stderr `dock: ok` once; vessel count becomes 1 (or whatever World does today).  
-3. On fail: do not spam every step — either silent or print once at end `dock: not in range`. Prefer **print once when success**; failures stay quiet unless `--try-dock` and you want a final status line.  
-4. Unit test: two vessels spawned nearly co-located (same alt, phase 0, or after manual placement helper) with loose thresholds → `TryDock` succeeds.  
-   - If same circular state is exactly coincident, that is fine for the test.  
-   - Headless CLI smoke optional.
+1. Load vessels via existing `FlightSave` / snapshot → `RailsVessel` path.  
+2. Still need `--bodies` / demo bodies for µ and radii (save may not embed full BODY table).  
+3. **Incompatible** with `--craft` spawn path for primary: if `--load` is set, do not also require demo craft spawn. Error if `--load` + `--craft` both set (or document load wins — prefer **error** for clarity).  
+4. `--target-alt` + `--load` → error (target already in file or not).  
+5. `--physics` + `--load` → error for this brief (rails-only resume).  
+6. After load, `--steps` advance all vessels; sample lines work; if ≥2 vessels, range print works as today.  
+7. Impulsive Δv / Hohmann on primary (index 0) may work if orbit is near-circular — not required to support Hohmann after load; impulsive Δv nice-to-have. Minimum: **coast steps**.
+
+**Tests:**
+
+1. Save then load round-trip: vessel count equal; primary SMA within tight tolerance of pre-save.  
+2. Load missing file → clear error, non-zero exit.  
+3. `--load` + `--physics` → error.
+
+---
+
+## Primary task C — docs **[required]**
+
+1. README example: save after multi-vessel steps; load and continue.  
+2. State clearly: **partial** FLIGHTSTATE only — not a stock career save.  
+3. Note output is synthetic Periapsis text, safe to commit fixtures if small.
+
+Optional: commit one tiny `content/fixtures/demo-flight-min.cfg` generated by the tool for load-only tests (keep it small).
 
 ---
 
@@ -115,30 +116,28 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
-# two vessels; distance samples non-zero
-
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
-# may dock if co-located within threshold
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
+dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
 ```
 
 ---
 
 ## Stretch (at most one)
 
-**A.** `--hohmann-to-alt` while target present: print range before/after.  
+**A.** `--save` also after dock so post-dock single vessel is what is written. (If save is always end-of-run, this is already true — just test it.)  
 **B.** `forbidsMod` on `@PATCH`.  
-**C.** Headless partial FLIGHTSTATE write of both vessels to a temp path.
+**C.** Round-trip assert on dual-vessel range after load+steps.
 
 ---
 
 ## Out of scope
 
-- Automated rendezvous / chase burns  
-- RCS / soft dock physics  
+- Full stock `.sfs` GAME tree  
+- Loading real install quicksaves as CI requirement  
 - Unity  
-- Stock body µ  
-- Joints / residual `.mu`  
+- Physics resume from save  
+- Residual `.mu` / joints  
 
 ---
 
