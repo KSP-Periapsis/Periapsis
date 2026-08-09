@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (PART catalogue + craft dry mass + CLI)  
+**Brief:** `NEXT.md` (attachment nodes + craft orbit spawn)  
 **Date:** 2026-08-09  
-**Prior:** minimal `.craft` document accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 60 data + 124 sim green; next brief is attachment nodes + craft orbit spawn.
+**Prior:** PART catalogue + craft dry mass + CLI accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,28 +11,26 @@
 
 | Path | Role |
 |---|---|
-| `data/Parts/PartDefinition.cs` | name, mass, title, category + full node |
-| `data/Parts/PartCatalogue.cs` | FromText / file / directory walk |
-| `data/Craft/CraftMassEstimate.cs` | dry-mass sum + missing names |
-| `data/Craft/CraftCorpus.cs` | craft file walk + summarize |
-| `tests/.../PartCatalogueTests.cs` | name/mass, skip missing name, multi, autoLOC |
-| `tests/.../CraftMassEstimateTests.cs` | sum + missing |
-| `tests/.../CraftCorpusTests.cs` | temp-root pass/fail |
+| `data/Parts/AttachmentNode.cs` | node_stack_* / node_attach parse |
+| `sim/Vessel/CraftSpawn.cs` | craft → circular point-mass RailsVessel |
+| `tests/.../AttachmentNodeTests.cs` | 6/7-field, whitespace, ignore non-nodes |
+| `tests/.../CraftSpawnTests.cs` | circular spawn, mass, missing fail |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Validate/Program.cs` | `--mode craft` via CraftDocument; `--mode parts` |
-| `data/README.md` | catalogue + CLI commands |
+| `data/Parts/PartDefinition.cs` | `GetAttachmentNodes()` |
+| `data/README.md` | attachment node note |
+| `sim/README.md` | craft spawn = point mass only |
 | `README.md` | status row |
 
 ### Policies
 
-- PART without `name` → skip (not throw) in catalogue walks.
-- Dry mass: sum catalogue `mass` only; no propellant.
-- Craft CLI: fail == 0 → exit 0; reports total parts on pass files.
-- Parts CLI: isolates per-cfg errors; does not abort whole walk.
+- Attachment: first 3 = position, next 3 = direction, optional 7th = size class.
+- Spawn fails on missing catalogue names (default).
+- `ToCircularOrbit` requires body equatorial radius; `ToCircularOrbitRadius` for absolute \(a\).
+- Mass stored on inventory; pure rails does not use mass for motion.
 
 ## 2. How to test
 
@@ -41,26 +39,21 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-Install (optional):
+No install.
 
-```powershell
-dotnet run --project tools/Validate -- --root "<install>" --mode craft
-dotnet run --project tools/Validate -- --root "<install>" --mode parts
-```
-
-**Counts:** data 60 + sim 124 = **184** (prior 53 data + 7 new).
+**Counts:** data 64 + sim 128 = **192** (prior 60+124; +4 attachment, +4 spawn).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Stock mass unit (tonne vs kg) | docs/01 / 09 | Sum as written; no conversion claim. |
-| Craft → flight spawn | docs/01 §12.6 | Still later. |
+| Attachment compatibility | docs/01 §9 | Out of scope. |
+| Multi-body craft joints | — | Out of scope. |
 
 ## 4. Skipped
 
-- Stretch A (part-count histogram on craft mode) — total parts reported only  
-- Stretch B (resource mass on craft)  
-- Stretch C (RailsVessel from mass)  
+- Stretch A (resource propellant on spawn)  
+- Stretch B (CLI catalogue coverage)  
+- Stretch C (Hohmann after spawn)  
 
 Primary acceptance only.

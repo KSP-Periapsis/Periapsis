@@ -1,0 +1,74 @@
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Data.Tests;
+
+public class AttachmentNodeTests
+{
+    [Fact]
+    public void Seven_field_node_stack_top()
+    {
+        var part = PartDefinition.Parse("""
+            PART
+            {
+            	name = testPod
+            	mass = 1
+            	node_stack_top = 0, 1, 0, 0, 1, 0, 1
+            }
+            """);
+
+        var nodes = part.GetAttachmentNodes();
+        Assert.Single(nodes);
+        var n = nodes[0];
+        Assert.Equal("node_stack_top", n.Key);
+        Assert.Equal(0, n.PosX, precision: 12);
+        Assert.Equal(1, n.PosY, precision: 12);
+        Assert.Equal(0, n.PosZ, precision: 12);
+        Assert.Equal(0, n.DirX, precision: 12);
+        Assert.Equal(1, n.DirY, precision: 12);
+        Assert.Equal(0, n.DirZ, precision: 12);
+        Assert.Equal(1, n.SizeClass);
+    }
+
+    [Fact]
+    public void Six_field_form_without_size()
+    {
+        Assert.True(AttachmentNode.TryParse(
+            "node_attach",
+            " -0.5, 0, 0, -1, 0, 0 ",
+            out var n));
+        Assert.Equal(-0.5, n.PosX, precision: 12);
+        Assert.Equal(-1, n.DirX, precision: 12);
+        Assert.Null(n.SizeClass);
+    }
+
+    [Fact]
+    public void Whitespace_after_commas_tolerated()
+    {
+        Assert.True(AttachmentNode.TryParse(
+            "node_stack_bottom",
+            "0,  -0.0275,  0,  0,  -1,  0,  0",
+            out var n));
+        Assert.Equal(-0.0275, n.PosY, precision: 12);
+        Assert.Equal(-1, n.DirY, precision: 12);
+        Assert.Equal(0, n.SizeClass);
+    }
+
+    [Fact]
+    public void Non_node_keys_ignored()
+    {
+        var part = PartDefinition.Parse("""
+            PART
+            {
+            	name = x
+            	mass = 1
+            	attachRules = 1,1,1,1,1
+            	node_stack_top = 0,1,0,0,1,0,1
+            	cost = 100
+            }
+            """);
+
+        var nodes = part.GetAttachmentNodes();
+        Assert.Single(nodes);
+        Assert.Equal("node_stack_top", nodes[0].Key);
+    }
+}

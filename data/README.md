@@ -31,8 +31,10 @@ CraftMassEstimate.EstimateDryMass(craft, catalogue)
 |---|---|
 | `PartDefinition` | name, optional mass/title/category, full node |
 | `PartCatalogue` | FromText / FromConfigFile / FromDirectory (isolates cfg errors) |
+| `AttachmentNode` | `node_stack_*` / `node_attach`: pos(3)+dir(3)+optional size |
 
-Missing `name` → skip (not an error). Titles like `#autoLOC_…` kept raw.
+Missing `name` → skip (not an error). Titles like `#autoLOC_…` kept raw.  
+`PartDefinition.GetAttachmentNodes()` parses §7.1 fields (whitespace after commas OK).
 
 **Not supported:** editor UI, attachment snapping, localization expand, flight spawn.
 

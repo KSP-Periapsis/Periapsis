@@ -23,6 +23,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Resource def from config | `Config.ResourceDefinitionConfig` |
 | Body catalogue from config | `Config.BodyCatalogueConfig` |
 | On-rails vessel | `Vessel.RailsVessel` |
+| Craft → circular rails spawn | `Vessel.CraftSpawn` (point mass only) |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
@@ -86,6 +87,15 @@ T_t=\pi\sqrt{a_t^3/\mu}
 \]
 
 Positive Δv = prograde. Inward transfers produce negative (retrograde) components. Equal radii rejected.
+
+### Craft spawn (point-mass rails only)
+
+`CraftSpawn.ToCircularOrbit(craft, partCatalogue, body, altitude, ut)`:
+
+- Resolves craft instance ids via `GetPartName` → catalogue; **fails** if any type is missing (unless `allowMissingParts`).
+- Dry mass from `CraftMassEstimate` → `ResourceInventory` (rails motion does not use mass).
+- Single circular orbit: \(a = R + h\), \(e = 0\), dominant body = `body.Id`.
+- **Not** multi-body structural craft / joints / attachment assembly.
 
 ### Relative phase (coplanar circular)
 

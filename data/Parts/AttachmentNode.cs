@@ -1,0 +1,94 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+
+namespace Periapsis.Data.Parts;
+
+/// <summary>
+/// Attachment point from a PART pair <c>node_stack_*</c> or <c>node_attach</c> (docs/01 §7.1).
+/// Six or seven comma-separated numbers: position (3) + direction (3) + optional size class.
+/// Compatibility rules are out of scope.
+/// </summary>
+public readonly record struct AttachmentNode(
+    string Key,
+    double PosX,
+    double PosY,
+    double PosZ,
+    double DirX,
+    double DirY,
+    double DirZ,
+    int? SizeClass)
+{
+    public (double X, double Y, double Z) Position => (PosX, PosY, PosZ);
+    public (double X, double Y, double Z) Direction => (DirX, DirY, DirZ);
+
+    /// <summary>True for keys <c>node_attach</c> or starting with <c>node_stack_</c>.</summary>
+    public static bool IsAttachmentKey(string key)
+    {
+        if (string.IsNullOrEmpty(key))
+            return false;
+        if (string.Equals(key, "node_attach", StringComparison.Ordinal))
+            return true;
+        return key.StartsWith("node_stack_", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Parse a raw value into an attachment node. Returns false if fewer than 6 numbers or non-numeric fields.
+    /// </summary>
+    public static bool TryParse(string key, string rawValue, out AttachmentNode node)
+    {
+        node = default;
+        if (!IsAttachmentKey(key))
+            return false;
+
+        var parts = rawValue.Split(',');
+        if (parts.Length < 6)
+            return false;
+
+        if (!TryDouble(parts[0], out var px)
+            || !TryDouble(parts[1], out var py)
+            || !TryDouble(parts[2], out var pz)
+            || !TryDouble(parts[3], out var dx)
+            || !TryDouble(parts[4], out var dy)
+            || !TryDouble(parts[5], out var dz))
+            return false;
+
+        int? size = null;
+        if (parts.Length >= 7)
+        {
+            var s = parts[6].Trim();
+            if (s.Length > 0)
+            {
+                if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var sd))
+                    return false;
+                size = (int)System.Math.Round(sd);
+            }
+        }
+
+        node = new AttachmentNode(key, px, py, pz, dx, dy, dz, size);
+        return true;
+    }
+
+    /// <summary>All attachment nodes from a PART definition's pairs (document order; invalid lines skipped).</summary>
+    public static IReadOnlyList<AttachmentNode> ParseAll(PartDefinition part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        return ParseAll(part.SourceNode);
+    }
+
+    /// <summary>All attachment nodes from a config node pairs (document order).</summary>
+    public static IReadOnlyList<AttachmentNode> ParseAll(ConfigNode partNode)
+    {
+        ArgumentNullException.ThrowIfNull(partNode);
+        var list = new List<AttachmentNode>();
+        foreach (var pair in partNode.Pairs)
+        {
+            if (TryParse(pair.Key, pair.Value, out var n))
+                list.Add(n);
+        }
+
+        return list;
+    }
+
+    private static bool TryDouble(string raw, out double value) =>
+        double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+}

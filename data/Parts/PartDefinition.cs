@@ -43,6 +43,12 @@ public sealed class PartDefinition
     public ConfigNode SourceNode { get; }
 
     /// <summary>
+    /// Attachment points from <c>node_stack_*</c> / <c>node_attach</c> pairs (docs/01 §7.1).
+    /// Invalid or non-node keys are ignored.
+    /// </summary>
+    public IReadOnlyList<AttachmentNode> GetAttachmentNodes() => AttachmentNode.ParseAll(this);
+
+    /// <summary>
     /// Try map a <c>PART</c> node. Missing or empty <c>name</c> → <c>false</c> (skip policy for catalogue walks).
     /// </summary>
     public static bool TryParse(ConfigNode node, out PartDefinition? definition)
