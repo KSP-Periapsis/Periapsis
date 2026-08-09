@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** PART RESOURCE → inventory + Headless physics burn — **accepted** (`STATUS.md`; 90 data + 182 sim green).
+**Previous brief:** dual-mode handoff + StagePriority + ActivateStage — **accepted** (`STATUS.md`; 90 data + 189 sim green).
 
 **Unity:** still deferred.
 
@@ -25,11 +25,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| Headless physics never returns to rails | Wire existing dual-mode handoff after burn/coast |
-| StagePriority only unit-tested | Staged demo tanks + Headless / API path that drains stage-1 first |
-| FlightSession underused | Prefer it (or equivalent) over ad-hoc Headless loops |
+| Headless physics is vacuum-only | Optional atmosphere + drag from demo body fields |
+| Patch engine ignores mod gates | `needsMod` / present-mod set |
+| Thruster constants only in Headless | Optional: thruster params from demo PART (stretch) |
 
-Not this brief: stock µ, joints, shaders, full flowMode graph, residual `.mu`, Unity, `needsMod`.
+Not this brief: stock µ, joints, shaders, full flowMode graph, residual `.mu`, Unity, full staging tree.
 
 ---
 
@@ -37,95 +37,75 @@ Not this brief: stock µ, joints, shaders, full flowMode graph, residual `.mu`, 
 
 | Area | Location |
 |---|---|
-| Wet craft spawn + tanks | `CraftResourceBuilder`, `CraftSpawn` |
-| `ResourceFlowMode.StagePriority` + `CurrentStage` | `sim/Resources` |
-| `FlightSession`, `HandoffPolicy`, `PhysicsState.ToRails` | `sim/Physics` |
-| Headless `--physics` / `--burn-seconds` | `tools/Headless` |
-| Demo wet craft (5.9 kg) | `content/demo-*` |
+| `ExponentialAtmosphere`, `AeroProfile`, `PoweredPhysics` | `sim/Aero`, `sim/Physics` |
+| Demo body 2: `atmRho0`, `atmScaleHeight`, `atmTop` | `content/demo-bodies.cfg` |
+| Body catalogue → sim records | `sim/Config` / body map |
+| `FlightSession` dual-mode + handoff | Headless already uses it |
+| `@PATCH` set/insert/delete | `data/Patch` |
 
 ---
 
-## Primary task A — dual-mode handoff in Headless **[required]**
+## Primary task A — Headless atmosphere **[required]**
 
-Headless physics mode today burns then coasts forever in RK4. Close the loop with code that **already exists**:
+Demo body **id=2** already has atmosphere keys. Wire them into physics mode.
 
-1. After burn ends (sim time ≥ `--burn-seconds`), keep stepping in physics **or** attempt rails handoff.  
-2. Use `FlightSession.TryHandoffToRails` (or the same criteria as `HandoffPolicy`) when extra acceleration is ~0 (vacuum coast, thruster off).  
-3. Once on rails, further steps use Kepler / `RailsVessel` (or `FlightSession` rails branch) — not RK4.  
-4. Print mode once on transition, e.g. `mode: physics` → `mode: rails` (stderr or stdout; document which).
-
-CLI (keep existing flags; add only if needed):
-
-```text
-dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
-# first 5 s: physics + thrust; then coast; handoff to rails when policy allows
-```
-
-Optional flag (only if it simplifies tests):
+1. When loading bodies, if the active body has atmosphere parameters, build `ExponentialAtmosphere` (existing helper).  
+2. Headless flag:
 
 | Flag | Meaning |
 |---|---|
-| `--no-handoff` | Stay in physics for the whole run (regression / debug). Default = handoff enabled when `--physics`. |
+| `--atmosphere` | Enable atm + drag during `--physics` (requires body with atm fields). |
+| (default) | Vacuum physics (current behaviour — keep tests stable). |
+
+3. Need an `AeroProfile` for drag: fixed demo constants in Headless/README is fine for this brief, e.g. Cd·A product documented as synthetic.  
+4. Low-altitude smoke: spawn with `--alt` well inside the atmosphere (e.g. 10_000 m or 20_000 m — pick one that is clearly &lt; `atmTop`), `--physics --atmosphere --no-handoff`, coast or short burn; speed/energy should differ from the same run **without** `--atmosphere` (unit test comparing two short coasts is enough).  
+5. High altitude / vacuum: `--alt 200000 --atmosphere` should behave like vacuum (ρ ≈ 0); existing handoff tests stay valid.  
+6. If `--atmosphere` is set but body has no atm fields → clear error message, non-zero exit (or skip with warning — prefer **error** so misuse is obvious).
 
 **Tests:**
 
-1. Physics burn then coast: after handoff, vessel is on rails; subsequent steps do not require thruster; no throw.  
-2. During burn (or with thruster accel above threshold), handoff is **denied** if you expose `TryHandoff` directly — cover via unit test on `FlightSession` / policy if not already covered.  
-3. Existing rails-only and physics-burn mass-drop tests still pass.
+1. Body 2 builds a non-null atmosphere model from committed `demo-bodies.cfg`.  
+2. Low-alt coast with atmosphere loses more speed (or has higher |a_drag|) than vacuum twin over the same steps.  
+3. Default Headless paths (no `--atmosphere`) unchanged.
 
 ---
 
-## Primary task B — staged tanks + StagePriority path **[required]**
+## Primary task B — patch `needsMod` **[required]**
 
-Make StagePriority visible outside pure unit tests.
-
-### Content
-
-Extend synthetic demo (still not stock):
-
-1. Split propellant across **two** tanks with different `stage` values, e.g.:
-   - stage **1** tank: 30 units LiquidFuel  
-   - stage **0** tank: 50 units LiquidFuel  
-   (total still 80 units → same wet mass 5.9 if density 0.005)  
-2. Ways that work: second `RESOURCE` on `demo.fuelTank`, or a third PART + craft link, or instance-level RESOURCE on the craft. Prefer the smallest edit that yields two tanks with `stage` 1 and 0.  
-3. Document stage meaning in `content/README.md`.
-
-### API / Headless
-
-1. Spawn inventory with `CurrentStage = 1` by default for this demo (or set via flag).  
-2. Drain / thruster path uses **`StagePriority`** when requested:
-   - Headless: `--flow-mode StagePriority` (accept also `STAGE_PRIORITY_FLOW`)  
-   - Default may remain `AllVessel` so old tests keep mass-drop behaviour stable — **or** switch demo default to StagePriority if you update tests accordingly. Document the choice.  
-3. While `CurrentStage == 1` and firing, **stage-1 tank drains before stage-0**.
-
-**Tests:**
-
-1. Build demo inventory: two LiquidFuel tanks, stages 1 and 0, amounts 30 and 50 (or your chosen split).  
-2. `Drain` / thruster with `StagePriority` and `CurrentStage = 1`: stage-1 amount decreases first; stage-0 untouched until stage-1 empty (or until stage changes).  
-3. Optional Headless smoke: `--physics --burn-seconds 2 --flow-mode StagePriority` with committed content; assert stage-1 prop decreased (unit test calling the same session builder is enough — no need to scrape CLI stdout if awkward).
-
----
-
-## Primary task C — optional stage drop hook **[required, minimal]**
-
-Expose one staging bookkeeping step usable by tests (Headless flag optional):
-
-- Given inventory + current stage, **jettison** tanks belonging to stages **>** new stage (or == old stage — pick one rule and document it) and drop a documented dry mass, then set `CurrentStage` lower.  
-- Reuse `ResourceInventory.Jettison` + `WithCurrentStage`.  
-- **Do not** implement full craft tree split / decoupler modules.
-
-Suggested rule (design subset):
+Periapsis `@PATCH` is **not** ModuleManager. Add a small first-party gate:
 
 ```text
-ActivateStage(inv, droppedDryMass):
-  newStage = CurrentStage - 1  (if CurrentStage > 0)
-  remove tanks with Stage > newStage   # e.g. drop stage-1 tanks when going 1 → 0
-  inv = inv.Jettison(droppedDryMass, those indices).WithCurrentStage(newStage)
+@PATCH
+{
+  id = demo-gate
+  needsMod = SomeMod   // optional; may appear multiple times → all required (AND)
+  // or: needsMod = ModA,ModB  — pick one syntax and document it
+
+  EDIT { ... }
+}
 ```
 
-**Test:** start CurrentStage=1 with stage-1 and stage-0 tanks; after activate, only stage-0 tanks remain; dry mass reduced by the jettison amount you chose (can be 0.0 dry drop if you only remove empty tanks — still test tank removal).
+Requirements:
 
-Headless `--activate-stage-at T` is **stretch** (see below), not required if unit tests cover the helper.
+1. Parse `needsMod` on the `@PATCH` node (single value, repeated keys, or comma-list — **one** documented form).  
+2. `PatchEngine.Apply(..., IReadOnlySet<string> presentMods)` (or equivalent overload):
+   - If patch has no `needsMod` → apply as today.  
+   - If any required mod is **missing** from `presentMods` → **skip** the whole patch (do not apply EDITs); record skipped id/reason on the result.  
+   - If all present → apply.  
+3. Default overload without mod set treats presentMods as empty (so gated patches skip) **or** as “no gating” — pick one, document it, test it. Prefer: **empty presentMods ⇒ gated patches skip** (safe default).  
+4. Unit tests: apply with mod present → edit lands; without mod → document unchanged + skip recorded.
+
+Optional: `forbidsMod` is **out of scope**.
+
+---
+
+## Primary task C — document + minimal demo patch fixture **[required]**
+
+1. Update `data/README.md` (or patch section) with `needsMod` syntax.  
+2. Add a tiny committed fixture under `content/` or `tests/.../fixtures/`:
+   - base cfg + `@PATCH` with `needsMod` that changes one value  
+   - tests load fixture text (no install path).  
+3. README one-liner under Headless for `--atmosphere`.
 
 ---
 
@@ -134,28 +114,27 @@ Headless `--activate-stage-at T` is **stretch** (see below), not required if uni
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
 dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
-# expect: mass drop while burning, then mode: rails (or equivalent) while coasting
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 ```
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Headless `--activate-stage-at <UT>` during physics burn.  
-**B.** Patch `needsMod` gate.  
-**C.** Atmosphere on during Headless physics when demo body has scale height (use existing atm helpers).
+**A.** Headless `--activate-stage-at <UT>` during physics.  
+**B.** Thruster Isp / ṁ / resource name from a PART `MODULE { name = demo.engine ... }` in `demo-parts.cfg` instead of Headless constants.  
+**C.** `forbidsMod` opposite gate.
 
 ---
 
 ## Out of scope
 
-- Full stock flowMode / crossfeed graph  
-- Jointed craft / decoupler PART modules as physics bodies  
-- Unity  
-- Stock body µ  
+- Stock atmosphere curves / body µ extract  
+- Full MM compatibility  
+- Unity / joints / shaders  
 - Residual `.mu`  
+- Crossfeed graph  
 
 ---
 

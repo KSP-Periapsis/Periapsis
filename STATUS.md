@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (dual-mode handoff + StagePriority demo + ActivateStage)  
 **Date:** 2026-08-09  
 **Prior:** PART RESOURCE + physics burn accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 189 sim green; next brief is Headless atmosphere + patch `needsMod`.
 
 ## 1. Paths added/changed
 
@@ -44,7 +44,7 @@ dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-second
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 ```
 
-**Counts:** data 90 + sim 189 = **279**.
+**Counts:** data 90 + sim 189 = **279** (orchestrator re-ran: 0 failed).
 
 Expect: mass drop for 5 s, then stderr `mode: rails`, stdout lines with `mode=Rails`.
 
