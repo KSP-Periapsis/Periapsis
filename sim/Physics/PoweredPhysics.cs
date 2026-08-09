@@ -87,13 +87,15 @@ public static class PoweredPhysics
         if (tankIdx < 0)
             throw new InvalidOperationException($"No tank for propellant '{thruster.PropellantName}'.");
 
-        var tank = inventory.Tanks[tankIdx];
-        if (tank.Definition.Density <= 0)
+        // Density from first matching tank (multi-tank same resource assumes shared density).
+        var density = inventory.Tanks[tankIdx].Definition.Density;
+        if (density <= 0)
             throw new InvalidOperationException(
                 $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
 
-        var propMassAvailable = tank.ContentsMass;
-        if (propMassAvailable <= 0 || tank.Amount <= 0)
+        // Multi-tank: sum all matching tanks (list-order drain empties earlier tanks first).
+        var propMassAvailable = inventory.PropellantMass(thruster.PropellantName);
+        if (propMassAvailable <= 0)
         {
             var mass = inventory.TotalMass;
             var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
@@ -113,9 +115,9 @@ public static class PoweredPhysics
         // Burn segment
         var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile);
 
-        // Drain propellant mass → resource units
+        // Drain propellant mass → resource units (walks tanks in list order)
         var propMassBurned = mDot * tFire;
-        var unitsBurned = propMassBurned / tank.Definition.Density;
+        var unitsBurned = propMassBurned / density;
         var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned);
 
         afterBurn = afterBurn with { Mass = invAfter.TotalMass };

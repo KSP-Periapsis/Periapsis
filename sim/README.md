@@ -135,7 +135,7 @@ m = m_{\mathrm{dry}} + \sum_i \rho_i q_i,\quad m_{\mathrm{dry}} > 0
 \]
 
 - Density 0 resources do not add mass.
-- **No** vessel-wide `flowMode` routing — first matching tank by name only.
+- **No** vessel-wide `flowMode` graph. Drain is **list order** among tanks sharing the same resource name: earlier tanks empty before later ones (`ResourceInventory.Drain` / thruster propellant mass = sum of matching tanks).
 
 Rocket thruster (SI design, **not** stock):
 
@@ -145,9 +145,21 @@ F = I_{sp}\, g_0\, \dot m,\quad g_0 = 9.80665\,\mathrm{m/s^2}
 
 - \(\dot q = \dot m / \rho\) for \(\rho > 0\); \(\rho \le 0\) propellant rejected for mass thrusters.
 - Acceleration \(a = (F/m)\,\hat u\) with **mass at start of burn segment**.
-- Drain: forward Euler; if propellant runs out mid-step, **split**: fire until empty, then coast remainder.
+- Drain: forward Euler across tanks in list order; if propellant runs out mid-step, **split**: fire until empty, then coast remainder.
 - Direction: fixed inertial unit vector, or prograde (\(\hat v\)) at fire time.
 - `PoweredPhysics.Step` / `FlightSession.AdvancePowered`; \(\mu = 0\) disables gravity (vacuum Δv tests).
+
+### Staging / jettison (bookkeeping only)
+
+`ResourceInventory.Jettison(dryMassToDrop, tankIndicesToRemove)`:
+
+- Decreases dry mass; removes listed tanks (and their remaining propellant mass).
+- Remaining dry mass must stay **> 0**.
+- **No** part graph, decoupler modules, or staging UI — mass/tank cut only (docs/09 §2.8 shape).
+
+### Ascent smoke (synthetic composition)
+
+`AscentSmokeTests` glues powered burn + exponential drag + multi-tank drain + optional booster jettison + rails handoff + one circularise Δv. Fixtures (μ, R, h_top, Isp, …) are documented in the test; not a stock launch.
 
 ## Atmosphere + drag (synthetic)
 
