@@ -156,7 +156,21 @@ public static class RailsPropagator
     }
 
     /// <summary>
+    /// Same physics as <see cref="ExecuteManoeuvre"/>: propagate to node UT, apply local burn.
+    /// Does not mutate <paramref name="vessel"/> (returns a new <see cref="RailsVessel"/>).
+    /// </summary>
+    public static RailsVessel PreviewManoeuvre(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        ManoeuvreNode node,
+        double maxStep,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null) =>
+        ApplyManoeuvreCore(vessel, bodies, bodyPositionsInertial, node, maxStep, bodyVelocitiesInertial);
+
+    /// <summary>
     /// Rails-propagate to the manoeuvre epoch, then apply the node's local-frame impulsive burn.
+    /// Shares one code path with <see cref="PreviewManoeuvre"/> (input vessel is never mutated).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// When <c>node.UniversalTime &lt; vessel.UniversalTime</c> or <paramref name="maxStep"/> ≤ 0.
@@ -167,7 +181,16 @@ public static class RailsPropagator
         IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
         ManoeuvreNode node,
         double maxStep,
-        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null) =>
+        ApplyManoeuvreCore(vessel, bodies, bodyPositionsInertial, node, maxStep, bodyVelocitiesInertial);
+
+    private static RailsVessel ApplyManoeuvreCore(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        ManoeuvreNode node,
+        double maxStep,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial)
     {
         ArgumentNullException.ThrowIfNull(vessel);
         ArgumentNullException.ThrowIfNull(bodies);

@@ -19,6 +19,8 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | `ORBIT` node ↔ elements | `Config.OrbitConfigMap` |
 | On-rails vessel | `Vessel.RailsVessel` |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
+| Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
+| Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
 | Orbital local basis | `Orbit.OrbitalBasis` |
 | Situation label | `Orbit.OrbitSituation` |
 
@@ -56,10 +58,25 @@ then the existing inertial burn path applies (\(r\) fixed, \(v^+ = v^- + \Delta 
 Step / Propagate                         → time advance with SOI re-select
 ApplyImpulsiveDeltaV(…, Δv_inertial)
 ApplyImpulsiveDeltaVLocal(…, dVp, dVn, dVr)
-ExecuteManoeuvre(…, ManoeuvreNode, maxStep)
-  → Propagate to node.UT (error if node.UT < vessel.UT)
-  → local impulsive burn; result UT == node.UT
+PreviewManoeuvre / ExecuteManoeuvre      → same physics; never mutates input vessel
+HohmannTransfer.Plan(μ, r1, r2)          → Δv₁, Δv₂ (signed prograde), a_t, T_t
+HohmannPlanner.Plan / Execute            → two nodes; burn1 at UT, burn2 at UT+T_t
 ```
+
+### Hohmann (circular → circular, coplanar)
+
+\[
+a_t=(r_1+r_2)/2,\quad
+v_{c,i}=\sqrt{\mu/r_i},\quad
+v_{t,i}=\sqrt{\mu(2/r_i-1/a_t)}
+\]
+\[
+\Delta v_1=v_{t,1}-v_{c,1},\quad
+\Delta v_2=v_{c,2}-v_{t,2},\quad
+T_t=\pi\sqrt{a_t^3/\mu}
+\]
+
+Positive Δv = prograde. Inward transfers produce negative (retrograde) components. Equal radii rejected.
 
 ## ORBIT wire format (docs/09 §1.3, docs/01 §12.5)
 

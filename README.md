@@ -73,7 +73,8 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | ORBIT config bridge | `OrbitConfigMap` via `data` config types |
 | Rails vessel step | single step + multi-step `Propagate` |
 | Impulsive Δv | inertial + orbital-local (P/N/R) burns |
-| Manoeuvre node | rails to UT then local impulsive burn |
+| Manoeuvre node | preview/execute; rails to UT then burn |
+| Hohmann (circular) | plan Δv + two-node execute |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.
