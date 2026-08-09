@@ -213,4 +213,142 @@ public class PatchEngineTests
         var pod = result.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod"));
         Assert.Equal("3", pod.GetValues("mass")[0]);
     }
+
+    [Fact]
+    public void NeedsMod_present_applies_edit()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = gated
+            	needsMod = SomeMod
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 9
+            	}
+            }
+            """;
+
+        var mods = new HashSet<string>(StringComparer.Ordinal) { "SomeMod" };
+        var result = PatchEngine.Apply(baseTree, new[] { patch }, mods);
+        Assert.Empty(result.SkippedPatches);
+        var pod = result.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod"));
+        Assert.Equal("9", pod.GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void NeedsMod_missing_skips_patch()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = gated
+            	needsMod = SomeMod
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 9
+            	}
+            }
+            """;
+
+        // Default presentMods empty → skip
+        var result = PatchEngine.Apply(baseTree, new[] { patch });
+        Assert.Single(result.SkippedPatches);
+        Assert.Contains("SomeMod", result.SkippedPatches[0]);
+        var pod = result.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod"));
+        Assert.Equal("0.8", pod.GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void NeedsMod_comma_list_requires_all()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = multi
+            	needsMod = ModA, ModB
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 4
+            	}
+            }
+            """;
+
+        var onlyA = new HashSet<string>(StringComparer.Ordinal) { "ModA" };
+        var skip = PatchEngine.Apply(baseTree, new[] { patch }, onlyA);
+        Assert.NotEmpty(skip.SkippedPatches);
+        Assert.Equal("0.8", skip.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+
+        var both = new HashSet<string>(StringComparer.Ordinal) { "ModA", "ModB" };
+        var ok = PatchEngine.Apply(baseTree, new[] { patch }, both);
+        Assert.Empty(ok.SkippedPatches);
+        Assert.Equal("4", ok.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void NeedsMod_fixture_files_load()
+    {
+        var basePath = FindFixture("needsmod-base.cfg");
+        var patchPath = FindFixture("needsmod-patch.cfg");
+        var baseTree = ConfigParser.Parse(File.ReadAllText(basePath)).File!;
+        var patchText = File.ReadAllText(patchPath);
+
+        var docs = PatchDocument.ParseAll(patchText);
+        Assert.Single(docs);
+        Assert.Equal("demo-gate", docs[0].Id);
+        Assert.Equal(new[] { "DemoMod" }, docs[0].NeedsMods);
+
+        var without = PatchEngine.Apply(baseTree, new[] { patchText });
+        Assert.NotEmpty(without.SkippedPatches);
+        Assert.Equal("1.0", without.Tree.Nodes.First().GetValues("mass")[0]);
+
+        var with = PatchEngine.Apply(
+            baseTree, new[] { patchText }, new HashSet<string>(StringComparer.Ordinal) { "DemoMod" });
+        Assert.Empty(with.SkippedPatches);
+        Assert.Equal("2.5", with.Tree.Nodes.First().GetValues("mass")[0]);
+    }
+
+    private static string FindFixture(string fileName)
+    {
+        foreach (var c in new[]
+                 {
+                     Path.Combine(Directory.GetCurrentDirectory(), "content", "fixtures", fileName),
+                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "fixtures", fileName)),
+                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "content", "fixtures", fileName)),
+                 })
+        {
+            if (File.Exists(c))
+                return c;
+        }
+
+        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+        while (dir is not null)
+        {
+            var p = Path.Combine(dir.FullName, "content", "fixtures", fileName);
+            if (File.Exists(p))
+                return p;
+            dir = dir.Parent;
+        }
+
+        throw new FileNotFoundException($"content/fixtures/{fileName} not found.");
+    }
 }
+

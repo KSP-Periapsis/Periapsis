@@ -43,6 +43,8 @@ dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-cra
 # vacuum physics burn then dual-mode handoff to rails
 dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
+# atmosphere + drag inside demo body scale height
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
 ```
 
 ## Demo content
@@ -116,8 +118,10 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | PART RESOURCE → tanks | CraftResourceBuilder + wet spawn inventory |
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
 | Headless physics burn | `--physics --burn-seconds`; dual-mode → rails |
+| Headless atmosphere | `--atmosphere` + demo body atm + synthetic Cd·A |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage` (jettison tanks) |
+| Patch needsMod | gated `@PATCH` skip when mod absent |
 | Orbit situation | BoundEllipse / Escaping classifier |
 | Headless craft path | demo craft spawn; wet mass print |
 

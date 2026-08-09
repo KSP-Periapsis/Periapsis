@@ -74,7 +74,12 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-second
 
 # StagePriority drain
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
+
+# low-altitude atmosphere + drag (body 2 atm fields; synthetic Cd=0.2, A=0.001 m²)
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
 ```
+
+`--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
 
 Mode transitions are printed on **stderr** as `mode: physics` / `mode: rails`.
 

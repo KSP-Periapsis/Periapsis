@@ -2,22 +2,30 @@ using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Patch;
 
-/// <summary>Result of applying patches: new tree + non-fatal warnings.</summary>
+/// <summary>Result of applying patches: new tree + non-fatal warnings + skipped gated patches.</summary>
 public sealed class PatchApplyResult
 {
-    public PatchApplyResult(ConfigFile tree, IReadOnlyList<string> warnings)
+    public PatchApplyResult(
+        ConfigFile tree,
+        IReadOnlyList<string> warnings,
+        IReadOnlyList<string>? skippedPatches = null)
     {
         Tree = tree ?? throw new ArgumentNullException(nameof(tree));
         Warnings = warnings ?? Array.Empty<string>();
+        SkippedPatches = skippedPatches ?? Array.Empty<string>();
     }
 
     public ConfigFile Tree { get; }
     public IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>Human-readable skip records, e.g. <c>[demo-gate] skipped: missing mod 'SomeMod'</c>.</summary>
+    public IReadOnlyList<string> SkippedPatches { get; }
 }
 
 /// <summary>
 /// Minimal Periapsis config patch engine (docs/12 subset). Not ModuleManager-compatible.
 /// Non-destructive deep copy; zero matches warn, do not throw.
+/// Optional <c>needsMod</c> gates: all listed mods must be present (AND).
 /// </summary>
 public static class PatchEngine
 {
@@ -28,8 +36,12 @@ public static class PatchEngine
 
     /// <summary>
     /// Apply patch documents (as text) in list order to a deep copy of <paramref name="baseTree"/>.
+    /// <paramref name="presentMods"/> empty/null ⇒ gated patches skip (safe default).
     /// </summary>
-    public static PatchApplyResult Apply(ConfigFile baseTree, IEnumerable<string> patchTextsInOrder)
+    public static PatchApplyResult Apply(
+        ConfigFile baseTree,
+        IEnumerable<string> patchTextsInOrder,
+        IReadOnlySet<string>? presentMods = null)
     {
         ArgumentNullException.ThrowIfNull(baseTree);
         ArgumentNullException.ThrowIfNull(patchTextsInOrder);
@@ -41,26 +53,56 @@ public static class PatchEngine
                 patches.Add(p);
         }
 
-        return Apply(baseTree, patches);
+        return Apply(baseTree, patches, presentMods);
     }
 
-    /// <summary>Apply parsed patches in order to a deep copy of the base tree.</summary>
-    public static PatchApplyResult Apply(ConfigFile baseTree, IReadOnlyList<PatchDocument> patches)
+    /// <summary>
+    /// Apply parsed patches in order to a deep copy of the base tree.
+    /// Default overload (no mod set) treats present mods as empty: gated patches are skipped.
+    /// </summary>
+    public static PatchApplyResult Apply(ConfigFile baseTree, IReadOnlyList<PatchDocument> patches) =>
+        Apply(baseTree, patches, presentMods: null);
+
+    /// <summary>
+    /// Apply patches. If a patch lists <see cref="PatchDocument.NeedsMods"/>, every name must appear
+    /// in <paramref name="presentMods"/> (ordinal). Missing any → skip whole patch; record in
+    /// <see cref="PatchApplyResult.SkippedPatches"/>.
+    /// </summary>
+    public static PatchApplyResult Apply(
+        ConfigFile baseTree,
+        IReadOnlyList<PatchDocument> patches,
+        IReadOnlySet<string>? presentMods)
     {
         ArgumentNullException.ThrowIfNull(baseTree);
         ArgumentNullException.ThrowIfNull(patches);
 
+        var mods = presentMods ?? new HashSet<string>(StringComparer.Ordinal);
         var tree = ConfigTreeClone.Clone(baseTree);
         var warnings = new List<string>();
+        var skipped = new List<string>();
 
         foreach (var patch in patches)
         {
             var patchId = patch.Id ?? "(anonymous)";
+            if (patch.IsGated)
+            {
+                var missing = patch.NeedsMods
+                    .Where(m => !mods.Contains(m))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (missing.Count > 0)
+                {
+                    skipped.Add(
+                        $"[{patchId}] skipped: missing mod '{string.Join("', '", missing)}'");
+                    continue;
+                }
+            }
+
             foreach (var edit in patch.Edits)
                 ApplyEdit(tree, edit, patchId, warnings);
         }
 
-        return new PatchApplyResult(tree, warnings);
+        return new PatchApplyResult(tree, warnings, skipped);
     }
 
     private static void ApplyEdit(ConfigFile tree, PatchEdit edit, string patchId, List<string> warnings)
@@ -153,7 +195,6 @@ public static class PatchEngine
     {
         var removed = 0;
         removed += RemoveFromList(tree.Elements, edit);
-        // Also walk remaining nodes for nested deletes
         foreach (var n in tree.Nodes.ToList())
             removed += DeleteMatchingRecursive(n, edit);
         return removed;

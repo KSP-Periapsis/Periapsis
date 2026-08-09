@@ -1,6 +1,7 @@
 using System.Globalization;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Aero;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
@@ -22,6 +23,14 @@ public static class Program
     public const string ThrusterPropellant = "LiquidFuel";
     public const double ThrusterIspSeconds = 250;
     public const double ThrusterMassFlowKgPerSec = 0.02;
+
+    /// <summary>
+    /// Synthetic aero (not stock drag cubes): Cd · A used with demo body atmosphere.
+    /// Small product so low-altitude coasts stay numerically stable at dt≈1 s
+    /// (demo µ/R yield ~2.4 km/s circular speeds; stock-like Cd·A would explode RK4).
+    /// </summary>
+    public const double DemoDragCoefficient = 0.2;
+    public const double DemoReferenceArea = 0.001; // m²
 
     /// <summary>Demo spawn default vessel stage (stage-1 tanks preferred under StagePriority).</summary>
     public const int DemoCurrentStage = 1;
@@ -56,6 +65,7 @@ public static class Program
         var noHandoff = false;
         var flowMode = ResourceFlowMode.AllVessel;
         var currentStage = DemoCurrentStage;
+        var useAtmosphere = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -108,6 +118,9 @@ public static class Program
                 case "--stage" when i + 1 < args.Length:
                     currentStage = int.Parse(args[++i]);
                     break;
+                case "--atmosphere":
+                    useAtmosphere = true;
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -132,7 +145,8 @@ public static class Program
             burnSeconds: burnSeconds,
             enableHandoff: !noHandoff,
             flowMode: flowMode,
-            currentStage: currentStage);
+            currentStage: currentStage,
+            useAtmosphere: useAtmosphere);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -151,8 +165,15 @@ public static class Program
 
         if (physics)
         {
+            var atmTag = session.Atmosphere is not null ? "atmosphere+drag" : "vacuum";
             Console.Error.WriteLine(
-                $"physics: vacuum thruster={ThrusterPropellant} Isp={ThrusterIspSeconds} mDot={ThrusterMassFlowKgPerSec} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
+                $"physics: {atmTag} thruster={ThrusterPropellant} Isp={ThrusterIspSeconds} mDot={ThrusterMassFlowKgPerSec} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
+            if (session.Atmosphere is not null)
+            {
+                Console.Error.WriteLine(
+                    $"aero: Cd={DemoDragCoefficient.ToString(CultureInfo.InvariantCulture)} A={DemoReferenceArea.ToString(CultureInfo.InvariantCulture)} (synthetic)");
+            }
+
             Console.Error.WriteLine("mode: physics");
         }
 
@@ -185,14 +206,16 @@ public static class Program
               --parts PATH      PART catalogue cfg (default: content/demo-parts.cfg if present)
               --resources PATH  RESOURCE_DEFINITION cfg (default: content/demo-resources.cfg)
               --probe           Force hardcoded probe vessel (ignore demo craft)
-              --physics         Dual-mode: PoweredPhysics then rails handoff (vacuum)
+              --physics         Dual-mode: PoweredPhysics then rails handoff
               --burn-seconds N  Fire thruster for first N sim seconds (default 0)
               --no-handoff      Stay in physics for the whole run (no rails return)
+              --atmosphere      Enable exponential atm + drag (body must have atm* fields)
               --flow-mode MODE  AllVessel (default) | StagePriority | NoFlow | STAGE_PRIORITY_FLOW
               --stage N         Vessel CurrentStage at spawn (default 1 for demo)
               -h, --help
 
             Thruster (physics): LiquidFuel, Isp=250 s, mDot=0.02 kg/s, prograde.
+            Aero (with --atmosphere): Cd=0.2, A=0.001 m² synthetic (stable at demo speeds).
             Mode transitions print on stderr: "mode: physics" then "mode: rails".
 
             Exit: 0 ok, 1 error, 2 usage
@@ -211,6 +234,8 @@ public sealed class HeadlessSession
     private readonly bool _physicsMode;
     private readonly bool _enableHandoff;
     private readonly ResourceFlowMode _flowMode;
+    private readonly ExponentialAtmosphere? _atmosphere;
+    private readonly AeroProfile? _aeroProfile;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
@@ -236,7 +261,9 @@ public sealed class HeadlessSession
         ResourceInventory? inventory = null,
         SimpleThruster? thruster = null,
         double burnSeconds = 0,
-        string? vesselName = null)
+        string? vesselName = null,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null)
     {
         _world = world;
         _mu = mu;
@@ -257,6 +284,8 @@ public sealed class HeadlessSession
         _burnSecondsRemaining = burnSeconds;
         _vesselName = vesselName;
         _lastAnnouncedMode = flight?.Mode;
+        _atmosphere = atmosphere;
+        _aeroProfile = aeroProfile;
     }
 
     public World World => _world;
@@ -269,6 +298,8 @@ public sealed class HeadlessSession
     public FlightSession? Flight => _flight;
     public FlightMode? Mode => _physicsMode ? _flight?.Mode : FlightMode.Rails;
     public ResourceFlowMode FlowMode => _flowMode;
+    public ExponentialAtmosphere? Atmosphere => _atmosphere;
+    public AeroProfile? Aero => _aeroProfile;
 
     /// <summary>
     /// Load demo bodies and spawn either demo craft (if files found / requested) or a probe.
@@ -285,12 +316,27 @@ public sealed class HeadlessSession
         double burnSeconds = 0,
         bool enableHandoff = true,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
-        int currentStage = Program.DemoCurrentStage)
+        int currentStage = Program.DemoCurrentStage,
+        bool useAtmosphere = false)
     {
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue ({bodiesResolved}).");
+
+        ExponentialAtmosphere? atmosphere = null;
+        AeroProfile? aeroProfile = null;
+        if (useAtmosphere)
+        {
+            if (!cat.Atmospheres.TryGetValue(bodyId, out var atm))
+            {
+                throw new InvalidOperationException(
+                    $"--atmosphere requires body id {bodyId} to define atmRho0, atmScaleHeight, and atmTop (none on catalogue).");
+            }
+
+            atmosphere = atm;
+            aeroProfile = AeroProfile.Create(Program.DemoDragCoefficient, Program.DemoReferenceArea);
+        }
 
         var R = body.EquatorialRadius ?? 600_000;
         var single = body with { ParentId = null };
@@ -378,7 +424,7 @@ public sealed class HeadlessSession
         return new HeadlessSession(
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
-            burnSeconds, vesselName);
+            burnSeconds, vesselName, atmosphere, aeroProfile);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -445,8 +491,8 @@ public sealed class HeadlessSession
                     _thruster,
                     firing: fire,
                     tryRailsHandoffWhenCoasting: _enableHandoff,
-                    atmosphere: null,
-                    aeroProfile: null,
+                    atmosphere: _atmosphere,
+                    aeroProfile: _aeroProfile,
                     flowMode: _flowMode);
 
                 if (fire)

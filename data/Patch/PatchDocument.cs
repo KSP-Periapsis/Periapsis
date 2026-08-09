@@ -29,20 +29,35 @@ public sealed class PatchEdit
     public string? Value { get; }
 }
 
-/// <summary>Parsed <c>@PATCH</c> document with ordered EDITs.</summary>
+/// <summary>Parsed <c>@PATCH</c> document with ordered EDITs and optional mod gates.</summary>
 public sealed class PatchDocument
 {
     public const string PatchNodeName = "@PATCH";
     public const string EditNodeName = "EDIT";
+    public const string NeedsModKey = "needsMod";
 
-    public PatchDocument(string? id, IReadOnlyList<PatchEdit> edits)
+    public PatchDocument(
+        string? id,
+        IReadOnlyList<PatchEdit> edits,
+        IReadOnlyList<string>? needsMods = null)
     {
         Id = id;
         Edits = edits ?? throw new ArgumentNullException(nameof(edits));
+        NeedsMods = needsMods is null || needsMods.Count == 0
+            ? Array.Empty<string>()
+            : needsMods.ToArray();
     }
 
     public string? Id { get; }
     public IReadOnlyList<PatchEdit> Edits { get; }
+
+    /// <summary>
+    /// Required mod names (AND). Empty = no gate.
+    /// Parsed from repeated <c>needsMod</c> keys; each value may be a comma-separated list.
+    /// </summary>
+    public IReadOnlyList<string> NeedsMods { get; }
+
+    public bool IsGated => NeedsMods.Count > 0;
 
     /// <summary>Parse one or more <c>@PATCH</c> nodes from config text (document order).</summary>
     public static IReadOnlyList<PatchDocument> ParseAll(string text)
@@ -76,6 +91,8 @@ public sealed class PatchDocument
         var idVals = patchNode.GetValues("id");
         string? id = idVals.Count > 0 ? idVals[0] : null;
 
+        var needsMods = ParseNeedsMods(patchNode);
+
         var edits = new List<PatchEdit>();
         foreach (var child in patchNode.Nodes)
         {
@@ -84,7 +101,29 @@ public sealed class PatchDocument
             edits.Add(ParseEdit(child));
         }
 
-        return new PatchDocument(id, edits);
+        return new PatchDocument(id, edits, needsMods);
+    }
+
+    /// <summary>
+    /// Collect mod tokens: every <c>needsMod</c> value, split on commas, trimmed, non-empty.
+    /// Order preserved; duplicates kept (AND still satisfied if listed twice).
+    /// </summary>
+    public static IReadOnlyList<string> ParseNeedsMods(ConfigNode patchNode)
+    {
+        var list = new List<string>();
+        foreach (var raw in patchNode.GetValues(NeedsModKey))
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            foreach (var part in raw.Split(','))
+            {
+                var t = part.Trim();
+                if (t.Length > 0)
+                    list.Add(t);
+            }
+        }
+
+        return list;
     }
 
     private static PatchEdit ParseEdit(ConfigNode edit)
