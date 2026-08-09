@@ -1,3 +1,4 @@
+using Periapsis.Sim.Aero;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
@@ -149,7 +150,9 @@ public sealed class FlightSession
         IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
         Vec3? extraAcceleration = null,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
-        bool tryRailsHandoffWhenCoasting = true)
+        bool tryRailsHandoffWhenCoasting = true,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null)
     {
         ArgumentNullException.ThrowIfNull(bodies);
         ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
@@ -160,8 +163,9 @@ public sealed class FlightSession
 
         var aExtra = extraAcceleration ?? Vec3.Zero;
         var session = this;
+        var hasAero = atmosphere is not null && aeroProfile is not null;
 
-        if (aExtra.SqrMagnitude > 0 && session.Mode == FlightMode.Rails)
+        if ((aExtra.SqrMagnitude > 0 || hasAero) && session.Mode == FlightMode.Rails)
             session = session.EnterPhysics(bodies);
 
         if (session.Mode == FlightMode.Rails)
@@ -179,15 +183,28 @@ public sealed class FlightSession
         var remaining = deltaTime;
         var phys = session.ActivePhysics!.Value;
         var coastSteps = session.ConsecutiveCoastSteps;
+        var lastNonGravMag = aExtra.Magnitude;
 
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
-            phys = PhysicsIntegrator.Step(phys, body.Mu, dt, aExtra);
+            var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+            phys = PhysicsIntegrator.StepWithAero(
+                phys, body.Mu, dt, mass, aExtra, atmosphere, aeroProfile);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
 
-            if (session.Policy.IsCoasting(aExtra.Magnitude))
+            // Handoff: treat as coasting only when commanded extra accel is small AND
+            // (no aero or above atmosphere so drag≈0). Use density at current state.
+            lastNonGravMag = aExtra.Magnitude;
+            if (atmosphere is ExponentialAtmosphere atm)
+            {
+                var rho = atm.SampleRadialDistance(phys.Position.Magnitude).Density;
+                if (rho > 0 && aeroProfile is not null)
+                    lastNonGravMag = System.Math.Max(lastNonGravMag, 1.0); // still aero-active
+            }
+
+            if (session.Policy.IsCoasting(lastNonGravMag))
                 coastSteps++;
             else
                 coastSteps = 0;
@@ -203,7 +220,7 @@ public sealed class FlightSession
             coastSteps,
             session.Name);
 
-        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(aExtra.Magnitude))
+        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastNonGravMag))
             session = session.TryHandoffToRails(bodies, aExtra);
 
         return session;
@@ -223,7 +240,9 @@ public sealed class FlightSession
         SimpleThruster thruster,
         bool firing,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
-        bool tryRailsHandoffWhenCoasting = true)
+        bool tryRailsHandoffWhenCoasting = true,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(thruster);
@@ -235,15 +254,16 @@ public sealed class FlightSession
             throw new ArgumentOutOfRangeException(nameof(maxStep));
 
         var session = this;
-        if (firing && session.Mode == FlightMode.Rails)
+        var needsPhysics = firing || (atmosphere is not null && aeroProfile is not null);
+        if (needsPhysics && session.Mode == FlightMode.Rails)
             session = session.EnterPhysics(bodies, inventory.TotalMass);
 
         if (session.Mode == FlightMode.Rails)
         {
-            // Not firing: plain rails advance
             var advanced = session.Advance(
                 deltaTime, maxStep, bodies, bodyPositionsInertial,
-                extraAcceleration: Vec3.Zero, bodyVelocitiesInertial, tryRailsHandoffWhenCoasting);
+                extraAcceleration: Vec3.Zero, bodyVelocitiesInertial, tryRailsHandoffWhenCoasting,
+                atmosphere, aeroProfile);
             return (advanced, inventory);
         }
 
@@ -258,11 +278,17 @@ public sealed class FlightSession
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
             (phys, inv, lastAThrust) = PoweredPhysics.Step(
-                phys, inv, body.Mu, dt, thruster, firing);
+                phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
             phys = phys with { Mass = inv.TotalMass };
 
-            if (session.Policy.IsCoasting(lastAThrust.Magnitude))
+            var coastMag = lastAThrust.Magnitude;
+            if (atmosphere is ExponentialAtmosphere atm &&
+                atm.SampleRadialDistance(phys.Position.Magnitude).Density > 0 &&
+                aeroProfile is not null)
+                coastMag = System.Math.Max(coastMag, 1.0);
+
+            if (session.Policy.IsCoasting(coastMag))
                 coastSteps++;
             else
                 coastSteps = 0;
@@ -278,7 +304,14 @@ public sealed class FlightSession
             coastSteps,
             session.Name);
 
-        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAThrust.Magnitude))
+        var handoffMag = lastAThrust.Magnitude;
+        if (atmosphere is ExponentialAtmosphere atm2 &&
+            session.ActivePhysics is PhysicsState ap &&
+            atm2.SampleRadialDistance(ap.Position.Magnitude).Density > 0 &&
+            aeroProfile is not null)
+            handoffMag = System.Math.Max(handoffMag, 1.0);
+
+        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(handoffMag))
             session = session.TryHandoffToRails(bodies, lastAThrust);
 
         return (session, inv);

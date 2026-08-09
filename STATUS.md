@@ -1,9 +1,8 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (resources + rocket-equation thrust)  
+**Brief:** `NEXT.md` (simple atmosphere sample + drag force)  
 **Date:** 2026-08-09  
-**Prior:** point-mass physics + rails handoff accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 82 sim + 44 data green; next brief is simple atmosphere + drag.
+**Prior:** resources + rocket-equation thrust accepted
 
 ## 1. Paths added/changed
 
@@ -11,30 +10,28 @@
 
 | Path | Role |
 |---|---|
-| `sim/Resources/ResourceDefinition.cs` | name + density |
-| `sim/Resources/ResourceTank.cs` | amount / max; contents mass |
-| `sim/Resources/ResourceInventory.cs` | dry mass + tanks; `m = m_dry + Σρq` |
-| `sim/Resources/SimpleThruster.cs` | Isp, ṁ, g0, direction |
-| `sim/Physics/PoweredPhysics.cs` | burn + split empty + coast |
-| `tests/.../ResourceMassTests.cs` | mass coupling |
-| `tests/.../PoweredPhysicsTests.cs` | rocket eq, energy, empty, session |
+| `sim/Aero/AtmosphereSample.cs` | density (+ optional p,T) |
+| `sim/Aero/ExponentialAtmosphere.cs` | ρ0, H, h_top, R; SampleAltitude |
+| `sim/Aero/AeroProfile.cs` | Cd, A |
+| `sim/Aero/DragForce.cs` | \(a_d = F_d/m\) |
+| `tests/.../AtmosphereAndDragTests.cs` | density, drag, energy, ballistic |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/Physics/PhysicsIntegrator.cs` | allow μ = 0 (no gravity) |
-| `sim/Physics/FlightSession.cs` | `AdvancePowered` |
-| `sim/README.md` | mass + thrust policy |
+| `sim/Physics/PhysicsIntegrator.cs` | RK4 with (r,v)-dependent extra accel; `StepWithAero` |
+| `sim/Physics/PoweredPhysics.cs` | optional atmosphere/aero on steps |
+| `sim/Physics/FlightSession.cs` | Advance / AdvancePowered pass aero |
+| `sim/README.md` | atmosphere + drag formulae |
 | `README.md` | status row |
 
-### Policies documented
+### Policies
 
-- Dry mass must be **> 0** (throw at construction).
-- Mid-step empty: **split** fire until empty, then coast.
-- `a_thrust` uses mass at **start of burn segment**.
-- `flowMode` vessel routing **not** implemented.
-- `g0 = 9.80665` SI design constant (not stock-claimed).
+- Synthetic exponential only; **not** stock fidelity.
+- \(h < 0\) → clamp \(\rho = \rho_0\); \(h \ge h_{\mathrm{top}}\) → \(\rho = 0\).
+- \(v_{\mathrm{rel}}\) = body-relative inertial velocity; **no co-rotation**.
+- \(a_{\mathrm{extra}} = a_{\mathrm{thrust}} + a_{\mathrm{drag}}\).
 
 ## 2. How to test
 
@@ -45,22 +42,22 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 44 + sim 82 = **126**, all green.
+**Counts:** data 44 + sim 92 = **136** (expected after this brief).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| `flowMode` algorithms | `docs/09` Q4 / §2.9 | Still open; local tank only. |
-| Stock density units (tonne vs kg) | `docs/09` §1.6 / SI note | Tests use kg/unit SI; no stock table load. |
-| Atmosphere curve Isp | `docs/09` | Vacuum Isp only. |
-| Stock body catalogue | `docs/09` §1.2 | Still open. |
+| Stock atmosphere tables / body R, ρ | `docs/09` §1.2 / Q1 | Still open; synthetic only. |
+| Atmosphere co-rotation | `docs/09` §2.5 `[P]` | Not implemented. |
+| Drag cubes / lift / mach | `docs/09` §2.6 | Skeleton only; simple Cd·A. |
+| Curve evaluation from Physics.cfg | `docs/01` §6 | Optional stretch; exponential used. |
 
 ## 4. Skipped
 
-- Stretch A (parse RESOURCE_DEFINITION snippet)  
-- Stretch B (sibling moons)  
-- Stretch C (multi-tank drain order beyond first match)  
-- Cross-feed, staging, aero, Unity, residual `.mu`  
+- Stretch A (tabular density)  
+- Stretch B (RESOURCE_DEFINITION parse)  
+- Stretch C (multi-tank order)  
+- Heating, lift, Unity, residual `.mu`  
 
 Primary acceptance only.

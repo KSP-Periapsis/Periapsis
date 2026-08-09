@@ -80,10 +80,11 @@ public class PoweredPhysicsTests
         var thruster = new SimpleThruster("LF", 200, propellantMassFlowKgPerSec: 10.0, Vec3.UnitY);
         var state = new PhysicsState(0, new Vec3(1e7, 0, 0), new Vec3(0, 1000, 0), 0, inv.TotalMass);
 
-        // One step burns remaining 1 kg in 0.1 s at 10 kg/s
-        (state, inv, var a1) = PoweredPhysics.Step(state, inv, mu: 0, deltaTime: 1.0, thruster, firing: true);
+        var v0 = state.Velocity;
+        // One step burns remaining 1 kg in 0.1 s at 10 kg/s (then coasts remainder)
+        (state, inv, _) = PoweredPhysics.Step(state, inv, mu: 0, deltaTime: 1.0, thruster, firing: true);
         Assert.Equal(0, inv.Tanks[0].Amount, precision: 9);
-        Assert.True(a1.Magnitude > 0);
+        Assert.True(state.Velocity.Magnitude > v0.Magnitude, "burn should increase speed");
 
         var vAfterEmpty = state.Velocity;
         (state, inv, var a2) = PoweredPhysics.Step(state, inv, mu: 0, deltaTime: 1.0, thruster, firing: true);

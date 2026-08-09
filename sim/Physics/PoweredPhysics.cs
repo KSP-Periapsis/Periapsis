@@ -1,43 +1,66 @@
+using Periapsis.Sim.Aero;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Resources;
 
 namespace Periapsis.Sim.Physics;
 
 /// <summary>
-/// Physics step with optional local-tank thruster (docs/09 §1.6 mass + rocket equation).
+/// Physics step with optional local-tank thruster and optional synthetic drag
+/// (docs/09 §1.6 mass + rocket equation; §2.6 dimensional drag skeleton).
 /// Propellant drain is forward-Euler; thrust acceleration uses mass at the start of the burn segment.
 /// Mid-step empty: fire only for <c>t_fire = m_prop / ṁ</c>, then coast the remainder (split step).
+/// Extra acceleration order: <c>a_extra = a_thrust + a_drag</c> (both constant over each motion segment;
+/// drag uses state at segment start). No atmosphere co-rotation.
 /// </summary>
 public static class PoweredPhysics
 {
     /// <summary>
     /// One (or split) integration step. <paramref name="mu"/> may be 0 to disable gravity (vacuum free-space tests).
-    /// When <paramref name="thruster"/> is null or <paramref name="firing"/> is false, pure coast.
+    /// When <paramref name="thruster"/> is null or <paramref name="firing"/> is false, pure coast (plus drag if aero set).
+    /// Third tuple element is total extra acceleration applied on the last motion segment (<c>a_thrust + a_drag</c>).
     /// </summary>
-    public static (PhysicsState State, ResourceInventory Inventory, Vec3 ThrustAcceleration)
+    public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration)
         Step(
             PhysicsState state,
             ResourceInventory inventory,
             double mu,
             double deltaTime,
             SimpleThruster? thruster = null,
-            bool firing = false)
+            bool firing = false,
+            ExponentialAtmosphere? atmosphere = null,
+            AeroProfile? aeroProfile = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         if (mu < 0)
             throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        ValidateAeroPair(atmosphere, aeroProfile);
         if (deltaTime == 0)
             return (state, inventory, Vec3.Zero);
 
         if (thruster is null || !firing)
         {
-            var coast = StepMotion(state, mu, deltaTime, Vec3.Zero, inventory.TotalMass);
-            return (coast, inventory, Vec3.Zero);
+            var mass = inventory.TotalMass;
+            var aDrag = DragAt(state.Position, state.Velocity, mass, atmosphere, aeroProfile);
+            var coast = StepMotion(state, mu, deltaTime, aDrag, mass);
+            return (coast, inventory, aDrag);
         }
 
-        return StepWithThruster(state, inventory, mu, deltaTime, thruster);
+        return StepWithThruster(state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile);
+    }
+
+    /// <summary>Coast with optional drag (no thruster). Uses velocity-dependent drag inside RK4 when aero is set.</summary>
+    public static PhysicsState StepCoast(
+        PhysicsState state,
+        double mu,
+        double deltaTime,
+        double mass,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null)
+    {
+        ValidateAeroPair(atmosphere, aeroProfile);
+        return PhysicsIntegrator.StepWithAero(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
     }
 
     private static (PhysicsState, ResourceInventory, Vec3) StepWithThruster(
@@ -45,7 +68,9 @@ public static class PoweredPhysics
         ResourceInventory inventory,
         double mu,
         double deltaTime,
-        SimpleThruster thruster)
+        SimpleThruster thruster,
+        ExponentialAtmosphere? atmosphere,
+        AeroProfile? aeroProfile)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -59,8 +84,10 @@ public static class PoweredPhysics
         var propMassAvailable = tank.ContentsMass;
         if (propMassAvailable <= 0 || tank.Amount <= 0)
         {
-            var coast = StepMotion(state, mu, deltaTime, Vec3.Zero, inventory.TotalMass);
-            return (coast, inventory, Vec3.Zero);
+            var mass = inventory.TotalMass;
+            var aDragOnly = DragAt(state.Position, state.Velocity, mass, atmosphere, aeroProfile);
+            var coast = StepMotion(state, mu, deltaTime, aDragOnly, mass);
+            return (coast, inventory, aDragOnly);
         }
 
         var mDot = thruster.PropellantMassFlowKgPerSec;
@@ -70,9 +97,11 @@ public static class PoweredPhysics
         var mass0 = inventory.TotalMass;
         var direction = thruster.ThrustDirection(state.RelativeState);
         var aThrust = direction * (thruster.ThrustForceNewtons / mass0);
+        var aDrag = DragAt(state.Position, state.Velocity, mass0, atmosphere, aeroProfile);
+        var aExtra = aThrust + aDrag;
 
         // Burn segment
-        var afterBurn = StepMotion(state, mu, tFire, aThrust, mass0);
+        var afterBurn = StepMotion(state, mu, tFire, aExtra, mass0);
 
         // Drain propellant mass → resource units
         var propMassBurned = mDot * tFire;
@@ -83,13 +112,32 @@ public static class PoweredPhysics
         afterBurn = afterBurn with { Mass = invAfter.TotalMass };
 
         if (tFire >= deltaTime)
-            return (afterBurn, invAfter, aThrust);
+            return (afterBurn, invAfter, aExtra);
 
-        // Coast remainder after empty
+        // Coast remainder after empty (drag re-sampled at empty state)
         var coastDt = deltaTime - tFire;
-        var afterCoast = StepMotion(afterBurn, mu, coastDt, Vec3.Zero, invAfter.TotalMass);
+        var aDragCoast = DragAt(afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, atmosphere, aeroProfile);
+        var afterCoast = StepMotion(afterBurn, mu, coastDt, aDragCoast, invAfter.TotalMass);
         afterCoast = afterCoast with { Mass = invAfter.TotalMass };
-        return (afterCoast, invAfter, aThrust);
+        return (afterCoast, invAfter, aDragCoast);
+    }
+
+    internal static Vec3 DragAt(
+        Vec3 position,
+        Vec3 velocity,
+        double mass,
+        ExponentialAtmosphere? atmosphere,
+        AeroProfile? aeroProfile)
+    {
+        if (atmosphere is null || aeroProfile is null)
+            return Vec3.Zero;
+        return DragForce.Acceleration(position, velocity, mass, atmosphere.Value, aeroProfile.Value);
+    }
+
+    internal static void ValidateAeroPair(ExponentialAtmosphere? atmosphere, AeroProfile? aeroProfile)
+    {
+        if (atmosphere is null != aeroProfile is null)
+            throw new ArgumentException("Atmosphere and aero profile must both be set or both null.");
     }
 
     private static PhysicsState StepMotion(

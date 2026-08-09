@@ -24,6 +24,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Point-mass physics (RK4) | `Physics.PhysicsState`, `PhysicsIntegrator` |
 | Dual-mode session + handoff | `Physics.FlightSession`, `HandoffPolicy` |
 | Resources + rocket thrust | `Resources.*`, `Physics.PoweredPhysics` |
+| Atmosphere + drag | `Aero.*` (synthetic exponential; not stock) |
 | Orbital local basis | `Orbit.OrbitalBasis` |
 | Situation label | `Orbit.OrbitSituation` |
 
@@ -148,11 +149,36 @@ F = I_{sp}\, g_0\, \dot m,\quad g_0 = 9.80665\,\mathrm{m/s^2}
 - Direction: fixed inertial unit vector, or prograde (\(\hat v\)) at fire time.
 - `PoweredPhysics.Step` / `FlightSession.AdvancePowered`; \(\mu = 0\) disables gravity (vacuum Δv tests).
 
+## Atmosphere + drag (synthetic)
+
+Exponential density (design model — **not** stock tables):
+
+\[
+\rho(h)=\rho_0 e^{-h/H}\ (0\le h < h_{\mathrm{top}}),\quad
+\rho=0\ (h\ge h_{\mathrm{top}}),\quad
+h=\|r\|-R
+\]
+
+- \(h < 0\): density clamped to \(\rho_0\).
+- Requires body radius \(R > 0\) on the atmosphere record.
+
+Drag (no lift, no cubes, **no co-rotation**):
+
+\[
+F_d=-\tfrac12\rho\|v_{\mathrm{rel}}\|^2 C_d A\,\hat v_{\mathrm{rel}},\quad
+a_d=F_d/m,\quad
+v_{\mathrm{rel}}=\text{velocity relative to body centre}
+\]
+
+Physics step total extra: \(a_{\mathrm{extra}}=a_{\mathrm{thrust}}+a_{\mathrm{drag}}\) (drag re-evaluated each RK4 stage).  
+Above \(h_{\mathrm{top}}\), drag is zero so rails handoff can still apply when thruster is off.
+
 ## Out of scope
 
-- Atmosphere, drag, multibody gravity  
+- Stock atmosphere curves / body catalogue  
+- Lift, drag cubes, mach curves, heating  
+- Wind / rotating atmosphere  
 - Stock `flowMode` graphs, cross-feed, staging  
-- Stock body catalogue  
 - Unity  
 
 ## Tests
