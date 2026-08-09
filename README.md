@@ -20,7 +20,7 @@ Periapsis/
   tests/          # Unit tests
   docs/           # Format & architecture specs (clean-room inputs)
   allowlists/     # Known residuals (e.g. one .mu file)
-  sim/            # (future) simulation core
+  sim/            # Headless sim core (frames, two-body Kepler)
   unity/          # (future) presentation
 ```
 
@@ -60,10 +60,14 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 - Code: written from those specs (clean-room data layer + ongoing `sim/`).  
 - **Off-limits for authors of this tree:** decompiled game code, reconstruction notes, and any parent monorepo paths used only for testing Activity B.
 
-## Status (data layer)
+## Status
 
 | Area | State |
 |---|---|
 | Config `.cfg`/`.craft`/`.sfs`/`.loadmeta` | Parse + write |
 | Texture stem resolve | 1341/1341 stock |
 | `.mu` structural reader | 701/702 byte-exact; 1 residual allowlisted |
+| Sim frames + camera projection | float64 vectors; pure f32 project |
+| Two-body ellipse (Kepler) | state ↔ elements, on-rails; synthetic μ in tests |
+
+See **`STATUS.md`** for the latest implementer report.
