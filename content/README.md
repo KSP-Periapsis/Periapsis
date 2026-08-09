@@ -89,9 +89,27 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-a
 
 # circular→circular Hohmann (altitude m above surface); rails-only
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-to-alt 400000
+
+# second circular vessel (Target); phase is mean anomaly offset (deg)
+dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Multi-vessel (rails only)
+
+| Flag | Unit | Meaning |
+|---|---|---|
+| `--target-alt` | m | spawn second circular vessel `Target` at this altitude |
+| `--target-phase-deg` | deg | target **mean anomaly** offset vs primary at epoch (default 0) |
+| `--try-dock` | flag | after each rails step, `World.TryDock(0,1,…)` |
+| `--dock-distance` | m | max dock distance (default **1000**) |
+| `--dock-max-rel-speed` | m/s | max relative speed (default **50**) |
+
+Incompatible with `--physics`. Impulsive Δv / Hohmann still apply to the **primary** only; target coasts.  
+Sample stdout lines include `range=` (m), `relSpeed=` (m/s), `phaseDeg=` when a target exists.  
+stderr once at start: `vessels: 2 primary=… target=…`. Dock success: `dock: ok` (once).
 
 ### Hohmann transfer (rails only)
 

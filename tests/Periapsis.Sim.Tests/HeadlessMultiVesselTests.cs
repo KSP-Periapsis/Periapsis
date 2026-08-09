@@ -1,0 +1,105 @@
+using Periapsis.Headless;
+
+namespace Periapsis.Sim.Tests;
+
+public class HeadlessMultiVesselTests
+{
+    [Fact]
+    public void Target_alt_spawns_two_vessels()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            altitudeAboveSurface: 200_000,
+            targetAlt: 400_000,
+            targetPhaseDeg: 0);
+        Assert.Equal(2, session.VesselCount);
+        Assert.Equal("Target", session.World.Vessels[1].Vessel.Name);
+    }
+
+    [Fact]
+    public void No_target_alt_single_vessel()
+    {
+        var session = HeadlessSession.Create(preferDemoCraft: true);
+        Assert.Equal(1, session.VesselCount);
+    }
+
+    [Fact]
+    public void Phase_offset_same_alt_gives_nonzero_distance()
+    {
+        var zero = HeadlessSession.Create(
+            preferDemoCraft: true,
+            altitudeAboveSurface: 200_000,
+            targetAlt: 200_000,
+            targetPhaseDeg: 0);
+        var offset = HeadlessSession.Create(
+            preferDemoCraft: true,
+            altitudeAboveSurface: 200_000,
+            targetAlt: 200_000,
+            targetPhaseDeg: 45);
+
+        var d0 = zero.SampleRelativeMetrics()!.Value.Distance;
+        var d45 = offset.SampleRelativeMetrics()!.Value.Distance;
+        Assert.True(d0 < 1.0, $"phase 0 should be nearly co-located, d={d0}");
+        Assert.True(d45 > 1000, $"phase 45° should separate vessels, d={d45}");
+        Assert.True(System.Math.Abs(offset.SampleRelativeMetrics()!.Value.PhaseDeg - 45) < 1.0);
+    }
+
+    [Fact]
+    public void Format_line_includes_range_when_target_present()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            targetAlt: 200_000,
+            targetPhaseDeg: 30);
+        var line = session.FormatLine();
+        Assert.Contains("range=", line);
+        Assert.Contains("relSpeed=", line);
+        Assert.Contains("phaseDeg=", line);
+    }
+
+    [Fact]
+    public void Try_dock_colocated_succeeds()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            altitudeAboveSurface: 200_000,
+            targetAlt: 200_000,
+            targetPhaseDeg: 0,
+            tryDock: true,
+            dockDistance: 1000,
+            dockMaxRelSpeed: 50);
+
+        Assert.Equal(2, session.VesselCount);
+        Assert.False(session.DockSucceeded);
+
+        session.Step(1.0);
+        Assert.True(session.DockSucceeded);
+        Assert.Equal(1, session.VesselCount);
+    }
+
+    [Fact]
+    public void Target_plus_physics_throws()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            HeadlessSession.Create(
+                preferDemoCraft: true,
+                physicsMode: true,
+                burnSeconds: 0,
+                targetAlt: 200_000));
+    }
+
+    [Fact]
+    public void Relative_metrics_finite_non_negative()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            targetAlt: 300_000,
+            targetPhaseDeg: 10);
+        var m = session.SampleRelativeMetrics();
+        Assert.NotNull(m);
+        Assert.True(double.IsFinite(m!.Value.Distance));
+        Assert.True(m.Value.Distance >= 0);
+        Assert.True(double.IsFinite(m.Value.RelSpeed));
+        Assert.True(m.Value.RelSpeed >= 0);
+    }
+}

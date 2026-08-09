@@ -73,6 +73,11 @@ public static class Program
         var dvRadial = 0.0;
         var dvAt = 0.0;
         double? hohmannToAlt = null;
+        double? targetAlt = null;
+        var targetPhaseDeg = 0.0;
+        var tryDock = false;
+        var dockDistance = 1000.0;
+        var dockMaxRelSpeed = 50.0;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -149,6 +154,21 @@ public static class Program
                 case "--hohmann-to-alt" when i + 1 < args.Length:
                     hohmannToAlt = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--target-alt" when i + 1 < args.Length:
+                    targetAlt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--target-phase-deg" when i + 1 < args.Length:
+                    targetPhaseDeg = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--try-dock":
+                    tryDock = true;
+                    break;
+                case "--dock-distance" when i + 1 < args.Length:
+                    dockDistance = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--dock-max-rel-speed" when i + 1 < args.Length:
+                    dockMaxRelSpeed = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -169,6 +189,18 @@ public static class Program
         if (hohmannToAlt is double hBad && hBad < 0)
         {
             Console.Error.WriteLine("error: --hohmann-to-alt must be ≥ 0.");
+            return 2;
+        }
+
+        if (targetAlt is double tBad && tBad < 0)
+        {
+            Console.Error.WriteLine("error: --target-alt must be ≥ 0.");
+            return 2;
+        }
+
+        if (dockDistance < 0 || dockMaxRelSpeed < 0)
+        {
+            Console.Error.WriteLine("error: dock distance / max rel speed must be ≥ 0.");
             return 2;
         }
 
@@ -194,6 +226,13 @@ public static class Program
             return 2;
         }
 
+        if (targetAlt is not null && physics)
+        {
+            Console.Error.WriteLine(
+                "error: --target-alt multi-vessel is rails-only (omit --physics).");
+            return 2;
+        }
+
         var session = HeadlessSession.Create(
             bodiesPath, bodyId, alt, craftPath, partsPath, resourcesPath,
             preferDemoCraft: !useProbe,
@@ -209,7 +248,12 @@ public static class Program
             dvNormal: dvNormal,
             dvRadial: dvRadial,
             dvAt: dvAt,
-            hohmannToAlt: hohmannToAlt);
+            hohmannToAlt: hohmannToAlt,
+            targetAlt: targetAlt,
+            targetPhaseDeg: targetPhaseDeg,
+            tryDock: tryDock,
+            dockDistance: dockDistance,
+            dockMaxRelSpeed: dockMaxRelSpeed);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -224,6 +268,21 @@ public static class Program
         else if (session.Mass is double massOnly)
         {
             Console.Error.WriteLine($"mass: {massOnly.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (session.VesselCount >= 2)
+        {
+            var pName = session.World.Vessels[0].Vessel.Name ?? "primary";
+            var tName = session.World.Vessels[1].Vessel.Name ?? "Target";
+            Console.Error.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"vessels: {session.VesselCount} primary={pName} target={tName} phaseDeg={targetPhaseDeg} (mean anomaly offset)"));
+            if (tryDock)
+            {
+                Console.Error.WriteLine(
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"try-dock: maxDistance={dockDistance} maxRelSpeed={dockMaxRelSpeed}"));
+            }
         }
 
         if (physics)
@@ -270,6 +329,9 @@ public static class Program
                 Console.WriteLine(session.FormatLine());
         }
 
+        if (tryDock && !session.DockSucceeded)
+            Console.Error.WriteLine("dock: not in range");
+
         return 0;
     }
 
@@ -305,16 +367,24 @@ public static class Program
               --dv-radial M/S     Impulsive Δv along radial-out (default 0)
               --dv-at UT          Apply impulsive Δv once when UT >= value (default 0)
               --hohmann-to-alt M  Circular→circular Hohmann to altitude (m, rails only)
+              --target-alt M      Spawn second circular vessel (Target) at altitude (rails only)
+              --target-phase-deg D  Target mean anomaly offset vs primary (deg, default 0)
+              --try-dock          Attempt World.TryDock after each rails step
+              --dock-distance M   Max dock distance (default 1000 m)
+              --dock-max-rel-speed M/S  Max relative speed (default 50)
               -h, --help
 
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
             Hohmann: rails-only; exclusive with non-zero --dv-*; near-circular departure (e≤1e-6).
+            Multi-vessel: --target-alt rails-only; burns (Δv/Hohmann) affect primary only.
+            Sample lines include range/relSpeed/phaseDeg when a target exists.
             Aero (with --atmosphere): Cd=0.2, A=0.001 m² synthetic (stable at demo speeds).
             Mode transitions print on stderr: "mode: physics" then "mode: rails".
             Stage activate prints: "stage: A -> B tanks=N".
             Impulsive burn prints: "dv: applied …" then orbit snapshot (SMA, e, situation).
             Hohmann prints: "hohmann: r1=… r2=… dv1=… dv2=… dt=…" then orbit snapshot.
+            Dock success prints once: "dock: ok".
 
             Exit: 0 ok, 1 error, 2 usage
             """);
@@ -341,6 +411,9 @@ public sealed class HeadlessSession
     private readonly double _dvRadial;
     private readonly double _dvAt;
     private readonly double? _hohmannToAlt;
+    private readonly bool _tryDock;
+    private readonly double _dockDistance;
+    private readonly double _dockMaxRelSpeed;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
@@ -350,6 +423,7 @@ public sealed class HeadlessSession
     private bool _stageActivated;
     private bool _dvApplied;
     private bool _hohmannExecuted;
+    private bool _dockSucceeded;
 
     public HeadlessSession(
         World world,
@@ -379,7 +453,10 @@ public sealed class HeadlessSession
         double dvNormal = 0,
         double dvRadial = 0,
         double dvAt = 0,
-        double? hohmannToAlt = null)
+        double? hohmannToAlt = null,
+        bool tryDock = false,
+        double dockDistance = 1000,
+        double dockMaxRelSpeed = 50)
     {
         _world = world;
         _mu = mu;
@@ -410,6 +487,9 @@ public sealed class HeadlessSession
         _dvRadial = dvRadial;
         _dvAt = dvAt;
         _hohmannToAlt = hohmannToAlt;
+        _tryDock = tryDock;
+        _dockDistance = dockDistance;
+        _dockMaxRelSpeed = dockMaxRelSpeed;
     }
 
     public World World => _world;
@@ -429,6 +509,8 @@ public sealed class HeadlessSession
     public bool StageActivated => _stageActivated;
     public bool ImpulsiveDvApplied => _dvApplied;
     public bool HohmannExecuted => _hohmannExecuted;
+    public bool DockSucceeded => _dockSucceeded;
+    public int VesselCount => _world.Vessels.Count;
     public bool HasPendingImpulsiveDv =>
         !_dvApplied && (_dvPrograde != 0 || _dvNormal != 0 || _dvRadial != 0);
 
@@ -483,7 +565,12 @@ public sealed class HeadlessSession
         double dvNormal = 0,
         double dvRadial = 0,
         double dvAt = 0,
-        double? hohmannToAlt = null)
+        double? hohmannToAlt = null,
+        double? targetAlt = null,
+        double targetPhaseDeg = 0,
+        bool tryDock = false,
+        double dockDistance = 1000,
+        double dockMaxRelSpeed = 50)
     {
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
@@ -491,11 +578,16 @@ public sealed class HeadlessSession
         if (physicsMode && hohmannToAlt is not null)
             throw new InvalidOperationException(
                 "Hohmann transfer requires rails mode (omit --physics).");
+        if (physicsMode && targetAlt is not null)
+            throw new InvalidOperationException(
+                "Multi-vessel --target-alt requires rails mode (omit --physics).");
         if (hohmannToAlt is not null && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "Hohmann transfer is mutually exclusive with non-zero impulsive Δv flags.");
         if (hohmannToAlt is double h && h < 0)
             throw new ArgumentOutOfRangeException(nameof(hohmannToAlt), "Target altitude must be ≥ 0.");
+        if (targetAlt is double ta && ta < 0)
+            throw new ArgumentOutOfRangeException(nameof(targetAlt), "Target altitude must be ≥ 0.");
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
@@ -608,11 +700,24 @@ public sealed class HeadlessSession
             vesselName = "HeadlessProbe";
         }
 
+        if (targetAlt is double tAlt)
+        {
+            if (physicsMode)
+                throw new InvalidOperationException(
+                    "Multi-vessel --target-alt requires rails mode (omit --physics).");
+            var aT = R + tAlt;
+            // Mean anomaly offset (radians) = phase for circular orbits (document: mean anomaly).
+            var ma = targetPhaseDeg * System.Math.PI / 180.0;
+            var elT = new OrbitalElements(aT, 0, 0, 0, 0, MeanAnomaly: ma, Epoch: 0, BodyRefId: bodyId);
+            world.AddVessel(new RailsVessel(bodyId, elT, 0, "Target"));
+        }
+
         return new HeadlessSession(
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
-            thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt);
+            thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
+            tryDock, dockDistance, dockMaxRelSpeed);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -648,6 +753,7 @@ public sealed class HeadlessSession
             // Stage activate after rails step if requested (UT from world).
             TryActivateStage(_world.UniversalTime);
             TryApplyImpulsiveDvIfDue();
+            TryDockIfEnabled();
             return;
         }
 
@@ -883,8 +989,58 @@ public sealed class HeadlessSession
         var massStr = Mass is double m
             ? string.Create(CultureInfo.InvariantCulture, $" mass={m:F6}")
             : "";
+        var rel = FormatRelativeSuffix();
         return string.Create(CultureInfo.InvariantCulture,
-            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} name={v.Name}");
+            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} name={v.Name}{rel}");
+    }
+
+    /// <summary>Distance / rel speed / phase (deg) when a second vessel is present.</summary>
+    public string FormatRelativeSuffix()
+    {
+        if (_world.Vessels.Count < 2)
+            return "";
+        var metrics = SampleRelativeMetrics();
+        if (metrics is null)
+            return "";
+        var (dist, relSpeed, phaseDeg) = metrics.Value;
+        return string.Create(CultureInfo.InvariantCulture,
+            $" range={dist:F1} relSpeed={relSpeed:F3} phaseDeg={phaseDeg:F2}");
+    }
+
+    /// <summary>
+    /// Relative metrics primary→target at world UT (distance m, relSpeed m/s, phase deg).
+    /// Phase = true anomaly difference (planar), degrees; positive = target ahead prograde.
+    /// </summary>
+    public (double Distance, double RelSpeed, double PhaseDeg)? SampleRelativeMetrics()
+    {
+        if (_world.Vessels.Count < 2)
+            return null;
+        var a = _world.Vessels[0].Vessel;
+        var b = _world.Vessels[1].Vessel;
+        if (a.DominantBodyId != b.DominantBodyId)
+            return null;
+        var sa = a.RelativeState(_mu);
+        var sb = b.RelativeState(_mu);
+        var dist = (sb.Position - sa.Position).Magnitude;
+        var relSpeed = (sb.Velocity - sa.Velocity).Magnitude;
+        var phaseRad = RelativePhase.PhaseAngleFromStates(
+            sa.Position, sa.Velocity, sb.Position, sb.Velocity);
+        var phaseDeg = phaseRad * 180.0 / System.Math.PI;
+        return (dist, relSpeed, phaseDeg);
+    }
+
+    public void TryDockIfEnabled()
+    {
+        if (!_tryDock || _dockSucceeded || _world.Vessels.Count < 2)
+            return;
+        var result = _world.TryDock(0, 1, _dockDistance, _dockMaxRelSpeed);
+        if (result.Success)
+        {
+            _dockSucceeded = true;
+            Console.Error.WriteLine("dock: ok");
+            if (_world.Vessels.Count > 0)
+                _vesselName = _world.Vessels[0].Vessel.Name ?? _vesselName;
+        }
     }
 
     public static (string Path, string Text) LoadBodiesText(string? explicitPath)

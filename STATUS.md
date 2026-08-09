@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (Headless `--hohmann-to-alt`)  
+**Brief:** `NEXT.md` (multi-vessel Headless + range print + try-dock)  
 **Date:** 2026-08-09  
-**Prior:** impulsive Δv accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 208 sim green; next brief is multi-vessel Headless.
+**Prior:** Hohmann CLI accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,48 +11,46 @@
 
 | Path | Role |
 |---|---|
-| `tests/.../HeadlessHohmannTests.cs` | 200→400 km, physics/dv error, SOI reject |
+| `tests/.../HeadlessMultiVesselTests.cs` | 2 vessels, phase distance, dock, physics error |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Headless/Program.cs` | `--hohmann-to-alt`; plan/execute; stderr summary |
-| `sim/World/World.cs` | `SetUniversalTime` after multi-burn UT advance |
-| `README.md`, `content/README.md` | Hohmann CLI docs |
+| `tools/Headless/Program.cs` | `--target-alt`, `--target-phase-deg`, `--try-dock`, dock thresholds; relative sample fields |
+| `README.md`, `content/README.md` | multi-vessel docs |
 
 ### Policies
 
-- Rails only; error with `--physics` or non-zero `--dv-*`.  
-- Target radius `r2 = R + hohmann-to-alt`; reject alt &lt; 0, r2 outside SOI.  
-- Near-circular departure via `HohmannPlanner` (`e ≤ 1e-6`).  
-- Both burns via `HohmannPlanner.Execute` / manoeuvre helpers.  
-- stderr: `hohmann: r1=… r2=… dv1=… dv2=… dt=…` then `orbit: UT=… sma=… e=… sit=…`  
-- World clock synced to vessel UT after transfer so further `--steps` work.
+- **`--target-alt`:** second circular rails vessel named `Target`; phase via **mean anomaly** offset in degrees (circular ⇒ MA ≈ true anomaly).  
+- Rails-only multi-vessel; error with `--physics`.  
+- Primary remains demo craft / probe; Δv / Hohmann still affect **primary only**.  
+- Sample lines: `range=` (m), `relSpeed=` (m/s), `phaseDeg=` when 2 vessels.  
+- stderr once: `vessels: 2 primary=… target=…`.  
+- **`--try-dock`:** after each rails step, `World.TryDock(0,1)`; default max distance **1000 m**, max rel speed **50 m/s**. Success once: `dock: ok`. End status if never: `dock: not in range`.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-to-alt 400000
+dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
 ```
 
-**Counts:** data 94 + sim 208 = **302** (orchestrator re-ran: 0 failed).
-
-Expect SMA ≈ 1_000_000 m (R=600 km + 400 km), small e, `sit=BoundEllipse`.
+**Counts:** data 94 + sim 215 = **309**.
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| Phase-wait / multi-vessel | Out of scope this brief (next). |
-| Finite-burn Hohmann | Out of scope. |
+| Automated rendezvous | Out of scope. |
+| Soft-dock physics | Bookkeeping dock only. |
 
 ## 4. Skipped
 
-- Stretch A (`--hohmann-to-radius`)  
-- Stretch B (phase-wait)  
-- Stretch C (`forbidsMod`)  
+- Stretch A (Hohmann + range before/after)  
+- Stretch B (`forbidsMod`)  
+- Stretch C (FLIGHTSTATE write)  
 
 Primary acceptance only.
