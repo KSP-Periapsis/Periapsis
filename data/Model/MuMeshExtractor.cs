@@ -1,0 +1,678 @@
+namespace Periapsis.Data.Model;
+
+/// <summary>
+/// Neutral mesh/material extract from .mu (docs/02 §7–§8). Reuses the same structural rules as
+/// <see cref="MuReader"/> but retains geometry and material property data. No Unity types.
+/// </summary>
+public static class MuMeshExtractor
+{
+    public const uint Magic = MuReader.Magic;
+
+    public static ModelExtract ExtractFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return Extract(File.ReadAllBytes(path));
+    }
+
+    public static ModelExtract Extract(byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Length < 8)
+            throw new InvalidDataException("file too short for .mu header");
+
+        var r = new MuBinaryReader(data);
+        var magic = r.ReadUInt32();
+        if (magic != Magic)
+            throw new InvalidDataException($"bad magic 0x{magic:X8}");
+        var version = r.ReadUInt32();
+        var modelName = r.ReadString();
+
+        var meshes = new List<MeshData>();
+        var materials = new List<MaterialData>();
+        var textures = new List<string>();
+
+        // Root object
+        if (!TryReadObject(r, version, meshes, depth: 0, out var err))
+            throw new InvalidDataException(err ?? "root object failed");
+
+        while (!r.Eof)
+        {
+            if (LooksLikeObjectHeader(r))
+            {
+                if (!TryReadObject(r, version, meshes, depth: 1, out err))
+                    throw new InvalidDataException(err ?? "object failed");
+                continue;
+            }
+
+            if (!r.TryPeekUInt32(out var tag))
+                break;
+
+            if (tag == 0)
+            {
+                r.ReadUInt32();
+                if (!TryReadObject(r, version, meshes, depth: 1, out err))
+                    throw new InvalidDataException(err ?? "tag-0 object failed");
+                continue;
+            }
+
+            if (tag == 10)
+            {
+                r.ReadUInt32();
+                if (!TryReadMaterialTable(r, version, materials, out err))
+                    throw new InvalidDataException(err ?? "materials failed");
+                continue;
+            }
+
+            if (tag == 12)
+            {
+                r.ReadUInt32();
+                if (!TryReadTextureTable(r, textures, out err))
+                    throw new InvalidDataException(err ?? "textures failed");
+                continue;
+            }
+
+            // Stop at unrecognised file-level token (same as structural reader residual policy).
+            break;
+        }
+
+        return new ModelExtract(modelName, version, meshes, materials, textures);
+    }
+
+    /// <summary>
+    /// Parse mesh payload starting at constant <c>13</c> (after tag 7 or tag 25 flags).
+    /// Exposed for hand-built fixture tests.
+    /// </summary>
+    public static MeshData ParseMeshPayload(MuBinaryReader r)
+    {
+        if (!TryReadMeshPayload(r, out var mesh, out var error) || mesh is null)
+            throw new InvalidDataException(error ?? "mesh payload failed");
+        return mesh;
+    }
+
+    /// <summary>Build a minimal mesh payload buffer (starts at constant 13) for unit tests.</summary>
+    public static byte[] BuildTestMeshPayload(
+        float[] positionsXyz,
+        int[] triangleIndices,
+        float[]? normals = null,
+        float[]? uv0 = null)
+    {
+        var vc = positionsXyz.Length / 3;
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(13u);
+        w.Write((uint)vc);
+        w.Write(1u); // submeshCount
+        w.Write(14u);
+        foreach (var f in positionsXyz)
+            w.Write(f);
+        if (uv0 is not null)
+        {
+            w.Write(15u);
+            foreach (var f in uv0)
+                w.Write(f);
+        }
+
+        if (normals is not null)
+        {
+            w.Write(17u);
+            foreach (var f in normals)
+                w.Write(f);
+        }
+
+        w.Write(19u);
+        w.Write((uint)triangleIndices.Length);
+        foreach (var i in triangleIndices)
+            w.Write((uint)i);
+        return ms.ToArray();
+    }
+
+    private static bool TryReadObject(
+        MuBinaryReader r,
+        uint version,
+        List<MeshData> meshes,
+        int depth,
+        out string? error)
+    {
+        error = null;
+        if (depth > 256)
+        {
+            error = "object nesting depth exceeded";
+            return false;
+        }
+
+        try
+        {
+            _ = r.ReadString();
+            if (!TrySkipTransform(r, out error))
+                return false;
+
+            uint lastVc = 0;
+            var haveMesh = false;
+
+            while (!r.Eof)
+            {
+                if (LooksLikeObjectHeader(r))
+                {
+                    if (!TryReadObject(r, version, meshes, depth + 1, out error))
+                        return false;
+                    continue;
+                }
+
+                if (!r.TryPeekUInt32(out var tag))
+                    break;
+                if (tag is 10 or 12)
+                    return true;
+
+                if (!IsKnownObjectChunkTag(tag))
+                    return true;
+
+                if (!TryReadChunk(r, tag, version, meshes, ref lastVc, ref haveMesh, depth, out error))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool IsKnownObjectChunkTag(uint tag) =>
+        tag is 0 or 1 or 2 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
+
+    private static bool TryReadChunk(
+        MuBinaryReader r,
+        uint tag,
+        uint version,
+        List<MeshData> meshes,
+        ref uint lastVc,
+        ref bool haveMesh,
+        int depth,
+        out string? error)
+    {
+        error = null;
+        switch (tag)
+        {
+            case 0:
+                r.ReadUInt32();
+                return TryReadObject(r, version, meshes, depth + 1, out error);
+            case 1:
+            case 22:
+                r.ReadUInt32();
+                return true;
+            case 24:
+                r.ReadUInt32();
+                _ = r.ReadString();
+                _ = r.ReadUInt32();
+                return true;
+            case 8:
+                r.ReadUInt32();
+                return TrySkipRenderer(r, out error);
+            case 23:
+                r.ReadUInt32();
+                r.Skip(40 - 4);
+                return true;
+            case 26:
+                r.ReadUInt32();
+                r.Skip(21 - 4);
+                return true;
+            case 27:
+            case 28:
+                r.ReadUInt32();
+                r.Skip(29 - 4);
+                return true;
+            case 29:
+                r.ReadUInt32();
+                r.Skip(84 - 4);
+                return true;
+            case 30:
+                r.ReadUInt32();
+                r.Skip(49 - 4);
+                return true;
+            case 31:
+                r.ReadUInt32();
+                r.Skip(298 - 4);
+                return true;
+            case 7:
+                r.ReadUInt32();
+                if (!TryReadMeshPayload(r, out var m7, out error) || m7 is null)
+                    return false;
+                meshes.Add(m7);
+                lastVc = (uint)m7.VertexCount;
+                haveMesh = true;
+                return true;
+            case 25:
+                r.ReadUInt32();
+                if (r.Remaining < 2)
+                {
+                    error = "tag 25 truncated";
+                    return false;
+                }
+                r.ReadByte();
+                r.ReadByte();
+                if (!TryReadMeshPayload(r, out var m25, out error) || m25 is null)
+                    return false;
+                meshes.Add(m25);
+                lastVc = (uint)m25.VertexCount;
+                haveMesh = true;
+                return true;
+            case 2:
+                r.ReadUInt32();
+                return TrySkipAnimation(r, out error);
+            case 32:
+                r.ReadUInt32();
+                if (!haveMesh)
+                {
+                    error = "tag 32 without mesh";
+                    return false;
+                }
+                r.Skip(checked((int)lastVc * 4));
+                return true;
+            case 9:
+                r.ReadUInt32();
+                if (!TryReadSkinnedMesh(r, meshes, out var vc9, out error))
+                    return false;
+                lastVc = vc9;
+                haveMesh = true;
+                return true;
+            default:
+                error = $"unhandled tag {tag}";
+                return false;
+        }
+    }
+
+    private static bool TryReadMeshPayload(MuBinaryReader r, out MeshData? mesh, out string? error)
+    {
+        error = null;
+        mesh = null;
+        if (r.Remaining < 12)
+        {
+            error = "mesh header truncated";
+            return false;
+        }
+
+        var c13 = r.ReadUInt32();
+        if (c13 != 13)
+        {
+            error = $"expected 13, got {c13}";
+            return false;
+        }
+
+        var vertexCount = r.ReadUInt32();
+        var submeshCount = r.ReadUInt32();
+        if (submeshCount is 0 or > 64 || vertexCount > 2_000_000)
+        {
+            error = $"bad counts v={vertexCount} sm={submeshCount}";
+            return false;
+        }
+
+        float[]? positions = null;
+        float[]? normals = null;
+        float[]? tangents = null;
+        float[]? uv0 = null;
+        float[]? uv1 = null;
+
+        while (true)
+        {
+            if (r.Remaining < 4)
+            {
+                error = "sub-array truncated";
+                return false;
+            }
+
+            var sub = r.ReadUInt32();
+            if (sub == 19)
+                break;
+
+            if (sub == 20)
+            {
+                if (vertexCount == 0)
+                    continue;
+                var wb = checked((int)vertexCount * 32);
+                if (r.Remaining < wb + 8)
+                {
+                    error = "sub-tag 20 truncated";
+                    return false;
+                }
+                r.Skip(wb);
+                _ = r.ReadUInt32();
+                var boneCount = r.ReadUInt32();
+                r.Skip(checked((int)boneCount * 64));
+                continue;
+            }
+
+            var comps = sub switch
+            {
+                14 => 3,
+                15 => 2,
+                16 => 2,
+                17 => 3,
+                18 => 4,
+                _ => -1,
+            };
+            if (comps < 0)
+            {
+                error = $"unknown sub-tag {sub}";
+                return false;
+            }
+
+            var n = checked((int)vertexCount * comps);
+            var arr = ReadFloats(r, n);
+            switch (sub)
+            {
+                case 14: positions = arr; break;
+                case 15: uv0 = arr; break;
+                case 16: uv1 = arr; break;
+                case 17: normals = arr; break;
+                case 18: tangents = arr; break;
+            }
+        }
+
+        if (positions is null && vertexCount > 0)
+        {
+            error = "mesh missing positions (sub-tag 14)";
+            return false;
+        }
+
+        positions ??= Array.Empty<float>();
+
+        var submeshes = new List<SubmeshData>((int)submeshCount);
+        for (uint s = 0; s < submeshCount; s++)
+        {
+            if (s > 0 && r.Remaining >= 4 && r.PeekUInt32() == 19)
+                r.ReadUInt32();
+            if (r.Remaining < 4)
+            {
+                error = "index section truncated";
+                return false;
+            }
+            var indexCount = r.ReadUInt32();
+            var indices = new int[indexCount];
+            for (uint i = 0; i < indexCount; i++)
+                indices[i] = unchecked((int)r.ReadUInt32());
+            submeshes.Add(new SubmeshData(indices));
+        }
+
+        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1);
+        return true;
+    }
+
+    private static float[] ReadFloats(MuBinaryReader r, int count)
+    {
+        var a = new float[count];
+        for (var i = 0; i < count; i++)
+            a[i] = r.ReadSingle();
+        return a;
+    }
+
+    private static bool TryReadSkinnedMesh(
+        MuBinaryReader r,
+        List<MeshData> meshes,
+        out uint vertexCount,
+        out string? error)
+    {
+        error = null;
+        vertexCount = 0;
+        try
+        {
+            r.Skip(8 + 24);
+            _ = r.ReadUInt32();
+            _ = r.ReadByte();
+            var boneCount = r.ReadUInt32();
+            for (uint i = 0; i < boneCount; i++)
+                _ = r.ReadString();
+
+            // After bone names: same mesh stream as tag 7 (starts with 13)
+            if (!TryReadMeshPayload(r, out var mesh, out error) || mesh is null)
+                return false;
+            // Skinned mesh may have already consumed bone weight sub-tag 20 inside payload
+            meshes.Add(mesh);
+            vertexCount = (uint)mesh.VertexCount;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryReadMaterialTable(
+        MuBinaryReader r,
+        uint version,
+        List<MaterialData> materials,
+        out string? error)
+    {
+        error = null;
+        if (r.Remaining < 4)
+        {
+            error = "material count truncated";
+            return false;
+        }
+
+        var count = r.ReadUInt32();
+        for (uint i = 0; i < count; i++)
+        {
+            if (!TryReadMaterial(r, version, out var mat, out error) || mat is null)
+                return false;
+            materials.Add(mat);
+        }
+
+        return true;
+    }
+
+    private static bool TryReadMaterial(
+        MuBinaryReader r,
+        uint version,
+        out MaterialData? material,
+        out string? error)
+    {
+        error = null;
+        material = null;
+        try
+        {
+            var name = r.ReadString();
+            if (version >= 4)
+            {
+                var shader = r.ReadString();
+                var propCount = r.ReadUInt32();
+                var props = new List<MaterialProperty>((int)propCount);
+                for (uint p = 0; p < propCount; p++)
+                {
+                    var pname = r.ReadString();
+                    var type = r.ReadUInt32();
+                    switch (type)
+                    {
+                        case 0:
+                            props.Add(new MaterialProperty(pname, MaterialPropertyKind.Color, ReadFloats(r, 4)));
+                            break;
+                        case 2:
+                            props.Add(new MaterialProperty(pname, MaterialPropertyKind.ScalarEnum, ReadFloats(r, 1)));
+                            break;
+                        case 3:
+                            props.Add(new MaterialProperty(pname, MaterialPropertyKind.Scalar, ReadFloats(r, 1)));
+                            break;
+                        case 4:
+                        {
+                            var idx = unchecked((int)r.ReadUInt32());
+                            var scaleOff = ReadFloats(r, 4);
+                            props.Add(new MaterialProperty(pname, MaterialPropertyKind.Texture, scaleOff, idx));
+                            break;
+                        }
+                        default:
+                            error = $"unknown property type {type}";
+                            return false;
+                    }
+                }
+
+                material = new MaterialData(name, shader, props);
+            }
+            else
+            {
+                var index = r.ReadUInt32();
+                var payload = index switch
+                {
+                    1 => 20, 2 => 40, 3 => 40, 4 => 60, 5 => 56, 6 => 76, 7 => 96,
+                    8 => 24, 9 => 44, 10 => 20, 11 => 44, 12 => 36, 13 => 36, 15 => 40,
+                    _ => -1,
+                };
+                if (payload < 0)
+                {
+                    error = $"unknown shader index {index}";
+                    return false;
+                }
+                r.Skip(payload);
+                material = new MaterialData(name, shaderName: null, Array.Empty<MaterialProperty>(), (int)index);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryReadTextureTable(MuBinaryReader r, List<string> textures, out string? error)
+    {
+        error = null;
+        if (r.Remaining < 4)
+        {
+            error = "texture count truncated";
+            return false;
+        }
+
+        var count = r.ReadUInt32();
+        for (uint i = 0; i < count; i++)
+        {
+            textures.Add(r.ReadString());
+            _ = r.ReadUInt32();
+        }
+
+        return true;
+    }
+
+    private static bool TrySkipRenderer(MuBinaryReader r, out string? error)
+    {
+        error = null;
+        if (r.Remaining < 6)
+        {
+            error = "renderer truncated";
+            return false;
+        }
+
+        r.Skip(2);
+        var n = r.ReadByte();
+        r.Skip(3);
+        if (n >= 1)
+            r.Skip(n * 4);
+        else
+            r.Skip(6);
+        return true;
+    }
+
+    private static bool TrySkipAnimation(MuBinaryReader r, out string? error)
+    {
+        error = null;
+        var clipCount = r.ReadUInt32();
+        for (uint c = 0; c < clipCount; c++)
+        {
+            _ = r.ReadString();
+            r.Skip(28);
+            var curveCount = r.ReadUInt32();
+            for (uint k = 0; k < curveCount; k++)
+            {
+                _ = r.ReadString();
+                _ = r.ReadString();
+                r.Skip(12);
+                var keyCount = r.ReadUInt32();
+                r.Skip(checked((int)keyCount * 5 * 4));
+            }
+        }
+
+        _ = r.ReadString();
+        r.Skip(5);
+        return true;
+    }
+
+    private static bool TrySkipTransform(MuBinaryReader r, out string? error)
+    {
+        error = null;
+        if (r.Remaining < 40)
+        {
+            error = "transform truncated";
+            return false;
+        }
+
+        for (var i = 0; i < 10; i++)
+            r.ReadSingle();
+
+        var after10 = r.Position;
+        var score10 = ScoreContinuation(r, after10);
+        var score14 = r.Remaining >= 4 ? ScoreContinuation(r, after10 + 4) : -1;
+        r.Position = score14 > score10 ? after10 + 4 : after10;
+        return true;
+    }
+
+    private static int ScoreContinuation(MuBinaryReader r, int at)
+    {
+        if (at + 4 > r.Length)
+            return -1;
+        var tag = BitConverter.ToUInt32(r.Data, at);
+        if (tag == 24) return 100;
+        if (IsKnownObjectChunkTag(tag)) return 50;
+        if (LooksLikeObjectHeaderAt(r.Data, at)) return 40;
+        if (tag is 10 or 12) return 30;
+        return 0;
+    }
+
+    private static bool LooksLikeObjectHeader(MuBinaryReader r) =>
+        LooksLikeObjectHeaderAt(r.Data, r.Position);
+
+    private static bool LooksLikeObjectHeaderAt(byte[] data, int at)
+    {
+        if (at >= data.Length) return false;
+        var lenByte = data[at];
+        if ((lenByte & 0x80) != 0) return false;
+        var len = (int)lenByte;
+        if (len is < 1 or > 64) return false;
+        if (at + 1 + len + 40 + 4 > data.Length) return false;
+
+        for (var i = 0; i < len; i++)
+        {
+            var c = data[at + 1 + i];
+            if (c < 0x20 || c > 0x7E) return false;
+        }
+
+        var floatStart = at + 1 + len;
+        for (var i = 3; i <= 6; i++)
+        {
+            var f = BitConverter.ToSingle(data, floatStart + i * 4);
+            if (float.IsNaN(f) || float.IsInfinity(f) || Math.Abs(f) > 1.05f)
+                return false;
+        }
+
+        for (var i = 0; i < 10; i++)
+        {
+            if (i is >= 3 and <= 6) continue;
+            var f = BitConverter.ToSingle(data, floatStart + i * 4);
+            if (float.IsNaN(f) || float.IsInfinity(f))
+                return false;
+        }
+
+        var afterXform = floatStart + 40;
+        if (afterXform + 4 <= data.Length)
+        {
+            var next = BitConverter.ToUInt32(data, afterXform);
+            if (next == 24) return true;
+            if (afterXform + 8 <= data.Length && BitConverter.ToUInt32(data, afterXform + 4) == 24)
+                return true;
+            if (IsKnownObjectChunkTag(next) || next == 0) return true;
+        }
+
+        return false;
+    }
+}

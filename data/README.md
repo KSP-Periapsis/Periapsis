@@ -90,7 +90,19 @@ Resolve(lang, valueOrAutoLoc, args…)
 
 No game install required for unit tests (string / temp-dir fixtures only).
 
+## Model extract (neutral DTOs)
+
+`Model/MuMeshExtractor` + `ModelExtract` — mesh positions/normals/UVs/indices and materials from `.mu` (docs/02). No Unity types.
+
+```text
+MuMeshExtractor.Extract(path|bytes) → ModelExtract
+MuMeshExtractor.ParseMeshPayload(reader)  // fixture-friendly
+ModelExtract.ResolveTextures(modelDirectory)
+```
+
+Bone-weight channels (sub-tag 20) are skipped (not stored). Structural `MuReader` remains the byte-exact corpus path.
+
 ## Other
 
 - `Texture/` — stem resolve / validation  
-- `Model/` — `.mu` structural reader  
+- `Model/` — `.mu` structural reader + mesh extract  

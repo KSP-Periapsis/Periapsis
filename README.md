@@ -17,6 +17,7 @@ This directory is its **own git repository** (`main`), separate from any parent 
 Periapsis/
   data/           # Format loaders (Periapsis.Data) — config, textures, .mu
   tools/Validate/ # Corpus validator CLI
+  tools/Headless/ # Rails session tick host (no Unity)
   tests/          # Unit tests
   docs/           # Format & architecture specs (clean-room inputs)
   allowlists/     # Known residuals (e.g. one .mu file)
@@ -36,6 +37,7 @@ This tree is the **product**. Do not implement against decompiled or reconstruct
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
+dotnet run --project tools/Headless -- --steps 10 --dt 1
 ```
 
 ## Validate against an install
@@ -91,6 +93,8 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Simple thermal | synthetic conv+rad heating; sticky fail |
 | Localization dictionary | autoLOC load; <<n>> format; no Lingoona |
 | Config patch engine | Periapsis @PATCH set/insert/delete (not MM) |
+| Mesh extract (neutral) | MuMeshExtractor → MeshData/MaterialData |
+| Headless session | `tools/Headless` rails tick (no Unity) |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.
