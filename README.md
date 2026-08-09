@@ -40,8 +40,9 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 10 --dt 1
 # default: demo bodies + demo craft when content/ files are present
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg --bodies content/demo-bodies.cfg --body 2 --alt 200000
-# vacuum physics burn (demo tanks + LiquidFuel)
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
+# vacuum physics burn then dual-mode handoff to rails
+dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 ```
 
 ## Demo content
@@ -114,7 +115,9 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Demo craft + parts | `content/demo-*.cfg|.craft` synthetic fixtures |
 | PART RESOURCE → tanks | CraftResourceBuilder + wet spawn inventory |
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
-| Headless physics burn | `--physics --burn-seconds` vacuum thruster |
+| Headless physics burn | `--physics --burn-seconds`; dual-mode → rails |
+| StagePriority demo | staged tanks; `--flow-mode StagePriority` |
+| Staging bookkeeping | `Staging.ActivateStage` (jettison tanks) |
 | Orbit situation | BoundEllipse / Escaping classifier |
 | Headless craft path | demo craft spawn; wet mass print |
 

@@ -14,7 +14,7 @@ using Periapsis.Sim.World;
 namespace Periapsis.Headless;
 
 /// <summary>
-/// Console host: demo content + circular orbit vessel; rails or vacuum physics + optional burn.
+/// Console host: demo content + circular orbit vessel; rails or dual-mode physics + optional burn.
 /// </summary>
 public static class Program
 {
@@ -22,6 +22,9 @@ public static class Program
     public const string ThrusterPropellant = "LiquidFuel";
     public const double ThrusterIspSeconds = 250;
     public const double ThrusterMassFlowKgPerSec = 0.02;
+
+    /// <summary>Demo spawn default vessel stage (stage-1 tanks preferred under StagePriority).</summary>
+    public const int DemoCurrentStage = 1;
 
     public static int Main(string[] args)
     {
@@ -50,6 +53,9 @@ public static class Program
         var useProbe = false;
         var physics = false;
         var burnSeconds = 0.0;
+        var noHandoff = false;
+        var flowMode = ResourceFlowMode.AllVessel;
+        var currentStage = DemoCurrentStage;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -91,6 +97,17 @@ public static class Program
                 case "--burn-seconds" when i + 1 < args.Length:
                     burnSeconds = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--no-handoff":
+                    noHandoff = true;
+                    break;
+                case "--flow-mode" when i + 1 < args.Length:
+                    flowMode = ResourceFlowModeParser.Parse(args[++i], out var warn);
+                    if (warn is not null)
+                        Console.Error.WriteLine($"warning: {warn}");
+                    break;
+                case "--stage" when i + 1 < args.Length:
+                    currentStage = int.Parse(args[++i]);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -110,7 +127,12 @@ public static class Program
 
         var session = HeadlessSession.Create(
             bodiesPath, bodyId, alt, craftPath, partsPath, resourcesPath,
-            preferDemoCraft: !useProbe, physicsMode: physics, burnSeconds: burnSeconds);
+            preferDemoCraft: !useProbe,
+            physicsMode: physics,
+            burnSeconds: burnSeconds,
+            enableHandoff: !noHandoff,
+            flowMode: flowMode,
+            currentStage: currentStage);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -130,7 +152,8 @@ public static class Program
         if (physics)
         {
             Console.Error.WriteLine(
-                $"physics: vacuum thruster={ThrusterPropellant} Isp={ThrusterIspSeconds} mDot={ThrusterMassFlowKgPerSec} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)}");
+                $"physics: vacuum thruster={ThrusterPropellant} Isp={ThrusterIspSeconds} mDot={ThrusterMassFlowKgPerSec} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
+            Console.Error.WriteLine("mode: physics");
         }
 
         for (var s = 0; s < steps; s++)
@@ -146,7 +169,7 @@ public static class Program
     private static void PrintHelp()
     {
         Console.WriteLine("""
-            Periapsis headless session (rails or vacuum physics; demo content)
+            Periapsis headless session (rails or dual-mode physics; demo content)
 
             Usage:
               dotnet run --project tools/Headless -- [options]
@@ -162,11 +185,15 @@ public static class Program
               --parts PATH      PART catalogue cfg (default: content/demo-parts.cfg if present)
               --resources PATH  RESOURCE_DEFINITION cfg (default: content/demo-resources.cfg)
               --probe           Force hardcoded probe vessel (ignore demo craft)
-              --physics         Advance with PoweredPhysics (vacuum; no atmosphere)
+              --physics         Dual-mode: PoweredPhysics then rails handoff (vacuum)
               --burn-seconds N  Fire thruster for first N sim seconds (default 0)
+              --no-handoff      Stay in physics for the whole run (no rails return)
+              --flow-mode MODE  AllVessel (default) | StagePriority | NoFlow | STAGE_PRIORITY_FLOW
+              --stage N         Vessel CurrentStage at spawn (default 1 for demo)
               -h, --help
 
             Thruster (physics): LiquidFuel, Isp=250 s, mDot=0.02 kg/s, prograde.
+            Mode transitions print on stderr: "mode: physics" then "mode: rails".
 
             Exit: 0 ok, 1 error, 2 usage
             """);
@@ -179,24 +206,33 @@ public sealed class HeadlessSession
     private readonly World _world;
     private readonly double _mu;
     private readonly double _bodyRadius;
+    private readonly IReadOnlyList<BodyRecord> _bodies;
+    private readonly IReadOnlyDictionary<int, Vec3> _bodyPositions;
     private readonly bool _physicsMode;
-    private PhysicsState? _physics;
+    private readonly bool _enableHandoff;
+    private readonly ResourceFlowMode _flowMode;
+    private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
     private double _burnSecondsRemaining;
     private string? _vesselName;
+    private FlightMode? _lastAnnouncedMode;
 
     public HeadlessSession(
         World world,
         double mu,
         double bodyRadius,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
         string bodiesSource,
         string? craftSource = null,
         string? resourcesSource = null,
         double? mass = null,
         double? dryMass = null,
         bool physicsMode = false,
-        PhysicsState? physics = null,
+        bool enableHandoff = true,
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+        FlightSession? flight = null,
         ResourceInventory? inventory = null,
         SimpleThruster? thruster = null,
         double burnSeconds = 0,
@@ -205,17 +241,22 @@ public sealed class HeadlessSession
         _world = world;
         _mu = mu;
         _bodyRadius = bodyRadius;
+        _bodies = bodies;
+        _bodyPositions = bodyPositions;
         BodiesSource = bodiesSource;
         CraftSource = craftSource;
         ResourcesSource = resourcesSource;
         Mass = mass;
         DryMass = dryMass;
         _physicsMode = physicsMode;
-        _physics = physics;
+        _enableHandoff = enableHandoff;
+        _flowMode = flowMode;
+        _flight = flight;
         _inventory = inventory;
         _thruster = thruster;
         _burnSecondsRemaining = burnSeconds;
         _vesselName = vesselName;
+        _lastAnnouncedMode = flight?.Mode;
     }
 
     public World World => _world;
@@ -225,7 +266,9 @@ public sealed class HeadlessSession
     public double? Mass { get; private set; }
     public double? DryMass { get; }
     public ResourceInventory? Inventory => _inventory;
-    public PhysicsState? Physics => _physics;
+    public FlightSession? Flight => _flight;
+    public FlightMode? Mode => _physicsMode ? _flight?.Mode : FlightMode.Rails;
+    public ResourceFlowMode FlowMode => _flowMode;
 
     /// <summary>
     /// Load demo bodies and spawn either demo craft (if files found / requested) or a probe.
@@ -239,7 +282,10 @@ public sealed class HeadlessSession
         string? resourcesPath = null,
         bool preferDemoCraft = true,
         bool physicsMode = false,
-        double burnSeconds = 0)
+        double burnSeconds = 0,
+        bool enableHandoff = true,
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+        int currentStage = Program.DemoCurrentStage)
     {
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
@@ -249,14 +295,15 @@ public sealed class HeadlessSession
         var R = body.EquatorialRadius ?? 600_000;
         var single = body with { ParentId = null };
         var positions = new Dictionary<int, Vec3> { [bodyId] = Vec3.Zero };
-        var world = new World(new[] { single }, positions, universalTime: 0);
+        var bodies = new[] { single };
+        var world = new World(bodies, positions, universalTime: 0);
 
         string? craftSource = null;
         string? resourcesSource = null;
         double? mass = null;
         double? dryMass = null;
         ResourceInventory? inventory = null;
-        PhysicsState? physics = null;
+        FlightSession? flight = null;
         SimpleThruster? thruster = null;
         string? vesselName = null;
 
@@ -286,26 +333,23 @@ public sealed class HeadlessSession
             var parts = PartCatalogue.FromText(File.ReadAllText(partsResolved));
             var spawn = CraftSpawn.ToCircularOrbit(
                 craft, parts, single, altitudeAboveSurface, universalTime: 0,
-                useAssemblyCom: true, resourceDensities: densities);
+                useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
             craftSource = craftResolved;
             inventory = spawn.Inventory;
             mass = spawn.Inventory.TotalMass;
             dryMass = spawn.DryMass;
             vesselName = spawn.Vessel.Name ?? craft.Ship;
 
+            world.AddVessel(spawn.Vessel);
+
             if (physicsMode)
             {
-                physics = PhysicsState.FromRails(spawn.Vessel, single.Mu, spawn.Inventory.TotalMass);
                 thruster = new SimpleThruster(
                     Program.ThrusterPropellant,
                     Program.ThrusterIspSeconds,
                     Program.ThrusterMassFlowKgPerSec);
-                // Keep vessel on world for name bookkeeping; physics owns motion.
-                world.AddVessel(spawn.Vessel);
-            }
-            else
-            {
-                world.AddVessel(spawn.Vessel);
+                flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
+                    .EnterPhysics(bodies, spawn.Inventory.TotalMass);
             }
 
             foreach (var w in spawn.ResourceWarnings ?? Array.Empty<string>())
@@ -332,8 +376,9 @@ public sealed class HeadlessSession
         }
 
         return new HeadlessSession(
-            world, body.Mu, R, bodiesResolved, craftSource, resourcesSource,
-            mass, dryMass, physicsMode, physics, inventory, thruster, burnSeconds, vesselName);
+            world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
+            mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
+            burnSeconds, vesselName);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -351,9 +396,12 @@ public sealed class HeadlessSession
             const double R = 6e6;
             const double h = 200_000;
             var body = new BodyRecord(1, mu, 1e12, null, R);
-            var world = new World(new[] { body }, new Dictionary<int, Vec3> { [1] = Vec3.Zero }, 0);
+            var bodies = new[] { body };
+            var positions = new Dictionary<int, Vec3> { [1] = Vec3.Zero };
+            var world = new World(bodies, positions, 0);
             world.AddVessel(new RailsVessel(1, new OrbitalElements(R + h, 0, 0, 0, 0, 0, 0, 1), 0, "HeadlessProbe"));
-            return new HeadlessSession(world, mu, R, "(hardcoded fallback)", vesselName: "HeadlessProbe");
+            return new HeadlessSession(
+                world, mu, R, bodies, positions, "(hardcoded fallback)", vesselName: "HeadlessProbe");
         }
     }
 
@@ -366,66 +414,111 @@ public sealed class HeadlessSession
             return;
         }
 
-        if (_physics is null || _inventory is null || _thruster is null)
-            throw new InvalidOperationException("Physics session missing state/inventory/thruster.");
+        if (_flight is null || _inventory is null || _thruster is null)
+            throw new InvalidOperationException("Physics session missing flight/inventory/thruster.");
 
         var remaining = dt;
         while (remaining > 1e-15)
         {
-            var fire = _burnSecondsRemaining > 0;
+            var fire = _burnSecondsRemaining > 0 && _flight.Mode == FlightMode.Physics;
             var stepDt = remaining;
             if (fire && _burnSecondsRemaining < remaining)
                 stepDt = _burnSecondsRemaining;
 
-            (_physics, _inventory, _) = PoweredPhysics.Step(
-                _physics.Value,
-                _inventory,
-                _mu,
-                stepDt,
-                _thruster,
-                firing: fire,
-                atmosphere: null,
-                aeroProfile: null,
-                flowMode: ResourceFlowMode.AllVessel);
+            var maxStep = System.Math.Max(stepDt, 1e-3);
+            if (_flight.Mode == FlightMode.Rails)
+            {
+                // Already handed off — pure rails advance (no thruster).
+                _flight = _flight.Advance(
+                    stepDt, maxStep, _bodies, _bodyPositions,
+                    extraAcceleration: Vec3.Zero,
+                    tryRailsHandoffWhenCoasting: false);
+            }
+            else
+            {
+                (_flight, _inventory) = _flight.AdvancePowered(
+                    stepDt,
+                    maxStep,
+                    _bodies,
+                    _bodyPositions,
+                    _inventory,
+                    _thruster,
+                    firing: fire,
+                    tryRailsHandoffWhenCoasting: _enableHandoff,
+                    atmosphere: null,
+                    aeroProfile: null,
+                    flowMode: _flowMode);
 
-            if (fire)
-                _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
+                if (fire)
+                    _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
 
+                Mass = _inventory.TotalMass;
+            }
+
+            AnnounceModeIfChanged();
             remaining -= stepDt;
-            Mass = _inventory.TotalMass;
         }
+    }
+
+    private void AnnounceModeIfChanged()
+    {
+        if (_flight is null)
+            return;
+        if (_lastAnnouncedMode == _flight.Mode)
+            return;
+        _lastAnnouncedMode = _flight.Mode;
+        var label = _flight.Mode == FlightMode.Rails ? "rails" : "physics";
+        Console.Error.WriteLine($"mode: {label}");
     }
 
     public string FormatLine()
     {
-        if (_physicsMode && _physics is PhysicsState phys)
+        if (_physicsMode && _flight is not null)
         {
-            var r = phys.Position.Magnitude;
+            double ut, r, speed;
+            string modeTag;
+            if (_flight.Mode == FlightMode.Physics && _flight.ActivePhysics is PhysicsState phys)
+            {
+                ut = phys.UniversalTime;
+                r = phys.Position.Magnitude;
+                speed = phys.Velocity.Magnitude;
+                var fire = _burnSecondsRemaining > 0 ? "Burn" : "Coast";
+                modeTag = $"Physics/{fire}";
+            }
+            else
+            {
+                var rails = _flight.Rails!;
+                var st = rails.RelativeState(_mu);
+                ut = rails.UniversalTime;
+                r = st.Position.Magnitude;
+                speed = st.Velocity.Magnitude;
+                var sit = OrbitSituationClassifier.Classify(rails.Elements);
+                modeTag = $"Rails sit={sit}";
+            }
+
             var alt = r - _bodyRadius;
-            var speed = phys.Velocity.Magnitude;
-            var mass = _inventory?.TotalMass ?? phys.Mass;
+            var mass = _inventory?.TotalMass ?? Mass ?? 0;
             var prop = 0.0;
             if (_inventory is not null && _thruster is not null)
                 prop = _inventory.PropellantMass(_thruster.PropellantName);
-            var fire = _burnSecondsRemaining > 0 ? "Burn" : "Coast";
             return string.Create(CultureInfo.InvariantCulture,
-                $"UT={phys.UniversalTime:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4} mode=Physics/{fire} name={_vesselName ?? "?"}");
+                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4} mode={modeTag} name={_vesselName ?? "?"}");
         }
 
         if (_world.Vessels.Count == 0)
             return $"UT={_world.UniversalTime:F3} (no vessels)";
 
         var v = _world.Vessels[0].Vessel;
-        var st = v.RelativeState(_mu);
-        var rr = st.Position.Magnitude;
+        var st0 = v.RelativeState(_mu);
+        var rr = st0.Position.Magnitude;
         var aa = rr - _bodyRadius;
-        var sp = st.Velocity.Magnitude;
-        var sit = OrbitSituationClassifier.Classify(v.Elements);
+        var sp = st0.Velocity.Magnitude;
+        var sit0 = OrbitSituationClassifier.Classify(v.Elements);
         var massStr = Mass is double m
             ? string.Create(CultureInfo.InvariantCulture, $" mass={m:F6}")
             : "";
         return string.Create(CultureInfo.InvariantCulture,
-            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit} name={v.Name}");
+            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} name={v.Name}");
     }
 
     public static (string Path, string Text) LoadBodiesText(string? explicitPath)

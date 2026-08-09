@@ -6,7 +6,7 @@
 | File | Purpose |
 |---|---|
 | `demo-bodies.cfg` | `BODY` nodes (Periapsis schema) |
-| `demo-parts.cfg` | `PART` defs + nested `RESOURCE` on fuel tank |
+| `demo-parts.cfg` | `PART` defs + staged `RESOURCE` on fuel tank |
 | `demo-craft.craft` | Two-part craft using those definitions |
 | `demo-resources.cfg` | `RESOURCE_DEFINITION` (LiquidFuel density) |
 
@@ -25,9 +25,20 @@ Atmosphere fields on body 2 are demo design values for aero/thermal smokes, not 
 | Name | Mass (kg) | Resource |
 |---|---|---|
 | `demo.probeCore` | 1.5 | — |
-| `demo.fuelTank` | 4.0 | `LiquidFuel` 80/80 |
+| `demo.fuelTank` | 4.0 | two `LiquidFuel` tanks (see stages) |
 
-Dry mass sum = **5.5**. With `LiquidFuel` density **0.005** → propellant mass **0.4**, wet **5.9**.
+### Stages on tanks
+
+| Tank order | Stage | Amount | Meaning |
+|---|---|---|---|
+| 1st | **1** | 30 | Upper / current stage at spawn |
+| 2nd | **0** | 50 | Lower stage |
+
+Total units still **80** → propellant mass **0.4** at density 0.005 → wet **5.9**.
+
+`stage` is a local bookkeeping index for `ResourceFlowMode.StagePriority` and `Staging.ActivateStage` (not a full stock staging graph). Headless spawns demo craft with **`CurrentStage = 1`** by default (`--stage`).
+
+Dry mass sum = **5.5**.
 
 ## Craft (`demo-craft.craft`)
 
@@ -41,7 +52,7 @@ Dry mass sum = **5.5**. With `LiquidFuel` density **0.005** → propellant mass 
 |---|---|
 | `LiquidFuel` | 0.005 |
 
-## Headless thruster (physics mode)
+## Headless thruster + dual mode
 
 Fixed synthetic constants in Headless (not stock engines):
 
@@ -51,11 +62,21 @@ Fixed synthetic constants in Headless (not stock engines):
 | Isp | 250 s |
 | ṁ | 0.02 kg/s |
 | Direction | prograde (velocity) when firing |
+| Default flowMode | `AllVessel` (list order) |
+| StagePriority | `--flow-mode StagePriority` drains stage-1 first at `CurrentStage=1` |
 
 ```powershell
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --burn-seconds 5
-dotnet run --project tools/Headless -- --craft content/demo-craft.craft --parts content/demo-parts.cfg --bodies content/demo-bodies.cfg --body 2 --alt 200000 --physics --burn-seconds 5 --steps 20 --dt 1
+# burn then coast → handoff to rails (stderr: mode: physics → mode: rails)
+dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
+
+# stay in physics (no handoff)
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --no-handoff
+
+# StagePriority drain
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 ```
+
+Mode transitions are printed on **stderr** as `mode: physics` / `mode: rails`.
 
 ## Loading
 

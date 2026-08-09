@@ -128,9 +128,12 @@ public class DemoCraftContentTests
         Assert.Equal(5.5, built.DryMass, precision: 12);
         Assert.Equal(80 * 0.005, built.PropellantMass, precision: 12);
         Assert.Equal(5.9, built.WetMass, precision: 12);
-        Assert.Single(built.Inventory.Tanks);
+        Assert.Equal(2, built.Inventory.Tanks.Count);
         Assert.Equal("LiquidFuel", built.Inventory.Tanks[0].Definition.Name);
-        Assert.Equal(80, built.Inventory.Tanks[0].Amount, precision: 12);
+        Assert.Equal(30, built.Inventory.Tanks[0].Amount, precision: 12);
+        Assert.Equal(1, built.Inventory.Tanks[0].Stage);
+        Assert.Equal(50, built.Inventory.Tanks[1].Amount, precision: 12);
+        Assert.Equal(0, built.Inventory.Tanks[1].Stage);
         Assert.Empty(built.UnknownResourceNames);
     }
 

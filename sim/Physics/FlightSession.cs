@@ -248,7 +248,8 @@ public sealed class FlightSession
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
         ExponentialAtmosphere? atmosphere = null,
-        AeroProfile? aeroProfile = null)
+        AeroProfile? aeroProfile = null,
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(thruster);
@@ -296,7 +297,7 @@ public sealed class FlightSession
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
             (phys, inv, lastAExtra) = PoweredPhysics.Step(
-                phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile);
+                phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
             phys = phys with { Mass = inv.TotalMass };
 

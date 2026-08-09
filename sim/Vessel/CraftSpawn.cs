@@ -44,7 +44,8 @@ public static class CraftSpawn
         double universalTime,
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        int currentStage = 0)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -61,7 +62,8 @@ public static class CraftSpawn
             universalTime,
             allowMissingParts,
             useAssemblyCom,
-            resourceDensities);
+            resourceDensities,
+            currentStage);
     }
 
     /// <summary>Circular orbit at absolute radius from body centre.</summary>
@@ -73,7 +75,8 @@ public static class CraftSpawn
         double universalTime,
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        int currentStage = 0)
     {
         ArgumentNullException.ThrowIfNull(craft);
         ArgumentNullException.ThrowIfNull(partCatalogue);
@@ -97,7 +100,7 @@ public static class CraftSpawn
             com = assembly.CentreOfMass;
         }
 
-        var built = CraftResourceBuilder.BuildInventory(craft, partCatalogue, resourceDensities);
+        var built = CraftResourceBuilder.BuildInventory(craft, partCatalogue, resourceDensities, currentStage);
         var inventory = built.Inventory;
         var dryMass = built.DryMass;
 
@@ -125,11 +128,12 @@ public static class CraftSpawn
         double universalTime,
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        int currentStage = 0)
     {
         ArgumentNullException.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
             craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
-            allowMissingParts, useAssemblyCom, resourceDensities);
+            allowMissingParts, useAssemblyCom, resourceDensities, currentStage);
     }
 }

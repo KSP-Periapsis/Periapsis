@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (PART RESOURCE → inventory + Headless physics burn)  
+**Brief:** `NEXT.md` (dual-mode handoff + StagePriority demo + ActivateStage)  
 **Date:** 2026-08-09  
-**Prior:** demo craft + flowMode accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 182 sim green; next brief is dual-mode handoff + staged StagePriority.
+**Prior:** PART RESOURCE + physics burn accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,54 +11,54 @@
 
 | Path | Role |
 |---|---|
-| `sim/Craft/CraftResourceBuilder.cs` | PART `RESOURCE` → tanks; density map; unknown → 1.0 + warning |
-| `content/demo-resources.cfg` | `LiquidFuel` density 0.005 |
-| (tests) wet inventory + Headless physics burn | see below |
+| `sim/Resources/Staging.cs` | `ActivateStage` — drop tanks with `Stage > newStage` |
+| `tests/.../HandoffAndStagingTests.cs` | handoff, StagePriority, ActivateStage |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `content/demo-parts.cfg` | `demo.fuelTank` RESOURCE LiquidFuel 80/80 |
-| `sim/Vessel/CraftSpawn.cs` | wet inventory via builder; `resourceDensities`; warnings on result |
-| `tools/Headless/Program.cs` | `--physics`, `--burn-seconds`, `--resources`; mass/prop lines |
-| `content/README.md`, `README.md` | wet content + thruster constants |
-| `tests/.../DemoCraftContentTests.cs` | wet mass 5.9; unknown density; spawn tanks |
-| `tests/.../HeadlessCraftSmokeTests.cs` | wet rails mass; physics burn prop drop |
+| `tools/Headless/Program.cs` | `FlightSession` dual-mode; `--no-handoff`, `--flow-mode`, `--stage` |
+| `sim/Physics/FlightSession.cs` | `AdvancePowered(..., flowMode)` |
+| `sim/Vessel/CraftSpawn.cs` | `currentStage` into inventory builder |
+| `content/demo-parts.cfg` | two LiquidFuel tanks: stage 1 = 30, stage 0 = 50 |
+| `content/README.md`, `README.md` | handoff + stages docs |
+| existing Headless/demo tests | wet still 5.9; mass-drop uses `--no-handoff` |
 
 ### Policies
 
-- Dry mass = sum of PART `mass` (unchanged).  
-- Tanks: craft PART instance order, then RESOURCE order; instance RESOURCE children override definition.  
-- Unknown resource density = **1.0** + warning string (no throw).  
-- Headless physics: vacuum only (no atmosphere this brief).  
-- Thruster (fixed): `LiquidFuel`, Isp **250** s, ṁ **0.02** kg/s, prograde while firing.
+**Handoff:** after burn, coast with thruster off; `FlightSession.AdvancePowered` + `HandoffPolicy.Default` (1 coast step, |a| ≤ 1e-6). Further steps use rails Kepler.  
+**stderr:** `mode: physics` at start; `mode: rails` once on transition.  
+**`--no-handoff`:** stay in physics (debug / mass-drop tests).
 
-Demo wet: dry **5.5** + 80×0.005 = prop **0.4** → wet **5.9**.
+**StagePriority:** demo spawn `CurrentStage = 1` (override `--stage`). Default thruster drain remains **AllVessel**; use `--flow-mode StagePriority` (or `STAGE_PRIORITY_FLOW`).
+
+**ActivateStage:** `newStage = CurrentStage - 1` (if > 0); remove tanks with `Stage > newStage`; optional dry drop via `Jettison`.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 ```
 
-**Counts:** data 90 + sim 182 = **272** (orchestrator re-ran: 0 failed).
+**Counts:** data 90 + sim 189 = **279**.
 
-Expect mass drop during first 5 s (e.g. 5.90 → 5.80) then coast at constant prop.
+Expect: mass drop for 5 s, then stderr `mode: rails`, stdout lines with `mode=Rails`.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Full `flowMode` graph | docs/09 Q4 | Still open. |
-| Stock body µ | docs/09 Q1 | Still open. |
+| Full flowMode / crossfeed | docs/09 Q4 | Still open. |
+| Stock staging tree | — | ActivateStage is bookkeeping only. |
 
 ## 4. Skipped
 
-- Stretch A (`--flow-mode StagePriority` + staged tanks)  
-- Stretch B (`needsMod` gate)  
-- Stretch C (physics → rails handoff after burn)  
+- Stretch A (`--activate-stage-at UT`)  
+- Stretch B (`needsMod`)  
+- Stretch C (atmosphere during Headless physics)  
 
 Primary acceptance only.

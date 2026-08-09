@@ -38,7 +38,8 @@ public class HeadlessCraftSmokeTests
         var session = HeadlessSession.Create(
             preferDemoCraft: true,
             physicsMode: true,
-            burnSeconds: 2.0);
+            burnSeconds: 2.0,
+            enableHandoff: false);
 
         Assert.NotNull(session.Inventory);
         var prop0 = session.Inventory!.PropellantMass("LiquidFuel");
