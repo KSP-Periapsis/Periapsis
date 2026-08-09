@@ -27,6 +27,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Craft assembly / CoM | `Craft.CraftAssembly` (rigid bookkeeping) |
 | Flight save VESSEL extract | `Save.FlightSave` / `FlightVesselSnapshot` |
 | Docking proximity | `Vessel.DockingProximity` (synthetic thresholds) |
+| Multi-vessel world | `World.World` shared UT, dock capture |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
@@ -118,6 +119,17 @@ Not a full career `persistent.sfs` load.
 
 `DockingProximity.Evaluate(...)` — `CanDock` iff distance ≤ maxD **and** rel speed ≤ maxV (inclusive).  
 Thresholds are design constants, not stock.
+
+### Multi-vessel world
+
+`World` — shared `UniversalTime`, fixed body positions, list of `WorldVessel` (rails + optional inventory).
+
+- `AdvanceRails(Δt, maxStep)` — propagate every vessel to `UT+Δt`; vessel UTs match world UT.
+- `FromFlightSave(text, bodies)` — load via `FlightSave`; skip unknown REF; UT = max EPH.
+- `TryDock(i,j,maxD,maxV)` — on success: merge inventories (sum dry mass, concat tanks), remove B, **keep A's orbit**.
+- `FindDockablePairs` — all `i<j` with `CanDock`.
+
+Dock capture is bookkeeping only (no soft ports / joint physics).
 
 ### Relative phase (coplanar circular)
 

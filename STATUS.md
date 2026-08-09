@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (flight-save VESSEL extract + docking proximity)  
+**Brief:** `NEXT.md` (multi-vessel world + dock capture)  
 **Date:** 2026-08-09  
-**Prior:** craft assembly poses + CoM accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 147 sim green; next brief is multi-vessel world + dock capture.
+**Prior:** flight-save VESSEL extract + docking proximity accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,26 +11,23 @@
 
 | Path | Role |
 |---|---|
-| `sim/Save/FlightVesselSnapshot.cs` | name, sit, orbit, part names; ToRailsVessel |
-| `sim/Save/FlightSave.cs` | FindVessels (skip missing ORBIT) |
-| `sim/Vessel/DockingProximity.cs` | synthetic distance/speed gate |
-| `tests/.../FlightSaveTests.cs` | parse, skip, round-trip, rails step |
-| `tests/.../DockingProximityTests.cs` | far/close/speed/edges |
+| `sim/World/World.cs` | shared UT, vessels, AdvanceRails, FromFlightSave, TryDock |
+| `tests/.../WorldTests.cs` | advance, load, dock success/fail, pairs |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/README.md` | flight save + docking notes |
-| `data/README.md` | points to sim for VESSEL extract |
+| `sim/README.md` | world + dock capture policy |
 | `README.md` | status row |
 
 ### Policies
 
-- Missing ORBIT on a VESSEL → **skip** (not throw).
-- PART names: prefer `name`, else craft `part` + id strip.
-- Rails UT = ORBIT `EPH`.
-- Dock: inclusive ≤ on distance and relative speed; not stock-claimed.
+- Shared `World.UT`; after advance all vessel UTs match.
+- Fixed body position map for the advance interval.
+- Dock success: merge inventories (dry sum + tanks A then B), remove B, keep **A’s** orbit.
+- Unknown REF on save load → skip (listed on `SkippedUnknownRef`).
+- No momentum-weighted re-elementise; no soft dock ports.
 
 ## 2. How to test
 
@@ -41,19 +38,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 65 + sim 147 = **212** (prior 137 sim + ~10 new).
+**Counts:** data 65 + sim 153 = **218** (prior 147 + 6 world tests).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Full career GAME schema | docs/01 §12.4 | Partial extract only. |
 | Soft dock / port alignment | — | Out of scope. |
+| Full GAME write-back | docs/01 §12.4 | Out of scope. |
 
 ## 4. Skipped
 
 - Stretch A (CLI sfs-vessels)  
-- Stretch B (inventory merge on dock)  
-- Stretch C (dock check after craft spawn)  
+- Stretch B (momentum-weighted dock)  
+- Stretch C (undock)  
 
 Primary acceptance only.
