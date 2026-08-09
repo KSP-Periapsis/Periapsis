@@ -54,6 +54,10 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-
 # two vessels on rails; sample range/phase; optional dock
 dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
+# partial FLIGHTSTATE save/load (not stock career .sfs)
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
+dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
 ```
 
 ## Demo content
@@ -132,6 +136,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Impulsive Δv (rails) | `--dv-prograde/normal/radial` + `--dv-at` |
 | Hohmann transfer (rails) | `--hohmann-to-alt` circular→circular |
 | Multi-vessel Headless | `--target-alt` + phase; range print; `--try-dock` |
+| FLIGHTSTATE save/load | `--save` / `--load` partial (synthetic) |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |

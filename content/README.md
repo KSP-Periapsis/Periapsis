@@ -93,9 +93,23 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-
 # second circular vessel (Target); phase is mean anomaly offset (deg)
 dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
+
+# partial FLIGHTSTATE save/load (synthetic Periapsis text — not a stock career .sfs)
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
+dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Save / load (partial FLIGHTSTATE)
+
+| Flag | Meaning |
+|---|---|
+| `--save <path>` | After the run, write `World.ToFlightSaveText()` (creates parent dirs). stderr: `save: … vessels=N`. |
+| `--load <path>` | Resume vessels from that file; still uses demo/body catalogue for µ. Rails-only. |
+
+**Not** a full stock career save. Safe synthetic text.  
+`--load` exclusive with `--craft`, `--probe`, `--target-alt`, `--physics`. Bodies come from `--bodies` / `content/demo-bodies.cfg`.
 
 ### Multi-vessel (rails only)
 

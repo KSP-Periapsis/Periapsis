@@ -78,6 +78,8 @@ public static class Program
         var tryDock = false;
         var dockDistance = 1000.0;
         var dockMaxRelSpeed = 50.0;
+        string? savePath = null;
+        string? loadPath = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -169,6 +171,12 @@ public static class Program
                 case "--dock-max-rel-speed" when i + 1 < args.Length:
                     dockMaxRelSpeed = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--save" when i + 1 < args.Length:
+                    savePath = args[++i];
+                    break;
+                case "--load" when i + 1 < args.Length:
+                    loadPath = args[++i];
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -233,9 +241,36 @@ public static class Program
             return 2;
         }
 
+        if (loadPath is not null)
+        {
+            if (physics)
+            {
+                Console.Error.WriteLine("error: --load is rails-only (omit --physics).");
+                return 2;
+            }
+
+            if (craftPath is not null)
+            {
+                Console.Error.WriteLine("error: --load is mutually exclusive with --craft.");
+                return 2;
+            }
+
+            if (targetAlt is not null)
+            {
+                Console.Error.WriteLine("error: --load is mutually exclusive with --target-alt.");
+                return 2;
+            }
+
+            if (useProbe)
+            {
+                Console.Error.WriteLine("error: --load is mutually exclusive with --probe.");
+                return 2;
+            }
+        }
+
         var session = HeadlessSession.Create(
             bodiesPath, bodyId, alt, craftPath, partsPath, resourcesPath,
-            preferDemoCraft: !useProbe,
+            preferDemoCraft: !useProbe && loadPath is null,
             physicsMode: physics,
             burnSeconds: burnSeconds,
             enableHandoff: !noHandoff,
@@ -253,9 +288,12 @@ public static class Program
             targetPhaseDeg: targetPhaseDeg,
             tryDock: tryDock,
             dockDistance: dockDistance,
-            dockMaxRelSpeed: dockMaxRelSpeed);
+            dockMaxRelSpeed: dockMaxRelSpeed,
+            loadPath: loadPath);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
+        if (session.LoadSource is not null)
+            Console.Error.WriteLine($"load: {session.LoadSource} vessels={session.VesselCount}");
         if (session.CraftSource is not null)
             Console.Error.WriteLine($"craft: {session.CraftSource}");
         if (session.ResourcesSource is not null)
@@ -332,6 +370,9 @@ public static class Program
         if (tryDock && !session.DockSucceeded)
             Console.Error.WriteLine("dock: not in range");
 
+        if (savePath is not null)
+            session.SaveFlightState(savePath);
+
         return 0;
     }
 
@@ -372,8 +413,12 @@ public static class Program
               --try-dock          Attempt World.TryDock after each rails step
               --dock-distance M   Max dock distance (default 1000 m)
               --dock-max-rel-speed M/S  Max relative speed (default 50)
+              --save PATH         Write partial FLIGHTSTATE after run (creates parent dirs)
+              --load PATH         Resume from partial FLIGHTSTATE (rails; needs --bodies/demo)
               -h, --help
 
+            Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
+            --load exclusive with --craft / --probe / --target-alt / --physics.
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
             Hohmann: rails-only; exclusive with non-zero --dv-*; near-circular departure (e≤1e-6).
@@ -496,6 +541,7 @@ public sealed class HeadlessSession
     public string BodiesSource { get; }
     public string? CraftSource { get; }
     public string? ResourcesSource { get; }
+    public string? LoadSource { get; private set; }
     public double? Mass { get; private set; }
     public double? DryMass { get; }
     public ResourceInventory? Inventory => _inventory;
@@ -570,7 +616,8 @@ public sealed class HeadlessSession
         double targetPhaseDeg = 0,
         bool tryDock = false,
         double dockDistance = 1000,
-        double dockMaxRelSpeed = 50)
+        double dockMaxRelSpeed = 50,
+        string? loadPath = null)
     {
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
@@ -581,6 +628,13 @@ public sealed class HeadlessSession
         if (physicsMode && targetAlt is not null)
             throw new InvalidOperationException(
                 "Multi-vessel --target-alt requires rails mode (omit --physics).");
+        if (physicsMode && loadPath is not null)
+            throw new InvalidOperationException(
+                "--load is rails-only (omit --physics).");
+        if (loadPath is not null && craftPath is not null)
+            throw new InvalidOperationException("--load is mutually exclusive with --craft.");
+        if (loadPath is not null && targetAlt is not null)
+            throw new InvalidOperationException("--load is mutually exclusive with --target-alt.");
         if (hohmannToAlt is not null && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "Hohmann transfer is mutually exclusive with non-zero impulsive Δv flags.");
@@ -611,6 +665,43 @@ public sealed class HeadlessSession
         var single = body with { ParentId = null };
         var positions = new Dictionary<int, Vec3> { [bodyId] = Vec3.Zero };
         var bodies = new[] { single };
+
+        // --- Resume from partial FLIGHTSTATE (rails vessels only) ---
+        if (!string.IsNullOrWhiteSpace(loadPath))
+        {
+            var fullLoad = Path.GetFullPath(loadPath);
+            if (!File.Exists(fullLoad))
+                throw new FileNotFoundException($"Load file not found: {fullLoad}");
+
+            // Full catalogue bodies (with parent links) for REF matching; single-body SOI still works if only one id is used.
+            var bodyList = cat.ToList();
+            // Ensure selected body is registered even if we use multi-body catalogue
+            if (!bodyList.Any(b => b.Id == bodyId))
+                bodyList = bodyList.Append(single).ToList();
+
+            var posMap = new Dictionary<int, Vec3>();
+            foreach (var b in bodyList)
+                posMap[b.Id] = Vec3.Zero;
+
+            var loadedWorld = World.FromFlightSave(File.ReadAllText(fullLoad), bodyList, posMap);
+            if (loadedWorld.Vessels.Count == 0)
+                throw new InvalidOperationException($"No vessels loaded from {fullLoad} (check ORBIT REF vs body catalogue).");
+
+            string? loadVesselName = loadedWorld.Vessels[0].Vessel.Name;
+            var session = new HeadlessSession(
+                loadedWorld, body.Mu, R, bodyList, posMap, bodiesResolved,
+                craftSource: null, resourcesSource: null,
+                mass: null, dryMass: null, physicsMode: false, enableHandoff: true, flowMode,
+                flight: null, inventory: null, thruster: null, burnSeconds: 0,
+                vesselName: loadVesselName, atmosphere: null, aeroProfile: null,
+                activateStageAt: activateStageAt, stageDryDrop: stageDryDrop,
+                thrusterFromModule: false, dvPrograde: dvPrograde, dvNormal: dvNormal,
+                dvRadial: dvRadial, dvAt: dvAt, hohmannToAlt: hohmannToAlt,
+                tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed);
+            session.LoadSource = fullLoad;
+            return session;
+        }
+
         var world = new World(bodies, positions, universalTime: 0);
 
         string? craftSource = null;
@@ -1041,6 +1132,31 @@ public sealed class HeadlessSession
             if (_world.Vessels.Count > 0)
                 _vesselName = _world.Vessels[0].Vessel.Name ?? _vesselName;
         }
+    }
+
+    /// <summary>
+    /// Write partial FLIGHTSTATE text (UT + VESSEL/ORBIT) via <see cref="World.ToFlightSaveText"/>.
+    /// Creates parent directories as needed. Not a stock career save.
+    /// </summary>
+    public void SaveFlightState(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var full = Path.GetFullPath(path);
+        var dir = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        // Sync world vessel from flight rails if we handed off physics → rails
+        if (_physicsMode && _flight is { Mode: FlightMode.Rails, Rails: not null } && _world.Vessels.Count > 0)
+        {
+            _world.ReplaceVessel(0, _flight.Rails);
+            _world.SetUniversalTime(_flight.UniversalTime);
+        }
+
+        File.WriteAllText(full, _world.ToFlightSaveText());
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"save: {full} vessels={_world.Vessels.Count} UT={_world.UniversalTime:G17}"));
     }
 
     public static (string Path, string Text) LoadBodiesText(string? explicitPath)

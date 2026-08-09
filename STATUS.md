@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (multi-vessel Headless + range print + try-dock)  
+**Brief:** `NEXT.md` (Headless FLIGHTSTATE `--save` / `--load`)  
 **Date:** 2026-08-09  
-**Prior:** Hohmann CLI accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 215 sim green; next brief is Headless FLIGHTSTATE save/load.
+**Prior:** multi-vessel Headless accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,46 +11,46 @@
 
 | Path | Role |
 |---|---|
-| `tests/.../HeadlessMultiVesselTests.cs` | 2 vessels, phase distance, dock, physics error |
+| `tests/.../HeadlessSaveLoadTests.cs` | save parse, two-vessel, round-trip, errors, post-dock |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Headless/Program.cs` | `--target-alt`, `--target-phase-deg`, `--try-dock`, dock thresholds; relative sample fields |
-| `README.md`, `content/README.md` | multi-vessel docs |
+| `tools/Headless/Program.cs` | `--save`, `--load`; `SaveFlightState`; load path in `Create` |
+| `README.md`, `content/README.md` | partial FLIGHTSTATE docs |
 
 ### Policies
 
-- **`--target-alt`:** second circular rails vessel named `Target`; phase via **mean anomaly** offset in degrees (circular ⇒ MA ≈ true anomaly).  
-- Rails-only multi-vessel; error with `--physics`.  
-- Primary remains demo craft / probe; Δv / Hohmann still affect **primary only**.  
-- Sample lines: `range=` (m), `relSpeed=` (m/s), `phaseDeg=` when 2 vessels.  
-- stderr once: `vessels: 2 primary=… target=…`.  
-- **`--try-dock`:** after each rails step, `World.TryDock(0,1)`; default max distance **1000 m**, max rel speed **50 m/s**. Success once: `dock: ok`. End status if never: `dock: not in range`.
+- **`--save <path>`:** end of run; `World.ToFlightSaveText()`; create parent dirs; stderr `save: … vessels=N UT=…`.  
+- **`--load <path>`:** `World.FromFlightSave` + demo body catalogue for µ/REF; rails-only.  
+- Exclusive with `--craft`, `--probe`, `--target-alt`, `--physics`.  
+- Partial FLIGHTSTATE only (UT + VESSEL/ORBIT) — **not** stock career `.sfs`.  
+- Multi-vessel saves include all vessels; post-dock save has one vessel.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 15 --dt 10 --alt 200000 --target-alt 200000 --target-phase-deg 45
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
+dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
 ```
 
-**Counts:** data 94 + sim 215 = **309** (orchestrator re-ran: 0 failed).
+**Counts:** data 94 + sim 222 = **316**.
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| Automated rendezvous | Out of scope. |
-| Soft-dock physics | Bookkeeping dock only. |
+| Full career GAME tree | Out of scope. |
+| Physics resume from save | Out of scope (rails-only load). |
 
 ## 4. Skipped
 
-- Stretch A (Hohmann + range before/after)  
 - Stretch B (`forbidsMod`)  
-- Stretch C (FLIGHTSTATE write)  
+- Stretch C (explicit range after load steps — covered lightly in round-trip)  
+- Stretch A (post-dock save) — covered by unit test  
 
 Primary acceptance only.
