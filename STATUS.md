@@ -1,29 +1,27 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (ORBIT bridge + rails step)  
+**Brief:** `NEXT.md` (multi-step rails + impulsive Δv + situation)  
 **Date:** 2026-08-09  
-**Prior:** hyperbola + synthetic SOI accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 32 sim + 44 data green; next brief is multi-step rails + impulsive Δv.
+**Prior:** ORBIT bridge + single rails step accepted
 
 ## 1. Paths added/changed
-
-### Added
-
-| Path | Role |
-|---|---|
-| `sim/Config/OrbitConfigMap.cs` | `ORBIT` node ↔ `OrbitalElements` (parse/write, §12.5 order) |
-| `sim/Vessel/RailsVessel.cs` | Dominant id + elements + UT; factory from ORBIT text/node |
-| `sim/Vessel/RailsPropagator.cs` | `Step`: propagate → SOI select → re-elementise |
-| `tests/.../OrbitConfigMapTests.cs` | Units + parse/write round-trip (snippets only) |
-| `tests/.../RailsStepTests.cs` | ¼-period ellipse, SOI cross, hyperbola smoke, zero-Δt |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/Periapsis.Sim.csproj` | Project reference → `data` (config types only) |
-| `sim/README.md` | Layering, ORBIT, rails frame notes |
-| `README.md` | Status rows |
+| `sim/Vessel/RailsPropagator.cs` | `Propagate`, `ApplyImpulsiveDeltaV`; shared rebind helper |
+| `sim/README.md` | multi-step, Δv frame, situation rules |
+| `README.md` | status rows |
+
+### Added
+
+| Path | Role |
+|---|---|
+| `sim/Orbit/OrbitSituation.cs` | `BoundEllipse` / `Escaping` / `Other` classifier |
+| `tests/.../PropagateRailsTests.cs` | small vs large steps, SOI mid-interval, no-op / errors |
+| `tests/.../ImpulsiveDeltaVTests.cs` | prograde a↑, retrograde peri↓, ±Δv round-trip, r continuous |
+| `tests/.../OrbitSituationTests.cs` | elements + energy classification |
 
 ## 2. How to test
 
@@ -32,28 +30,28 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install. Synthetic catalogue: parent id=1, child id=2, fixed child offset (as prior SOI fixture).
+No install. Synthetic catalogues only.
 
-**Counts (this report):** data 44 + sim 32 = 76, all green.
+**Counts:** data 44 + sim 46 = **90**, all green.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Stock body μ / REF table | `docs/09` §1.2 | Still open; `REF` binds to **synthetic** `BodyRecord.Id` only. |
-| Body ephemeris while rails-stepping | `docs/09` §2.3 | Caller supplies positions; no built-in moon motion. |
-| SOI hysteresis | `docs/09` §2.3 `[H]` | Not implemented. |
-| Physics mode / warp thresholds | `docs/09` §2.4 | Rails only this brief. |
-| Full `VESSEL`/`GAME` save load | `docs/01` §12.4 | Only `ORBIT` node mapped. |
+| Save `sit` token mapping | `docs/09` §1.3 | Classifier uses neutral names; no `ORBITING`/`ESCAPING` string bridge yet. |
+| Suborbital via atmosphere height | `docs/09` §1.3 / §2.5 | Omitted; no optional `R`/`h_atm` on `BodyRecord` this brief. |
+| Vessel-local Δv basis | `docs/09` §2.10 | Spec mentions local frame; we apply **inertial** Δv only. |
+| Body ephemeris during multi-step | `docs/09` §2.3 | Fixed position map for whole interval. |
+| Stock μ / catalogue | `docs/09` §1.2 | Still open. |
 
 ## 4. Skipped
 
-- Stretch A (multi-step rails loop)  
+- Stretch A (prograde/normal/radial burn basis)  
 - Stretch B (sibling moons)  
-- Stretch C (impulsive Δv)  
-- Atmosphere, aero, thermal, resources  
+- Stretch C (serialize vessel after burn — `ToOrbitNode` already exists on vessel)  
+- Continuous thrust / physics  
+- Atmosphere, aero, resources  
 - Unity  
 - Residual `.mu`  
-- Career save load  
 
 Primary acceptance only.

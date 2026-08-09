@@ -71,6 +71,8 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Two-body ellipse + hyperbola | state ↔ elements, on-rails; synthetic μ |
 | Synthetic SOI domain | BodyRecord + deepest-SOI select + re-elementise |
 | ORBIT config bridge | `OrbitConfigMap` via `data` config types |
-| Rails vessel step | propagate + SOI re-select |
+| Rails vessel step | single step + multi-step `Propagate` |
+| Impulsive Δv | inertial burn; re-elementise; UT fixed |
+| Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

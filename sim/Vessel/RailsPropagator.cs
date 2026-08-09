@@ -5,15 +5,14 @@ using Periapsis.Sim.Orbit;
 namespace Periapsis.Sim.Vessel;
 
 /// <summary>
-/// On-rails time step: two-body propagate about current dominant, then SOI re-select
-/// (docs/09 §2.3–§2.4). Physics integration is out of scope.
+/// On-rails time advance and impulsive Δv (docs/09 §2.3–§2.4, §2.10).
+/// Physics integration is out of scope. Frame: shared inertial (parent-inertial in tests).
 /// </summary>
 public static class RailsPropagator
 {
     /// <summary>
     /// Advance <paramref name="vessel"/> by <paramref name="deltaTime"/> seconds.
-    /// Frame: shared inertial; body positions/velocities provided by caller
-    /// (tests may hold the child at a fixed offset with zero velocity).
+    /// Body positions/velocities provided by caller (fixed maps are enough for tests).
     /// </summary>
     public static RailsVessel Step(
         RailsVessel vessel,
@@ -38,29 +37,119 @@ public static class RailsPropagator
         var bodyPos = RequirePos(bodyPositionsInertial, currentBody.Id);
         var bodyVel = GetVel(bodyVelocitiesInertial, currentBody.Id);
 
-        // 1–2. Propagate about current dominant; form inertial state.
         var rel = TwoBody.StateFromElements(currentBody.Mu, vessel.Elements, ut1);
         var inertial = new StateVector(rel.Position + bodyPos, rel.Velocity + bodyVel);
 
-        // 3. SOI select
+        return RebindAtInertial(
+            vessel.Name,
+            ut1,
+            inertial,
+            bodies,
+            byId,
+            bodyPositionsInertial,
+            bodyVelocitiesInertial);
+    }
+
+    /// <summary>
+    /// Multi-step rails propagation from current UT to <paramref name="timeEnd"/>.
+    /// Sub-steps are at most <paramref name="maxStep"/> seconds (last step may be shorter).
+    /// Each sub-step uses the same semantics as <see cref="Step"/>.
+    /// </summary>
+    /// <remarks>
+    /// Policy: <c>timeEnd == vessel.UniversalTime</c> is a no-op (returns same logical state).
+    /// <c>timeEnd &lt; UT</c> or <c>maxStep ≤ 0</c> throw.
+    /// Body positions are a fixed map for the whole interval (no ephemeris callback required).
+    /// </remarks>
+    public static RailsVessel Propagate(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        double timeEnd,
+        double maxStep,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
+    {
+        ArgumentNullException.ThrowIfNull(vessel);
+        ArgumentNullException.ThrowIfNull(bodies);
+        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+
+        if (maxStep <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxStep), "maxStep must be positive.");
+        if (timeEnd < vessel.UniversalTime)
+            throw new ArgumentOutOfRangeException(nameof(timeEnd), "timeEnd must be ≥ vessel UniversalTime.");
+
+        if (timeEnd == vessel.UniversalTime)
+            return vessel;
+
+        var current = vessel;
+        while (current.UniversalTime < timeEnd)
+        {
+            var remaining = timeEnd - current.UniversalTime;
+            var dt = remaining < maxStep ? remaining : maxStep;
+            current = Step(current, bodies, bodyPositionsInertial, dt, bodyVelocitiesInertial);
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    /// Impulsive burn in the **shared inertial frame** (docs/09 §2.10):
+    /// <c>v⁺ = v⁻ + Δv</c>, <c>r⁺ = r⁻</c>, then re-elementise about the current dominant μ
+    /// and re-run SOI select. Universal time is **unchanged**.
+    /// </summary>
+    public static RailsVessel ApplyImpulsiveDeltaV(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        Vec3 deltaVInertial,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
+    {
+        ArgumentNullException.ThrowIfNull(vessel);
+        ArgumentNullException.ThrowIfNull(bodies);
+        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+
+        var byId = IndexBodies(bodies);
+        if (!byId.TryGetValue(vessel.DominantBodyId, out var currentBody))
+            throw new InvalidOperationException($"Unknown dominant body id {vessel.DominantBodyId}.");
+
+        var bodyPos = RequirePos(bodyPositionsInertial, currentBody.Id);
+        var bodyVel = GetVel(bodyVelocitiesInertial, currentBody.Id);
+        var before = vessel.InertialState(currentBody.Mu, bodyPos, bodyVel);
+
+        var after = new StateVector(before.Position, before.Velocity + deltaVInertial);
+
+        return RebindAtInertial(
+            vessel.Name,
+            vessel.UniversalTime,
+            after,
+            bodies,
+            byId,
+            bodyPositionsInertial,
+            bodyVelocitiesInertial);
+    }
+
+    private static RailsVessel RebindAtInertial(
+        string? name,
+        double universalTime,
+        StateVector inertial,
+        IReadOnlyList<BodyRecord> bodies,
+        Dictionary<int, BodyRecord> byId,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial)
+    {
         var newDominantId = SphereOfInfluence.SelectDominant(bodies, inertial.Position, bodyPositionsInertial);
         if (!byId.TryGetValue(newDominantId, out var newBody))
             throw new InvalidOperationException($"SelectDominant returned unknown id {newDominantId}.");
 
-        // 4–5. Re-elementise about (possibly new) body; epoch = ut1 so M is "now".
         var newCentre = RequirePos(bodyPositionsInertial, newBody.Id);
         var newVel = GetVel(bodyVelocitiesInertial, newBody.Id);
-        var (relative, elements) = SphereOfInfluence.TransitionToBody(
+        var (_, elements) = SphereOfInfluence.TransitionToBody(
             newBody,
             inertial,
             newCentre,
             newVel,
-            epoch: ut1);
+            epoch: universalTime);
 
-        // Guarantees relative matches inertial shift (continuity of inertial r,v).
-        _ = relative;
-
-        return new RailsVessel(newDominantId, elements, ut1, vessel.Name);
+        return new RailsVessel(newDominantId, elements, universalTime, name);
     }
 
     private static Dictionary<int, BodyRecord> IndexBodies(IReadOnlyList<BodyRecord> bodies)
