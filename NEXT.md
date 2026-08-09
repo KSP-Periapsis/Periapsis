@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** staging + multi-tank drain + ascent smoke — **accepted** (`STATUS.md`; 98 sim + 44 data green).
+**Previous brief:** config catalogues + time to true anomaly — **accepted** (`STATUS.md`; 110 sim + 44 data green).
 
 ---
 
@@ -11,9 +11,9 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths in code. Optional `--root` **only** for stretch B.
-5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`. Data literals in config schemas are fine as keys you define (prefer neutral keys like `mu`, `radius`, `soi`).
-6. Do **not** embed stock body numbers as “the truth.” Fixtures may use any synthetic values. If you load stock resource **names/densities** from install (stretch only), treat them as data, not as proven physics.
+4. No hardcoded install paths; no game assets in git.
+5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
+6. Synthetic μ / bodies only. No stock catalogue claims.
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,90 +21,82 @@
 
 ## Already done (do not re-do)
 
-Large sim surface including ascent smoke. This brief is **data↔sim catalogue wiring** + one orbital timing utility — not new aero/rails physics.
+Catalogue configs, true-anomaly timing, Hohmann planner, full rails/physics stack.  
+**This brief:** relative phasing between two coplanar circular vessels + wait-then-Hohmann, plus sibling SOI.
 
-Reuse: `data/Config`, `BodyRecord`, `ResourceDefinition`, `Orbit` math.
+Reuse: `TrueAnomalyTiming`, `HohmannTransfer` / `HohmannPlanner`, `RailsPropagator`, `SphereOfInfluence`, `BodyCatalogueConfig`.
 
 ---
 
-## Primary task — config catalogues + time to true anomaly
+## Primary task — relative phase + intercept Hohmann
 
 ### Read
 
-1. `docs/09-simulation-core.md` §1.2 (body fields needed), §1.6 (resource definition fields — name + density minimum)
-2. `docs/01` config tree model (nodes/pairs)
-3. Existing `OrbitConfigMap` as a pattern for config ↔ sim mapping
+1. `docs/09-simulation-core.md` §2.10 (transfers — extend with **phasing**, still textbook)
+2. Existing `HohmannPlanner`, `TrueAnomalyTiming`, `RailsVessel`
 
-### 1) Resource definition from config **[required]**
+### 1) Coplanar circular phase angle **[required]**
 
-Support loading from a **string snippet** (no install):
-
-```text
-RESOURCE_DEFINITION
-{
-	name = TestPropellant
-	density = 0.005
-}
-```
-
-(Keys as above; ignore unknown pairs. Density is mass per resource unit in **your SI convention** already used in sim — document.)
-
-API e.g. `ResourceDefinitionConfig.Parse(tree or text) → ResourceDefinition`  
-Multiple definitions in one file → list.
-
-**Tests:** parse one/two defs; density/name; reject missing name.
-
-### 2) Body catalogue from config **[required]**
-
-Define a **Periapsis-owned** schema (not claimed as stock file format), e.g.:
+For two vessels (or one vessel + target orbit radius with a target true anomaly / position on that circle) about the **same** body, coplanar circular:
 
 ```text
-BODY
-{
-	id = 1
-	mu = 3.986004418e14
-	radius = 6371000
-	soi = 1e9
-	parent = 0
-	atmRho0 = 1.225
-	atmScaleHeight = 8500
-	atmTop = 120000
-}
+PhaseAngle(chaserTrueAnomaly, targetTrueAnomaly) → Δθ in (-π, π] or [0, 2π)
 ```
 
-Rules:
+Document the sign convention (e.g. positive = target ahead in the prograde sense).
 
-- `parent = 0` or absent → no parent (root).  
-- Atmosphere fields optional; if present, can build `ExponentialAtmosphere`.  
-- `soi` → `R_SOI`.  
-- Multiple `BODY` nodes → catalogue `IReadOnlyDictionary<int, BodyRecord>` (and optional atmosphere map).
-
-**Tests:** two-body hierarchy snippet; lookup by id; atmosphere parameters round-trip into exponential model sample at h=0.
-
-### 3) Time to true anomaly **[required]**
-
-On an **elliptical** orbit about μ:
+Also:
 
 ```text
-TimeToTrueAnomaly(elements, μ, nuTarget) → Δt ≥ 0
+PhaseAngleFromStates(r1, v1, r2, v2) 
 ```
 
-- Propagate along the current branch to the next occurrence of true anomaly `nuTarget` (radians internal).  
-- Document multi-rev policy: **next future time only** (0 ≤ Δt < period for ellipses when already at target → 0 or full period — pick one and test).
+using planar angles from position (and optionally velocity to resolve plane). Reject non-coplanar beyond a small inclination/ mutual plane tolerance (throw or return false — test coplanar only for success path).
+
+**Tests:** known 0, ±90°, 180° fixtures.
+
+### 2) Time until Hohmann departure phase **[required]**
+
+For coplanar circular orbits radii \(r_1\) (chaser) and \(r_2\) (target **orbit**, not necessarily a second ship):
+
+Textbook: lead/lag angle for Hohmann intercept with a target already on the outer/inner circular orbit.
+
+Implement:
+
+```text
+HohmannPhase.RequiredLeadAngle(r1, r2) → φ   // radians, document formula
+TimeToHohmannPhase(chaserElements, targetTrueAnomaly, μ, r2) → Δt ≥ 0
+```
+
+Or equivalent API: given chaser circular elements and a target angle on the \(r_2\) circle (or second circular vessel’s anomaly), return wait time until the relative phase matches the Hohmann lead angle, then departure can be `PlanHohmann` / `ExecuteHohmann`.
+
+**Minimum viable:**
+
+- Target is a **circular orbit** at \(r_2\) with a known true anomaly as a function of time (mean motion \(n_2\)):  
+  \(\nu_2(t) = \nu_{20} + n_2 t\).  
+- Chaser circular at \(r_1\), \(\nu_1(t) = \nu_{10} + n_1 t\).  
+- Solve smallest \(\Delta t \ge 0\) such that relative phase equals required Hohmann phase (mod \(2\pi\)).
 
 **Tests:**
 
-1. Circular: time between two anomalies = \(\Delta\nu / n\).  
-2. Eccentric ellipse: from periapsis (\(\nu=0\)) to \(\nu=\pi\) ≈ half period.  
-3. Consistency: propagate by returned Δt → true anomaly ≈ target.
+1. Formula for lead angle matches textbook for \(r_2 = 2 r_1\) within tight tolerance.  
+2. Construct geometry already at correct phase → `TimeToHohmannPhase` ≈ 0.  
+3. Construct geometry 90° off → wait time positive; after `Propagate(Δt)`, phase matches within tolerance.  
+4. Then `ExecuteHohmann` (existing) reaches near-circular \(r_2\) as before.
 
-### 4) Small integration **[required]**
+### 3) Two-vessel relative helper **[required]**
 
-One test that:
+```text
+RelativeState(chaser, target, μ or bodies) → { r_rel, v_rel }  // same body frame
+```
 
-1. Loads bodies + resource def from config **strings**.  
-2. Builds inventory/thruster or rails vessel from those defs.  
-3. Uses time-to-true-anomaly **or** catalogue bodies in a short rails/physics smoke (need not be full ascent again).
+**Test:** target fixed on circular orbit; chaser same orbit different anomaly → \|r_rel\| matches chord length.
+
+### 4) Sibling moon SOI **[required]**
+
+Using catalogue or hand-built bodies: parent + **two** children with different SOI radii/positions.
+
+**Test:** `SelectDominant` picks the deeper/closer child when inside both or the correct one when only in one (document deepest-vs-closest rule you implement; prefer **smallest enclosing SOI** / deepest in tree when nested, and when siblings overlap pick **closest centre** or **smallest R_SOI** — **state the rule and test it**).
 
 ### Acceptance
 
@@ -113,33 +105,26 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install for primary. Update `sim/README.md` (and `data/` notes if parsers live there) with schema keys.
-
-**Layering:** parsers may live in `data/` or `sim/Config/`; avoid circular project refs. Prefer:
-
-- `data` stays free of sim maths  
-- `sim` may reference `data` (already does) for config trees  
+No install. Update `sim/README.md` with phase sign convention and Hohmann lead-angle formula.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Tabular atmosphere from config list of `key = h rho` style pairs.  
-
-**B.** Optional CLI: `--root <install> --mode resources` counts `RESOURCE_DEFINITION` nodes under GameData (names+density only); do not fail on unknown keys.  
-
-**C.** Sibling moon deepest-SOI test using catalogue-loaded bodies.
+**A.** CLI `--root` count of `RESOURCE_DEFINITION` in GameData.  
+**B.** Tabular atmosphere from config.  
+**C.** Hyperbolic time-to-true-anomaly (limited).
 
 ---
 
 ## Out of scope
 
-- Stock body μ extraction from Unity assets  
-- Full `PART` module simulation  
-- `flowMode` graph  
+- Full Lambert / non-coplanar rendezvous  
+- Stock ephemerides  
+- Docking constraints / capture radius gameplay  
 - Unity  
-- Patch language  
 - Residual `.mu`  
+- Patch language  
 
 ---
 
@@ -154,5 +139,5 @@ Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 ```text
 Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
-git log -1 --oneline   # should mention catalogue / true anomaly brief
+git log -1 --oneline
 ```

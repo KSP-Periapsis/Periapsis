@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (config catalogues + time to true anomaly)  
 **Date:** 2026-08-09  
 **Prior:** staging + multi-tank drain + ascent smoke accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 110 sim + 44 data green; next brief is relative phase + Hohmann intercept timing.
 
 ## 1. Paths added/changed
 
