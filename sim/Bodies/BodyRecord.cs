@@ -8,8 +8,12 @@ namespace Periapsis.Sim.Bodies;
 /// <param name="Mu">Gravitational parameter μ = GM (m³/s²).</param>
 /// <param name="SphereOfInfluenceRadius">R_SOI (m). Root may use a large sentinel.</param>
 /// <param name="ParentId">Parent body id, or null for the system root.</param>
+/// <param name="EquatorialRadius">
+/// Optional spherical radius R (m) for altitude gates. Synthetic only when set; not stock.
+/// </param>
 public readonly record struct BodyRecord(
     int Id,
     double Mu,
     double SphereOfInfluenceRadius,
-    int? ParentId);
+    int? ParentId,
+    double? EquatorialRadius = null);

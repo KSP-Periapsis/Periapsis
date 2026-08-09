@@ -21,6 +21,8 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
+| Point-mass physics (RK4) | `Physics.PhysicsState`, `PhysicsIntegrator` |
+| Dual-mode session + handoff | `Physics.FlightSession`, `HandoffPolicy` |
 | Orbital local basis | `Orbit.OrbitalBasis` |
 | Situation label | `Orbit.OrbitSituation` |
 
@@ -91,11 +93,41 @@ INC/LPE/LAN degrees on the wire; MNA radians; internal angles radians.
 | `Escaping` | `a < 0` or `e ≥ 1` |
 | `Other` | fallback |
 
+## Physics mode (RK4)
+
+Point-mass single attractor (docs/09 §2.2 / §2.4):
+
+\[
+a_g = -\mu \frac{r}{\|r\|^3},\quad a = a_g + a_{\mathrm{extra}}
+\]
+
+- **Integrator:** fixed-step **RK4** (`PhysicsIntegrator.Step`).
+- **State:** `r,v` relative to dominant body centre (same as rails/SOI).
+- **Extra accel:** optional constant inertial `a_extra` (e.g. thrust test); default zero.
+- **SOI:** re-selected each physics sub-step (fixed body positions OK).
+
+### Dual mode + handoff (`FlightSession`)
+
+| Mode | Advancement |
+|---|---|
+| Rails | `RailsPropagator.Propagate` / manoeuvres |
+| Physics | RK4 loop |
+
+**Synthetic handoff constants** (`HandoffPolicy` — **not** stock-claimed):
+
+| Parameter | Default | Role |
+|---|---|---|
+| `PhysicsToRailsMaxExtraAccel` | \(10^{-6}\) m/s² | coasting if \(\|a_{\mathrm{extra}}\|\) ≤ this |
+| `CoastStepsRequired` | 1 | consecutive coasting sub-steps before rails |
+| `MinAltitudeForRails` | 0 m | require \(\|r\|-R\) above this when `BodyRecord.EquatorialRadius` set; skip if no R |
+
+- **Rails → Physics:** `EnterPhysics()`, or auto when `Advance` sees non-zero `a_extra`.
+- **Physics → Rails:** after coasting steps meeting policy, re-elementise continuous \(r,v\).
+
 ## Out of scope
 
-- Transfer solvers / planners  
-- Continuous thrust / physics integration  
-- Atmosphere, resources, staging  
+- Atmosphere, drag, multibody gravity  
+- Continuous propellant / Isp (stretch)  
 - Stock body catalogue  
 - Unity  
 

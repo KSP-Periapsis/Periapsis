@@ -75,6 +75,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Impulsive Δv | inertial + orbital-local (P/N/R) burns |
 | Manoeuvre node | preview/execute; rails to UT then burn |
 | Hohmann (circular) | plan Δv + two-node execute |
+| Point-mass physics | RK4; dual-mode rails/physics handoff |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.
