@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (craft assembly poses + centre of mass)  
 **Date:** 2026-08-09  
 **Prior:** attachment nodes + craft orbit spawn accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 137 sim green; next brief is flight-save VESSEL extract + docking proximity.
 
 ## 1. Paths added/changed
 

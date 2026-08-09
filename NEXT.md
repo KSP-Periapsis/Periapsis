@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** attachment nodes + craft orbit spawn — **accepted** (`STATUS.md`; 64 data + 128 sim green).
+**Previous brief:** craft assembly poses + CoM — **accepted** (`STATUS.md`; 65 data + 137 sim green).
 
 ---
 
@@ -11,94 +11,85 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths.
+4. No hardcoded install paths (fixtures only for primary).
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
 6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. Still **no** multibody joint solver — rigid assembly bookkeeping only.
+8. Save support is **partial extract**, not full career `GAME` load.
 
 ---
 
 ## Already done
 
-| Area | Notes |
-|---|---|
-| CraftDocument, PART catalogue, mass estimate | `data/` |
-| Attachment nodes | `AttachmentNode` |
-| Point-mass `CraftSpawn.ToCircularOrbit` | `sim/Vessel/CraftSpawn.cs` |
-| Full orbital/physics stack | `sim/` |
+Craft/PART catalogue, assembly CoM, spawn, full sim stack.  
+This brief: **flight save vessel slice** + **docking proximity** (synthetic thresholds).
 
 ---
 
-## Primary task — craft assembly poses + centre of mass
+## Primary task — VESSEL snapshot from save text + dock check
 
 ### Read
 
-1. `docs/01` §12.6 (craft PART `pos` / `rot` / `link`)  
-2. Existing `CraftPart`, `CraftDocument`, `CraftSpawn`, `Vec3` (and add quaternion type if missing)
+1. `docs/01` §12.4 (`GAME` / `FLIGHTSTATE` / `VESSEL` outline), §12.5 (`ORBIT`)  
+2. `docs/09` §1.3 (`ORBIT` fields, `sit` tokens as optional data)  
+3. Existing `OrbitConfigMap`, `ConfigParser`
 
-### 1) Quaternion / pose math **[required]**
+### 1) Minimal flight vessel extract **[required]**
 
-If not already present, add minimal double-precision:
-
-```text
-Quat  // unit quaternion, rotate vector, multiply, from craft `rot = x,y,z,w` (document component order — stock craft uses x,y,z,w as in docs samples)
-Pose  // position + rotation
-```
-
-**Tests:** identity; 90° about axis; compose two poses; parse `0,0,0,1` as identity-like.
-
-### 2) Assembly from craft **[required]**
-
-Build a rigid snapshot of all parts in a **root-relative** frame:
+From a config tree or text that contains one or more `VESSEL` nodes (may be embedded under `FLIGHTSTATE` / `GAME`):
 
 ```text
-CraftAssembly.Build(craft, catalogue?) → 
-  RootIndex
-  Parts: { PartInstanceId, PartName, LocalPose (from craft pos/rot), Mass? }[]
-  CentreOfMass  // mass-weighted using catalogue dry mass; skip zero/unknown mass with documented policy
+FlightVesselSnapshot
+  Name?          // pair name if present
+  Sit?           // raw sit string if present
+  Orbit          // required: map ORBIT child via OrbitConfigMap
+  PartNames[]    // from each PART child's name= or part= pair (document which keys you accept)
 ```
 
-Rules:
+```text
+FlightSave.FindVessels(tree or text) → IReadOnlyList<FlightVesselSnapshot>
+```
 
-- Use each part’s `pos` / `rot` as stored in the craft file (editor/assembly space).  
-- If `pos`/`rot` missing, use origin / identity.  
-- `CentreOfMass`: among parts with known positive mass from catalogue; if none known, CoM = origin or average of positions — **document**.  
-- Links: optional connectivity check (warn if link token does not match any part id) — nice for tests, not required to fail build.
+**Tests (string fixtures):**
+
+1. Single VESSEL + ORBIT + one PART name → parse.  
+2. Two VESSELs under FLIGHTSTATE → count 2.  
+3. Missing ORBIT → skip vessel or fail that vessel with reason (document).  
+4. Round-trip: snapshot.Orbit → write ORBIT node → re-parse angles/SMA (reuse existing map tests style).
+
+Do **not** require full `GAME` header or all career nodes.
+
+### 2) Snapshot → RailsVessel **[required]**
+
+```text
+FlightVesselSnapshot.ToRailsVessel(bodyCatalogue or single BodyRecord matching REF) → RailsVessel
+```
+
+- `REF` must resolve to a body with μ (synthetic catalogue in tests).  
+- UT from `EPH` or 0 — document.  
+- Inventory optional empty.
+
+**Test:** fixture ORBIT about body id 1 → circular/elliptical rails vessel propagates one step without throw.
+
+### 3) Docking proximity **[required]**
+
+Pure helper (synthetic thresholds, **not** stock-claimed):
+
+```text
+DockingProximity.Evaluate(r1, v1, r2, v2, maxDistance, maxRelSpeed)
+  → { Distance, RelSpeed, WithinDistance, WithinSpeed, CanDock }
+```
+
+`CanDock = WithinDistance && WithinSpeed`.
 
 **Tests:**
 
-1. Single part at origin → CoM origin.  
-2. Two equal masses at known offsets → CoM midpoint.  
-3. Unequal masses → CoM closer to heavier.  
-4. Rotated part: pose retained (rotation not identity when rot set).
+1. Far apart → cannot dock.  
+2. Close, low rel speed → can dock.  
+3. Close, high rel speed → cannot.  
+4. Threshold edges documented (≤ vs <).
 
-### 3) Spawn using CoM frame **[required]**
-
-Extend spawn (or add overload):
-
-```text
-CraftSpawn.ToCircularOrbit(..., useAssemblyCom: true)
-```
-
-- Build assembly; place **CoM** on the circular orbit (not necessarily root part origin).  
-- Point-mass rails vessel as today (still one body).  
-- Preserve existing API behaviour when flag false / default documented.
-
-**Tests:** two-part craft with offset masses; vessel orbit radius still \(R+h\); does not throw.
-
-### 4) Optional propellant mass on estimate **[required light]**
-
-Extend dry-mass helper or add:
-
-```text
-EstimateWetMass(craft, partCatalogue, resourceCatalogue) 
-```
-
-- Sum dry mass + for each PART child node `RESOURCE` with `name` + `amount` (and optional `maxAmount`), add \(\rho \times amount\) when density known.  
-- Missing resource def → skip with list of missing names (like parts).
-
-**Tests:** fixture with one RESOURCE and known density → wet > dry.
+Optional: evaluate two `RailsVessel`s about same body using their states.
 
 ### Acceptance
 
@@ -107,25 +98,28 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install. Update `data/README.md` + `sim/README.md` briefly.
+No install for primary. Update `data/README.md` and/or `sim/README.md`.
+
+**Layering:** save extract can live in `data/Save/` or `sim/Config/`; docking in `sim/`. Avoid circular refs.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** World poses: if a part has no pos, leave at origin (already); or attempt root-relative from link order — only if simple.  
-**B.** CLI craft mode reports average parts-per-craft histogram.  
-**C.** After CoM spawn, run one Hohmann raise smoke.
+**A.** CLI `--root --mode sfs-vessels`: count VESSELs across `saves/**/*.sfs` (best-effort; warn on failures).  
+**B.** Capture: if CanDock, merge inventories bookkeeping-only (sum masses) — no orbital merge physics.  
+**C.** After CoM craft spawn, docking check vs a second vessel on same orbit different anomaly.
 
 ---
 
 ## Out of scope
 
-- Joint flex / physics per part  
-- Attachment snap / size-class rules  
-- Unity rendering of hierarchy  
-- Stock body catalogue  
+- Full persistent.sfs / career  
+- Soft dock / port orientation alignment (unless trivial)  
+- Multi-body joined vessel after dock  
+- Unity  
 - Residual `.mu`  
+- Stock body μ  
 
 ---
 
