@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (Headless impulsive Δv + orbit snapshot)  
 **Date:** 2026-08-09  
 **Prior:** thruster MODULE + stage-at accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 204 sim green; next brief is Headless Hohmann CLI.
 
 ## 1. Paths added/changed
 
@@ -37,7 +37,7 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
 ```
 
-**Counts:** data 94 + sim 204 = **298**.
+**Counts:** data 94 + sim 204 = **298** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 

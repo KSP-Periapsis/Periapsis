@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** thruster MODULE + `--activate-stage-at` — **accepted** (`STATUS.md`; 94 data + 199 sim green).
+**Previous brief:** Headless impulsive Δv — **accepted** (`STATUS.md`; 94 data + 204 sim green).
 
 **Unity:** still deferred.
 
@@ -25,11 +25,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| Headless has continuous thrust only | Impulsive Δv on rails (reuse sim helpers) |
-| Manoeuvre stack not on CLI | Minimal prograde/normal/radial burn flags |
-| No semi-major-axis check from CLI | Print orbit elements after burn (or test-only) |
+| Hohmann planner only in unit tests | Headless `--hohmann-to-alt` (or radius) |
+| Two-burn transfer not on CLI | Plan + execute both nodes on rails |
+| No transfer summary print | stderr plan (Δv1, Δv2, transfer time) |
 
-Not this brief: stock µ, joints, full flowMode, residual `.mu`, Unity, `forbidsMod`, multi-vessel Headless, finite-burn guidance.
+Not this brief: stock µ, phase-wait targeting another vessel, multi-vessel Headless, Unity, finite burn, `forbidsMod`.
 
 ---
 
@@ -37,74 +37,66 @@ Not this brief: stock µ, joints, full flowMode, residual `.mu`, Unity, `forbids
 
 | Area | Location |
 |---|---|
-| Orbital basis P/N/R | `sim/Orbit/OrbitalBasis.cs` |
-| Impulsive / manoeuvre execute | `RailsPropagator`, `ManoeuvreNode` |
-| Hohmann planner | `HohmannPlanner` (optional stretch only) |
-| Headless rails + dual-mode | `tools/Headless` |
-| Demo craft wet spawn | `content/demo-*` |
+| `HohmannPlanner`, `HohmannTransfer` | `sim/Vessel`, `sim/Orbit` |
+| `RailsPropagator.ExecuteManoeuvre` | two-node execute already used by planner |
+| Impulsive Δv Headless path | `--dv-*`, rails-only policy |
+| Demo circular spawn | `CraftSpawn.ToCircularOrbit` |
+| `ReplaceVessel` | `World` |
 
 ---
 
-## Primary task A — impulsive Δv flags **[required]**
+## Primary task A — `--hohmann-to-alt` **[required]**
 
-Add Headless flags for a **single** impulsive burn in the **orbital local** frame (prograde / normal / radial-out), applied on **rails** (or on the rails branch of `FlightSession` after handoff — simplest path: **rails-only session**, ignore thruster for this burn).
-
-Suggested CLI:
+Circular-to-circular Hohmann on the **active body**, rails only.
 
 ```text
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --dv-prograde 50
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --dv-prograde 100 --dv-at 5
-dotnet run --project tools/Headless -- --dv-prograde 10 --dv-normal 0 --dv-radial 0 --steps 5
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --hohmann-to-alt 400000
+# from default --alt 200000 circular → target circular altitude 400 km (same body)
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--dv-prograde <m/s>` | Signed Δv along prograde (default 0) |
-| `--dv-normal <m/s>` | Signed Δv along orbit normal (default 0) |
-| `--dv-radial <m/s>` | Signed Δv along radial-out (default 0) |
-| `--dv-at <UT>` | Apply once when UT ≥ this (default: **0** = at session start / first opportunity) |
+| `--hohmann-to-alt <m>` | Target **altitude** above body surface for final circular orbit (same units as `--alt`). |
 
 Rules:
 
-1. If all three Δv components are 0, behaviour is unchanged (no burn).  
-2. Apply **once** (same single-fire pattern as `--activate-stage-at`).  
-3. Reuse existing rails impulsive helpers — do **not** invent a new integrator.  
-4. After burn, vessel stays on rails; subsequent `--steps` propagate Kepler.  
-5. Interaction with `--physics`: document one clear policy:
-   - **Preferred:** impulsive Δv requires rails mode (error if `--physics` without handoff path), **or**
-   - Apply only after handoff / only when mode is rails.  
-   Pick one; tests should cover the happy path on rails (no `--physics`).  
-6. stderr once: `dv: applied prograde=… normal=… radial=… UT=…` (or similar).
+1. **Rails only.** If combined with `--physics` → clear error (same family as impulsive Δv).  
+2. Mutually exclusive with non-zero `--dv-prograde/normal/radial` → error if both requested (avoid double burns).  
+3. Use existing `HohmannPlanner` (or equivalent) from **current** circular-ish orbit.  
+   - If current orbit is not near-circular, either error clearly or document that planner assumes circular departure — prefer **error** if eccentricity above a small threshold (e.g. 1e-3) unless planner already handles it.  
+4. Execute **both** burns (departure + circularisation) via existing manoeuvre execute helpers.  
+5. After both burns, vessel should be near-circular at target radius ≈ `body.Radius + hohmann-to-alt`.  
+6. `--steps` after the transfer continue on the new rails orbit (UT advanced through burns as the propagator does today).
+
+**Target radius:** `r2 = body.Radius + hohmann-to-alt`. Reject `hohmann-to-alt < 0` or `r2` outside SOI / below surface with a clear error.
 
 **Tests:**
 
-1. Circular demo orbit, `--dv-prograde` positive small burn → semi-major axis **increases** (or apoapsis up) vs pre-burn.  
-2. `--dv-at` deferred: elements unchanged until threshold, then change.  
-3. Zero Δv → no element change.  
-4. Existing physics-burn and stage-at tests still pass.
+1. Demo body 2, alt 200 km → `--hohmann-to-alt 400000`: after execute, SMA ≈ R+400 km within a tight tolerance; eccentricity small.  
+2. `--hohmann-to-alt` + `--physics` → error.  
+3. `--hohmann-to-alt` + `--dv-prograde 1` → error.  
+4. Existing impulsive Δv tests still pass.
 
 ---
 
-## Primary task B — print orbit snapshot **[required]**
+## Primary task B — plan summary print **[required]**
 
-When an impulsive Δv is requested (any non-zero component), print once **after** application (stdout or stderr — document):
+On successful plan/execute, print once to stderr (document format):
 
-- UT  
-- SMA (or periapsis/apoapsis radii)  
-- eccentricity  
-- situation if already available  
+```text
+hohmann: r1=… r2=… dv1=… dv2=… dt=… 
+orbit: UT=… sma=… e=… sit=…
+```
 
-Enough for a human to see the burn “worked”. Unit tests may assert elements via API rather than scraping stdout.
-
-If you already print state lines each step, enriching one line after burn is fine.
+Use invariant culture numbers. Reuse the impulsive orbit snapshot style if convenient.
 
 ---
 
 ## Primary task C — docs **[required]**
 
-1. Root `README.md` — example impulsive line.  
-2. `content/README.md` or Headless help text — flag table.  
-3. Note units: m/s, UT seconds, orbital local frame (P/N/R).
+1. Root `README.md` example.  
+2. Headless help / `content/README.md` flag note.  
+3. Units: altitude metres, Δv m/s, time seconds.
 
 ---
 
@@ -113,26 +105,27 @@ If you already print state lines each step, enriching one line after burn is fin
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
-# rails demo craft; burn at UT≥2; SMA rises; further steps on new ellipse
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --alt 200000 --hohmann-to-alt 400000
 ```
+
+Expect: hohmann summary on stderr; final SMA near body radius + 400 km; `sit=BoundEllipse`.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** `--hohmann-to-alt <m>` using `HohmannPlanner` (circular to circular, demo µ).  
-**B.** `forbidsMod` on `@PATCH`.  
-**C.** `--isp` / `--mass-flow` CLI overrides for continuous burn.
+**A.** `--hohmann-to-radius <m>` absolute radius alternative.  
+**B.** Phase-wait: `--hohmann-to-alt` + wait for a lead angle (needs second vessel — skip unless already easy).  
+**C.** `forbidsMod` on `@PATCH`.
 
 ---
 
 ## Out of scope
 
-- Finite-burn steering to match impulsive Δv  
-- Multi-node manoeuvre queue UI  
-- Unity  
-- Stock body catalogue  
+- Bi-elliptic / plane change  
+- Finite-burn Hohmann  
+- Multi-vessel rendezvous UI  
+- Unity / stock body µ  
 - Joints / residual `.mu`  
 
 ---
