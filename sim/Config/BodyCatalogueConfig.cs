@@ -1,0 +1,186 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+using Periapsis.Sim.Aero;
+using Periapsis.Sim.Bodies;
+
+namespace Periapsis.Sim.Config;
+
+/// <summary>
+/// Result of parsing Periapsis-owned <c>BODY</c> catalogue nodes (not stock body files).
+/// </summary>
+public sealed class BodyCatalogue
+{
+    public BodyCatalogue(
+        IReadOnlyDictionary<int, BodyRecord> bodies,
+        IReadOnlyDictionary<int, ExponentialAtmosphere>? atmospheres = null)
+    {
+        Bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+        Atmospheres = atmospheres ?? new Dictionary<int, ExponentialAtmosphere>();
+    }
+
+    public IReadOnlyDictionary<int, BodyRecord> Bodies { get; }
+    public IReadOnlyDictionary<int, ExponentialAtmosphere> Atmospheres { get; }
+
+    public BodyRecord this[int id] => Bodies[id];
+
+    public IReadOnlyList<BodyRecord> ToList() => Bodies.Values.ToList();
+}
+
+/// <summary>
+/// Maps Periapsis-owned <c>BODY</c> config nodes → <see cref="BodyRecord"/> (+ optional exponential atmosphere).
+/// Schema keys (neutral, not claimed as stock):
+/// <c>id</c>, <c>mu</c>, <c>radius</c>, <c>soi</c>, <c>parent</c> (0 or absent = root),
+/// optional <c>atmRho0</c>, <c>atmScaleHeight</c>, <c>atmTop</c>.
+/// </summary>
+public static class BodyCatalogueConfig
+{
+    public const string NodeName = "BODY";
+
+    public static BodyCatalogue FromTree(ConfigFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        var bodies = new Dictionary<int, BodyRecord>();
+        var atms = new Dictionary<int, ExponentialAtmosphere>();
+
+        foreach (var node in EnumerateBodyNodes(file.Nodes))
+        {
+            var (record, atm) = FromNode(node);
+            if (!bodies.TryAdd(record.Id, record))
+                throw new InvalidOperationException($"Duplicate BODY id {record.Id}.");
+            if (atm is ExponentialAtmosphere a)
+                atms[record.Id] = a;
+        }
+
+        return new BodyCatalogue(bodies, atms);
+    }
+
+    public static BodyCatalogue Parse(string configText)
+    {
+        var result = ConfigParser.Parse(configText);
+        if (!result.Success || result.File is null)
+            throw new InvalidOperationException(
+                "Config parse failed: " + string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        return FromTree(result.File);
+    }
+
+    public static (BodyRecord Record, ExponentialAtmosphere? Atmosphere) FromNode(ConfigNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!string.Equals(node.Name, NodeName, StringComparison.Ordinal))
+            throw new ArgumentException($"Expected node name '{NodeName}', got '{node.Name}'.", nameof(node));
+
+        var id = RequireInt(node, "id");
+        var mu = RequireDouble(node, "mu");
+        if (mu <= 0)
+            throw new InvalidOperationException($"BODY id={id}: mu must be > 0.");
+
+        var soi = RequireDouble(node, "soi");
+        if (soi <= 0)
+            throw new InvalidOperationException($"BODY id={id}: soi must be > 0.");
+
+        double? radius = null;
+        if (TryGetDouble(node, "radius", out var r))
+        {
+            if (r <= 0)
+                throw new InvalidOperationException($"BODY id={id}: radius must be > 0 when set.");
+            radius = r;
+        }
+
+        int? parentId = null;
+        if (TryGetInt(node, "parent", out var parent))
+        {
+            // parent = 0 or absent → root (no parent)
+            if (parent != 0)
+                parentId = parent;
+        }
+
+        var record = new BodyRecord(id, mu, soi, parentId, radius);
+
+        ExponentialAtmosphere? atm = null;
+        var hasRho = TryGetDouble(node, "atmRho0", out var rho0);
+        var hasH = TryGetDouble(node, "atmScaleHeight", out var hScale);
+        var hasTop = TryGetDouble(node, "atmTop", out var top);
+        if (hasRho || hasH || hasTop)
+        {
+            if (!(hasRho && hasH && hasTop))
+                throw new InvalidOperationException(
+                    $"BODY id={id}: atmosphere requires atmRho0, atmScaleHeight, and atmTop together.");
+            if (radius is not double R)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: atmosphere requires radius for ExponentialAtmosphere.");
+            atm = ExponentialAtmosphere.Create(rho0, hScale, top, R);
+        }
+
+        return (record, atm);
+    }
+
+    private static IEnumerable<ConfigNode> EnumerateBodyNodes(IEnumerable<ConfigNode> nodes)
+    {
+        foreach (var n in nodes)
+        {
+            if (string.Equals(n.Name, NodeName, StringComparison.Ordinal))
+                yield return n;
+            foreach (var child in EnumerateBodyNodes(n.Nodes))
+                yield return child;
+        }
+    }
+
+    private static string RequireRaw(ConfigNode node, string key)
+    {
+        var values = node.GetValues(key);
+        if (values.Count == 0)
+            throw new InvalidOperationException($"{NodeName} missing required key '{key}'.");
+        return values[0];
+    }
+
+    private static double RequireDouble(ConfigNode node, string key)
+    {
+        var raw = RequireRaw(node, key);
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+            throw new InvalidOperationException($"{NodeName} key '{key}' is not a number: '{raw}'.");
+        return v;
+    }
+
+    private static int RequireInt(ConfigNode node, string key)
+    {
+        var raw = RequireRaw(node, key);
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+        {
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+                && System.Math.Abs(d - System.Math.Round(d)) < 1e-9)
+                return (int)System.Math.Round(d);
+            throw new InvalidOperationException($"{NodeName} key '{key}' is not an integer: '{raw}'.");
+        }
+
+        return v;
+    }
+
+    private static bool TryGetDouble(ConfigNode node, string key, out double value)
+    {
+        value = 0;
+        var values = node.GetValues(key);
+        if (values.Count == 0)
+            return false;
+        if (!double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            throw new InvalidOperationException($"{NodeName} key '{key}' is not a number: '{values[0]}'.");
+        return true;
+    }
+
+    private static bool TryGetInt(ConfigNode node, string key, out int value)
+    {
+        value = 0;
+        var values = node.GetValues(key);
+        if (values.Count == 0)
+            return false;
+        if (int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            return true;
+        if (double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+            && System.Math.Abs(d - System.Math.Round(d)) < 1e-9)
+        {
+            value = (int)System.Math.Round(d);
+            return true;
+        }
+
+        throw new InvalidOperationException($"{NodeName} key '{key}' is not an integer: '{values[0]}'.");
+    }
+}

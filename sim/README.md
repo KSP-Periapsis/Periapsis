@@ -6,7 +6,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 
 | Dependency | Why |
 |---|---|
-| `Periapsis.Data` | **ORBIT config bridge only** (`ConfigParser` / `ConfigWriter` / tree types). |
+| `Periapsis.Data` | Config tree only (`ConfigParser` / `ConfigWriter` / types). No sim maths in `data`. |
 | Engine / Unity | **None** — enforced by project references. |
 
 ## In scope
@@ -15,8 +15,11 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 |---|---|
 | Vectors + camera projection | `Math.*`, `Frames.*` |
 | Two-body ellipse + hyperbola | `Orbit.TwoBody` |
+| Time to true anomaly | `Orbit.TrueAnomalyTiming` |
 | Synthetic body + SOI | `Bodies.*` |
 | `ORBIT` node ↔ elements | `Config.OrbitConfigMap` |
+| Resource def from config | `Config.ResourceDefinitionConfig` |
+| Body catalogue from config | `Config.BodyCatalogueConfig` |
 | On-rails vessel | `Vessel.RailsVessel` |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
@@ -86,6 +89,37 @@ Positive Δv = prograde. Inward transfers produce negative (retrograde) componen
 
 Order: `SMA`, `ECC`, `INC`, `LPE`, `LAN`, `MNA`, `EPH`, `REF`.  
 INC/LPE/LAN degrees on the wire; MNA radians; internal angles radians.
+
+## Config catalogues (Periapsis-owned schemas)
+
+Parsers live in `sim/Config/*` and reuse `data` config trees. **Not** stock body-file fidelity.
+
+### `RESOURCE_DEFINITION`
+
+| Key | Role |
+|---|---|
+| `name` | required resource id |
+| `density` | mass per resource unit (kg/unit SI in sim tests); default 0 if omitted |
+
+Unknown pairs ignored. `ResourceDefinitionConfig.Parse` / `ParseAll`.
+
+### `BODY`
+
+| Key | Role |
+|---|---|
+| `id` | integer body id |
+| `mu` | gravitational parameter (m³/s²) |
+| `soi` | sphere of influence radius (m) |
+| `radius` | optional equatorial R (m) |
+| `parent` | parent id; `0` or absent → root |
+| `atmRho0`, `atmScaleHeight`, `atmTop` | optional exponential atmosphere (all three + `radius`) |
+
+`BodyCatalogueConfig.Parse` → `BodyCatalogue` (body map + optional atmosphere map).
+
+### Time to true anomaly
+
+`TrueAnomalyTiming.TimeToTrueAnomaly(elements, μ, ν_target)` — **ellipse only**.  
+Returns next future Δt in `[0, T)`; already at target → **0** (not a full period).
 
 ## Situation labels
 

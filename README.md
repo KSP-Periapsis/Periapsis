@@ -79,6 +79,8 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Resources + thrust | local tanks; Isp·g0·ṁ rocket equation |
 | Atmosphere + drag | synthetic exponential ρ; simple Cd·A drag |
 | Staging + ascent smoke | multi-tank drain order; jettison mass; synthetic loft |
+| Config catalogues | RESOURCE_DEFINITION + BODY snippets → sim records |
+| Time to true anomaly | elliptical next-ν timing |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.
