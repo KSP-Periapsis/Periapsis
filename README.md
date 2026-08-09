@@ -90,6 +90,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Multi-vessel world | shared UT advance; dock/undock; partial FLIGHTSTATE write |
 | Simple thermal | synthetic conv+rad heating; sticky fail |
 | Localization dictionary | autoLOC load; <<n>> format; no Lingoona |
+| Config patch engine | Periapsis @PATCH set/insert/delete (not MM) |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

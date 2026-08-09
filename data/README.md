@@ -47,6 +47,31 @@ dotnet run --project tools/Validate -- --root "<install>" --mode parts
 
 Flight-save **VESSEL** extract lives in `sim/Save` (needs `OrbitConfigMap`); this package remains structure-only for craft/cfg.
 
+## Config patches (Periapsis-owned)
+
+`Patch/` — minimal in-memory patch apply (**not** ModuleManager):
+
+```text
+@PATCH
+{
+	id = example
+	EDIT
+	{
+		selectName = PART
+		whereKey = name
+		whereValue = testPod
+		op = set          // set | insertPair | deletePair | deleteNode
+		key = mass
+		value = 1.25
+	}
+}
+```
+
+- `PatchEngine.Apply(baseTree, patchTexts)` → deep-copied tree + warnings.  
+- Select: depth-first nodes named `selectName`; optional `whereKey`/`whereValue`.  
+- Zero matches → warning, no throw.  
+- Non-destructive (input tree unchanged).
+
 ## Localization
 
 `Localization/` — dictionary load + positional format (docs/01 §4.4–§4.5, docs/10 §1.7):
