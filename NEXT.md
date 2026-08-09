@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** manoeuvre preview + Hohmann — **accepted** (`STATUS.md`; 66 sim + 44 data green).
+**Previous brief:** point-mass physics + rails handoff — **accepted** (`STATUS.md`; 73 sim + 44 data green).
 
 ---
 
@@ -13,7 +13,7 @@
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths; no game assets in git.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. No inventing stock body constants or open/`[H]` stock behaviour. **Handoff thresholds in this brief are synthetic design constants** — document them; do not claim they match the reference game.
+6. No inventing stock body constants or stock `flowMode` algorithms (`docs/09` Q4 still open). Use **simple local tank drain** only.
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,89 +21,88 @@
 
 ## Already done (do not re-do)
 
-Rails stack is strong: two-body, SOI, multi-step rails, local/inertial Δv, manoeuvres, Hohmann, `ORBIT` map.  
-**This brief adds a minimal physics (force) path and a handoff**, not more transfer planners.
+| Area | Notes |
+|---|---|
+| Full rails / manoeuvre / Hohmann stack | `sim/Orbit`, `sim/Vessel` |
+| RK4 physics + FlightSession handoff | `sim/Physics/` |
+| Config parse | `data/Config` — optional for this brief |
+
+This brief adds **resources + variable-mass thrust**, not more orbital geometry.
 
 ---
 
-## Primary task — point-mass physics + rails handoff
+## Primary task — resources + rocket-equation thrust
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.2 (two-body acceleration), §2.4 (rails vs physics + handoff)  
-2. Existing `RailsVessel` / propagator patterns (reuse types where sensible)
+1. `docs/09-simulation-core.md` §1.6 (resource definitions, mass coupling formula), §2.9 (conservation / flow — implement **local tank only**)
+2. `docs/09` §2.2 / existing physics integrator (extra acceleration hook)
+3. Optional: `docs/01` resource table examples as **shape** of definitions (name, density) — do not require loading stock `ResourcesGeneric.cfg` unless you choose stretch B
 
-### 1) Physics state **[required]**
+### 1) Resource model **[required]**
 
-A vessel mode for numerical integration (name yours), carrying at least:
+Types (names yours):
 
-| Field | Role |
-|---|---|
-| Dominant body id | attractor for gravity |
-| Inertial \(r, v\) | relative to dominant body centre (same convention as rails/SOI) |
-| UT | mission time |
-| Optional mass \(m > 0\) | for thrust acceleration if you model force; or store acceleration directly |
+```text
+ResourceDefinition { Name, Density }  // density in mass per resource unit (same units as docs/09 table conceptually)
+ResourceTank { Definition or name, Amount, MaxAmount }
+```
 
-Gravity acceleration (single attractor):
+Vessel / physics mass:
 
 \[
-a_g = -\mu \frac{r}{\|r\|^3}
+m = m_{\mathrm{dry}} + \sum_i \rho_i q_i
 \]
 
-No third bodies, no atmosphere, no drag in this brief.
-
-### 2) Integrator **[required]**
-
-Fixed-step integrator (RK4 recommended; leapfrog/velocity Verlet also fine if documented):
-
-```text
-PhysicsStep(state, μ, Δt, a_extra?) → state'
-```
-
-- \(a = a_g + a_{\mathrm{extra}}\) with \(a_{\mathrm{extra}}\) default zero  
-- Optional constant inertial thrust acceleration for tests (e.g. small prograde boost)
+with \(m \ge m_{\min} > 0\) (clamp or throw — document; prefer throw on non-positive dry mass at construction).
 
 **Tests:**
 
-1. Circular orbit initial conditions: after several periods with small steps, radius stays near \(a\) within a documented tolerance (energy/radius drift bound).  
-2. Compare short coast (no thrust) physics vs rails over a fraction of a period: positions agree within a modest tolerance (physics will drift more — pick fair thresholds, document them).  
-3. With constant thrust acceleration, energy increases (escape or rising apoapsis).
+1. Empty tanks → mass = dry.  
+2. Fill tank → mass increases by \(\rho \times q\).  
+3. Density 0 resource (like electric-style) does not change mass.
 
-### 3) Dual-mode vessel / session **[required]**
+### 2) Simple thruster **[required]**
 
-A thin façade or extended vessel that can be in **Rails** or **Physics**:
+Synthetic constants (SI design, **not** stock claims):
 
-| Mode | Advancement |
-|---|---|
-| Rails | existing `Propagate` / manoeuvres |
-| Physics | `PhysicsStep` loop |
-
-```text
-SetMode(...)
-Advance(Δt or to UT, maxStep)  // dispatches on mode
-```
-
-### 4) Handoff rules **[required — synthetic thresholds]**
-
-Implement **documented design constants** (not stock-claimed), e.g. in a small `HandoffPolicy` record:
-
-| Parameter | Example default (you may tune) | Role |
+| Symbol | Meaning | Suggested default |
 |---|---|---|
-| `PhysicsToRailsMaxExtraAccel` | small m/s² | if \(\|a_{\mathrm{extra}}\|\) below this for N steps, allow rails |
-| `MinAltitudeForRails` | use optional body radius: \(\|r\| - R > h_{\min}\) | do not rails into surface; if no \(R\), skip altitude gate |
+| \(I_{sp}\) | specific impulse (s) | test-chosen |
+| \(g_0\) | 9.80665 m/s² | fixed standard |
+| \(\dot m\) | propellant mass flow (kg/s) when firing | test-chosen |
+| direction | unit vector inertial **or** prograde at fire time | document |
 
-**Transitions:**
+Thrust magnitude \(F = I_{sp} g_0 \dot m\) (mass flow of **propellant mass**, not resource units).  
+If resource density \(\rho > 0\), resource drain rate \(\dot q = \dot m / \rho\).  
+If \(\rho = 0\), thruster may not use that resource for mass flow (reject or ignore — document).
 
-1. **Physics → Rails:** when policy says coasting and above min altitude: re-elementise from \((r,v)\), set mode Rails.  
-2. **Rails → Physics:** explicit API `EnterPhysics()` (e.g. before applying continuous thrust), or when \(a_{\mathrm{extra}} \neq 0\).
+While firing over a physics step of duration \(\Delta t\):
+
+- Consume \(\min(q, \dot q \Delta t)\) (or integrate consistently if mass varies mid-step — simple **forward Euler on propellant** is OK if documented).  
+- Acceleration \(a_{\mathrm{thrust}} = (F / m) \hat u\) using mass at start of step (or average — document).  
+- If propellant exhausted mid-step, either split the step or zero thrust for full step after empty — pick one; test “stops when empty.”
+
+### 3) Wire into physics **[required]**
+
+Extend `PhysicsStep` / `FlightSession` (or a small wrapper) so that:
+
+- Optional thruster can supply \(a_{\mathrm{extra}}\) each step  
+- Mass updates as propellant depletes  
+- Handoff policy still sees near-zero \(a_{\mathrm{extra}}\) when thruster off  
 
 **Tests:**
 
-1. Circular coast in physics → handoff to rails → elements finite; continue on rails.  
-2. Rails → enter physics → short thrust → back to rails (if policy allows) or remain physics if still thrusting.  
-3. SOI: still call `SelectDominant` occasionally in physics (e.g. each step or each handoff); at least one test that physics coast near a fixed child body can change dominant using existing SOI helpers.
+1. **Rocket equation check:** vacuum burn, no gravity (or \(\mu\to 0\) / gravity disabled flag for this test only):  
+   \(\Delta v \approx I_{sp} g_0 \ln(m_0/m_f)\) within a few percent for moderate propellant fraction.  
+2. With gravity on circular orbit, short prograde burn raises \(a\) or energy (assert inequality).  
+3. Tank empties → further steps have zero thrust; amount stays 0.  
+4. Mass after burn matches dry + residual propellant.  
+5. All prior tests green.
 
-Keep child body **fixed** in tests if that matches prior fixtures.
+### 4) Docs in tree
+
+Update `sim/README.md` with mass formula, \(g_0\), drain policy, and that `flowMode` vessel-wide routing is **not** implemented.
 
 ### Acceptance
 
@@ -112,26 +111,29 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-All prior tests + new physics/handoff tests green. No install. Update `sim/README.md` with integrator choice, frame, and handoff constants.
+No install required for primary.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Simple specific impulse thrust: \(\dot m\), \(a = (I_{sp} g_0 \dot m / m) \hat v\) with synthetic \(g_0=9.80665\) — document as SI design, not stock.  
-**B.** Sibling moon deepest-SOI under physics steps.  
-**C.** Bi-elliptic Δv comparison helper (pure orbital, no physics).
+**A.** Parse a minimal `RESOURCE_DEFINITION`-like snippet via config parser into `ResourceDefinition` (name + density only).  
+
+**B.** Sibling moon deepest-SOI.  
+
+**C.** Multiple tanks of same resource: drain order = list order (document).
 
 ---
 
 ## Out of scope
 
-- Atmosphere, drag, lift, heating  
-- Multibody structural joints  
-- Stock μ catalogue  
+- Stock `flowMode` graph algorithms (`STAGE_PRIORITY_FLOW`, etc.)  
+- Cross-feed, staging  
+- Atmosphere / aero / heating  
+- Full engine `atmosphereCurve` Isp  
 - Unity  
-- Full time-warp UI ladder  
 - Residual `.mu`  
+- Loading stock resource cfg from install (unless stretch A with a **string snippet**, not `--root`)  
 
 ---
 
