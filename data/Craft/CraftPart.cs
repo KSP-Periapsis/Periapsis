@@ -1,0 +1,101 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+
+namespace Periapsis.Data.Craft;
+
+/// <summary>
+/// One <c>PART</c> node from a <c>.craft</c> document (docs/01 §12.6).
+/// Structure only — no attachment math, no flight spawn.
+/// </summary>
+public sealed class CraftPart
+{
+    public CraftPart(
+        string partValue,
+        IReadOnlyList<ConfigPair> pairs,
+        IReadOnlyList<ConfigNode> childNodes,
+        IReadOnlyList<ConfigElement> elements)
+    {
+        PartValue = partValue ?? throw new ArgumentNullException(nameof(partValue));
+        Pairs = pairs ?? throw new ArgumentNullException(nameof(pairs));
+        ChildNodes = childNodes ?? throw new ArgumentNullException(nameof(childNodes));
+        Elements = elements ?? throw new ArgumentNullException(nameof(elements));
+    }
+
+    /// <summary>Raw <c>part</c> pair value, e.g. <c>mk1pod.v2_4292451412</c>.</summary>
+    public string PartValue { get; }
+
+    /// <summary>All pairs on this PART in document order (duplicates kept).</summary>
+    public IReadOnlyList<ConfigPair> Pairs { get; }
+
+    /// <summary>Child nodes (MODULE, RESOURCE, …) as opaque subtrees.</summary>
+    public IReadOnlyList<ConfigNode> ChildNodes { get; }
+
+    /// <summary>Full ordered element list (pairs + nodes) of the PART body.</summary>
+    public IReadOnlyList<ConfigElement> Elements { get; }
+
+    /// <summary>All <c>link</c> values in document order.</summary>
+    public IReadOnlyList<string> Links => GetValues("link");
+
+    /// <summary>All <c>attN</c> raw strings in document order (unparsed).</summary>
+    public IReadOnlyList<string> AttachmentNodes => GetValues("attN");
+
+    /// <summary>Parsed <c>pos</c> as three doubles when present and well-formed; else null.</summary>
+    public double[]? Position => TryParseDoubles(GetFirst("pos"), expectedCount: 3);
+
+    /// <summary>Parsed <c>rot</c> as four doubles (quaternion) when present and well-formed; else null.</summary>
+    public double[]? Rotation => TryParseDoubles(GetFirst("rot"), expectedCount: 4);
+
+    public IReadOnlyList<string> GetValues(string key)
+    {
+        var list = new List<string>();
+        foreach (var p in Pairs)
+        {
+            if (string.Equals(p.Key, key, StringComparison.Ordinal))
+                list.Add(p.Value);
+        }
+
+        return list;
+    }
+
+    public string? GetFirst(string key)
+    {
+        foreach (var p in Pairs)
+        {
+            if (string.Equals(p.Key, key, StringComparison.Ordinal))
+                return p.Value;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Part name without trailing <c>_&lt;digits&gt;</c> persistent id when the pattern matches
+    /// (last underscore followed by one or more digits). Otherwise returns <see cref="PartValue"/> whole.
+    /// Heuristic only — not a full stock id parser.
+    /// </summary>
+    public string GetPartName() => CraftDocument.GetPartName(PartValue);
+
+    private static double[]? TryParseDoubles(string? raw, int expectedCount)
+    {
+        if (raw is null || raw.Length == 0)
+            return null;
+
+        var parts = raw.Split(',');
+        if (parts.Length != expectedCount)
+        {
+            // also allow whitespace-separated
+            parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != expectedCount)
+                return null;
+        }
+
+        var values = new double[expectedCount];
+        for (var i = 0; i < expectedCount; i++)
+        {
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+                return null;
+        }
+
+        return values;
+    }
+}

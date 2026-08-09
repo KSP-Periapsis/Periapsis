@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (relative phase + intercept Hohmann + sibling SOI)  
+**Brief:** `NEXT.md` (minimal `.craft` document model)  
 **Date:** 2026-08-09  
-**Prior:** config catalogues + time to true anomaly accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 124 sim + 44 data green; next brief is minimal `.craft` load.
+**Prior:** relative phase + Hohmann wait + sibling SOI accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,25 +11,24 @@
 
 | Path | Role |
 |---|---|
-| `sim/Orbit/RelativePhase.cs` | phase angle sign; from-states; relative state |
-| `sim/Orbit/HohmannPhase.cs` | lead angle φ; TimeToHohmannPhase |
-| `tests/.../RelativePhaseTests.cs` | 0/±90°/180°; chord |
-| `tests/.../HohmannPhaseTests.cs` | formula, wait 0/90°, execute |
-| `tests/.../SiblingSoiTests.cs` | sibling overlap closest / smaller SOI |
+| `data/Craft/CraftDocument.cs` | parse header + PART list; link groups; write-back |
+| `data/Craft/CraftPart.cs` | part id, pairs, links, attN, pos/rot, child nodes |
+| `data/README.md` | data-layer craft support level |
+| `tests/.../CraftDocumentTests.cs` | fixtures: 1-part, links, empty values, round-trip |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/Bodies/SphereOfInfluence.cs` | same-depth tie: closest centre, then smallest SOI |
-| `sim/README.md` | phase sign, lead formula, SOI rule |
 | `README.md` | status row |
 
 ### Policies
 
-- Phase: \(\Delta\theta=\nu_t-\nu_c\) in (−π, π]; **+** = target ahead prograde.
-- Lead: \(\phi=\pi(1-(a_t/r_2)^{3/2})\); already at phase → Δt = 0.
-- SOI: deepest → closest centre → smallest \(R_{\mathrm{SOI}}\) → lowest id.
+- Reuses `ConfigParser` / `ConfigWriter` (no second parser).
+- Zero `PART` → empty list (no error). Missing `part` key on a PART → throw.
+- `GetPartName`: strip trailing `_` + digits only.
+- Empty pair values preserved; duplicate `link` / `attN` kept in order.
+- Structure only — no flight spawn, attachment math, or editor.
 
 ## 2. How to test
 
@@ -40,19 +39,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 44 + sim 124 = **168** (prior 110 + ~14 new).
+**Counts:** data 53 + sim 124 = **177** (prior 44 data + 9 craft tests).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Full Lambert / non-coplanar rendezvous | `docs/09` §2.10 | Out of scope. |
-| Stock ephemerides | — | Fixed body maps in tests. |
+| Craft → flight spawn mapping | `docs/01` §12.6 | Behavioural; later brief. |
+| Attachment / symmetry rules | — | Out of scope. |
 
 ## 4. Skipped
 
-- Stretch A (CLI resources)  
-- Stretch B (tabular atmosphere)  
-- Stretch C (hyperbolic time-to-ν)  
+- Stretch A (CLI parse all stock Ships)  
+- Stretch C (save-style PART schema)  
+- Stretch B partially covered: structural write + re-parse tests included  
 
 Primary acceptance only.
