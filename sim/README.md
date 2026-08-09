@@ -123,8 +123,8 @@ a_g = -\mu \frac{r}{\|r\|^3},\quad a = a_g + a_{\mathrm{extra}}
 | `CoastStepsRequired` | 1 | consecutive coasting sub-steps before rails |
 | `MinAltitudeForRails` | 0 m | require \(\|r\|-R\) above this when `BodyRecord.EquatorialRadius` set; skip if no R |
 
-- **Rails → Physics:** `EnterPhysics()`, or auto when `Advance` sees non-zero `a_extra`.
-- **Physics → Rails:** after coasting steps meeting policy, re-elementise continuous \(r,v\).
+- **Rails → Physics:** `EnterPhysics()`, or auto when `Advance` sees non-zero `a_extra`, or positive density under attached aero.
+- **Physics → Rails:** after coasting steps meeting policy (total \(\|a_{\mathrm{thrust}}+a_{\mathrm{drag}}\|\)) and altitude gate, re-elementise continuous \(r,v\).
 
 ## Resources + thrust (local tank only)
 

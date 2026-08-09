@@ -141,6 +141,8 @@ public sealed class FlightSession
     /// Advance by <paramref name="deltaTime"/> seconds, dispatching on mode.
     /// Rails uses <see cref="RailsPropagator.Propagate"/>; physics uses fixed RK4 sub-steps ≤ maxStep.
     /// When <paramref name="extraAcceleration"/> is non-zero and mode is Rails, auto-enters physics first.
+    /// When atmosphere + aero profile yield positive density at the current state, auto-enters physics.
+    /// Per sub-step: <c>a_extra,total = a_user + a_drag</c> (drag re-evaluated each RK4 stage).
     /// SOI re-select runs each physics sub-step (fixed child bodies supported).
     /// </summary>
     public FlightSession Advance(
@@ -160,13 +162,25 @@ public sealed class FlightSession
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         if (maxStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxStep));
+        PoweredPhysics.ValidateAeroPair(atmosphere, aeroProfile);
 
-        var aExtra = extraAcceleration ?? Vec3.Zero;
+        var aUser = extraAcceleration ?? Vec3.Zero;
         var session = this;
-        var hasAero = atmosphere is not null && aeroProfile is not null;
 
-        if ((aExtra.SqrMagnitude > 0 || hasAero) && session.Mode == FlightMode.Rails)
-            session = session.EnterPhysics(bodies);
+        if (session.Mode == FlightMode.Rails)
+        {
+            var needPhysics = aUser.SqrMagnitude > 0;
+            if (!needPhysics && atmosphere is not null && aeroProfile is not null)
+            {
+                var body = FindBody(bodies, session.Rails!.DominantBodyId);
+                var rel = session.Rails.RelativeState(body.Mu);
+                var rho = atmosphere.Value.SampleRadialDistance(rel.Position.Magnitude).Density;
+                needPhysics = rho > 0;
+            }
+
+            if (needPhysics)
+                session = session.EnterPhysics(bodies);
+        }
 
         if (session.Mode == FlightMode.Rails)
         {
@@ -183,28 +197,20 @@ public sealed class FlightSession
         var remaining = deltaTime;
         var phys = session.ActivePhysics!.Value;
         var coastSteps = session.ConsecutiveCoastSteps;
-        var lastNonGravMag = aExtra.Magnitude;
+        var lastAExtra = aUser;
 
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
             var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+            lastAExtra = PoweredPhysics.SampleExtra(
+                phys.Position, phys.Velocity, mass, aUser, atmosphere, aeroProfile);
             phys = PhysicsIntegrator.StepWithAero(
-                phys, body.Mu, dt, mass, aExtra, atmosphere, aeroProfile);
+                phys, body.Mu, dt, mass, aUser, atmosphere, aeroProfile);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
 
-            // Handoff: treat as coasting only when commanded extra accel is small AND
-            // (no aero or above atmosphere so drag≈0). Use density at current state.
-            lastNonGravMag = aExtra.Magnitude;
-            if (atmosphere is ExponentialAtmosphere atm)
-            {
-                var rho = atm.SampleRadialDistance(phys.Position.Magnitude).Density;
-                if (rho > 0 && aeroProfile is not null)
-                    lastNonGravMag = System.Math.Max(lastNonGravMag, 1.0); // still aero-active
-            }
-
-            if (session.Policy.IsCoasting(lastNonGravMag))
+            if (session.Policy.IsCoasting(lastAExtra.Magnitude))
                 coastSteps++;
             else
                 coastSteps = 0;
@@ -220,16 +226,16 @@ public sealed class FlightSession
             coastSteps,
             session.Name);
 
-        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastNonGravMag))
-            session = session.TryHandoffToRails(bodies, aExtra);
+        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
+            session = session.TryHandoffToRails(bodies, lastAExtra);
 
         return session;
     }
 
     /// <summary>
-    /// Physics advance with optional local-tank thruster. Returns updated inventory.
-    /// When <paramref name="firing"/>, auto-enters physics from rails; thrust acceleration
-    /// is fed into handoff coasting checks when the thruster is off or propellant empty.
+    /// Physics advance with optional local-tank thruster and optional synthetic drag.
+    /// Returns updated inventory. When firing or density &gt; 0 under aero, auto-enters physics.
+    /// Handoff coasting uses total extra acceleration <c>a_thrust + a_drag</c>.
     /// </summary>
     public (FlightSession Session, ResourceInventory Inventory) AdvancePowered(
         double deltaTime,
@@ -252,11 +258,23 @@ public sealed class FlightSession
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         if (maxStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxStep));
+        PoweredPhysics.ValidateAeroPair(atmosphere, aeroProfile);
 
         var session = this;
-        var needsPhysics = firing || (atmosphere is not null && aeroProfile is not null);
-        if (needsPhysics && session.Mode == FlightMode.Rails)
-            session = session.EnterPhysics(bodies, inventory.TotalMass);
+        if (session.Mode == FlightMode.Rails)
+        {
+            var needPhysics = firing;
+            if (!needPhysics && atmosphere is not null && aeroProfile is not null)
+            {
+                var body = FindBody(bodies, session.Rails!.DominantBodyId);
+                var rel = session.Rails.RelativeState(body.Mu);
+                var rho = atmosphere.Value.SampleRadialDistance(rel.Position.Magnitude).Density;
+                needPhysics = rho > 0;
+            }
+
+            if (needPhysics)
+                session = session.EnterPhysics(bodies, inventory.TotalMass);
+        }
 
         if (session.Mode == FlightMode.Rails)
         {
@@ -271,24 +289,18 @@ public sealed class FlightSession
         var phys = session.ActivePhysics!.Value with { Mass = inventory.TotalMass };
         var inv = inventory;
         var coastSteps = session.ConsecutiveCoastSteps;
-        var lastAThrust = Vec3.Zero;
+        var lastAExtra = Vec3.Zero;
 
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
-            (phys, inv, lastAThrust) = PoweredPhysics.Step(
+            (phys, inv, lastAExtra) = PoweredPhysics.Step(
                 phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
             phys = phys with { Mass = inv.TotalMass };
 
-            var coastMag = lastAThrust.Magnitude;
-            if (atmosphere is ExponentialAtmosphere atm &&
-                atm.SampleRadialDistance(phys.Position.Magnitude).Density > 0 &&
-                aeroProfile is not null)
-                coastMag = System.Math.Max(coastMag, 1.0);
-
-            if (session.Policy.IsCoasting(coastMag))
+            if (session.Policy.IsCoasting(lastAExtra.Magnitude))
                 coastSteps++;
             else
                 coastSteps = 0;
@@ -304,15 +316,8 @@ public sealed class FlightSession
             coastSteps,
             session.Name);
 
-        var handoffMag = lastAThrust.Magnitude;
-        if (atmosphere is ExponentialAtmosphere atm2 &&
-            session.ActivePhysics is PhysicsState ap &&
-            atm2.SampleRadialDistance(ap.Position.Magnitude).Density > 0 &&
-            aeroProfile is not null)
-            handoffMag = System.Math.Max(handoffMag, 1.0);
-
-        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(handoffMag))
-            session = session.TryHandoffToRails(bodies, lastAThrust);
+        if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
+            session = session.TryHandoffToRails(bodies, lastAExtra);
 
         return (session, inv);
     }

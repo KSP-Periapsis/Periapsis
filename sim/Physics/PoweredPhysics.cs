@@ -9,15 +9,16 @@ namespace Periapsis.Sim.Physics;
 /// (docs/09 §1.6 mass + rocket equation; §2.6 dimensional drag skeleton).
 /// Propellant drain is forward-Euler; thrust acceleration uses mass at the start of the burn segment.
 /// Mid-step empty: fire only for <c>t_fire = m_prop / ṁ</c>, then coast the remainder (split step).
-/// Extra acceleration order: <c>a_extra = a_thrust + a_drag</c> (both constant over each motion segment;
-/// drag uses state at segment start). No atmosphere co-rotation.
+/// Extra acceleration order: <c>a_extra = a_thrust + a_drag</c>. Drag is re-evaluated at each RK4 stage
+/// via <see cref="PhysicsIntegrator.StepWithAero"/>. No atmosphere co-rotation.
 /// </summary>
 public static class PoweredPhysics
 {
     /// <summary>
     /// One (or split) integration step. <paramref name="mu"/> may be 0 to disable gravity (vacuum free-space tests).
     /// When <paramref name="thruster"/> is null or <paramref name="firing"/> is false, pure coast (plus drag if aero set).
-    /// Third tuple element is total extra acceleration applied on the last motion segment (<c>a_thrust + a_drag</c>).
+    /// Third tuple element is <c>a_thrust + a_drag</c> evaluated at the start of the last motion segment
+    /// (for handoff / coast checks).
     /// </summary>
     public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration)
         Step(
@@ -42,15 +43,17 @@ public static class PoweredPhysics
         if (thruster is null || !firing)
         {
             var mass = inventory.TotalMass;
-            var aDrag = DragAt(state.Position, state.Velocity, mass, atmosphere, aeroProfile);
-            var coast = StepMotion(state, mu, deltaTime, aDrag, mass);
-            return (coast, inventory, aDrag);
+            var aExtra = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
+            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+            return (coast, inventory, aExtra);
         }
 
         return StepWithThruster(state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile);
     }
 
-    /// <summary>Coast with optional drag (no thruster). Uses velocity-dependent drag inside RK4 when aero is set.</summary>
+    /// <summary>
+    /// Coast (no thruster) with optional drag. Convenience for integration tests.
+    /// </summary>
     public static PhysicsState StepCoast(
         PhysicsState state,
         double mu,
@@ -59,8 +62,16 @@ public static class PoweredPhysics
         ExponentialAtmosphere? atmosphere = null,
         AeroProfile? aeroProfile = null)
     {
+        if (mass <= 0)
+            throw new ArgumentOutOfRangeException(nameof(mass));
+        if (mu < 0)
+            throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
         ValidateAeroPair(atmosphere, aeroProfile);
-        return PhysicsIntegrator.StepWithAero(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+        if (deltaTime == 0)
+            return state with { Mass = mass };
+        return StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
     }
 
     private static (PhysicsState, ResourceInventory, Vec3) StepWithThruster(
@@ -85,9 +96,9 @@ public static class PoweredPhysics
         if (propMassAvailable <= 0 || tank.Amount <= 0)
         {
             var mass = inventory.TotalMass;
-            var aDragOnly = DragAt(state.Position, state.Velocity, mass, atmosphere, aeroProfile);
-            var coast = StepMotion(state, mu, deltaTime, aDragOnly, mass);
-            return (coast, inventory, aDragOnly);
+            var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
+            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+            return (coast, inventory, aEmpty);
         }
 
         var mDot = thruster.PropellantMassFlowKgPerSec;
@@ -97,41 +108,44 @@ public static class PoweredPhysics
         var mass0 = inventory.TotalMass;
         var direction = thruster.ThrustDirection(state.RelativeState);
         var aThrust = direction * (thruster.ThrustForceNewtons / mass0);
-        var aDrag = DragAt(state.Position, state.Velocity, mass0, atmosphere, aeroProfile);
-        var aExtra = aThrust + aDrag;
+        var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile);
 
         // Burn segment
-        var afterBurn = StepMotion(state, mu, tFire, aExtra, mass0);
+        var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile);
 
         // Drain propellant mass → resource units
         var propMassBurned = mDot * tFire;
         var unitsBurned = propMassBurned / tank.Definition.Density;
         var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned);
 
-        // Sync PhysicsState.Mass with inventory
         afterBurn = afterBurn with { Mass = invAfter.TotalMass };
 
         if (tFire >= deltaTime)
-            return (afterBurn, invAfter, aExtra);
+            return (afterBurn, invAfter, aBurn);
 
-        // Coast remainder after empty (drag re-sampled at empty state)
+        // Coast remainder after empty
         var coastDt = deltaTime - tFire;
-        var aDragCoast = DragAt(afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, atmosphere, aeroProfile);
-        var afterCoast = StepMotion(afterBurn, mu, coastDt, aDragCoast, invAfter.TotalMass);
+        var aCoast = SampleExtra(
+            afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile);
+        var afterCoast = StepMotion(
+            afterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile);
         afterCoast = afterCoast with { Mass = invAfter.TotalMass };
-        return (afterCoast, invAfter, aDragCoast);
+        return (afterCoast, invAfter, aCoast);
     }
 
-    internal static Vec3 DragAt(
+    /// <summary><c>a_thrust + a_drag</c> at a sample state (handoff / coast reporting).</summary>
+    internal static Vec3 SampleExtra(
         Vec3 position,
         Vec3 velocity,
         double mass,
+        Vec3 thrustAcceleration,
         ExponentialAtmosphere? atmosphere,
         AeroProfile? aeroProfile)
     {
-        if (atmosphere is null || aeroProfile is null)
-            return Vec3.Zero;
-        return DragForce.Acceleration(position, velocity, mass, atmosphere.Value, aeroProfile.Value);
+        var a = thrustAcceleration;
+        if (atmosphere is not null && aeroProfile is not null)
+            a += DragForce.Acceleration(position, velocity, mass, atmosphere.Value, aeroProfile.Value);
+        return a;
     }
 
     internal static void ValidateAeroPair(ExponentialAtmosphere? atmosphere, AeroProfile? aeroProfile)
@@ -144,38 +158,15 @@ public static class PoweredPhysics
         PhysicsState state,
         double mu,
         double dt,
-        Vec3 aExtra,
-        double mass)
+        double mass,
+        Vec3 thrustAcceleration,
+        ExponentialAtmosphere? atmosphere,
+        AeroProfile? aeroProfile)
     {
         if (dt <= 0)
             return state with { Mass = mass };
 
-        if (mu == 0)
-        {
-            // Free space: a = a_extra only (constant)
-            var r = state.Position;
-            var v = state.Velocity;
-            // RK4 with constant acceleration
-            var k1v = aExtra;
-            var k1r = v;
-            var k2v = aExtra;
-            var k2r = v + k1v * (0.5 * dt);
-            var k3v = aExtra;
-            var k3r = v + k2v * (0.5 * dt);
-            var k4v = aExtra;
-            var k4r = v + k3v * dt;
-            var rNew = r + (k1r + k2r * 2 + k3r * 2 + k4r) * (dt / 6.0);
-            var vNew = v + (k1v + k2v * 2 + k3v * 2 + k4v) * (dt / 6.0);
-            return state with
-            {
-                Position = rNew,
-                Velocity = vNew,
-                UniversalTime = state.UniversalTime + dt,
-                Mass = mass,
-            };
-        }
-
-        var stepped = PhysicsIntegrator.Step(state, mu, dt, aExtra);
-        return stepped with { Mass = mass };
+        return PhysicsIntegrator.StepWithAero(
+            state, mu, dt, mass, thrustAcceleration, atmosphere, aeroProfile);
     }
 }
