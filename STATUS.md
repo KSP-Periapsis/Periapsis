@@ -4,7 +4,7 @@
 **Date:** 2026-08-09  
 **Prior:** localization dictionary accepted  
 **Orchestrator:** primary acceptance **OK** (2026-08-09) — 83 data + 161 sim green.  
-**Next brief:** on hold (orchestrator pause before Unity-facing work).
+**Next brief:** unpaused — mesh/material extract + headless session (`NEXT.md`).
 
 ## 1. Paths added/changed
 
