@@ -66,6 +66,8 @@ public static class Program
         var flowMode = ResourceFlowMode.AllVessel;
         var currentStage = DemoCurrentStage;
         var useAtmosphere = false;
+        double? activateStageAt = null;
+        var stageDryDrop = 0.0;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -121,6 +123,12 @@ public static class Program
                 case "--atmosphere":
                     useAtmosphere = true;
                     break;
+                case "--activate-stage-at" when i + 1 < args.Length:
+                    activateStageAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--stage-dry-drop" when i + 1 < args.Length:
+                    stageDryDrop = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -132,9 +140,9 @@ public static class Program
             }
         }
 
-        if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0)
+        if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0)
         {
-            Console.Error.WriteLine("Invalid steps/dt/every/alt/burn-seconds.");
+            Console.Error.WriteLine("Invalid steps/dt/every/alt/burn-seconds/stage-dry-drop.");
             return 2;
         }
 
@@ -146,7 +154,9 @@ public static class Program
             enableHandoff: !noHandoff,
             flowMode: flowMode,
             currentStage: currentStage,
-            useAtmosphere: useAtmosphere);
+            useAtmosphere: useAtmosphere,
+            activateStageAt: activateStageAt,
+            stageDryDrop: stageDryDrop);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.CraftSource is not null)
@@ -166,12 +176,23 @@ public static class Program
         if (physics)
         {
             var atmTag = session.Atmosphere is not null ? "atmosphere+drag" : "vacuum";
+            var thr = session.Thruster;
+            var res = thr?.PropellantName ?? ThrusterPropellant;
+            var isp = thr?.SpecificImpulseSeconds ?? ThrusterIspSeconds;
+            var mDot = thr?.PropellantMassFlowKgPerSec ?? ThrusterMassFlowKgPerSec;
+            var src = session.ThrusterFromModule ? "demo.engine" : "fallback";
             Console.Error.WriteLine(
-                $"physics: {atmTag} thruster={ThrusterPropellant} Isp={ThrusterIspSeconds} mDot={ThrusterMassFlowKgPerSec} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
+                $"physics: {atmTag} thruster={res} Isp={isp.ToString(CultureInfo.InvariantCulture)} mDot={mDot.ToString(CultureInfo.InvariantCulture)} source={src} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
             if (session.Atmosphere is not null)
             {
                 Console.Error.WriteLine(
                     $"aero: Cd={DemoDragCoefficient.ToString(CultureInfo.InvariantCulture)} A={DemoReferenceArea.ToString(CultureInfo.InvariantCulture)} (synthetic)");
+            }
+
+            if (activateStageAt is double at)
+            {
+                Console.Error.WriteLine(
+                    $"activate-stage-at: UT={at.ToString(CultureInfo.InvariantCulture)} dryDrop={stageDryDrop.ToString(CultureInfo.InvariantCulture)}");
             }
 
             Console.Error.WriteLine("mode: physics");
@@ -212,11 +233,14 @@ public static class Program
               --atmosphere      Enable exponential atm + drag (body must have atm* fields)
               --flow-mode MODE  AllVessel (default) | StagePriority | NoFlow | STAGE_PRIORITY_FLOW
               --stage N         Vessel CurrentStage at spawn (default 1 for demo)
+              --activate-stage-at UT  Once when UT >= value, Staging.ActivateStage (after step)
+              --stage-dry-drop KG     Dry mass dropped on activate (default 0)
               -h, --help
 
-            Thruster (physics): LiquidFuel, Isp=250 s, mDot=0.02 kg/s, prograde.
+            Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Aero (with --atmosphere): Cd=0.2, A=0.001 m² synthetic (stable at demo speeds).
             Mode transitions print on stderr: "mode: physics" then "mode: rails".
+            Stage activate prints: "stage: A -> B tanks=N".
 
             Exit: 0 ok, 1 error, 2 usage
             """);
@@ -236,12 +260,15 @@ public sealed class HeadlessSession
     private readonly ResourceFlowMode _flowMode;
     private readonly ExponentialAtmosphere? _atmosphere;
     private readonly AeroProfile? _aeroProfile;
+    private readonly double? _activateStageAt;
+    private readonly double _stageDryDrop;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
     private double _burnSecondsRemaining;
     private string? _vesselName;
     private FlightMode? _lastAnnouncedMode;
+    private bool _stageActivated;
 
     public HeadlessSession(
         World world,
@@ -263,7 +290,10 @@ public sealed class HeadlessSession
         double burnSeconds = 0,
         string? vesselName = null,
         ExponentialAtmosphere? atmosphere = null,
-        AeroProfile? aeroProfile = null)
+        AeroProfile? aeroProfile = null,
+        double? activateStageAt = null,
+        double stageDryDrop = 0,
+        bool thrusterFromModule = false)
     {
         _world = world;
         _mu = mu;
@@ -286,6 +316,9 @@ public sealed class HeadlessSession
         _lastAnnouncedMode = flight?.Mode;
         _atmosphere = atmosphere;
         _aeroProfile = aeroProfile;
+        _activateStageAt = activateStageAt;
+        _stageDryDrop = stageDryDrop;
+        ThrusterFromModule = thrusterFromModule;
     }
 
     public World World => _world;
@@ -300,6 +333,9 @@ public sealed class HeadlessSession
     public ResourceFlowMode FlowMode => _flowMode;
     public ExponentialAtmosphere? Atmosphere => _atmosphere;
     public AeroProfile? Aero => _aeroProfile;
+    public SimpleThruster? Thruster => _thruster;
+    public bool ThrusterFromModule { get; }
+    public bool StageActivated => _stageActivated;
 
     /// <summary>
     /// Load demo bodies and spawn either demo craft (if files found / requested) or a probe.
@@ -317,7 +353,9 @@ public sealed class HeadlessSession
         bool enableHandoff = true,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
         int currentStage = Program.DemoCurrentStage,
-        bool useAtmosphere = false)
+        bool useAtmosphere = false,
+        double? activateStageAt = null,
+        double stageDryDrop = 0)
     {
         var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
         var cat = BodyCatalogueConfig.Parse(bodiesText);
@@ -352,6 +390,7 @@ public sealed class HeadlessSession
         FlightSession? flight = null;
         SimpleThruster? thruster = null;
         string? vesselName = null;
+        var thrusterFromModule = false;
 
         var craftResolved = ResolveContentPath(craftPath, "demo-craft.craft", preferDemoCraft || craftPath is not null);
         var partsResolved = ResolveContentPath(partsPath, "demo-parts.cfg", preferDemoCraft || partsPath is not null);
@@ -390,10 +429,19 @@ public sealed class HeadlessSession
 
             if (physicsMode)
             {
-                thruster = new SimpleThruster(
-                    Program.ThrusterPropellant,
-                    Program.ThrusterIspSeconds,
-                    Program.ThrusterMassFlowKgPerSec);
+                if (DemoEngineModule.TryFindFirst(craft, parts, out var engineSpec))
+                {
+                    thruster = DemoEngineModule.ToThruster(engineSpec);
+                    thrusterFromModule = true;
+                }
+                else
+                {
+                    thruster = DemoEngineModule.CreateFallbackThruster();
+                    thrusterFromModule = false;
+                    Console.Error.WriteLine(
+                        "warning: no MODULE name=demo.engine on craft parts; using fallback thruster constants.");
+                }
+
                 flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
                     .EnterPhysics(bodies, spawn.Inventory.TotalMass);
             }
@@ -424,7 +472,8 @@ public sealed class HeadlessSession
         return new HeadlessSession(
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
-            burnSeconds, vesselName, atmosphere, aeroProfile);
+            burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
+            thrusterFromModule);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -457,6 +506,8 @@ public sealed class HeadlessSession
         {
             var maxStep = System.Math.Max(dt, 1e-3);
             _world.AdvanceRails(dt, maxStep);
+            // Stage activate after rails step if requested (UT from world).
+            TryActivateStage(_world.UniversalTime);
             return;
         }
 
@@ -501,9 +552,31 @@ public sealed class HeadlessSession
                 Mass = _inventory.TotalMass;
             }
 
+            // After the integration sub-step: fire stage once when UT reaches threshold.
+            TryActivateStage(_flight.UniversalTime);
             AnnounceModeIfChanged();
             remaining -= stepDt;
         }
+    }
+
+    /// <summary>
+    /// Once when <paramref name="universalTime"/> ≥ <c>--activate-stage-at</c>, after the step that reaches it.
+    /// </summary>
+    private void TryActivateStage(double universalTime)
+    {
+        if (_stageActivated || _activateStageAt is not double at || universalTime + 1e-12 < at)
+            return;
+        if (_inventory is null)
+            return;
+
+        var oldStage = _inventory.CurrentStage;
+        var oldTanks = _inventory.Tanks.Count;
+        _inventory = Staging.ActivateStage(_inventory, _stageDryDrop);
+        _stageActivated = true;
+        Mass = _inventory.TotalMass;
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"stage: {oldStage} -> {_inventory.CurrentStage} tanks={_inventory.Tanks.Count} (was {oldTanks}) UT={universalTime:F3}"));
     }
 
     private void AnnounceModeIfChanged()

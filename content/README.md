@@ -22,10 +22,21 @@ Atmosphere fields on body 2 are demo design values for aero/thermal smokes, not 
 
 ## Parts (`demo-parts.cfg`)
 
-| Name | Mass (kg) | Resource |
+| Name | Mass (kg) | Extra |
 |---|---|---|
-| `demo.probeCore` | 1.5 | — |
-| `demo.fuelTank` | 4.0 | two `LiquidFuel` tanks (see stages) |
+| `demo.probeCore` | 1.5 | `MODULE name=demo.engine` thruster |
+| `demo.fuelTank` | 4.0 | two staged `LiquidFuel` tanks |
+
+### `demo.engine` MODULE (first-party, not stock)
+
+| Key | Meaning | Demo value |
+|---|---|---|
+| `name` | must be `demo.engine` | `demo.engine` |
+| `resource` | propellant name | `LiquidFuel` |
+| `isp` | specific impulse (s) | `250` |
+| `massFlow` | ṁ (kg/s) | `0.02` |
+
+Headless physics uses the **first** such module in craft PART order. If none, falls back to the same numbers with a stderr warning.
 
 ### Stages on tanks
 
@@ -54,26 +65,21 @@ Dry mass sum = **5.5**.
 
 ## Headless thruster + dual mode
 
-Fixed synthetic constants in Headless (not stock engines):
+Thruster numbers come from `demo.engine` when present (direction: prograde while firing).
 
-| Parameter | Value |
+| Parameter | Source |
 |---|---|
-| Propellant | `LiquidFuel` |
-| Isp | 250 s |
-| ṁ | 0.02 kg/s |
-| Direction | prograde (velocity) when firing |
 | Default flowMode | `AllVessel` (list order) |
 | StagePriority | `--flow-mode StagePriority` drains stage-1 first at `CurrentStage=1` |
+| Stage activate | `--activate-stage-at <UT>` once after the step that reaches UT (stderr: `stage: A -> B tanks=N`) |
+| Stage dry drop | `--stage-dry-drop <kg>` optional (default 0) |
 
 ```powershell
-# burn then coast → handoff to rails (stderr: mode: physics → mode: rails)
-dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
+# thruster from demo.engine MODULE; burn then handoff to rails
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --burn-seconds 5
 
-# stay in physics (no handoff)
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --no-handoff
-
-# StagePriority drain
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
+# activate stage at UT=5 (drops stage-1 tanks); prefer --no-handoff while staging mid-burn
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
 
 # low-altitude atmosphere + drag (body 2 atm fields; synthetic Cd=0.2, A=0.001 m²)
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
@@ -81,7 +87,8 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
 
-Mode transitions are printed on **stderr** as `mode: physics` / `mode: rails`.
+Mode transitions are printed on **stderr** as `mode: physics` / `mode: rails`.  
+Stage activate is checked **after** each step when `UT >= --activate-stage-at` (once only).
 
 ## Loading
 

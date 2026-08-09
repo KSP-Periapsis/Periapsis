@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (Headless atmosphere + patch needsMod)  
+**Brief:** `NEXT.md` (thruster from MODULE + `--activate-stage-at`)  
 **Date:** 2026-08-09  
-**Prior:** dual-mode handoff + StagePriority accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 194 sim green; next brief is thruster MODULE + activate-stage-at.
+**Prior:** atmosphere + needsMod accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,56 +11,44 @@
 
 | Path | Role |
 |---|---|
-| `content/fixtures/needsmod-base.cfg` | base PART for gated patch fixture |
-| `content/fixtures/needsmod-patch.cfg` | `@PATCH` with `needsMod = DemoMod` |
-| `tests/.../HeadlessAtmosphereTests.cs` | body atm, low/high alt coast, error path |
+| `sim/Craft/DemoEngineModule.cs` | parse `MODULE name=demo.engine`; fallback thruster |
+| `tests/.../DemoEngineAndStageAtTests.cs` | module parse, Headless burn, stage-at |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Headless/Program.cs` | `--atmosphere`; body `ExponentialAtmosphere` + synthetic aero |
-| `data/Patch/PatchDocument.cs` | parse `needsMod` (repeated keys + comma-list) |
-| `data/Patch/PatchEngine.cs` | `presentMods` gate; `SkippedPatches` on result |
-| `data/README.md`, `content/README.md`, `README.md` | docs |
-| `tests/.../PatchEngineTests.cs` | needsMod unit + fixture tests |
+| `content/demo-parts.cfg` | `demo.probeCore` has `demo.engine` (isp 250, massFlow 0.02) |
+| `tools/Headless/Program.cs` | thruster from module; `--activate-stage-at`, `--stage-dry-drop` |
+| `content/README.md`, `README.md` | MODULE keys + stage-activate CLI |
 
 ### Policies
 
-**Atmosphere (Headless):**  
-- Default physics remains vacuum.  
-- `--atmosphere` loads atm from body catalogue; **error** if body lacks atm fields.  
-- Synthetic aero: Cd **0.2**, A **0.001** m² (stable at demo circular speeds with dt≈1 s).  
-- Above `atmTop` → ρ=0 (vacuum-like).
+**Thruster:** first `MODULE { name = demo.engine }` in craft PART order → `SimpleThruster`. Missing → fallback LiquidFuel / 250 / 0.02 + stderr warning. Wet mass still **5.9**.
 
-**needsMod:**  
-- Syntax: `needsMod = Name` and/or `needsMod = A,B` (comma-list); repeated keys AND-combined.  
-- All required mods must be in `presentMods` (ordinal).  
-- Default / null / empty `presentMods` ⇒ gated patches **skip** (safe).  
-- Skip reason on `PatchApplyResult.SkippedPatches`.
+**`--activate-stage-at UT`:** after each step, once when `UT >=` threshold, call `Staging.ActivateStage` (default dry drop 0). stderr: `stage: A -> B tanks=N (was M) UT=…`. Works in physics (and rails-only path on world UT). Mid-burn staging: prefer `--no-handoff`.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
-dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
 ```
 
-**Counts:** data 94 + sim 194 = **288** (orchestrator re-ran: 0 failed).
+**Counts:** data 94 + sim 199 = **293**.
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| Stock drag cubes / atm curves | Out of scope; synthetic Cd·A only. |
-| Full ModuleManager | Out of scope; `needsMod` is first-party only. |
+| Stock ModuleEngines | Out of scope; first-party keys only. |
 
 ## 4. Skipped
 
-- Stretch A (`--activate-stage-at`)  
-- Stretch B (thruster from PART MODULE)  
-- Stretch C (`forbidsMod`)  
+- Stretch A (`--isp` / `--mass-flow` CLI)  
+- Stretch B (`forbidsMod`)  
+- Stretch C (impulsive `--dv-prograde`)  
 
 Primary acceptance only.

@@ -45,6 +45,8 @@ dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-second
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 3 --flow-mode StagePriority
 # atmosphere + drag inside demo body scale height
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --burn-seconds 0
+# thruster from demo.engine MODULE; stage drop at UT=5
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
 ```
 
 ## Demo content
@@ -52,10 +54,10 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 Committed under `content/` (synthetic only — not stock):
 
 - `content/demo-bodies.cfg` — Periapsis `BODY` catalogue for Headless / SOI tests  
-- `content/demo-parts.cfg` — two PART defs; fuel tank has `RESOURCE` LiquidFuel 80  
+- `content/demo-parts.cfg` — PART defs; staged tanks; `demo.engine` MODULE  
 - `content/demo-craft.craft` — two-part craft with links + CoM offset  
 - `content/demo-resources.cfg` — `RESOURCE_DEFINITION` LiquidFuel density 0.005  
-- `content/README.md` — what the numbers mean; Headless thruster constants  
+- `content/README.md` — demo keys, thruster MODULE, stage-activate CLI  
 
 ## Validate against an install
 
@@ -119,8 +121,9 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
 | Headless physics burn | `--physics --burn-seconds`; dual-mode → rails |
 | Headless atmosphere | `--atmosphere` + demo body atm + synthetic Cd·A |
+| Thruster from MODULE | `demo.engine` isp/massFlow/resource |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
-| Staging bookkeeping | `Staging.ActivateStage` (jettison tanks) |
+| Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |
 | Orbit situation | BoundEllipse / Escaping classifier |
 | Headless craft path | demo craft spawn; wet mass print |
