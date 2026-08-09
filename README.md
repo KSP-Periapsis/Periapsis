@@ -129,4 +129,4 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless craft path | demo craft spawn; wet mass print |
 
 See **`STATUS.md`** for the latest implementer report.  
-See **`NEXT.md`** for the active implementer brief (thruster MODULE + `--activate-stage-at`).
+See **`NEXT.md`** for the active implementer brief (Headless impulsive Δv).

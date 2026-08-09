@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (thruster from MODULE + `--activate-stage-at`)  
 **Date:** 2026-08-09  
 **Prior:** atmosphere + needsMod accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 199 sim green; next brief is Headless impulsive Δv.
 
 ## 1. Paths added/changed
 
@@ -37,7 +37,7 @@ dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --burn-second
 dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
 ```
 
-**Counts:** data 94 + sim 199 = **293**.
+**Counts:** data 94 + sim 199 = **293** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 

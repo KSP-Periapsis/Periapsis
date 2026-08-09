@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** Headless atmosphere + patch `needsMod` — **accepted** (`STATUS.md`; 94 data + 194 sim green).
+**Previous brief:** thruster MODULE + `--activate-stage-at` — **accepted** (`STATUS.md`; 94 data + 199 sim green).
 
 **Unity:** still deferred.
 
@@ -25,11 +25,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| Headless thruster Isp/ṁ hardcoded | Read from demo PART `MODULE` |
-| Staging only via unit API | Headless `--activate-stage-at <UT>` |
-| Engine not in content | `demo-parts.cfg` carries thruster numbers |
+| Headless has continuous thrust only | Impulsive Δv on rails (reuse sim helpers) |
+| Manoeuvre stack not on CLI | Minimal prograde/normal/radial burn flags |
+| No semi-major-axis check from CLI | Print orbit elements after burn (or test-only) |
 
-Not this brief: stock µ, joints, shaders, full flowMode, residual `.mu`, Unity, `forbidsMod`, stock ModuleEngines fidelity.
+Not this brief: stock µ, joints, full flowMode, residual `.mu`, Unity, `forbidsMod`, multi-vessel Headless, finite-burn guidance.
 
 ---
 
@@ -37,79 +37,74 @@ Not this brief: stock µ, joints, shaders, full flowMode, residual `.mu`, Unity,
 
 | Area | Location |
 |---|---|
-| `SimpleThruster`, `PoweredPhysics`, `FlightSession` | `sim/Physics` |
-| `Staging.ActivateStage` | `sim/Resources/Staging.cs` |
-| Staged demo tanks (30 @1 + 50 @0) | `content/demo-parts.cfg` |
-| Headless physics / burn / flow-mode / stage | `tools/Headless` |
-| Part catalogue + nested nodes | `data/Parts`, config parse |
+| Orbital basis P/N/R | `sim/Orbit/OrbitalBasis.cs` |
+| Impulsive / manoeuvre execute | `RailsPropagator`, `ManoeuvreNode` |
+| Hohmann planner | `HohmannPlanner` (optional stretch only) |
+| Headless rails + dual-mode | `tools/Headless` |
+| Demo craft wet spawn | `content/demo-*` |
 
 ---
 
-## Primary task A — thruster from PART MODULE **[required]**
+## Primary task A — impulsive Δv flags **[required]**
 
-Move Headless thruster constants into synthetic content.
+Add Headless flags for a **single** impulsive burn in the **orbital local** frame (prograde / normal / radial-out), applied on **rails** (or on the rails branch of `FlightSession` after handoff — simplest path: **rails-only session**, ignore thruster for this burn).
 
-### Content
-
-In `content/demo-parts.cfg`, add a thruster module on an existing part (probe core or fuel tank — pick one):
+Suggested CLI:
 
 ```text
-MODULE
-{
-  name = demo.engine
-  // first-party keys only (not stock ModuleEngines*):
-  resource = LiquidFuel
-  isp = 250
-  massFlow = 0.02
-}
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --dv-prograde 50
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --dv-prograde 100 --dv-at 5
+dotnet run --project tools/Headless -- --dv-prograde 10 --dv-normal 0 --dv-radial 0 --steps 5
 ```
-
-Document keys in `content/README.md`. Values should match today’s Headless defaults so existing burn mass-drop expectations stay close (Isp 250 s, ṁ 0.02 kg/s, resource LiquidFuel).
-
-### Code
-
-1. Parse first matching `MODULE` with `name = demo.engine` (or configurable name constant) from the **craft’s part definitions** (catalogue). If craft has multiple, use the **first in craft PART order** that has such a module.  
-2. Build `SimpleThruster` from those fields.  
-3. Headless: if `--physics` and a demo engine module is found, use it; if missing, fall back to today’s hardcoded constants **and** print a one-line stderr warning (or require module when using demo craft — prefer fallback + warning so probe mode still works).  
-4. Optional CLI overrides (only if cheap): `--isp`, `--mass-flow` — not required.
-
-**Tests:**
-
-1. Catalogue / builder returns Isp=250, ṁ=0.02, resource LiquidFuel from committed `demo-parts.cfg`.  
-2. Physics burn still decreases LiquidFuel (existing or updated smoke).  
-3. Missing module → fallback thruster still works (unit test with parts file without MODULE).
-
----
-
-## Primary task B — `--activate-stage-at` **[required]**
-
-Wire `Staging.ActivateStage` into Headless physics (and rails-only if trivial; physics is enough).
 
 | Flag | Meaning |
 |---|---|
-| `--activate-stage-at <UT>` | When sim UT reaches this value (once), call `ActivateStage` on the vessel inventory. |
+| `--dv-prograde <m/s>` | Signed Δv along prograde (default 0) |
+| `--dv-normal <m/s>` | Signed Δv along orbit normal (default 0) |
+| `--dv-radial <m/s>` | Signed Δv along radial-out (default 0) |
+| `--dv-at <UT>` | Apply once when UT ≥ this (default: **0** = at session start / first opportunity) |
 
-Behaviour:
+Rules:
 
-1. Compare against session UT **after** or **before** the step — document which; use a single fire (not every step after).  
-2. Default `droppedDryMass = 0` unless you add `--stage-dry-drop` (optional).  
-3. With demo craft at `CurrentStage = 1`, activating drops stage-1 tanks (30 units) and sets stage to 0.  
-4. Print once on activate, e.g. `stage: 1 -> 0 tanks=N` (stderr fine).
+1. If all three Δv components are 0, behaviour is unchanged (no burn).  
+2. Apply **once** (same single-fire pattern as `--activate-stage-at`).  
+3. Reuse existing rails impulsive helpers — do **not** invent a new integrator.  
+4. After burn, vessel stays on rails; subsequent `--steps` propagate Kepler.  
+5. Interaction with `--physics`: document one clear policy:
+   - **Preferred:** impulsive Δv requires rails mode (error if `--physics` without handoff path), **or**
+   - Apply only after handoff / only when mode is rails.  
+   Pick one; tests should cover the happy path on rails (no `--physics`).  
+6. stderr once: `dv: applied prograde=… normal=… radial=… UT=…` (or similar).
 
 **Tests:**
 
-1. Unit/session test: start stage 1 with two tanks; after activate at UT threshold, only stage-0 tank remains.  
-2. Optional: burn with StagePriority, activate mid-run, further drain uses remaining tank — nice but not required if (1) is solid.
+1. Circular demo orbit, `--dv-prograde` positive small burn → semi-major axis **increases** (or apoapsis up) vs pre-burn.  
+2. `--dv-at` deferred: elements unchanged until threshold, then change.  
+3. Zero Δv → no element change.  
+4. Existing physics-burn and stage-at tests still pass.
 
-Interaction with handoff: activating during coast should not break rails handoff; if awkward, document that `--activate-stage-at` implies or pairs with `--no-handoff` for the test path.
+---
+
+## Primary task B — print orbit snapshot **[required]**
+
+When an impulsive Δv is requested (any non-zero component), print once **after** application (stdout or stderr — document):
+
+- UT  
+- SMA (or periapsis/apoapsis radii)  
+- eccentricity  
+- situation if already available  
+
+Enough for a human to see the burn “worked”. Unit tests may assert elements via API rather than scraping stdout.
+
+If you already print state lines each step, enriching one line after burn is fine.
 
 ---
 
 ## Primary task C — docs **[required]**
 
-1. `content/README.md` — `demo.engine` keys + stage-activate CLI.  
-2. Root `README.md` — one example line with both features.  
-3. Keep wet mass **5.9** unless content amounts change (they should not for this brief).
+1. Root `README.md` — example impulsive line.  
+2. `content/README.md` or Headless help text — flag table.  
+3. Note units: m/s, UT seconds, orbital local frame (P/N/R).
 
 ---
 
@@ -118,30 +113,27 @@ Interaction with handoff: activating during coast should not break rails handoff
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --burn-seconds 5
-# thruster numbers from demo.engine MODULE
-
-dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff --burn-seconds 10 --flow-mode StagePriority --activate-stage-at 5
-# at UT≈5: stage drops; stage-1 tank gone
+dotnet run --project tools/Headless -- --steps 15 --dt 1 --dv-prograde 80 --dv-at 2
+# rails demo craft; burn at UT≥2; SMA rises; further steps on new ellipse
 ```
 
 ---
 
 ## Stretch (at most one)
 
-**A.** `--isp` / `--mass-flow` CLI overrides.  
+**A.** `--hohmann-to-alt <m>` using `HohmannPlanner` (circular to circular, demo µ).  
 **B.** `forbidsMod` on `@PATCH`.  
-**C.** Headless impulsive manoeuvre: `--dv-prograde <m/s>` at a UT (reuse existing burn helpers).
+**C.** `--isp` / `--mass-flow` CLI overrides for continuous burn.
 
 ---
 
 ## Out of scope
 
-- Stock `ModuleEngines` / thrust curves / atmosphere Isp  
-- Full craft tree decouple as separate vessels  
+- Finite-burn steering to match impulsive Δv  
+- Multi-node manoeuvre queue UI  
 - Unity  
-- Stock body µ  
-- Residual `.mu`  
+- Stock body catalogue  
+- Joints / residual `.mu`  
 
 ---
 
