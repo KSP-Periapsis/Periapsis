@@ -381,11 +381,13 @@ public sealed class World
             var amountB = t.Amount * fractionToB;
             var amountA = t.Amount - amountB;
             // Keep full max on both copies for simplicity
-            tanksA.Add(new ResourceTank(t.Definition, amountA, t.MaxAmount));
-            tanksB.Add(new ResourceTank(t.Definition, amountB, t.MaxAmount));
+            tanksA.Add(new ResourceTank(t.Definition, amountA, t.MaxAmount, t.Stage, t.FlowMode));
+            tanksB.Add(new ResourceTank(t.Definition, amountB, t.MaxAmount, t.Stage, t.FlowMode));
         }
 
-        return (new ResourceInventory(dryA, tanksA), new ResourceInventory(dryB, tanksB));
+        return (
+            new ResourceInventory(dryA, tanksA, inv.CurrentStage),
+            new ResourceInventory(dryB, tanksB, inv.CurrentStage));
     }
 
     private static IReadOnlyList<string>? MergePartNames(

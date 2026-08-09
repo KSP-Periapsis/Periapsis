@@ -30,7 +30,8 @@ public static class PoweredPhysics
             SimpleThruster? thruster = null,
             bool firing = false,
             ExponentialAtmosphere? atmosphere = null,
-            AeroProfile? aeroProfile = null)
+            AeroProfile? aeroProfile = null,
+            ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         if (mu < 0)
@@ -49,7 +50,7 @@ public static class PoweredPhysics
             return (coast, inventory, aExtra);
         }
 
-        return StepWithThruster(state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile);
+        return StepWithThruster(state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode);
     }
 
     /// <summary>
@@ -111,7 +112,8 @@ public static class PoweredPhysics
         double deltaTime,
         SimpleThruster thruster,
         ExponentialAtmosphere? atmosphere,
-        AeroProfile? aeroProfile)
+        AeroProfile? aeroProfile,
+        ResourceFlowMode flowMode)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -123,8 +125,8 @@ public static class PoweredPhysics
             throw new InvalidOperationException(
                 $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
 
-        // Multi-tank: sum all matching tanks (list-order drain empties earlier tanks first).
-        var propMassAvailable = inventory.PropellantMass(thruster.PropellantName);
+        // Drainable only (skips NoFlow tanks; respects vessel flowMode).
+        var propMassAvailable = inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
         if (propMassAvailable <= 0)
         {
             var mass = inventory.TotalMass;
@@ -145,10 +147,10 @@ public static class PoweredPhysics
         // Burn segment
         var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile);
 
-        // Drain propellant mass → resource units (walks tanks in list order)
+        // Drain propellant mass → resource units under flowMode
         var propMassBurned = mDot * tFire;
         var unitsBurned = propMassBurned / density;
-        var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned);
+        var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
 
         afterBurn = afterBurn with { Mass = invAfter.TotalMass };
 

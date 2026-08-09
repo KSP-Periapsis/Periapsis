@@ -38,7 +38,8 @@ This tree is the **product**. Do not implement against decompiled or reconstruct
 cd Periapsis
 dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 10 --dt 1
-# loads content/demo-bodies.cfg by default
+# default: demo bodies + demo craft when content/ files are present
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg --bodies content/demo-bodies.cfg --body 2 --alt 200000
 ```
 
 ## Demo content
@@ -46,6 +47,8 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1
 Committed under `content/` (synthetic only — not stock):
 
 - `content/demo-bodies.cfg` — Periapsis `BODY` catalogue for Headless / SOI tests  
+- `content/demo-parts.cfg` — two PART defs (different masses)  
+- `content/demo-craft.craft` — two-part craft with links + CoM offset  
 - `content/README.md` — what the numbers mean  
 
 ## Validate against an install
@@ -104,7 +107,9 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Localization dictionary | autoLOC load; <<n>> format; no Lingoona |
 | Config patch engine | Periapsis @PATCH set/insert/delete (not MM) |
 | Mesh extract (neutral) | MuMeshExtractor → MeshData/MaterialData |
-| Headless session | `tools/Headless` rails tick (no Unity) |
+| Headless session | `tools/Headless` rails tick; demo craft spawn |
+| Demo craft + parts | `content/demo-*.cfg|.craft` synthetic fixtures |
+| Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

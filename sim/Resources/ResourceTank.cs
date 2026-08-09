@@ -1,17 +1,29 @@
 namespace Periapsis.Sim.Resources;
 
 /// <summary>
-/// Local propellant tank only — no vessel-wide <c>flowMode</c> routing (docs/09 Q4 open).
+/// Local propellant tank. Per-tank <see cref="FlowMode"/> of <see cref="ResourceFlowMode.NoFlow"/>
+/// always blocks supply; vessel-level drain mode selects among the rest
+/// (minimal subset — docs/09 Q4 full graph remains open).
 /// </summary>
-public readonly record struct ResourceTank(ResourceDefinition Definition, double Amount, double MaxAmount)
+public readonly record struct ResourceTank(
+    ResourceDefinition Definition,
+    double Amount,
+    double MaxAmount,
+    int Stage = 0,
+    ResourceFlowMode FlowMode = ResourceFlowMode.AllVessel)
 {
-    public static ResourceTank Create(ResourceDefinition definition, double amount, double maxAmount)
+    public static ResourceTank Create(
+        ResourceDefinition definition,
+        double amount,
+        double maxAmount,
+        int stage = 0,
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
     {
         if (maxAmount < 0)
             throw new ArgumentOutOfRangeException(nameof(maxAmount));
         if (amount < 0 || amount > maxAmount)
             throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be in [0, MaxAmount].");
-        return new ResourceTank(definition, amount, maxAmount);
+        return new ResourceTank(definition, amount, maxAmount, stage, flowMode);
     }
 
     /// <summary>Mass of contents: ρ·q (zero when density is 0).</summary>

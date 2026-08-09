@@ -239,7 +239,7 @@ m = m_{\mathrm{dry}} + \sum_i \rho_i q_i,\quad m_{\mathrm{dry}} > 0
 \]
 
 - Density 0 resources do not add mass.
-- **No** vessel-wide `flowMode` graph. Drain is **list order** among tanks sharing the same resource name: earlier tanks empty before later ones (`ResourceInventory.Drain` / thruster propellant mass = sum of matching tanks).
+- Minimal local `flowMode` subset (`ResourceFlowMode`): **NoFlow** (tank never supplies), **AllVessel** (list order, default), **StagePriority** (prefer `Stage == CurrentStage`, then lower stages, then list order). Per-tank `NoFlow` always skips. Full stock graph remains open (docs/09 Q4).
 
 Rocket thruster (SI design, **not** stock):
 
@@ -311,7 +311,7 @@ P_{\mathrm{rad}} = -\varepsilon\,\sigma\,A_{\mathrm{rad}}\,T^4,\quad
 - Stock atmosphere curves / body catalogue  
 - Lift, drag cubes, mach curves, heating  
 - Wind / rotating atmosphere  
-- Stock `flowMode` graphs, cross-feed, staging  
+- Full stock `flowMode` stack/search graph, cross-feed  
 - Unity  
 
 ## Tests

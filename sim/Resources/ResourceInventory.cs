@@ -3,16 +3,21 @@ namespace Periapsis.Sim.Resources;
 /// <summary>
 /// Dry mass + ordered local tanks. Mass coupling (docs/09 §1.6):
 /// <c>m = m_dry + Σ ρ_i q_i</c> with <c>m_dry &gt; 0</c>.
-/// Multi-tank drain: list order, first tank with amount &gt; 0 (same resource name).
+/// Drain respects per-tank <see cref="ResourceFlowMode.NoFlow"/> and a vessel drain mode
+/// (<see cref="ResourceFlowMode.AllVessel"/> list order, or <see cref="ResourceFlowMode.StagePriority"/>).
 /// Staging: <see cref="Jettison"/> drops dry mass and tanks (bookkeeping only).
 /// </summary>
 public sealed class ResourceInventory
 {
-    public ResourceInventory(double dryMass, IEnumerable<ResourceTank>? tanks = null)
+    public ResourceInventory(
+        double dryMass,
+        IEnumerable<ResourceTank>? tanks = null,
+        int currentStage = 0)
     {
         if (dryMass <= 0)
             throw new ArgumentOutOfRangeException(nameof(dryMass), "Dry mass must be positive.");
         DryMass = dryMass;
+        CurrentStage = currentStage;
         Tanks = tanks is null ? Array.Empty<ResourceTank>() : tanks.ToArray();
         foreach (var t in Tanks)
         {
@@ -22,6 +27,10 @@ public sealed class ResourceInventory
     }
 
     public double DryMass { get; }
+
+    /// <summary>Vessel current stage index for <see cref="ResourceFlowMode.StagePriority"/> drain.</summary>
+    public int CurrentStage { get; }
+
     public IReadOnlyList<ResourceTank> Tanks { get; }
 
     /// <summary><c>m_dry + Σ ρ q</c>.</summary>
@@ -37,10 +46,13 @@ public sealed class ResourceInventory
     }
 
     public ResourceInventory WithTanks(IReadOnlyList<ResourceTank> tanks) =>
-        new(DryMass, tanks);
+        new(DryMass, tanks, CurrentStage);
 
     public ResourceInventory WithDryMass(double dryMass) =>
-        new(dryMass, Tanks);
+        new(dryMass, Tanks, CurrentStage);
+
+    public ResourceInventory WithCurrentStage(int currentStage) =>
+        new(DryMass, Tanks, currentStage);
 
     /// <summary>First tank whose definition name matches (ordinal), or −1.</summary>
     public int IndexOf(string resourceName)
@@ -55,26 +67,29 @@ public sealed class ResourceInventory
     }
 
     /// <summary>
-    /// First tank with matching name and <c>Amount &gt; 0</c>, else first matching (possibly empty), else −1.
-    /// Drain order prefers non-empty tanks in list order.
+    /// First tank with matching name and <c>Amount &gt; 0</c> that is not <see cref="ResourceFlowMode.NoFlow"/>,
+    /// else first matching (possibly empty / NoFlow), else −1.
     /// </summary>
-    public int IndexOfDrainable(string resourceName)
+    public int IndexOfDrainable(string resourceName, ResourceFlowMode mode = ResourceFlowMode.AllVessel)
     {
-        var firstMatch = -1;
-        for (var i = 0; i < Tanks.Count; i++)
+        if (mode == ResourceFlowMode.NoFlow)
+            return -1;
+
+        var order = BuildDrainOrder(resourceName, mode);
+        foreach (var i in order)
         {
-            if (!string.Equals(Tanks[i].Definition.Name, resourceName, StringComparison.Ordinal))
-                continue;
-            if (firstMatch < 0)
-                firstMatch = i;
             if (Tanks[i].Amount > 0)
                 return i;
         }
 
-        return firstMatch;
+        // Fall back: first matching name (for density / presence)
+        return IndexOf(resourceName);
     }
 
-    /// <summary>Sum of contents mass for all tanks matching <paramref name="resourceName"/>.</summary>
+    /// <summary>
+    /// Sum of contents mass for all tanks matching <paramref name="resourceName"/>
+    /// (includes <see cref="ResourceFlowMode.NoFlow"/> tanks — total inventory mass bookkeeping).
+    /// </summary>
     public double PropellantMass(string resourceName)
     {
         double m = 0;
@@ -88,22 +103,47 @@ public sealed class ResourceInventory
     }
 
     /// <summary>
-    /// Drain resource units in <b>list order</b>: walk matching tanks, emptying earlier tanks
-    /// before later ones. No vessel-wide <c>flowMode</c> graph.
+    /// Propellant mass that can be supplied under <paramref name="mode"/>
+    /// (excludes per-tank <see cref="ResourceFlowMode.NoFlow"/>).
     /// </summary>
-    public (ResourceInventory Inventory, double DrainedUnits) Drain(string resourceName, double resourceUnits)
+    public double DrainablePropellantMass(string resourceName, ResourceFlowMode mode = ResourceFlowMode.AllVessel)
     {
-        if (resourceUnits <= 0)
+        if (mode == ResourceFlowMode.NoFlow)
+            return 0;
+
+        double m = 0;
+        foreach (var i in BuildDrainOrder(resourceName, mode))
+            m += Tanks[i].ContentsMass;
+        return m;
+    }
+
+    /// <summary>
+    /// Drain resource units under a vessel-level <paramref name="mode"/>.
+    /// <list type="bullet">
+    /// <item><see cref="ResourceFlowMode.NoFlow"/> — drain nothing.</item>
+    /// <item><see cref="ResourceFlowMode.AllVessel"/> — matching tanks in list order; skip per-tank NoFlow.</item>
+    /// <item><see cref="ResourceFlowMode.StagePriority"/> — among matching non-NoFlow tanks:
+    ///   (1) <c>Stage == CurrentStage</c> in list order;
+    ///   (2) <c>Stage &lt; CurrentStage</c>, higher stage first, then list order;
+    ///   (3) <c>Stage &gt; CurrentStage</c> in list order.</item>
+    /// </list>
+    /// </summary>
+    public (ResourceInventory Inventory, double DrainedUnits) Drain(
+        string resourceName,
+        double resourceUnits,
+        ResourceFlowMode mode = ResourceFlowMode.AllVessel)
+    {
+        if (resourceUnits <= 0 || mode == ResourceFlowMode.NoFlow)
             return (this, 0);
 
         var list = Tanks.ToArray();
         var remaining = resourceUnits;
         double totalDrained = 0;
 
-        for (var i = 0; i < list.Length && remaining > 0; i++)
+        foreach (var i in BuildDrainOrder(resourceName, mode))
         {
-            if (!string.Equals(list[i].Definition.Name, resourceName, StringComparison.Ordinal))
-                continue;
+            if (remaining <= 0)
+                break;
             if (list[i].Amount <= 0)
                 continue;
 
@@ -116,7 +156,63 @@ public sealed class ResourceInventory
         if (totalDrained == 0)
             return (this, 0);
 
-        return (new ResourceInventory(DryMass, list), totalDrained);
+        return (new ResourceInventory(DryMass, list, CurrentStage), totalDrained);
+    }
+
+    /// <summary>
+    /// Indices of tanks that may supply <paramref name="resourceName"/> under <paramref name="mode"/>,
+    /// in drain priority order.
+    /// </summary>
+    public IReadOnlyList<int> BuildDrainOrder(string resourceName, ResourceFlowMode mode)
+    {
+        if (mode == ResourceFlowMode.NoFlow)
+            return Array.Empty<int>();
+
+        var candidates = new List<int>();
+        for (var i = 0; i < Tanks.Count; i++)
+        {
+            if (!string.Equals(Tanks[i].Definition.Name, resourceName, StringComparison.Ordinal))
+                continue;
+            if (Tanks[i].FlowMode == ResourceFlowMode.NoFlow)
+                continue;
+            candidates.Add(i);
+        }
+
+        if (mode == ResourceFlowMode.AllVessel || candidates.Count <= 1)
+            return candidates;
+
+        // StagePriority ranking
+        var current = CurrentStage;
+        candidates.Sort((a, b) =>
+        {
+            var cmp = StagePriorityKey(Tanks[a].Stage, current)
+                .CompareTo(StagePriorityKey(Tanks[b].Stage, current));
+            if (cmp != 0)
+                return cmp;
+            // Among same stage band: higher stage first when both below current
+            var sa = Tanks[a].Stage;
+            var sb = Tanks[b].Stage;
+            if (sa != current && sb != current && sa < current && sb < current)
+            {
+                cmp = sb.CompareTo(sa); // higher stage first
+                if (cmp != 0)
+                    return cmp;
+            }
+
+            return a.CompareTo(b); // list order
+        });
+
+        return candidates;
+    }
+
+    /// <summary>0 = current stage, 1 = lower stages, 2 = higher stages.</summary>
+    private static int StagePriorityKey(int tankStage, int currentStage)
+    {
+        if (tankStage == currentStage)
+            return 0;
+        if (tankStage < currentStage)
+            return 1;
+        return 2;
     }
 
     /// <summary>
@@ -165,6 +261,6 @@ public sealed class ResourceInventory
             newTanks = kept;
         }
 
-        return new ResourceInventory(DryMass - dryMassToDrop, newTanks);
+        return new ResourceInventory(DryMass - dryMassToDrop, newTanks, CurrentStage);
     }
 }

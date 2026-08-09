@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\data\Periapsis.Data.csproj" />
     <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
   </ItemGroup>
 

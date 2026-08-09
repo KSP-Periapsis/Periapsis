@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (demo content + OBJ + mu-mesh CLI)  
+**Brief:** `NEXT.md` (demo craft + Headless spawn + minimal flowMode)  
 **Date:** 2026-08-09  
-**Prior:** mesh extract + headless accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 163 sim green; next brief is demo craft + minimal flowMode.
+**Prior:** demo content + OBJ + mu-mesh accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,56 +11,59 @@
 
 | Path | Role |
 |---|---|
-| `content/demo-bodies.cfg` | synthetic BODY pack (root + planet + moon) |
-| `content/README.md` | demo content notes |
-| `data/Model/MeshObjExport.cs` | Wavefront OBJ writer (1-based faces) |
-| `tests/.../MeshObjExportTests.cs` | triangle v/f counts |
-| `tests/.../DemoBodiesTests.cs` | load + SelectDominant |
-| `tests/.../MuMeshModeSmokeTests.cs` | empty GD; OBJ write |
+| `content/demo-parts.cfg` | two PART defs (1.5 + 4.0 kg) |
+| `content/demo-craft.craft` | two-part craft, links, CoM offset |
+| `sim/Resources/ResourceFlowMode.cs` | NoFlow / AllVessel / StagePriority + token parse |
+| `tests/.../DemoCraftContentTests.cs` | catalogue, dry mass, CoM, spawn step |
+| `tests/.../FlowModeDrainTests.cs` | NoFlow / AllVessel / StagePriority |
+| `tests/.../HeadlessCraftSmokeTests.cs` | Headless demo craft + probe |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Headless/Program.cs` | load demo-bodies.cfg; `--bodies` / `--body` |
-| `tools/Validate/Program.cs` | `--mode mu-mesh`, `--mode mu-obj` |
-| `README.md` | content + commands |
+| `sim/Resources/ResourceTank.cs` | optional `Stage`, `FlowMode` |
+| `sim/Resources/ResourceInventory.cs` | `CurrentStage`; mode-aware `Drain` / drain order |
+| `sim/Physics/PoweredPhysics.cs` | optional `flowMode` (default AllVessel) |
+| `sim/World/World.cs` | split preserves stage/flowMode |
+| `tools/Headless/Program.cs` | `--craft` / `--parts` / `--alt` / `--probe`; demo craft default |
+| `content/README.md`, `README.md`, `sim/README.md` | docs |
 
-### Policies
+### Policies (flowMode subset)
 
-- Demo numbers are **not** stock.
-- OBJ faces 1-based; optional vn/vt.
-- `mu-mesh` failures may use same residual allowlist as `mu` with `--allow-residual`.
-- Headless path search: cwd, assembly dir, walk-up, then hardcoded fallback if file missing.
+| Mode | Behaviour |
+|---|---|
+| `NoFlow` | vessel mode or per-tank: never supplies |
+| `AllVessel` | list order among non-NoFlow matching tanks (default) |
+| `StagePriority` | (1) `Stage == CurrentStage` list order; (2) `Stage < CurrentStage` higher stage first then list order; (3) higher stages last |
+
+Token parse: `NO_FLOW`, `ALL_VESSEL`, `STAGE_PRIORITY_FLOW`; unknown → AllVessel + warning. Full stock graph still open (docs/09 Q4).
+
+Demo content is **not** stock.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 5 --dt 1
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg
 ```
 
-Install (optional):
+**Counts:** data 90 + sim 179 = **269**.
 
-```powershell
-dotnet run --project tools/Validate -- --root "<install>" --mode mu-mesh --allow-residual
-dotnet run --project tools/Validate -- --mode mu-obj --mu "<file.mu>" --out "out/obj"
-```
-
-**Counts:** data 90 + sim 163 = **253**.
+Headless prints `mass: 5.5` once; vessel name `Demo Probe`; `sit=BoundEllipse`.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
+| Full `flowMode` graph | docs/09 Q4 | Still open; local subset only. |
 | Stock body µ | docs/09 Q1 | Still open; demo only. |
-| glTF / Unity | — | Deferred. |
 
 ## 4. Skipped
 
-- Stretch A (combined multi-object OBJ groups)  
-- Stretch B (demo-craft.craft)  
-- Stretch C (bone weights)  
+- Stretch A (Headless `--physics` short burn)  
+- Stretch B (fixture `.mu` OBJ)  
+- Stretch C (`needsMod` on patches)  
 
 Primary acceptance only.

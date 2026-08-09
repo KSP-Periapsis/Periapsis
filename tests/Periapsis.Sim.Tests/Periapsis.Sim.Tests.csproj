@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
+    <ProjectReference Include="..\..\tools\Headless\Periapsis.Headless.csproj" />
   </ItemGroup>
 
 </Project>
