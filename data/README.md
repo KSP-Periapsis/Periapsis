@@ -45,6 +45,8 @@ dotnet run --project tools/Validate -- --root "<install>" --mode craft
 dotnet run --project tools/Validate -- --root "<install>" --mode parts
 ```
 
+Flight-save **VESSEL** extract lives in `sim/Save` (needs `OrbitConfigMap`); this package remains structure-only for craft/cfg.
+
 No game install required for unit tests (string / temp-dir fixtures only).
 
 ## Other

@@ -86,6 +86,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Part catalogue + dry mass | PART defs; craft mass estimate; Validate craft/parts modes |
 | Attachment nodes + craft spawn | node_stack parse; point-mass circular RailsVessel |
 | Craft assembly + CoM | poses, mass-weighted CoM; wet mass estimate |
+| Flight VESSEL + dock check | save extract; synthetic docking proximity |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

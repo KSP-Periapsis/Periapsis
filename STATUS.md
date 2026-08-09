@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (craft assembly poses + centre of mass)  
+**Brief:** `NEXT.md` (flight-save VESSEL extract + docking proximity)  
 **Date:** 2026-08-09  
-**Prior:** attachment nodes + craft orbit spawn accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 137 sim green; next brief is flight-save VESSEL extract + docking proximity.
+**Prior:** craft assembly poses + CoM accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,27 +11,26 @@
 
 | Path | Role |
 |---|---|
-| `sim/Math/Quat.cs` | unit quat; craft x,y,z,w; rotate/compose |
-| `sim/Math/Pose.cs` | position + rotation compose |
-| `sim/Craft/CraftAssembly.cs` | poses + CoM bookkeeping |
-| `tests/.../QuatPoseTests.cs` | identity, 90°, compose, parse |
-| `tests/.../CraftAssemblyTests.cs` | CoM fixtures + CoM spawn |
+| `sim/Save/FlightVesselSnapshot.cs` | name, sit, orbit, part names; ToRailsVessel |
+| `sim/Save/FlightSave.cs` | FindVessels (skip missing ORBIT) |
+| `sim/Vessel/DockingProximity.cs` | synthetic distance/speed gate |
+| `tests/.../FlightSaveTests.cs` | parse, skip, round-trip, rails step |
+| `tests/.../DockingProximityTests.cs` | far/close/speed/edges |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `data/Craft/CraftMassEstimate.cs` | `EstimateWetMass` |
-| `sim/Vessel/CraftSpawn.cs` | `useAssemblyCom`; result includes assembly/CoM |
-| `sim/README.md` / `data/README.md` | assembly + wet mass notes |
+| `sim/README.md` | flight save + docking notes |
+| `data/README.md` | points to sim for VESSEL extract |
 | `README.md` | status row |
 
 ### Policies
 
-- Craft `rot` = **x,y,z,w**. Missing pos/rot → origin / identity.
-- CoM: mass-weighted positive catalogue masses; else average positions; else origin.
-- `useAssemblyCom: false` default preserves prior spawn behaviour.
-- Wet mass: skip unknown resource names (list them); dry still from parts.
+- Missing ORBIT on a VESSEL → **skip** (not throw).
+- PART names: prefer `name`, else craft `part` + id strip.
+- Rails UT = ORBIT `EPH`.
+- Dock: inclusive ≤ on distance and relative speed; not stock-claimed.
 
 ## 2. How to test
 
@@ -42,19 +41,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 65 + sim 137 = **202**.
+**Counts:** data 65 + sim 147 = **212** (prior 137 sim + ~10 new).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Joint flex / snap rules | docs/01 §9 | Out of scope. |
-| Stock mass/density units | — | Sum as written. |
+| Full career GAME schema | docs/01 §12.4 | Partial extract only. |
+| Soft dock / port alignment | — | Out of scope. |
 
 ## 4. Skipped
 
-- Stretch A (link-order poses)  
-- Stretch B (CLI histogram)  
-- Stretch C (Hohmann after CoM spawn)  
+- Stretch A (CLI sfs-vessels)  
+- Stretch B (inventory merge on dock)  
+- Stretch C (dock check after craft spawn)  
 
 Primary acceptance only.

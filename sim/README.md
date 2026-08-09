@@ -25,6 +25,8 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | On-rails vessel | `Vessel.RailsVessel` |
 | Craft → circular rails spawn | `Vessel.CraftSpawn` (point mass only) |
 | Craft assembly / CoM | `Craft.CraftAssembly` (rigid bookkeeping) |
+| Flight save VESSEL extract | `Save.FlightSave` / `FlightVesselSnapshot` |
+| Docking proximity | `Vessel.DockingProximity` (synthetic thresholds) |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
@@ -103,6 +105,19 @@ CoM: mass-weighted over parts with positive catalogue mass; if none, average of 
 When `useAssemblyCom: true`, also builds assembly and records CoM; vessel remains one point-mass at radius \(R+h\).
 
 **Not** multi-body joint flex / attachment snap. Quat craft order: **x,y,z,w**.
+
+### Flight save VESSEL (partial)
+
+`FlightSave.FindVessels(text|tree)` — finds `VESSEL` nodes (any depth under `GAME`/`FLIGHTSTATE`).  
+Vessels **without** a parseable `ORBIT` child are **skipped**.  
+Part names: PART `name` (save), else `part` with craft id strip.  
+`FlightVesselSnapshot.ToRailsVessel(bodies)` — UT = ORBIT `EPH`.  
+Not a full career `persistent.sfs` load.
+
+### Docking proximity (synthetic)
+
+`DockingProximity.Evaluate(...)` — `CanDock` iff distance ≤ maxD **and** rel speed ≤ maxV (inclusive).  
+Thresholds are design constants, not stock.
 
 ### Relative phase (coplanar circular)
 
