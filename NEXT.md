@@ -2,8 +2,9 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** minimal config patch engine — **accepted** (`STATUS.md`; 83 data + 161 sim green).  
-**Unity:** still deferred. This brief shaves pre-Unity gaps: **mesh/material extract** + **headless session tick**.
+**Previous brief:** mesh/material extract + headless session — **accepted** (`STATUS.md`; 86 data + 162 sim green; Headless runs).
+
+**Unity:** still deferred. Keep shaving pre-Unity gaps.
 
 ---
 
@@ -12,11 +13,11 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths. Use `--root` only where noted.
+4. No hardcoded install paths; `--root` only for install-based CLI modes.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Keep **all existing tests green**.
-7. Prefer small commits.
-8. **No Unity / no GPU APIs** — neutral DTOs and console host only.
+6. Demo body numbers are **Periapsis content**, not claimed stock ephemerides.
+7. Keep **all existing tests green**.
+8. Prefer small commits. No Unity.
 
 ---
 
@@ -24,9 +25,10 @@
 
 | Gap | Deliverable |
 |---|---|
-| `.mu` → something an engine can consume later | Neutral mesh + material DTOs |
-| No single “tick the world” host | Headless session loop in `tools/` |
-| (Not this brief) stock body µ, joints, shaders, flowMode | Leave for later |
+| No first-party body content | `content/` demo bodies (+ optional craft) |
+| Mesh extract not corpus-wired | Validate `--mode mu-mesh` |
+| Mesh DTOs hard to inspect | Wavefront **OBJ** export (engine-neutral) |
+| Headless only hardcodes body | Headless loads demo content by default |
 
 ---
 
@@ -34,133 +36,109 @@
 
 | Area | Location |
 |---|---|
-| `.mu` structural reader | `data/Model/MuReader.cs` |
-| Texture resolve | `data/Texture/TextureResolver.cs` |
-| World / rails / physics | `sim/World`, `sim/Physics`, … |
-| Validate CLI | `tools/Validate` |
-
-Read `MuReader` and mesh-related sections of `docs/02` before inventing a second parser. **Prefer extending `MuReader`** (or a thin `MuMeshExtractor` that uses it) over a parallel binary walk.
+| `MuMeshExtractor` / DTOs | `data/Model/` |
+| `BodyCatalogueConfig` | `sim/Config/` |
+| Headless | `tools/Headless` |
+| Validate | `tools/Validate` |
 
 ---
 
-## Primary task A — neutral mesh & material extract **[required]**
+## Primary task A — demo content pack **[required]**
 
-### Read
-
-1. `docs/02-mu-model-container.md` §8 (mesh payload, indices, multi-submesh `[19]` repeat, sub-tag 20)  
-2. `docs/02` §7 / §9 (materials, shaders, properties)  
-3. `docs/03` §3 (texture resolve)
-
-### DTOs (names yours)
+Create `content/` in the repo (committed text only):
 
 ```text
-MeshData
-  Positions: Vec3[] or float[] xyz
-  Normals?: float[]
-  Tangents?: float[]  // 4-component if present
-  Uv0?: float[]       // 2-component
-  Uv1?: float[]
-  Submeshes: { Indices: int[] }[]   // triangle lists
-  // bone weights optional — skip or stub if painful; document
-
-MaterialData
-  Name?
-  ShaderName?          // string when present (format v4–5)
-  Properties: { Name, Kind, Value... }[]  // enough to find _MainTex index
-  MainTextureRef?      // raw table string if bound
-  MainTexturePath?     // resolved path if --root/dir provided
-
-ModelExtract
-  ObjectName
-  Local transform if easy (pos/rot/scale from object record)
-  Meshes: MeshData[]
-  Materials: MaterialData[]
-```
-
-### API
-
-```text
-MuMeshExtractor.Extract(path or stream) → ModelExtract
-// or list of extracts per rendered object with mesh
+content/
+  demo-bodies.cfg      # BODY nodes (existing schema)
+  README.md            # what the numbers mean (synthetic demo system)
 ```
 
 Requirements:
 
-1. At least **positions + indices** for every mesh that `MuReader` already understands.  
-2. Pull normals/UVs when sub-arrays exist.  
-3. Materials: shader name + property list; if a property is a texture index, copy the texture table string.  
-4. Optional helper: `ResolveTextures(extract, modelDirectory)` using `TextureResolver`.  
-5. **Do not** create Unity `Mesh` types.
+1. At least **two** bodies: a root (e.g. star or primary) and one child with SOI + optional atmosphere params.  
+2. Values may be Earth-like / toy scale — label clearly as **demo**, not stock.  
+3. Headless defaults: load `content/demo-bodies.cfg` (path relative to cwd or app base — try several, document). Flags can override.  
+4. Unit test: catalogue loads from the committed file and `SelectDominant` works for a point inside the child’s SOI.
 
-### Tests
-
-1. Synthetic or fixture: if you can build a minimal `.mu` bytes fixture, do; else test extractors’ pure helpers and **one integration test skipped unless file path env set**. Prefer: unit-test index triangulation counts / submesh split with a **hand-built byte buffer** if feasible from `docs/02`.  
-2. If hand-built `.mu` is too hard: test `ModelExtract` merge/resolve logic with constructed DTOs + temp texture files for resolve.  
-3. Corpus (stretch or manual): document  
-   `dotnet run --project tools/Validate -- --root <install> --mode mu-mesh`  
-   reporting files extracted / failed (must not regress `--mode mu` byte-exact counts).
-
-Minimum automated bar: **DTO + extract path compiles; resolve helper tested; mu mode still green.**  
-Strongly preferred: at least one binary fixture mesh with known vertex/index counts.
+Optional third body (moon) if easy.
 
 ---
 
-## Primary task B — headless session host **[required]**
-
-### Goal
-
-A small console app (new project under `tools/Headless` or extend Validate with `--mode session`) that:
-
-1. Builds a **synthetic** body + vessel (circular orbit or craft spawn).  
-2. Runs N steps of `World.AdvanceRails` and/or `FlightSession` physics.  
-3. Prints a one-line summary per step or every K steps: `UT`, altitude or radius, speed, mode, situation.  
-4. Exits 0.
-
-No interactive input required for the happy path (flags for steps, dt).
+## Primary task B — OBJ export **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 100 --dt 1
+MeshObjExport.Write(MeshData mesh, TextWriter) 
+// or Write(ModelExtract, directory) producing one .obj per mesh / combined
 ```
 
-**Tests:** optional; a unit test that runs 10 steps on a world without console is enough smoke.
+- Positions required; emit `v`.  
+- Normals → `vn` if present.  
+- Uv0 → `vt` if present.  
+- Faces from submesh indices (OBJ is 1-based; document).  
+- No materials file required (optional stub `mtllib` skip).
 
-### Acceptance (both A and B)
+**Tests:** construct tiny `MeshData` (e.g. one triangle) → OBJ string contains `v` and `f` lines; re-parse counts match.
+
+CLI convenience (Validate or Headless subcommand is fine):
+
+```text
+dotnet run --project tools/Validate -- --mode mu-obj --mu path/to/file.mu --out dir/
+```
+
+If `--mu` file missing in CI, unit tests alone satisfy export; CLI still implemented.
+
+---
+
+## Primary task C — Validate `--mode mu-mesh` **[required]**
+
+```text
+--root <install> --mode mu-mesh
+```
+
+- Walk `GameData/**/*.mu`.  
+- Run extract; count success / fail.  
+- Print total meshes, total vertices (sum).  
+- Exit 0 if fail == 0 **or** failures ⊆ same residual allowlist as `--mode mu` (document).  
+- Must not break existing `--mode mu`.
+
+**Automated test without install:** temp dir with zero mus → 0/0 pass; or skip corpus assert in unit tests and document manual command.
+
+---
+
+## Acceptance
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 10 --dt 1
+dotnet run --project tools/Headless -- --steps 5 --dt 1
+# should still work; preferably using content/demo-bodies.cfg
 ```
 
-(Headless project name as you create it.)
-
-Document commands in root `README.md`.
+Update root `README.md` with content path + mu-mesh + obj commands.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** `--mode mu-mesh --root` corpus summary (vertex totals, fail list).  
-**B.** Ship a tiny `content/demo-bodies.cfg` using existing `BODY` schema for Headless default.  
-**C.** Include bone-weight channels in `MeshData` when sub-tag 20 present.
+**A.** Combined OBJ for whole model with object name groups (`o name`).  
+**B.** `content/demo-craft.craft` minimal + Headless can spawn it.  
+**C.** Bone weights into MeshData + note in OBJ skip.
 
 ---
 
 ## Out of scope
 
-- Unity project / URP / shaders  
-- Stock body µ from game assets  
+- Unity / glTF / shaders  
+- Stock body extraction from game assets  
 - Multibody joints  
-- flowMode graph  
-- Closing residual `decouplerRadialHDM.mu`  
-- Patch engine features beyond what exists  
+- flowMode  
+- Residual `.mu` hex archaeology  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`** with paths, how to run Headless + tests, doc gaps.  
-Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 
 ---
 
@@ -169,5 +147,5 @@ Stop for a new `NEXT.md`.
 ```text
 Working directory: Periapsis repo root
 Instruction: Follow NEXT.md only.
-git log -1 --oneline   # should mention mesh extract / headless
+git log -1 --oneline
 ```

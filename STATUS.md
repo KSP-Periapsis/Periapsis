@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (mesh/material extract + headless session)  
 **Date:** 2026-08-09  
 **Prior:** minimal config patch engine accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 86 data + 162 sim green; Headless OK; next brief is demo content + OBJ + mu-mesh CLI.
 
 ## 1. Paths added/changed
 
