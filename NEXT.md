@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** orbital local frame + manoeuvre node — **accepted** (`STATUS.md`; 58 sim + 44 data green).
+**Previous brief:** manoeuvre preview + Hohmann — **accepted** (`STATUS.md`; 66 sim + 44 data green).
 
 ---
 
@@ -13,7 +13,7 @@
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths; no game assets in git.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. No inventing stock body constants or open/`[H]` stock behaviour.
+6. No inventing stock body constants or open/`[H]` stock behaviour. **Handoff thresholds in this brief are synthetic design constants** — document them; do not claim they match the reference game.
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,89 +21,89 @@
 
 ## Already done (do not re-do)
 
-| Area | Notes |
-|---|---|
-| Rails multi-step, SOI, ellipse/hyperbola | `sim/` |
-| Inertial + **local** Δv, `ExecuteManoeuvre` | `RailsPropagator`, `OrbitalBasis`, `ManoeuvreNode` |
-| `ORBIT` config map | `OrbitConfigMap` |
-
-Skim `OrbitalBasis`, `ManoeuvreNode`, and `ExecuteManoeuvre` before extending.
+Rails stack is strong: two-body, SOI, multi-step rails, local/inertial Δv, manoeuvres, Hohmann, `ORBIT` map.  
+**This brief adds a minimal physics (force) path and a handoff**, not more transfer planners.
 
 ---
 
-## Primary task — preview manoeuvre + coplanar Hohmann
+## Primary task — point-mass physics + rails handoff
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.10 (manoeuvre / transfer solving — textbook Hohmann is in scope as *transfer solving*, not UI)
-2. Your existing burn/propagate APIs (reuse; single code path for burns)
+1. `docs/09-simulation-core.md` §2.2 (two-body acceleration), §2.4 (rails vs physics + handoff)  
+2. Existing `RailsVessel` / propagator patterns (reuse types where sensible)
 
-### 1) Preview manoeuvre **[required]**
+### 1) Physics state **[required]**
 
-```text
-PreviewManoeuvre(vessel, bodies, bodyPositions, node, maxStep) → RailsVessel  // or elements+UT snapshot
-```
+A vessel mode for numerical integration (name yours), carrying at least:
 
-- Same semantics as `ExecuteManoeuvre`, but **must not mutate** the input vessel (operate on a copy / immutable update).
-- `ExecuteManoeuvre` may call the same core as Preview then replace, or share a private helper — avoid duplicated physics.
-
-**Tests:**
-
-1. After Preview, original vessel UT/elements unchanged (deep equality or field checks).  
-2. Preview result equals Execute result on a clone (within tolerance).
-
-### 2) Coplanar Hohmann transfer (circular → circular) **[required]**
-
-Pure function / planner that **does not** require stock data:
-
-**Inputs (synthetic):**
-
-- \(\mu\)  
-- \(r_1 > 0\), \(r_2 > 0\) (circular radii about the same body)  
-- Optional: current true anomaly / mean anomaly of a circular vessel at \(r_1\) if you need phase; for Δv magnitudes alone, radii + μ suffice  
-
-**Outputs (document formulae in `sim/README.md` or code comments):**
-
-| Quantity | Meaning |
+| Field | Role |
 |---|---|
-| \(\Delta v_1\) | prograde (or retrograde if \(r_2 < r_1\)) burn magnitude at inner/first circular orbit |
-| \(\Delta v_2\) | circularisation burn magnitude at second radius |
-| \(a_t\) | transfer ellipse semi-major axis \((r_1+r_2)/2\) |
-| \(T_t\) | transfer time (half period of transfer ellipse) |
+| Dominant body id | attractor for gravity |
+| Inertial \(r, v\) | relative to dominant body centre (same convention as rails/SOI) |
+| UT | mission time |
+| Optional mass \(m > 0\) | for thrust acceleration if you model force; or store acceleration directly |
 
-Use standard textbook Hohmann relations. Sign convention: report **signed prograde components** (positive prograde raises orbit when going outward).
+Gravity acceleration (single attractor):
 
-**Tests (numeric):**
+\[
+a_g = -\mu \frac{r}{\|r\|^3}
+\]
 
-1. Known fixture: e.g. \(r_2 = 2 r_1\) — check \(a_t = 1.5 r_1\), \(\Delta v_1,\Delta v_2 > 0\), and energy/vis-viva consistency at peri/apo of transfer.  
-2. Inward transfer \(r_2 < r_1\): first burn retrograde (negative prograde).  
-3. Reject non-positive radii / equal radii (or zero burns) with clear behaviour.
+No third bodies, no atmosphere, no drag in this brief.
 
-### 3) Execute Hohmann as two manoeuvre nodes **[required]**
+### 2) Integrator **[required]**
 
-Given a vessel on a **circular** orbit about a synthetic body (construct with your two-body helpers; assert \(e \approx 0\)):
+Fixed-step integrator (RK4 recommended; leapfrog/velocity Verlet also fine if documented):
 
 ```text
-PlanHohmann(vessel, bodies, bodyPositions, targetRadius, maxStep) → (node1, node2)
-// or return planned nodes + optional execute
-ExecuteHohmann(...) → vessel'   // applies both burns via existing manoeuvre path
+PhysicsStep(state, μ, Δt, a_extra?) → state'
 ```
 
-Behaviour:
-
-1. Compute \(\Delta v_1, \Delta v_2, T_t\) for current circular radius → `targetRadius` (use \(\|r\|\) or elements \(a\) when \(e\approx 0\)).  
-2. `node1` at **current UT** (or next convenient epoch you document): local Δv = \((\Delta v_1, 0, 0)\).  
-3. After first burn, vessel is on transfer ellipse; `node2` at UT = UT₁ + \(T_t\) with local Δv = \((\Delta v_2, 0, 0)\) evaluated in the **basis at burn 2** (ExecuteManoeuvre already rebuilds basis at burn time — good).  
-4. Execute node1 then node2 via existing APIs (Propagate between them is inside ExecuteManoeuvre).
+- \(a = a_g + a_{\mathrm{extra}}\) with \(a_{\mathrm{extra}}\) default zero  
+- Optional constant inertial thrust acceleration for tests (e.g. small prograde boost)
 
 **Tests:**
 
-1. Outward Hohmann: final orbit nearly circular at \(\approx r_2\) (\(e\) small, \(a \approx r_2\)) within reasonable tolerance.  
-2. Inward Hohmann similarly.  
-3. Preview of node1 does not mutate vessel before execute.  
-4. All prior tests green.
+1. Circular orbit initial conditions: after several periods with small steps, radius stays near \(a\) within a documented tolerance (energy/radius drift bound).  
+2. Compare short coast (no thrust) physics vs rails over a fraction of a period: positions agree within a modest tolerance (physics will drift more — pick fair thresholds, document them).  
+3. With constant thrust acceleration, energy increases (escape or rising apoapsis).
 
-**Tolerance note:** numerical Kepler + finite steps mean \(e\) won’t be machine-zero; use e.g. \(e < 10^{-3}\) or relative radius error \(< 10^{-3}\) unless you can tighten easily — document chosen thresholds in tests.
+### 3) Dual-mode vessel / session **[required]**
+
+A thin façade or extended vessel that can be in **Rails** or **Physics**:
+
+| Mode | Advancement |
+|---|---|
+| Rails | existing `Propagate` / manoeuvres |
+| Physics | `PhysicsStep` loop |
+
+```text
+SetMode(...)
+Advance(Δt or to UT, maxStep)  // dispatches on mode
+```
+
+### 4) Handoff rules **[required — synthetic thresholds]**
+
+Implement **documented design constants** (not stock-claimed), e.g. in a small `HandoffPolicy` record:
+
+| Parameter | Example default (you may tune) | Role |
+|---|---|---|
+| `PhysicsToRailsMaxExtraAccel` | small m/s² | if \(\|a_{\mathrm{extra}}\|\) below this for N steps, allow rails |
+| `MinAltitudeForRails` | use optional body radius: \(\|r\| - R > h_{\min}\) | do not rails into surface; if no \(R\), skip altitude gate |
+
+**Transitions:**
+
+1. **Physics → Rails:** when policy says coasting and above min altitude: re-elementise from \((r,v)\), set mode Rails.  
+2. **Rails → Physics:** explicit API `EnterPhysics()` (e.g. before applying continuous thrust), or when \(a_{\mathrm{extra}} \neq 0\).
+
+**Tests:**
+
+1. Circular coast in physics → handoff to rails → elements finite; continue on rails.  
+2. Rails → enter physics → short thrust → back to rails (if policy allows) or remain physics if still thrusting.  
+3. SOI: still call `SelectDominant` occasionally in physics (e.g. each step or each handoff); at least one test that physics coast near a fixed child body can change dominant using existing SOI helpers.
+
+Keep child body **fixed** in tests if that matches prior fixtures.
 
 ### Acceptance
 
@@ -112,25 +112,25 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install. Synthetic μ only.
+All prior tests + new physics/handoff tests green. No install. Update `sim/README.md` with integrator choice, frame, and handoff constants.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Bi-elliptic transfer Δv comparison helper for one radius triple (textbook).  
-**B.** Sibling moon deepest-SOI.  
-**C.** Simple “time to true anomaly” along current ellipse (for phasing later).
+**A.** Simple specific impulse thrust: \(\dot m\), \(a = (I_{sp} g_0 \dot m / m) \hat v\) with synthetic \(g_0=9.80665\) — document as SI design, not stock.  
+**B.** Sibling moon deepest-SOI under physics steps.  
+**C.** Bi-elliptic Δv comparison helper (pure orbital, no physics).
 
 ---
 
 ## Out of scope
 
-- Lambert / non-coplanar transfers  
-- Continuous thrust  
-- Atmosphere, aero, resources  
-- Stock bodies / install  
-- Unity / map UI  
+- Atmosphere, drag, lift, heating  
+- Multibody structural joints  
+- Stock μ catalogue  
+- Unity  
+- Full time-warp UI ladder  
 - Residual `.mu`  
 
 ---

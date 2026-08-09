@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (preview manoeuvre + coplanar Hohmann)  
 **Date:** 2026-08-09  
-**Prior:** orbital local frame + manoeuvre node accepted
+**Prior:** orbital local frame + manoeuvre node accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 66 sim + 44 data green; next brief is physics integration + rails handoff.
 
 ## 1. Paths added/changed
 
