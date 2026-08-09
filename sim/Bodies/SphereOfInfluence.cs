@@ -5,14 +5,18 @@ namespace Periapsis.Sim.Bodies;
 
 /// <summary>
 /// Patched-conic gravitational domain selection (docs/09 §2.3).
-/// At most one dominant body; deepest containing SOI wins. No hysteresis ([H] in docs).
+/// At most one dominant body. Selection rule (documented):
+/// <list type="number">
+/// <item>Among bodies that contain the vessel (distance &lt; R_SOI; root always contains), pick the <b>deepest</b> parent-tree depth.</item>
+/// <item>If multiple at the same depth (sibling overlap), pick the <b>closest centre</b>.</item>
+/// <item>If still tied, pick the <b>smallest R_SOI</b>, then lowest body id.</item>
+/// </list>
+/// No hysteresis ([H] in docs).
 /// </summary>
 public static class SphereOfInfluence
 {
     /// <summary>
     /// Select the dominant body for a vessel position in a shared inertial frame.
-    /// Among bodies that contain the vessel (distance &lt; R_SOI), pick the deepest in the parent tree.
-    /// The system root (<c>ParentId = null</c>) always contains the vessel (fallback domain).
     /// </summary>
     public static int SelectDominant(
         IReadOnlyList<BodyRecord> bodies,
@@ -38,8 +42,10 @@ public static class SphereOfInfluence
         if (root is null)
             throw new ArgumentException("Catalogue has no root body (ParentId null).", nameof(bodies));
 
-        var best = root.Value;
-        var bestDepth = 0;
+        BodyRecord? best = null;
+        var bestDepth = -1;
+        var bestDist = double.PositiveInfinity;
+        var bestSoi = double.PositiveInfinity;
 
         foreach (var b in bodies)
         {
@@ -47,14 +53,47 @@ public static class SphereOfInfluence
                 continue;
 
             var depth = Depth(b, byId);
-            if (depth > bestDepth)
+            double dist;
+            if (b.Id == root.Value.Id)
+            {
+                dist = vesselPositionInertial.Magnitude; // distance to root centre if known
+                if (bodyPositionsInertial.TryGetValue(b.Id, out var rootCentre))
+                    dist = (vesselPositionInertial - rootCentre).Magnitude;
+            }
+            else
+            {
+                if (!bodyPositionsInertial.TryGetValue(b.Id, out var centre))
+                    throw new ArgumentException($"Missing inertial position for body id {b.Id}.", nameof(bodyPositionsInertial));
+                dist = (vesselPositionInertial - centre).Magnitude;
+            }
+
+            var soi = b.SphereOfInfluenceRadius;
+            var better = false;
+            if (best is null || depth > bestDepth)
+                better = true;
+            else if (depth == bestDepth)
+            {
+                if (dist < bestDist - 1e-9)
+                    better = true;
+                else if (System.Math.Abs(dist - bestDist) <= 1e-9)
+                {
+                    if (soi < bestSoi - 1e-9)
+                        better = true;
+                    else if (System.Math.Abs(soi - bestSoi) <= 1e-9 && b.Id < best.Value.Id)
+                        better = true;
+                }
+            }
+
+            if (better)
             {
                 best = b;
                 bestDepth = depth;
+                bestDist = dist;
+                bestSoi = soi;
             }
         }
 
-        return best.Id;
+        return best!.Value.Id;
     }
 
     /// <summary>
@@ -72,8 +111,6 @@ public static class SphereOfInfluence
             vesselInertial.Position - newBodyCentreInertial,
             vesselInertial.Velocity - newBodyVelocityInertial);
 
-        // Inertial continuity: relative is a pure translation of coordinates; absolute
-        // vesselInertial is unchanged by this call (caller retains it).
         var elements = TwoBody.ReelementiseAbout(newBody.Mu, relative, epoch, newBody.Id);
         return (relative, elements);
     }

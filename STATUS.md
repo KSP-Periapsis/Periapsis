@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (config catalogues + time to true anomaly)  
+**Brief:** `NEXT.md` (relative phase + intercept Hohmann + sibling SOI)  
 **Date:** 2026-08-09  
-**Prior:** staging + multi-tank drain + ascent smoke accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 110 sim + 44 data green; next brief is relative phase + Hohmann intercept timing.
+**Prior:** config catalogues + time to true anomaly accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,28 +11,25 @@
 
 | Path | Role |
 |---|---|
-| `sim/Config/ResourceDefinitionConfig.cs` | `RESOURCE_DEFINITION` → `ResourceDefinition` |
-| `sim/Config/BodyCatalogueConfig.cs` | Periapsis `BODY` nodes → catalogue + optional atm |
-| `sim/Orbit/TrueAnomalyTiming.cs` | next true-anomaly Δt (ellipse) |
-| `tests/.../ResourceDefinitionConfigTests.cs` | parse one/two; missing name |
-| `tests/.../BodyCatalogueConfigTests.cs` | hierarchy + atm sample |
-| `tests/.../TrueAnomalyTimingTests.cs` | circular, half-period, consistency |
-| `tests/.../CatalogueIntegrationTests.cs` | config → rails + timing smoke |
+| `sim/Orbit/RelativePhase.cs` | phase angle sign; from-states; relative state |
+| `sim/Orbit/HohmannPhase.cs` | lead angle φ; TimeToHohmannPhase |
+| `tests/.../RelativePhaseTests.cs` | 0/±90°/180°; chord |
+| `tests/.../HohmannPhaseTests.cs` | formula, wait 0/90°, execute |
+| `tests/.../SiblingSoiTests.cs` | sibling overlap closest / smaller SOI |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/README.md` | catalogue keys + true-anomaly policy |
-| `README.md` | status rows |
+| `sim/Bodies/SphereOfInfluence.cs` | same-depth tie: closest centre, then smallest SOI |
+| `sim/README.md` | phase sign, lead formula, SOI rule |
+| `README.md` | status row |
 
 ### Policies
 
-- Resource `density` = kg per resource unit (SI test convention).
-- `BODY parent = 0` or absent → root (`ParentId = null`).
-- Atmosphere on body requires `atmRho0` + `atmScaleHeight` + `atmTop` + `radius`.
-- Time-to-ν: next future only; already at target → **Δt = 0**.
-- No stock body numbers embedded as truth; snippets are fixtures.
+- Phase: \(\Delta\theta=\nu_t-\nu_c\) in (−π, π]; **+** = target ahead prograde.
+- Lead: \(\phi=\pi(1-(a_t/r_2)^{3/2})\); already at phase → Δt = 0.
+- SOI: deepest → closest centre → smallest \(R_{\mathrm{SOI}}\) → lowest id.
 
 ## 2. How to test
 
@@ -43,20 +40,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 44 + sim 110 = **154** (prior 98 sim + 12 new).
+**Counts:** data 44 + sim 124 = **168** (prior 110 + ~14 new).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Stock body catalogue location | `docs/09` Q1 | Still open; Periapsis schema only. |
-| Stock resource density units | `docs/09` §1.6 | SI kg/unit in sim; stock may differ. |
-| Hyperbolic time-to-ν | — | Ellipse only this brief. |
+| Full Lambert / non-coplanar rendezvous | `docs/09` §2.10 | Out of scope. |
+| Stock ephemerides | — | Fixed body maps in tests. |
 
 ## 4. Skipped
 
-- Stretch A (tabular atmosphere from config)  
-- Stretch B (CLI `--root` resource count)  
-- Stretch C (sibling moon SOI via catalogue)  
+- Stretch A (CLI resources)  
+- Stretch B (tabular atmosphere)  
+- Stretch C (hyperbolic time-to-ν)  
 
 Primary acceptance only.

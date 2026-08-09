@@ -81,6 +81,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Staging + ascent smoke | multi-tank drain order; jettison mass; synthetic loft |
 | Config catalogues | RESOURCE_DEFINITION + BODY snippets → sim records |
 | Time to true anomaly | elliptical next-ν timing |
+| Relative phase + Hohmann wait | lead angle; wait-then-transfer; sibling SOI ties |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.

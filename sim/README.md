@@ -17,6 +17,8 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Two-body ellipse + hyperbola | `Orbit.TwoBody` |
 | Time to true anomaly | `Orbit.TrueAnomalyTiming` |
 | Synthetic body + SOI | `Bodies.*` |
+| Relative phase + relative state | `Orbit.RelativePhase` |
+| Hohmann intercept phasing | `Orbit.HohmannPhase` |
 | `ORBIT` node ↔ elements | `Config.OrbitConfigMap` |
 | Resource def from config | `Config.ResourceDefinitionConfig` |
 | Body catalogue from config | `Config.BodyCatalogueConfig` |
@@ -84,6 +86,27 @@ T_t=\pi\sqrt{a_t^3/\mu}
 \]
 
 Positive Δv = prograde. Inward transfers produce negative (retrograde) components. Equal radii rejected.
+
+### Relative phase (coplanar circular)
+
+Sign: \(\Delta\theta = \mathrm{wrap}_{(-\pi,\pi]}(\nu_{\mathrm{target}} - \nu_{\mathrm{chaser}})\).  
+**Positive** = target **ahead** prograde. `RelativePhase.PhaseAngle` / `PhaseAngleFromStates` (non-coplanar throws).  
+`RelativeState`: \(r_{\mathrm{rel}} = r_t - r_c\), \(v_{\mathrm{rel}} = v_t - v_c\).
+
+### Hohmann lead angle (intercept timing)
+
+Required lead at departure (μ cancels):
+
+\[
+\phi = \pi\bigl(1 - (a_t / r_2)^{3/2}\bigr),\quad a_t=(r_1+r_2)/2
+\]
+
+wrapped to \((-\pi,\pi]\). Positive = target ahead.  
+`HohmannPhase.TimeToHohmannPhase` solves smallest \(\Delta t \ge 0\) with \(\nu_2(t)-\nu_1(t)\equiv\phi\) (already matched → 0), then existing `HohmannPlanner.Execute` may depart.
+
+### SOI selection rule
+
+Among bodies containing the vessel (root always): **deepest** tree depth; ties → **closest centre**; still tied → **smallest \(R_{\mathrm{SOI}}\)**, then lowest id.
 
 ## ORBIT wire format (docs/09 §1.3, docs/01 §12.5)
 
