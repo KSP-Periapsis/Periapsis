@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (multi-vessel world + dock capture)  
 **Date:** 2026-08-09  
 **Prior:** flight-save VESSEL extract + docking proximity accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 153 sim green; next brief is save write-back + undock.
 
 ## 1. Paths added/changed
 

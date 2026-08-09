@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** flight-save VESSEL extract + docking proximity — **accepted** (`STATUS.md`; 65 data + 147 sim green).
+**Previous brief:** multi-vessel world + dock capture — **accepted** (`STATUS.md`; 65 data + 153 sim green).
 
 ---
 
@@ -15,7 +15,7 @@
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
 6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. Dock “capture” is **bookkeeping + optional orbit freeze**, not soft-body ports or joint physics.
+8. Save write-back is **partial** (vessels + ORBIT), not full career `GAME`.
 
 ---
 
@@ -23,79 +23,81 @@
 
 | Area | Notes |
 |---|---|
-| `FlightSave` / `FlightVesselSnapshot` → rails | `sim/Save/` |
-| `DockingProximity` | distance + rel speed |
-| Craft, assembly, full orbital/physics stack | `data/`, `sim/` |
+| `World` advance, FromFlightSave, TryDock, FindDockablePairs | `sim/World/World.cs` |
+| Flight vessel extract, docking proximity | `sim/Save/`, `DockingProximity` |
+| OrbitConfigMap write | `OrbitConfigMap` |
 
 ---
 
-## Primary task — multi-vessel world + dock capture
+## Primary task — save write-back + undock
 
 ### Read
 
-1. Existing `FlightSave`, `DockingProximity`, `RailsPropagator`, `FlightSession`  
-2. `docs/09` §2.8 (graph merge on dock — **inventories / point-mass only**)
+1. `docs/01` §12.4–§12.5 (VESSEL / ORBIT shape)  
+2. Existing `World`, `FlightVesselSnapshot`, `OrbitConfigMap`, `ConfigWriter`
 
-### 1) World / scene container **[required]**
-
-```text
-World
-  Bodies: catalogue + optional fixed positions map
-  Vessels: list of RailsVessel (or dual-mode sessions — rails-only is enough)
-  UT: shared mission time
-```
+### 1) Export vessels to config text **[required]**
 
 ```text
-World.AdvanceRails(Δt, maxStep)  // advance every vessel to UT+Δt (or each has own UT — prefer sync all to max UT / shared clock)
+World.ToFlightStateTree() → Config tree
+// or ToFlightSaveText() → string
 ```
 
-**Policy (document one):**
-
-- Shared `World.UT`; each vessel’s UT is set equal after advance.  
-- Body positions fixed map for the interval (as in prior tests).
-
-**Tests:** two vessels on different circular orbits; after advance, both UTs match; anomalies progressed.
-
-### 2) Load world from save text **[required]**
+Minimum content:
 
 ```text
-World.FromFlightSave(text, bodyCatalogue) → World
+FLIGHTSTATE
+{
+	// optional: UT or similar if you store it as a pair
+	VESSEL
+	{
+		name = ...
+		sit = ...   // optional; raw string if present on snapshot, else omit or Bound/Escape mapping — document
+		ORBIT { SMA... REF }   // via OrbitConfigMap, §12.5 field order
+		PART
+		{
+			name = ...
+		}
+		// one PART per known part name, or a single placeholder PART if none
+	}
+}
 ```
 
-- Uses `FlightSave.FindVessels`.  
-- Skips vessels whose REF is unknown (list them).  
-- World.UT = max EPH among loaded vessels or 0.
+Round-trip test:
 
-**Test:** fixture with two VESSELs → world vessel count 2.
+1. Parse fixture with two vessels → World  
+2. Export → parse again with `FlightSave.FindVessels`  
+3. Same vessel count; SMA/ECC/REF match within tolerance; part name lists match  
 
-### 3) Dock capture (bookkeeping) **[required]**
+Optional wrap with outer `GAME { }` — if you do, document; `FindVessels` should still find nested VESSELs.
+
+### 2) Undock **[required]**
 
 ```text
-World.TryDock(vesselIndexA, vesselIndexB, maxDistance, maxRelSpeed)
-  → DockResult { Success, Reason }
+World.Undock(vesselIndex, fractionMass = 0.5, separationDistance)
+  → UndockResult
 ```
 
-On success (CanDock):
+Synthetic policy (document):
 
-1. Merge **inventories** if both have them (sum dry mass; concatenate tanks — document). If no inventory, skip mass merge.  
-2. Remove vessel B from the world (A survives as the combined point mass).  
-3. Orbital state: keep **A’s** elements/state (simple). Do not attempt momentum-weighted orbit unless easy — if you do, document and test.  
-4. Optional: set a flag/name suffix on A like ` (docked)` — not required.
+1. Vessel must have inventory mass or at least be splittable; if only one “logical” docked blob, allow undock anyway by cloning orbit.  
+2. Create vessel B:  
+   - Mass/inventory split: dry mass × fraction to B (keep A dry > 0); tanks split by amount × fraction or give B empty tanks — **prefer** proportional amount split on each tank.  
+3. Place B’s state: same elements initially, then offset position along a separation direction (e.g. orbit normal or radial) by `separationDistance`, re-elementise B (and optionally A if you adjust mass only).  
+4. Both remain in World; count +1.
+
+If inventory missing, still spawn B with same orbit + positional offset and re-elementise.
 
 **Tests:**
 
-1. Two vessels close + slow → Success; count becomes 1.  
-2. Far → fail; count unchanged.  
-3. Fast relative → fail.  
-4. If inventories present, combined mass ≈ sum (fixture).
+1. After successful dock (count 1), undock → count 2.  
+2. Both vessels have finite elements; relative distance ≥ separation × 0.5 (or ≥ separation if you only move B).  
+3. Mass conservation: m_A + m_B ≈ m_combined (if inventories used).  
+4. Export after undock still round-trips vessel count.
 
-### 4) Convenience **[required]**
+### 3) Docs
 
-```text
-World.FindDockablePairs(maxDist, maxRelSpeed) → list of (i,j)
-```
-
-**Test:** three vessels, only one pair within limits.
+Update `sim/README.md`: write-back coverage, undock policy.
 
 ### Acceptance
 
@@ -104,25 +106,25 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install. Update `sim/README.md`.
+No install.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** CLI `--mode sfs-vessels --root` count vessels in saves.  
-**B.** Momentum-weighted state on dock (mass-weighted r,v then re-elementise).  
-**C.** Undock: split mass 50/50 and offset positions slightly (synthetic).
+**A.** CLI `--mode sfs-vessels --root`  
+**B.** Momentum-weighted dock (revisit)  
+**C.** `sit` string from `OrbitSituation` when exporting
 
 ---
 
 ## Out of scope
 
-- Port orientation / roll alignment  
-- Jointed multi-part physics after dock  
-- Full GAME write-back  
+- Full career fields (contracts, funding, …)  
+- Soft-dock ports / orientation  
+- Jointed vessels  
 - Unity  
-- Stock body μ  
+- Stock body catalogue  
 - Residual `.mu`  
 
 ---
