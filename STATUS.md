@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (PART RESOURCE → inventory + Headless physics burn)  
 **Date:** 2026-08-09  
 **Prior:** demo craft + flowMode accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 182 sim green; next brief is dual-mode handoff + staged StagePriority.
 
 ## 1. Paths added/changed
 
@@ -44,7 +44,7 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
 ```
 
-**Counts:** data 90 + sim 182 = **272**.
+**Counts:** data 90 + sim 182 = **272** (orchestrator re-ran: 0 failed).
 
 Expect mass drop during first 5 s (e.g. 5.90 → 5.80) then coast at constant prop.
 

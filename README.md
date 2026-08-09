@@ -116,7 +116,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
 | Headless physics burn | `--physics --burn-seconds` vacuum thruster |
 | Orbit situation | BoundEllipse / Escaping classifier |
-| Headless craft path | demo craft spawn; dry mass print |
+| Headless craft path | demo craft spawn; wet mass print |
 
 See **`STATUS.md`** for the latest implementer report.  
-See **`NEXT.md`** for the active implementer brief (PART RESOURCE → inventory + Headless `--physics` burn).
+See **`NEXT.md`** for the active implementer brief (dual-mode handoff + staged StagePriority).
