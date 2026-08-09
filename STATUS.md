@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (Headless atmosphere + patch needsMod)  
 **Date:** 2026-08-09  
 **Prior:** dual-mode handoff + StagePriority accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 94 data + 194 sim green; next brief is thruster MODULE + activate-stage-at.
 
 ## 1. Paths added/changed
 
@@ -48,7 +48,7 @@ dotnet run --project tools/Headless -- --steps 15 --dt 1 --physics --no-handoff 
 dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --burn-seconds 5
 ```
 
-**Counts:** data 94 + sim 194 = **288**.
+**Counts:** data 94 + sim 194 = **288** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 
