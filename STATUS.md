@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (flight-save VESSEL extract + docking proximity)  
 **Date:** 2026-08-09  
 **Prior:** craft assembly poses + CoM accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 147 sim green; next brief is multi-vessel world + dock capture.
 
 ## 1. Paths added/changed
 

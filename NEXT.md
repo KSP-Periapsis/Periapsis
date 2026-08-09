@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** craft assembly poses + CoM — **accepted** (`STATUS.md`; 65 data + 137 sim green).
+**Previous brief:** flight-save VESSEL extract + docking proximity — **accepted** (`STATUS.md`; 65 data + 147 sim green).
 
 ---
 
@@ -11,85 +11,91 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths (fixtures only for primary).
+4. No hardcoded install paths.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
 6. Keep **all existing tests green**.
 7. Prefer small commits.
-8. Save support is **partial extract**, not full career `GAME` load.
+8. Dock “capture” is **bookkeeping + optional orbit freeze**, not soft-body ports or joint physics.
 
 ---
 
 ## Already done
 
-Craft/PART catalogue, assembly CoM, spawn, full sim stack.  
-This brief: **flight save vessel slice** + **docking proximity** (synthetic thresholds).
+| Area | Notes |
+|---|---|
+| `FlightSave` / `FlightVesselSnapshot` → rails | `sim/Save/` |
+| `DockingProximity` | distance + rel speed |
+| Craft, assembly, full orbital/physics stack | `data/`, `sim/` |
 
 ---
 
-## Primary task — VESSEL snapshot from save text + dock check
+## Primary task — multi-vessel world + dock capture
 
 ### Read
 
-1. `docs/01` §12.4 (`GAME` / `FLIGHTSTATE` / `VESSEL` outline), §12.5 (`ORBIT`)  
-2. `docs/09` §1.3 (`ORBIT` fields, `sit` tokens as optional data)  
-3. Existing `OrbitConfigMap`, `ConfigParser`
+1. Existing `FlightSave`, `DockingProximity`, `RailsPropagator`, `FlightSession`  
+2. `docs/09` §2.8 (graph merge on dock — **inventories / point-mass only**)
 
-### 1) Minimal flight vessel extract **[required]**
-
-From a config tree or text that contains one or more `VESSEL` nodes (may be embedded under `FLIGHTSTATE` / `GAME`):
+### 1) World / scene container **[required]**
 
 ```text
-FlightVesselSnapshot
-  Name?          // pair name if present
-  Sit?           // raw sit string if present
-  Orbit          // required: map ORBIT child via OrbitConfigMap
-  PartNames[]    // from each PART child's name= or part= pair (document which keys you accept)
+World
+  Bodies: catalogue + optional fixed positions map
+  Vessels: list of RailsVessel (or dual-mode sessions — rails-only is enough)
+  UT: shared mission time
 ```
 
 ```text
-FlightSave.FindVessels(tree or text) → IReadOnlyList<FlightVesselSnapshot>
+World.AdvanceRails(Δt, maxStep)  // advance every vessel to UT+Δt (or each has own UT — prefer sync all to max UT / shared clock)
 ```
 
-**Tests (string fixtures):**
+**Policy (document one):**
 
-1. Single VESSEL + ORBIT + one PART name → parse.  
-2. Two VESSELs under FLIGHTSTATE → count 2.  
-3. Missing ORBIT → skip vessel or fail that vessel with reason (document).  
-4. Round-trip: snapshot.Orbit → write ORBIT node → re-parse angles/SMA (reuse existing map tests style).
+- Shared `World.UT`; each vessel’s UT is set equal after advance.  
+- Body positions fixed map for the interval (as in prior tests).
 
-Do **not** require full `GAME` header or all career nodes.
+**Tests:** two vessels on different circular orbits; after advance, both UTs match; anomalies progressed.
 
-### 2) Snapshot → RailsVessel **[required]**
+### 2) Load world from save text **[required]**
 
 ```text
-FlightVesselSnapshot.ToRailsVessel(bodyCatalogue or single BodyRecord matching REF) → RailsVessel
+World.FromFlightSave(text, bodyCatalogue) → World
 ```
 
-- `REF` must resolve to a body with μ (synthetic catalogue in tests).  
-- UT from `EPH` or 0 — document.  
-- Inventory optional empty.
+- Uses `FlightSave.FindVessels`.  
+- Skips vessels whose REF is unknown (list them).  
+- World.UT = max EPH among loaded vessels or 0.
 
-**Test:** fixture ORBIT about body id 1 → circular/elliptical rails vessel propagates one step without throw.
+**Test:** fixture with two VESSELs → world vessel count 2.
 
-### 3) Docking proximity **[required]**
-
-Pure helper (synthetic thresholds, **not** stock-claimed):
+### 3) Dock capture (bookkeeping) **[required]**
 
 ```text
-DockingProximity.Evaluate(r1, v1, r2, v2, maxDistance, maxRelSpeed)
-  → { Distance, RelSpeed, WithinDistance, WithinSpeed, CanDock }
+World.TryDock(vesselIndexA, vesselIndexB, maxDistance, maxRelSpeed)
+  → DockResult { Success, Reason }
 ```
 
-`CanDock = WithinDistance && WithinSpeed`.
+On success (CanDock):
+
+1. Merge **inventories** if both have them (sum dry mass; concatenate tanks — document). If no inventory, skip mass merge.  
+2. Remove vessel B from the world (A survives as the combined point mass).  
+3. Orbital state: keep **A’s** elements/state (simple). Do not attempt momentum-weighted orbit unless easy — if you do, document and test.  
+4. Optional: set a flag/name suffix on A like ` (docked)` — not required.
 
 **Tests:**
 
-1. Far apart → cannot dock.  
-2. Close, low rel speed → can dock.  
-3. Close, high rel speed → cannot.  
-4. Threshold edges documented (≤ vs <).
+1. Two vessels close + slow → Success; count becomes 1.  
+2. Far → fail; count unchanged.  
+3. Fast relative → fail.  
+4. If inventories present, combined mass ≈ sum (fixture).
 
-Optional: evaluate two `RailsVessel`s about same body using their states.
+### 4) Convenience **[required]**
+
+```text
+World.FindDockablePairs(maxDist, maxRelSpeed) → list of (i,j)
+```
+
+**Test:** three vessels, only one pair within limits.
 
 ### Acceptance
 
@@ -98,28 +104,26 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install for primary. Update `data/README.md` and/or `sim/README.md`.
-
-**Layering:** save extract can live in `data/Save/` or `sim/Config/`; docking in `sim/`. Avoid circular refs.
+No install. Update `sim/README.md`.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** CLI `--root --mode sfs-vessels`: count VESSELs across `saves/**/*.sfs` (best-effort; warn on failures).  
-**B.** Capture: if CanDock, merge inventories bookkeeping-only (sum masses) — no orbital merge physics.  
-**C.** After CoM craft spawn, docking check vs a second vessel on same orbit different anomaly.
+**A.** CLI `--mode sfs-vessels --root` count vessels in saves.  
+**B.** Momentum-weighted state on dock (mass-weighted r,v then re-elementise).  
+**C.** Undock: split mass 50/50 and offset positions slightly (synthetic).
 
 ---
 
 ## Out of scope
 
-- Full persistent.sfs / career  
-- Soft dock / port orientation alignment (unless trivial)  
-- Multi-body joined vessel after dock  
+- Port orientation / roll alignment  
+- Jointed multi-part physics after dock  
+- Full GAME write-back  
 - Unity  
-- Residual `.mu`  
 - Stock body μ  
+- Residual `.mu`  
 
 ---
 
