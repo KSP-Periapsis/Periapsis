@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (orbital local frame + manoeuvre node)  
 **Date:** 2026-08-09  
-**Prior:** multi-step rails + inertial Δv + situation accepted
+**Prior:** multi-step rails + inertial Δv + situation accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 58 sim + 44 data green; next brief is manoeuvre preview + Hohmann.
 
 ## 1. Paths added/changed
 
