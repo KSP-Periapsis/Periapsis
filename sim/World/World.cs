@@ -1,5 +1,8 @@
+using Periapsis.Data.Config;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Config;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.Vessel;
@@ -7,8 +10,8 @@ using Periapsis.Sim.Vessel;
 namespace Periapsis.Sim.World;
 
 /// <summary>
-/// Multi-vessel rails scene: shared mission clock, fixed body map, dock capture bookkeeping.
-/// Not a full career save or soft-dock physics.
+/// Multi-vessel rails scene: shared mission clock, fixed body map, dock/undock bookkeeping,
+/// partial FLIGHTSTATE write-back. Not a full career save or soft-dock physics.
 /// </summary>
 public sealed class World
 {
@@ -39,10 +42,14 @@ public sealed class World
     /// <summary>Vessel names skipped by <see cref="FromFlightSave"/> due to unknown ORBIT REF.</summary>
     public IReadOnlyList<string> SkippedUnknownRef { get; private set; }
 
-    public void AddVessel(RailsVessel vessel, ResourceInventory? inventory = null)
+    public void AddVessel(
+        RailsVessel vessel,
+        ResourceInventory? inventory = null,
+        IReadOnlyList<string>? partNames = null,
+        string? sit = null)
     {
         ArgumentNullException.ThrowIfNull(vessel);
-        _vessels.Add(new WorldVessel(vessel, inventory));
+        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit));
     }
 
     /// <summary>
@@ -109,7 +116,7 @@ public sealed class World
             }
 
             var vessel = snap.ToRailsVessel(bodies);
-            loaded.Add(new WorldVessel(vessel, Inventory: null));
+            loaded.Add(new WorldVessel(vessel, Inventory: null, PartNames: snap.PartNames, Sit: snap.Sit));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -122,6 +129,30 @@ public sealed class World
         foreach (var v in loaded)
             world._vessels.Add(v);
         return world;
+    }
+
+    /// <summary>
+    /// Partial FLIGHTSTATE tree: UT pair + VESSEL nodes with name, optional sit, ORBIT, PART names.
+    /// Not a full career GAME document.
+    /// </summary>
+    public ConfigNode ToFlightStateTree()
+    {
+        var children = new List<ConfigElement>
+        {
+            new ConfigPair("UT", ConfigWriter.FormatFloat(UniversalTime)),
+        };
+
+        foreach (var entry in _vessels)
+            children.Add(BuildVesselNode(entry));
+
+        return new ConfigNode("FLIGHTSTATE", children);
+    }
+
+    /// <summary>Serialize <see cref="ToFlightStateTree"/> via <see cref="ConfigWriter"/>.</summary>
+    public string ToFlightSaveText()
+    {
+        var file = new ConfigFile(new ConfigElement[] { ToFlightStateTree() });
+        return ConfigWriter.WriteToString(file);
     }
 
     /// <summary>
@@ -160,7 +191,8 @@ public sealed class World
         }
 
         var merged = MergeInventories(a.Inventory, b.Inventory);
-        var survivor = new WorldVessel(aAligned, merged);
+        var partNames = MergePartNames(a.PartNames, b.PartNames);
+        var survivor = new WorldVessel(aAligned, merged, partNames, a.Sit ?? b.Sit);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -176,6 +208,57 @@ public sealed class World
         _vessels.Clear();
         _vessels.AddRange(next);
         return DockResult.Ok();
+    }
+
+    /// <summary>
+    /// Synthetic undock: split inventory (fractionMass to B), clone orbit, offset B along radial
+    /// by <paramref name="separationDistance"/>, re-elementise B. A keeps original state.
+    /// Works without inventory (both stay null; B still spawned).
+    /// </summary>
+    public UndockResult Undock(
+        int vesselIndex,
+        double fractionMass = 0.5,
+        double separationDistance = 10.0)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return UndockResult.Fail("vesselIndex out of range");
+        if (fractionMass <= 0 || fractionMass >= 1)
+            return UndockResult.Fail("fractionMass must be in (0, 1)");
+        if (separationDistance < 0)
+            return UndockResult.Fail("separationDistance must be ≥ 0");
+
+        var parent = _vessels[vesselIndex];
+        var vesselA = AlignToUt(parent.Vessel, UniversalTime);
+        var mu = FindMu(vesselA.DominantBodyId);
+        var stateA = vesselA.RelativeState(mu);
+
+        ResourceInventory? invA = parent.Inventory;
+        ResourceInventory? invB = null;
+        if (parent.Inventory is ResourceInventory inv)
+        {
+            var split = SplitInventory(inv, fractionMass);
+            if (split is null)
+                return UndockResult.Fail("cannot split inventory while keeping both dry masses > 0");
+            invA = split.Value.A;
+            invB = split.Value.B;
+        }
+
+        // Offset B radially outward (or along +X if r≈0)
+        var radial = stateA.Position.Magnitude > 1e-9
+            ? stateA.Position.Normalized
+            : Vec3.UnitX;
+        var posB = stateA.Position + radial * separationDistance;
+        var stateB = new StateVector(posB, stateA.Velocity);
+        var elB = TwoBody.ElementsFromState(mu, stateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var nameB = (vesselA.Name ?? "Vessel") + "-undock";
+        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
+
+        // Split part name lists roughly in half if present
+        var (partsA, partsB) = SplitPartNames(parent.PartNames, fractionMass);
+
+        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit);
+        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit));
+        return UndockResult.Ok(_vessels.Count - 1);
     }
 
     /// <summary>All unordered pairs (i,j) with i &lt; j that currently <c>CanDock</c>.</summary>
@@ -201,6 +284,43 @@ public sealed class World
         }
 
         return pairs;
+    }
+
+    private ConfigNode BuildVesselNode(WorldVessel entry)
+    {
+        var kids = new List<ConfigElement>();
+        if (!string.IsNullOrEmpty(entry.Vessel.Name))
+            kids.Add(new ConfigPair("name", entry.Vessel.Name));
+        if (!string.IsNullOrEmpty(entry.Sit))
+            kids.Add(new ConfigPair("sit", entry.Sit));
+
+        // ORBIT at current UT: re-elementise so EPH matches world clock
+        var mu = FindMu(entry.Vessel.DominantBodyId);
+        var aligned = AlignToUt(entry.Vessel, UniversalTime);
+        var state = aligned.RelativeState(mu);
+        var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: aligned.DominantBodyId);
+        kids.Add(OrbitConfigMap.ToNode(el));
+
+        var parts = entry.PartNames;
+        if (parts is null || parts.Count == 0)
+        {
+            kids.Add(new ConfigNode("PART", new ConfigElement[]
+            {
+                new ConfigPair("name", "placeholder"),
+            }));
+        }
+        else
+        {
+            foreach (var pn in parts)
+            {
+                kids.Add(new ConfigNode("PART", new ConfigElement[]
+                {
+                    new ConfigPair("name", pn),
+                }));
+            }
+        }
+
+        return new ConfigNode("VESSEL", kids);
     }
 
     private RailsVessel AlignToUt(RailsVessel vessel, double ut)
@@ -241,6 +361,63 @@ public sealed class World
         return new ResourceInventory(dry, tanks);
     }
 
+    /// <summary>
+    /// Split inventory: B gets fractionMass of dry and of each tank amount; A keeps the rest.
+    /// Both dry masses must remain &gt; 0.
+    /// </summary>
+    public static (ResourceInventory A, ResourceInventory B)? SplitInventory(
+        ResourceInventory inv,
+        double fractionToB)
+    {
+        var dryB = inv.DryMass * fractionToB;
+        var dryA = inv.DryMass - dryB;
+        if (dryA <= 0 || dryB <= 0)
+            return null;
+
+        var tanksA = new List<ResourceTank>(inv.Tanks.Count);
+        var tanksB = new List<ResourceTank>(inv.Tanks.Count);
+        foreach (var t in inv.Tanks)
+        {
+            var amountB = t.Amount * fractionToB;
+            var amountA = t.Amount - amountB;
+            // Keep full max on both copies for simplicity
+            tanksA.Add(new ResourceTank(t.Definition, amountA, t.MaxAmount));
+            tanksB.Add(new ResourceTank(t.Definition, amountB, t.MaxAmount));
+        }
+
+        return (new ResourceInventory(dryA, tanksA), new ResourceInventory(dryB, tanksB));
+    }
+
+    private static IReadOnlyList<string>? MergePartNames(
+        IReadOnlyList<string>? a,
+        IReadOnlyList<string>? b)
+    {
+        if (a is null || a.Count == 0)
+            return b;
+        if (b is null || b.Count == 0)
+            return a;
+        var list = new List<string>(a.Count + b.Count);
+        list.AddRange(a);
+        list.AddRange(b);
+        return list;
+    }
+
+    private static (IReadOnlyList<string>? A, IReadOnlyList<string>? B) SplitPartNames(
+        IReadOnlyList<string>? names,
+        double fractionToB)
+    {
+        if (names is null || names.Count == 0)
+            return (null, null);
+        if (names.Count == 1)
+            return (names, names); // both keep same type label
+
+        var nB = System.Math.Max(1, (int)System.Math.Round(names.Count * fractionToB));
+        nB = System.Math.Min(nB, names.Count - 1);
+        var a = names.Take(names.Count - nB).ToList();
+        var b = names.Skip(names.Count - nB).ToList();
+        return (a, b);
+    }
+
     private static Dictionary<int, Vec3> BuildDefaultPositions(IReadOnlyList<BodyRecord> bodies)
     {
         var map = new Dictionary<int, Vec3>();
@@ -250,12 +427,23 @@ public sealed class World
     }
 }
 
-/// <summary>Rails vessel plus optional inventory in a <see cref="World"/>.</summary>
-public readonly record struct WorldVessel(RailsVessel Vessel, ResourceInventory? Inventory);
+/// <summary>Rails vessel plus optional inventory and export metadata in a <see cref="World"/>.</summary>
+public readonly record struct WorldVessel(
+    RailsVessel Vessel,
+    ResourceInventory? Inventory,
+    IReadOnlyList<string>? PartNames = null,
+    string? Sit = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)
 {
     public static DockResult Ok() => new(true, null);
     public static DockResult Fail(string reason) => new(false, reason);
+}
+
+/// <summary>Result of <see cref="World.Undock"/>.</summary>
+public readonly record struct UndockResult(bool Success, string? Reason, int NewVesselIndex)
+{
+    public static UndockResult Ok(int newIndex) => new(true, null, newIndex);
+    public static UndockResult Fail(string reason) => new(false, reason, -1);
 }

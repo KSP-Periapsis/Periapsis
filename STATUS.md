@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (multi-vessel world + dock capture)  
+**Brief:** `NEXT.md` (save write-back + undock)  
 **Date:** 2026-08-09  
-**Prior:** flight-save VESSEL extract + docking proximity accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 153 sim green; next brief is save write-back + undock.
+**Prior:** multi-vessel world + dock capture accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,23 +11,24 @@
 
 | Path | Role |
 |---|---|
-| `sim/World/World.cs` | shared UT, vessels, AdvanceRails, FromFlightSave, TryDock |
-| `tests/.../WorldTests.cs` | advance, load, dock success/fail, pairs |
+| (tests in `WorldTests`) | export round-trip; undock mass/sep |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/README.md` | world + dock capture policy |
+| `sim/World/World.cs` | `ToFlightStateTree`/`ToFlightSaveText`; `Undock`; part names/sit on vessel |
+| `sim/README.md` | write-back + undock policy |
 | `README.md` | status row |
 
 ### Policies
 
-- Shared `World.UT`; after advance all vessel UTs match.
-- Fixed body position map for the advance interval.
-- Dock success: merge inventories (dry sum + tanks A then B), remove B, keep **A’s** orbit.
-- Unknown REF on save load → skip (listed on `SkippedUnknownRef`).
-- No momentum-weighted re-elementise; no soft dock ports.
+- Export: partial `FLIGHTSTATE` only (UT + VESSEL/ORBIT/PART); not full career GAME.
+- ORBIT on export re-elementised at world UT so EPH matches clock.
+- Missing part names → single PART `name = placeholder`.
+- Undock: B gets `fractionMass` of dry + each tank amount; A keeps remainder; both dry &gt; 0.
+- B position = A + radial × separation; re-elementise B only.
+- No inventory → undock still clones B with offset.
 
 ## 2. How to test
 
@@ -38,19 +39,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 65 + sim 153 = **218** (prior 147 + 6 world tests).
+**Counts:** data 65 + sim 156 = **221** (prior 153 + 3 new tests).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Soft dock / port alignment | — | Out of scope. |
-| Full GAME write-back | docs/01 §12.4 | Out of scope. |
+| Full GAME write-back | docs/01 §12.4 | Still partial. |
+| Soft dock ports | — | Out of scope. |
 
 ## 4. Skipped
 
 - Stretch A (CLI sfs-vessels)  
 - Stretch B (momentum-weighted dock)  
-- Stretch C (undock)  
+- Stretch C (sit from OrbitSituation)  
 
 Primary acceptance only.
