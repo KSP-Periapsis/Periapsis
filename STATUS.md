@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (minimal `.craft` document model)  
+**Brief:** `NEXT.md` (PART catalogue + craft dry mass + CLI)  
 **Date:** 2026-08-09  
-**Prior:** relative phase + Hohmann wait + sibling SOI accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 53 data + 124 sim green; next brief is PART catalogue + craft CLI.
+**Prior:** minimal `.craft` document accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,24 +11,28 @@
 
 | Path | Role |
 |---|---|
-| `data/Craft/CraftDocument.cs` | parse header + PART list; link groups; write-back |
-| `data/Craft/CraftPart.cs` | part id, pairs, links, attN, pos/rot, child nodes |
-| `data/README.md` | data-layer craft support level |
-| `tests/.../CraftDocumentTests.cs` | fixtures: 1-part, links, empty values, round-trip |
+| `data/Parts/PartDefinition.cs` | name, mass, title, category + full node |
+| `data/Parts/PartCatalogue.cs` | FromText / file / directory walk |
+| `data/Craft/CraftMassEstimate.cs` | dry-mass sum + missing names |
+| `data/Craft/CraftCorpus.cs` | craft file walk + summarize |
+| `tests/.../PartCatalogueTests.cs` | name/mass, skip missing name, multi, autoLOC |
+| `tests/.../CraftMassEstimateTests.cs` | sum + missing |
+| `tests/.../CraftCorpusTests.cs` | temp-root pass/fail |
 
 ### Changed
 
 | Path | Change |
 |---|---|
+| `tools/Validate/Program.cs` | `--mode craft` via CraftDocument; `--mode parts` |
+| `data/README.md` | catalogue + CLI commands |
 | `README.md` | status row |
 
 ### Policies
 
-- Reuses `ConfigParser` / `ConfigWriter` (no second parser).
-- Zero `PART` → empty list (no error). Missing `part` key on a PART → throw.
-- `GetPartName`: strip trailing `_` + digits only.
-- Empty pair values preserved; duplicate `link` / `attN` kept in order.
-- Structure only — no flight spawn, attachment math, or editor.
+- PART without `name` → skip (not throw) in catalogue walks.
+- Dry mass: sum catalogue `mass` only; no propellant.
+- Craft CLI: fail == 0 → exit 0; reports total parts on pass files.
+- Parts CLI: isolates per-cfg errors; does not abort whole walk.
 
 ## 2. How to test
 
@@ -37,21 +41,26 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install.
+Install (optional):
 
-**Counts:** data 53 + sim 124 = **177** (prior 44 data + 9 craft tests).
+```powershell
+dotnet run --project tools/Validate -- --root "<install>" --mode craft
+dotnet run --project tools/Validate -- --root "<install>" --mode parts
+```
+
+**Counts:** data 60 + sim 124 = **184** (prior 53 data + 7 new).
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Craft → flight spawn mapping | `docs/01` §12.6 | Behavioural; later brief. |
-| Attachment / symmetry rules | — | Out of scope. |
+| Stock mass unit (tonne vs kg) | docs/01 / 09 | Sum as written; no conversion claim. |
+| Craft → flight spawn | docs/01 §12.6 | Still later. |
 
 ## 4. Skipped
 
-- Stretch A (CLI parse all stock Ships)  
-- Stretch C (save-style PART schema)  
-- Stretch B partially covered: structural write + re-parse tests included  
+- Stretch A (part-count histogram on craft mode) — total parts reported only  
+- Stretch B (resource mass on craft)  
+- Stretch C (RailsVessel from mass)  
 
 Primary acceptance only.

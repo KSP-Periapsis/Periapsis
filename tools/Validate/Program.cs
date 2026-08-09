@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
+using Periapsis.Data.Parts;
 using Periapsis.Data.Texture;
 
 namespace Periapsis.Validate;
@@ -137,6 +139,8 @@ public static class Program
                 formats = new List<string> { "tex-ref" };
             else if (m is "mu" or "model")
                 formats = new List<string> { "mu" };
+            else if (m is "parts" or "part")
+                formats = new List<string> { "parts" };
             else if (m is "cfg" or "craft" or "sfs" or "loadmeta" or "write-rt" or "all")
             {
                 if (m == "all")
@@ -162,6 +166,8 @@ public static class Program
         var reports = new List<FormatReport>();
         TextureRefReport? texRefDetail = null;
         MuModuleReport? muDetail = null;
+        PartsModuleReport? partsDetail = null;
+        CraftModuleReport? craftDetail = null;
 
         foreach (var fmt in enabled)
         {
@@ -170,9 +176,8 @@ public static class Program
                 "cfg" => ValidateGlob(installRoot, gameData, "cfg",
                     Directory.EnumerateFiles(gameData, "*.cfg", SearchOption.AllDirectories),
                     maxErrors),
-                "craft" => ValidateGlob(installRoot, installRoot, "craft",
-                    Directory.EnumerateFiles(installRoot, "*.craft", SearchOption.AllDirectories),
-                    maxErrors),
+                "craft" => RunCraftModule(installRoot, maxErrors, out craftDetail),
+                "parts" => RunPartsModule(installRoot, gameData, maxErrors, out partsDetail),
                 "sfs" => ValidateSfs(installRoot, maxErrors),
                 "loadmeta" => ValidateGlob(installRoot, installRoot, "loadmeta",
                     Directory.EnumerateFiles(installRoot, "*.loadmeta", SearchOption.AllDirectories),
@@ -191,11 +196,76 @@ public static class Program
         var ok = reports.All(r => r.IsPass(strict));
 
         if (json)
-            PrintJson(installRoot, profile, ok, reports, texRefDetail, muDetail);
+            PrintJson(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail);
         else
-            PrintHuman(installRoot, profile, ok, reports, texRefDetail, muDetail);
+            PrintHuman(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail);
 
         return ok ? ExitOk : ExitFail;
+    }
+
+    /// <summary>
+    /// Parse every <c>*.craft</c> under install with <see cref="CraftDocument"/> (not raw config only).
+    /// Exit bar: fail == 0.
+    /// </summary>
+    private static FormatReport RunCraftModule(string installRoot, int? maxErrors, out CraftModuleReport detail)
+    {
+        var failures = new List<FailureEntry>();
+        var pass = 0;
+        var fail = 0;
+        var totalParts = 0;
+        var fileCount = 0;
+
+        foreach (var path in CraftCorpus.EnumerateCraftFiles(installRoot))
+        {
+            fileCount++;
+            if (maxErrors is int max && fail >= max)
+                continue;
+
+            var rel = Rel(installRoot, path);
+            try
+            {
+                var craft = CraftDocument.Parse(File.ReadAllText(path));
+                pass++;
+                totalParts += craft.Parts.Count;
+            }
+            catch (Exception ex)
+            {
+                fail++;
+                failures.Add(new FailureEntry(rel, ex.Message));
+            }
+        }
+
+        detail = new CraftModuleReport(fileCount, pass, fail, totalParts, failures);
+        return new FormatReport("craft", fileCount, pass, fail, 0, failures);
+    }
+
+    /// <summary>
+    /// Walk GameData/**/*.cfg for PART definitions. Isolates per-file errors (bad cfg does not abort).
+    /// Pass bar: zero file-level parse errors (definitions without name are skipped silently).
+    /// </summary>
+    private static FormatReport RunPartsModule(
+        string installRoot,
+        string gameData,
+        int? maxErrors,
+        out PartsModuleReport detail)
+    {
+        var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+        if (maxErrors is int max && errors.Count > max)
+            errors = errors.Take(max).ToList();
+
+        var failures = errors
+            .Select(e => new FailureEntry(Rel(installRoot, e.Path), e.Message))
+            .ToList();
+
+        var cfgCount = Directory.Exists(gameData)
+            ? Directory.EnumerateFiles(gameData, "*.cfg", SearchOption.AllDirectories).Count()
+            : 0;
+
+        detail = new PartsModuleReport(cfgCount, catalogue.Parts.Count, errors.Count, failures);
+        // Total = cfg files walked; pass = cfgs without error; fail = error files
+        var fail = errors.Count;
+        var pass = Math.Max(0, cfgCount - fail);
+        return new FormatReport("parts", cfgCount, pass, fail, 0, failures);
     }
 
     private static List<string> ResolveFormats(string profile, List<string> explicitFormats)
@@ -603,13 +673,13 @@ public static class Program
             Periapsis validation harness (docs/13)
 
             Usage:
-              dotnet run --project src/Periapsis.Validate -- --root <install-or-GameData> [options]
+              dotnet run --project tools/Validate -- --root <install-or-GameData> [options]
 
             Options:
               --root <path>         Reference install root or GameData directory (required)
               --profile <name>      ci-minimal (default), ci-data, nightly-full, text, all, m1-gate
-              --format <list>       Comma list: cfg,craft,sfs,loadmeta,write-rt,tex-ref,mu (overrides profile)
-              --mode <name>         Focused module: cfg, tex-ref, mu, …
+              --format <list>       Comma list: cfg,craft,sfs,loadmeta,write-rt,tex-ref,mu,parts
+              --mode <name>         Focused module: craft, parts, cfg, tex-ref, mu, …
               --allow-residual      For mu: exit 0 when failures ⊆ allowlists/mu-residual.txt (docs/02 §8.9)
               --json                Emit JSON summary to stdout
               --strict              Treat zero-file classes as failure
@@ -617,6 +687,14 @@ public static class Program
               -h, --help            Show this help
 
             Exit codes: 0 ok, 1 bar failed, 2 usage, 3 internal.
+
+            Craft documents (docs/01 §12.6):
+              dotnet run --project tools/Validate -- --root "<install>" --mode craft
+              Parse every **/*.craft with CraftDocument; exit 0 iff fail==0.
+
+            Part catalogue (GameData PART nodes):
+              dotnet run --project tools/Validate -- --root "<install>" --mode parts
+              Walk GameData/**/*.cfg; count PART definitions; isolate per-file errors.
 
             Profiles for Round 3 (mu):
               --mode mu                   Exit 0 only if every .mu is byte-exact (fail==0).
@@ -633,7 +711,9 @@ public static class Program
         bool ok,
         List<FormatReport> reports,
         TextureRefReport? texRef,
-        MuModuleReport? mu)
+        MuModuleReport? mu,
+        CraftModuleReport? craft,
+        PartsModuleReport? parts)
     {
         Console.WriteLine($"root: {root}");
         Console.WriteLine($"profile: {profile}");
@@ -659,9 +739,33 @@ public static class Program
                 continue;
             }
 
-            var status = r.Fail == 0 ? "pass" : "FAIL";
+            if (r.Name == "craft" && craft is not null)
+            {
+                var status = craft.Fail == 0 ? "pass" : "FAIL";
+                Console.WriteLine($"craft      {craft.Pass}/{craft.Total} {status}");
+                Console.WriteLine($"             total parts (pass files): {craft.TotalParts}");
+                foreach (var f in craft.Failures.Take(20))
+                    Console.WriteLine($"             FAIL {f.Path}: {f.Reason}");
+                if (craft.Failures.Count > 20)
+                    Console.WriteLine($"             ... and {craft.Failures.Count - 20} more");
+                continue;
+            }
+
+            if (r.Name == "parts" && parts is not null)
+            {
+                var status = parts.FileErrors == 0 ? "pass" : "FAIL";
+                Console.WriteLine($"parts      {parts.PartDefinitions} PART defs from {parts.CfgFiles} cfg ({status})");
+                Console.WriteLine($"             cfg file errors: {parts.FileErrors}");
+                foreach (var f in parts.Failures.Take(20))
+                    Console.WriteLine($"             FAIL {f.Path}: {f.Reason}");
+                if (parts.Failures.Count > 20)
+                    Console.WriteLine($"             ... and {parts.Failures.Count - 20} more");
+                continue;
+            }
+
+            var statusLine = r.Fail == 0 ? "pass" : "FAIL";
             var warnPart = r.Warn > 0 ? $", {r.Warn} warn" : "";
-            Console.WriteLine($"{r.Name,-10} {r.Pass}/{r.Total} {status}{warnPart}");
+            Console.WriteLine($"{r.Name,-10} {r.Pass}/{r.Total} {statusLine}{warnPart}");
             foreach (var f in r.Failures.Take(20))
                 Console.WriteLine($"             FAIL {f.Path}: {f.Reason}");
             if (r.Failures.Count > 20)
@@ -742,11 +846,38 @@ public static class Program
         bool ok,
         List<FormatReport> reports,
         TextureRefReport? texRef,
-        MuModuleReport? mu)
+        MuModuleReport? mu,
+        CraftModuleReport? craft,
+        PartsModuleReport? parts)
     {
         var formats = new Dictionary<string, object>();
         foreach (var r in reports)
         {
+            if (r.Name == "craft" && craft is not null)
+            {
+                formats[r.Name] = new Dictionary<string, object?>
+                {
+                    ["total"] = craft.Total,
+                    ["pass"] = craft.Pass,
+                    ["fail"] = craft.Fail,
+                    ["totalParts"] = craft.TotalParts,
+                    ["failures"] = craft.Failures.Select(f => new { path = f.Path, reason = f.Reason }).ToList(),
+                };
+                continue;
+            }
+
+            if (r.Name == "parts" && parts is not null)
+            {
+                formats[r.Name] = new Dictionary<string, object?>
+                {
+                    ["cfgFiles"] = parts.CfgFiles,
+                    ["partDefinitions"] = parts.PartDefinitions,
+                    ["fileErrors"] = parts.FileErrors,
+                    ["failures"] = parts.Failures.Select(f => new { path = f.Path, reason = f.Reason }).ToList(),
+                };
+                continue;
+            }
+
             if (r.Name == "tex-ref" && texRef is not null)
             {
                 formats[r.Name] = new Dictionary<string, object?>
@@ -911,6 +1042,40 @@ public static class Program
         public bool AllowResidual { get; }
 
         public bool IsPass => AllowResidual ? UnexpectedFail == 0 : Fail == 0;
+    }
+
+    private sealed class CraftModuleReport
+    {
+        public CraftModuleReport(int total, int pass, int fail, int totalParts, List<FailureEntry> failures)
+        {
+            Total = total;
+            Pass = pass;
+            Fail = fail;
+            TotalParts = totalParts;
+            Failures = failures;
+        }
+
+        public int Total { get; }
+        public int Pass { get; }
+        public int Fail { get; }
+        public int TotalParts { get; }
+        public List<FailureEntry> Failures { get; }
+    }
+
+    private sealed class PartsModuleReport
+    {
+        public PartsModuleReport(int cfgFiles, int partDefinitions, int fileErrors, List<FailureEntry> failures)
+        {
+            CfgFiles = cfgFiles;
+            PartDefinitions = partDefinitions;
+            FileErrors = fileErrors;
+            Failures = failures;
+        }
+
+        public int CfgFiles { get; }
+        public int PartDefinitions { get; }
+        public int FileErrors { get; }
+        public List<FailureEntry> Failures { get; }
     }
 
     /// <summary>Tiny helpers used only by write-rt module.</summary>

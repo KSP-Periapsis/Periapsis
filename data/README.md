@@ -14,19 +14,36 @@ Clean-room **format loaders** (config container, textures, `.mu`). No engine typ
 |---|---|
 | `CraftDocument` | File-scope header pairs + ordered `PART` list |
 | `CraftPart` | `part` id, pairs, opaque child nodes, `link` / `attN` lists |
+| `CraftMassEstimate` | dry-mass sum via part catalogue (no resources) |
+| `CraftCorpus` | walk/parse `*.craft` for CLI reporting |
 
 ```text
 CraftDocument.Parse(text | ConfigFile)
-  → HeaderPairs, Parts
-GetPartName(partValue)   // strip trailing _digits heuristic
-BuildLinkGroups()        // index → ordered link tokens
-ToConfigFile() / ToConfigString()  // structural emission via ConfigWriter
+GetPartName / BuildLinkGroups / ToConfigString
+CraftMassEstimate.EstimateDryMass(craft, catalogue)
 ```
 
-**Supported:** read structure, preserve empty values and duplicate `link`/`attN`, optional write-back.  
-**Not supported:** editor UI, attachment snapping, symmetry, spawning flight vessels, running modules.
+## Part catalogue
 
-No game install required for unit tests (string fixtures only).
+`Parts/` — GameData-style `PART { name = …; mass = … }` definitions:
+
+| Type | Role |
+|---|---|
+| `PartDefinition` | name, optional mass/title/category, full node |
+| `PartCatalogue` | FromText / FromConfigFile / FromDirectory (isolates cfg errors) |
+
+Missing `name` → skip (not an error). Titles like `#autoLOC_…` kept raw.
+
+**Not supported:** editor UI, attachment snapping, localization expand, flight spawn.
+
+### Install CLI
+
+```text
+dotnet run --project tools/Validate -- --root "<install>" --mode craft
+dotnet run --project tools/Validate -- --root "<install>" --mode parts
+```
+
+No game install required for unit tests (string / temp-dir fixtures only).
 
 ## Other
 

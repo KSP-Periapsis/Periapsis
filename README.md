@@ -83,6 +83,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Time to true anomaly | elliptical next-ν timing |
 | Relative phase + Hohmann wait | lead angle; wait-then-transfer; sibling SOI ties |
 | Craft document model | `.craft` header + PART structure (data layer) |
+| Part catalogue + dry mass | PART defs; craft mass estimate; Validate craft/parts modes |
 | Orbit situation | BoundEllipse / Escaping classifier |
 
 See **`STATUS.md`** for the latest implementer report.
