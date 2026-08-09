@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (demo craft + Headless spawn + minimal flowMode)  
 **Date:** 2026-08-09  
 **Prior:** demo content + OBJ + mu-mesh accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 90 data + 179 sim green; next brief is PART RESOURCE → inventory + Headless physics burn.
 
 ## 1. Paths added/changed
 
@@ -26,7 +26,7 @@
 | `sim/Resources/ResourceInventory.cs` | `CurrentStage`; mode-aware `Drain` / drain order |
 | `sim/Physics/PoweredPhysics.cs` | optional `flowMode` (default AllVessel) |
 | `sim/World/World.cs` | split preserves stage/flowMode |
-| `tools/Headless/Program.cs` | `--craft` / `--parts` / `--alt` / `--probe`; demo craft default |
+| `tools/Headless/Program.cs` | `--craft` / `--parts` / `--bodies` / `--alt` / `--probe`; demo craft default |
 | `content/README.md`, `README.md`, `sim/README.md` | docs |
 
 ### Policies (flowMode subset)
@@ -49,7 +49,7 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --craft content/demo-craft.craft --parts content/demo-parts.cfg
 ```
 
-**Counts:** data 90 + sim 179 = **269**.
+**Counts:** data 90 + sim 179 = **269** (orchestrator re-ran: 0 failed).
 
 Headless prints `mass: 5.5` once; vessel name `Demo Probe`; `sit=BoundEllipse`.
 

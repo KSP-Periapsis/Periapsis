@@ -111,5 +111,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Demo craft + parts | `content/demo-*.cfg|.craft` synthetic fixtures |
 | Resource flowMode | NoFlow / AllVessel / StagePriority (local subset) |
 | Orbit situation | BoundEllipse / Escaping classifier |
+| Headless craft path | demo craft spawn; dry mass print |
 
-See **`STATUS.md`** for the latest implementer report.
+See **`STATUS.md`** for the latest implementer report.  
+See **`NEXT.md`** for the active implementer brief (PART RESOURCE → inventory + Headless `--physics` burn).
