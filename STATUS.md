@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (mesh/material extract + headless session)  
+**Brief:** `NEXT.md` (demo content + OBJ + mu-mesh CLI)  
 **Date:** 2026-08-09  
-**Prior:** minimal config patch engine accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 86 data + 162 sim green; Headless OK; next brief is demo content + OBJ + mu-mesh CLI.
+**Prior:** mesh extract + headless accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,55 +11,56 @@
 
 | Path | Role |
 |---|---|
-| `data/Model/ModelExtract.cs` | MeshData, MaterialData, ModelExtract DTOs |
-| `data/Model/MuMeshExtractor.cs` | extract meshes/materials/textures from .mu |
-| `tools/Headless/` | console rails session host |
-| `tests/.../MuMeshExtractorTests.cs` | payload fixture + texture resolve |
-| `tests/.../HeadlessSessionTests.cs` | 10-step world smoke |
+| `content/demo-bodies.cfg` | synthetic BODY pack (root + planet + moon) |
+| `content/README.md` | demo content notes |
+| `data/Model/MeshObjExport.cs` | Wavefront OBJ writer (1-based faces) |
+| `tests/.../MeshObjExportTests.cs` | triangle v/f counts |
+| `tests/.../DemoBodiesTests.cs` | load + SelectDominant |
+| `tests/.../MuMeshModeSmokeTests.cs` | empty GD; OBJ write |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `Periapsis.sln` | Headless project |
-| `data/README.md` | mesh extract |
-| `README.md` | Headless command + status |
+| `tools/Headless/Program.cs` | load demo-bodies.cfg; `--bodies` / `--body` |
+| `tools/Validate/Program.cs` | `--mode mu-mesh`, `--mode mu-obj` |
+| `README.md` | content + commands |
 
 ### Policies
 
-- Neutral DTOs only (no Unity Mesh/Material).
-- Mesh: positions + indices required; normals/UVs/tangents when present.
-- Sub-tag 20 bone weights skipped (not stored).
-- Headless: synthetic body R=6e6, circular 200 km, `World.AdvanceRails`.
+- Demo numbers are **not** stock.
+- OBJ faces 1-based; optional vn/vt.
+- `mu-mesh` failures may use same residual allowlist as `mu` with `--allow-residual`.
+- Headless path search: cwd, assembly dir, walk-up, then hardcoded fallback if file missing.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 10 --dt 1
+dotnet run --project tools/Headless -- --steps 5 --dt 1
 ```
 
-Optional corpus (manual, not added as Validate mode this brief):
+Install (optional):
 
 ```powershell
-# Structural byte-exact still:
-dotnet run --project tools/Validate -- --root "<install>" --mode mu --allow-residual
+dotnet run --project tools/Validate -- --root "<install>" --mode mu-mesh --allow-residual
+dotnet run --project tools/Validate -- --mode mu-obj --mu "<file.mu>" --out "out/obj"
 ```
 
-**Counts:** data 86 + sim 162 = **248**.
+**Counts:** data 90 + sim 163 = **253**.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Full bone-weight export | docs/02 §8.2.2 | Skipped (stretch C). |
-| Unity mesh upload | docs/10 | Deferred. |
+| Stock body µ | docs/09 Q1 | Still open; demo only. |
+| glTF / Unity | — | Deferred. |
 
 ## 4. Skipped
 
-- Stretch A (Validate `--mode mu-mesh` corpus)  
-- Stretch B (demo-bodies.cfg)  
-- Stretch C (bone weights in MeshData)  
+- Stretch A (combined multi-object OBJ groups)  
+- Stretch B (demo-craft.craft)  
+- Stretch C (bone weights)  
 
 Primary acceptance only.

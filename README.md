@@ -38,7 +38,15 @@ This tree is the **product**. Do not implement against decompiled or reconstruct
 cd Periapsis
 dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 10 --dt 1
+# loads content/demo-bodies.cfg by default
 ```
+
+## Demo content
+
+Committed under `content/` (synthetic only — not stock):
+
+- `content/demo-bodies.cfg` — Periapsis `BODY` catalogue for Headless / SOI tests  
+- `content/README.md` — what the numbers mean  
 
 ## Validate against an install
 
@@ -47,6 +55,8 @@ cd Periapsis
 dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode cfg
 dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode tex-ref
 dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode mu --allow-residual
+dotnet run --project tools/Validate -- --root "C:\Path\To\Install" --mode mu-mesh --allow-residual
+dotnet run --project tools/Validate -- --mode mu-obj --mu "path\to\model.mu" --out "out\obj"
 ```
 
 Modes and exit codes: `docs/13-validation-harness.md`.

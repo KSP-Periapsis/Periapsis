@@ -4,6 +4,7 @@ using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Texture;
+// MuMeshExtractor / MeshObjExport
 
 namespace Periapsis.Validate;
 
@@ -53,6 +54,8 @@ public static class Program
         var strict = false;
         var allowResidual = false;
         int? maxErrors = null;
+        string? muPath = null;
+        string? outDir = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -72,6 +75,12 @@ public static class Program
                 case "--mode":
                     // Alias used by instructions.md for focused modules (e.g. tex-ref, mu).
                     mode = RequireValue(args, ref i, a);
+                    break;
+                case "--mu":
+                    muPath = RequireValue(args, ref i, a);
+                    break;
+                case "--out":
+                    outDir = RequireValue(args, ref i, a);
                     break;
                 case "--json":
                     json = true;
@@ -97,6 +106,10 @@ public static class Program
                     return ExitUsage;
             }
         }
+
+        // Single-file OBJ export does not require --root.
+        if (string.Equals(mode, "mu-obj", StringComparison.OrdinalIgnoreCase))
+            return RunMuObjExport(muPath, outDir);
 
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -139,6 +152,8 @@ public static class Program
                 formats = new List<string> { "tex-ref" };
             else if (m is "mu" or "model")
                 formats = new List<string> { "mu" };
+            else if (m is "mu-mesh" or "mumesh")
+                formats = new List<string> { "mu-mesh" };
             else if (m is "parts" or "part")
                 formats = new List<string> { "parts" };
             else if (m is "cfg" or "craft" or "sfs" or "loadmeta" or "write-rt" or "all")
@@ -166,6 +181,7 @@ public static class Program
         var reports = new List<FormatReport>();
         TextureRefReport? texRefDetail = null;
         MuModuleReport? muDetail = null;
+        MuMeshModuleReport? muMeshDetail = null;
         PartsModuleReport? partsDetail = null;
         CraftModuleReport? craftDetail = null;
 
@@ -185,6 +201,7 @@ public static class Program
                 "write-rt" => RunWriteRoundTripModule(),
                 "tex-ref" => RunTexRefModule(installRoot, gameData, out texRefDetail),
                 "mu" => RunMuModule(installRoot, gameData, allowResidual, out muDetail),
+                "mu-mesh" => RunMuMeshModule(installRoot, gameData, allowResidual, maxErrors, out muMeshDetail),
                 _ => new FormatReport(fmt, 0, 0, 0, 0, new List<FailureEntry>())
                 {
                     Skipped = true,
@@ -196,11 +213,105 @@ public static class Program
         var ok = reports.All(r => r.IsPass(strict));
 
         if (json)
-            PrintJson(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail);
+            PrintJson(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail, muMeshDetail);
         else
-            PrintHuman(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail);
+            PrintHuman(installRoot, profile, ok, reports, texRefDetail, muDetail, craftDetail, partsDetail, muMeshDetail);
 
         return ok ? ExitOk : ExitFail;
+    }
+
+    private static int RunMuObjExport(string? muPath, string? outDir)
+    {
+        if (string.IsNullOrWhiteSpace(muPath) || string.IsNullOrWhiteSpace(outDir))
+        {
+            Console.Error.WriteLine("--mode mu-obj requires --mu <file.mu> and --out <dir>.");
+            return ExitUsage;
+        }
+
+        muPath = Path.GetFullPath(muPath);
+        if (!File.Exists(muPath))
+        {
+            Console.Error.WriteLine($"--mu file not found: {muPath}");
+            return ExitUsage;
+        }
+
+        outDir = Path.GetFullPath(outDir);
+        try
+        {
+            var extract = MuMeshExtractor.ExtractFile(muPath);
+            var paths = MeshObjExport.WriteModel(extract, outDir);
+            Console.WriteLine($"mu-obj     {muPath}");
+            Console.WriteLine($"             meshes: {extract.Meshes.Count}, verts: {extract.TotalVertices}, indices: {extract.TotalIndices}");
+            Console.WriteLine($"             wrote {paths.Count} file(s) under {outDir}");
+            foreach (var p in paths.Take(20))
+                Console.WriteLine($"               {p}");
+            return ExitOk;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"mu-obj failed: {ex.Message}");
+            return ExitFail;
+        }
+    }
+
+    /// <summary>
+    /// Walk GameData/**/*.mu and run <see cref="MuMeshExtractor"/>. Failures on residual allowlist
+    /// (same as --mode mu) are allowed when --allow-residual is set.
+    /// </summary>
+    private static FormatReport RunMuMeshModule(
+        string installRoot,
+        string gameData,
+        bool allowResidual,
+        int? maxErrors,
+        out MuMeshModuleReport detail)
+    {
+        var files = Directory.Exists(gameData)
+            ? Directory.EnumerateFiles(gameData, "*.mu", SearchOption.AllDirectories)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : new List<string>();
+
+        var allowlist = LoadMuResidualAllowlist();
+        var failures = new List<FailureEntry>();
+        var pass = 0;
+        var allowlisted = 0;
+        var unexpected = 0;
+        long totalMeshes = 0;
+        long totalVerts = 0;
+
+        foreach (var path in files)
+        {
+            if (maxErrors is int max && unexpected >= max)
+                break;
+
+            var rel = Rel(installRoot, path);
+            try
+            {
+                var extract = MuMeshExtractor.ExtractFile(path);
+                pass++;
+                totalMeshes += extract.Meshes.Count;
+                totalVerts += extract.TotalVertices;
+            }
+            catch (Exception ex)
+            {
+                var onAllow = IsOnMuAllowlist(rel, allowlist);
+                if (onAllow)
+                    allowlisted++;
+                else
+                    unexpected++;
+                failures.Add(new FailureEntry(rel, ex.Message) { Allowlisted = onAllow });
+            }
+        }
+
+        detail = new MuMeshModuleReport(
+            files.Count, pass, failures.Count, allowlisted, unexpected,
+            totalMeshes, totalVerts, failures, allowResidual);
+
+        var reportOk = allowResidual ? unexpected == 0 : failures.Count == 0;
+        return new FormatReport("mu-mesh", files.Count, pass, failures.Count, allowlisted, failures)
+        {
+            ForcePass = reportOk,
+        };
     }
 
     /// <summary>
@@ -678,9 +789,11 @@ public static class Program
             Options:
               --root <path>         Reference install root or GameData directory (required)
               --profile <name>      ci-minimal (default), ci-data, nightly-full, text, all, m1-gate
-              --format <list>       Comma list: cfg,craft,sfs,loadmeta,write-rt,tex-ref,mu,parts
-              --mode <name>         Focused module: craft, parts, cfg, tex-ref, mu, …
-              --allow-residual      For mu: exit 0 when failures ⊆ allowlists/mu-residual.txt (docs/02 §8.9)
+              --format <list>       Comma list: cfg,craft,sfs,loadmeta,write-rt,tex-ref,mu,mu-mesh,parts
+              --mode <name>         Focused module: craft, parts, cfg, tex-ref, mu, mu-mesh, mu-obj, …
+              --mu <file.mu>        With --mode mu-obj: input model
+              --out <dir>           With --mode mu-obj: output directory for .obj
+              --allow-residual      For mu/mu-mesh: exit 0 when failures ⊆ allowlists/mu-residual.txt
               --json                Emit JSON summary to stdout
               --strict              Treat zero-file classes as failure
               --max-errors <n>      Stop a class after n failures
@@ -690,15 +803,18 @@ public static class Program
 
             Craft documents (docs/01 §12.6):
               dotnet run --project tools/Validate -- --root "<install>" --mode craft
-              Parse every **/*.craft with CraftDocument; exit 0 iff fail==0.
 
             Part catalogue (GameData PART nodes):
               dotnet run --project tools/Validate -- --root "<install>" --mode parts
-              Walk GameData/**/*.cfg; count PART definitions; isolate per-file errors.
 
             Profiles for Round 3 (mu):
               --mode mu                   Exit 0 only if every .mu is byte-exact (fail==0).
               --mode mu --allow-residual  Exit 0 when failures ⊆ documented residual allowlist.
+              --mode mu-mesh              Neutral mesh extract over GameData/**/*.mu (totals verts/meshes).
+              --mode mu-mesh --allow-residual  Same residual allowlist as --mode mu.
+
+            OBJ export (single file; --root not required):
+              --mode mu-obj --mu path/to/file.mu --out dir/
 
             Texture references (docs/03):
               --mode tex-ref   Walk GameData/**/*.mu, resolve every texture ref, exit 0 iff unresolved=0.
@@ -713,7 +829,8 @@ public static class Program
         TextureRefReport? texRef,
         MuModuleReport? mu,
         CraftModuleReport? craft,
-        PartsModuleReport? parts)
+        PartsModuleReport? parts,
+        MuMeshModuleReport? muMesh)
     {
         Console.WriteLine($"root: {root}");
         Console.WriteLine($"profile: {profile}");
@@ -736,6 +853,25 @@ public static class Program
             if (r.Name == "mu" && mu is not null)
             {
                 PrintMuHuman(mu);
+                continue;
+            }
+
+            if (r.Name == "mu-mesh" && muMesh is not null)
+            {
+                var status = muMesh.IsPass ? "pass" : "FAIL";
+                Console.WriteLine($"mu-mesh    {muMesh.Pass}/{muMesh.Total} extract {status}");
+                Console.WriteLine($"             meshes (pass files): {muMesh.TotalMeshes}");
+                Console.WriteLine($"             verts  (pass files): {muMesh.TotalVertices}");
+                Console.WriteLine($"             unexpected fails:    {muMesh.UnexpectedFail}");
+                Console.WriteLine($"             allowlisted fails:   {muMesh.AllowlistedFail}");
+                foreach (var f in muMesh.Failures.Take(20))
+                {
+                    var mark = f.Allowlisted ? "residual" : "FAIL";
+                    Console.WriteLine($"               [{mark}] {f.Path}: {f.Reason}");
+                }
+
+                if (muMesh.Failures.Count > 20)
+                    Console.WriteLine($"             ... and {muMesh.Failures.Count - 20} more");
                 continue;
             }
 
@@ -848,11 +984,34 @@ public static class Program
         TextureRefReport? texRef,
         MuModuleReport? mu,
         CraftModuleReport? craft,
-        PartsModuleReport? parts)
+        PartsModuleReport? parts,
+        MuMeshModuleReport? muMesh)
     {
         var formats = new Dictionary<string, object>();
         foreach (var r in reports)
         {
+            if (r.Name == "mu-mesh" && muMesh is not null)
+            {
+                formats[r.Name] = new Dictionary<string, object?>
+                {
+                    ["total"] = muMesh.Total,
+                    ["pass"] = muMesh.Pass,
+                    ["fail"] = muMesh.Fail,
+                    ["allowlisted_fail"] = muMesh.AllowlistedFail,
+                    ["unexpected_fail"] = muMesh.UnexpectedFail,
+                    ["totalMeshes"] = muMesh.TotalMeshes,
+                    ["totalVertices"] = muMesh.TotalVertices,
+                    ["allow_residual"] = muMesh.AllowResidual,
+                    ["failures"] = muMesh.Failures.Select(f => new
+                    {
+                        path = f.Path,
+                        reason = f.Reason,
+                        allowlisted = f.Allowlisted,
+                    }).ToList(),
+                };
+                continue;
+            }
+
             if (r.Name == "craft" && craft is not null)
             {
                 formats[r.Name] = new Dictionary<string, object?>
@@ -1041,6 +1200,42 @@ public static class Program
         public List<FailureEntry> Failures { get; }
         public bool AllowResidual { get; }
 
+        public bool IsPass => AllowResidual ? UnexpectedFail == 0 : Fail == 0;
+    }
+
+    private sealed class MuMeshModuleReport
+    {
+        public MuMeshModuleReport(
+            int total,
+            int pass,
+            int fail,
+            int allowlistedFail,
+            int unexpectedFail,
+            long totalMeshes,
+            long totalVertices,
+            List<FailureEntry> failures,
+            bool allowResidual)
+        {
+            Total = total;
+            Pass = pass;
+            Fail = fail;
+            AllowlistedFail = allowlistedFail;
+            UnexpectedFail = unexpectedFail;
+            TotalMeshes = totalMeshes;
+            TotalVertices = totalVertices;
+            Failures = failures;
+            AllowResidual = allowResidual;
+        }
+
+        public int Total { get; }
+        public int Pass { get; }
+        public int Fail { get; }
+        public int AllowlistedFail { get; }
+        public int UnexpectedFail { get; }
+        public long TotalMeshes { get; }
+        public long TotalVertices { get; }
+        public List<FailureEntry> Failures { get; }
+        public bool AllowResidual { get; }
         public bool IsPass => AllowResidual ? UnexpectedFail == 0 : Fail == 0;
     }
 
