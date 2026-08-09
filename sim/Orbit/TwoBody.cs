@@ -3,36 +3,68 @@ using Periapsis.Sim.Math;
 namespace Periapsis.Sim.Orbit;
 
 /// <summary>
-/// Textbook two-body conversions and on-rails elliptical propagation (docs/09 §2.2).
-/// Ellipses only: <c>0 ≤ e &lt; 1 − ε</c>. Synthetic μ only in callers/tests.
+/// Textbook two-body conversions and on-rails propagation (docs/09 §2.2).
+/// Supports ellipses (<c>0 ≤ e &lt; 1−ε</c>, <c>a &gt; 0</c>) and hyperbolas
+/// (<c>e &gt; 1+ε</c>, <c>a &lt; 0</c>). Parabolic edge cases are rejected.
+/// Synthetic μ only in callers/tests.
 /// </summary>
 public static class TwoBody
 {
-    /// <summary>Mean motion for an ellipse: <c>n = √(μ / a³)</c>.</summary>
+    /// <summary>
+    /// Mean motion magnitude <c>n = √(μ / |a|³)</c> (ellipse or hyperbola).
+    /// </summary>
     public static double MeanMotion(double mu, double semiMajorAxis)
     {
-        if (semiMajorAxis <= 0)
-            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), "Elliptical SMA must be positive.");
         if (mu <= 0)
             throw new ArgumentOutOfRangeException(nameof(mu), "Gravitational parameter must be positive.");
-        return System.Math.Sqrt(mu / (semiMajorAxis * semiMajorAxis * semiMajorAxis));
+        if (semiMajorAxis == 0)
+            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), "Semi-major axis must be non-zero.");
+        var absA = System.Math.Abs(semiMajorAxis);
+        return System.Math.Sqrt(mu / (absA * absA * absA));
     }
 
-    /// <summary>Orbital period <c>T = 2π √(a³/μ)</c> for an ellipse.</summary>
-    public static double Period(double mu, double semiMajorAxis) =>
-        OrbitalMath.TwoPi / MeanMotion(mu, semiMajorAxis);
+    /// <summary>Orbital period <c>T = 2π √(a³/μ)</c> for an ellipse only.</summary>
+    public static double Period(double mu, double semiMajorAxis)
+    {
+        if (semiMajorAxis <= 0)
+            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), "Period is defined for ellipses only (a > 0).");
+        return OrbitalMath.TwoPi / MeanMotion(mu, semiMajorAxis);
+    }
 
-    /// <summary>Periapsis radius <c>a(1−e)</c>.</summary>
+    /// <summary>Periapsis radius <c>a(1−e)</c> (works for signed <c>a</c> on hyperbolas).</summary>
     public static double PeriapsisRadius(double semiMajorAxis, double eccentricity) =>
         semiMajorAxis * (1.0 - eccentricity);
 
-    /// <summary>Apoapsis radius <c>a(1+e)</c>.</summary>
+    /// <summary>Apoapsis radius <c>a(1+e)</c> (ellipses only; meaningless for <c>e ≥ 1</c>).</summary>
     public static double ApoapsisRadius(double semiMajorAxis, double eccentricity) =>
         semiMajorAxis * (1.0 + eccentricity);
 
     /// <summary>
+    /// Hyperbolic excess speed <c>v∞ = √(−μ/a)</c> for <c>a &lt; 0</c> (docs/09 §2.2).
+    /// </summary>
+    public static double ExcessSpeed(double mu, double semiMajorAxis)
+    {
+        if (mu <= 0)
+            throw new ArgumentOutOfRangeException(nameof(mu));
+        if (semiMajorAxis >= 0)
+            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), "v∞ requires hyperbolic a < 0.");
+        return System.Math.Sqrt(-mu / semiMajorAxis);
+    }
+
+    /// <summary>Specific orbital energy from elements: <c>ε = −μ/(2a)</c>.</summary>
+    public static double SpecificEnergy(double mu, double semiMajorAxis)
+    {
+        if (mu <= 0)
+            throw new ArgumentOutOfRangeException(nameof(mu));
+        if (semiMajorAxis == 0)
+            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis));
+        return -mu / (2.0 * semiMajorAxis);
+    }
+
+    /// <summary>
     /// Classical elements from inertial state at time <paramref name="epoch"/>.
     /// Near-circular: freezes ω = 0. Near-equatorial: freezes Ω = 0 (docs/09 §2.2).
+    /// Bound → ellipse; unbound (ε &gt; 0) → hyperbola with <c>a &lt; 0</c>.
     /// </summary>
     public static OrbitalElements ElementsFromState(
         double mu,
@@ -55,35 +87,32 @@ public static class TwoBody
         if (hMag == 0)
             throw new ArgumentException("Angular momentum is zero (radial trajectory).", nameof(state));
 
-        // Node vector: k × h
         var n = new Vec3(-h.Y, h.X, 0);
         var nMag = n.Magnitude;
 
-        // Eccentricity vector
         var v2 = vMag * vMag;
         var rv = Vec3.Dot(r, v);
         var eVec = ((v2 - mu / rMag) * r - rv * v) / mu;
         var e = eVec.Magnitude;
 
-        // Specific energy → semi-major axis
         var energy = v2 * 0.5 - mu / rMag;
-        if (energy >= 0)
-            throw new ArgumentException("State is not bound (energy ≥ 0); elliptical conversion only.", nameof(state));
+        if (System.Math.Abs(energy) < 1e-14 * System.Math.Abs(mu / rMag))
+            throw new ArgumentException("Near-parabolic energy; parabolic path not supported.", nameof(state));
+
         var a = -mu / (2.0 * energy);
+        var isEllipse = energy < 0;
+        var isHyperbola = energy > 0;
 
-        if (e >= 1.0 - OrbitalMath.DegenerateEpsilon)
-            throw new ArgumentException("Eccentricity not strictly elliptical.", nameof(state));
+        if (isEllipse && e >= 1.0 - OrbitalMath.DegenerateEpsilon)
+            throw new ArgumentException("Bound state with e ≥ 1−ε is inconsistent.", nameof(state));
+        if (isHyperbola && e <= 1.0 + OrbitalMath.DegenerateEpsilon)
+            throw new ArgumentException("Unbound state with e ≤ 1+ε is inconsistent.", nameof(state));
 
-        // Inclination
         var i = OrbitalMath.ClampAcos(h.Z / hMag);
 
-        // LAN (Ω)
         double omegaLan;
         if (nMag < OrbitalMath.DegenerateEpsilon || i < OrbitalMath.DegenerateEpsilon)
-        {
-            // Near-equatorial: freeze Ω = 0
             omegaLan = 0;
-        }
         else
         {
             omegaLan = OrbitalMath.ClampAcos(n.X / nMag);
@@ -91,16 +120,11 @@ public static class TwoBody
                 omegaLan = OrbitalMath.TwoPi - omegaLan;
         }
 
-        // Argument of periapsis (ω)
         double aop;
-        if (e < OrbitalMath.DegenerateEpsilon)
-        {
-            // Near-circular: freeze ω = 0; true anomaly measured from node or from +x
+        if (isEllipse && e < OrbitalMath.DegenerateEpsilon)
             aop = 0;
-        }
         else if (nMag < OrbitalMath.DegenerateEpsilon || i < OrbitalMath.DegenerateEpsilon)
         {
-            // Equatorial: ω from eccentricity vector in equatorial plane
             aop = System.Math.Atan2(eVec.Y, eVec.X);
             if (h.Z < 0)
                 aop = OrbitalMath.TwoPi - aop;
@@ -113,13 +137,11 @@ public static class TwoBody
                 aop = OrbitalMath.TwoPi - aop;
         }
 
-        // True anomaly
         double nu;
-        if (e < OrbitalMath.DegenerateEpsilon)
+        if (isEllipse && e < OrbitalMath.DegenerateEpsilon)
         {
             if (nMag < OrbitalMath.DegenerateEpsilon || i < OrbitalMath.DegenerateEpsilon)
             {
-                // Circular equatorial: angle from +X in orbital plane
                 nu = System.Math.Atan2(r.Y, r.X);
                 if (h.Z < 0)
                     nu = OrbitalMath.TwoPi - nu;
@@ -130,23 +152,51 @@ public static class TwoBody
                 if (r.Z < 0)
                     nu = OrbitalMath.TwoPi - nu;
             }
+
+            nu = OrbitalMath.WrapTwoPi(nu);
         }
         else
         {
-            nu = OrbitalMath.ClampAcos(Vec3.Dot(eVec, r) / (e * rMag));
-            if (rv < 0)
-                nu = OrbitalMath.TwoPi - nu;
+            // Signed true anomaly via atan2 for correct hyperbola approach/depart branches.
+            var cosNu = System.Math.Clamp(Vec3.Dot(eVec, r) / (e * rMag), -1.0, 1.0);
+            // sin(ν) = ±|r×e| sign from h · (e × r)
+            var eCrossR = Vec3.Cross(eVec, r);
+            var sinNu = System.Math.Clamp(Vec3.Dot(h, eCrossR) / (hMag * e * rMag), -1.0, 1.0);
+            nu = System.Math.Atan2(sinNu, cosNu);
+            if (isEllipse)
+                nu = OrbitalMath.WrapTwoPi(nu);
         }
 
-        nu = OrbitalMath.WrapTwoPi(nu);
+        double M;
+        if (isEllipse)
+        {
+            var cosNu = System.Math.Cos(nu);
+            var sinNu = System.Math.Sin(nu);
+            var cosE = (e + cosNu) / (1.0 + e * cosNu);
+            var sinE = (System.Math.Sqrt(1.0 - e * e) * sinNu) / (1.0 + e * cosNu);
+            var E = System.Math.Atan2(sinE, cosE);
+            M = OrbitalMath.WrapTwoPi(E - e * System.Math.Sin(E));
+        }
+        else
+        {
+            // Hyperbolic anomaly from true anomaly
+            var cosNu = System.Math.Cos(nu);
+            var sinNu = System.Math.Sin(nu);
+            var coshF = (e + cosNu) / (1.0 + e * cosNu);
+            var sinhF = (System.Math.Sqrt(e * e - 1.0) * sinNu) / (1.0 + e * cosNu);
+            var F = Asinh(sinhF);
+            // Prefer acosh sign when cosh is more stable
+            if (coshF >= 1.0)
+            {
+                var FFromCosh = System.Math.Sign(sinhF) * Acosh(coshF);
+                if (System.Math.Abs(sinhF) < 1e-8)
+                    F = FFromCosh;
+                else
+                    F = 0.5 * (F + FFromCosh);
+            }
 
-        // Eccentric anomaly from true anomaly, then mean anomaly
-        var cosNu = System.Math.Cos(nu);
-        var sinNu = System.Math.Sin(nu);
-        var cosE = (e + cosNu) / (1.0 + e * cosNu);
-        var sinE = (System.Math.Sqrt(1.0 - e * e) * sinNu) / (1.0 + e * cosNu);
-        var E = System.Math.Atan2(sinE, cosE);
-        var M = OrbitalMath.WrapTwoPi(E - e * System.Math.Sin(E));
+            M = e * System.Math.Sinh(F) - F;
+        }
 
         return new OrbitalElements(
             a,
@@ -161,16 +211,25 @@ public static class TwoBody
 
     /// <summary>
     /// Inertial state from classical elements at absolute time <paramref name="time"/>.
-    /// Propagates mean anomaly from epoch with elliptical Kepler equation.
+    /// Ellipse: Kepler <c>M = E − e sin E</c>. Hyperbola: <c>M = e sinh F − F</c>.
     /// </summary>
     public static StateVector StateFromElements(double mu, OrbitalElements elements, double time)
     {
-        ValidateEllipse(mu, elements);
+        ValidateConic(mu, elements);
 
         var n = MeanMotion(mu, elements.SemiMajorAxis);
-        var M = OrbitalMath.WrapTwoPi(elements.MeanAnomaly + n * (time - elements.Epoch));
-        var E = SolveKeplerElliptical(M, elements.Eccentricity);
-        return StateFromAnomaly(mu, elements, E);
+        var dt = time - elements.Epoch;
+
+        if (elements.Eccentricity < 1.0)
+        {
+            var M = OrbitalMath.WrapTwoPi(elements.MeanAnomaly + n * dt);
+            var E = SolveKeplerElliptical(M, elements.Eccentricity);
+            return StateFromEllipticAnomaly(mu, elements, E);
+        }
+
+        var Mh = elements.MeanAnomaly + n * dt;
+        var F = SolveKeplerHyperbolic(Mh, elements.Eccentricity);
+        return StateFromHyperbolicAnomaly(mu, elements, F);
     }
 
     /// <summary>State at the elements' epoch (no propagation).</summary>
@@ -181,24 +240,47 @@ public static class TwoBody
     public static StateVector PropagateOnRails(double mu, OrbitalElements elements, double time) =>
         StateFromElements(mu, elements, time);
 
-    private static void ValidateEllipse(double mu, OrbitalElements elements)
+    /// <summary>
+    /// Re-derive elements about a new attractor without changing the inertial state vector
+    /// (SOI handoff: continuous r,v; new μ / body id — docs/09 §2.3).
+    /// <paramref name="stateRelativeToNewBody"/> is position/velocity relative to the new body centre
+    /// in the shared inertial frame.
+    /// </summary>
+    public static OrbitalElements ReelementiseAbout(
+        double muNew,
+        StateVector stateRelativeToNewBody,
+        double epoch,
+        int newBodyRefId) =>
+        ElementsFromState(muNew, stateRelativeToNewBody, epoch, newBodyRefId);
+
+    private static void ValidateConic(double mu, OrbitalElements elements)
     {
         if (mu <= 0)
             throw new ArgumentOutOfRangeException(nameof(mu));
-        if (elements.SemiMajorAxis <= 0)
-            throw new ArgumentOutOfRangeException(nameof(elements), "Elliptical SMA must be positive.");
-        if (elements.Eccentricity < 0 || elements.Eccentricity >= 1.0 - OrbitalMath.DegenerateEpsilon)
-            throw new ArgumentOutOfRangeException(nameof(elements), "Eccentricity must satisfy 0 ≤ e < 1−ε.");
+        if (elements.Eccentricity < 0)
+            throw new ArgumentOutOfRangeException(nameof(elements), "Eccentricity must be ≥ 0.");
+
+        if (elements.Eccentricity < 1.0 - OrbitalMath.DegenerateEpsilon)
+        {
+            if (elements.SemiMajorAxis <= 0)
+                throw new ArgumentOutOfRangeException(nameof(elements), "Elliptical SMA must be positive.");
+        }
+        else if (elements.Eccentricity > 1.0 + OrbitalMath.DegenerateEpsilon)
+        {
+            if (elements.SemiMajorAxis >= 0)
+                throw new ArgumentOutOfRangeException(nameof(elements), "Hyperbolic SMA must be negative.");
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(elements), "Near-parabolic e ≈ 1 is not supported.");
+        }
     }
 
     /// <summary>Newton-Raphson solution of M = E − e sin E.</summary>
     public static double SolveKeplerElliptical(double meanAnomaly, double eccentricity, int maxIterations = 50)
     {
         meanAnomaly = OrbitalMath.WrapTwoPi(meanAnomaly);
-        // Initial guess (good for e < ~0.8)
-        var E = eccentricity < 0.8
-            ? meanAnomaly
-            : System.Math.PI;
+        var E = eccentricity < 0.8 ? meanAnomaly : System.Math.PI;
 
         for (var i = 0; i < maxIterations; i++)
         {
@@ -213,7 +295,30 @@ public static class TwoBody
         return E;
     }
 
-    private static StateVector StateFromAnomaly(double mu, OrbitalElements el, double E)
+    /// <summary>Newton-Raphson solution of M = e sinh F − F.</summary>
+    public static double SolveKeplerHyperbolic(double meanAnomaly, double eccentricity, int maxIterations = 80)
+    {
+        // Initial guess (Vallado-style)
+        var F = System.Math.Log(2.0 * System.Math.Abs(meanAnomaly) / eccentricity + 1.8);
+        if (meanAnomaly < 0)
+            F = -F;
+
+        for (var i = 0; i < maxIterations; i++)
+        {
+            var sinhF = System.Math.Sinh(F);
+            var coshF = System.Math.Cosh(F);
+            var f = eccentricity * sinhF - F - meanAnomaly;
+            var fp = eccentricity * coshF - 1.0;
+            var dF = f / fp;
+            F -= dF;
+            if (System.Math.Abs(dF) < 1e-14)
+                break;
+        }
+
+        return F;
+    }
+
+    private static StateVector StateFromEllipticAnomaly(double mu, OrbitalElements el, double E)
     {
         var a = el.SemiMajorAxis;
         var e = el.Eccentricity;
@@ -221,17 +326,44 @@ public static class TwoBody
         var sinE = System.Math.Sin(E);
         var sqrtOneMe2 = System.Math.Sqrt(1.0 - e * e);
 
-        // Perifocal position
         var xP = a * (cosE - e);
         var yP = a * sqrtOneMe2 * sinE;
         var rP = new Vec3(xP, yP, 0);
 
-        // Perifocal velocity
         var n = MeanMotion(mu, a);
         var factor = (a * a * n) / rP.Magnitude;
         var vP = new Vec3(-factor * sinE, factor * sqrtOneMe2 * cosE, 0);
 
-        // Rotate perifocal → inertial (3-1-3: Ω, i, ω)
+        return RotateState(rP, vP, el);
+    }
+
+    private static StateVector StateFromHyperbolicAnomaly(double mu, OrbitalElements el, double F)
+    {
+        var a = el.SemiMajorAxis; // negative
+        var e = el.Eccentricity;
+        var coshF = System.Math.Cosh(F);
+        var sinhF = System.Math.Sinh(F);
+        var sqrtEm1 = System.Math.Sqrt(e * e - 1.0);
+        var absA = -a;
+
+        // Perifocal with |a|: x = |a|(e − cosh F), y = |a|√(e²−1) sinh F
+        var xP = absA * (e - coshF);
+        var yP = absA * sqrtEm1 * sinhF;
+        var rP = new Vec3(xP, yP, 0);
+
+        // v = √(μ/|a|) / (e cosh F − 1) · (−sinh F, √(e²−1) cosh F)
+        var sqrtMuOverAbsA = System.Math.Sqrt(mu / absA);
+        var denom = e * coshF - 1.0;
+        var vP = new Vec3(
+            -sqrtMuOverAbsA * sinhF / denom,
+            sqrtMuOverAbsA * sqrtEm1 * coshF / denom,
+            0);
+
+        return RotateState(rP, vP, el);
+    }
+
+    private static StateVector RotateState(Vec3 rP, Vec3 vP, OrbitalElements el)
+    {
         var r = RotatePerifocalToInertial(rP, el.LongitudeOfAscendingNode, el.Inclination, el.ArgumentOfPeriapsis);
         var v = RotatePerifocalToInertial(vP, el.LongitudeOfAscendingNode, el.Inclination, el.ArgumentOfPeriapsis);
         return new StateVector(r, v);
@@ -246,7 +378,6 @@ public static class TwoBody
         var cosW = System.Math.Cos(aop);
         var sinW = System.Math.Sin(aop);
 
-        // PQW → IJK rotation matrix columns (standard)
         var r11 = cosO * cosW - sinO * sinW * cosI;
         var r12 = -cosO * sinW - sinO * cosW * cosI;
         var r13 = sinO * sinI;
@@ -261,5 +392,15 @@ public static class TwoBody
             r11 * p.X + r12 * p.Y + r13 * p.Z,
             r21 * p.X + r22 * p.Y + r23 * p.Z,
             r31 * p.X + r32 * p.Y + r33 * p.Z);
+    }
+
+    private static double Asinh(double x) =>
+        System.Math.Log(x + System.Math.Sqrt(x * x + 1.0));
+
+    private static double Acosh(double x)
+    {
+        if (x < 1.0)
+            x = 1.0;
+        return System.Math.Log(x + System.Math.Sqrt(x * x - 1.0));
     }
 }

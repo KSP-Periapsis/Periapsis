@@ -68,6 +68,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Texture stem resolve | 1341/1341 stock |
 | `.mu` structural reader | 701/702 byte-exact; 1 residual allowlisted |
 | Sim frames + camera projection | float64 vectors; pure f32 project |
-| Two-body ellipse (Kepler) | state ↔ elements, on-rails; synthetic μ in tests |
+| Two-body ellipse + hyperbola | state ↔ elements, on-rails; synthetic μ |
+| Synthetic SOI domain | BodyRecord + deepest-SOI select + re-elementise |
 
 See **`STATUS.md`** for the latest implementer report.
