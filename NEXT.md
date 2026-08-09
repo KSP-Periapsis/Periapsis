@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** save write-back + undock — **accepted** (`STATUS.md`; 65 data + 156 sim green).
+**Previous brief:** simple thermal heating — **accepted** (`STATUS.md`; 65 data + 161 sim green).
 
 ---
 
@@ -11,9 +11,9 @@
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths.
+4. No hardcoded install paths (fixtures for primary; optional `--root` only for stretch).
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Thermal model is **synthetic engineering** — do not claim stock heating fidelity (`docs/09` thermal section is config-shaped; this brief uses simple closed-form rates).
+6. **Do not** implement commercial Lingoona grammar. Positional substitution only (`docs/10` / `docs/01` §4.5).
 7. Keep **all existing tests green**.
 8. Prefer small commits.
 
@@ -21,79 +21,87 @@
 
 ## Already done
 
-World/dock/undock/save partial, craft pipeline, atmosphere+drag, full orbital stack.  
-This brief adds **simple heating/cooling** on the physics path.
+Data + sim stack is broad (craft, world, thermal, aero, orbit).  
+This brief is **localization data-layer** for UI/content strings — no Unity UI yet.
 
 ### Read
 
-1. `docs/09-simulation-core.md` §2.5–§2.7 (atmosphere exists; thermal principles — use only as *motivation*, implement the simple model below)  
-2. Existing `ExponentialAtmosphere`, `PhysicsIntegrator` / `FlightSession` / `PoweredPhysics`
+1. `docs/01-config-container-format.md` §4.3–§4.5 (autoLOC refs, dictionary structure, escapes, `<<n>>` markup)  
+2. `docs/10-presentation-layer.md` §1.7 (localization contract)  
+3. Existing `ConfigParser`
 
 ---
 
-## Primary task — simple thermal state
+## Primary task — localization dictionary + format
 
-### 1) Thermal properties **[required]**
+### 1) Load dictionary **[required]**
+
+From text (snippet or full file shape):
 
 ```text
-ThermalProfile
-  HeatCapacity     // J/K  (or J/(kg·K) * mass — pick one, document)
-  RadiatingArea    // m²
-  Emissivity       // 0–1
-  MaxTemperature   // K; failure threshold
-  Absorptivity?    // optional, default = emissivity
+Localization
+{
+	en-us
+	{
+		#autoLOC_1 = Hello
+		#autoLOC_2 = Value <<1>> and <<2>>
+	}
+}
 ```
 
 ```text
-ThermalState
-  Temperature      // K
-  IsFailed         // true if T exceeded Max at any step (sticky)
+LocalizationDictionary
+  Load(text) → dictionary
+  // languages: map lang code → (key → raw value string)
+  Lookup(lang, key) → string?
+  Format(template, args[]) → string
 ```
 
-### 2) Heat rates (synthetic) **[required]**
+Rules:
 
-Over a step, net power (W):
-
-\[
-\begin{align}
-P_{\mathrm{conv}} &= k_{\mathrm{conv}} \,\rho \,\|v\|^3 \cdot A_{\mathrm{ref}} \\
-P_{\mathrm{rad}} &= -\varepsilon \,\sigma \, A_{\mathrm{rad}} \, T^4 \\
-P_{\mathrm{solar}} &= 0 \quad \text{(omit unless stretch)}
-\end{align}
-\]
-
-- \(\sigma = 5.670374419\times10^{-8}\) W·m⁻²·K⁻⁴  
-- \(k_{\mathrm{conv}}\): design constant (document default used in tests)  
-- \(\rho\) from atmosphere sample at altitude; 0 in vacuum  
-- \(v\): body-relative speed (same as drag)  
-- \(A_{\mathrm{ref}}\): use aero reference area or thermal radiating area — document  
-
-Temperature update (explicit Euler is OK):
-
-\[
-T \leftarrow T + \frac{(P_{\mathrm{conv}}+P_{\mathrm{rad}})\,\Delta t}{C}
-\]
-
-Clamp \(T \ge T_{\min}\) (e.g. 3 K or 4 K space floor — document).  
-If \(T > T_{\max}\), set `IsFailed = true` (do not require destroying the vessel).
-
-### 3) Wire into physics **[required]**
-
-- Optional thermal on `PhysicsStep` / session advance (when atmosphere or always with rad in vacuum).  
-- Drag/thrust unchanged.  
-- Handoff: overheating does not block rails unless you document otherwise (prefer **no block**).
+- Language node names may contain hyphens (`en-us`).  
+- Keys may start with `#`.  
+- On load, apply value escapes from `docs/01` §4.4: at least `\n`, `\t`, `\"` (and `\uXXXX` if straightforward).  
+- Missing key → return null or the key itself — **document**; prefer return key with a bool `found` or separate TryLookup.
 
 **Tests:**
 
-1. Vacuum, hot T: temperature decreases (radiation).  
-2. Dense air, high speed: temperature increases vs same state in vacuum over equal time.  
-3. Extreme \(k_{\mathrm{conv}}\) or speed: reaches `IsFailed`.  
-4. Low speed / vacuum: no false fail in short smoke.  
-5. All prior tests green.
+1. Lookup existing key.  
+2. Missing key policy.  
+3. Escape `\n` becomes newline in stored/display value.  
+4. Multiple languages: only requested lang used.
 
-### 4) Docs
+### 2) Positional format **[required]**
 
-`sim/README.md`: formulae, constants, not stock.
+`Format(template, args)`:
+
+- Replace `<<1>>` … `<<n>>` with `args[0]` … (1-based index as in docs).  
+- Leave unknown `<<…>>` (grammar tags like `<<g:…>>`) **unchanged** or strip to empty — **prefer leave unchanged** so English still readable.  
+- No Lingoona evaluation.
+
+**Tests:**
+
+1. `Value <<1>>` + `["A"]` → `Value A`.  
+2. Multiple placeholders.  
+3. Grammar-like `<<g:2,1>>` remains in output.  
+4. Missing arg index → leave placeholder or empty (document).
+
+### 3) Resolve content strings **[required]**
+
+Helper:
+
+```text
+Resolve(lang, valueOrAutoLoc, args?) 
+// if value looks like #autoLOC_… lookup then format; else return value (then format if args)
+```
+
+**Test:** raw `#autoLOC_1` resolves; plain `Hello` passes through.
+
+### 4) Placement
+
+Prefer `data/Localization/` (data layer). No sim dependency required.
+
+Update `data/README.md`.
 
 ### Acceptance
 
@@ -102,25 +110,25 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install.
+No install for primary.
 
 ---
 
 ## Stretch (at most one)
 
-**A.** Simple solar heating term \(P = \alpha A S\) with synthetic solar constant when “sun-facing” flag true.  
-**B.** CLI sfs-vessel count.  
-**C.** Export `sit` from `OrbitSituation` on write-back.
+**A.** CLI `--root --mode loc`: load `GameData/**/Localization/dictionary.cfg`, report language codes + key count (read-only).  
+**B.** Wire export `sit` from `OrbitSituation` on world write-back.  
+**C.** Solar term on thermal (prior thermal stretch).
 
 ---
 
 ## Out of scope
 
-- Stock `Physics.cfg` thermal integration / shock temperature tables  
-- Ablator resource consume  
-- Multi-part thermal conduction graph  
-- Shader `_TemperatureColor` binding (presentation later)  
-- Unity  
+- Full Lingoona / gender agreement  
+- Unity UI  
+- Font rendering  
+- Patch language  
+- Stock body catalogue  
 - Residual `.mu`  
 
 ---

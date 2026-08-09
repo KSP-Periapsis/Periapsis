@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (simple thermal heating)  
 **Date:** 2026-08-09  
 **Prior:** save write-back + undock accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 161 sim green; next brief is localization dictionary.
 
 ## 1. Paths added/changed
 
