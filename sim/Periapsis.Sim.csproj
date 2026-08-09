@@ -6,7 +6,11 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.Sim</RootNamespace>
     <AssemblyName>Periapsis.Sim</AssemblyName>
-    <Description>Headless simulation core (float64 frames, two-body Kepler). No engine types.</Description>
+    <Description>Headless simulation core (float64 frames, two-body Kepler, rails). No engine types. References Data for ORBIT config bridge only.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
 
 </Project>

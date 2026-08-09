@@ -1,34 +1,28 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (hyperbola + synthetic SOI domain)  
+**Brief:** `NEXT.md` (ORBIT bridge + rails step)  
 **Date:** 2026-08-09  
-**Prior:** sim skeleton accepted (frames + elliptical two-body)  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — `dotnet test` 21 sim + 44 data green; next brief is ORBIT bridge + rails step.
+**Prior:** hyperbola + synthetic SOI accepted
 
 ## 1. Paths added/changed
-
-### Changed
-
-| Path | Change |
-|---|---|
-| `sim/Orbit/TwoBody.cs` | Hyperbola state↔elements + propagate; `ExcessSpeed`, `SpecificEnergy`, `ReelementiseAbout`; ellipse path preserved |
-| `sim/README.md` | Hyperbola + SOI notes |
-| `README.md` | (status table if still accurate from prior) |
 
 ### Added
 
 | Path | Role |
 |---|---|
-| `sim/Bodies/BodyRecord.cs` | Id, μ, R_SOI, ParentId |
-| `sim/Bodies/SphereOfInfluence.cs` | `SelectDominant`, `TransitionToBody` |
-| `tests/Periapsis.Sim.Tests/HyperbolaTests.cs` | Round-trip, \(v_\infty\)/energy, outbound propagate |
-| `tests/Periapsis.Sim.Tests/SphereOfInfluenceTests.cs` | P/C hierarchy, enter/exit, continuous re-elementise |
+| `sim/Config/OrbitConfigMap.cs` | `ORBIT` node ↔ `OrbitalElements` (parse/write, §12.5 order) |
+| `sim/Vessel/RailsVessel.cs` | Dominant id + elements + UT; factory from ORBIT text/node |
+| `sim/Vessel/RailsPropagator.cs` | `Step`: propagate → SOI select → re-elementise |
+| `tests/.../OrbitConfigMapTests.cs` | Units + parse/write round-trip (snippets only) |
+| `tests/.../RailsStepTests.cs` | ¼-period ellipse, SOI cross, hyperbola smoke, zero-Δt |
 
-### Conventions
+### Changed
 
-- Hyperbolic \(a < 0\), \(e > 1\); mean anomaly via hyperbolic anomaly \(F\).
-- SOI tests: parent at origin, **child fixed offset** in parent-inertial (no ephemeris).
-- Internal angles still radians; save-boundary ° helpers unchanged.
+| Path | Change |
+|---|---|
+| `sim/Periapsis.Sim.csproj` | Project reference → `data` (config types only) |
+| `sim/README.md` | Layering, ORBIT, rails frame notes |
+| `README.md` | Status rows |
 
 ## 2. How to test
 
@@ -37,29 +31,28 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-No install path. Synthetic μ (Earth-like textbook for hyperbola; separate synthetic P/C μ for SOI).
+No install. Synthetic catalogue: parent id=1, child id=2, fixed child offset (as prior SOI fixture).
 
-Expected: prior data tests + prior ellipse tests + new hyperbola + SOI tests all green.
+**Counts (this report):** data 44 + sim 32 = 76, all green.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Stock body μ / R_SOI | `docs/09` §1.2 | Still open; synthetic only. |
-| SOI hysteresis | `docs/09` §2.3 | `[H]` — not implemented. |
-| Parabolic \(e \approx 1\) | `docs/09` §2.2 | Explicitly rejected; universal-variable path not built. |
-| Sibling / multi-moon depth ties | `docs/09` §2.3 | Brief limited to one parent + one child. |
-| Body velocity on transition | `docs/09` §2.3 | API accepts body velocity; fixed-offset fixture uses zero. |
+| Stock body μ / REF table | `docs/09` §1.2 | Still open; `REF` binds to **synthetic** `BodyRecord.Id` only. |
+| Body ephemeris while rails-stepping | `docs/09` §2.3 | Caller supplies positions; no built-in moon motion. |
+| SOI hysteresis | `docs/09` §2.3 `[H]` | Not implemented. |
+| Physics mode / warp thresholds | `docs/09` §2.4 | Rails only this brief. |
+| Full `VESSEL`/`GAME` save load | `docs/01` §12.4 | Only `ORBIT` node mapped. |
 
 ## 4. Skipped
 
-- Stretch A (second child / siblings)  
-- Stretch B (`ORBIT` DTO from config)  
-- Stretch C (rails step loop)  
+- Stretch A (multi-step rails loop)  
+- Stretch B (sibling moons)  
+- Stretch C (impulsive Δv)  
 - Atmosphere, aero, thermal, resources  
 - Unity  
-- Stock catalogue load  
 - Residual `.mu`  
-- Observation queue  
+- Career save load  
 
 Primary acceptance only.

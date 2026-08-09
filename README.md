@@ -70,5 +70,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Sim frames + camera projection | float64 vectors; pure f32 project |
 | Two-body ellipse + hyperbola | state ↔ elements, on-rails; synthetic μ |
 | Synthetic SOI domain | BodyRecord + deepest-SOI select + re-elementise |
+| ORBIT config bridge | `OrbitConfigMap` via `data` config types |
+| Rails vessel step | propagate + SOI re-select |
 
 See **`STATUS.md`** for the latest implementer report.
