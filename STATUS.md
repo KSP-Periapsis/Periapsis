@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (save write-back + undock)  
 **Date:** 2026-08-09  
 **Prior:** multi-vessel world + dock capture accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 65 data + 156 sim green; next brief is simple thermal heating.
 
 ## 1. Paths added/changed
 

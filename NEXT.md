@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** multi-vessel world + dock capture — **accepted** (`STATUS.md`; 65 data + 153 sim green).
+**Previous brief:** save write-back + undock — **accepted** (`STATUS.md`; 65 data + 156 sim green).
 
 ---
 
@@ -13,91 +13,87 @@
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Keep **all existing tests green**.
-7. Prefer small commits.
-8. Save write-back is **partial** (vessels + ORBIT), not full career `GAME`.
+6. Thermal model is **synthetic engineering** — do not claim stock heating fidelity (`docs/09` thermal section is config-shaped; this brief uses simple closed-form rates).
+7. Keep **all existing tests green**.
+8. Prefer small commits.
 
 ---
 
 ## Already done
 
-| Area | Notes |
-|---|---|
-| `World` advance, FromFlightSave, TryDock, FindDockablePairs | `sim/World/World.cs` |
-| Flight vessel extract, docking proximity | `sim/Save/`, `DockingProximity` |
-| OrbitConfigMap write | `OrbitConfigMap` |
-
----
-
-## Primary task — save write-back + undock
+World/dock/undock/save partial, craft pipeline, atmosphere+drag, full orbital stack.  
+This brief adds **simple heating/cooling** on the physics path.
 
 ### Read
 
-1. `docs/01` §12.4–§12.5 (VESSEL / ORBIT shape)  
-2. Existing `World`, `FlightVesselSnapshot`, `OrbitConfigMap`, `ConfigWriter`
+1. `docs/09-simulation-core.md` §2.5–§2.7 (atmosphere exists; thermal principles — use only as *motivation*, implement the simple model below)  
+2. Existing `ExponentialAtmosphere`, `PhysicsIntegrator` / `FlightSession` / `PoweredPhysics`
 
-### 1) Export vessels to config text **[required]**
+---
 
-```text
-World.ToFlightStateTree() → Config tree
-// or ToFlightSaveText() → string
-```
+## Primary task — simple thermal state
 
-Minimum content:
+### 1) Thermal properties **[required]**
 
 ```text
-FLIGHTSTATE
-{
-	// optional: UT or similar if you store it as a pair
-	VESSEL
-	{
-		name = ...
-		sit = ...   // optional; raw string if present on snapshot, else omit or Bound/Escape mapping — document
-		ORBIT { SMA... REF }   // via OrbitConfigMap, §12.5 field order
-		PART
-		{
-			name = ...
-		}
-		// one PART per known part name, or a single placeholder PART if none
-	}
-}
+ThermalProfile
+  HeatCapacity     // J/K  (or J/(kg·K) * mass — pick one, document)
+  RadiatingArea    // m²
+  Emissivity       // 0–1
+  MaxTemperature   // K; failure threshold
+  Absorptivity?    // optional, default = emissivity
 ```
-
-Round-trip test:
-
-1. Parse fixture with two vessels → World  
-2. Export → parse again with `FlightSave.FindVessels`  
-3. Same vessel count; SMA/ECC/REF match within tolerance; part name lists match  
-
-Optional wrap with outer `GAME { }` — if you do, document; `FindVessels` should still find nested VESSELs.
-
-### 2) Undock **[required]**
 
 ```text
-World.Undock(vesselIndex, fractionMass = 0.5, separationDistance)
-  → UndockResult
+ThermalState
+  Temperature      // K
+  IsFailed         // true if T exceeded Max at any step (sticky)
 ```
 
-Synthetic policy (document):
+### 2) Heat rates (synthetic) **[required]**
 
-1. Vessel must have inventory mass or at least be splittable; if only one “logical” docked blob, allow undock anyway by cloning orbit.  
-2. Create vessel B:  
-   - Mass/inventory split: dry mass × fraction to B (keep A dry > 0); tanks split by amount × fraction or give B empty tanks — **prefer** proportional amount split on each tank.  
-3. Place B’s state: same elements initially, then offset position along a separation direction (e.g. orbit normal or radial) by `separationDistance`, re-elementise B (and optionally A if you adjust mass only).  
-4. Both remain in World; count +1.
+Over a step, net power (W):
 
-If inventory missing, still spawn B with same orbit + positional offset and re-elementise.
+\[
+\begin{align}
+P_{\mathrm{conv}} &= k_{\mathrm{conv}} \,\rho \,\|v\|^3 \cdot A_{\mathrm{ref}} \\
+P_{\mathrm{rad}} &= -\varepsilon \,\sigma \, A_{\mathrm{rad}} \, T^4 \\
+P_{\mathrm{solar}} &= 0 \quad \text{(omit unless stretch)}
+\end{align}
+\]
+
+- \(\sigma = 5.670374419\times10^{-8}\) W·m⁻²·K⁻⁴  
+- \(k_{\mathrm{conv}}\): design constant (document default used in tests)  
+- \(\rho\) from atmosphere sample at altitude; 0 in vacuum  
+- \(v\): body-relative speed (same as drag)  
+- \(A_{\mathrm{ref}}\): use aero reference area or thermal radiating area — document  
+
+Temperature update (explicit Euler is OK):
+
+\[
+T \leftarrow T + \frac{(P_{\mathrm{conv}}+P_{\mathrm{rad}})\,\Delta t}{C}
+\]
+
+Clamp \(T \ge T_{\min}\) (e.g. 3 K or 4 K space floor — document).  
+If \(T > T_{\max}\), set `IsFailed = true` (do not require destroying the vessel).
+
+### 3) Wire into physics **[required]**
+
+- Optional thermal on `PhysicsStep` / session advance (when atmosphere or always with rad in vacuum).  
+- Drag/thrust unchanged.  
+- Handoff: overheating does not block rails unless you document otherwise (prefer **no block**).
 
 **Tests:**
 
-1. After successful dock (count 1), undock → count 2.  
-2. Both vessels have finite elements; relative distance ≥ separation × 0.5 (or ≥ separation if you only move B).  
-3. Mass conservation: m_A + m_B ≈ m_combined (if inventories used).  
-4. Export after undock still round-trips vessel count.
+1. Vacuum, hot T: temperature decreases (radiation).  
+2. Dense air, high speed: temperature increases vs same state in vacuum over equal time.  
+3. Extreme \(k_{\mathrm{conv}}\) or speed: reaches `IsFailed`.  
+4. Low speed / vacuum: no false fail in short smoke.  
+5. All prior tests green.
 
-### 3) Docs
+### 4) Docs
 
-Update `sim/README.md`: write-back coverage, undock policy.
+`sim/README.md`: formulae, constants, not stock.
 
 ### Acceptance
 
@@ -112,19 +108,19 @@ No install.
 
 ## Stretch (at most one)
 
-**A.** CLI `--mode sfs-vessels --root`  
-**B.** Momentum-weighted dock (revisit)  
-**C.** `sit` string from `OrbitSituation` when exporting
+**A.** Simple solar heating term \(P = \alpha A S\) with synthetic solar constant when “sun-facing” flag true.  
+**B.** CLI sfs-vessel count.  
+**C.** Export `sit` from `OrbitSituation` on write-back.
 
 ---
 
 ## Out of scope
 
-- Full career fields (contracts, funding, …)  
-- Soft-dock ports / orientation  
-- Jointed vessels  
+- Stock `Physics.cfg` thermal integration / shock temperature tables  
+- Ablator resource consume  
+- Multi-part thermal conduction graph  
+- Shader `_TemperatureColor` binding (presentation later)  
 - Unity  
-- Stock body catalogue  
 - Residual `.mu`  
 
 ---
