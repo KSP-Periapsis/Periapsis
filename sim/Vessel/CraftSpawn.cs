@@ -1,6 +1,8 @@
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
 
@@ -13,7 +15,9 @@ public readonly record struct CraftSpawnResult(
     RailsVessel Vessel,
     ResourceInventory Inventory,
     double DryMass,
-    int PartCount);
+    int PartCount,
+    CraftAssembly? Assembly,
+    Vec3? AssemblyCentreOfMass);
 
 /// <summary>
 /// Smoke bridge: craft document + part catalogue → single circular rails vessel.
@@ -24,15 +28,17 @@ public static class CraftSpawn
     /// <summary>
     /// Circular orbit at altitude <paramref name="altitudeAboveSurface"/> above
     /// <see cref="BodyRecord.EquatorialRadius"/>. Requires body radius.
+    /// When <paramref name="useAssemblyCom"/> is true, builds <see cref="CraftAssembly"/> and
+    /// records CoM (orbit still places the single point-mass vessel at radius \(R+h\); CoM is assembly bookkeeping).
     /// </summary>
-    /// <exception cref="InvalidOperationException">Missing catalogue parts (default) or mass ≤ 0.</exception>
     public static CraftSpawnResult ToCircularOrbit(
         CraftDocument craft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         BodyRecord body,
         double altitudeAboveSurface,
         double universalTime,
-        bool allowMissingParts = false)
+        bool allowMissingParts = false,
+        bool useAssemblyCom = false)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -47,7 +53,8 @@ public static class CraftSpawn
             body,
             radiusFromCentre: R + altitudeAboveSurface,
             universalTime,
-            allowMissingParts);
+            allowMissingParts,
+            useAssemblyCom);
     }
 
     /// <summary>Circular orbit at absolute radius from body centre.</summary>
@@ -57,7 +64,8 @@ public static class CraftSpawn
         BodyRecord body,
         double radiusFromCentre,
         double universalTime,
-        bool allowMissingParts = false)
+        bool allowMissingParts = false,
+        bool useAssemblyCom = false)
     {
         ArgumentNullException.ThrowIfNull(craft);
         ArgumentNullException.ThrowIfNull(partCatalogue);
@@ -73,8 +81,15 @@ public static class CraftSpawn
             throw new InvalidOperationException(
                 "Craft parts missing from catalogue: " + string.Join(", ", est.MissingNames));
 
-        // Dry mass for inventory: catalogue sum; if zero (all mass keys absent), fall back to 1 kg placeholder
-        // so ResourceInventory construction succeeds — pure rails does not use mass for motion.
+        CraftAssembly? assembly = null;
+        Vec3? com = null;
+        if (useAssemblyCom)
+        {
+            assembly = CraftAssembly.Build(craft, partCatalogue);
+            com = assembly.CentreOfMass;
+            // Still one point-mass vessel: CoM is recorded; orbital radius is for the vessel CoM on rails.
+        }
+
         var dryMass = est.TotalMass > 0 ? est.TotalMass : 1.0;
         var inventory = new ResourceInventory(dryMass);
 
@@ -89,7 +104,7 @@ public static class CraftSpawn
             BodyRefId: body.Id);
 
         var vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
-        return new CraftSpawnResult(vessel, inventory, dryMass, craft.Parts.Count);
+        return new CraftSpawnResult(vessel, inventory, dryMass, craft.Parts.Count, assembly, com);
     }
 
     /// <summary>Overload using <see cref="PartCatalogue.ByName"/>.</summary>
@@ -99,10 +114,12 @@ public static class CraftSpawn
         BodyRecord body,
         double altitudeAboveSurface,
         double universalTime,
-        bool allowMissingParts = false)
+        bool allowMissingParts = false,
+        bool useAssemblyCom = false)
     {
         ArgumentNullException.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
-            craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime, allowMissingParts);
+            craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
+            allowMissingParts, useAssemblyCom);
     }
 }

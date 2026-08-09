@@ -13,7 +13,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 
 | Area | Namespace / types |
 |---|---|
-| Vectors + camera projection | `Math.*`, `Frames.*` |
+| Vectors + camera projection | `Math.*` (Vec3, Quat, Pose), `Frames.*` |
 | Two-body ellipse + hyperbola | `Orbit.TwoBody` |
 | Time to true anomaly | `Orbit.TrueAnomalyTiming` |
 | Synthetic body + SOI | `Bodies.*` |
@@ -24,6 +24,7 @@ Headless simulation core. **Float64 authoritative state; no engine types** (ADR-
 | Body catalogue from config | `Config.BodyCatalogueConfig` |
 | On-rails vessel | `Vessel.RailsVessel` |
 | Craft → circular rails spawn | `Vessel.CraftSpawn` (point mass only) |
+| Craft assembly / CoM | `Craft.CraftAssembly` (rigid bookkeeping) |
 | Step / multi-step / Δv / manoeuvre | `Vessel.RailsPropagator`, `ManoeuvreNode` |
 | Preview manoeuvre | `RailsPropagator.PreviewManoeuvre` (same core as Execute) |
 | Coplanar Hohmann | `Orbit.HohmannTransfer`, `Vessel.HohmannPlanner` |
@@ -88,14 +89,20 @@ T_t=\pi\sqrt{a_t^3/\mu}
 
 Positive Δv = prograde. Inward transfers produce negative (retrograde) components. Equal radii rejected.
 
-### Craft spawn (point-mass rails only)
+### Craft assembly + spawn (point-mass rails only)
 
-`CraftSpawn.ToCircularOrbit(craft, partCatalogue, body, altitude, ut)`:
+`CraftAssembly.Build(craft, catalogue?)` — rigid snapshot from craft `pos`/`rot` (missing → origin / identity).  
+CoM: mass-weighted over parts with positive catalogue mass; if none, average of positions.
+
+`CraftSpawn.ToCircularOrbit(..., useAssemblyCom: false)` (default):
 
 - Resolves craft instance ids via `GetPartName` → catalogue; **fails** if any type is missing (unless `allowMissingParts`).
 - Dry mass from `CraftMassEstimate` → `ResourceInventory` (rails motion does not use mass).
 - Single circular orbit: \(a = R + h\), \(e = 0\), dominant body = `body.Id`.
-- **Not** multi-body structural craft / joints / attachment assembly.
+
+When `useAssemblyCom: true`, also builds assembly and records CoM; vessel remains one point-mass at radius \(R+h\).
+
+**Not** multi-body joint flex / attachment snap. Quat craft order: **x,y,z,w**.
 
 ### Relative phase (coplanar circular)
 

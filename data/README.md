@@ -14,7 +14,7 @@ Clean-room **format loaders** (config container, textures, `.mu`). No engine typ
 |---|---|
 | `CraftDocument` | File-scope header pairs + ordered `PART` list |
 | `CraftPart` | `part` id, pairs, opaque child nodes, `link` / `attN` lists |
-| `CraftMassEstimate` | dry-mass sum via part catalogue (no resources) |
+| `CraftMassEstimate` | dry-mass sum; `EstimateWetMass` (+ RESOURCE × density) |
 | `CraftCorpus` | walk/parse `*.craft` for CLI reporting |
 
 ```text

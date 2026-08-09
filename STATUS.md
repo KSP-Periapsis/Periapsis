@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (attachment nodes + craft orbit spawn)  
+**Brief:** `NEXT.md` (craft assembly poses + centre of mass)  
 **Date:** 2026-08-09  
-**Prior:** PART catalogue + craft dry mass + CLI accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-09) — 64 data + 128 sim green; next brief is craft assembly poses + CoM.
+**Prior:** attachment nodes + craft orbit spawn accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,26 +11,27 @@
 
 | Path | Role |
 |---|---|
-| `data/Parts/AttachmentNode.cs` | node_stack_* / node_attach parse |
-| `sim/Vessel/CraftSpawn.cs` | craft → circular point-mass RailsVessel |
-| `tests/.../AttachmentNodeTests.cs` | 6/7-field, whitespace, ignore non-nodes |
-| `tests/.../CraftSpawnTests.cs` | circular spawn, mass, missing fail |
+| `sim/Math/Quat.cs` | unit quat; craft x,y,z,w; rotate/compose |
+| `sim/Math/Pose.cs` | position + rotation compose |
+| `sim/Craft/CraftAssembly.cs` | poses + CoM bookkeeping |
+| `tests/.../QuatPoseTests.cs` | identity, 90°, compose, parse |
+| `tests/.../CraftAssemblyTests.cs` | CoM fixtures + CoM spawn |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `data/Parts/PartDefinition.cs` | `GetAttachmentNodes()` |
-| `data/README.md` | attachment node note |
-| `sim/README.md` | craft spawn = point mass only |
+| `data/Craft/CraftMassEstimate.cs` | `EstimateWetMass` |
+| `sim/Vessel/CraftSpawn.cs` | `useAssemblyCom`; result includes assembly/CoM |
+| `sim/README.md` / `data/README.md` | assembly + wet mass notes |
 | `README.md` | status row |
 
 ### Policies
 
-- Attachment: first 3 = position, next 3 = direction, optional 7th = size class.
-- Spawn fails on missing catalogue names (default).
-- `ToCircularOrbit` requires body equatorial radius; `ToCircularOrbitRadius` for absolute \(a\).
-- Mass stored on inventory; pure rails does not use mass for motion.
+- Craft `rot` = **x,y,z,w**. Missing pos/rot → origin / identity.
+- CoM: mass-weighted positive catalogue masses; else average positions; else origin.
+- `useAssemblyCom: false` default preserves prior spawn behaviour.
+- Wet mass: skip unknown resource names (list them); dry still from parts.
 
 ## 2. How to test
 
@@ -41,19 +42,19 @@ dotnet test Periapsis.sln
 
 No install.
 
-**Counts:** data 64 + sim 128 = **192** (prior 60+124; +4 attachment, +4 spawn).
+**Counts:** data 65 + sim 137 = **202**.
 
 ## 3. Doc gaps
 
 | Topic | Doc ref | Note |
 |---|---|---|
-| Attachment compatibility | docs/01 §9 | Out of scope. |
-| Multi-body craft joints | — | Out of scope. |
+| Joint flex / snap rules | docs/01 §9 | Out of scope. |
+| Stock mass/density units | — | Sum as written. |
 
 ## 4. Skipped
 
-- Stretch A (resource propellant on spawn)  
-- Stretch B (CLI catalogue coverage)  
-- Stretch C (Hohmann after spawn)  
+- Stretch A (link-order poses)  
+- Stretch B (CLI histogram)  
+- Stretch C (Hohmann after CoM spawn)  
 
 Primary acceptance only.
