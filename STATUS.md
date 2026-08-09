@@ -2,7 +2,8 @@
 
 **Brief:** `NEXT.md` (simple atmosphere sample + drag force)  
 **Date:** 2026-08-09  
-**Prior:** resources + rocket-equation thrust accepted
+**Prior:** resources + rocket-equation thrust accepted  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — 92 sim + 44 data green; next brief is staging + ascent smoke.
 
 ## 1. Paths added/changed
 
