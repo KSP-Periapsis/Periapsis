@@ -1,7 +1,8 @@
 # STATUS — implementer report
 
 **Brief:** `NEXT.md` (sim skeleton: frames + Kepler)  
-**Date:** 2026-08-09
+**Date:** 2026-08-09  
+**Orchestrator:** primary acceptance **OK** (2026-08-09) — `dotnet test` 12 sim + 44 data green; next brief is hyperbolic + synthetic SOI.
 
 ## 1. What was implemented
 
