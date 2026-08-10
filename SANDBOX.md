@@ -45,18 +45,30 @@ A free-play session can:
 | F2 | **Rails time warp** | Operator control for long coasts | **done** |
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **done** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | **done** |
-| F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **next** |
+| F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **done** |
 | — | Stock µ, full flow, joints, Unity, career, science, missions | After free-play sandbox | **after** |
+
+**Sandbox free-play complete (F1–F5).**
+
+Definition of done check:
+
+1. Surface/pad or orbit spawn — F1 + default orbit.  
+2. Rails/physics free-play under operator flags — existing Headless.  
+3. Stage / decouple free vessel — F3 + staging.  
+4. Multi-body SOI free flight — F4.  
+5. Dock / undock free vessels — existing.  
+6. Partial flight save/load — existing.  
+7. Session status telemetry — F5 (`FormatStatusBlock`, no objectives).
 
 ---
 
 ## Already in place (free-play building blocks)
 
-Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI body-change print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate.
+Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI body-change print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate, surface spawn, rails warp, decouple, multi-body layout, session status.
 
-**Tests:** update via latest `STATUS.md` (F1–F2 complete; see STATUS counts).
+**Tests:** see latest `STATUS.md`.
 
-Headless is already a free-play **tool** (flags only). We keep it that way — more controls, not mission content.
+Headless is a free-play **tool** (flags only). No mission content.
 
 ---
 

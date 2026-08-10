@@ -73,6 +73,8 @@ dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decoup
 # multi-body free-play: moon LEO / place near moon SOI (not a mission)
 dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
 dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
+# free-play status telemetry on stderr (start + end); suppress with --no-status
+dotnet run --project tools/Headless -- --steps 5 --dt 1
 ```
 
 ## Demo content
@@ -160,6 +162,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Rails time warp | `--warp` free-play (rails only; sim dt×rate) |
 | Free-play decouple | `--decouple-at` debris split (no prior dock) |
 | Multi-body free-play | demo layout; `--body 3`; `--near-body 3` |
+| Session status | start/end telemetry (`--no-status` to suppress) |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |
@@ -167,5 +170,5 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless craft path | demo craft spawn; wet mass print |
 
 See **`STATUS.md`** for the latest implementer report.  
-See **`SANDBOX.md`** for the free-play sandbox finish plan (no missions/career/science).  
-See **`NEXT.md`** for the active implementer brief (F5: session status telemetry).
+See **`SANDBOX.md`** for the free-play sandbox finish plan (F1–F5 complete; no missions/career/science).  
+See **`NEXT.md`** for the active implementer brief.

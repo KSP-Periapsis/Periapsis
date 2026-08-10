@@ -106,6 +106,7 @@ public static class Program
         var decoupleFraction = 0.5;
         var decoupleSep = 10.0;
         int? nearBodyId = null;
+        var printStatus = true;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -235,6 +236,9 @@ public static class Program
                     break;
                 case "--near-body" when i + 1 < args.Length:
                     nearBodyId = int.Parse(args[++i]);
+                    break;
+                case "--no-status":
+                    printStatus = false;
                     break;
                 case "-h":
                 case "--help":
@@ -523,6 +527,10 @@ public static class Program
         if (hohmannToAlt is not null)
             session.ExecuteHohmannToAltitude();
 
+        // Free-play telemetry envelope (stderr); sample lines stay on stdout.
+        if (printStatus)
+            Console.Error.WriteLine(session.FormatStatusBlock());
+
         for (var s = 0; s < steps; s++)
         {
             session.Step(dt);
@@ -535,6 +543,9 @@ public static class Program
 
         if (savePath is not null)
             session.SaveFlightState(savePath);
+
+        if (printStatus)
+            Console.Error.WriteLine(session.FormatStatusBlock());
 
         return 0;
     }
@@ -589,11 +600,13 @@ public static class Program
               --decouple-fraction F  Mass fraction to new vessel (default 0.5)
               --decouple-sep M    Radial separation metres (default 10)
               --near-body ID      Free-play place primary on circular orbit about body ID (e.g. 3 moon)
+              --no-status         Suppress start/end status telemetry blocks (default: print)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             Multi-body free-play: full demo hierarchy with static centres (root/planet/moon); --body 3 for moon LEO.
             --near-body 3: free-play SOI placement about moon (not a mission).
+            Status blocks (stderr): free-play telemetry only — no objectives/missions.
             --load exclusive with --craft / --probe / --target-alt / --physics.
             --surface free-play only (not a mission); incompatible with --dv-*, --hohmann-to-alt, --target-alt, --load.
             Surface physics burn aims radial-out (“up”). Default without --surface: circular orbit at --alt.
@@ -1448,6 +1461,122 @@ public sealed class HeadlessSession
         _lastAnnouncedMode = _flight.Mode;
         var label = _flight.Mode == FlightMode.Rails ? "rails" : "physics";
         Console.Error.WriteLine($"mode: {label}");
+    }
+
+    /// <summary>
+    /// Free-play session telemetry block (no objectives / scores / mission language).
+    /// Stable indented key=value lines for tests and operator glance.
+    /// </summary>
+    public string FormatStatusBlock()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("status:");
+
+        var mode = "Rails";
+        if (_physicsMode)
+        {
+            mode = _flight?.Mode == FlightMode.Physics ? "Physics" : "Rails";
+        }
+
+        var ut = CurrentUniversalTime;
+        sb.Append(CultureInfo.InvariantCulture, $"  ut={ut:F3} vessels={VesselCount} mode={mode} warp={_warpRate:G}");
+        sb.AppendLine();
+
+        if (_world.Vessels.Count > 0)
+        {
+            var v = _world.Vessels[0].Vessel;
+            int bodyId;
+            StateVector rel;
+            double bodyR;
+            double muDom;
+
+            if (_physicsMode && _flight?.Mode == FlightMode.Physics && _flight.ActivePhysics is PhysicsState phys)
+            {
+                bodyId = phys.DominantBodyId;
+                rel = phys.RelativeState;
+                muDom = MuOf(bodyId);
+                bodyR = RadiusOf(bodyId);
+            }
+            else if (_physicsMode && _flight?.Rails is RailsVessel rails)
+            {
+                bodyId = rails.DominantBodyId;
+                muDom = MuOf(bodyId);
+                bodyR = RadiusOf(bodyId);
+                rel = rails.RelativeState(muDom);
+            }
+            else
+            {
+                bodyId = v.DominantBodyId;
+                muDom = MuOf(bodyId);
+                bodyR = RadiusOf(bodyId);
+                rel = v.RelativeState(muDom);
+            }
+
+            var alt = rel.Position.Magnitude - bodyR;
+            var sit = _surfaceSpawn && alt < OrbitSituationClassifier.DefaultSurfaceAltitudeThreshold
+                && (!_physicsMode || rel.Velocity.Magnitude < OrbitSituationClassifier.DefaultSurfaceSpeedThreshold)
+                    ? OrbitSituation.Landed
+                    : OrbitSituationClassifier.Classify(muDom, rel, bodyR);
+
+            sb.Append(CultureInfo.InvariantCulture, $"  body={bodyId} sit={sit}");
+            sb.AppendLine();
+
+            if (sit == OrbitSituation.Landed || _surfaceSpawn)
+            {
+                sb.Append(CultureInfo.InvariantCulture,
+                    $"  alt={alt:F1} speed={(_surfaceSpawn && !_physicsMode ? 0.0 : rel.Velocity.Magnitude):F3}");
+                sb.AppendLine();
+            }
+            else
+            {
+                var el = CurrentElements;
+                if (el is OrbitalElements o && o.SemiMajorAxis > 0 && o.Eccentricity < 1)
+                {
+                    sb.Append(CultureInfo.InvariantCulture,
+                        $"  sma={o.SemiMajorAxis:F1} e={o.Eccentricity:F6} alt={alt:F1}");
+                }
+                else
+                {
+                    sb.Append(CultureInfo.InvariantCulture, $"  sma=n/a e=n/a alt={alt:F1}");
+                }
+
+                sb.AppendLine();
+            }
+        }
+        else
+        {
+            sb.AppendLine("  body=n/a sit=n/a");
+            sb.AppendLine("  sma=n/a e=n/a alt=n/a");
+        }
+
+        if (Mass is double m)
+        {
+            double? prop = null;
+            if (_inventory is not null && _thruster is not null)
+                prop = _inventory.PropellantMass(_thruster.PropellantName);
+            else if (_inventory is not null && _inventory.Tanks.Count > 0)
+            {
+                double sum = 0;
+                foreach (var t in _inventory.Tanks)
+                    sum += t.ContentsMass;
+                prop = sum;
+            }
+
+            if (prop is double p)
+                sb.Append(CultureInfo.InvariantCulture, $"  mass={m:F6} prop={p:F6}");
+            else
+                sb.Append(CultureInfo.InvariantCulture, $"  mass={m:F6}");
+            sb.AppendLine();
+        }
+        else
+        {
+            sb.AppendLine("  mass=n/a");
+        }
+
+        if (_thermal is ThermalState th)
+            sb.AppendLine(CultureInfo.InvariantCulture, $"  temp={th.Temperature:F2}");
+
+        return sb.ToString().TrimEnd();
     }
 
     public string FormatLine()

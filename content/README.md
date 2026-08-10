@@ -39,6 +39,20 @@ dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
 
 `--near-body 3` re-places primary on a circular free-play orbit about the moon (not a mission / guided intercept).
 
+### Session status (telemetry only)
+
+By default Headless prints a **status** block to **stderr** at start and end of a run (not a mission checklist):
+
+```text
+status:
+  ut=… vessels=… mode=… warp=…
+  body=… sit=…
+  sma=… e=… alt=…
+  mass=… prop=…
+```
+
+Use `--no-status` to suppress. Sample orbit lines remain on **stdout**.
+
 ## Parts (`demo-parts.cfg`)
 
 | Name | Mass (kg) | Extra |
