@@ -143,18 +143,16 @@ namespace Periapsis.UnityIntegration
                         continue;
 
                     var catalogue = Periapsis.Data.Parts.PartCatalogue.FromConfigFile(result.File);
-                    foreach (var kvp in catalogue.ByName)
+                    
+                    // Check if this config file has any PART with a model key
+                    // (some files only contain internal/structural parts with no model)
+                    if (!ConfigFileHasAnyModel(result.File))
+                        continue;
+                    
+                    foreach (var partName in catalogue.ByName.Keys)
                     {
-                        var partName = kvp.Key;
-                        if (_availableParts.Contains(partName))
-                            continue;
-
-                        // Check if this part has a model key in its PART node
-                        // (some parts are internal/structural with no model)
-                        if (!PartHasModel(result.File, partName))
-                            continue;
-
-                        _availableParts.Add(partName);
+                        if (!_availableParts.Contains(partName))
+                            _availableParts.Add(partName);
                     }
                 }
                 catch
@@ -184,23 +182,19 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Check if a part has a "model" key in its PART node.
-        /// Parts without models (internal/structural) can't be rendered.
+        /// Check if a config file has any PART node with a "model" key.
+        /// Files without any models (internal/structural) can't contribute renderable parts.
         /// </summary>
-        private static bool PartHasModel(Periapsis.Data.Config.ConfigFile configFile, string partName)
+        private static bool ConfigFileHasAnyModel(Periapsis.Data.Config.ConfigFile configFile)
         {
             foreach (var node in configFile.Nodes)
             {
                 if (node.Name != "PART")
                     continue;
 
-                // Check if this PART node's name matches
-                var nameVals = node.GetValues("name");
-                if (nameVals.Count > 0 && nameVals[0] == partName)
-                {
-                    var modelVals = node.GetValues("model");
-                    return modelVals.Count > 0 && !string.IsNullOrEmpty(modelVals[0]);
-                }
+                var modelVals = node.GetValues("model");
+                if (modelVals.Count > 0 && !string.IsNullOrEmpty(modelVals[0]))
+                    return true;
             }
             return false;
         }
