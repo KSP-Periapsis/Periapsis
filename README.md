@@ -68,6 +68,8 @@ dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosp
 # free-play rails time warp (operator control; not a mission timer)
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
+# free-play decouple → debris vessel (no prior dock; not mission undock)
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
 ```
 
 ## Demo content
@@ -153,6 +155,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless thermal | `--thermal` on physics (synthetic profile) |
 | Free-play surface spawn | `--surface` pad (R+2 m, v≈0); sit=Landed |
 | Rails time warp | `--warp` free-play (rails only; sim dt×rate) |
+| Free-play decouple | `--decouple-at` debris split (no prior dock) |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |

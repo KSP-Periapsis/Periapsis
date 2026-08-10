@@ -102,6 +102,9 @@ public static class Program
         var useThermal = false;
         var surface = false;
         var warp = TimeWarp.DefaultRate;
+        double? decoupleAt = null;
+        var decoupleFraction = 0.5;
+        var decoupleSep = 10.0;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -220,6 +223,15 @@ public static class Program
                 case "--warp" when i + 1 < args.Length:
                     warp = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--decouple-at" when i + 1 < args.Length:
+                    decoupleAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--decouple-fraction" when i + 1 < args.Length:
+                    decoupleFraction = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--decouple-sep" when i + 1 < args.Length:
+                    decoupleSep = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -272,6 +284,25 @@ public static class Program
         if (undockAt < 0 || undockSep < 0 || undockFraction <= 0 || undockFraction >= 1)
         {
             Console.Error.WriteLine("error: invalid undock-at / undock-sep / undock-fraction (fraction in (0,1)).");
+            return 2;
+        }
+
+        if (decoupleAt is double dAt && dAt < 0)
+        {
+            Console.Error.WriteLine("error: --decouple-at must be ≥ 0.");
+            return 2;
+        }
+
+        if (decoupleSep < 0 || decoupleFraction <= 0 || decoupleFraction >= 1)
+        {
+            Console.Error.WriteLine("error: invalid decouple-sep / decouple-fraction (fraction in (0,1)).");
+            return 2;
+        }
+
+        if (decoupleAt is not null && physics)
+        {
+            Console.Error.WriteLine(
+                "error: --decouple-at requires rails World session (omit --physics).");
             return 2;
         }
 
@@ -392,7 +423,10 @@ public static class Program
             undockSep: undockSep,
             useThermal: useThermal,
             surfaceSpawn: surface,
-            warpRate: warp);
+            warpRate: warp,
+            decoupleAt: decoupleAt,
+            decoupleFraction: decoupleFraction,
+            decoupleSep: decoupleSep);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -546,6 +580,9 @@ public static class Program
               --thermal           Synthetic thermal on --physics path (temp= on sample lines)
               --surface           Free-play pad spawn (R+2 m, v≈0); ignores --alt for radius
               --warp RATE         Rails free-play time warp: sim Δt = dt×RATE (default 1; ≥1, ≤1e6)
+              --decouple-at UT    Free-play split primary into debris vessel (no prior dock; rails)
+              --decouple-fraction F  Mass fraction to new vessel (default 0.5)
+              --decouple-sep M    Radial separation metres (default 10)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
@@ -621,6 +658,10 @@ public sealed class HeadlessSession
     private bool _thermalFailPrinted;
     private readonly bool _surfaceSpawn;
     private readonly double _warpRate;
+    private readonly double? _decoupleAt;
+    private readonly double _decoupleFraction;
+    private readonly double _decoupleSep;
+    private bool _decoupleSucceeded;
 
     public HeadlessSession(
         World world,
@@ -660,7 +701,10 @@ public sealed class HeadlessSession
         double undockSep = 10,
         bool useThermal = false,
         bool surfaceSpawn = false,
-        double warpRate = 1)
+        double warpRate = 1,
+        double? decoupleAt = null,
+        double decoupleFraction = 0.5,
+        double decoupleSep = 10)
     {
         _world = world;
         _mu = mu;
@@ -703,6 +747,9 @@ public sealed class HeadlessSession
         _surfaceSpawn = surfaceSpawn;
         TimeWarp.ValidateRate(warpRate);
         _warpRate = warpRate;
+        _decoupleAt = decoupleAt;
+        _decoupleFraction = decoupleFraction;
+        _decoupleSep = decoupleSep;
         if (useThermal)
             _thermal = ThermalState.Create(Program.ThermalInitialTemperature);
         if (world.Vessels.Count > 0)
@@ -733,6 +780,7 @@ public sealed class HeadlessSession
     public bool ThermalEnabled => _useThermal;
     public bool SurfaceSpawn => _surfaceSpawn;
     public double WarpRate => _warpRate;
+    public bool DecoupleSucceeded => _decoupleSucceeded;
     public int VesselCount => _world.Vessels.Count;
     public int? PrimaryBodyId =>
         _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
@@ -803,13 +851,23 @@ public sealed class HeadlessSession
         double undockSep = 10,
         bool useThermal = false,
         bool surfaceSpawn = false,
-        double warpRate = TimeWarp.DefaultRate)
+        double warpRate = TimeWarp.DefaultRate,
+        double? decoupleAt = null,
+        double decoupleFraction = 0.5,
+        double decoupleSep = 10)
     {
         if (useThermal && !physicsMode)
             throw new InvalidOperationException("--thermal requires --physics.");
         if (physicsMode && warpRate != 1.0)
             throw new InvalidOperationException(
                 "Warp rate ≠ 1 requires rails mode (omit --physics).");
+        if (physicsMode && decoupleAt is not null)
+            throw new InvalidOperationException(
+                "--decouple-at requires rails World session (omit --physics).");
+        if (decoupleAt is double dAt && dAt < 0)
+            throw new ArgumentOutOfRangeException(nameof(decoupleAt), "decouple-at must be ≥ 0.");
+        if (decoupleSep < 0 || decoupleFraction <= 0 || decoupleFraction >= 1)
+            throw new ArgumentOutOfRangeException(nameof(decoupleFraction), "decouple fraction in (0,1), sep ≥ 0.");
         TimeWarp.ValidateRate(warpRate);
         if (surfaceSpawn && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
@@ -903,7 +961,8 @@ public sealed class HeadlessSession
                 dvRadial: dvRadial, dvAt: dvAt, hohmannToAlt: hohmannToAlt,
                 tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed,
                 tryUndock: tryUndock, undockAt: undockAt, undockFraction: undockFraction,
-                undockSep: undockSep, useThermal: false, surfaceSpawn: false, warpRate: warpRate);
+                undockSep: undockSep, useThermal: false, surfaceSpawn: false, warpRate: warpRate,
+                decoupleAt: decoupleAt, decoupleFraction: decoupleFraction, decoupleSep: decoupleSep);
             session.LoadSource = fullLoad;
             return session;
         }
@@ -965,7 +1024,8 @@ public sealed class HeadlessSession
             dryMass = spawn.DryMass;
             vesselName = spawn.Vessel.Name ?? craft.Ship;
 
-            world.AddVessel(spawn.Vessel);
+            // Keep wet inventory on World for free-play decouple / dock bookkeeping.
+            world.AddVessel(spawn.Vessel, spawn.Inventory);
 
             if (physicsMode)
             {
@@ -1055,7 +1115,7 @@ public sealed class HeadlessSession
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
-            useThermal, surfaceSpawn, warpRate);
+            useThermal, surfaceSpawn, warpRate, decoupleAt, decoupleFraction, decoupleSep);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -1096,6 +1156,7 @@ public sealed class HeadlessSession
             // Dock before undock so undock-at can run on a later UT after capture.
             TryDockIfEnabled();
             TryUndockIfEnabled();
+            TryDecoupleIfEnabled();
             ReportSoiIfChanged();
             return;
         }
@@ -1500,6 +1561,47 @@ public sealed class HeadlessSession
         Console.Error.WriteLine(
             string.Create(CultureInfo.InvariantCulture,
                 $"undock: ok newIndex={result.NewVesselIndex} vessels={_world.Vessels.Count} UT={ut:F3}"));
+    }
+
+    /// <summary>
+    /// Free-play decouple (no prior dock): once when UT ≥ <c>--decouple-at</c>,
+    /// <see cref="World.Decouple"/> on primary. Does not call <see cref="Staging.ActivateStage"/>.
+    /// Rails World only.
+    /// </summary>
+    public void TryDecoupleIfEnabled()
+    {
+        if (_decoupleSucceeded || _decoupleAt is not double at)
+            return;
+        if (_physicsMode)
+            return;
+
+        var ut = CurrentUniversalTime;
+        if (ut + 1e-12 < at)
+            return;
+        if (_world.Vessels.Count < 1)
+            return;
+
+        var result = _world.Decouple(0, _decoupleFraction, _decoupleSep);
+        if (!result.Success)
+        {
+            Console.Error.WriteLine($"decouple: failed ({result.Reason})");
+            return;
+        }
+
+        _decoupleSucceeded = true;
+        if (_world.Vessels.Count > 0)
+        {
+            var inv = _world.Vessels[0].Inventory;
+            if (inv is not null)
+            {
+                _inventory = inv;
+                Mass = inv.TotalMass;
+            }
+        }
+
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"decouple: ok newIndex={result.NewVesselIndex} vessels={_world.Vessels.Count} UT={ut:F3}"));
     }
 
     /// <summary>

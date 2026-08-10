@@ -110,9 +110,22 @@ dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosp
 
 # free-play rails time warp (operator control — not a mission mechanic)
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
+
+# free-play decouple → new debris vessel (no prior dock required)
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Free-play decouple (`--decouple-at`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--decouple-at` | off | once when sim UT ≥ value, split primary |
+| `--decouple-fraction` | **0.5** | mass fraction to the **new** vessel |
+| `--decouple-sep` | **10** m | radial separation |
+
+Uses `World.Decouple` (bookkeeping mass/orbit split; name suffix `-debris`). **No prior dock** required (unlike `--try-undock`). Does **not** call `Staging.ActivateStage` (use `--activate-stage-at` separately). Rails only. Free-play debris/stage — not a mission undock.
 
 ### Rails time warp (`--warp`)
 

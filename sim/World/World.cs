@@ -234,12 +234,31 @@ public sealed class World
     /// <summary>
     /// Synthetic undock: split inventory (fractionMass to B), clone orbit, offset B along radial
     /// by <paramref name="separationDistance"/>, re-elementise B. A keeps original state.
-    /// Works without inventory (both stay null; B still spawned).
+    /// Works without inventory (both stay null; B still spawned). No prior dock required.
+    /// Bookkeeping only — not joint physics or decoupler Δv.
     /// </summary>
     public UndockResult Undock(
         int vesselIndex,
         double fractionMass = 0.5,
-        double separationDistance = 10.0)
+        double separationDistance = 10.0) =>
+        SplitVessel(vesselIndex, fractionMass, separationDistance, nameSuffix: "-undock");
+
+    /// <summary>
+    /// Free-play decouple: same bookkeeping split as <see cref="Undock"/> without requiring a prior dock.
+    /// New vessel name suffix is <c>-debris</c> (operator free-flight debris/stage, not a mission undock).
+    /// </summary>
+    public UndockResult Decouple(
+        int vesselIndex,
+        double fractionMass = 0.5,
+        double separationDistance = 10.0) =>
+        SplitVessel(vesselIndex, fractionMass, separationDistance, nameSuffix: "-debris");
+
+    /// <summary>Shared mass/orbit split used by undock and free-play decouple.</summary>
+    private UndockResult SplitVessel(
+        int vesselIndex,
+        double fractionMass,
+        double separationDistance,
+        string nameSuffix)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return UndockResult.Fail("vesselIndex out of range");
@@ -271,7 +290,7 @@ public sealed class World
         var posB = stateA.Position + radial * separationDistance;
         var stateB = new StateVector(posB, stateA.Velocity);
         var elB = TwoBody.ElementsFromState(mu, stateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
-        var nameB = (vesselA.Name ?? "Vessel") + "-undock";
+        var nameB = (vesselA.Name ?? "Vessel") + nameSuffix;
         var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
 
         // Split part name lists roughly in half if present
