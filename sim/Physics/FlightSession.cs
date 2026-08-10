@@ -60,6 +60,25 @@ public sealed class FlightSession
     }
 
     /// <summary>
+    /// Start already in physics with a continuous (r,v) state (e.g. free-play pad: v ≈ 0).
+    /// </summary>
+    public static FlightSession FromPhysics(
+        PhysicsState physics,
+        HandoffPolicy? policy = null,
+        string? name = null)
+    {
+        if (physics.Mass <= 0)
+            throw new ArgumentOutOfRangeException(nameof(physics), "Mass must be positive.");
+        return new FlightSession(
+            FlightMode.Physics,
+            rails: null,
+            physics,
+            policy ?? HandoffPolicy.Default,
+            consecutiveCoastSteps: 0,
+            name);
+    }
+
+    /// <summary>
     /// Rails → Physics: sample continuous (r,v) at current UT. Call before continuous thrust.
     /// </summary>
     public FlightSession EnterPhysics(

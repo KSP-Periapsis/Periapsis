@@ -21,7 +21,7 @@ public static class DemoEngineModule
     public const string ModuleName = "demo.engine";
     public const string DefaultResource = "LiquidFuel";
     public const double DefaultIspSeconds = 250;
-    public const double DefaultMassFlowKgPerSec = 0.02;
+    public const double DefaultMassFlowKgPerSec = 0.025;
 
     /// <summary>Fallback thruster matching historical Headless constants.</summary>
     public static SimpleThruster CreateFallbackThruster() =>

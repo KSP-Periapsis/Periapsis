@@ -34,7 +34,7 @@ Atmosphere fields on body 2 are demo design values for aero/thermal smokes, not 
 | `name` | must be `demo.engine` | `demo.engine` |
 | `resource` | propellant name | `LiquidFuel` |
 | `isp` | specific impulse (s) | `250` |
-| `massFlow` | ṁ (kg/s) | `0.02` |
+| `massFlow` | ṁ (kg/s) | `0.025` (enough thrust-to-weight for free-play pad loft) |
 
 Headless physics uses the **first** such module in craft PART order. If none, falls back to the same numbers with a stderr warning.
 
@@ -103,9 +103,27 @@ dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-al
 
 # synthetic thermal (physics only; not stock curves)
 dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
+
+# free-play surface/pad spawn (not a mission/scenario)
+dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
+dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Surface / pad free-play (`--surface`)
+
+| Item | Policy |
+|---|---|
+| Position | `R + 2 m` pad clearance on +X (toy pad, **non-rotating** body) |
+| Velocity | ≈ 0 relative to body centre |
+| `--alt` | Ignored for spawn radius when `--surface` is set |
+| Default without flag | Circular orbit at `--alt` (unchanged) |
+| Physics burn aim | **Radial-out** (“up”) while firing |
+| Situation | `sit=Landed` when alt &lt; 50 m and speed &lt; 5 m/s |
+| Incompatible | `--dv-*`, `--hohmann-to-alt`, `--target-alt`, `--load` |
+
+This is a **spawn mode only** — not a mission or scenario.
 
 ### Thermal (`--thermal`)
 

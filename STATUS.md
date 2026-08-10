@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (`forbidsMod` + Headless `--thermal`)  
+**Brief:** `NEXT.md` (F1 free-play surface / pad spawn)  
 **Date:** 2026-08-10  
-**Prior:** undock + SOI report accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 231 sim green; next brief starts **sandbox mode** (scenario pack).
+**Prior:** forbidsMod + thermal accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,44 +11,43 @@
 
 | Path | Role |
 |---|---|
-| `content/fixtures/forbidsmod-patch.cfg` | `forbidsMod = StockLikePack` fixture |
-| `tests/.../HeadlessThermalTests.cs` | thermal requires physics; finite temp |
+| `tests/.../SurfaceSpawnTests.cs` | ToSurface, Headless loft, incompatibilities, Landed |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `data/Patch/PatchDocument.cs` | parse `forbidsMod` (same rules as needsMod) |
-| `data/Patch/PatchEngine.cs` | skip when any forbidden mod is present |
-| `data/README.md` | forbidsMod + interaction with needsMod |
-| `tools/Headless/Program.cs` | `--thermal`; synthetic profile; `temp=` lines |
-| `tests/.../PatchEngineTests.cs` | forbids present/absent + needs+forbids matrix |
-| `README.md`, `content/README.md` | thermal CLI + profile constants |
+| `sim/Vessel/CraftSpawn.cs` | `ToSurface`, `SurfacePhysicsState`, pad clearance 2 m |
+| `sim/Orbit/OrbitSituation.cs` | `Landed` + surface-aware classify |
+| `sim/Resources/SimpleThruster.cs` | `aimRadialOut` for pad loft |
+| `sim/Physics/FlightSession.cs` | `FromPhysics` for v=0 pad |
+| `tools/Headless/Program.cs` | `--surface`; radial thrust; sit=Landed |
+| `content/demo-parts.cfg` | massFlow 0.025 (T/W for pad loft) |
+| `SANDBOX.md` | F1 **done** |
+| READMEs | free-play surface docs |
 
 ### Policies
 
-**forbidsMod:** repeated keys and/or comma-list (same as needsMod). Any listed mod in `presentMods` → skip whole patch. With needsMod: all needs present AND no forbid. Empty `presentMods`: needs still skip; forbids-only still apply.
-
-**thermal:** physics-only (`--thermal` without `--physics` → error). Synthetic profile: C=5e4 J/K, Arad=2 m², ε=0.8, Tmax=5000 K, T0=300 K. Sticky overheat: stderr once `thermal: failed T=… max=…` (no crash). Sample lines include `temp=` when enabled.
+- **Pad:** `R + 2 m` on +X, non-rotating body; physics uses **v = 0**; rails bookkeeping is circular elements at pad radius (Kepler coast is not the pad model).  
+- **`--surface`:** free-play spawn mode only (not a mission). Ignores `--alt` for radius. Incompatible with `--dv-*`, `--hohmann-to-alt`, `--target-alt`, `--load`.  
+- **Physics burn:** radial-out (“up”) while firing.  
+- **sit=Landed:** alt &lt; 50 m and speed &lt; 5 m/s (or surface-spawn rails display).  
+- Default without `--surface`: circular orbit at `--alt` unchanged.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
+dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
 ```
 
-**Counts:** data 98 + sim 231 = **329** (orchestrator re-ran: 0 failed).
+**Counts:** data 98 + sim 238 = **336**.
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| Stock ablators | Out of scope; synthetic thermal only. |
-| ModuleManager | Out of scope; first-party needs/forbids only. |
-
-## 4. Skipped
-
-None required. (No stretch goals in brief.)
+| Planetary rotation / launch sites | Out of scope (toy pad). |
+| Gravity turn autopilot | Out of scope. |

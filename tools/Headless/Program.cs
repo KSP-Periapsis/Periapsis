@@ -23,7 +23,7 @@ public static class Program
     // Fixed synthetic thruster (not stock) — see content/README.md
     public const string ThrusterPropellant = "LiquidFuel";
     public const double ThrusterIspSeconds = 250;
-    public const double ThrusterMassFlowKgPerSec = 0.02;
+    public const double ThrusterMassFlowKgPerSec = 0.025;
 
     /// <summary>
     /// Synthetic aero (not stock drag cubes): Cd · A used with demo body atmosphere.
@@ -99,6 +99,7 @@ public static class Program
         var undockFraction = 0.5;
         var undockSep = 10.0;
         var useThermal = false;
+        var surface = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -211,6 +212,9 @@ public static class Program
                 case "--thermal":
                     useThermal = true;
                     break;
+                case "--surface":
+                    surface = true;
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -287,6 +291,33 @@ public static class Program
             return 2;
         }
 
+        if (surface && hasDv)
+        {
+            Console.Error.WriteLine(
+                "error: --surface is incompatible with non-zero --dv-prograde/normal/radial (not a circular departure).");
+            return 2;
+        }
+
+        if (surface && hohmannToAlt is not null)
+        {
+            Console.Error.WriteLine(
+                "error: --surface is incompatible with --hohmann-to-alt (use orbit spawn for Hohmann).");
+            return 2;
+        }
+
+        if (surface && targetAlt is not null)
+        {
+            Console.Error.WriteLine(
+                "error: --surface is incompatible with --target-alt (orbit multi-vessel only this brief).");
+            return 2;
+        }
+
+        if (surface && loadPath is not null)
+        {
+            Console.Error.WriteLine("error: --surface is mutually exclusive with --load.");
+            return 2;
+        }
+
         if (loadPath is not null)
         {
             if (physics)
@@ -340,7 +371,8 @@ public static class Program
             undockAt: undockAt,
             undockFraction: undockFraction,
             undockSep: undockSep,
-            useThermal: useThermal);
+            useThermal: useThermal,
+            surfaceSpawn: surface);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -397,6 +429,9 @@ public static class Program
                         $"thermal: C={ThermalHeatCapacity} Arad={ThermalRadiatingArea} eps={ThermalEmissivity} Tmax={ThermalMaxTemperature} T0={ThermalInitialTemperature} (synthetic)"));
             }
 
+            if (surface)
+                Console.Error.WriteLine("spawn: surface/pad (radial-out thrust while firing; free-play, not a mission)");
+
             if (activateStageAt is double at)
             {
                 Console.Error.WriteLine(
@@ -404,6 +439,10 @@ public static class Program
             }
 
             Console.Error.WriteLine("mode: physics");
+        }
+        else if (surface)
+        {
+            Console.Error.WriteLine("spawn: surface/pad (rails bookkeeping; free-play, not a mission)");
         }
 
         if (hasDv)
@@ -478,10 +517,13 @@ public static class Program
               --undock-fraction F Mass fraction to new vessel (default 0.5, in (0,1))
               --undock-sep M      Radial separation of undocked vessel (default 10 m)
               --thermal           Synthetic thermal on --physics path (temp= on sample lines)
+              --surface           Free-play pad spawn (R+2 m, v≈0); ignores --alt for radius
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             --load exclusive with --craft / --probe / --target-alt / --physics.
+            --surface free-play only (not a mission); incompatible with --dv-*, --hohmann-to-alt, --target-alt, --load.
+            Surface physics burn aims radial-out (“up”). Default without --surface: circular orbit at --alt.
             --thermal requires --physics. Profile: C=5e4 J/K, Arad=2 m², eps=0.8, Tmax=5000 K, T0=300 K.
             Dock then undock: try-dock each step, then undock-at (bookkeeping, not decoupler impulse).
             SOI: stderr "soi: UT=… body=A -> body=B" when primary dominant body changes.
@@ -547,6 +589,7 @@ public sealed class HeadlessSession
     private readonly ThermalProfile _thermalProfile;
     private ThermalState? _thermal;
     private bool _thermalFailPrinted;
+    private readonly bool _surfaceSpawn;
 
     public HeadlessSession(
         World world,
@@ -584,7 +627,8 @@ public sealed class HeadlessSession
         double undockAt = 0,
         double undockFraction = 0.5,
         double undockSep = 10,
-        bool useThermal = false)
+        bool useThermal = false,
+        bool surfaceSpawn = false)
     {
         _world = world;
         _mu = mu;
@@ -624,6 +668,7 @@ public sealed class HeadlessSession
         _undockSep = undockSep;
         _useThermal = useThermal;
         _thermalProfile = Program.DemoThermalProfile;
+        _surfaceSpawn = surfaceSpawn;
         if (useThermal)
             _thermal = ThermalState.Create(Program.ThermalInitialTemperature);
         if (world.Vessels.Count > 0)
@@ -652,6 +697,7 @@ public sealed class HeadlessSession
     public bool UndockSucceeded => _undockSucceeded;
     public ThermalState? Thermal => _thermal;
     public bool ThermalEnabled => _useThermal;
+    public bool SurfaceSpawn => _surfaceSpawn;
     public int VesselCount => _world.Vessels.Count;
     public int? PrimaryBodyId =>
         _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
@@ -720,10 +766,23 @@ public sealed class HeadlessSession
         double undockAt = 0,
         double undockFraction = 0.5,
         double undockSep = 10,
-        bool useThermal = false)
+        bool useThermal = false,
+        bool surfaceSpawn = false)
     {
         if (useThermal && !physicsMode)
             throw new InvalidOperationException("--thermal requires --physics.");
+        if (surfaceSpawn && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
+            throw new InvalidOperationException(
+                "--surface is incompatible with non-zero impulsive Δv flags.");
+        if (surfaceSpawn && hohmannToAlt is not null)
+            throw new InvalidOperationException(
+                "--surface is incompatible with --hohmann-to-alt.");
+        if (surfaceSpawn && targetAlt is not null)
+            throw new InvalidOperationException(
+                "--surface is incompatible with --target-alt.");
+        if (surfaceSpawn && loadPath is not null)
+            throw new InvalidOperationException(
+                "--surface is mutually exclusive with --load.");
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "Impulsive Δv requires rails mode (omit --physics).");
@@ -845,9 +904,21 @@ public sealed class HeadlessSession
         {
             var craft = CraftDocument.Parse(File.ReadAllText(craftResolved));
             var parts = PartCatalogue.FromText(File.ReadAllText(partsResolved));
-            var spawn = CraftSpawn.ToCircularOrbit(
-                craft, parts, single, altitudeAboveSurface, universalTime: 0,
-                useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
+            CraftSpawnResult spawn;
+            if (surfaceSpawn)
+            {
+                spawn = CraftSpawn.ToSurface(
+                    craft, parts, single, universalTime: 0,
+                    padClearanceMetres: CraftSpawn.DefaultPadClearanceMetres,
+                    useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
+            }
+            else
+            {
+                spawn = CraftSpawn.ToCircularOrbit(
+                    craft, parts, single, altitudeAboveSurface, universalTime: 0,
+                    useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
+            }
+
             craftSource = craftResolved;
             inventory = spawn.Inventory;
             mass = spawn.Inventory.TotalMass;
@@ -860,19 +931,37 @@ public sealed class HeadlessSession
             {
                 if (DemoEngineModule.TryFindFirst(craft, parts, out var engineSpec))
                 {
-                    thruster = DemoEngineModule.ToThruster(engineSpec);
+                    thruster = new SimpleThruster(
+                        engineSpec.Resource,
+                        engineSpec.IspSeconds,
+                        engineSpec.MassFlowKgPerSec,
+                        aimRadialOut: surfaceSpawn);
                     thrusterFromModule = true;
                 }
                 else
                 {
-                    thruster = DemoEngineModule.CreateFallbackThruster();
+                    thruster = new SimpleThruster(
+                        DemoEngineModule.DefaultResource,
+                        DemoEngineModule.DefaultIspSeconds,
+                        DemoEngineModule.DefaultMassFlowKgPerSec,
+                        aimRadialOut: surfaceSpawn);
                     thrusterFromModule = false;
                     Console.Error.WriteLine(
                         "warning: no MODULE name=demo.engine on craft parts; using fallback thruster constants.");
                 }
 
-                flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
-                    .EnterPhysics(bodies, spawn.Inventory.TotalMass);
+                if (surfaceSpawn)
+                {
+                    // Continuous pad state (v=0); do not sample Kepler velocity from rails elements.
+                    var phys = CraftSpawn.SurfacePhysicsState(
+                        single, universalTime: 0, mass: spawn.Inventory.TotalMass);
+                    flight = FlightSession.FromPhysics(phys, HandoffPolicy.Default, vesselName);
+                }
+                else
+                {
+                    flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
+                        .EnterPhysics(bodies, spawn.Inventory.TotalMass);
+                }
             }
 
             foreach (var w in spawn.ResourceWarnings ?? Array.Empty<string>())
@@ -892,9 +981,19 @@ public sealed class HeadlessSession
                 throw new InvalidOperationException(
                     "Physics mode requires a craft with propellant tanks (use demo craft or --craft/--parts).");
 
-            var a = R + altitudeAboveSurface;
-            var el = new OrbitalElements(a, 0, 0, 0, 0, 0, 0, bodyId);
-            world.AddVessel(new RailsVessel(bodyId, el, 0, "HeadlessProbe"));
+            if (surfaceSpawn)
+            {
+                var padR = R + CraftSpawn.DefaultPadClearanceMetres;
+                var elPad = new OrbitalElements(padR, 0, 0, 0, 0, 0, 0, bodyId);
+                world.AddVessel(new RailsVessel(bodyId, elPad, 0, "HeadlessProbe"));
+            }
+            else
+            {
+                var a = R + altitudeAboveSurface;
+                var el = new OrbitalElements(a, 0, 0, 0, 0, 0, 0, bodyId);
+                world.AddVessel(new RailsVessel(bodyId, el, 0, "HeadlessProbe"));
+            }
+
             vesselName = "HeadlessProbe";
         }
 
@@ -916,7 +1015,7 @@ public sealed class HeadlessSession
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
-            useThermal);
+            useThermal, surfaceSpawn);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -1178,6 +1277,7 @@ public sealed class HeadlessSession
         {
             double ut, r, speed;
             string modeTag;
+            string sitTag;
             if (_flight.Mode == FlightMode.Physics && _flight.ActivePhysics is PhysicsState phys)
             {
                 ut = phys.UniversalTime;
@@ -1185,6 +1285,8 @@ public sealed class HeadlessSession
                 speed = phys.Velocity.Magnitude;
                 var fire = _burnSecondsRemaining > 0 ? "Burn" : "Coast";
                 modeTag = $"Physics/{fire}";
+                sitTag = OrbitSituationClassifier.Classify(
+                    _mu, phys.RelativeState, _bodyRadius).ToString();
             }
             else
             {
@@ -1193,8 +1295,9 @@ public sealed class HeadlessSession
                 ut = rails.UniversalTime;
                 r = st.Position.Magnitude;
                 speed = st.Velocity.Magnitude;
-                var sit = OrbitSituationClassifier.Classify(rails.Elements);
-                modeTag = $"Rails sit={sit}";
+                sitTag = OrbitSituationClassifier.Classify(
+                    _mu, st, _bodyRadius).ToString();
+                modeTag = $"Rails sit={sitTag}";
             }
 
             var alt = r - _bodyRadius;
@@ -1205,8 +1308,12 @@ public sealed class HeadlessSession
             var tempStr = _thermal is ThermalState th
                 ? string.Create(CultureInfo.InvariantCulture, $" temp={th.Temperature:F2}")
                 : "";
+            // Physics branch already embeds sit in modeTag only for Rails; include sit for physics too.
+            var sitExtra = modeTag.StartsWith("Physics", StringComparison.Ordinal)
+                ? string.Create(CultureInfo.InvariantCulture, $" sit={sitTag}")
+                : "";
             return string.Create(CultureInfo.InvariantCulture,
-                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4}{tempStr} mode={modeTag} name={_vesselName ?? "?"}");
+                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4}{tempStr}{sitExtra} mode={modeTag} name={_vesselName ?? "?"}");
         }
 
         if (_world.Vessels.Count == 0)
@@ -1216,8 +1323,12 @@ public sealed class HeadlessSession
         var st0 = v.RelativeState(_mu);
         var rr = st0.Position.Magnitude;
         var aa = rr - _bodyRadius;
-        var sp = st0.Velocity.Magnitude;
-        var sit0 = OrbitSituationClassifier.Classify(v.Elements);
+        // Free-play pad: rails bookkeeping may show circular speed; report Landed when surface spawn.
+        var sit0 = _surfaceSpawn && aa < OrbitSituationClassifier.DefaultSurfaceAltitudeThreshold
+            ? OrbitSituation.Landed
+            : OrbitSituationClassifier.Classify(_mu, st0, _bodyRadius);
+        // Report near-zero pad speed for surface free-play (physics truth is v=0; rails is bookkeeping).
+        var sp = _surfaceSpawn ? 0.0 : st0.Velocity.Magnitude;
         var massStr = Mass is double m
             ? string.Create(CultureInfo.InvariantCulture, $" mass={m:F6}")
             : "";

@@ -16,7 +16,8 @@ public sealed class SimpleThruster
         string propellantName,
         double specificImpulseSeconds,
         double propellantMassFlowKgPerSec,
-        Vec3? fixedInertialDirection = null)
+        Vec3? fixedInertialDirection = null,
+        bool aimRadialOut = false)
     {
         if (string.IsNullOrWhiteSpace(propellantName))
             throw new ArgumentException("Propellant name required.", nameof(propellantName));
@@ -28,8 +29,9 @@ public sealed class SimpleThruster
         PropellantName = propellantName.Trim();
         SpecificImpulseSeconds = specificImpulseSeconds;
         PropellantMassFlowKgPerSec = propellantMassFlowKgPerSec;
-        FixedInertialDirection = fixedInertialDirection;
-        if (fixedInertialDirection is Vec3 d && d.SqrMagnitude == 0)
+        AimRadialOut = aimRadialOut;
+        FixedInertialDirection = aimRadialOut ? null : fixedInertialDirection;
+        if (fixedInertialDirection is Vec3 d && d.SqrMagnitude == 0 && !aimRadialOut)
             throw new ArgumentException("Fixed direction must be non-zero.", nameof(fixedInertialDirection));
     }
 
@@ -37,14 +39,26 @@ public sealed class SimpleThruster
     public double SpecificImpulseSeconds { get; }
     public double PropellantMassFlowKgPerSec { get; }
 
-    /// <summary>When set, thrust along this direction (normalized). When null, use prograde at fire time.</summary>
+    /// <summary>When set, thrust along this direction (normalized). When null, use prograde at fire time (unless <see cref="AimRadialOut"/>).</summary>
     public Vec3? FixedInertialDirection { get; }
+
+    /// <summary>
+    /// When true, thrust along body-relative radial-out (<c>r̂</c>) — free-play surface loft / “up”.
+    /// </summary>
+    public bool AimRadialOut { get; }
 
     /// <summary>Thrust force (N) while flowing at the configured mass rate.</summary>
     public double ThrustForceNewtons => SpecificImpulseSeconds * StandardGravity * PropellantMassFlowKgPerSec;
 
     public Vec3 ThrustDirection(StateVector relativeState)
     {
+        if (AimRadialOut)
+        {
+            if (relativeState.Position.SqrMagnitude == 0)
+                throw new InvalidOperationException("Radial-out thruster requires non-zero position.");
+            return relativeState.Position.Normalized;
+        }
+
         if (FixedInertialDirection is Vec3 fixedDir)
             return fixedDir.Normalized;
 

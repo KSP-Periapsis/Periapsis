@@ -27,7 +27,7 @@ public class DemoEngineAndStageAtTests
         Assert.True(DemoEngineModule.TryFindOnPart(cat.ByName["demo.probeCore"], out var spec));
         Assert.Equal("LiquidFuel", spec.Resource);
         Assert.Equal(250, spec.IspSeconds, precision: 12);
-        Assert.Equal(0.02, spec.MassFlowKgPerSec, precision: 12);
+        Assert.Equal(0.025, spec.MassFlowKgPerSec, precision: 12);
 
         var craft = CraftDocument.Parse(File.ReadAllText(FindContent("demo-craft.craft")));
         Assert.True(DemoEngineModule.TryFindFirst(craft, cat, out var fromCraft));
@@ -36,7 +36,7 @@ public class DemoEngineAndStageAtTests
         var thruster = DemoEngineModule.ToThruster(fromCraft);
         Assert.Equal("LiquidFuel", thruster.PropellantName);
         Assert.Equal(250, thruster.SpecificImpulseSeconds, precision: 12);
-        Assert.Equal(0.02, thruster.PropellantMassFlowKgPerSec, precision: 12);
+        Assert.Equal(0.025, thruster.PropellantMassFlowKgPerSec, precision: 12);
     }
 
     [Fact]

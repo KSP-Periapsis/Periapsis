@@ -62,6 +62,9 @@ dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --ta
 dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
 # synthetic thermal on physics path (temp= on samples)
 dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
+# free-play surface/pad spawn (not a mission) + short loft
+dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
+dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
 ```
 
 ## Demo content
@@ -145,6 +148,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | SOI transition report | stderr when primary body id changes |
 | Patch forbidsMod | skip `@PATCH` when forbidden mod present |
 | Headless thermal | `--thermal` on physics (synthetic profile) |
+| Free-play surface spawn | `--surface` pad (R+2 m, v≈0); sit=Landed |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |
