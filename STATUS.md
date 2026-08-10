@@ -129,6 +129,35 @@ PeriapsisCache/
 
 ---
 
+## Textured Parts in FreePlay — Complete
+
+**Date:** 2026-08-10
+**Brief:** NEXT.md Task E
+**Status:** ✅ All tasks done, acceptance green
+
+### Summary
+
+Displays actual textured part models in the FreePlay scene instead of cyan cubes.
+The craft file's part names flow through the sim layer into `RenderVesselSnapshot.PartNames`,
+which `PartVesselRenderer` reads to load and position models from `PartRegistry`.
+
+### Key deliverables
+- `DemoFreePlaySession` — passes part names from craft to sim via `World.AddVessel`
+- `RenderVesselSnapshot` — includes `PartNames` field (`IReadOnlyList<string>?`)
+- `PartVesselRenderer.cs` — loads textured part models from `PartRegistry`, positions them from sim snapshot
+- `DemoFreePlayHost` — self-bootstraps `ContentRootService` and `PartRegistry` via `EnsureServices()`
+
+### Limitation
+Root part only — `PartVesselRenderer` reads `PartNames[0]`. Multi-part assembly
+(child parts positioned relative to root) is not yet implemented.
+
+### Tests
+- **376 passing** (106 data + 270 sim)
+- Build: net8.0 + netstandard2.1 both green
+- Headless: `--demo-only` mode still works
+
+---
+
 ## Next Steps
 
 All planned Unity integration features are now implemented:
@@ -139,6 +168,7 @@ All planned Unity integration features are now implemented:
 - U4: Stock part loader ✅
 - U5: Derived cache ✅
 - Texture loading (U4 gap) ✅
+- Textured parts in FreePlay ✅
 
 Future work (not planned):
 - DDS texture support (runtime loading or pre-conversion)

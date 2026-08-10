@@ -7,6 +7,10 @@ namespace Periapsis.UnityIntegration
     /// Bootstrap MonoBehaviour: creates a demo free-play session, steps the sim
     /// each frame, and drives placeholder transforms via the presentation adapter.
     /// Attach to an empty GameObject in the FreePlay scene.
+    ///
+    /// Also ensures the required services (<see cref="ContentRootService"/> and
+    /// <see cref="PartRegistry"/>) exist and are wired up, so the scene does not
+    /// need manual GameObject setup for textured-part loading.
     /// </summary>
     public class DemoFreePlayHost : MonoBehaviour
     {
@@ -36,11 +40,57 @@ namespace Periapsis.UnityIntegration
 
         void Start()
         {
+            EnsureServices();
+
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres);
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}");
+        }
+
+        /// <summary>
+        /// Ensure ContentRootService and PartRegistry exist in the scene and
+        /// wire the GameData path from the content roots into the registry.
+        /// Both services are DontDestroyOnLoad singletons, so creating them
+        /// here is safe even if another scene already spawned them.
+        /// </summary>
+        private void EnsureServices()
+        {
+            // ContentRootService
+            var contentService = FindFirstObjectByType<ContentRootService>();
+            if (contentService == null)
+            {
+                var go = new GameObject("ContentRootService");
+                contentService = go.AddComponent<ContentRootService>();
+                Debug.Log("[Periapsis] Created ContentRootService");
+            }
+
+            // PartRegistry
+            var registry = FindFirstObjectByType<PartRegistry>();
+            if (registry == null)
+            {
+                var go = new GameObject("PartRegistry");
+                registry = go.AddComponent<PartRegistry>();
+                Debug.Log("[Periapsis] Created PartRegistry");
+            }
+
+            // Wire GameData path from content roots → registry
+            if (contentService.Roots != null)
+            {
+                var installRoot = contentService.Roots.InstallRoot;
+                if (!string.IsNullOrEmpty(installRoot))
+                {
+                    var gameDataPath = System.IO.Path.Combine(installRoot, "GameData");
+                    registry.SetGameDataPath(gameDataPath);
+                    Debug.Log($"[Periapsis] FreePlay: GameData path = {gameDataPath}");
+                }
+                else
+                {
+                    Debug.LogWarning("[Periapsis] FreePlay: No install path configured. " +
+                                     "Use PathPicker or SettingsUI to set one.");
+                }
+            }
         }
 
         void Update()

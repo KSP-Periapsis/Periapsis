@@ -88,6 +88,9 @@ public sealed class DemoFreePlaySession
                 densities = CraftResourceBuilder.DensityMap(defs);
             }
 
+            var assembly = CraftAssembly.Build(craft, parts);
+            var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+
             var spawn = CraftSpawn.ToCircularOrbit(
                 craft,
                 parts,
@@ -97,7 +100,7 @@ public sealed class DemoFreePlaySession
                 useAssemblyCom: true,
                 resourceDensities: densities,
                 currentStage: 1);
-            world.AddVessel(spawn.Vessel, spawn.Inventory, partNames: null, sit: null);
+            world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);
             craftSource = craftPath;
         }
         else

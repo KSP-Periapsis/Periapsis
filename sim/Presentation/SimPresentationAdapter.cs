@@ -44,7 +44,7 @@ public static class SimPresentationAdapter
             // Forward ≈ prograde in camera-local when velocity is available; else +Z.
             var forward = PlaceholderForward(world, entry.Vessel, origin);
             var up = new Float3(0f, 1f, 0f);
-            vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up));
+            vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);

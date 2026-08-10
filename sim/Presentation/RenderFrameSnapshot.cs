@@ -40,13 +40,15 @@ public readonly struct RenderVesselSnapshot
         string? name,
         Float3 cameraLocalPosition,
         Float3 cameraLocalForward,
-        Float3 cameraLocalUp)
+        Float3 cameraLocalUp,
+        IReadOnlyList<string>? partNames = null)
     {
         Index = index;
         Name = name;
         CameraLocalPosition = cameraLocalPosition;
         CameraLocalForward = cameraLocalForward;
         CameraLocalUp = cameraLocalUp;
+        PartNames = partNames;
     }
 
     public int Index { get; }
@@ -58,6 +60,9 @@ public readonly struct RenderVesselSnapshot
 
     /// <summary>Camera-local unit up (placeholder +Y when attitude not modelled).</summary>
     public Float3 CameraLocalUp { get; }
+
+    /// <summary>Part names for this vessel; null when unknown (e.g. probe fallback).</summary>
+    public IReadOnlyList<string>? PartNames { get; }
 }
 
 /// <summary>

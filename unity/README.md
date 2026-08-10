@@ -118,6 +118,29 @@ install path changes (same as mesh cache).
 - DDS is the most common format in KSP installs — this is a significant gap
 - Future: DDS loader plugin or pre-convert DDS→PNG during caching
 
+## Textured parts in FreePlay
+
+Displays actual textured part models instead of cyan cubes in the FreePlay scene.
+
+**Data flow:** craft file → `DemoFreePlaySession` (extracts part names) → sim `World`
+→ `RenderVesselSnapshot.PartNames` → `PartVesselRenderer` → `PartRegistry` (loads
+textured model via `PartLoader`).
+
+| Component | Role |
+|---|---|
+| `PartVesselRenderer` | Reads `RenderFrameSnapshot`, loads part models from `PartRegistry`, positions them |
+
+**Scene setup:** `DemoFreePlayHost` now self-bootstraps `ContentRootService` and
+`PartRegistry` (via `EnsureServices()` in `Start()`), so the FreePlay scene does
+not need manual GameObject setup for textured-part loading.
+
+**Limitation:** root part only — `PartVesselRenderer` reads `PartNames[0]` from
+the vessel snapshot. Multi-part assembly (positioning child parts relative to the
+root) is not yet implemented.
+
+**Fallback:** cyan cube (via `PlaceholderRenderer`-style box) when the part is not
+found in the registry or the registry is unavailable.
+
 ## Derived cache (U5)
 
 Cache imported meshes to avoid re-parsing .mu files on every load.

@@ -1,119 +1,103 @@
-# NEXT.md — Texture Loading (U4 Gap)
+# NEXT.md — Textured Parts in FreePlay Scene
 
 ## Goal
 
-Load and apply textures from the reference install so parts display with their actual appearance instead of gray materials.
+Display actual textured part models (from reference install) in the FreePlay scene instead of placeholder cyan cubes.
 
 ## Current State
 
-- `ModelExtract.TextureRefs` contains texture filenames referenced by the model
-- `TextureResolver.Resolve()` handles extension substitution (.dds, .png, .tga, .mbm) since .mu files often have incorrect extensions
-- `TextureCache` exists for PNG save/load
-- `PartLoader` currently creates a gray `Standard` shader material
-- Parts display as cyan/gray cubes — unrecognizable
+- `PartLoader` + `PartRegistry` can load textured parts from install
+- `PlaceholderRenderer` creates cyan cubes for vessels
+- `DemoFreePlaySession` loads craft but passes `partNames: null` to `AddVessel()`
+- `RenderVesselSnapshot` has no part information
+- DemoFreePlay scene lacks `ContentRootService` and `PartRegistry`
 
 ## Scope
 
 ### In scope
-- Resolve texture paths from model directory using `TextureResolver`
-- Load PNG and TGA textures as `Texture2D`
-- Apply main texture (`_MainTex`) to part materials
-- Cache loaded textures as PNG for faster subsequent loads
-- Fallback to gray material when texture unavailable
-- Texture statistics in `SettingsUI` (count, size)
+- Pass part names from craft to sim world
+- Expose part names in `RenderVesselSnapshot`
+- Create `PartVesselRenderer` that loads and displays parts
+- Add required services to DemoFreePlay scene
 
-### Out of scope (gaps)
-- DDS texture loading (Unity can't load DDS at runtime without plugins)
-- Normal maps, specular maps, emissive (only `_MainTex` for now)
-- Shader graph / custom shader matching KSP's PBR materials
-- Texture atlas merging or compression
+### Out of scope
+- Multi-part vessel assembly (show root part only for now)
+- Part positioning relative to each other (attachments/joints)
+- Physics, controls, animation
+- Body rendering changes (keep placeholder spheres)
 
 ## Architecture
 
-### Texture loading flow
+### Data flow
 ```
-PartLoader.LoadPart()
-  ├── Extract model directory (parent of .mu file)
-  ├── Call model.ResolveTextures(modelDirectory) → List<TextureResolveResult>
-  ├── For each resolved texture:
-  │     ├── Check TextureCache (by source path hash)
-  │     ├── On hit: load PNG from cache
-  │     ├── On miss: load from install (PNG/TGA only, skip DDS)
-  │     │     └── Save to TextureCache as PNG
-  │     └── Store in Dictionary<int, Texture2D> (index → texture)
-  ├── For each material in model:
-  │     ├── Get MainTexIndex → texture index
-  │     ├── Look up texture from dictionary
-  │     ├── Create Material(Shader.Find("Standard"))
-  │     ├── Set mainTexture = texture
-  │     └── Store in List<Material>
-  └── Assign materials to MeshRenderer (one per submesh, or shared)
+CraftDocument → CraftAssembly.Parts[].PartName
+    ↓
+DemoFreePlaySession.Create() → world.AddVessel(vessel, inventory, partNames)
+    ↓
+WorldVessel.PartNames (already exists)
+    ↓
+SimPresentationAdapter.Capture() → RenderVesselSnapshot.PartNames
+    ↓
+PartVesselRenderer.LateUpdate() → PartRegistry.LoadPart(rootPartName)
+    ↓
+Position/rotate part GameObject at vessel pose
 ```
 
-### Cache integration
-- Cache key: `SHA256(sourceTexturePath + "|" + modTime)` (same pattern as meshes)
-- Cache location: `Application.persistentDataPath/PeriapsisCache/textures/{hash}.png`
-- `CacheManager` already has `IsTextureCached()`, `RegisterTexture()`, `GetTextureCachePath()`
-- `TextureCache.SaveTexture()` / `LoadTexture()` already implemented
-
-### Material assignment
-- Model has `Materials` list and `Meshes` list
-- Each mesh has submeshes; each submesh corresponds to a material
-- For simplicity: assign one material per mesh (using first material's main texture)
-- Future: proper per-submesh material assignment
+### Root part selection
+- `CraftAssembly.Parts[0]` is the root (document order)
+- For now: display only the root part at vessel position
+- Future: display all parts with relative positioning
 
 ## Tasks
 
-### Task A: Texture loading utility
-Create `unity/Assets/Periapsis/Scripts/TextureLoader.cs`:
-- `LoadTexture(string path)` → `Texture2D?`
-  - Handles PNG and TGA via `ImageConversion.LoadImage()`
-  - Returns null for DDS (logged as warning)
-  - Sets `texture.name` to filename for debugging
-- `LoadTextures(ModelExtract model, string modelDirectory, CacheManager cacheManager)` → `Dictionary<int, Texture2D>`
-  - Calls `model.ResolveTextures(modelDirectory)`
-  - For each resolved texture:
-    - Check cache via `cacheManager.IsTextureCached()`
-    - On hit: `TextureCache.LoadTexture()`
-    - On miss: `LoadTexture()`, then `TextureCache.SaveTexture()` + `cacheManager.RegisterTexture()`
-  - Skips DDS files with warning
-  - Returns index → Texture2D map
+### Task A: Pass part names in DemoFreePlaySession
+Modify `sim/Presentation/DemoFreePlaySession.cs`:
+- After `CraftAssembly.Build()`, extract part names: `var partNames = assembly.Parts.Select(p => p.PartName).ToList();`
+- Pass to `world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);`
+- Handle fallback probe case (no part names)
 
-### Task B: Material creation utility
-Create `unity/Assets/Periapsis/Scripts/MaterialBuilder.cs`:
-- `BuildMaterials(ModelExtract model, Dictionary<int, Texture2D> textures)` → `Material[]`
-  - For each material in `model.Materials`:
-    - Create `new Material(Shader.Find("Standard"))`
-    - Get `material.MainTexIndex` → look up texture
-    - If texture found: `mat.mainTexture = texture`
-    - Else: `mat.color = Color.magenta` (pink fallback for missing textures)
-    - Set `mat.name` for debugging
-  - Returns array of materials
+### Task B: Add PartNames to RenderVesselSnapshot
+Modify `sim/Presentation/RenderFrameSnapshot.cs`:
+- Add `PartNames` property (IReadOnlyList<string>?) to `RenderVesselSnapshot`
+- Update constructor to accept partNames parameter
 
-### Task C: Integrate with PartLoader
-Modify `unity/Assets/Periapsis/Scripts/PartLoader.cs`:
-- After mesh conversion, extract model directory: `Path.GetDirectoryName(modelPath)`
-- Call `TextureLoader.LoadTextures(model, modelDirectory, CacheManager)`
-- Call `MaterialBuilder.BuildMaterials(model, textures)`
-- Assign materials to `meshRenderer.materials` (array, not single)
-- Handle case where no textures loaded (fallback to pink material)
-- Add logging: texture count, cache hits/misses
+Modify `sim/Presentation/SimPresentationAdapter.cs`:
+- In `Capture()`, pass `entry.PartNames` to `RenderVesselSnapshot` constructor
 
-### Task D: Update SettingsUI
-Modify `unity/Assets/Periapsis/Scripts/SettingsUI.cs`:
-- `UpdateCacheStats()` already shows mesh count
-- Add texture count: `stats.TextureCount`
-- Format: "Cache: {meshCount} meshes, {textureCount} textures ({totalMB:F1} MB)"
+### Task C: Create PartVesselRenderer
+Create `unity/Assets/Periapsis/Scripts/PartVesselRenderer.cs`:
+- `[RequireComponent(typeof(DemoFreePlayHost))]`
+- In `LateUpdate()`:
+  - Read `_host.LastFrame`
+  - For each vessel in `frame.Vessels`:
+    - Get root part name: `vessel.PartNames?[0]`
+    - If null/empty, skip (or fallback to placeholder)
+    - Call `PartRegistry.Instance.LoadPart(rootPartName)`
+    - Position part GameObject at `vessel.CameraLocalPosition`
+    - Rotate according to `vessel.CameraLocalForward` and `CameraLocalUp`
+- Handle part lifecycle (destroy when vessel removed)
+- Fallback to cyan cube if part not found or PartRegistry unavailable
+
+### Task D: Scene setup
+The DemoFreePlay scene needs `ContentRootService` and `PartRegistry` GameObjects.
+
+**Option 1:** Add them to the scene manually in Unity Editor (document in README)
+**Option 2:** Create a bootstrap script that ensures they exist
+
+For now: document the requirement. The scene is built by `SceneBuilder.cs` — check if it can be added there.
+
+Check `unity/Assets/Periapsis/Scripts/SceneBuilder.cs` or similar scene setup code. If scenes are built programmatically, add the services there. Otherwise, document the manual setup.
 
 ### Task E: Documentation
 Update `unity/README.md`:
-- Add "Texture loading" section under U4
-- Document supported formats (PNG, TGA) and gap (DDS)
-- Note texture cache location and invalidation
+- Add "Textured parts in FreePlay" section
+- Document the data flow (craft → sim → renderer)
+- Note limitation: root part only, no multi-part assembly
+- Document scene requirements (ContentRootService, PartRegistry)
 
 Update `STATUS.md`:
-- Mark texture loading complete
-- Update test counts (if new tests added)
+- Mark textured parts in FreePlay complete
+- Update test counts
 
 ## Acceptance Criteria
 
@@ -129,11 +113,12 @@ dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1 --no-status
 ```
 
 Manual testing (requires Unity Editor + reference install):
-1. Load a part with textures → verify textures display (not gray)
-2. Load same part again → verify texture cache hit (no re-load from install)
-3. Load a part with DDS textures → verify graceful fallback to pink
-4. Check SettingsUI → verify texture count in cache statistics
-5. Change install path → verify texture cache cleared along with mesh cache
+1. Open DemoFreePlay scene
+2. Ensure ContentRootService and PartRegistry exist in scene
+3. Set install path via PathPicker or SettingsUI
+4. Press Play → verify textured part model appears (not cyan cube)
+5. Part should move with vessel (orbit around body)
+6. Part should be oriented forward along velocity vector
 
 ## Commit Policy
 
@@ -141,8 +126,8 @@ Commit + push once at the end (all tasks done, acceptance green).
 
 ## Notes
 
-- DDS is the most common format in KSP installs — this is a significant gap
-- Future: DDS loader plugin or pre-convert DDS→PNG during caching
-- Texture memory can be large — consider mipmaps and compression later
-- Some parts may have no textures (pure color materials) — handle gracefully
-- Texture resolution paths may fail if install is incomplete — fallback to pink
+- Root part only for now — multi-part assembly is a separate brief
+- Part positioning is at vessel center — no attachment offsets yet
+- If install path not set or part not found, fallback to cyan cube
+- DDS textures still not supported (pink fallback from previous work)
+- This is visual only — no physics, controls, or animation
