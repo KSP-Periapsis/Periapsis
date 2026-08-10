@@ -35,29 +35,41 @@ public sealed class PatchDocument
     public const string PatchNodeName = "@PATCH";
     public const string EditNodeName = "EDIT";
     public const string NeedsModKey = "needsMod";
+    public const string ForbidsModKey = "forbidsMod";
 
     public PatchDocument(
         string? id,
         IReadOnlyList<PatchEdit> edits,
-        IReadOnlyList<string>? needsMods = null)
+        IReadOnlyList<string>? needsMods = null,
+        IReadOnlyList<string>? forbidsMods = null)
     {
         Id = id;
         Edits = edits ?? throw new ArgumentNullException(nameof(edits));
         NeedsMods = needsMods is null || needsMods.Count == 0
             ? Array.Empty<string>()
             : needsMods.ToArray();
+        ForbidsMods = forbidsMods is null || forbidsMods.Count == 0
+            ? Array.Empty<string>()
+            : forbidsMods.ToArray();
     }
 
     public string? Id { get; }
     public IReadOnlyList<PatchEdit> Edits { get; }
 
     /// <summary>
-    /// Required mod names (AND). Empty = no gate.
+    /// Required mod names (AND). Empty = no need-gate.
     /// Parsed from repeated <c>needsMod</c> keys; each value may be a comma-separated list.
     /// </summary>
     public IReadOnlyList<string> NeedsMods { get; }
 
-    public bool IsGated => NeedsMods.Count > 0;
+    /// <summary>
+    /// Forbidden mod names. If any is present in the mod set, the patch is skipped.
+    /// Same parse rules as <see cref="NeedsMods"/> (<c>forbidsMod</c> key).
+    /// </summary>
+    public IReadOnlyList<string> ForbidsMods { get; }
+
+    /// <summary>True if either needs or forbids lists are non-empty.</summary>
+    public bool IsGated => NeedsMods.Count > 0 || ForbidsMods.Count > 0;
 
     /// <summary>Parse one or more <c>@PATCH</c> nodes from config text (document order).</summary>
     public static IReadOnlyList<PatchDocument> ParseAll(string text)
@@ -91,7 +103,8 @@ public sealed class PatchDocument
         var idVals = patchNode.GetValues("id");
         string? id = idVals.Count > 0 ? idVals[0] : null;
 
-        var needsMods = ParseNeedsMods(patchNode);
+        var needsMods = ParseModList(patchNode, NeedsModKey);
+        var forbidsMods = ParseModList(patchNode, ForbidsModKey);
 
         var edits = new List<PatchEdit>();
         foreach (var child in patchNode.Nodes)
@@ -101,17 +114,19 @@ public sealed class PatchDocument
             edits.Add(ParseEdit(child));
         }
 
-        return new PatchDocument(id, edits, needsMods);
+        return new PatchDocument(id, edits, needsMods, forbidsMods);
     }
 
     /// <summary>
-    /// Collect mod tokens: every <c>needsMod</c> value, split on commas, trimmed, non-empty.
-    /// Order preserved; duplicates kept (AND still satisfied if listed twice).
+    /// Collect mod tokens for a key: every value, split on commas, trimmed, non-empty.
+    /// Order preserved; duplicates kept.
     /// </summary>
-    public static IReadOnlyList<string> ParseNeedsMods(ConfigNode patchNode)
+    public static IReadOnlyList<string> ParseModList(ConfigNode patchNode, string key)
     {
+        ArgumentNullException.ThrowIfNull(patchNode);
+        ArgumentNullException.ThrowIfNull(key);
         var list = new List<string>();
-        foreach (var raw in patchNode.GetValues(NeedsModKey))
+        foreach (var raw in patchNode.GetValues(key))
         {
             if (string.IsNullOrWhiteSpace(raw))
                 continue;
@@ -125,6 +140,14 @@ public sealed class PatchDocument
 
         return list;
     }
+
+    /// <summary>Alias for <see cref="ParseModList"/> with <see cref="NeedsModKey"/>.</summary>
+    public static IReadOnlyList<string> ParseNeedsMods(ConfigNode patchNode) =>
+        ParseModList(patchNode, NeedsModKey);
+
+    /// <summary>Alias for <see cref="ParseModList"/> with <see cref="ForbidsModKey"/>.</summary>
+    public static IReadOnlyList<string> ParseForbidsMods(ConfigNode patchNode) =>
+        ParseModList(patchNode, ForbidsModKey);
 
     private static PatchEdit ParseEdit(ConfigNode edit)
     {

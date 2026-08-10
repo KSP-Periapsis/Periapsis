@@ -100,9 +100,26 @@ dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt
 
 # dock then undock (bookkeeping split — not a decoupler impulse)
 dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
+
+# synthetic thermal (physics only; not stock curves)
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Thermal (`--thermal`)
+
+Requires `--physics`. Synthetic profile (Headless constants):
+
+| Parameter | Value |
+|---|---|
+| Heat capacity | 5×10⁴ J/K |
+| Radiating area | 2 m² |
+| Emissivity | 0.8 |
+| Max temperature | 5000 K |
+| Initial T | 300 K |
+
+Sample lines include `temp=` (K). Overheat: sticky fail, stderr once `thermal: failed T=… max=…` (does not crash).
 
 ### Undock (bookkeeping)
 

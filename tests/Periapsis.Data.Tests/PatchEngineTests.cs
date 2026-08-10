@@ -326,6 +326,130 @@ public class PatchEngineTests
         Assert.Equal("2.5", with.Tree.Nodes.First().GetValues("mass")[0]);
     }
 
+    [Fact]
+    public void ForbidsMod_present_skips_patch()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = forbid
+            	forbidsMod = StockLikePack
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 7
+            	}
+            }
+            """;
+
+        var withForbidden = new HashSet<string>(StringComparer.Ordinal) { "StockLikePack" };
+        var skipped = PatchEngine.Apply(baseTree, new[] { patch }, withForbidden);
+        Assert.Single(skipped.SkippedPatches);
+        Assert.Contains("forbidden mod", skipped.SkippedPatches[0]);
+        Assert.Equal("0.8", skipped.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void ForbidsMod_absent_applies_including_empty_presentMods()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = forbid
+            	forbidsMod = StockLikePack
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 7
+            	}
+            }
+            """;
+
+        // Empty presentMods: forbids alone does not skip
+        var empty = PatchEngine.Apply(baseTree, new[] { patch });
+        Assert.Empty(empty.SkippedPatches);
+        Assert.Equal("7", empty.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+
+        var otherMods = new HashSet<string>(StringComparer.Ordinal) { "OtherMod" };
+        var ok = PatchEngine.Apply(baseTree, new[] { patch }, otherMods);
+        Assert.Empty(ok.SkippedPatches);
+        Assert.Equal("7", ok.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void NeedsMod_and_ForbidsMod_combined()
+    {
+        var baseTree = ConfigParser.Parse(BaseParts).File!;
+        var patch = """
+            @PATCH
+            {
+            	id = both
+            	needsMod = GoodMod
+            	forbidsMod = BadMod
+            	EDIT
+            	{
+            		selectName = PART
+            		whereKey = name
+            		whereValue = testPod
+            		op = set
+            		key = mass
+            		value = 3.3
+            	}
+            }
+            """;
+
+        // needs ok, forbid present → skip
+        var bad = new HashSet<string>(StringComparer.Ordinal) { "GoodMod", "BadMod" };
+        var s1 = PatchEngine.Apply(baseTree, new[] { patch }, bad);
+        Assert.NotEmpty(s1.SkippedPatches);
+        Assert.Contains("forbidden", s1.SkippedPatches[0]);
+
+        // needs missing → skip
+        var missing = new HashSet<string>(StringComparer.Ordinal) { "BadMod" };
+        var s2 = PatchEngine.Apply(baseTree, new[] { patch }, missing);
+        Assert.NotEmpty(s2.SkippedPatches);
+        Assert.Contains("missing", s2.SkippedPatches[0]);
+
+        // needs present, forbid absent → apply
+        var good = new HashSet<string>(StringComparer.Ordinal) { "GoodMod" };
+        var ok = PatchEngine.Apply(baseTree, new[] { patch }, good);
+        Assert.Empty(ok.SkippedPatches);
+        Assert.Equal("3.3", ok.Tree.Nodes.First(n => n.GetValues("name").Contains("testPod")).GetValues("mass")[0]);
+    }
+
+    [Fact]
+    public void ForbidsMod_fixture_files_load()
+    {
+        var basePath = FindFixture("needsmod-base.cfg");
+        var patchPath = FindFixture("forbidsmod-patch.cfg");
+        var baseTree = ConfigParser.Parse(File.ReadAllText(basePath)).File!;
+        var patchText = File.ReadAllText(patchPath);
+
+        var docs = PatchDocument.ParseAll(patchText);
+        Assert.Single(docs);
+        Assert.Equal("demo-forbid", docs[0].Id);
+        Assert.Equal(new[] { "StockLikePack" }, docs[0].ForbidsMods);
+
+        var blocked = PatchEngine.Apply(
+            baseTree, new[] { patchText }, new HashSet<string>(StringComparer.Ordinal) { "StockLikePack" });
+        Assert.NotEmpty(blocked.SkippedPatches);
+        Assert.Equal("1.0", blocked.Tree.Nodes.First().GetValues("mass")[0]);
+
+        var allowed = PatchEngine.Apply(baseTree, new[] { patchText });
+        Assert.Empty(allowed.SkippedPatches);
+        Assert.Equal("9.9", allowed.Tree.Nodes.First().GetValues("mass")[0]);
+    }
+
     private static string FindFixture(string fileName)
     {
         foreach (var c in new[]

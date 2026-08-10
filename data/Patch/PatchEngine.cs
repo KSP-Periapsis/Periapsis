@@ -25,7 +25,7 @@ public sealed class PatchApplyResult
 /// <summary>
 /// Minimal Periapsis config patch engine (docs/12 subset). Not ModuleManager-compatible.
 /// Non-destructive deep copy; zero matches warn, do not throw.
-/// Optional <c>needsMod</c> gates: all listed mods must be present (AND).
+/// Optional <c>needsMod</c> / <c>forbidsMod</c> gates (AND needs; any forbid present → skip).
 /// </summary>
 public static class PatchEngine
 {
@@ -64,9 +64,13 @@ public static class PatchEngine
         Apply(baseTree, patches, presentMods: null);
 
     /// <summary>
-    /// Apply patches. If a patch lists <see cref="PatchDocument.NeedsMods"/>, every name must appear
-    /// in <paramref name="presentMods"/> (ordinal). Missing any → skip whole patch; record in
-    /// <see cref="PatchApplyResult.SkippedPatches"/>.
+    /// Apply patches with optional mod gates (ordinal string match):
+    /// <list type="bullet">
+    /// <item><see cref="PatchDocument.NeedsMods"/>: every name must be in <paramref name="presentMods"/>; missing any → skip.</item>
+    /// <item><see cref="PatchDocument.ForbidsMods"/>: if any name is in <paramref name="presentMods"/> → skip.</item>
+    /// <item>Both: all needs present AND no forbids present; else skip.</item>
+    /// <item>Empty/null presentMods: needs-gated patches skip; forbids-only patches still apply (nothing present to forbid).</item>
+    /// </list>
     /// </summary>
     public static PatchApplyResult Apply(
         ConfigFile baseTree,
@@ -84,7 +88,8 @@ public static class PatchEngine
         foreach (var patch in patches)
         {
             var patchId = patch.Id ?? "(anonymous)";
-            if (patch.IsGated)
+
+            if (patch.NeedsMods.Count > 0)
             {
                 var missing = patch.NeedsMods
                     .Where(m => !mods.Contains(m))
@@ -94,6 +99,20 @@ public static class PatchEngine
                 {
                     skipped.Add(
                         $"[{patchId}] skipped: missing mod '{string.Join("', '", missing)}'");
+                    continue;
+                }
+            }
+
+            if (patch.ForbidsMods.Count > 0)
+            {
+                var forbidden = patch.ForbidsMods
+                    .Where(m => mods.Contains(m))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (forbidden.Count > 0)
+                {
+                    skipped.Add(
+                        $"[{patchId}] skipped: forbidden mod '{string.Join("', '", forbidden)}'");
                     continue;
                 }
             }

@@ -55,9 +55,11 @@ Flight-save **VESSEL** extract lives in `sim/Save` (needs `OrbitConfigMap`); thi
 @PATCH
 {
 	id = example
-	needsMod = SomeMod          // optional gate (AND)
+	needsMod = SomeMod          // optional: all required (AND)
 	// needsMod = ModA,ModB     // comma-list also accepted
 	// needsMod = OtherMod      // repeated keys: all required
+	forbidsMod = StockLikePack  // optional: skip if any listed mod is present
+	// forbidsMod = A,B         // same comma / repeated-key rules as needsMod
 	EDIT
 	{
 		selectName = PART
@@ -74,8 +76,10 @@ Flight-save **VESSEL** extract lives in `sim/Save` (needs `OrbitConfigMap`); thi
 - Select: depth-first nodes named `selectName`; optional `whereKey`/`whereValue`.  
 - Zero matches → warning, no throw.  
 - Non-destructive (input tree unchanged).  
-- **`needsMod`:** every listed mod name must be in `presentMods` (ordinal). If any is missing, the whole `@PATCH` is skipped (EDITs not applied) and recorded on `PatchApplyResult.SkippedPatches`.  
-- Default / null / empty `presentMods` ⇒ gated patches **skip** (safe default). Ungated patches always apply.
+- **`needsMod`:** every listed mod must be in `presentMods` (ordinal). Missing any → skip whole patch.  
+- **`forbidsMod`:** if any listed mod is in `presentMods` → skip whole patch.  
+- **Both:** all needs present **and** no forbid present; else skip.  
+- Default / null / empty `presentMods`: `needsMod` patches **skip** (safe); `forbidsMod`-only patches **apply** (nothing present to forbid). Ungated patches always apply.
 
 ## Localization
 

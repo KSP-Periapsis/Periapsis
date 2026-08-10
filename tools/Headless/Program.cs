@@ -9,6 +9,7 @@ using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
+using Periapsis.Sim.Thermal;
 using Periapsis.Sim.Vessel;
 using Periapsis.Sim.World;
 
@@ -34,6 +35,19 @@ public static class Program
 
     /// <summary>Demo spawn default vessel stage (stage-1 tanks preferred under StagePriority).</summary>
     public const int DemoCurrentStage = 1;
+
+    // Synthetic thermal profile for --thermal (not stock) — high max T so normal coasts stay safe.
+    public const double ThermalHeatCapacity = 5e4;      // J/K
+    public const double ThermalRadiatingArea = 2.0;     // m²
+    public const double ThermalEmissivity = 0.8;
+    public const double ThermalMaxTemperature = 5000;   // K
+    public const double ThermalInitialTemperature = 300; // K
+
+    public static ThermalProfile DemoThermalProfile { get; } = ThermalProfile.Create(
+        ThermalHeatCapacity,
+        ThermalRadiatingArea,
+        ThermalEmissivity,
+        ThermalMaxTemperature);
 
     public static int Main(string[] args)
     {
@@ -84,6 +98,7 @@ public static class Program
         var undockAt = 0.0;
         var undockFraction = 0.5;
         var undockSep = 10.0;
+        var useThermal = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -193,6 +208,9 @@ public static class Program
                 case "--undock-sep" when i + 1 < args.Length:
                     undockSep = double.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--thermal":
+                    useThermal = true;
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -263,6 +281,12 @@ public static class Program
             return 2;
         }
 
+        if (useThermal && !physics)
+        {
+            Console.Error.WriteLine("error: --thermal requires --physics (rails thermal is out of scope).");
+            return 2;
+        }
+
         if (loadPath is not null)
         {
             if (physics)
@@ -315,7 +339,8 @@ public static class Program
             tryUndock: tryUndock,
             undockAt: undockAt,
             undockFraction: undockFraction,
-            undockSep: undockSep);
+            undockSep: undockSep,
+            useThermal: useThermal);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -363,6 +388,13 @@ public static class Program
             {
                 Console.Error.WriteLine(
                     $"aero: Cd={DemoDragCoefficient.ToString(CultureInfo.InvariantCulture)} A={DemoReferenceArea.ToString(CultureInfo.InvariantCulture)} (synthetic)");
+            }
+
+            if (useThermal)
+            {
+                Console.Error.WriteLine(
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"thermal: C={ThermalHeatCapacity} Arad={ThermalRadiatingArea} eps={ThermalEmissivity} Tmax={ThermalMaxTemperature} T0={ThermalInitialTemperature} (synthetic)"));
             }
 
             if (activateStageAt is double at)
@@ -445,12 +477,15 @@ public static class Program
               --undock-at UT      Undock once when UT >= value (default 0)
               --undock-fraction F Mass fraction to new vessel (default 0.5, in (0,1))
               --undock-sep M      Radial separation of undocked vessel (default 10 m)
+              --thermal           Synthetic thermal on --physics path (temp= on sample lines)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             --load exclusive with --craft / --probe / --target-alt / --physics.
+            --thermal requires --physics. Profile: C=5e4 J/K, Arad=2 m², eps=0.8, Tmax=5000 K, T0=300 K.
             Dock then undock: try-dock each step, then undock-at (bookkeeping, not decoupler impulse).
             SOI: stderr "soi: UT=… body=A -> body=B" when primary dominant body changes.
+            Overheat: stderr once "thermal: failed T=… max=…" (sticky; does not crash).
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
             Hohmann: rails-only; exclusive with non-zero --dv-*; near-circular departure (e≤1e-6).
@@ -508,6 +543,10 @@ public sealed class HeadlessSession
     private bool _undockSucceeded;
     private bool _undockSkippedWarned;
     private int? _lastPrimaryBodyId;
+    private readonly bool _useThermal;
+    private readonly ThermalProfile _thermalProfile;
+    private ThermalState? _thermal;
+    private bool _thermalFailPrinted;
 
     public HeadlessSession(
         World world,
@@ -544,7 +583,8 @@ public sealed class HeadlessSession
         bool tryUndock = false,
         double undockAt = 0,
         double undockFraction = 0.5,
-        double undockSep = 10)
+        double undockSep = 10,
+        bool useThermal = false)
     {
         _world = world;
         _mu = mu;
@@ -582,6 +622,10 @@ public sealed class HeadlessSession
         _undockAt = undockAt;
         _undockFraction = undockFraction;
         _undockSep = undockSep;
+        _useThermal = useThermal;
+        _thermalProfile = Program.DemoThermalProfile;
+        if (useThermal)
+            _thermal = ThermalState.Create(Program.ThermalInitialTemperature);
         if (world.Vessels.Count > 0)
             _lastPrimaryBodyId = world.Vessels[0].Vessel.DominantBodyId;
     }
@@ -606,6 +650,8 @@ public sealed class HeadlessSession
     public bool HohmannExecuted => _hohmannExecuted;
     public bool DockSucceeded => _dockSucceeded;
     public bool UndockSucceeded => _undockSucceeded;
+    public ThermalState? Thermal => _thermal;
+    public bool ThermalEnabled => _useThermal;
     public int VesselCount => _world.Vessels.Count;
     public int? PrimaryBodyId =>
         _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
@@ -673,8 +719,11 @@ public sealed class HeadlessSession
         bool tryUndock = false,
         double undockAt = 0,
         double undockFraction = 0.5,
-        double undockSep = 10)
+        double undockSep = 10,
+        bool useThermal = false)
     {
+        if (useThermal && !physicsMode)
+            throw new InvalidOperationException("--thermal requires --physics.");
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "Impulsive Δv requires rails mode (omit --physics).");
@@ -755,7 +804,7 @@ public sealed class HeadlessSession
                 dvRadial: dvRadial, dvAt: dvAt, hohmannToAlt: hohmannToAlt,
                 tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed,
                 tryUndock: tryUndock, undockAt: undockAt, undockFraction: undockFraction,
-                undockSep: undockSep);
+                undockSep: undockSep, useThermal: false);
             session.LoadSource = fullLoad;
             return session;
         }
@@ -866,7 +915,8 @@ public sealed class HeadlessSession
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
-            tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep);
+            tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
+            useThermal);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -948,6 +998,7 @@ public sealed class HeadlessSession
                     _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
 
                 Mass = _inventory.TotalMass;
+                StepThermal(stepDt);
             }
 
             // After the integration sub-step: fire stage once when UT reaches threshold.
@@ -958,6 +1009,31 @@ public sealed class HeadlessSession
             ReportSoiIfChanged();
             AnnounceModeIfChanged();
             remaining -= stepDt;
+        }
+    }
+
+    private void StepThermal(double deltaTime)
+    {
+        if (!_useThermal || _thermal is null)
+            return;
+        if (_flight?.Mode != FlightMode.Physics || _flight.ActivePhysics is not PhysicsState phys)
+            return;
+
+        _thermal = ThermalModel.Step(
+            _thermal.Value,
+            _thermalProfile,
+            phys.Position,
+            phys.Velocity,
+            _atmosphere,
+            _aeroProfile,
+            deltaTime);
+
+        if (_thermal.Value.IsFailed && !_thermalFailPrinted)
+        {
+            _thermalFailPrinted = true;
+            Console.Error.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"thermal: failed T={_thermal.Value.Temperature:F3} max={_thermalProfile.MaxTemperature:G17}"));
         }
     }
 
@@ -1126,8 +1202,11 @@ public sealed class HeadlessSession
             var prop = 0.0;
             if (_inventory is not null && _thruster is not null)
                 prop = _inventory.PropellantMass(_thruster.PropellantName);
+            var tempStr = _thermal is ThermalState th
+                ? string.Create(CultureInfo.InvariantCulture, $" temp={th.Temperature:F2}")
+                : "";
             return string.Create(CultureInfo.InvariantCulture,
-                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4} mode={modeTag} name={_vesselName ?? "?"}");
+                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4}{tempStr} mode={modeTag} name={_vesselName ?? "?"}");
         }
 
         if (_world.Vessels.Count == 0)
