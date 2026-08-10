@@ -102,7 +102,8 @@ namespace Periapsis.Editor
             host.bodiesFileName = "solar-system.cfg";
             host.bodyId = 2; // Earth
             host.altitudeMetres = 200_000;
-            host.simDt = 5000; // 5000 sim seconds per step; Earth orbits in ~11 min
+            host.simDt = 252; // 1 step/frame at 60fps → Earth orbits in ~11 min
+            host.timeScale = 1f;
             host.maxStepsPerFrame = 10;
             simHostGo.AddComponent<BodyRenderer>();
             simHostGo.AddComponent<OrbitLineRenderer>();

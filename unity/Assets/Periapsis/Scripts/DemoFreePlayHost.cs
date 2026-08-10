@@ -21,6 +21,9 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Max sim steps per frame (prevents spiral of death).")]
         public int maxStepsPerFrame = 10;
 
+        [Tooltip("Time scale multiplier (1 = real-time, >1 accelerates sim).")]
+        public float timeScale = 1f;
+
         [Header("Demo")]
         [Tooltip("Body id for the primary orbit (default 2 = demo planet).")]
         public int bodyId = DemoFreePlaySession.DefaultBodyId;
@@ -143,7 +146,8 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null) return;
 
-            var steps = Mathf.Min(maxStepsPerFrame, Mathf.Max(1, Mathf.CeilToInt((float)(Time.deltaTime / simDt))));
+            var effectiveDt = Time.deltaTime * timeScale;
+            var steps = Mathf.Min(maxStepsPerFrame, Mathf.Max(1, Mathf.CeilToInt((float)(effectiveDt / simDt))));
             for (var i = 0; i < steps; i++)
                 Session.Step(simDt);
 
