@@ -225,6 +225,39 @@ who has read the decompilation of a subsystem does not author that subsystem.
 
 ---
 
+## ADR-015 — Content root is the player install (read in place)
+
+**Status:** accepted
+
+**Context.** The engine must load player-owned game data without redistributing it. Two common patterns are
+(1) point at the install and read files in place, and (2) copy/extract the install into an engine-managed
+tree (import wizard). The corpus is largely loose files under `GameData/`; wholesale copy costs disk,
+stales on game updates, and blurs the “player’s files” provenance story. The project already takes the
+install path as a runtime argument in tooling and ships synthetic demo content for install-free free-play.
+
+**Decision.**
+
+1. **Canonical stock/mod bytes** are read **in place** from user-selected content root(s); the install is
+   **read-only** to Periapsis.
+2. **No wholesale copy/extract** of the reference install as the normal product path.
+3. **Optional derived cache** (imported meshes, texture GPU variants, indexes) may live under a user data
+   directory; it is deletable and rebuildable; it is never committed or redistributed.
+4. **Synthetic demo content** in-tree remains available with **no** install configured.
+5. A **path picker / settings** UI (Unity first-run or equivalent) stores the path; source code never
+   hardcodes a machine-specific install location.
+6. Presentation (Unity) remains an adapter over `sim`/`data` (ADR-002–003). Plan and phase checklist:
+   `UNITY.md`.
+
+**Consequences.**
+
+- First-run UX is “select game data folder” + “or continue with demo only,” not “import 20 GB.”
+- Updates to the player’s install are visible without a re-import step.
+- Loaders and Validate keep a single path-shaped contract.
+- Cache invalidation and multi-root search order (demo / install / mods) need explicit design as features
+  land (see `UNITY.md` U1/U5).
+
+---
+
 ## Open
 
 | # | Question | Blocking |

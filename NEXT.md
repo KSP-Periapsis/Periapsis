@@ -2,27 +2,29 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** F4 multi-body free flight — **accepted** (`STATUS.md`; 98 data + 257 sim green).
+**Previous:** free-play sandbox F5 — **accepted** (`STATUS.md`; 98 data + 261 sim green). F1–F5 complete.
 
-**Direction:** **Sandbox = free flight** (`SANDBOX.md`). No missions, scenarios, career, science.  
-This brief is **F5: session status block** (telemetry only) — **last free-play sandbox row**.
+**Direction:** Unity integration track — see **`UNITY.md`**.  
+This brief is **U1: content root service** (engine-agnostic). **No Unity Editor project required this brief.**
 
-**Unity:** deferred.  
-**No stretch goals** — required tasks only.
+**Policy already recorded:** ADR-015 + `UNITY.md` U0 (read install **in place**; no wholesale copy).
+
+**No stretch goals** — required tasks only.  
+**No** missions, career, science, or GameData copy/extract wizards.
 
 ---
 
 ## Hard constraints
 
-1. Work **only** inside this repository. Do not browse parent directories.
-2. Use only existing projects, `docs/`, `content/`, `SANDBOX.md`, this file, `README.md`, `STATUS.md`.
+1. Work **only** inside this repository. Do not browse parent directories for decompiled sources.
+2. Use existing projects, `docs/`, `content/`, `UNITY.md`, `SANDBOX.md`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
-4. No hardcoded install paths. Do not write under a game install.
-5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Demo content stays **synthetic** (not stock).
-7. Keep **all existing tests green**.
-8. Prefer small commits. No Unity.
-9. **Do not** add missions, scenarios, career, science, objectives, or “checklist complete” win states.
+4. **No hardcoded** machine-specific install paths.  
+5. **Never write** into a reference install.  
+6. **Never commit** game bytes or a copied GameData tree.  
+7. Naming: `docs/06-terminology.md` — UI/docs strings say “reference install” / “game data folder,” not trademarks.  
+8. Keep **all existing tests green**.  
+9. Prefer small commits.
 
 ---
 
@@ -30,9 +32,10 @@ This brief is **F5: session status block** (telemetry only) — **last free-play
 
 | Gap | Deliverable |
 |---|---|
-| Session facts scattered across flags/samples | One **status** block at start and end |
-| Hard to see free-play state at a glance | UT, body, sit, orbit, mass, vessels, mode |
-| Sandbox “definition of done” item 7 open | Telemetry-only summary (no objectives) |
+| Install path only ad hoc CLI | Shared **content root** API + user settings file |
+| No validate-before-use | `GameData` (or documented markers) check |
+| Demo vs install unclear | Explicit **demo-only** vs **install+demo** modes |
+| Headless can’t use saved path | Optional `--install` + settings load |
 
 ---
 
@@ -40,87 +43,92 @@ This brief is **F5: session status block** (telemetry only) — **last free-play
 
 | Area | Location |
 |---|---|
-| `FormatLine` / sample fields | Headless session |
-| Mass, body id, situation, SMA/ecc prints | various Headless paths |
-| Multi-vessel count, warp, thermal temp | existing flags |
-| `SANDBOX.md` definition of done | item 7 = session status |
+| Path-as-argument tooling | Validate, Headless content walk-up |
+| Synthetic `content/` | demo bodies/parts/craft/resources |
+| ADR-015 / `UNITY.md` | policy + phase table |
+| Free-play Headless | complete F1–F5 |
 
 ---
 
-## Primary task A — status snapshot API **[required]**
+## Primary task A — content root model **[required]**
 
-Add a small pure helper (e.g. `SessionStatus` / `HeadlessSession.FormatStatusBlock`) that builds a multi-line **telemetry** string from the current session, for example:
+Add an engine-agnostic API (prefer `data/` or a small new project under `data/` / `host/` — keep **zero** Unity references), e.g.:
 
 ```text
-status:
-  ut=12.000 vessels=1 mode=Rails warp=1
-  body=2 sit=BoundEllipse
-  sma=800000 e=0.0001 alt=200000
-  mass=5.9 prop=0.4
+ContentRootSettings  // paths + mode
+ContentRootResolver  // resolve demo dir, optional install dir
+InstallValidator     // read-only checks
 ```
 
-Required fields (when available):
+Requirements:
 
-| Field | Notes |
-|---|---|
-| `ut` | sim UT |
-| `vessels` | World vessel count |
-| `mode` | Rails / Physics |
-| `warp` | rate (1 if unused) |
-| `body` | primary dominant body id |
-| `sit` | Landed / BoundEllipse / Escaping / … |
-| `sma`, `e` | when on rails / orbit meaningful; omit or `n/a` on pad if cleaner |
-| `alt` | above surface when radius known |
-| `mass` | wet if known |
-| `prop` | optional propellant mass or units if cheap |
+1. **Demo root:** resolve committed `content/` (walk-up from cwd/assembly like Headless already does, or explicit).  
+2. **Install root (optional):** absolute path to reference install; must not be required for demo-only.  
+3. **Validation** (install present):  
+   - path exists and is a directory;  
+   - contains a `GameData` directory (case sensitivity: document OS behaviour; on Windows accept `GameData`).  
+   - clear error codes/messages if missing (no throw of opaque exceptions for “wrong folder”).  
+4. **Read-only:** API must not offer write helpers into install; document “install is read-only.”  
+5. **No copy/extract** methods in this API.
 
-Rules:
+**Tests** (use temp dirs; never require a real game install on the machine):
 
-1. **No objectives, scores, stars, or “mission complete.”** Telemetry only.  
-2. Stable key=value (or indented) format for tests.  
-3. Does not throw if optional mass/orbit missing — show what you can.
-
-**Tests:**
-
-1. Orbit demo session status contains `ut=`, `body=`, `vessels=`, `mode=`.  
-2. After `--decouple-at`, status shows `vessels=2` (or end status after steps).  
-3. Surface session shows `sit=Landed` (or Surface) when still on pad.
+1. Demo root resolves when `content/demo-bodies.cfg` is findable.  
+2. Temp dir **without** GameData → validation fails with clear reason.  
+3. Temp dir **with** empty `GameData/` → validation succeeds (structure only this brief).  
+4. Null/empty install → demo-only mode OK.
 
 ---
 
-## Primary task B — Headless print at start and end **[required]**
+## Primary task B — user settings persistence **[required]**
+
+1. Store optional install path in a **user-local** settings file (not under the git repo).  
+   - Prefer OS app-data style path, e.g. `%AppData%/Periapsis/content-root.json` (Windows) / equivalent via `Environment.GetFolderPath(ApplicationData)`.  
+2. Schema (JSON is fine): install path string, maybe schema version.  
+3. Load/save API; missing file = demo-only defaults.  
+4. **Never** write settings into the reference install.  
+5. Tests: save to a **temp** settings path (inject path for testability); reload round-trip.
+
+---
+
+## Primary task C — Headless wiring **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 5 --dt 1
-# stderr (or stdout — document): status block once at start, once after last step
+dotnet run --project tools/Headless -- --steps 3 --dt 1
+# demo-only (unchanged default)
+
+dotnet run --project tools/Headless -- --install "C:\path\to\reference-install" --steps 1
+# if install invalid → clear error, non-zero exit (need not load stock craft yet)
+
+dotnet run --project tools/Headless -- --clear-install-settings
+# optional but useful: delete saved path
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--no-status` | Suppress status blocks (default = **print** status). |
+| `--install <path>` | Use this install root for this run; optionally **save** to settings (document: save by default **or** `--save-install` — pick one, test it). |
+| `--demo-only` | Ignore saved install for this run. |
+| `--print-content-roots` | stderr: demo path, install path or `(none)`, validation result. |
 
 Rules:
 
-1. Default **on** for free-play readability.  
-2. Start status after session create (and after one-shot placements like `--near-body` / impulsive dv at 0 if those run before the loop).  
-3. End status after all steps (and end-of-run actions like save).  
-4. Sample `--every` lines can stay as they are; status is the summary envelope.  
-5. Document stream: prefer **stderr** for status (keep machine sample lines on stdout) unless you already mix — be consistent and document.
+1. Default free-play demos stay working with no install.  
+2. Invalid `--install` → fail fast (this brief does **not** require loading stock parts).  
+3. Valid install → print roots OK; stock load is **U4**, not this brief.
 
 **Tests:**
 
-1. Default run: status formatter called / string non-empty (unit test on helper is enough; optional capture of session method).  
-2. `--no-status` path does not require printing (if you expose a flag on session).  
-3. Existing tests that parse stdout samples still pass (status on stderr helps).
+1. `--print-content-roots` in demo-only shows demo path and no install (or none).  
+2. Temp fake install with GameData + `--install` validates OK.  
+3. Existing Headless smoke tests still pass without new flags.
 
 ---
 
-## Primary task C — docs + close free-play list **[required]**
+## Primary task D — docs + roadmap **[required]**
 
-1. README: note start/end status telemetry; `--no-status`.  
-2. `SANDBOX.md`: mark **F5 done**; set free-play list header or footer to **sandbox free-play complete** (F1–F5).  
-3. Definition of done: check that items 1–7 are satisfied by existing work + F5 (short confirmation blurb in SANDBOX.md).  
-4. Do **not** invent career/mission next steps in SANDBOX — “after” rows stay stock µ / joints / Unity etc.
+1. Short `data/README.md` or content-root section: settings location, flags, read-in-place policy.  
+2. Root `README.md`: one paragraph + link to `UNITY.md`.  
+3. `UNITY.md`: mark **U1** done when finished; U0 already done.
 
 ---
 
@@ -129,27 +137,27 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 5 --dt 1
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --decouple-at 2
-dotnet run --project tools/Headless -- --surface --steps 3 --dt 1
+dotnet run --project tools/Headless -- --print-content-roots --steps 0
+# or --steps 1 if steps 0 disallowed
+dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1
 ```
-
-Expect status blocks (unless `--no-status`) with coherent telemetry; no objective language.
 
 ---
 
 ## Out of scope
 
-- Missions, scenarios, science, career, contracts  
-- GUI / Unity HUD  
-- JSON status file (unless trivial and you want it — not required)  
-- Stock body µ, joints, full flowMode  
+- Unity Editor project (U2)  
+- Path picker GUI (U3)  
+- Loading stock PART/mu from install (U4)  
+- Derived cache (U5)  
+- Copy/extract GameData  
+- Missions / career / science  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** F5 + definition-of-done note. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`UNITY.md`** U1 row. Stop for a new `NEXT.md`.
 
 ---
 
@@ -157,6 +165,6 @@ Update **`STATUS.md`**. Update **`SANDBOX.md`** F5 + definition-of-done note. St
 
 ```text
 Working directory: Periapsis repo root
-Instruction: Follow NEXT.md only. Sandbox = free flight (SANDBOX.md); no missions/scenarios.
+Instruction: Follow NEXT.md only. Plan: UNITY.md (U1 content root). Free-play sandbox is complete; do not add missions.
 git log -1 --oneline
 ```

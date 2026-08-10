@@ -1,0 +1,119 @@
+# Unity integration & content root — plan
+
+**Status:** active (post free-play sandbox).  
+**Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `SANDBOX.md` (free-play complete).
+
+## Product model
+
+| Piece | Who owns it |
+|---|---|
+| Periapsis engine + synthetic `content/` | We ship |
+| Reference install (`GameData/`, …) | Player; **read-only** |
+| Derived cache (meshes, tex imports, indexes) | User data dir; deletable |
+
+**Default:** load stock/mod files **in place** from a user-selected install path (OpenMW-style *data path*).  
+**Not default:** wholesale copy/extract of the install into Periapsis.
+
+Optional **derived cache** only — never a second full content tree as source of truth.
+
+Demo / free-play content works **without** an install (already true).
+
+---
+
+## Goals vs progress
+
+### Free-play sandbox (closed)
+
+| # | Goal | Status |
+|---|---|---|
+| F1 | Surface / pad spawn | **done** |
+| F2 | Rails time warp | **done** |
+| F3 | Decouple → free vessel | **done** |
+| F4 | Multi-body free flight (moon SOI) | **done** |
+| F5 | Session status telemetry | **done** |
+
+See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
+
+### Unity & stock-in-place (this plan)
+
+| # | Goal | Why | Status |
+|---|---|---|---|
+| **U0** | Policy + plan docs (this file, ADR-015) | Lock content-root rules | **done** (docs) |
+| **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **next** |
+| **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | pending |
+| **U3** | First-run path UI + install validation | Browse/save path; GameData check; “demo only” | pending |
+| **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | pending |
+| **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | pending |
+| — | Stock body µ, full flowMode, joints, shaders parity | Fidelity / feel | **after** U-series |
+| — | Career / science / missions | Not sandbox; not this track | **out** |
+
+---
+
+## Content rules (normative)
+
+1. **Never modify** the reference install.  
+2. **Never redistribute** game bytes (including in cache commits or CI artifacts).  
+3. **No hardcoded** machine-specific install path in source; path is argument, setting, or env.  
+4. **Layering (later mods):** ordered roots — e.g. demo defaults, then install `GameData`, then user mods — documented search order. U1 may implement install + demo only.  
+5. **UI language:** “reference install” / “game data folder” per `docs/06-terminology.md` (no trademarks in chrome).  
+6. **Unity** references `sim` + `data` only for gameplay state; no sim→Unity type leak (ADR-002).
+
+---
+
+## Phases (detail)
+
+### U0 — Policy (docs)
+
+- [x] `UNITY.md` plan  
+- [x] ADR-015 content root  
+
+### U1 — Content root service **[current NEXT]**
+
+Engine-agnostic (lives in `data/` or small `host/` library — **not** Unity-required):
+
+- Resolve content roots: demo `content/`, optional install path from settings file / env / CLI.  
+- Validate install: directory exists; looks like a reference install (e.g. `GameData` present).  
+- Persist path under user config dir (not repo).  
+- API usable by Headless and future Unity.  
+- Headless: `--install <path>` and/or read saved settings; demo-only remains default.
+
+### U2 — Thin Unity host
+
+- Unity 6 project (exact version recorded).  
+- Assembly references to Periapsis.Sim / Periapsis.Data.  
+- Tick loop: step sim → project float32 camera-local → draw placeholders (demo spheres/meshes).  
+- Free-play with **demo** bodies/craft only first.
+
+### U3 — Path UI
+
+- First-run / settings: pick folder, validate, save, continue demo-only.  
+- Prefer Unity UI once U2 exists; pure .NET dialog acceptable only as temporary bootstrap if needed — **prefer Unity** so one host.
+
+### U4 — Stock in place
+
+- Given valid install root, load one PART + texture + `.mu` via existing loaders.  
+- Display in Unity; still read-only path.  
+- No GameData copy step.
+
+### U5 — Derived cache
+
+- Cache imported meshes/textures under `Application.persistentDataPath` (or OS user cache).  
+- Invalidate on path change / clear button.  
+- Never commit cache.
+
+---
+
+## Explicit non-goals (this track)
+
+- Full extract/copy wizard for the whole install  
+- Career, science, contracts, missions  
+- Shipping any stock art  
+- Joint multibody, full flowMode, stock µ extract (separate briefs later)
+
+---
+
+## How we work
+
+- One `NEXT.md` at a time; **no stretch sections**.  
+- Update the status table in this file when a U-row completes.  
+- Free-play sandbox stays green; do not regress Headless.

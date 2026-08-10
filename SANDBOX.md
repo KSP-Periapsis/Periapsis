@@ -46,9 +46,11 @@ A free-play session can:
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **done** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | **done** |
 | F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **done** |
-| — | Stock µ, full flow, joints, Unity, career, science, missions | After free-play sandbox | **after** |
+| — | Stock µ, full flow, joints, Unity presentation, career, science, missions | After free-play sandbox | **after** → see `UNITY.md` |
 
 **Sandbox free-play complete (F1–F5).**
+
+**Next track:** Unity integration & content root — **`UNITY.md`** (read install in place; no wholesale copy).
 
 Definition of done check:
 

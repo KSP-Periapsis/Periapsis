@@ -170,5 +170,6 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Headless craft path | demo craft spawn; wet mass print |
 
 See **`STATUS.md`** for the latest implementer report.  
-See **`SANDBOX.md`** for the free-play sandbox finish plan (F1–F5 complete; no missions/career/science).  
-See **`NEXT.md`** for the active implementer brief.
+See **`SANDBOX.md`** for free-play sandbox (F1–F5 **complete**).  
+See **`UNITY.md`** for Unity integration & content-root plan (install **read in place**; no wholesale copy).  
+See **`NEXT.md`** for the active implementer brief (**U1** content root service).

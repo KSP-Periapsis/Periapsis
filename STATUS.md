@@ -3,7 +3,9 @@
 **Brief:** `NEXT.md` (F5 session status block — telemetry only)  
 **Date:** 2026-08-10  
 **Prior:** F4 multi-body free flight accepted  
-**Sandbox free-play:** **complete** (F1–F5). Stop for a new `NEXT.md`.
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 261 sim green.  
+**Sandbox free-play:** **complete** (F1–F5).  
+**Next track:** Unity / content root — see `UNITY.md`; brief **U1**.
 
 ## 1. Paths added/changed
 
@@ -39,14 +41,14 @@ dotnet run --project tools/Headless -- --surface --steps 3 --dt 1
 dotnet run --project tools/Headless -- --steps 2 --dt 1 --no-status
 ```
 
-**Counts:** data 98 + sim 261 = **359** (0 failed).
+**Counts:** data 98 + sim 261 = **359** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| JSON status file | Out of scope (not required). |
-| GUI / Unity HUD | Deferred. |
+| JSON status file | Out of scope. |
+| GUI / Unity HUD | Deferred to UNITY track. |
 
 ## 4. Skipped
 
@@ -54,4 +56,4 @@ None required.
 
 ## 5. Free-play close-out
 
-SANDBOX F1–F5 and definition of done items 1–7 are satisfied. No mission/career/science next steps invented here.
+SANDBOX F1–F5 and definition of done items 1–7 are satisfied.
