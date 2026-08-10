@@ -96,7 +96,6 @@ namespace Periapsis.UnityIntegration
             var inputImage = inputGo.AddComponent<Image>();
             inputImage.color = new Color(0.2f, 0.2f, 0.2f);
             _pathInput = inputGo.AddComponent<TMP_InputField>();
-            _pathInput.fontSize = 14;
             _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", 14, FontStyles.Normal);
             _pathInput.textComponent.color = Color.white;
             _pathInput.textComponent.alignment = TextAlignmentOptions.Left;
