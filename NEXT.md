@@ -2,7 +2,7 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** multi-vessel Headless — **accepted** (`STATUS.md`; 94 data + 215 sim green).
+**Previous brief:** Headless FLIGHTSTATE save/load — **accepted** (`STATUS.md`; 94 data + 222 sim green).
 
 **Unity:** still deferred.
 
@@ -12,13 +12,12 @@
 
 1. Work **only** inside this repository. Do not browse parent directories.
 2. Use only existing projects, `docs/`, `content/`, this file, `README.md`, `STATUS.md`.
-3. No decompiled / reconstructed game sources.  
-4. No hardcoded install paths.  
-5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.  
-6. Demo content stays **synthetic** (not stock).  
-7. Keep **all existing tests green**.  
-8. Prefer small commits. No Unity.  
-9. **Do not write under any game install.** Save files go to cwd, `out/`, or a path the user passes.
+3. No decompiled / reconstructed game sources.
+4. No hardcoded install paths. Do not write under a game install.
+5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
+6. Demo content stays **synthetic** (not stock).
+7. Keep **all existing tests green**.
+8. Prefer small commits. No Unity.
 
 ---
 
@@ -26,11 +25,11 @@
 
 | Gap | Deliverable |
 |---|---|
-| World FLIGHTSTATE write unused on CLI | Headless `--save <path>` |
-| No resume path | Headless `--load <path>` (partial) |
-| Multi-vessel persistence | Save includes all vessels when present |
+| Dock without undock on CLI | Headless `--try-undock` (bookkeeping split) |
+| SOI changes invisible on CLI | Print when primary dominant body id changes |
+| Multi-body demo unused | Smoke path that can cross into moon SOI (or unit-level SOI step) |
 
-Not this brief: full career `.sfs`, roster, contracts, Unity, stock saves as regression corpus (optional smoke only if path passed — do not require install).
+Not this brief: stock µ, automated moon transfer design, Unity, soft-dock physics, full career save, `forbidsMod` (stretch only).
 
 ---
 
@@ -38,76 +37,72 @@ Not this brief: full career `.sfs`, roster, contracts, Unity, stock saves as reg
 
 | Area | Location |
 |---|---|
-| `World.ToFlightStateTree` / serialize | `sim/World/World.cs` |
-| `FlightSave` / vessel extract | `sim/Save` |
-| `ConfigWriter` | `data` config |
-| Multi-vessel Headless | `--target-alt`, dock |
-| ORBIT config map | existing bridge |
+| `World.Undock` | mass fraction + separation |
+| `World.TryDock` / Headless `--try-dock` | multi-vessel |
+| SOI select + re-elementise on rails step | `RailsPropagator` / vessel step |
+| Demo bodies 1–3 (root, planet, moon) | `content/demo-bodies.cfg` |
+| Save/load partial FLIGHTSTATE | `--save` / `--load` |
 
 ---
 
-## Primary task A — `--save` **[required]**
+## Primary task A — `--try-undock` **[required]**
+
+Close the dock loop on the CLI.
 
 ```text
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
-dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 20 --save out/two.cfg
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 3
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--save <path>` | After the run (all steps + post-actions like dock), write partial FLIGHTSTATE text to this path. |
+| `--try-undock` | Enable undock attempt(s). |
+| `--undock-at <UT>` | When UT ≥ this (once), call `World.Undock` on the primary (index 0). Default: **0** = first opportunity after create / after dock. |
+| `--undock-fraction <0..1>` | Mass fraction for the new vessel (use existing API default if any; document). |
+| `--undock-sep <m>` | Separation distance (document default, e.g. 10). |
 
 Rules:
 
-1. Reuse `World` serialization (partial FLIGHTSTATE: UT + VESSEL/ORBIT as already implemented).  
-2. Create parent directories if missing (or document that parent must exist — prefer create).  
-3. stderr once: `save: <path> vessels=N`.  
-4. File must be parseable by existing config parser / `FlightSave` extractors.  
-5. Works for 1 or 2 vessels.
+1. Undock is **bookkeeping** (existing `World.Undock`) — not physics separation burn.  
+2. If only one vessel when undock fires → clear stderr warning or error once; do not throw uncaught. Prefer **non-zero exit only if flag required success**; otherwise warn `undock: skipped (single vessel)`.  
+3. Typical path: dock first (2→1 vessels) then undock (1→2). Order in the step loop: document whether dock is tried before undock each step. Suggested: **dock check, then undock-at check**, so same UT can dock then undock only if you stagger UTs — simpler: undock-at after dock success on a later UT.  
+4. stderr once on success: `undock: ok newIndex=… vessels=N`.  
+5. Works with `--save` at end (two vessels after undock).
 
 **Tests:**
 
-1. Run session with save to temp path; file exists; contains `FLIGHTSTATE` and at least one `VESSEL`.  
-2. Two-vessel session → two `VESSEL` nodes (or whatever the writer emits today — assert count matches World).  
-3. UT in file matches session UT after steps (within reason).
+1. Start 1 vessel equivalent after dock, then undock → vessel count 2.  
+2. `--try-undock` with never-docked single vessel → no crash; skip/warn path covered.  
+3. Existing dock tests still pass.
 
 ---
 
-## Primary task B — `--load` **[required]**
+## Primary task B — SOI / body-id change report **[required]**
+
+On rails steps, track primary vessel **dominant body id**. When it changes:
 
 ```text
-dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+soi: UT=… body=2 -> body=3
 ```
 
-| Flag | Meaning |
-|---|---|
-| `--load <path>` | Build World from a previously saved partial FLIGHTSTATE (and body catalogue). |
+(stderr once per transition).
 
-Rules:
-
-1. Load vessels via existing `FlightSave` / snapshot → `RailsVessel` path.  
-2. Still need `--bodies` / demo bodies for µ and radii (save may not embed full BODY table).  
-3. **Incompatible** with `--craft` spawn path for primary: if `--load` is set, do not also require demo craft spawn. Error if `--load` + `--craft` both set (or document load wins — prefer **error** for clarity).  
-4. `--target-alt` + `--load` → error (target already in file or not).  
-5. `--physics` + `--load` → error for this brief (rails-only resume).  
-6. After load, `--steps` advance all vessels; sample lines work; if ≥2 vessels, range print works as today.  
-7. Impulsive Δv / Hohmann on primary (index 0) may work if orbit is near-circular — not required to support Hohmann after load; impulsive Δv nice-to-have. Minimum: **coast steps**.
+Also include `body=` on sample lines (primary) always or when multi-body catalogue loaded — minimum is **transition line**.
 
 **Tests:**
 
-1. Save then load round-trip: vessel count equal; primary SMA within tight tolerance of pre-save.  
-2. Load missing file → clear error, non-zero exit.  
-3. `--load` + `--physics` → error.
+1. Unit/session: construct or load a vessel state that, after propagation with demo bodies, changes dominant body **or** call the SOI re-select path with a position inside body-3 SOI and assert id 3.  
+2. If a full Headless moon-intercept is hard without a tuned burn, a **sim-level** test that Headless wiring would use is enough for the transition printer helper; still wire the printer into Headless step loop.  
+3. No false transition on ordinary circular LEO steps (body stays 2).
+
+Optional Headless smoke (stretch-level): impulsive or high alt near moon — not required if unit test proves the reporter.
 
 ---
 
 ## Primary task C — docs **[required]**
 
-1. README example: save after multi-vessel steps; load and continue.  
-2. State clearly: **partial** FLIGHTSTATE only — not a stock career save.  
-3. Note output is synthetic Periapsis text, safe to commit fixtures if small.
-
-Optional: commit one tiny `content/fixtures/demo-flight-min.cfg` generated by the tool for load-only tests (keep it small).
+1. README: dock then undock example; note SOI transition line.  
+2. `content/README.md`: undock flags + defaults.  
+3. Clarify undock is not a decoupler impulse.
 
 ---
 
@@ -116,28 +111,28 @@ Optional: commit one tiny `content/fixtures/demo-flight-min.cfg` generated by th
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
-dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
-dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --alt 200000
+# no soi: spam on circular LEO
 ```
 
 ---
 
 ## Stretch (at most one)
 
-**A.** `--save` also after dock so post-dock single vessel is what is written. (If save is always end-of-run, this is already true — just test it.)  
-**B.** `forbidsMod` on `@PATCH`.  
-**C.** Round-trip assert on dual-vessel range after load+steps.
+**A.** `forbidsMod` on `@PATCH` (inverse of `needsMod`).  
+**B.** Headless scenario that enters body-3 SOI via a committed fixture save (hand-built partial FLIGHTSTATE).  
+**C.** `--undock` without dock: split primary inventory if wet tanks allow (already API) from single craft.
 
 ---
 
 ## Out of scope
 
-- Full stock `.sfs` GAME tree  
-- Loading real install quicksaves as CI requirement  
+- Soft-dock / collision  
+- Automated transfer to moon  
 - Unity  
-- Physics resume from save  
-- Residual `.mu` / joints  
+- Stock body µ  
+- Full `.sfs` career  
 
 ---
 

@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (Headless FLIGHTSTATE `--save` / `--load`)  
 **Date:** 2026-08-09  
 **Prior:** multi-vessel Headless accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 94 data + 222 sim green; next brief is undock CLI + SOI change report.
 
 ## 1. Paths added/changed
 
@@ -38,7 +38,7 @@ dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt
 dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
 ```
 
-**Counts:** data 94 + sim 222 = **316**.
+**Counts:** data 94 + sim 222 = **316** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 
