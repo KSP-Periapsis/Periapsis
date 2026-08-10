@@ -45,7 +45,7 @@ A free-play session can:
 | F2 | **Rails time warp** | Operator control for long coasts | **done** |
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **done** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | **done** |
-| F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | pending |
+| F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **next** |
 | — | Stock µ, full flow, joints, Unity, career, science, missions | After free-play sandbox | **after** |
 
 ---

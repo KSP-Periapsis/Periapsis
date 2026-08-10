@@ -168,4 +168,4 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 
 See **`STATUS.md`** for the latest implementer report.  
 See **`SANDBOX.md`** for the free-play sandbox finish plan (no missions/career/science).  
-See **`NEXT.md`** for the active implementer brief (F4: multi-body free flight).
+See **`NEXT.md`** for the active implementer brief (F5: session status telemetry).

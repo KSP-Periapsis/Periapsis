@@ -2,10 +2,10 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** F3 free-play decouple — **accepted** (`STATUS.md`; 98 data + 250 sim green).
+**Previous brief:** F4 multi-body free flight — **accepted** (`STATUS.md`; 98 data + 257 sim green).
 
 **Direction:** **Sandbox = free flight** (`SANDBOX.md`). No missions, scenarios, career, science.  
-This brief is **F4: multi-body free flight (moon SOI)**.
+This brief is **F5: session status block** (telemetry only) — **last free-play sandbox row**.
 
 **Unity:** deferred.  
 **No stretch goals** — required tasks only.
@@ -22,7 +22,7 @@ This brief is **F4: multi-body free flight (moon SOI)**.
 6. Demo content stays **synthetic** (not stock).
 7. Keep **all existing tests green**.
 8. Prefer small commits. No Unity.
-9. **Do not** add missions, scenarios, career, or science.
+9. **Do not** add missions, scenarios, career, science, objectives, or “checklist complete” win states.
 
 ---
 
@@ -30,9 +30,9 @@ This brief is **F4: multi-body free flight (moon SOI)**.
 
 | Gap | Deliverable |
 |---|---|
-| Body positions often all at origin / single body | Full demo hierarchy with distinct centres |
-| Moon (body 3) unused in free-play Headless | Spawn / fly with dominant body 3 |
-| SOI change only unit-mocked | Free-play path where primary `body=` becomes 3 |
+| Session facts scattered across flags/samples | One **status** block at start and end |
+| Hard to see free-play state at a glance | UT, body, sit, orbit, mass, vessels, mode |
+| Sandbox “definition of done” item 7 open | Telemetry-only summary (no objectives) |
 
 ---
 
@@ -40,84 +40,87 @@ This brief is **F4: multi-body free flight (moon SOI)**.
 
 | Area | Location |
 |---|---|
-| Demo bodies 1–3 (root, planet, moon) | `content/demo-bodies.cfg` |
-| `SphereOfInfluence.SelectDominant` | `sim/Bodies` |
-| Rails SOI re-select + re-elementise | `RailsPropagator` |
-| Headless `soi:` transition + `body=` samples | F1-era SOI report |
-| `--body` flag | exists (default 2) |
-| Warp for long coasts | `--warp` |
+| `FormatLine` / sample fields | Headless session |
+| Mass, body id, situation, SMA/ecc prints | various Headless paths |
+| Multi-vessel count, warp, thermal temp | existing flags |
+| `SANDBOX.md` definition of done | item 7 = session status |
 
 ---
 
-## Primary task A — hierarchical body positions **[required]**
+## Primary task A — status snapshot API **[required]**
 
-Today Headless often places only the active body at the origin (or all zeros). Free-play multi-body needs **consistent inertial centres** for the whole catalogue.
-
-1. Add a small helper (e.g. `BodyLayout` / `BodyPositions`) that, given the demo catalogue, returns `id → Vec3` centres:  
-   - Root (id 1): origin (or document).  
-   - Planet (id 2): fixed offset from root (synthetic, e.g. on +X).  
-   - Moon (id 3): fixed offset from **planet** centre, **inside** planet SOI, far enough that moon SOI is a distinct ball (use moon `soi` + margin).  
-2. Optional static keys in `demo-bodies.cfg` (`posX`, `posY`, `posZ` relative to parent **or** absolute — pick one, document). If not in cfg, constants in code next to demo layout are OK for this brief.  
-3. Headless / World free-play create paths that load **all** demo bodies must use this layout (not “only active body at 0”).  
-4. Vessel relative states remain relative to **dominant** body; SOI uses inertial positions.
-
-**Tests:**
-
-1. Layout: distance(planet, moon) &lt; planet.SOI; moon SOI ball does not contain planet centre.  
-2. Point near moon centre → `SelectDominant` = 3.  
-3. Point in low planet orbit (planet-relative) → dominant = 2.
-
----
-
-## Primary task B — free-play spawn around moon **[required]**
+Add a small pure helper (e.g. `SessionStatus` / `HeadlessSession.FormatStatusBlock`) that builds a multi-line **telemetry** string from the current session, for example:
 
 ```text
-dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
+status:
+  ut=12.000 vessels=1 mode=Rails warp=1
+  body=2 sit=BoundEllipse
+  sma=800000 e=0.0001 alt=200000
+  mass=5.9 prop=0.4
 ```
+
+Required fields (when available):
+
+| Field | Notes |
+|---|---|
+| `ut` | sim UT |
+| `vessels` | World vessel count |
+| `mode` | Rails / Physics |
+| `warp` | rate (1 if unused) |
+| `body` | primary dominant body id |
+| `sit` | Landed / BoundEllipse / Escaping / … |
+| `sma`, `e` | when on rails / orbit meaningful; omit or `n/a` on pad if cleaner |
+| `alt` | above surface when radius known |
+| `mass` | wet if known |
+| `prop` | optional propellant mass or units if cheap |
 
 Rules:
 
-1. `--body 3` circular (or surface) spawn about the **moon**, with full multi-body layout present.  
-2. Sample lines show `body=3`.  
-3. Existing `--body 2` LEO behaviour stays green (positions may shift planet off origin — vessel still relative to body 2; tests should use relative elements, not absolute inertial assumptions).  
-4. `--atmosphere` on body 3 → error if moon has no atm fields (already the pattern).
+1. **No objectives, scores, stars, or “mission complete.”** Telemetry only.  
+2. Stable key=value (or indented) format for tests.  
+3. Does not throw if optional mass/orbit missing — show what you can.
 
 **Tests:**
 
-1. Session with body 3: `PrimaryBodyId == 3`, circular radius ≈ R_moon + alt.  
-2. Body 2 LEO still works; no SOI flip to 3 on short LEO coast.
+1. Orbit demo session status contains `ut=`, `body=`, `vessels=`, `mode=`.  
+2. After `--decouple-at`, status shows `vessels=2` (or end status after steps).  
+3. Surface session shows `sit=Landed` (or Surface) when still on pad.
 
 ---
 
-## Primary task C — free-play SOI entry (planet → moon) **[required]**
+## Primary task B — Headless print at start and end **[required]**
 
-Operator free-play path to change dominant body **without** a mission script.
-
-Pick **one** approach and implement it fully (document which):
-
-**Preferred:** Headless flag to place the vessel on a free-play intercept-ish state, e.g.
+```text
+dotnet run --project tools/Headless -- --steps 5 --dt 1
+# stderr (or stdout — document): status block once at start, once after last step
+```
 
 | Flag | Meaning |
 |---|---|
-| `--near-body 3` | After normal spawn setup (or instead of circular about 2), place primary just inside body 3’s SOI on a gentle moon-centric orbit (or hyperbolic flyby). Free-play placement, not a guided mission. |
+| `--no-status` | Suppress status blocks (default = **print** status). |
 
-**Alternative:** high planet orbit + `--dv-prograde` + `--warp` documented numbers that enter moon SOI within N steps — only if reliable with static moon.
+Rules:
 
-Minimum bar:
+1. Default **on** for free-play readability.  
+2. Start status after session create (and after one-shot placements like `--near-body` / impulsive dv at 0 if those run before the loop).  
+3. End status after all steps (and end-of-run actions like save).  
+4. Sample `--every` lines can stay as they are; status is the summary envelope.  
+5. Document stream: prefer **stderr** for status (keep machine sample lines on stdout) unless you already mix — be consistent and document.
 
-1. Automated test: start with dominant 2 (or explicit placement), after the free-play action/steps, dominant is **3** and at least one `soi:` transition 2→3 was reported (or `PrimaryBodyId` changed).  
-2. Headless CLI can reproduce it with flags only (no mission file).  
-3. Not a “win condition” — just free-play placement / navigation proof.
+**Tests:**
 
-If static moon makes ballistic transfer awkward, **`--near-body 3` placement is enough** for F4.
+1. Default run: status formatter called / string non-empty (unit test on helper is enough; optional capture of session method).  
+2. `--no-status` path does not require printing (if you expose a flag on session).  
+3. Existing tests that parse stdout samples still pass (status on stderr helps).
 
 ---
 
-## Primary task D — docs + roadmap **[required]**
+## Primary task C — docs + close free-play list **[required]**
 
-1. `content/README.md` / root README: multi-body free-play (`--body 3`, `--near-body` if any).  
-2. Note: free flight only — no mission.  
-3. `SANDBOX.md`: mark **F4** done when finished.
+1. README: note start/end status telemetry; `--no-status`.  
+2. `SANDBOX.md`: mark **F5 done**; set free-play list header or footer to **sandbox free-play complete** (F1–F5).  
+3. Definition of done: check that items 1–7 are satisfied by existing work + F5 (short confirmation blurb in SANDBOX.md).  
+4. Do **not** invent career/mission next steps in SANDBOX — “after” rows stay stock µ / joints / Unity etc.
 
 ---
 
@@ -126,30 +129,27 @@ If static moon makes ballistic transfer awkward, **`--near-body 3` placement is 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
-# body=3 on samples
-
-# free-play SOI path (adjust to your flag names):
-dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
-# or documented planet→moon flag sequence
+dotnet run --project tools/Headless -- --steps 5 --dt 1
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --decouple-at 2
+dotnet run --project tools/Headless -- --surface --steps 3 --dt 1
 ```
+
+Expect status blocks (unless `--no-status`) with coherent telemetry; no objective language.
 
 ---
 
 ## Out of scope
 
-- Moving moon ephemeris / n-body barycentre (static layout OK)  
-- Autopilot rendezvous with moon  
-- Missions / scenarios / career / science  
-- F5 session status block (next)  
-- Stock body catalogue  
-- Unity / joints  
+- Missions, scenarios, science, career, contracts  
+- GUI / Unity HUD  
+- JSON status file (unless trivial and you want it — not required)  
+- Stock body µ, joints, full flowMode  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** F4 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** F5 + definition-of-done note. Stop for a new `NEXT.md`.
 
 ---
 
