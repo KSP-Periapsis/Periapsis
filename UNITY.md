@@ -79,7 +79,7 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 
 ### U2 — Thin Unity host **[done]**
 
-- [x] Unity 6 project (`unity/`; version 6000.0.35f1 recorded in `ProjectSettings/ProjectVersion.txt`).
+- [x] Unity 6 project (`unity/`; version 6000.3.21f1 recorded in `ProjectSettings/ProjectVersion.txt`).
 - [x] Assembly references to Periapsis.Sim / Periapsis.Data via `sync-plugins.ps1`/`.sh` (netstandard2.1 DLLs).
 - [x] Sim presentation adapter (`sim/Presentation/`): `RenderFrameSnapshot`, `SimPresentationAdapter`, `DemoFreePlaySession`.
 - [x] Tick loop + placeholders (`unity/Assets/Periapsis/Scripts/`): `DemoFreePlayHost`, `PlaceholderRenderer`, `CameraFollow`, `DebugOverlay`.

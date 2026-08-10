@@ -2,13 +2,13 @@
 
 ## Unity version
 
-**Unity 6.0 (6000.0.35f1)** — recorded in `ProjectSettings/ProjectVersion.txt`.
+**Unity 6.3 LTS (6000.3.21f1)** — recorded in `ProjectSettings/ProjectVersion.txt`.
 Upgrades are deliberate (ADR-003).
 
 ## Opening the project
 
 1. Run the plugin sync (see below).
-2. Open `unity/` folder in Unity Hub → Unity 6.0 LTS.
+2. Open `unity/` folder in Unity Hub → Unity 6.3 LTS.
 3. Open the `FreePlay` scene (or create one with the scripts below).
 
 ## Sync plugins
