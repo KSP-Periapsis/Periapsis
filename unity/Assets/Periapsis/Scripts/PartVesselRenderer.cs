@@ -94,10 +94,7 @@ namespace Periapsis.UnityIntegration
                         continue;
                     }
 
-                    // LoadPart returned null or GameObject is null — fall through.
-                    Debug.LogWarning(
-                        $"[PartVesselRenderer] PartRegistry.LoadPart(\"{rootPartName}\") " +
-                        $"returned null for vessel {i}; using fallback cube.");
+                    // LoadPart returned null or GameObject is null — fall through to fallback.
                 }
                 else if (registry != null && string.IsNullOrEmpty(rootPartName))
                 {

@@ -143,10 +143,18 @@ namespace Periapsis.UnityIntegration
                         continue;
 
                     var catalogue = Periapsis.Data.Parts.PartCatalogue.FromConfigFile(result.File);
-                    foreach (var partName in catalogue.ByName.Keys)
+                    foreach (var kvp in catalogue.ByName)
                     {
-                        if (!_availableParts.Contains(partName))
-                            _availableParts.Add(partName);
+                        var partName = kvp.Key;
+                        if (_availableParts.Contains(partName))
+                            continue;
+
+                        // Check if this part has a model key in its PART node
+                        // (some parts are internal/structural with no model)
+                        if (!PartHasModel(result.File, partName))
+                            continue;
+
+                        _availableParts.Add(partName);
                     }
                 }
                 catch
@@ -173,6 +181,28 @@ namespace Periapsis.UnityIntegration
 
             var index = Random.Range(0, _availableParts.Count);
             return _availableParts[index];
+        }
+
+        /// <summary>
+        /// Check if a part has a "model" key in its PART node.
+        /// Parts without models (internal/structural) can't be rendered.
+        /// </summary>
+        private static bool PartHasModel(Periapsis.Data.Config.ConfigFile configFile, string partName)
+        {
+            foreach (var node in configFile.Nodes)
+            {
+                if (node.Name != "PART")
+                    continue;
+
+                // Check if this PART node's name matches
+                var nameVals = node.GetValues("name");
+                if (nameVals.Count > 0 && nameVals[0] == partName)
+                {
+                    var modelVals = node.GetValues("model");
+                    return modelVals.Count > 0 && !string.IsNullOrEmpty(modelVals[0]);
+                }
+            }
+            return false;
         }
     }
 }
