@@ -65,6 +65,9 @@ dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff 
 # free-play surface/pad spawn (not a mission) + short loft
 dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
 dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
+# free-play rails time warp (operator control; not a mission timer)
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
 ```
 
 ## Demo content
@@ -149,6 +152,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Patch forbidsMod | skip `@PATCH` when forbidden mod present |
 | Headless thermal | `--thermal` on physics (synthetic profile) |
 | Free-play surface spawn | `--surface` pad (R+2 m, v≈0); sit=Landed |
+| Rails time warp | `--warp` free-play (rails only; sim dt×rate) |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |

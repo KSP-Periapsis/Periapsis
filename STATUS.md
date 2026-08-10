@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (F1 free-play surface / pad spawn)  
+**Brief:** `NEXT.md` (F2 rails free-play time warp)  
 **Date:** 2026-08-10  
-**Prior:** forbidsMod + thermal accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 238 sim green; next brief is F2 rails time warp.
+**Prior:** F1 surface spawn accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,47 +11,34 @@
 
 | Path | Role |
 |---|---|
-| `tests/.../SurfaceSpawnTests.cs` | ToSurface, Headless loft, incompatibilities, Landed |
+| `sim/Time/TimeWarp.cs` | `EffectiveDeltaTime(dt, rate)`; rate ∈ [1, 1e6] |
+| `tests/.../TimeWarpTests.cs` | scale, reject, Headless UT, physics error |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/Vessel/CraftSpawn.cs` | `ToSurface`, `SurfacePhysicsState`, pad clearance 2 m |
-| `sim/Orbit/OrbitSituation.cs` | `Landed` + surface-aware classify |
-| `sim/Resources/SimpleThruster.cs` | `aimRadialOut` for pad loft |
-| `sim/Physics/FlightSession.cs` | `FromPhysics` for v=0 pad |
-| `tools/Headless/Program.cs` | `--surface`; radial thrust; sit=Landed |
-| `content/demo-parts.cfg` | massFlow 0.025 (T/W for pad loft) |
-| `SANDBOX.md` | F1 **done** |
-| READMEs | free-play surface docs |
+| `tools/Headless/Program.cs` | `--warp`; rails `simDt = dt×rate`; `warp=` on samples |
+| `SANDBOX.md` | F2 **done** |
+| `README.md`, `content/README.md` | free-play warp docs |
 
 ### Policies
 
-- **Pad:** `R + 2 m` on +X, non-rotating body; physics uses **v = 0**; rails bookkeeping is circular elements at pad radius (Kepler coast is not the pad model).  
-- **`--surface`:** free-play spawn mode only (not a mission). Ignores `--alt` for radius. Incompatible with `--dv-*`, `--hohmann-to-alt`, `--target-alt`, `--load`.  
-- **Physics burn:** radial-out (“up”) while firing.  
-- **sit=Landed:** alt &lt; 50 m and speed &lt; 5 m/s (or surface-spawn rails display).  
-- Default without `--surface`: circular orbit at `--alt` unchanged.
+- **Rails only:** sim Δt per step = `dt × warp` (default **1**).  
+- Rate must be **≥ 1** and **≤ 1e6**.  
+- `--physics` + warp ≠ 1 → **error**.  
+- Multi-vessel / `--load` rails: shared UT advances with effective dt.  
+- stderr once when rate ≠ 1: `warp: rate=…`. Sample lines include `warp=` when ≠ 1.  
+- UT gates (`dv-at`, undock-at, …) use **sim UT**; coarse warp may jump past a gate in one step.  
+- Operator free-play control — **not** a mission timer.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
-dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
 ```
 
-**Counts:** data 98 + sim 238 = **336** (orchestrator re-ran: 0 failed).
-
-## 3. Doc gaps
-
-| Topic | Note |
-|---|---|
-| Planetary rotation / launch sites | Out of scope (toy pad). |
-| Gravity turn autopilot | Out of scope. |
-
-## 4. Skipped
-
-None required.
+**Counts:** data 98 + sim 245 = **343**.

@@ -10,6 +10,7 @@ using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Thermal;
+using Periapsis.Sim.Time;
 using Periapsis.Sim.Vessel;
 using Periapsis.Sim.World;
 
@@ -100,6 +101,7 @@ public static class Program
         var undockSep = 10.0;
         var useThermal = false;
         var surface = false;
+        var warp = TimeWarp.DefaultRate;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -215,6 +217,9 @@ public static class Program
                 case "--surface":
                     surface = true;
                     break;
+                case "--warp" when i + 1 < args.Length:
+                    warp = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -229,6 +234,20 @@ public static class Program
         if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0 || dvAt < 0)
         {
             Console.Error.WriteLine("Invalid steps/dt/every/alt/burn-seconds/stage-dry-drop/dv-at.");
+            return 2;
+        }
+
+        if (warp < 1.0 || warp > TimeWarp.MaxRate)
+        {
+            Console.Error.WriteLine(
+                $"error: --warp must be in [1, {TimeWarp.MaxRate.ToString(CultureInfo.InvariantCulture)}] (rails free-play only).");
+            return 2;
+        }
+
+        if (physics && warp != 1.0)
+        {
+            Console.Error.WriteLine(
+                "error: --warp rate ≠ 1 requires rails mode (omit --physics). Physics warp is out of scope.");
             return 2;
         }
 
@@ -372,7 +391,8 @@ public static class Program
             undockFraction: undockFraction,
             undockSep: undockSep,
             useThermal: useThermal,
-            surfaceSpawn: surface);
+            surfaceSpawn: surface,
+            warpRate: warp);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -443,6 +463,13 @@ public static class Program
         else if (surface)
         {
             Console.Error.WriteLine("spawn: surface/pad (rails bookkeeping; free-play, not a mission)");
+        }
+
+        if (warp != 1.0)
+        {
+            Console.Error.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"warp: rate={warp} (rails free-play; sim dt per step = dt×warp; coarse warp may jump past UT gates)"));
         }
 
         if (hasDv)
@@ -518,12 +545,15 @@ public static class Program
               --undock-sep M      Radial separation of undocked vessel (default 10 m)
               --thermal           Synthetic thermal on --physics path (temp= on sample lines)
               --surface           Free-play pad spawn (R+2 m, v≈0); ignores --alt for radius
+              --warp RATE         Rails free-play time warp: sim Δt = dt×RATE (default 1; ≥1, ≤1e6)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             --load exclusive with --craft / --probe / --target-alt / --physics.
             --surface free-play only (not a mission); incompatible with --dv-*, --hohmann-to-alt, --target-alt, --load.
             Surface physics burn aims radial-out (“up”). Default without --surface: circular orbit at --alt.
+            --warp is rails-only free-play control (not a mission timer); rate ≠ 1 with --physics errors.
+            UT gates (dv-at, undock-at, …) use sim UT — large warp may cross them in one step.
             --thermal requires --physics. Profile: C=5e4 J/K, Arad=2 m², eps=0.8, Tmax=5000 K, T0=300 K.
             Dock then undock: try-dock each step, then undock-at (bookkeeping, not decoupler impulse).
             SOI: stderr "soi: UT=… body=A -> body=B" when primary dominant body changes.
@@ -590,6 +620,7 @@ public sealed class HeadlessSession
     private ThermalState? _thermal;
     private bool _thermalFailPrinted;
     private readonly bool _surfaceSpawn;
+    private readonly double _warpRate;
 
     public HeadlessSession(
         World world,
@@ -628,7 +659,8 @@ public sealed class HeadlessSession
         double undockFraction = 0.5,
         double undockSep = 10,
         bool useThermal = false,
-        bool surfaceSpawn = false)
+        bool surfaceSpawn = false,
+        double warpRate = 1)
     {
         _world = world;
         _mu = mu;
@@ -669,6 +701,8 @@ public sealed class HeadlessSession
         _useThermal = useThermal;
         _thermalProfile = Program.DemoThermalProfile;
         _surfaceSpawn = surfaceSpawn;
+        TimeWarp.ValidateRate(warpRate);
+        _warpRate = warpRate;
         if (useThermal)
             _thermal = ThermalState.Create(Program.ThermalInitialTemperature);
         if (world.Vessels.Count > 0)
@@ -698,6 +732,7 @@ public sealed class HeadlessSession
     public ThermalState? Thermal => _thermal;
     public bool ThermalEnabled => _useThermal;
     public bool SurfaceSpawn => _surfaceSpawn;
+    public double WarpRate => _warpRate;
     public int VesselCount => _world.Vessels.Count;
     public int? PrimaryBodyId =>
         _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
@@ -767,10 +802,15 @@ public sealed class HeadlessSession
         double undockFraction = 0.5,
         double undockSep = 10,
         bool useThermal = false,
-        bool surfaceSpawn = false)
+        bool surfaceSpawn = false,
+        double warpRate = TimeWarp.DefaultRate)
     {
         if (useThermal && !physicsMode)
             throw new InvalidOperationException("--thermal requires --physics.");
+        if (physicsMode && warpRate != 1.0)
+            throw new InvalidOperationException(
+                "Warp rate ≠ 1 requires rails mode (omit --physics).");
+        TimeWarp.ValidateRate(warpRate);
         if (surfaceSpawn && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
                 "--surface is incompatible with non-zero impulsive Δv flags.");
@@ -863,7 +903,7 @@ public sealed class HeadlessSession
                 dvRadial: dvRadial, dvAt: dvAt, hohmannToAlt: hohmannToAlt,
                 tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed,
                 tryUndock: tryUndock, undockAt: undockAt, undockFraction: undockFraction,
-                undockSep: undockSep, useThermal: false);
+                undockSep: undockSep, useThermal: false, surfaceSpawn: false, warpRate: warpRate);
             session.LoadSource = fullLoad;
             return session;
         }
@@ -1015,7 +1055,7 @@ public sealed class HeadlessSession
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
-            useThermal, surfaceSpawn);
+            useThermal, surfaceSpawn, warpRate);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -1046,8 +1086,10 @@ public sealed class HeadlessSession
     {
         if (!_physicsMode)
         {
-            var maxStep = System.Math.Max(dt, 1e-3);
-            _world.AdvanceRails(dt, maxStep);
+            // Free-play rails warp: sim time per operator step = dt × warpRate.
+            var simDt = TimeWarp.EffectiveDeltaTime(dt, _warpRate);
+            var maxStep = System.Math.Max(simDt, 1e-3);
+            _world.AdvanceRails(simDt, maxStep);
             // Stage activate after rails step if requested (UT from world).
             TryActivateStage(_world.UniversalTime);
             TryApplyImpulsiveDvIfDue();
@@ -1332,9 +1374,12 @@ public sealed class HeadlessSession
         var massStr = Mass is double m
             ? string.Create(CultureInfo.InvariantCulture, $" mass={m:F6}")
             : "";
+        var warpStr = _warpRate != 1.0
+            ? string.Create(CultureInfo.InvariantCulture, $" warp={_warpRate:G}")
+            : "";
         var rel = FormatRelativeSuffix();
         return string.Create(CultureInfo.InvariantCulture,
-            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} body={v.DominantBodyId} name={v.Name}{rel}");
+            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr}{warpStr} mode=Rails sit={sit0} body={v.DominantBodyId} name={v.Name}{rel}");
     }
 
     /// <summary>Distance / rel speed / phase (deg) when a second vessel is present.</summary>

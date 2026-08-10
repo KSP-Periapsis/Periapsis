@@ -107,9 +107,25 @@ dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff 
 # free-play surface/pad spawn (not a mission/scenario)
 dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
 dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
+
+# free-play rails time warp (operator control — not a mission mechanic)
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Rails time warp (`--warp`)
+
+| Item | Policy |
+|---|---|
+| Meaning | Sim Δt per Headless step = `dt × warp` |
+| Default | **1** (unchanged) |
+| Range | ≥ 1, ≤ 1e6 |
+| Mode | **Rails only**; `--physics` with warp ≠ 1 → error |
+| Samples | `warp=` when rate ≠ 1 |
+| UT gates | `dv-at` / undock-at etc. use **sim UT**; coarse warp may jump past a gate in one step |
+
+Free-play operator control only — not a mission timer.
 
 ### Surface / pad free-play (`--surface`)
 

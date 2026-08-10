@@ -1,0 +1,92 @@
+using Periapsis.Headless;
+using Periapsis.Sim.Time;
+
+namespace Periapsis.Sim.Tests;
+
+public class TimeWarpTests
+{
+    [Fact]
+    public void EffectiveDeltaTime_scales_dt()
+    {
+        Assert.Equal(1.0, TimeWarp.EffectiveDeltaTime(1.0, 1.0), precision: 12);
+        Assert.Equal(10.0, TimeWarp.EffectiveDeltaTime(1.0, 10.0), precision: 12);
+        Assert.Equal(60.0, TimeWarp.EffectiveDeltaTime(1.0, 60.0), precision: 12);
+    }
+
+    [Fact]
+    public void Warp_rate_rejects_below_one_and_above_max()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidateRate(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidateRate(0.5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidateRate(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidateRate(TimeWarp.MaxRate + 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.EffectiveDeltaTime(1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.EffectiveDeltaTime(0, 1));
+    }
+
+    [Fact]
+    public void Headless_warp_advances_ut_by_dt_times_rate()
+    {
+        var w1 = HeadlessSession.Create(preferDemoCraft: true, warpRate: 1);
+        var w10 = HeadlessSession.Create(preferDemoCraft: true, warpRate: 10);
+        Assert.Equal(0, w1.CurrentUniversalTime, precision: 12);
+        Assert.Equal(0, w10.CurrentUniversalTime, precision: 12);
+
+        w1.Step(1.0);
+        w10.Step(1.0);
+        Assert.Equal(1.0, w1.CurrentUniversalTime, precision: 9);
+        Assert.Equal(10.0, w10.CurrentUniversalTime, precision: 9);
+
+        // Circular coast: SMA stable under warp
+        var a0 = w10.CurrentElements!.Value.SemiMajorAxis;
+        w10.Step(1.0);
+        Assert.Equal(a0, w10.CurrentElements!.Value.SemiMajorAxis, precision: 3);
+    }
+
+    [Fact]
+    public void Headless_ten_steps_warp_60_ut_about_600()
+    {
+        var session = HeadlessSession.Create(preferDemoCraft: true, warpRate: 60);
+        for (var i = 0; i < 10; i++)
+            session.Step(1.0);
+        Assert.Equal(600.0, session.CurrentUniversalTime, precision: 6);
+        Assert.Contains("warp=60", session.FormatLine());
+    }
+
+    [Fact]
+    public void Physics_plus_warp_not_one_throws()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            HeadlessSession.Create(
+                preferDemoCraft: true,
+                physicsMode: true,
+                burnSeconds: 0,
+                enableHandoff: false,
+                warpRate: 10));
+    }
+
+    [Fact]
+    public void Default_warp_one_no_tag_on_line()
+    {
+        var session = HeadlessSession.Create(preferDemoCraft: true);
+        Assert.Equal(1.0, session.WarpRate, precision: 12);
+        session.Step(1.0);
+        Assert.Equal(1.0, session.CurrentUniversalTime, precision: 9);
+        Assert.DoesNotContain("warp=", session.FormatLine());
+    }
+
+    [Fact]
+    public void Multi_vessel_shared_ut_under_warp()
+    {
+        var session = HeadlessSession.Create(
+            preferDemoCraft: true,
+            targetAlt: 200_000,
+            targetPhaseDeg: 30,
+            warpRate: 50);
+        Assert.Equal(2, session.VesselCount);
+        session.Step(1.0);
+        Assert.Equal(50.0, session.CurrentUniversalTime, precision: 9);
+        Assert.Equal(50.0, session.World.Vessels[0].Vessel.UniversalTime, precision: 9);
+        Assert.Equal(50.0, session.World.Vessels[1].Vessel.UniversalTime, precision: 9);
+    }
+}
