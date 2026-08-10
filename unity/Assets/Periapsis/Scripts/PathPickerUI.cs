@@ -286,7 +286,10 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
-            // Don't set anchors — let the parent LayoutGroup handle sizing
+            // Set anchors for VerticalLayoutGroup: stretch width, center height
+            rect.anchorMin = new Vector2(0, 0.5f);
+            rect.anchorMax = new Vector2(1, 0.5f);
+            rect.sizeDelta = new Vector2(0, 35);
             var img = go.AddComponent<Image>();
             img.color = new Color(0.3f, 0.3f, 0.3f);
             var btn = go.AddComponent<Button>();
