@@ -2,10 +2,10 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** F1 surface / pad spawn — **accepted** (`STATUS.md`; 98 data + 238 sim green).
+**Previous brief:** F2 rails time warp — **accepted** (`STATUS.md`; 98 data + 245 sim green).
 
 **Direction:** **Sandbox = free flight** (`SANDBOX.md`). No missions, scenarios, career, science.  
-This brief is **F2: rails time warp**.
+This brief is **F3: decouple → new free vessel** (no prior dock required).
 
 **Unity:** deferred.  
 **No stretch goals** — required tasks only.
@@ -30,9 +30,9 @@ This brief is **F2: rails time warp**.
 
 | Gap | Deliverable |
 |---|---|
-| Headless only steps at real-time `dt` | Operator **warp** multiplies rails step size |
-| Long coasts awkward | Warp on rails free-play without physics substeps |
-| Warp rate invisible | Print `warp=` on samples / once at start |
+| Headless undock requires prior dock this session | Free-play **decouple** without docking first |
+| Staging only drops tanks on one vessel | Optional: stage drop + split debris vessel |
+| Debris not a first-class free vessel on CLI | New vessel in World, range print works |
 
 ---
 
@@ -40,63 +40,79 @@ This brief is **F2: rails time warp**.
 
 | Area | Location |
 |---|---|
-| `World` multi-vessel rails advance | shared UT |
-| `RailsPropagator` / vessel step | Kepler advance by Δt |
-| Headless `--steps` / `--dt` | wall-loop of equal steps |
-| SOI re-select on rails step | keep correct under large Δt |
+| `World.Undock` | already splits inventory/orbit **without** requiring a prior dock |
+| Headless `--try-undock` | gated on prior dock — keep that behaviour |
+| `Staging.ActivateStage` | tank jettison bookkeeping |
+| Multi-vessel range print | when ≥2 vessels |
+| Demo staged tanks | stage 1 = 30, stage 0 = 50 units |
 
 ---
 
-## Primary task A — warp factor API **[required]**
+## Primary task A — free-play decouple API clarity **[required]**
 
-Free-play control: sim-time advanced per Headless step becomes `dt * warp`.
-
-1. Add a clear helper or policy (e.g. `effectiveDt = dt * warpRate`) used by rails advance paths Headless already calls.  
-2. **Warp applies to rails only** this brief.  
-3. Allowed warp rates: positive integers or doubles ≥ 1 (document). Reject `warp < 1` or `warp <= 0` with a clear error. Cap max if you want (e.g. 1e6) to avoid overflow — document.  
-4. Default warp = **1** (unchanged behaviour).
+1. Ensure a single free-play entry point for “split primary into two vessels” that does **not** require a prior dock.  
+   - Prefer calling existing `World.Undock` (it already allows this), or a thin alias `World.Decouple` → same implementation with a debris-oriented default name suffix (`-debris` / `-stage`).  
+2. Document: bookkeeping split only — not joint physics or decoupler Δv.  
+3. If dry mass cannot split (fraction leaves a side ≤ 0), fail with a clear reason (already true for Undock).
 
 **Tests:**
 
-1. Same orbit, warp=1 vs warp=10, one step with dt=1 → UT advances 1 vs 10.  
-2. True anomaly / phase advances more with higher warp for equal step count (or SMA stable on circular coast).  
-3. warp=0 or negative → error.
+1. Single vessel World → Decouple/Undock → **2** vessels; both have finite orbits.  
+2. No dock was ever called.  
+3. Inventory mass: primary + debris ≈ original (within tolerance) when inventory present.
 
 ---
 
-## Primary task B — Headless `--warp` **[required]**
+## Primary task B — Headless `--decouple-at` **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 1
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --decouple-at 3
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --decouple-at 0 --decouple-fraction 0.4 --decouple-sep 20
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--warp <rate>` | Multiply rails step duration by rate (default **1**). |
+| `--decouple-at <UT>` | Once when sim UT ≥ value, decouple primary (index 0) into a new free vessel. |
+| `--decouple-fraction` | Mass fraction to the **new** vessel (default same as undock, e.g. 0.5). |
+| `--decouple-sep` | Separation metres (default e.g. 10). |
 
 Rules:
 
-1. **`--physics` + `--warp` with rate ≠ 1 → error** this brief (no physics warp / no mixed policy). Rate 1 with physics is fine (no-op).  
-2. Works with multi-vessel rails (`--target-alt`): both vessels advance under shared UT with effective dt.  
-3. Works with `--load` rails resume.  
-4. stderr once: `warp: rate=…` when rate ≠ 1 (or always — document).  
-5. Sample lines include `warp=` when rate ≠ 1 (optional always).  
-6. Impulsive `--dv-at` / `--activate-stage-at` / undock-at use **sim UT** (already); large warp may skip past thresholds in one step — apply “once when UT ≥ threshold” still holds (may fire at first step after crossing). Document that coarse warp can jump past a UT gate in one step.
+1. **Does not** require prior dock (unlike `--try-undock`).  
+2. Fires **once**.  
+3. stderr: `decouple: ok newIndex=… vessels=N`.  
+4. After decouple, sample lines with two vessels should include `range=` (existing multi-vessel path).  
+5. Compatible with rails free-play; with `--physics`: either support via World after handoff or **error if physics mode** — prefer **allow on rails path only** for this brief: if session is pure physics without World multi-vessel, document error `--decouple-at requires rails World session` OR implement on World-backed rails (Headless already uses World for rails). Match whatever Headless uses for dock today.  
+6. Keep `--try-undock` behaviour unchanged (still needs prior dock).
 
 **Tests:**
 
-1. Headless/session: 10 steps, dt=1, warp=60 → UT increased by ~600 s from start.  
-2. `--physics --warp 10` → error.  
-3. Default no `--warp`: UT += steps*dt as today.
+1. Orbit demo craft, `--decouple-at 0` or small UT → vessel count 2; no dock flags.  
+2. `--try-undock` without dock still skips as today.  
+3. After decouple, range is finite ≥ 0.
 
 ---
 
-## Primary task C — docs + roadmap **[required]**
+## Primary task C — optional stage-aware debris **[required, minimal]**
 
-1. README / content README: free-play warp example; rails-only.  
-2. `SANDBOX.md`: mark **F2** done when finished.  
-3. Remind: warp is operator free-play control, not a mission time mechanic.
+When decouple runs and inventory has tanks with `Stage > CurrentStage` after a conceptual stage drop, prefer putting **those** tanks on the debris vessel if easy; otherwise plain fraction split is enough.
+
+Minimum acceptable: fraction split only + docs saying stage-aware tank assignment is not required beyond `Staging.ActivateStage` on the primary if you also call it.
+
+**Do this much at least:**
+
+- If `--decouple-at` fires, optionally call `Staging.ActivateStage` on primary **or** leave staging alone — pick one and document.  
+- Prefer: **decouple only** (no auto ActivateStage) so operators can `--activate-stage-at` separately.
+
+No extra flags required beyond A/B.
+
+---
+
+## Primary task D — docs + roadmap **[required]**
+
+1. README: free-play decouple example (not a mission).  
+2. Contrast `--decouple-at` vs `--try-undock`.  
+3. `SANDBOX.md`: mark **F3** done when finished.
 
 ---
 
@@ -105,25 +121,25 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
+# vessels become 2; range= on later samples
 ```
 
 ---
 
 ## Out of scope
 
-- Physics-mode warp / adaptive integrators  
-- Stock warp altitude limits / rails-only altitude gates  
+- Jointed decoupler impulse / physics separation burn  
 - Missions / scenarios / career / science  
-- F3 decouple vessel, F4 moon free-flight, F5 session status block  
-- Unity, stock µ, joints  
+- F4 moon free-flight, F5 session status block  
+- Changing `--try-undock` semantics beyond keeping prior-dock gate  
+- Unity, stock µ, full craft tree split by part graph  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** F2 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** F3 row. Stop for a new `NEXT.md`.
 
 ---
 

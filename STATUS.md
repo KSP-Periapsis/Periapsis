@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (F2 rails free-play time warp)  
 **Date:** 2026-08-10  
 **Prior:** F1 surface spawn accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 245 sim green; next brief is F3 free-play decouple.
 
 ## 1. Paths added/changed
 
@@ -41,4 +41,15 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
 ```
 
-**Counts:** data 98 + sim 245 = **343**.
+**Counts:** data 98 + sim 245 = **343** (orchestrator re-ran: 0 failed).
+
+## 3. Doc gaps
+
+| Topic | Note |
+|---|---|
+| Physics warp | Out of scope this brief. |
+| Stock altitude warp limits | Out of scope. |
+
+## 4. Skipped
+
+None required.

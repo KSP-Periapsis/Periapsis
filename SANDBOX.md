@@ -43,7 +43,7 @@ A free-play session can:
 |---|---|---|---|
 | F1 | **Surface / pad spawn** | Free-play must start on the ground, not only circular orbit | **done** |
 | F2 | **Rails time warp** | Operator control for long coasts | **done** |
-| F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | pending |
+| F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **next** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | pending |
 | F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | pending |
 | — | Stock µ, full flow, joints, Unity, career, science, missions | After free-play sandbox | **after** |
@@ -54,7 +54,7 @@ A free-play session can:
 
 Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI body-change print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate.
 
-**Tests:** update via latest `STATUS.md` (F1 surface spawn complete).
+**Tests:** update via latest `STATUS.md` (F1–F2 complete; see STATUS counts).
 
 Headless is already a free-play **tool** (flags only). We keep it that way — more controls, not mission content.
 
