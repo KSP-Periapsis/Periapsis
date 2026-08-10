@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using System.IO;
@@ -106,7 +107,7 @@ namespace Periapsis.Editor
             {
                 var esGo = new GameObject("EventSystem");
                 esGo.AddComponent<EventSystem>();
-                esGo.AddComponent<StandaloneInputModule>();
+                esGo.AddComponent<InputSystemUIInputModule>();
             }
         }
     }

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Periapsis.UnityIntegration
 {
@@ -19,17 +20,21 @@ namespace Periapsis.UnityIntegration
 
         void LateUpdate()
         {
-            // Mouse drag to orbit.
-            if (Input.GetMouseButton(1))
+            var mouse = Mouse.current;
+            if (mouse != null)
             {
-                yaw += Input.GetAxis("Mouse X") * rotateSpeed;
-                pitch -= Input.GetAxis("Mouse Y") * rotateSpeed;
-                pitch = Mathf.Clamp(pitch, -80f, 80f);
-            }
+                // Mouse drag to orbit.
+                if (mouse.rightButton.isPressed)
+                {
+                    yaw += mouse.delta.x.ReadValue() * 0.01f * rotateSpeed;
+                    pitch -= mouse.delta.y.ReadValue() * 0.01f * rotateSpeed;
+                    pitch = Mathf.Clamp(pitch, -80f, 80f);
+                }
 
-            // Scroll to zoom.
-            distance -= Input.GetAxis("Mouse ScrollWheel") * zoomSpeed;
-            distance = Mathf.Clamp(distance, 5f, 5000f);
+                // Scroll to zoom.
+                distance -= mouse.scroll.y.ReadValue() * 0.01f * zoomSpeed;
+                distance = Mathf.Clamp(distance, 5f, 5000f);
+            }
 
             var rot = Quaternion.Euler(pitch, yaw, 0f);
             var offset = rot * new Vector3(0f, 0f, -distance);

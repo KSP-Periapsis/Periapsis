@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using UnityEngine.InputSystem;
 using Periapsis.Data.Content;
 using Periapsis.Data.Cache;
 
@@ -44,7 +45,7 @@ namespace Periapsis.UnityIntegration
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (Keyboard.current != null && Keyboard.current[Key.Escape].wasPressedThisFrame)
             {
                 Toggle();
             }
@@ -280,6 +281,7 @@ namespace Periapsis.UnityIntegration
             rect.anchoredPosition = Vector2.zero;
             var img = go.AddComponent<Image>();
             img.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
+            img.raycastTarget = false;
             return go;
         }
 
@@ -318,13 +320,36 @@ namespace Periapsis.UnityIntegration
             return text;
         }
 
+        private static Sprite _defaultButtonSprite;
+
+        private static Sprite DefaultButtonSprite
+        {
+            get
+            {
+                if (_defaultButtonSprite == null)
+                {
+                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+                    var colors = new Color[16];
+                    for (int i = 0; i < 16; i++) colors[i] = Color.white;
+                    tex.SetPixels(colors);
+                    tex.Apply();
+                    _defaultButtonSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+                }
+                return _defaultButtonSprite;
+            }
+        }
+
         private Button CreateButton(Transform parent, string name, string label)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0, 35);
+            go.AddComponent<RectTransform>();
+            var layout = go.AddComponent<LayoutElement>();
+            layout.flexibleWidth = 1;
+            layout.flexibleHeight = 1;
+            layout.minHeight = 35;
             var img = go.AddComponent<Image>();
+            img.sprite = DefaultButtonSprite;
             img.color = new Color(0.3f, 0.3f, 0.3f);
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
@@ -335,6 +360,7 @@ namespace Periapsis.UnityIntegration
             textRect.anchorMax = Vector2.one;
             textRect.sizeDelta = Vector2.zero;
             text.alignment = TextAlignmentOptions.Center;
+            text.raycastTarget = false;
 
             return btn;
         }

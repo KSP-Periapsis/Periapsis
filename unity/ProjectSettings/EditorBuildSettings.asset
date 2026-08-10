@@ -4,6 +4,12 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Periapsis/Scenes/PathPicker.unity
+    guid: b09c9ce15c757af4788f328e6b432a59
+  - enabled: 1
+    path: Assets/Periapsis/Scenes/FreePlay.unity
+    guid: d2601bf7360e2cd4ab750ee5f2aed8d0
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0
