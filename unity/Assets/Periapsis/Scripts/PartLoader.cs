@@ -42,7 +42,7 @@ namespace Periapsis.UnityIntegration
             var modelPath = ExtractModelPath(partConfig, gameDataPath);
             if (modelPath == null || !System.IO.File.Exists(modelPath))
             {
-                Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}");
+                Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}, path: {modelPath ?? "(null)"}");
                 return null;
             }
 

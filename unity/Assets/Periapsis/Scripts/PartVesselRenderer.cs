@@ -57,20 +57,21 @@ namespace Periapsis.UnityIntegration
 
                 if (registry != null && !string.IsNullOrEmpty(rootPartName))
                 {
-                    // Try to load the part from the registry.
-                    var partInstance = registry.LoadPart(rootPartName);
+                    PartInstance partInstance = null;
 
-                    // If the requested part doesn't exist, try a random available part
+                    // Skip demo-only part names (they won't exist in real installs)
+                    if (!rootPartName.StartsWith("demo.", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        partInstance = registry.LoadPart(rootPartName);
+                    }
+
+                    // If the requested part doesn't exist or is a demo part, try a random available part
                     if (partInstance == null)
                     {
-                        Debug.Log($"[PartVesselRenderer] Part '{rootPartName}' not found, scanning for available parts...");
                         var randomPartName = registry.GetRandomPartName();
-                        Debug.Log($"[PartVesselRenderer] GetRandomPartName() returned: '{randomPartName ?? "null"}'");
                         if (!string.IsNullOrEmpty(randomPartName))
                         {
-                            Debug.Log($"[PartVesselRenderer] Trying random part: '{randomPartName}'");
                             partInstance = registry.LoadPart(randomPartName);
-                            Debug.Log($"[PartVesselRenderer] LoadPart('{randomPartName}') returned: {(partInstance != null ? "success" : "null")}");
                         }
                     }
 
