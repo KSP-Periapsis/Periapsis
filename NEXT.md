@@ -2,9 +2,11 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** Headless FLIGHTSTATE save/load — **accepted** (`STATUS.md`; 94 data + 222 sim green).
+**Previous brief:** undock CLI + SOI report — **accepted** (`STATUS.md`; 94 data + 228 sim green).
 
 **Unity:** still deferred.
+
+**Note:** Do not add stretch goals. Complete only the required tasks below.
 
 ---
 
@@ -25,11 +27,9 @@
 
 | Gap | Deliverable |
 |---|---|
-| Dock without undock on CLI | Headless `--try-undock` (bookkeeping split) |
-| SOI changes invisible on CLI | Print when primary dominant body id changes |
-| Multi-body demo unused | Smoke path that can cross into moon SOI (or unit-level SOI step) |
-
-Not this brief: stock µ, automated moon transfer design, Unity, soft-dock physics, full career save, `forbidsMod` (stretch only).
+| Patch gate is one-way (`needsMod` only) | `forbidsMod` skip when mod **present** |
+| Thermal model unused on CLI | Headless `--thermal` on physics path |
+| Overheat invisible | Print sticky fail once |
 
 ---
 
@@ -37,72 +37,75 @@ Not this brief: stock µ, automated moon transfer design, Unity, soft-dock physi
 
 | Area | Location |
 |---|---|
-| `World.Undock` | mass fraction + separation |
-| `World.TryDock` / Headless `--try-dock` | multi-vessel |
-| SOI select + re-elementise on rails step | `RailsPropagator` / vessel step |
-| Demo bodies 1–3 (root, planet, moon) | `content/demo-bodies.cfg` |
-| Save/load partial FLIGHTSTATE | `--save` / `--load` |
+| `needsMod` parse + `presentMods` gate | `data/Patch` |
+| `ThermalModel`, `ThermalState`, `ThermalProfile` | `sim/Thermal` |
+| `PoweredPhysics` / `FlightSession` thermal hooks (if any) | check existing; wire if not |
+| Headless `--physics`, `--atmosphere` | `tools/Headless` |
+| needsMod fixtures | `content/fixtures/needsmod-*` |
 
 ---
 
-## Primary task A — `--try-undock` **[required]**
+## Primary task A — `forbidsMod` **[required]**
 
-Close the dock loop on the CLI.
+Mirror `needsMod` with the inverse gate (still **not** ModuleManager).
 
 ```text
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 3
+@PATCH
+{
+  id = demo-forbid
+  forbidsMod = StockLikePack
+  EDIT { ... }
+}
+```
+
+Requirements:
+
+1. Parse `forbidsMod` like `needsMod` (repeated keys and/or comma-list — **same rules** as needsMod; document).  
+2. Apply logic:
+   - If any forbidden mod is in `presentMods` → **skip** whole patch; record skip reason.  
+   - If patch has both `needsMod` and `forbidsMod`: all needs must be present **and** no forbid may be present; else skip.  
+3. Empty / null `presentMods` ⇒ `forbidsMod` alone does **not** skip (nothing present to forbid); `needsMod` still skips as today.  
+4. Unit tests: forbid present → skip; forbid absent → apply; both needs+forbids matrix (at least one combined case).  
+5. Tiny fixture under `content/fixtures/` (or extend existing) + `data/README.md` note.
+
+---
+
+## Primary task B — Headless `--thermal` **[required]**
+
+Expose the existing synthetic thermal model on the **physics** path.
+
+```text
+dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--try-undock` | Enable undock attempt(s). |
-| `--undock-at <UT>` | When UT ≥ this (once), call `World.Undock` on the primary (index 0). Default: **0** = first opportunity after create / after dock. |
-| `--undock-fraction <0..1>` | Mass fraction for the new vessel (use existing API default if any; document). |
-| `--undock-sep <m>` | Separation distance (document default, e.g. 10). |
+| `--thermal` | Enable thermal integration while in `--physics`. |
 
 Rules:
 
-1. Undock is **bookkeeping** (existing `World.Undock`) — not physics separation burn.  
-2. If only one vessel when undock fires → clear stderr warning or error once; do not throw uncaught. Prefer **non-zero exit only if flag required success**; otherwise warn `undock: skipped (single vessel)`.  
-3. Typical path: dock first (2→1 vessels) then undock (1→2). Order in the step loop: document whether dock is tried before undock each step. Suggested: **dock check, then undock-at check**, so same UT can dock then undock only if you stagger UTs — simpler: undock-at after dock success on a later UT.  
-4. stderr once on success: `undock: ok newIndex=… vessels=N`.  
-5. Works with `--save` at end (two vessels after undock).
+1. Without `--thermal`, behaviour unchanged (no thermal state required).  
+2. With `--thermal` but without `--physics` → **error** (thermal is physics-only this brief).  
+3. Use a **documented synthetic** `ThermalProfile` (fixed constants in Headless/README — not stock).  
+4. Drive heat with existing model inputs (atmosphere sample / dynamic pressure / solar term — whatever `ThermalModel` already supports). Prefer reusing the model API rather than inventing a second one.  
+5. Track `ThermalState`; include `temp=` (K) on sample lines when enabled.  
+6. On sticky overheat fail: stderr once `thermal: failed T=… max=…` (or equivalent). Do not crash.  
+7. Pick profile max T high enough that normal LEO coast does not fail immediately, **or** provide `--thermal-max-t` — fixed high max + a unit test that forces fail via direct `ThermalModel` call is fine; CLI smoke only needs temp to move or stay finite.
 
 **Tests:**
 
-1. Start 1 vessel equivalent after dock, then undock → vessel count 2.  
-2. `--try-undock` with never-docked single vessel → no crash; skip/warn path covered.  
-3. Existing dock tests still pass.
-
----
-
-## Primary task B — SOI / body-id change report **[required]**
-
-On rails steps, track primary vessel **dominant body id**. When it changes:
-
-```text
-soi: UT=… body=2 -> body=3
-```
-
-(stderr once per transition).
-
-Also include `body=` on sample lines (primary) always or when multi-body catalogue loaded — minimum is **transition line**.
-
-**Tests:**
-
-1. Unit/session: construct or load a vessel state that, after propagation with demo bodies, changes dominant body **or** call the SOI re-select path with a position inside body-3 SOI and assert id 3.  
-2. If a full Headless moon-intercept is hard without a tuned burn, a **sim-level** test that Headless wiring would use is enough for the transition printer helper; still wire the printer into Headless step loop.  
-3. No false transition on ordinary circular LEO steps (body stays 2).
-
-Optional Headless smoke (stretch-level): impulsive or high alt near moon — not required if unit test proves the reporter.
+1. `--thermal` without `--physics` → error.  
+2. Physics + thermal short run: temperature is finite; no throw.  
+3. Unit test: overheat marks `IsFailed` sticky (may already exist — keep green; add only if missing).  
+4. Default paths without `--thermal` unchanged.
 
 ---
 
 ## Primary task C — docs **[required]**
 
-1. README: dock then undock example; note SOI transition line.  
-2. `content/README.md`: undock flags + defaults.  
-3. Clarify undock is not a decoupler impulse.
+1. `data/README.md` — `forbidsMod` syntax + interaction with `needsMod`.  
+2. Root / content README — `--thermal` one-liner and synthetic profile constants.  
+3. No stretch section in STATUS; report only required work.
 
 ---
 
@@ -111,28 +114,19 @@ Optional Headless smoke (stretch-level): impulsive or high alt near moon — not
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --alt 200000
-# no soi: spam on circular LEO
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
 ```
-
----
-
-## Stretch (at most one)
-
-**A.** `forbidsMod` on `@PATCH` (inverse of `needsMod`).  
-**B.** Headless scenario that enters body-3 SOI via a committed fixture save (hand-built partial FLIGHTSTATE).  
-**C.** `--undock` without dock: split primary inventory if wet tanks allow (already API) from single craft.
 
 ---
 
 ## Out of scope
 
-- Soft-dock / collision  
-- Automated transfer to moon  
+- Stock ablators / convection curves  
+- ModuleManager parity beyond needs/forbids  
 - Unity  
-- Stock body µ  
-- Full `.sfs` career  
+- Rails-mode thermal  
+- Stock body µ / residual `.mu` / joints  
 
 ---
 

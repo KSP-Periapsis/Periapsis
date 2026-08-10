@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (undock CLI + SOI transition report)  
 **Date:** 2026-08-10  
 **Prior:** FLIGHTSTATE save/load accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 94 data + 228 sim green; next brief is `forbidsMod` + Headless thermal.
 
 ## 1. Paths added/changed
 
@@ -40,7 +40,7 @@ dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-al
 dotnet run --project tools/Headless -- --steps 20 --dt 1 --alt 200000
 ```
 
-**Counts:** data 94 + sim 228 = **322**.
+**Counts:** data 94 + sim 228 = **322** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 
