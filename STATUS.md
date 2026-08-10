@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (F3 free-play decouple → debris vessel)  
 **Date:** 2026-08-10  
 **Prior:** F2 rails warp accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 250 sim green; next brief is F4 multi-body free flight.
 
 ## 1. Paths added/changed
 
@@ -39,4 +39,15 @@ dotnet test Periapsis.sln
 dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
 ```
 
-**Counts:** data 98 + sim 250 = **348**.
+**Counts:** data 98 + sim 250 = **348** (orchestrator re-ran: 0 failed).
+
+## 3. Doc gaps
+
+| Topic | Note |
+|---|---|
+| Jointed decoupler impulse | Out of scope. |
+| Stage-aware tank→debris map | Fraction split only. |
+
+## 4. Skipped
+
+None required.

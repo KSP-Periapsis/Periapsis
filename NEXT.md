@@ -2,10 +2,10 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** F2 rails time warp — **accepted** (`STATUS.md`; 98 data + 245 sim green).
+**Previous brief:** F3 free-play decouple — **accepted** (`STATUS.md`; 98 data + 250 sim green).
 
 **Direction:** **Sandbox = free flight** (`SANDBOX.md`). No missions, scenarios, career, science.  
-This brief is **F3: decouple → new free vessel** (no prior dock required).
+This brief is **F4: multi-body free flight (moon SOI)**.
 
 **Unity:** deferred.  
 **No stretch goals** — required tasks only.
@@ -30,9 +30,9 @@ This brief is **F3: decouple → new free vessel** (no prior dock required).
 
 | Gap | Deliverable |
 |---|---|
-| Headless undock requires prior dock this session | Free-play **decouple** without docking first |
-| Staging only drops tanks on one vessel | Optional: stage drop + split debris vessel |
-| Debris not a first-class free vessel on CLI | New vessel in World, range print works |
+| Body positions often all at origin / single body | Full demo hierarchy with distinct centres |
+| Moon (body 3) unused in free-play Headless | Spawn / fly with dominant body 3 |
+| SOI change only unit-mocked | Free-play path where primary `body=` becomes 3 |
 
 ---
 
@@ -40,79 +40,84 @@ This brief is **F3: decouple → new free vessel** (no prior dock required).
 
 | Area | Location |
 |---|---|
-| `World.Undock` | already splits inventory/orbit **without** requiring a prior dock |
-| Headless `--try-undock` | gated on prior dock — keep that behaviour |
-| `Staging.ActivateStage` | tank jettison bookkeeping |
-| Multi-vessel range print | when ≥2 vessels |
-| Demo staged tanks | stage 1 = 30, stage 0 = 50 units |
+| Demo bodies 1–3 (root, planet, moon) | `content/demo-bodies.cfg` |
+| `SphereOfInfluence.SelectDominant` | `sim/Bodies` |
+| Rails SOI re-select + re-elementise | `RailsPropagator` |
+| Headless `soi:` transition + `body=` samples | F1-era SOI report |
+| `--body` flag | exists (default 2) |
+| Warp for long coasts | `--warp` |
 
 ---
 
-## Primary task A — free-play decouple API clarity **[required]**
+## Primary task A — hierarchical body positions **[required]**
 
-1. Ensure a single free-play entry point for “split primary into two vessels” that does **not** require a prior dock.  
-   - Prefer calling existing `World.Undock` (it already allows this), or a thin alias `World.Decouple` → same implementation with a debris-oriented default name suffix (`-debris` / `-stage`).  
-2. Document: bookkeeping split only — not joint physics or decoupler Δv.  
-3. If dry mass cannot split (fraction leaves a side ≤ 0), fail with a clear reason (already true for Undock).
+Today Headless often places only the active body at the origin (or all zeros). Free-play multi-body needs **consistent inertial centres** for the whole catalogue.
+
+1. Add a small helper (e.g. `BodyLayout` / `BodyPositions`) that, given the demo catalogue, returns `id → Vec3` centres:  
+   - Root (id 1): origin (or document).  
+   - Planet (id 2): fixed offset from root (synthetic, e.g. on +X).  
+   - Moon (id 3): fixed offset from **planet** centre, **inside** planet SOI, far enough that moon SOI is a distinct ball (use moon `soi` + margin).  
+2. Optional static keys in `demo-bodies.cfg` (`posX`, `posY`, `posZ` relative to parent **or** absolute — pick one, document). If not in cfg, constants in code next to demo layout are OK for this brief.  
+3. Headless / World free-play create paths that load **all** demo bodies must use this layout (not “only active body at 0”).  
+4. Vessel relative states remain relative to **dominant** body; SOI uses inertial positions.
 
 **Tests:**
 
-1. Single vessel World → Decouple/Undock → **2** vessels; both have finite orbits.  
-2. No dock was ever called.  
-3. Inventory mass: primary + debris ≈ original (within tolerance) when inventory present.
+1. Layout: distance(planet, moon) &lt; planet.SOI; moon SOI ball does not contain planet centre.  
+2. Point near moon centre → `SelectDominant` = 3.  
+3. Point in low planet orbit (planet-relative) → dominant = 2.
 
 ---
 
-## Primary task B — Headless `--decouple-at` **[required]**
+## Primary task B — free-play spawn around moon **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --decouple-at 3
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --decouple-at 0 --decouple-fraction 0.4 --decouple-sep 20
+dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
 ```
-
-| Flag | Meaning |
-|---|---|
-| `--decouple-at <UT>` | Once when sim UT ≥ value, decouple primary (index 0) into a new free vessel. |
-| `--decouple-fraction` | Mass fraction to the **new** vessel (default same as undock, e.g. 0.5). |
-| `--decouple-sep` | Separation metres (default e.g. 10). |
 
 Rules:
 
-1. **Does not** require prior dock (unlike `--try-undock`).  
-2. Fires **once**.  
-3. stderr: `decouple: ok newIndex=… vessels=N`.  
-4. After decouple, sample lines with two vessels should include `range=` (existing multi-vessel path).  
-5. Compatible with rails free-play; with `--physics`: either support via World after handoff or **error if physics mode** — prefer **allow on rails path only** for this brief: if session is pure physics without World multi-vessel, document error `--decouple-at requires rails World session` OR implement on World-backed rails (Headless already uses World for rails). Match whatever Headless uses for dock today.  
-6. Keep `--try-undock` behaviour unchanged (still needs prior dock).
+1. `--body 3` circular (or surface) spawn about the **moon**, with full multi-body layout present.  
+2. Sample lines show `body=3`.  
+3. Existing `--body 2` LEO behaviour stays green (positions may shift planet off origin — vessel still relative to body 2; tests should use relative elements, not absolute inertial assumptions).  
+4. `--atmosphere` on body 3 → error if moon has no atm fields (already the pattern).
 
 **Tests:**
 
-1. Orbit demo craft, `--decouple-at 0` or small UT → vessel count 2; no dock flags.  
-2. `--try-undock` without dock still skips as today.  
-3. After decouple, range is finite ≥ 0.
+1. Session with body 3: `PrimaryBodyId == 3`, circular radius ≈ R_moon + alt.  
+2. Body 2 LEO still works; no SOI flip to 3 on short LEO coast.
 
 ---
 
-## Primary task C — optional stage-aware debris **[required, minimal]**
+## Primary task C — free-play SOI entry (planet → moon) **[required]**
 
-When decouple runs and inventory has tanks with `Stage > CurrentStage` after a conceptual stage drop, prefer putting **those** tanks on the debris vessel if easy; otherwise plain fraction split is enough.
+Operator free-play path to change dominant body **without** a mission script.
 
-Minimum acceptable: fraction split only + docs saying stage-aware tank assignment is not required beyond `Staging.ActivateStage` on the primary if you also call it.
+Pick **one** approach and implement it fully (document which):
 
-**Do this much at least:**
+**Preferred:** Headless flag to place the vessel on a free-play intercept-ish state, e.g.
 
-- If `--decouple-at` fires, optionally call `Staging.ActivateStage` on primary **or** leave staging alone — pick one and document.  
-- Prefer: **decouple only** (no auto ActivateStage) so operators can `--activate-stage-at` separately.
+| Flag | Meaning |
+|---|---|
+| `--near-body 3` | After normal spawn setup (or instead of circular about 2), place primary just inside body 3’s SOI on a gentle moon-centric orbit (or hyperbolic flyby). Free-play placement, not a guided mission. |
 
-No extra flags required beyond A/B.
+**Alternative:** high planet orbit + `--dv-prograde` + `--warp` documented numbers that enter moon SOI within N steps — only if reliable with static moon.
+
+Minimum bar:
+
+1. Automated test: start with dominant 2 (or explicit placement), after the free-play action/steps, dominant is **3** and at least one `soi:` transition 2→3 was reported (or `PrimaryBodyId` changed).  
+2. Headless CLI can reproduce it with flags only (no mission file).  
+3. Not a “win condition” — just free-play placement / navigation proof.
+
+If static moon makes ballistic transfer awkward, **`--near-body 3` placement is enough** for F4.
 
 ---
 
 ## Primary task D — docs + roadmap **[required]**
 
-1. README: free-play decouple example (not a mission).  
-2. Contrast `--decouple-at` vs `--try-undock`.  
-3. `SANDBOX.md`: mark **F3** done when finished.
+1. `content/README.md` / root README: multi-body free-play (`--body 3`, `--near-body` if any).  
+2. Note: free flight only — no mission.  
+3. `SANDBOX.md`: mark **F4** done when finished.
 
 ---
 
@@ -121,25 +126,30 @@ No extra flags required beyond A/B.
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
-# vessels become 2; range= on later samples
+dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
+# body=3 on samples
+
+# free-play SOI path (adjust to your flag names):
+dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
+# or documented planet→moon flag sequence
 ```
 
 ---
 
 ## Out of scope
 
-- Jointed decoupler impulse / physics separation burn  
+- Moving moon ephemeris / n-body barycentre (static layout OK)  
+- Autopilot rendezvous with moon  
 - Missions / scenarios / career / science  
-- F4 moon free-flight, F5 session status block  
-- Changing `--try-undock` semantics beyond keeping prior-dock gate  
-- Unity, stock µ, full craft tree split by part graph  
+- F5 session status block (next)  
+- Stock body catalogue  
+- Unity / joints  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** F3 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** F4 row. Stop for a new `NEXT.md`.
 
 ---
 
