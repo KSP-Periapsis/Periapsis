@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using System.Linq;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Config;
@@ -47,6 +48,22 @@ namespace Periapsis.UnityIntegration
             if (modelPath == null || !System.IO.File.Exists(modelPath))
             {
                 Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}, path: {modelPath ?? "(null)"}");
+                
+                // Diagnostic: list .mu files in the expected directory
+                if (modelPath != null)
+                {
+                    var dir = System.IO.Path.GetDirectoryName(modelPath);
+                    if (System.IO.Directory.Exists(dir))
+                    {
+                        var muFiles = System.IO.Directory.GetFiles(dir, "*.mu");
+                        Debug.Log($"[Periapsis] Directory '{dir}' contains {muFiles.Length} .mu file(s): {string.Join(", ", muFiles.Select(f => System.IO.Path.GetFileName(f)))}");
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"[Periapsis] Directory does not exist: {dir}");
+                    }
+                }
+                
                 return null;
             }
 
@@ -232,14 +249,52 @@ namespace Periapsis.UnityIntegration
             
             if (isMeshKey)
             {
-                // mesh key: relative to config file directory, already has extension
+                // mesh key: relative to config file directory
                 var configDir = System.IO.Path.GetDirectoryName(configPath);
-                return System.IO.Path.Combine(configDir, relativePath);
+                var fullPath = System.IO.Path.Combine(configDir, relativePath);
+                // If no extension, append .mu
+                if (string.IsNullOrEmpty(System.IO.Path.GetExtension(relativePath)))
+                    fullPath += ".mu";
+                
+                // If file doesn't exist, try appending _v2 to both folder and filename
+                if (!System.IO.File.Exists(fullPath))
+                {
+                    var dir = System.IO.Path.GetDirectoryName(fullPath);
+                    var parentDir = System.IO.Path.GetDirectoryName(dir);
+                    var folderName = System.IO.Path.GetFileName(dir);
+                    var fileNameWithoutExt = System.IO.Path.GetFileNameWithoutExtension(fullPath);
+                    var ext = System.IO.Path.GetExtension(fullPath);
+                    var v2Path = System.IO.Path.Combine(parentDir, folderName + "_v2", fileNameWithoutExt + "_v2" + ext);
+                    if (System.IO.File.Exists(v2Path))
+                    {
+                        Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {v2Path}");
+                        return v2Path;
+                    }
+                }
+
+                return fullPath;
             }
             else
             {
                 // model key: GameData-rooted, no extension → append .mu
-                return System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
+                var fullPath = System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
+
+                // If file doesn't exist, try appending _v2 to both folder and filename
+                if (!System.IO.File.Exists(fullPath))
+                {
+                    var dir = System.IO.Path.GetDirectoryName(fullPath);
+                    var parentDir = System.IO.Path.GetDirectoryName(dir);
+                    var folderName = System.IO.Path.GetFileName(dir);
+                    var fileNameWithoutExt = System.IO.Path.GetFileNameWithoutExtension(fullPath);
+                    var v2Path = System.IO.Path.Combine(parentDir, folderName + "_v2", fileNameWithoutExt + "_v2.mu");
+                    if (System.IO.File.Exists(v2Path))
+                    {
+                        Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {v2Path}");
+                        return v2Path;
+                    }
+                }
+                
+                return fullPath;
             }
         }
 

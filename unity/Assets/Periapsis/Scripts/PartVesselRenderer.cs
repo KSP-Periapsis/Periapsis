@@ -28,6 +28,11 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, string> _resolvedPartNames = new Dictionary<int, string>();
 
         /// <summary>
+        /// Part names that failed to load (don't retry every frame).
+        /// </summary>
+        private readonly HashSet<string> _failedParts = new HashSet<string>();
+
+        /// <summary>
         /// Fallback placeholder cubes used when PartRegistry is unavailable or a part
         /// cannot be loaded.  We own these and destroy them when vessels disappear.
         /// </summary>
@@ -138,7 +143,7 @@ namespace Periapsis.UnityIntegration
                 }
 
                 // Try to load the resolved part name
-                if (partName != null)
+                if (partName != null && !_failedParts.Contains(partName))
                 {
                     var partInstance = registry.LoadPart(partName);
                     if (partInstance?.GameObject != null)
@@ -153,6 +158,12 @@ namespace Periapsis.UnityIntegration
                             SimToUnityDir(vessel.CameraLocalForward),
                             SimToUnityDir(vessel.CameraLocalUp));
                         continue;
+                    }
+                    else
+                    {
+                        // Part failed to load, mark it as failed so we don't retry
+                        _failedParts.Add(partName);
+                        _resolvedPartNames.Remove(i);
                     }
                 }
 

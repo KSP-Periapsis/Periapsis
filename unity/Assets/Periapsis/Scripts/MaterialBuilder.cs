@@ -36,7 +36,7 @@ namespace Periapsis.UnityIntegration
                 var data = materials[i];
                 var mat = new Material(Shader.Find("Standard"));
 
-                if (data.MainTexIndex is int texIndex)
+                if (data.MainTexIndex is int texIndex && texIndex >= 0)
                 {
                     Debug.Log($"[Periapsis] Material {i} ({data.Name}): MainTexIndex={texIndex}");
                     if (textures.TryGetValue(texIndex, out var texture))
@@ -50,9 +50,9 @@ namespace Periapsis.UnityIntegration
                         mat.color = Color.magenta;
                     }
                 }
-                else if (textures.Count > 0)
+                else if (data.MainTexIndex == null && textures.Count > 0)
                 {
-                    // No MainTexIndex specified, use first available texture
+                    // No MainTexIndex specified (null), use first available texture
                     Debug.Log($"[Periapsis] Material {i} ({data.Name}): No MainTexIndex, using first texture");
                     var firstTexture = textures.Values.First();
                     mat.mainTexture = firstTexture;
@@ -60,8 +60,9 @@ namespace Periapsis.UnityIntegration
                 }
                 else
                 {
-                    Debug.Log($"[Periapsis] Material {i} ({data.Name}): No MainTexIndex and no textures, using magenta");
-                    mat.color = Color.magenta;
+                    // MainTexIndex is negative or no textures available - use transparent
+                    Debug.Log($"[Periapsis] Material {i} ({data.Name}): Invalid MainTexIndex ({data.MainTexIndex}), using transparent");
+                    mat.color = new Color(1, 1, 1, 0); // Transparent white
                 }
 
                 mat.name = data.Name ?? $"Material_{i}";
