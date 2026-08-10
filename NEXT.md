@@ -4,7 +4,9 @@
 **Orchestrator:** separate session.  
 **Previous brief:** `forbidsMod` + Headless thermal — **accepted** (`STATUS.md`; 98 data + 231 sim green).
 
-**Direction:** **Sandbox mode first** — see `SANDBOX.md`. This brief is **S1: scenario pack + `--scenario`**.
+**Direction:** **Sandbox = free flight** (see `SANDBOX.md`).  
+No missions, no scenario files, no career, no science.  
+This brief is **F1: surface / pad spawn**.
 
 **Unity:** deferred.  
 **No stretch goals** — required tasks only.
@@ -18,9 +20,10 @@
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths. Do not write under a game install.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Demo / sandbox content stays **synthetic** (not stock).
+6. Demo content stays **synthetic** (not stock).
 7. Keep **all existing tests green**.
 8. Prefer small commits. No Unity.
+9. **Do not** add scenario packs, mission defs, contracts, science, or career systems.
 
 ---
 
@@ -28,9 +31,9 @@
 
 | Gap | Deliverable |
 |---|---|
-| Headless needs long flag lines for demos | Named `--scenario` entry points |
-| No sandbox content layout | `content/sandbox/` scenario defs |
-| Hard to CI-demo the stack | 3 committed scenarios + tests |
+| Spawn is circular-orbit only | Surface / pad spawn for free-play |
+| Physics ascent has no ground start on CLI | Headless surface start + short loft path |
+| “Landed” situation unused | Classify / print surface sit when appropriate |
 
 ---
 
@@ -38,111 +41,79 @@
 
 | Area | Location |
 |---|---|
-| Demo bodies/parts/craft/resources | `content/demo-*` |
-| Headless flags (physics, burn, dv, hohmann, target, dock, save, …) | `tools/Headless` |
-| Wet spawn, thruster MODULE, World | sim + data |
-| `SANDBOX.md` roadmap | repo root |
+| `CraftSpawn.ToCircularOrbit` | orbit free-play start |
+| `PoweredPhysics`, atmosphere, thruster MODULE | ascent building blocks |
+| Demo body 2: R, atm fields | `content/demo-bodies.cfg` |
+| Situation classifier (ellipse/escape) | extend or sibling for surface |
+| Headless flags | `tools/Headless` |
 
 ---
 
-## Primary task A — scenario file format **[required]**
+## Primary task A — surface spawn API **[required]**
 
-Add committed sandbox scenarios under:
+Add a free-play spawn helper (name up to you), e.g. `CraftSpawn.ToSurface` / `ToPad`:
 
-```text
-content/sandbox/
-  README.md
-  leo-coast.scenario.cfg
-  hohmann-raise.scenario.cfg
-  dock-coplanar.scenario.cfg
-```
+1. Place vessel at (or slightly above) body surface on the dominant body.  
+2. **Default:** non-rotating body frame for this brief — fixed surface point in the body-centred inertial frame used elsewhere (document: “toy pad,” no planetary rotation unless already trivial).  
+3. Velocity: **near zero** relative to body centre for a static pad (or body-surface rest if you already have spin — default static is fine).  
+4. Return same shape as circular spawn where possible: vessel + inventory + dry/wet mass + warnings.  
+5. Reject unknown body / missing radius clearly.
 
-**Format (first-party, config-shaped — not stock):** one top-level node, e.g.
+**Altitude flag semantics:**
 
-```text
-SANDBOX_SCENARIO
-{
-  id = leo-coast
-  title = LEO coast
-  // body + primary spawn
-  body = 2
-  alt = 200000
-  // optional craft (default: demo craft paths relative to content/)
-  craft = demo-craft.craft
-  parts = demo-parts.cfg
-  resources = demo-resources.cfg
-  bodies = demo-bodies.cfg
-  // run profile
-  steps = 20
-  dt = 1
-  every = 5
-  mode = rails          // rails | physics
-  // optional physics/burn (ignored unless mode=physics)
-  burnSeconds = 0
-  atmosphere = false
-  thermal = false
-  // optional target vessel
-  // targetAlt = 200000
-  // targetPhaseDeg = 0
-  // optional actions
-  // hohmannToAlt = 400000
-  // dvPrograde = 0
-  // tryDock = false
-  // dockDistance = 1000
-}
-```
-
-Rules:
-
-1. Paths in the scenario are relative to `content/` unless absolute.  
-2. Unknown keys: ignore with a single warning **or** hard-error — pick **hard-error on unknown keys** for sandbox defs (catch typos).  
-3. Parser lives in `sim/` or `data/` (prefer small dedicated type, e.g. `SandboxScenario`).  
-4. Document format in `content/sandbox/README.md`.
-
----
-
-## Primary task B — three scenarios **[required]**
-
-| id | Intent |
+| Mode | Meaning |
 |---|---|
-| `leo-coast` | Rails coast at 200 km; body 2; demo craft; ~20 steps. |
-| `hohmann-raise` | From 200 km circular, `hohmannToAlt = 400000`; few post steps. |
-| `dock-coplanar` | Primary + target same alt, phase 0; `tryDock = true`; loose dock distance. |
-
-All synthetic; no install. Keep numbers consistent with existing demo body (R=600 km, etc.).
-
----
-
-## Primary task C — Headless `--scenario` **[required]**
-
-```text
-dotnet run --project tools/Headless -- --scenario content/sandbox/leo-coast.scenario.cfg
-dotnet run --project tools/Headless -- --scenario leo-coast
-# second form: resolve under content/sandbox/<id>.scenario.cfg
-```
-
-Rules:
-
-1. `--scenario` loads the file, applies fields to the session (bodies, craft, mode, steps, dt, burns, hohmann, target, dock, …).  
-2. Explicit CLI flags **override** scenario values when both present (document precedence: CLI wins).  
-3. stderr once at start: `scenario: id=… title=…`.  
-4. Incompatible combos still error as today (e.g. physics + hohmann).  
-5. Existing flag-only invocations (no `--scenario`) unchanged.
+| Surface spawn | Height above surface ≈ 0 (or small pad clearance, e.g. 1–10 m — document). |
+| Existing `--alt` | Unchanged: circular orbit altitude when **not** in surface mode. |
 
 **Tests:**
 
-1. Parse each of the three committed scenarios (no throw; id/title/body set).  
-2. Unknown key in scenario text → error.  
-3. Headless/session smoke: `leo-coast` advances ≥1 step; `hohmann-raise` ends with SMA near R+400 km; `dock-coplanar` can dock (or vessel count 1) with loose thresholds.  
-4. CLI override: scenario steps=20 but `--steps 3` runs 3 (unit test on merge helper is enough).
+1. Surface spawn: radial distance ≈ body.Radius (+ clearance); speed ≈ 0.  
+2. Wet demo craft still builds inventory.  
+3. Circular `--alt` path still green.
 
 ---
 
-## Primary task D — docs **[required]**
+## Primary task B — Headless free-play surface start **[required]**
 
-1. `SANDBOX.md` — mark S1 done when finished (status column).  
-2. Root `README.md` — sandbox section with one `--scenario` example.  
-3. `content/sandbox/README.md` — format + list of ids.
+```text
+dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 30 --steps 40 --dt 1
+dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
+# rails on surface: allowed but mostly static; do not error
+```
+
+| Flag | Meaning |
+|---|---|
+| `--surface` | Spawn on pad/surface instead of circular orbit. Ignores `--alt` for spawn radius (or treat `--alt` as clearance only — document one rule). |
+
+Rules:
+
+1. Default remains **circular orbit** (no `--surface`) — free-play orbit start unchanged.  
+2. `--surface` + `--hohmann-to-alt` / non-zero `--dv-*` → **error** (surface is not a circular departure for those helpers) **or** allow dv after user lifts (prefer **error** for clarity this brief).  
+3. `--surface` + `--target-alt` → error (multi-vessel target is orbit-only this brief).  
+4. With `--physics --atmosphere --burn-seconds > 0`, thruster may loft; do not require orbit insertion success — only no throw and altitude can increase when burning “up.”  
+5. Thrust direction on surface: document **radial-out / “up”** while surface-launched physics burn (not prograde-of-zero-velocity). Reuse or extend thruster direction selection.
+
+**Tests:**
+
+1. `--surface` session creates vessel with r ≈ R.  
+2. Physics + atmosphere + burn: radius after burn ≥ radius at t=0 (loft smoke).  
+3. `--surface --hohmann-to-alt 400000` → error.  
+4. Default orbit spawn tests unchanged.
+
+---
+
+## Primary task C — situation / print **[required]**
+
+1. When on/near surface (e.g. alt &lt; small threshold and low speed), sample lines or stderr should show a clear sit token such as `Landed` / `Surface` (pick one; document).  
+2. Existing `BoundEllipse` / `Escaping` remain for orbit.  
+3. README: free-play surface example; state that this is **not** a mission — just a spawn mode.
+
+---
+
+## Primary task D — roadmap touch **[required]**
+
+Update `SANDBOX.md`: mark **F1** done when finished.
 
 ---
 
@@ -151,24 +122,25 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --scenario leo-coast
-dotnet run --project tools/Headless -- --scenario hohmann-raise
-dotnet run --project tools/Headless -- --scenario dock-coplanar
+dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
+dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
 ```
 
 ---
 
 ## Out of scope
 
-- Surface spawn (S2), time warp (S3), decouple-as-vessel (S4), moon SOI scenario (S5)  
-- Stock content, Unity, joints, full flowMode  
-- Career / contracts  
+- Scenario/mission/career/science systems (**never** for sandbox track)  
+- Planetary rotation / launch sites catalogue  
+- Autopilot gravity turn  
+- F2 time warp, F3 decouple vessel, F4 moon free-flight (later briefs)  
+- Unity, stock µ, joints  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** S1 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** F1 row. Stop for a new `NEXT.md`.
 
 ---
 
@@ -176,6 +148,6 @@ Update **`STATUS.md`**. Update **`SANDBOX.md`** S1 row. Stop for a new `NEXT.md`
 
 ```text
 Working directory: Periapsis repo root
-Instruction: Follow NEXT.md only. Sandbox roadmap is SANDBOX.md (read for context; implement S1 only).
+Instruction: Follow NEXT.md only. Sandbox = free flight (SANDBOX.md); no missions/scenarios.
 git log -1 --oneline
 ```

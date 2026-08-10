@@ -1,55 +1,68 @@
 # Sandbox mode — finish plan (pre-Unity)
 
-**Goal.** A complete **sandbox** loop on synthetic demo content: pick a scenario, fly with Headless (rails/physics), save/load, no career, no stock install required.
+## What “sandbox” means here
 
-**Unity / stock catalogue / full joints:** after sandbox is closed.
+**Free flight only.** No missions, no scenario scripts, no contracts, no science points, no career progress, no tech tree.
 
----
+The player (or Headless operator) chooses craft, place, and actions freely. The engine must support that loop on **synthetic demo content** without requiring a stock install.
 
-## Definition of done (sandbox)
-
-A player (or CI) can:
-
-1. Run named scenarios from committed `content/` without an install path.  
-2. Spawn on surface or in orbit; burn, stage, coast, hand off rails ↔ physics.  
-3. Change SOI (planet ↔ moon) on a documented path.  
-4. Dock / undock; save / load partial FLIGHTSTATE.  
-5. See clear session summary (UT, body, orbit, mass, vessels).  
-6. All of the above covered by automated tests (denominators, not anecdotes).
-
-Not required for sandbox-done: stock µ, stock aero curves, full flowMode graph, joint flex, shaders, career `.sfs`, residual `.mu`.
+This is **not** a mission/scenario pack. Do not add `SANDBOX_SCENARIO` files, mission nodes, or checklist “levels.”
 
 ---
 
-## Remaining list (sandbox-first order)
+## Definition of done (sandbox free-play)
 
-| # | Item | Why sandbox | Status |
+A free-play session can:
+
+1. Start from **surface/pad** or orbit without a mission wrapper.  
+2. Fly with rails and/or physics (burn, coast, handoff) under operator control.  
+3. Stage / drop mass; optionally split a **new free vessel** (debris/stage) without “mission undock.”  
+4. Navigate multi-body SOI (planet ↔ moon) as free flight, not a scripted scenario.  
+5. Dock / undock other free vessels when the operator chooses.  
+6. Save / load partial flight state (still not career).  
+7. See a plain **session status** line (UT, body, orbit, mass, vessel count) — telemetry, not objectives.
+
+**Explicitly out of sandbox scope (and out of this finish list):**
+
+| Out | Why |
+|---|---|
+| Missions / contracts / scenarios | Not sandbox |
+| Science / research / progression | Not sandbox |
+| Career currency / reputation | Not sandbox |
+| Stock body µ extract | Stock fidelity later |
+| Full flowMode graph | Stock craft later |
+| Joint multibody flex | Later structural work |
+| Unity / shaders | Presentation later |
+| Residual `.mu` | Allowlist OK |
+
+---
+
+## Remaining free-play list (order)
+
+| # | Item | Why free-play | Status |
 |---|---|---|---|
-| S1 | **Scenario pack + `--scenario`** | One entry point; no flag soup for demos | **next** |
-| S2 | **Surface / pad spawn** | Sandbox starts on ground, not only circular orbit | pending |
-| S3 | **Time warp (rails)** | Useful sandbox control; long coasts | pending |
-| S4 | **Stage → new vessel** (decouple without prior dock) | Real staging fantasy without joint sim | pending |
-| S5 | **Moon SOI scenario** | Multi-body sandbox proof | pending |
-| S6 | **Session summary + scenario checklist** | “Sandbox mode” feels finished | pending |
-| — | Stock body µ extract | Stock fidelity, not sandbox | **after** |
-| — | Full flowMode / crossfeed | Stock craft fidelity | **after** |
-| — | Joint multibody | Structural sandbox later | **after** |
-| — | Shaders / Unity host | Presentation | **after** |
-| — | Residual `.mu` | Allowlist OK | **after** |
-| — | Career / contracts | Not sandbox | **after** |
+| F1 | **Surface / pad spawn** | Free-play must start on the ground, not only circular orbit | **next** |
+| F2 | **Rails time warp** | Operator control for long coasts | pending |
+| F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | pending |
+| F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | pending |
+| F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | pending |
+| — | Stock µ, full flow, joints, Unity, career, science, missions | After free-play sandbox | **after** |
 
 ---
 
-## Already in place (do not rebuild)
+## Already in place (free-play building blocks)
 
-Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate.
+Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI body-change print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate.
 
 **Tests:** 98 data + 231 sim = 329 (as of forbidsMod/thermal accept).
+
+Headless is already a free-play **tool** (flags only). We keep it that way — more controls, not mission content.
 
 ---
 
 ## How we work
 
 - One `NEXT.md` at a time; **no stretch sections**.  
-- Sandbox content stays **synthetic** (not stock).  
+- No mission/scenario/career/science features in briefs.  
+- Demo content stays **synthetic** (not stock).  
 - Update this file’s status column when a row completes.
