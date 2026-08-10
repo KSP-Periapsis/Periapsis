@@ -41,7 +41,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 | **U0** | Policy + plan docs (this file, ADR-015) | Lock content-root rules | **done** (docs) |
 | **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **done** |
 | **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | **done** |
-| **U3** | First-run path UI + install validation | Browse/save path; GameData check; “demo only” | pending |
+| **U3** | First-run path UI + install validation | Browse/save path; GameData check; "demo only" | **done** |
 | **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | pending |
 | **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | pending |
 | — | Stock body µ, full flowMode, joints, shaders parity | Fidelity / feel | **after** U-series |
@@ -86,10 +86,14 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 - [x] Free-play with **demo** bodies/craft only (no install path UI).
 - [x] Scale policy documented in `unity/README.md`.
 
-### U3 — Path UI
+### U3 — Path UI **[done]**
 
-- First-run / settings: pick folder, validate, save, continue demo-only.  
-- Prefer Unity UI once U2 exists; pure .NET dialog acceptable only as temporary bootstrap if needed — **prefer Unity** so one host.
+- [x] First-run `PathPicker` scene with browse/validate/save/skip-to-demo-only.
+- [x] `ContentRootService` MonoBehaviour bridge to engine-agnostic content root service.
+- [x] `SettingsUI` in-game pause menu (ESC) with same path controls.
+- [x] `FolderPicker` wrapper (Windows `System.Windows.Forms.FolderBrowserDialog`).
+- [x] Settings persist to `%AppData%/Periapsis/content-root.json`.
+- [x] Platform gap documented (Windows-only in U3; future: native plugin).
 
 ### U4 — Stock in place
 

@@ -60,5 +60,21 @@ Sim operates in metres (float64 world positions). Unity display is float32.
 
 ## Scope
 
-**Demo free-play only.** No reference-install load (U4), no path picker UI (U3),
+**Demo free-play + path picker (U3).** No reference-install load (U4),
 no stock parts/textures. See `NEXT.md` for the roadmap.
+
+## Path picker (U3)
+
+First-run flow: `PathPicker` scene → browse/validate/save → `FreePlay` scene.
+
+| Component | Role |
+|---|---|
+| `ContentRootService` | Loads settings on Start, exposes roots to UI scripts |
+| `PathPickerUI` | First-run scene: browse, validate, save, skip-to-demo-only |
+| `SettingsUI` | In-game pause menu (ESC) with same path controls |
+| `FolderPicker` | Windows `System.Windows.Forms.FolderBrowserDialog` wrapper |
+
+**Platform note:** folder picker is Windows-only in U3. Other platforms return null
+(documented gap — future: native plugin or third-party package).
+
+Settings persist to `%AppData%/Periapsis/content-root.json` (see `data/Content/`).

@@ -26,8 +26,9 @@ Periapsis/
 ```
 
 The `unity/` folder is a Unity 6 project that loads the sim as precompiled
-plugins. See [`unity/README.md`](unity/README.md) for setup. Demo free-play
-only — no reference-install load (U4), no path picker UI (U3).
+plugins. See [`unity/README.md`](unity/README.md) for setup. First-run path
+picker (U3) lets users select a reference install; demo-only fallback always
+available. No stock load yet (U4).
 
 This tree is the **product**. Do not implement against decompiled or reconstructed game sources.
 
