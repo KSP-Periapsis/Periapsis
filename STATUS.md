@@ -21,6 +21,9 @@ Texture loading resolves the main U4 gap: parts previously displayed with gray m
 ### DDS gap
 DDS textures are the most common format in KSP installs but cannot be loaded at runtime by Unity (requires editor-only plugins). Parts referencing DDS textures fall back to magenta materials. Future: DDS loader plugin or pre-convert DDS→PNG during caching.
 
+### Flags and decals
+Parts with flag or decal materials (MainTexIndex = -1) currently render as transparent. These materials require special handling to load flag textures from the install and apply them correctly. This is a known issue that needs to be implemented in a future update.
+
 ### Tests
 - **376 passing** (106 data + 270 sim)
 - Build: net8.0 + netstandard2.1 both green
