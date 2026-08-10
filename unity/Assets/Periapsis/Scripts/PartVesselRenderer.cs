@@ -60,6 +60,17 @@ namespace Periapsis.UnityIntegration
                     // Try to load the part from the registry.
                     var partInstance = registry.LoadPart(rootPartName);
 
+                    // If the requested part doesn't exist, try a random available part
+                    if (partInstance == null)
+                    {
+                        var randomPartName = registry.GetRandomPartName();
+                        if (!string.IsNullOrEmpty(randomPartName))
+                        {
+                            Debug.Log($"[PartVesselRenderer] Part '{rootPartName}' not found, using random: '{randomPartName}'");
+                            partInstance = registry.LoadPart(randomPartName);
+                        }
+                    }
+
                     if (partInstance?.GameObject != null)
                     {
                         var go = partInstance.GameObject;
@@ -83,6 +94,27 @@ namespace Periapsis.UnityIntegration
                     Debug.LogWarning(
                         $"[PartVesselRenderer] PartRegistry.LoadPart(\"{rootPartName}\") " +
                         $"returned null for vessel {i}; using fallback cube.");
+                }
+                else if (registry != null && string.IsNullOrEmpty(rootPartName))
+                {
+                    // No part name (e.g., probe fallback) — try a random available part
+                    var randomPartName = registry.GetRandomPartName();
+                    if (!string.IsNullOrEmpty(randomPartName))
+                    {
+                        Debug.Log($"[PartVesselRenderer] No part name for vessel {i}, using random: '{randomPartName}'");
+                        var partInstance = registry.LoadPart(randomPartName);
+                        if (partInstance?.GameObject != null)
+                        {
+                            var go = partInstance.GameObject;
+                            _vesselParts[i] = go;
+                            RemoveFallback(i);
+                            go.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
+                            go.transform.localRotation = Quaternion.LookRotation(
+                                SimToUnityDir(vessel.CameraLocalForward),
+                                SimToUnityDir(vessel.CameraLocalUp));
+                            continue;
+                        }
+                    }
                 }
                 else if (registry == null)
                 {

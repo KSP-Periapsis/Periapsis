@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Periapsis.UnityIntegration
 {
@@ -13,6 +14,7 @@ namespace Periapsis.UnityIntegration
 
         private Dictionary<string, PartInstance> _cache = new Dictionary<string, PartInstance>();
         private string _gameDataPath;
+        private List<string> _availableParts;
 
         /// <summary>
         /// Set the GameData path for loading parts.
@@ -110,6 +112,67 @@ namespace Periapsis.UnityIntegration
         public IEnumerable<string> GetLoadedParts()
         {
             return _cache.Keys;
+        }
+
+        /// <summary>
+        /// Scan GameData for available parts and cache the list.
+        /// Returns the count of available parts found.
+        /// </summary>
+        public int ScanAvailableParts()
+        {
+            if (string.IsNullOrEmpty(_gameDataPath))
+            {
+                Debug.LogWarning("[Periapsis] GameData path not set. Call SetGameDataPath first.");
+                return 0;
+            }
+
+            if (_availableParts != null)
+                return _availableParts.Count;
+
+            _availableParts = new List<string>();
+
+            if (!System.IO.Directory.Exists(_gameDataPath))
+                return 0;
+
+            foreach (var cfgPath in System.IO.Directory.EnumerateFiles(_gameDataPath, "*.cfg", System.IO.SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var result = Periapsis.Data.Config.ConfigParser.ParseFile(cfgPath);
+                    if (!result.Success || result.File == null)
+                        continue;
+
+                    var catalogue = Periapsis.Data.Parts.PartCatalogue.FromConfigFile(result.File);
+                    foreach (var partName in catalogue.ByName.Keys)
+                    {
+                        if (!_availableParts.Contains(partName))
+                            _availableParts.Add(partName);
+                    }
+                }
+                catch
+                {
+                    // Skip bad files
+                }
+            }
+
+            Debug.Log($"[Periapsis] Scanned {_availableParts.Count} available parts from install");
+            return _availableParts.Count;
+        }
+
+        /// <summary>
+        /// Get a random part name from the available parts in the install.
+        /// Scans if not already scanned. Returns null if no parts available.
+        /// </summary>
+        public string GetRandomPartName()
+        {
+            if (_availableParts == null)
+                ScanAvailableParts();
+
+            if (_availableParts == null || _availableParts.Count == 0)
+                return null;
+
+            var index = Random.Range(0, _availableParts.Count);
+            return _availableParts[index];
         }
     }
 }
