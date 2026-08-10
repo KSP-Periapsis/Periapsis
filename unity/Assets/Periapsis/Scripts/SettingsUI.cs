@@ -259,6 +259,7 @@ namespace Periapsis.UnityIntegration
             rect.sizeDelta = new Vector2(0, fontSize + 10);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
+            text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
             text.color = Color.white;
@@ -277,6 +278,7 @@ namespace Periapsis.UnityIntegration
             rect.offsetMax = new Vector2(-5, 0);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
+            text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
             text.color = Color.white;
@@ -296,6 +298,10 @@ namespace Periapsis.UnityIntegration
             btn.targetGraphic = img;
 
             var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal);
+            var textRect = text.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.sizeDelta = Vector2.zero;
             text.alignment = TextAlignmentOptions.Center;
 
             return btn;
