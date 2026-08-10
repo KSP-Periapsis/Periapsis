@@ -28,13 +28,6 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Altitude above surface in metres.")]
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
-        [Header("Scale")]
-        [Tooltip("Log-scale factor for body radii display (raw metres are huge).")]
-        public float bodyRadiusDisplayScale = 0.001f;
-
-        [Tooltip("Minimum displayed body radius (prevents invisible spheres).")]
-        public float minBodyDisplayRadius = 0.5f;
-
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
 
@@ -101,8 +94,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Ensure PartVesselRenderer exists on this GameObject.
-        /// It requires DemoFreePlayHost (via [RequireComponent]), so we add it to ourselves.
+        /// Ensure PartVesselRenderer and BodyRenderer exist on this GameObject.
         /// </summary>
         private void EnsureRenderer()
         {
@@ -111,6 +103,13 @@ namespace Periapsis.UnityIntegration
             {
                 gameObject.AddComponent<PartVesselRenderer>();
                 Debug.Log("[Periapsis] Added PartVesselRenderer");
+            }
+
+            var bodyRenderer = GetComponent<BodyRenderer>();
+            if (bodyRenderer == null)
+            {
+                gameObject.AddComponent<BodyRenderer>();
+                Debug.Log("[Periapsis] Added BodyRenderer");
             }
         }
 
