@@ -49,7 +49,8 @@ public sealed class DemoFreePlaySession
         int bodyId = DefaultBodyId,
         double altitudeAboveSurface = DefaultAltitudeMetres,
         string? currentDirectory = null,
-        string? assemblyBaseDirectory = null)
+        string? assemblyBaseDirectory = null,
+        string? bodiesFileName = null)
     {
         demoRoot ??= ContentRootResolver.ResolveDemoRoot(currentDirectory, assemblyBaseDirectory);
         if (demoRoot is null || !Directory.Exists(demoRoot))
@@ -59,9 +60,10 @@ public sealed class DemoFreePlaySession
                 "Run from repo root or pass demoRoot.");
         }
 
-        var bodiesPath = Path.Combine(demoRoot, ContentRootResolver.DemoMarkerFileName);
+        var bodiesFile = bodiesFileName ?? ContentRootResolver.DemoMarkerFileName;
+        var bodiesPath = Path.Combine(demoRoot, bodiesFile);
         if (!File.Exists(bodiesPath))
-            throw new FileNotFoundException("demo-bodies.cfg missing under demo root.", bodiesPath);
+            throw new FileNotFoundException($"{bodiesFile} missing under demo root.", bodiesPath);
 
         var cat = BodyCatalogueConfig.Parse(File.ReadAllText(bodiesPath));
         var bodies = cat.ToList();

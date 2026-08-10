@@ -28,6 +28,9 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Altitude above surface in metres.")]
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
+        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg).")]
+        public string bodiesFileName = "solar-system.cfg";
+
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
 
@@ -38,7 +41,8 @@ namespace Periapsis.UnityIntegration
 
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
-                altitudeAboveSurface: altitudeMetres);
+                altitudeAboveSurface: altitudeMetres,
+                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName);
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}");
         }
