@@ -146,10 +146,8 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null) return;
 
-            var effectiveDt = Time.deltaTime * timeScale;
-            var steps = Mathf.Min(maxStepsPerFrame, Mathf.Max(1, Mathf.CeilToInt((float)(effectiveDt / simDt))));
-            for (var i = 0; i < steps; i++)
-                Session.Step(simDt);
+            // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
+            Session.Step(Time.deltaTime * timeScale);
 
             // Use SolarSystemCamera origin if available, else default (primary vessel).
             var solarCam = GetComponent<SolarSystemCamera>();

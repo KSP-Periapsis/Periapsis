@@ -51,6 +51,29 @@ Sim operates in metres (float64 world positions). Unity display is float32.
   planets visible without filling the screen. Adjust
   `bodyRadiusDisplayScale` and `minBodyDisplayRadius` on `DemoFreePlayHost`.
 
+## Physics timestep rule
+
+**Always use `Time.deltaTime` to advance the simulation.** Never use fixed-step
+loops that call `Session.Step(fixedDt)` once per frame — this makes the sim
+frame-rate dependent (at 300fps you get 5× speed vs 60fps).
+
+Correct:
+```csharp
+Session.Step(Time.deltaTime * timeScale);
+```
+
+Wrong:
+```csharp
+// BUG: ceil(deltaTime / simDt) is always ≥ 1, so every frame advances
+// by a full simDt regardless of actual elapsed time.
+var steps = Mathf.CeilToInt(Time.deltaTime / simDt);
+for (var i = 0; i < steps; i++) Session.Step(simDt);
+```
+
+`Time.deltaTime` is already the real elapsed time since the last frame. Passing
+it directly to `Session.Step` ensures 1 real second = 1 sim second (when
+`timeScale = 1`), at any frame rate.
+
 ## ADR-002 boundary
 
 - `sim/` and `data/` contain **zero** `UnityEngine` types.

@@ -108,7 +108,7 @@ namespace Periapsis.UnityIntegration
                 go.transform.localScale = Vector3.one * displayRadius * 2f;
             }
 
-            // Rotation: spin around Y axis (polar axis) from sim rotation angle.
+            // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
             go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
         }
 
