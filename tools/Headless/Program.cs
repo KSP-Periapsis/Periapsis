@@ -105,6 +105,7 @@ public static class Program
         double? decoupleAt = null;
         var decoupleFraction = 0.5;
         var decoupleSep = 10.0;
+        int? nearBodyId = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -231,6 +232,9 @@ public static class Program
                     break;
                 case "--decouple-sep" when i + 1 < args.Length:
                     decoupleSep = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--near-body" when i + 1 < args.Length:
+                    nearBodyId = int.Parse(args[++i]);
                     break;
                 case "-h":
                 case "--help":
@@ -426,7 +430,8 @@ public static class Program
             warpRate: warp,
             decoupleAt: decoupleAt,
             decoupleFraction: decoupleFraction,
-            decoupleSep: decoupleSep);
+            decoupleSep: decoupleSep,
+            nearBodyId: nearBodyId);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -583,9 +588,12 @@ public static class Program
               --decouple-at UT    Free-play split primary into debris vessel (no prior dock; rails)
               --decouple-fraction F  Mass fraction to new vessel (default 0.5)
               --decouple-sep M    Radial separation metres (default 10)
+              --near-body ID      Free-play place primary on circular orbit about body ID (e.g. 3 moon)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
+            Multi-body free-play: full demo hierarchy with static centres (root/planet/moon); --body 3 for moon LEO.
+            --near-body 3: free-play SOI placement about moon (not a mission).
             --load exclusive with --craft / --probe / --target-alt / --physics.
             --surface free-play only (not a mission); incompatible with --dv-*, --hohmann-to-alt, --target-alt, --load.
             Surface physics burn aims radial-out (“up”). Default without --surface: circular orbit at --alt.
@@ -854,7 +862,8 @@ public sealed class HeadlessSession
         double warpRate = TimeWarp.DefaultRate,
         double? decoupleAt = null,
         double decoupleFraction = 0.5,
-        double decoupleSep = 10)
+        double decoupleSep = 10,
+        int? nearBodyId = null)
     {
         if (useThermal && !physicsMode)
             throw new InvalidOperationException("--thermal requires --physics.");
@@ -864,6 +873,9 @@ public sealed class HeadlessSession
         if (physicsMode && decoupleAt is not null)
             throw new InvalidOperationException(
                 "--decouple-at requires rails World session (omit --physics).");
+        if (physicsMode && nearBodyId is not null)
+            throw new InvalidOperationException(
+                "--near-body requires rails free-play (omit --physics).");
         if (decoupleAt is double dAt && dAt < 0)
             throw new ArgumentOutOfRangeException(nameof(decoupleAt), "decouple-at must be ≥ 0.");
         if (decoupleSep < 0 || decoupleFraction <= 0 || decoupleFraction >= 1)
@@ -924,9 +936,11 @@ public sealed class HeadlessSession
         }
 
         var R = body.EquatorialRadius ?? 600_000;
-        var single = body with { ParentId = null };
-        var positions = new Dictionary<int, Vec3> { [bodyId] = Vec3.Zero };
-        var bodies = new[] { single };
+        // Full free-play multi-body hierarchy (parent links + static inertial layout).
+        var bodies = cat.ToList();
+        if (!bodies.Any(b => b.Id == bodyId))
+            bodies = bodies.Append(body).ToList();
+        var positions = BodyLayout.DemoLayout(bodies);
 
         // --- Resume from partial FLIGHTSTATE (rails vessels only) ---
         if (!string.IsNullOrWhiteSpace(loadPath))
@@ -935,23 +949,13 @@ public sealed class HeadlessSession
             if (!File.Exists(fullLoad))
                 throw new FileNotFoundException($"Load file not found: {fullLoad}");
 
-            // Full catalogue bodies (with parent links) for REF matching; single-body SOI still works if only one id is used.
-            var bodyList = cat.ToList();
-            // Ensure selected body is registered even if we use multi-body catalogue
-            if (!bodyList.Any(b => b.Id == bodyId))
-                bodyList = bodyList.Append(single).ToList();
-
-            var posMap = new Dictionary<int, Vec3>();
-            foreach (var b in bodyList)
-                posMap[b.Id] = Vec3.Zero;
-
-            var loadedWorld = World.FromFlightSave(File.ReadAllText(fullLoad), bodyList, posMap);
+            var loadedWorld = World.FromFlightSave(File.ReadAllText(fullLoad), bodies, positions);
             if (loadedWorld.Vessels.Count == 0)
                 throw new InvalidOperationException($"No vessels loaded from {fullLoad} (check ORBIT REF vs body catalogue).");
 
             string? loadVesselName = loadedWorld.Vessels[0].Vessel.Name;
-            var session = new HeadlessSession(
-                loadedWorld, body.Mu, R, bodyList, posMap, bodiesResolved,
+            var loadedSession = new HeadlessSession(
+                loadedWorld, body.Mu, R, bodies, positions, bodiesResolved,
                 craftSource: null, resourcesSource: null,
                 mass: null, dryMass: null, physicsMode: false, enableHandoff: true, flowMode,
                 flight: null, inventory: null, thruster: null, burnSeconds: 0,
@@ -963,8 +967,8 @@ public sealed class HeadlessSession
                 tryUndock: tryUndock, undockAt: undockAt, undockFraction: undockFraction,
                 undockSep: undockSep, useThermal: false, surfaceSpawn: false, warpRate: warpRate,
                 decoupleAt: decoupleAt, decoupleFraction: decoupleFraction, decoupleSep: decoupleSep);
-            session.LoadSource = fullLoad;
-            return session;
+            loadedSession.LoadSource = fullLoad;
+            return loadedSession;
         }
 
         var world = new World(bodies, positions, universalTime: 0);
@@ -1007,14 +1011,14 @@ public sealed class HeadlessSession
             if (surfaceSpawn)
             {
                 spawn = CraftSpawn.ToSurface(
-                    craft, parts, single, universalTime: 0,
+                    craft, parts, body, universalTime: 0,
                     padClearanceMetres: CraftSpawn.DefaultPadClearanceMetres,
                     useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
             }
             else
             {
                 spawn = CraftSpawn.ToCircularOrbit(
-                    craft, parts, single, altitudeAboveSurface, universalTime: 0,
+                    craft, parts, body, altitudeAboveSurface, universalTime: 0,
                     useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
             }
 
@@ -1054,7 +1058,7 @@ public sealed class HeadlessSession
                 {
                     // Continuous pad state (v=0); do not sample Kepler velocity from rails elements.
                     var phys = CraftSpawn.SurfacePhysicsState(
-                        single, universalTime: 0, mass: spawn.Inventory.TotalMass);
+                        body, universalTime: 0, mass: spawn.Inventory.TotalMass);
                     flight = FlightSession.FromPhysics(phys, HandoffPolicy.Default, vesselName);
                 }
                 else
@@ -1109,13 +1113,85 @@ public sealed class HeadlessSession
             world.AddVessel(new RailsVessel(bodyId, elT, 0, "Target"));
         }
 
-        return new HeadlessSession(
+        var session = new HeadlessSession(
             world, body.Mu, R, bodies, positions, bodiesResolved, craftSource, resourcesSource,
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
             useThermal, surfaceSpawn, warpRate, decoupleAt, decoupleFraction, decoupleSep);
+
+        // Free-play moon SOI placement (after normal spawn about --body).
+        if (nearBodyId is int nearId)
+            session.PlaceNearBody(nearId, altitudeAboveSurface: System.Math.Max(altitudeAboveSurface, 50_000));
+
+        return session;
+    }
+
+    /// <summary>
+    /// Free-play: re-place primary on a circular orbit about <paramref name="targetBodyId"/>
+    /// (e.g. moon). Reports SOI transition if dominant body changes. Not a mission.
+    /// </summary>
+    public void PlaceNearBody(int targetBodyId, double altitudeAboveSurface = 50_000)
+    {
+        if (_physicsMode)
+            throw new InvalidOperationException("--near-body requires rails free-play.");
+        if (_world.Vessels.Count == 0)
+            throw new InvalidOperationException("No vessel to place near body.");
+        if (altitudeAboveSurface < 0)
+            throw new ArgumentOutOfRangeException(nameof(altitudeAboveSurface));
+
+        BodyRecord? target = null;
+        foreach (var b in _bodies)
+        {
+            if (b.Id == targetBodyId)
+            {
+                target = b;
+                break;
+            }
+        }
+
+        if (target is null)
+            throw new InvalidOperationException($"Body id {targetBodyId} not in catalogue.");
+        if (target.Value.EquatorialRadius is not double tR || tR <= 0)
+            throw new InvalidOperationException($"Body {targetBodyId} needs EquatorialRadius > 0 for free-play orbit.");
+
+        var a = tR + altitudeAboveSurface;
+        if (a >= target.Value.SphereOfInfluenceRadius)
+            throw new InvalidOperationException(
+                $"Orbit radius {a} is outside body {targetBodyId} SOI ({target.Value.SphereOfInfluenceRadius}).");
+
+        var name = _world.Vessels[0].Vessel.Name;
+        var el = new OrbitalElements(a, 0, 0, 0, 0, 0, _world.UniversalTime, targetBodyId);
+        var vessel = new RailsVessel(targetBodyId, el, _world.UniversalTime, name);
+        _world.ReplaceVessel(0, vessel);
+        // FormatLine uses MuOf/RadiusOf for the dominant body.
+        ReportSoiIfChanged();
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"near-body: free-play circular about body={targetBodyId} a={a:G17} alt={altitudeAboveSurface:G17} (not a mission)"));
+    }
+
+    private double MuOf(int bodyId)
+    {
+        foreach (var b in _bodies)
+        {
+            if (b.Id == bodyId)
+                return b.Mu;
+        }
+
+        return _mu;
+    }
+
+    private double RadiusOf(int bodyId)
+    {
+        foreach (var b in _bodies)
+        {
+            if (b.Id == bodyId && b.EquatorialRadius is double r)
+                return r;
+        }
+
+        return _bodyRadius;
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -1389,21 +1465,24 @@ public sealed class HeadlessSession
                 var fire = _burnSecondsRemaining > 0 ? "Burn" : "Coast";
                 modeTag = $"Physics/{fire}";
                 sitTag = OrbitSituationClassifier.Classify(
-                    _mu, phys.RelativeState, _bodyRadius).ToString();
+                    MuOf(phys.DominantBodyId), phys.RelativeState, RadiusOf(phys.DominantBodyId)).ToString();
             }
             else
             {
                 var rails = _flight.Rails!;
-                var st = rails.RelativeState(_mu);
+                var st = rails.RelativeState(MuOf(rails.DominantBodyId));
                 ut = rails.UniversalTime;
                 r = st.Position.Magnitude;
                 speed = st.Velocity.Magnitude;
                 sitTag = OrbitSituationClassifier.Classify(
-                    _mu, st, _bodyRadius).ToString();
+                    MuOf(rails.DominantBodyId), st, RadiusOf(rails.DominantBodyId)).ToString();
                 modeTag = $"Rails sit={sitTag}";
             }
 
-            var alt = r - _bodyRadius;
+            var altBodyR = _flight.Mode == FlightMode.Physics && _flight.ActivePhysics is PhysicsState p2
+                ? RadiusOf(p2.DominantBodyId)
+                : (_flight.Rails is not null ? RadiusOf(_flight.Rails.DominantBodyId) : _bodyRadius);
+            var alt = r - altBodyR;
             var mass = _inventory?.TotalMass ?? Mass ?? 0;
             var prop = 0.0;
             if (_inventory is not null && _thruster is not null)
@@ -1423,13 +1502,15 @@ public sealed class HeadlessSession
             return $"UT={_world.UniversalTime:F3} (no vessels)";
 
         var v = _world.Vessels[0].Vessel;
-        var st0 = v.RelativeState(_mu);
+        var muDom = MuOf(v.DominantBodyId);
+        var rBody = RadiusOf(v.DominantBodyId);
+        var st0 = v.RelativeState(muDom);
         var rr = st0.Position.Magnitude;
-        var aa = rr - _bodyRadius;
+        var aa = rr - rBody;
         // Free-play pad: rails bookkeeping may show circular speed; report Landed when surface spawn.
         var sit0 = _surfaceSpawn && aa < OrbitSituationClassifier.DefaultSurfaceAltitudeThreshold
             ? OrbitSituation.Landed
-            : OrbitSituationClassifier.Classify(_mu, st0, _bodyRadius);
+            : OrbitSituationClassifier.Classify(muDom, st0, rBody);
         // Report near-zero pad speed for surface free-play (physics truth is v=0; rails is bookkeeping).
         var sp = _surfaceSpawn ? 0.0 : st0.Velocity.Magnitude;
         var massStr = Mass is double m
@@ -1468,8 +1549,9 @@ public sealed class HeadlessSession
         var b = _world.Vessels[1].Vessel;
         if (a.DominantBodyId != b.DominantBodyId)
             return null;
-        var sa = a.RelativeState(_mu);
-        var sb = b.RelativeState(_mu);
+        var muD = MuOf(a.DominantBodyId);
+        var sa = a.RelativeState(muD);
+        var sb = b.RelativeState(muD);
         var dist = (sb.Position - sa.Position).Magnitude;
         var relSpeed = (sb.Velocity - sa.Velocity).Magnitude;
         var phaseRad = RelativePhase.PhaseAngleFromStates(

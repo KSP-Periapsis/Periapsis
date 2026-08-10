@@ -20,6 +20,25 @@
 
 Atmosphere fields on body 2 are demo design values for aero/thermal smokes, not stock tables.
 
+### Free-play multi-body layout (static)
+
+Headless loads the **full** hierarchy with fixed inertial centres (`BodyLayout.DemoLayout` — not stock ephemerides):
+
+| Body | Centre (m, shared inertial) |
+|---|---|
+| 1 root | origin |
+| 2 planet | `(12e6, 0, 0)` |
+| 3 moon | planet + `(5e6, 0, 0)` |
+
+Moon centre is inside planet SOI; planet centre is outside moon SOI. Free-play flags:
+
+```powershell
+dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
+dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
+```
+
+`--near-body 3` re-places primary on a circular free-play orbit about the moon (not a mission / guided intercept).
+
 ## Parts (`demo-parts.cfg`)
 
 | Name | Mass (kg) | Extra |

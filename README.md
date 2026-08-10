@@ -70,6 +70,9 @@ dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
 # free-play decouple → debris vessel (no prior dock; not mission undock)
 dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
+# multi-body free-play: moon LEO / place near moon SOI (not a mission)
+dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
+dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
 ```
 
 ## Demo content
@@ -156,6 +159,7 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Free-play surface spawn | `--surface` pad (R+2 m, v≈0); sit=Landed |
 | Rails time warp | `--warp` free-play (rails only; sim dt×rate) |
 | Free-play decouple | `--decouple-at` debris split (no prior dock) |
+| Multi-body free-play | demo layout; `--body 3`; `--near-body 3` |
 | StagePriority demo | staged tanks; `--flow-mode StagePriority` |
 | Staging bookkeeping | `Staging.ActivateStage`; `--activate-stage-at` |
 | Patch needsMod | gated `@PATCH` skip when mod absent |

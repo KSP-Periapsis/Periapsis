@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (F3 free-play decouple → debris vessel)  
+**Brief:** `NEXT.md` (F4 multi-body free flight / moon SOI)  
 **Date:** 2026-08-10  
-**Prior:** F2 rails warp accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 250 sim green; next brief is F4 multi-body free flight.
+**Prior:** F3 free-play decouple accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,43 +11,32 @@
 
 | Path | Role |
 |---|---|
-| `tests/.../DecoupleTests.cs` | World.Decouple, Headless --decouple-at, undock gate |
+| `sim/Bodies/BodyLayout.cs` | static demo hierarchy centres (root/planet/moon) |
+| `tests/.../MultiBodyFreeFlightTests.cs` | layout, SOI select, body 3, near-body |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `sim/World/World.cs` | `Decouple` → shared split with `-debris` name; Undock uses `-undock` |
-| `tools/Headless/Program.cs` | `--decouple-at/fraction/sep`; craft inventory on World |
-| `SANDBOX.md` | F3 **done** |
-| `README.md`, `content/README.md` | free-play decouple vs try-undock |
+| `tools/Headless/Program.cs` | full multi-body World + layout; `--near-body`; MuOf/RadiusOf |
+| `SANDBOX.md` | F4 **done** |
+| `README.md`, `content/README.md` | multi-body free-play docs |
 
 ### Policies
 
-- **Decouple:** free-play bookkeeping split; **no prior dock**; suffix `-debris`.  
-- **`--try-undock`:** unchanged — still requires prior dock this session.  
-- **No auto `ActivateStage`** on decouple (use `--activate-stage-at` separately).  
-- Rails only (`--physics` + `--decouple-at` → error).  
-- Defaults: fraction **0.5**, sep **10 m**.  
-- stderr: `decouple: ok newIndex=… vessels=N`. After split, `range=` when ≥2 vessels.
+- **Layout (static, free-play):** root @ origin; planet `(12e6,0,0)`; moon = planet + `(5e6,0,0)`.  
+- Headless loads **all** demo bodies with parent links + this layout (not single body at 0).  
+- **`--body 3`:** circular spawn about moon; samples `body=3`.  
+- **`--near-body 3`:** free-play re-place primary on circular orbit about moon (after normal spawn); reports SOI if 2→3. Not a mission.  
+- Vessel relative states use dominant-body µ/radius for samples.
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 8 --dt 1 --decouple-at 2 --decouple-sep 15
+dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
+dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
 ```
 
-**Counts:** data 98 + sim 250 = **348** (orchestrator re-ran: 0 failed).
-
-## 3. Doc gaps
-
-| Topic | Note |
-|---|---|
-| Jointed decoupler impulse | Out of scope. |
-| Stage-aware tank→debris map | Fraction split only. |
-
-## 4. Skipped
-
-None required.
+**Counts:** data 98 + sim 257 = **355**.
