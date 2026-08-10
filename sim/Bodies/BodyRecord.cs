@@ -15,10 +15,31 @@ namespace Periapsis.Sim.Bodies;
 /// Optional orbital elements defining this body's orbit around its parent (docs/09 §1.2).
 /// When present, <see cref="BodyPropagator"/> computes live positions instead of static layout.
 /// </param>
+/// <param name="RotationPeriod">
+/// Sidereal rotation period T_rot (seconds). Defines body-fixed frame angular rate.
+/// </param>
+/// <param name="InitialPhase">
+/// Rotation angle θ₀ (radians) at epoch t=0. Body-fixed orientation at UT=0.
+/// </param>
 public readonly record struct BodyRecord(
     int Id,
     double Mu,
     double SphereOfInfluenceRadius,
     int? ParentId,
     double? EquatorialRadius = null,
-    BodyEphemeris? Ephemeris = null);
+    BodyEphemeris? Ephemeris = null,
+    double? RotationPeriod = null,
+    double? InitialPhase = null)
+{
+    /// <summary>
+    /// Rotation angle at the given universal time: θ(t) = θ₀ + 2π · t / T_rot.
+    /// Returns 0 when rotation is not defined.
+    /// </summary>
+    public double RotationAngleAt(double universalTime)
+    {
+        if (RotationPeriod is not double tRot || tRot == 0)
+            return 0;
+        var theta0 = InitialPhase ?? 0;
+        return theta0 + 2.0 * System.Math.PI * universalTime / tRot;
+    }
+}

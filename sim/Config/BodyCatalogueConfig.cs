@@ -117,7 +117,18 @@ public static class BodyCatalogueConfig
             ephemeris = new BodyEphemeris(elements);
         }
 
-        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris);
+        double? rotPeriod = null;
+        double? rotPhase = null;
+        if (TryGetDouble(node, "rotPeriod", out var rp))
+        {
+            if (rp <= 0)
+                throw new InvalidOperationException($"BODY id={id}: rotPeriod must be > 0.");
+            rotPeriod = rp;
+        }
+        if (TryGetDouble(node, "rotPhase", out var rph))
+            rotPhase = rph;
+
+        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase);
 
         ExponentialAtmosphere? atm = null;
         var hasRho = TryGetDouble(node, "atmRho0", out var rho0);

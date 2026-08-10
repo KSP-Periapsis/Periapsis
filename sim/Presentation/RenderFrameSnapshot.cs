@@ -8,12 +8,13 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public readonly struct RenderBodySnapshot
 {
-    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres)
+    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres, float rotationAngle = 0f)
     {
         Id = id;
         Name = name;
         CameraLocalPosition = cameraLocalPosition;
         RadiusMetres = radiusMetres;
+        RotationAngle = rotationAngle;
     }
 
     public int Id { get; }
@@ -27,6 +28,12 @@ public readonly struct RenderBodySnapshot
     /// Presentation may apply a log/clamp scale for display.
     /// </summary>
     public float RadiusMetres { get; }
+
+    /// <summary>
+    /// Body rotation angle (radians) around the polar axis at the snapshot's UT.
+    /// 0 when rotation is not defined for this body.
+    /// </summary>
+    public float RotationAngle { get; }
 }
 
 /// <summary>

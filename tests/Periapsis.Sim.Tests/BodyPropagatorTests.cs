@@ -2,6 +2,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Presentation;
 using SimWorld = Periapsis.Sim.World.World;
 
 namespace Periapsis.Sim.Tests;
@@ -282,5 +283,121 @@ public class BodyPropagatorTests
 
         // Planet should still be at its initial static position.
         Assert.Equal(new Vec3(1e7, 0, 0), world.BodyPositions[2]);
+    }
+
+    // --- Body rotation tests ---
+
+    [Fact]
+    public void RotationAngleAt_returns_zero_without_rotation_period()
+    {
+        var body = new BodyRecord(1, 1e14, 1e18, null, 6e6);
+        Assert.Equal(0, body.RotationAngleAt(1000));
+        Assert.Equal(0, body.RotationAngleAt(0));
+    }
+
+    [Fact]
+    public void RotationAngleAt_advances_linearly_with_time()
+    {
+        var period = 100.0;
+        var body = new BodyRecord(1, 1e14, 1e18, null, 6e6, null, period, 0);
+
+        // At t=0, angle = 0
+        Assert.Equal(0, body.RotationAngleAt(0), precision: 12);
+
+        // At t=T/4, angle = π/2
+        Assert.Equal(System.Math.PI / 2, body.RotationAngleAt(25), precision: 10);
+
+        // At t=T, angle = 2π
+        Assert.Equal(2 * System.Math.PI, body.RotationAngleAt(100), precision: 10);
+
+        // At t=2T, angle = 4π (wraps continuously, not modulo'd)
+        Assert.Equal(4 * System.Math.PI, body.RotationAngleAt(200), precision: 10);
+    }
+
+    [Fact]
+    public void RotationAngleAt_respects_initial_phase()
+    {
+        var period = 100.0;
+        var phase = System.Math.PI / 3;
+        var body = new BodyRecord(1, 1e14, 1e18, null, 6e6, null, period, phase);
+
+        // At t=0, angle = initial phase
+        Assert.Equal(phase, body.RotationAngleAt(0), precision: 12);
+
+        // At t=T, angle = phase + 2π
+        Assert.Equal(phase + 2 * System.Math.PI, body.RotationAngleAt(100), precision: 10);
+    }
+
+    [Fact]
+    public void Config_parse_reads_rotation_period_and_phase()
+    {
+        var config = """
+            BODY
+            {
+                id = 1
+                mu = 1e14
+                radius = 6000000
+                soi = 1e12
+                parent = 0
+                rotPeriod = 86164
+                rotPhase = 1.5
+            }
+            """;
+
+        var cat = BodyCatalogueConfig.Parse(config);
+        Assert.Equal(86164, cat[1].RotationPeriod);
+        Assert.Equal(1.5, cat[1].InitialPhase);
+    }
+
+    [Fact]
+    public void Config_parse_rotation_without_period_is_null()
+    {
+        var config = """
+            BODY
+            {
+                id = 1
+                mu = 1e14
+                radius = 6000000
+                soi = 1e12
+                parent = 0
+            }
+            """;
+
+        var cat = BodyCatalogueConfig.Parse(config);
+        Assert.Null(cat[1].RotationPeriod);
+        Assert.Null(cat[1].InitialPhase);
+    }
+
+    [Fact]
+    public void Config_parse_negative_rotPeriod_throws()
+    {
+        var config = """
+            BODY
+            {
+                id = 1
+                mu = 1e14
+                radius = 6000000
+                soi = 1e12
+                parent = 0
+                rotPeriod = -100
+            }
+            """;
+
+        Assert.Throws<InvalidOperationException>(() => BodyCatalogueConfig.Parse(config));
+    }
+
+    [Fact]
+    public void Presentation_adapter_includes_rotation_angle()
+    {
+        var period = 100.0;
+        var body = new BodyRecord(1, 1e14, 1e18, null, 6e6, null, period, 0);
+        var bodies = new List<BodyRecord> { body };
+        var positions = new Dictionary<int, Vec3> { [1] = Vec3.Zero };
+
+        var world = new SimWorld(bodies, positions, universalTime: 25);
+        var frame = SimPresentationAdapter.Capture(world);
+
+        Assert.Single(frame.Bodies);
+        Assert.Equal((float)(System.Math.PI / 2), frame.Bodies[0].RotationAngle, precision: 4);
     }
 }
