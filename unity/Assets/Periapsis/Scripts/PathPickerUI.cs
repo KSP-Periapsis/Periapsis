@@ -141,6 +141,12 @@ namespace Periapsis.UnityIntegration
 
         private void OnValidate()
         {
+            if (_service == null)
+            {
+                Debug.LogWarning("[Periapsis] PathPickerUI: Service not initialized yet.");
+                return;
+            }
+            
             _lastValidation = _service.ValidatePath(_currentPath);
             UpdateStatusText();
         }
