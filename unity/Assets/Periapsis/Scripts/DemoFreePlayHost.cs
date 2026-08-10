@@ -41,6 +41,7 @@ namespace Periapsis.UnityIntegration
         void Start()
         {
             EnsureServices();
+            EnsureRenderer();
 
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
@@ -90,6 +91,20 @@ namespace Periapsis.UnityIntegration
                     Debug.LogWarning("[Periapsis] FreePlay: No install path configured. " +
                                      "Use PathPicker or SettingsUI to set one.");
                 }
+            }
+        }
+
+        /// <summary>
+        /// Ensure PartVesselRenderer exists on this GameObject.
+        /// It requires DemoFreePlayHost (via [RequireComponent]), so we add it to ourselves.
+        /// </summary>
+        private void EnsureRenderer()
+        {
+            var renderer = GetComponent<PartVesselRenderer>();
+            if (renderer == null)
+            {
+                gameObject.AddComponent<PartVesselRenderer>();
+                Debug.Log("[Periapsis] Added PartVesselRenderer");
             }
         }
 
