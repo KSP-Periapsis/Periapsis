@@ -160,7 +160,7 @@ namespace Periapsis.UnityIntegration
             }
 
             var stats = _cacheManager.GetStatistics();
-            _cacheStatsText.text = $"Meshes: {stats.MeshCount} | Textures: {stats.TextureCount} | Size: {stats.TotalSizeMB:F2} MB";
+            _cacheStatsText.text = $"Cache: {stats.MeshCount} meshes, {stats.TextureCount} textures ({stats.TotalSizeMB:F1} MB)";
         }
 
         private void OnBrowse()

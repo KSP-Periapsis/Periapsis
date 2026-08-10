@@ -60,7 +60,7 @@ Sim operates in metres (float64 world positions). Unity display is float32.
 
 ## Scope
 
-**Demo free-play + path picker (U3) + stock part loader (U4).** No texture loading yet (U5 or later).
+**Demo free-play + path picker (U3) + stock part loader (U4) + texture loading.**
 See `NEXT.md` for the roadmap.
 
 ## Stock part loader (U4)
@@ -72,6 +72,8 @@ Load real parts from a reference install's GameData folder.
 | `PartLoader` | Static utility: finds part config, loads .mu model, creates GameObject |
 | `PartInstance` | Wrapper holding ConfigFile, ModelExtract, and GameObject |
 | `MeshConverter` | Converts ModelExtract → Unity Mesh (positions, normals, UVs, submeshes) |
+| `TextureLoader` | Loads PNG/TGA textures from install, integrates with texture cache |
+| `MaterialBuilder` | Creates Unity Materials from model data + loaded textures |
 | `PartRegistry` | MonoBehaviour: caches loaded parts, handles load/unload |
 | `PartDemoBootstrap` | Demo script: loads a test part on Start, positions camera |
 
@@ -82,9 +84,39 @@ Load real parts from a reference install's GameData folder.
 4. Play the scene
 
 **Notes:**
-- Textures not yet loaded — parts display with gray material
 - Parts are cached in `PartRegistry` for reuse
 - Call `PartRegistry.UnloadAll()` on scene cleanup
+
+## Texture loading
+
+Load textures from the reference install and apply them to part materials.
+
+**Supported formats:** PNG, TGA (via `ImageConversion.LoadImage`).
+
+**Gap:** DDS textures are not supported at runtime (Unity cannot load DDS without
+editor-only plugins). Parts referencing DDS textures fall back to magenta materials.
+
+| Component | Role |
+|---|---|
+| `TextureLoader` | Resolves texture paths, loads PNG/TGA files, integrates with texture cache |
+| `MaterialBuilder` | Creates `Standard` shader materials, binds main textures, magenta fallback for missing |
+
+**Texture cache:** stored alongside mesh cache in
+`Application.persistentDataPath/PeriapsisCache/textures/`. Textures are saved as PNG
+on first load; subsequent loads read from cache. Cache is invalidated when the
+install path changes (same as mesh cache).
+
+**Loading flow:**
+1. `PartLoader` extracts model directory from .mu file path
+2. `TextureLoader.LoadTextures()` resolves texture references via `TextureResolver`
+3. Each texture checked against cache (by source path hash) — hit: load from cache, miss: load from install and save to cache
+4. `MaterialBuilder.BuildMaterials()` creates one Material per model material, binding `_MainTex`
+5. Materials assigned to `MeshRenderer.materials` on the part GameObject
+
+**Notes:**
+- Only `_MainTex` (albedo) is applied — normal maps, specular, emissive not yet supported
+- DDS is the most common format in KSP installs — this is a significant gap
+- Future: DDS loader plugin or pre-convert DDS→PNG during caching
 
 ## Derived cache (U5)
 

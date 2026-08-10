@@ -1,4 +1,42 @@
-# STATUS.md — U5 Derived Cache Complete
+# STATUS.md — Texture Loading (U4 Gap) Complete
+
+---
+
+## Texture Loading (U4 Gap) — Complete
+
+**Date:** 2026-08-10
+**Brief:** NEXT.md (texture loading)
+**Status:** ✅ All tasks done, acceptance green
+
+### Summary
+
+Texture loading resolves the main U4 gap: parts previously displayed with gray materials because textures were never loaded from the reference install. Now `TextureLoader` resolves texture paths via `TextureResolver`, loads PNG/TGA files using `ImageConversion.LoadImage`, and integrates with the existing texture cache. `MaterialBuilder` creates Standard shader materials and binds the main texture (`_MainTex`) to each part.
+
+### Key deliverables
+- `TextureLoader.cs` — Loads PNG/TGA textures, skips DDS with warning, integrates with CacheManager
+- `MaterialBuilder.cs` — Creates Unity Materials from model data, magenta fallback for missing textures
+- `PartLoader.cs` — Integrated texture loading and material assignment
+- `SettingsUI.cs` — Added texture count to cache statistics display
+
+### DDS gap
+DDS textures are the most common format in KSP installs but cannot be loaded at runtime by Unity (requires editor-only plugins). Parts referencing DDS textures fall back to magenta materials. Future: DDS loader plugin or pre-convert DDS→PNG during caching.
+
+### Tests
+- **376 passing** (106 data + 270 sim)
+- Build: net8.0 + netstandard2.1 both green
+- Headless: `--demo-only` mode still works
+
+### Files Changed
+- `unity/Assets/Periapsis/Scripts/TextureLoader.cs` (new)
+- `unity/Assets/Periapsis/Scripts/MaterialBuilder.cs` (new)
+- `unity/Assets/Periapsis/Scripts/PartLoader.cs` (modified — texture loading + material assignment)
+- `unity/Assets/Periapsis/Scripts/SettingsUI.cs` (modified — texture count in cache stats)
+- `unity/README.md` (modified — added texture loading section)
+- `STATUS.md` (modified — this report)
+
+---
+
+## U5 Derived Cache — Complete
 
 **Date:** 2026-08-10
 **Brief:** NEXT.md (U5 derived cache)
@@ -6,7 +44,7 @@
 
 ---
 
-## Summary
+### Summary
 
 U5 implements a derived cache system to avoid re-parsing .mu files on every load. The cache stores extracted meshes in binary format, with automatic invalidation when install path changes. This significantly improves part loading performance after the first load.
 
@@ -21,7 +59,7 @@ U5 implements a derived cache system to avoid re-parsing .mu files on every load
 - `SettingsUI.cs` — Added "Clear Cache" button and cache statistics display
 - `ContentRootService.cs` — Automatically clears cache when install path changes
 
-**Tests:** 376 passing (106 data + 265 sim + 5 presentation)
+**Tests:** 376 passing (106 data + 270 sim)
 **Build:** net8.0 + netstandard2.1 both green
 **Headless:** `--demo-only` mode still works
 
@@ -93,16 +131,18 @@ PeriapsisCache/
 
 ## Next Steps
 
-U5 completes the Unity integration track. All planned features are now implemented:
+All planned Unity integration features are now implemented:
 - U0: Policy docs ✅
 - U1: Content root service ✅
 - U2: Unity 6 host + sim adapter ✅
 - U3: Path picker UI ✅
 - U4: Stock part loader ✅
 - U5: Derived cache ✅
+- Texture loading (U4 gap) ✅
 
 Future work (not planned):
-- Texture loading from install (parts currently use gray material)
+- DDS texture support (runtime loading or pre-conversion)
+- Normal maps, specular maps, emissive textures
 - Full part database scan and indexing
 - Part editing / persistence
 - Physics / collision for parts

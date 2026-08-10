@@ -111,8 +111,22 @@ namespace Periapsis.UnityIntegration
             meshFilter.mesh = mesh;
 
             var meshRenderer = go.AddComponent<MeshRenderer>();
-            meshRenderer.material = new Material(Shader.Find("Standard"));
-            meshRenderer.material.color = Color.gray;
+
+            // Load textures and build materials
+            var modelDirectory = System.IO.Path.GetDirectoryName(modelPath);
+            var textures = TextureLoader.LoadTextures(model, modelDirectory, CacheManager);
+            Debug.Log($"[Periapsis] Loaded {textures.Count} textures for {partName}");
+
+            var materials = MaterialBuilder.BuildMaterials(model, textures);
+            if (materials != null && materials.Length > 0)
+            {
+                meshRenderer.materials = materials;
+            }
+            else
+            {
+                // Fallback: magenta material when no textures/materials available
+                meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+            }
 
             return new PartInstance(partConfig, model, go);
         }
