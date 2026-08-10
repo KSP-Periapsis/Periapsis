@@ -125,12 +125,20 @@ namespace Periapsis.UnityIntegration
 
         private void OnBrowse()
         {
-            var path = FolderPicker.OpenFolderPanel("Select Reference Install", _currentPath);
-            if (!string.IsNullOrEmpty(path))
+            Debug.Log("[Periapsis] PathPickerUI: OnBrowse clicked");
+            try
             {
-                _pathInput.text = path;
-                _currentPath = path;
-                OnValidate();
+                var path = FolderPicker.OpenFolderPanel("Select Reference Install", _currentPath);
+                if (!string.IsNullOrEmpty(path))
+                {
+                    _pathInput.text = path;
+                    _currentPath = path;
+                    OnValidate();
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[Periapsis] OnBrowse error: {ex.Message}\n{ex.StackTrace}");
             }
         }
 
@@ -141,14 +149,22 @@ namespace Periapsis.UnityIntegration
 
         private void OnValidate()
         {
+            Debug.Log("[Periapsis] PathPickerUI: OnValidate clicked");
             if (_service == null)
             {
                 Debug.LogWarning("[Periapsis] PathPickerUI: Service not initialized yet.");
                 return;
             }
-            
-            _lastValidation = _service.ValidatePath(_currentPath);
-            UpdateStatusText();
+
+            try
+            {
+                _lastValidation = _service.ValidatePath(_currentPath);
+                UpdateStatusText();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[Periapsis] OnValidate error: {ex.Message}\n{ex.StackTrace}");
+            }
         }
 
         private void UpdateStatusText()
@@ -172,23 +188,33 @@ namespace Periapsis.UnityIntegration
 
         private void OnSaveAndContinue()
         {
+            Debug.Log("[Periapsis] PathPickerUI: OnSaveAndContinue clicked");
             if (_lastValidation == null || !_lastValidation.IsValid)
             {
                 Debug.LogWarning("[Periapsis] Cannot save invalid path.");
                 return;
             }
-            var newSettings = ContentRootSettings.WithInstall(_currentPath);
-            _service.SaveAndReload(newSettings);
-            LoadNextScene();
+            try
+            {
+                var newSettings = ContentRootSettings.WithInstall(_currentPath);
+                _service.SaveAndReload(newSettings);
+                LoadNextScene();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[Periapsis] OnSaveAndContinue error: {ex.Message}\n{ex.StackTrace}");
+            }
         }
 
         private void OnDemoOnly()
         {
+            Debug.Log("[Periapsis] PathPickerUI: OnDemoOnly clicked");
             LoadNextScene();
         }
 
         private void OnClear()
         {
+            Debug.Log("[Periapsis] PathPickerUI: OnClear clicked");
             _service.ClearAndReload();
             _pathInput.text = "";
             _currentPath = "";
