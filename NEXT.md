@@ -2,22 +2,23 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** undock CLI + SOI report — **accepted** (`STATUS.md`; 94 data + 228 sim green).
+**Previous brief:** `forbidsMod` + Headless thermal — **accepted** (`STATUS.md`; 98 data + 231 sim green).
 
-**Unity:** still deferred.
+**Direction:** **Sandbox mode first** — see `SANDBOX.md`. This brief is **S1: scenario pack + `--scenario`**.
 
-**Note:** Do not add stretch goals. Complete only the required tasks below.
+**Unity:** deferred.  
+**No stretch goals** — required tasks only.
 
 ---
 
 ## Hard constraints
 
 1. Work **only** inside this repository. Do not browse parent directories.
-2. Use only existing projects, `docs/`, `content/`, this file, `README.md`, `STATUS.md`.
+2. Use only existing projects, `docs/`, `content/`, `SANDBOX.md`, this file, `README.md`, `STATUS.md`.
 3. No decompiled / reconstructed game sources.
 4. No hardcoded install paths. Do not write under a game install.
 5. Naming: `docs/06-terminology.md`, `docs/CONTRIBUTING.md`.
-6. Demo content stays **synthetic** (not stock).
+6. Demo / sandbox content stays **synthetic** (not stock).
 7. Keep **all existing tests green**.
 8. Prefer small commits. No Unity.
 
@@ -27,9 +28,9 @@
 
 | Gap | Deliverable |
 |---|---|
-| Patch gate is one-way (`needsMod` only) | `forbidsMod` skip when mod **present** |
-| Thermal model unused on CLI | Headless `--thermal` on physics path |
-| Overheat invisible | Print sticky fail once |
+| Headless needs long flag lines for demos | Named `--scenario` entry points |
+| No sandbox content layout | `content/sandbox/` scenario defs |
+| Hard to CI-demo the stack | 3 committed scenarios + tests |
 
 ---
 
@@ -37,75 +38,111 @@
 
 | Area | Location |
 |---|---|
-| `needsMod` parse + `presentMods` gate | `data/Patch` |
-| `ThermalModel`, `ThermalState`, `ThermalProfile` | `sim/Thermal` |
-| `PoweredPhysics` / `FlightSession` thermal hooks (if any) | check existing; wire if not |
-| Headless `--physics`, `--atmosphere` | `tools/Headless` |
-| needsMod fixtures | `content/fixtures/needsmod-*` |
+| Demo bodies/parts/craft/resources | `content/demo-*` |
+| Headless flags (physics, burn, dv, hohmann, target, dock, save, …) | `tools/Headless` |
+| Wet spawn, thruster MODULE, World | sim + data |
+| `SANDBOX.md` roadmap | repo root |
 
 ---
 
-## Primary task A — `forbidsMod` **[required]**
+## Primary task A — scenario file format **[required]**
 
-Mirror `needsMod` with the inverse gate (still **not** ModuleManager).
+Add committed sandbox scenarios under:
 
 ```text
-@PATCH
+content/sandbox/
+  README.md
+  leo-coast.scenario.cfg
+  hohmann-raise.scenario.cfg
+  dock-coplanar.scenario.cfg
+```
+
+**Format (first-party, config-shaped — not stock):** one top-level node, e.g.
+
+```text
+SANDBOX_SCENARIO
 {
-  id = demo-forbid
-  forbidsMod = StockLikePack
-  EDIT { ... }
+  id = leo-coast
+  title = LEO coast
+  // body + primary spawn
+  body = 2
+  alt = 200000
+  // optional craft (default: demo craft paths relative to content/)
+  craft = demo-craft.craft
+  parts = demo-parts.cfg
+  resources = demo-resources.cfg
+  bodies = demo-bodies.cfg
+  // run profile
+  steps = 20
+  dt = 1
+  every = 5
+  mode = rails          // rails | physics
+  // optional physics/burn (ignored unless mode=physics)
+  burnSeconds = 0
+  atmosphere = false
+  thermal = false
+  // optional target vessel
+  // targetAlt = 200000
+  // targetPhaseDeg = 0
+  // optional actions
+  // hohmannToAlt = 400000
+  // dvPrograde = 0
+  // tryDock = false
+  // dockDistance = 1000
 }
 ```
 
-Requirements:
+Rules:
 
-1. Parse `forbidsMod` like `needsMod` (repeated keys and/or comma-list — **same rules** as needsMod; document).  
-2. Apply logic:
-   - If any forbidden mod is in `presentMods` → **skip** whole patch; record skip reason.  
-   - If patch has both `needsMod` and `forbidsMod`: all needs must be present **and** no forbid may be present; else skip.  
-3. Empty / null `presentMods` ⇒ `forbidsMod` alone does **not** skip (nothing present to forbid); `needsMod` still skips as today.  
-4. Unit tests: forbid present → skip; forbid absent → apply; both needs+forbids matrix (at least one combined case).  
-5. Tiny fixture under `content/fixtures/` (or extend existing) + `data/README.md` note.
+1. Paths in the scenario are relative to `content/` unless absolute.  
+2. Unknown keys: ignore with a single warning **or** hard-error — pick **hard-error on unknown keys** for sandbox defs (catch typos).  
+3. Parser lives in `sim/` or `data/` (prefer small dedicated type, e.g. `SandboxScenario`).  
+4. Document format in `content/sandbox/README.md`.
 
 ---
 
-## Primary task B — Headless `--thermal` **[required]**
+## Primary task B — three scenarios **[required]**
 
-Expose the existing synthetic thermal model on the **physics** path.
+| id | Intent |
+|---|---|
+| `leo-coast` | Rails coast at 200 km; body 2; demo craft; ~20 steps. |
+| `hohmann-raise` | From 200 km circular, `hohmannToAlt = 400000`; few post steps. |
+| `dock-coplanar` | Primary + target same alt, phase 0; `tryDock = true`; loose dock distance. |
+
+All synthetic; no install. Keep numbers consistent with existing demo body (R=600 km, etc.).
+
+---
+
+## Primary task C — Headless `--scenario` **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --steps 30 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
+dotnet run --project tools/Headless -- --scenario content/sandbox/leo-coast.scenario.cfg
+dotnet run --project tools/Headless -- --scenario leo-coast
+# second form: resolve under content/sandbox/<id>.scenario.cfg
 ```
-
-| Flag | Meaning |
-|---|---|
-| `--thermal` | Enable thermal integration while in `--physics`. |
 
 Rules:
 
-1. Without `--thermal`, behaviour unchanged (no thermal state required).  
-2. With `--thermal` but without `--physics` → **error** (thermal is physics-only this brief).  
-3. Use a **documented synthetic** `ThermalProfile` (fixed constants in Headless/README — not stock).  
-4. Drive heat with existing model inputs (atmosphere sample / dynamic pressure / solar term — whatever `ThermalModel` already supports). Prefer reusing the model API rather than inventing a second one.  
-5. Track `ThermalState`; include `temp=` (K) on sample lines when enabled.  
-6. On sticky overheat fail: stderr once `thermal: failed T=… max=…` (or equivalent). Do not crash.  
-7. Pick profile max T high enough that normal LEO coast does not fail immediately, **or** provide `--thermal-max-t` — fixed high max + a unit test that forces fail via direct `ThermalModel` call is fine; CLI smoke only needs temp to move or stay finite.
+1. `--scenario` loads the file, applies fields to the session (bodies, craft, mode, steps, dt, burns, hohmann, target, dock, …).  
+2. Explicit CLI flags **override** scenario values when both present (document precedence: CLI wins).  
+3. stderr once at start: `scenario: id=… title=…`.  
+4. Incompatible combos still error as today (e.g. physics + hohmann).  
+5. Existing flag-only invocations (no `--scenario`) unchanged.
 
 **Tests:**
 
-1. `--thermal` without `--physics` → error.  
-2. Physics + thermal short run: temperature is finite; no throw.  
-3. Unit test: overheat marks `IsFailed` sticky (may already exist — keep green; add only if missing).  
-4. Default paths without `--thermal` unchanged.
+1. Parse each of the three committed scenarios (no throw; id/title/body set).  
+2. Unknown key in scenario text → error.  
+3. Headless/session smoke: `leo-coast` advances ≥1 step; `hohmann-raise` ends with SMA near R+400 km; `dock-coplanar` can dock (or vessel count 1) with loose thresholds.  
+4. CLI override: scenario steps=20 but `--steps 3` runs 3 (unit test on merge helper is enough).
 
 ---
 
-## Primary task C — docs **[required]**
+## Primary task D — docs **[required]**
 
-1. `data/README.md` — `forbidsMod` syntax + interaction with `needsMod`.  
-2. Root / content README — `--thermal` one-liner and synthetic profile constants.  
-3. No stretch section in STATUS; report only required work.
+1. `SANDBOX.md` — mark S1 done when finished (status column).  
+2. Root `README.md` — sandbox section with one `--scenario` example.  
+3. `content/sandbox/README.md` — format + list of ids.
 
 ---
 
@@ -114,25 +151,24 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff --atmosphere --alt 15000 --thermal --burn-seconds 0
-dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
+dotnet run --project tools/Headless -- --scenario leo-coast
+dotnet run --project tools/Headless -- --scenario hohmann-raise
+dotnet run --project tools/Headless -- --scenario dock-coplanar
 ```
 
 ---
 
 ## Out of scope
 
-- Stock ablators / convection curves  
-- ModuleManager parity beyond needs/forbids  
-- Unity  
-- Rails-mode thermal  
-- Stock body µ / residual `.mu` / joints  
+- Surface spawn (S2), time warp (S3), decouple-as-vessel (S4), moon SOI scenario (S5)  
+- Stock content, Unity, joints, full flowMode  
+- Career / contracts  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** S1 row. Stop for a new `NEXT.md`.
 
 ---
 
@@ -140,6 +176,6 @@ Update **`STATUS.md`**. Stop for a new `NEXT.md`.
 
 ```text
 Working directory: Periapsis repo root
-Instruction: Follow NEXT.md only.
+Instruction: Follow NEXT.md only. Sandbox roadmap is SANDBOX.md (read for context; implement S1 only).
 git log -1 --oneline
 ```

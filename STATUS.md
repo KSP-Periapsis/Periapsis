@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (`forbidsMod` + Headless `--thermal`)  
 **Date:** 2026-08-10  
 **Prior:** undock + SOI report accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 231 sim green; next brief starts **sandbox mode** (scenario pack).
 
 ## 1. Paths added/changed
 
@@ -40,4 +40,15 @@ dotnet run --project tools/Headless -- --steps 20 --dt 1 --physics --no-handoff 
 dotnet run --project tools/Headless -- --steps 10 --dt 1 --physics --burn-seconds 5
 ```
 
-**Counts:** data 98 + sim 231 = **329**.
+**Counts:** data 98 + sim 231 = **329** (orchestrator re-ran: 0 failed).
+
+## 3. Doc gaps
+
+| Topic | Note |
+|---|---|
+| Stock ablators | Out of scope; synthetic thermal only. |
+| ModuleManager | Out of scope; first-party needs/forbids only. |
+
+## 4. Skipped
+
+None required. (No stretch goals in brief.)
