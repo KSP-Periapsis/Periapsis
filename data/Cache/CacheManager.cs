@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using Newtonsoft.Json;
 
 namespace Periapsis.Data.Cache;
 
@@ -228,7 +228,7 @@ public class CacheManager
         try
         {
             var json = File.ReadAllText(manifestPath);
-            return JsonSerializer.Deserialize<CacheManifest>(json) ?? new CacheManifest();
+            return JsonConvert.DeserializeObject<CacheManifest>(json) ?? new CacheManifest();
         }
         catch
         {
@@ -242,10 +242,7 @@ public class CacheManager
         Directory.CreateDirectory(root);
 
         var manifestPath = Path.Combine(root, ManifestFileName);
-        var json = JsonSerializer.Serialize(_manifest, new JsonSerializerOptions
-        {
-            WriteIndented = true
-        });
+        var json = JsonConvert.SerializeObject(_manifest, Formatting.Indented);
 
         File.WriteAllText(manifestPath, json);
     }

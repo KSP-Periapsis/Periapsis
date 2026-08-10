@@ -1,5 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Newtonsoft.Json;
 
 namespace Periapsis.Data.Content;
 
@@ -19,13 +18,10 @@ public static class ContentRootSettingsStore
     public const string FileName = "content-root.json";
     public const string AppFolderName = "Periapsis";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerSettings JsonSettings = new()
     {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
+        Formatting = Formatting.Indented,
+        NullValueHandling = NullValueHandling.Ignore,
     };
 
     /// <summary>
@@ -67,7 +63,7 @@ public static class ContentRootSettingsStore
         try
         {
             var json = File.ReadAllText(path);
-            var dto = JsonSerializer.Deserialize<SettingsDto>(json, JsonOptions);
+            var dto = JsonConvert.DeserializeObject<SettingsDto>(json, JsonSettings);
             if (dto is null)
                 return ContentRootSettings.DemoOnly;
 
@@ -116,7 +112,7 @@ public static class ContentRootSettingsStore
                 : settings.InstallPath.Trim(),
         };
 
-        var json = JsonSerializer.Serialize(dto, JsonOptions);
+        var json = JsonConvert.SerializeObject(dto, JsonSettings);
         File.WriteAllText(path, json);
     }
 
