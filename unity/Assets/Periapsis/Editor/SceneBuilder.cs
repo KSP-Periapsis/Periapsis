@@ -10,7 +10,7 @@ using Periapsis.UnityIntegration;
 namespace Periapsis.Editor
 {
     /// <summary>
-    /// Auto-generates the PathPicker and FreePlay scenes with all required components.
+    /// Auto-generates the PathPicker, PartsViewer, and FreePlay scenes with all required components.
     /// Run via: Periapsis → Build Scenes
     /// </summary>
     public static class SceneBuilder
@@ -24,6 +24,7 @@ namespace Periapsis.Editor
                 Directory.CreateDirectory(ScenesDir);
 
             BuildPathPickerScene();
+            BuildPartsViewerScene();
             BuildFreePlayScene();
             UpdateBuildSettings();
 
@@ -35,14 +36,11 @@ namespace Periapsis.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             var path = Path.Combine(ScenesDir, "PathPicker.unity");
 
-            // EventSystem (required for UI input)
             EnsureEventSystem();
 
-            // ContentRootService
             var serviceGo = new GameObject("ContentRootService");
             serviceGo.AddComponent<ContentRootService>();
 
-            // PathPickerUI
             var pickerGo = new GameObject("PathPickerUI");
             pickerGo.AddComponent<PathPickerUI>();
 
@@ -50,29 +48,29 @@ namespace Periapsis.Editor
             Debug.Log($"[Periapsis] Created PathPicker scene: {path}");
         }
 
-        private static void BuildFreePlayScene()
+        /// <summary>
+        /// PartsViewer: loads demo-bodies.cfg, shows textured parts with placeholder vessels.
+        /// For inspecting individual part models from the KSP install.
+        /// </summary>
+        private static void BuildPartsViewerScene()
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            var path = Path.Combine(ScenesDir, "FreePlay.unity");
+            var path = Path.Combine(ScenesDir, "PartsViewer.unity");
 
-            // EventSystem (required for UI input)
             EnsureEventSystem();
 
-            // ContentRootService
             var serviceGo = new GameObject("ContentRootService");
             serviceGo.AddComponent<ContentRootService>();
 
-            // SimHost (holds sim + presentation)
             var simHostGo = new GameObject("SimHost");
-            simHostGo.AddComponent<DemoFreePlayHost>();
+            var host = simHostGo.AddComponent<DemoFreePlayHost>();
+            host.bodiesFileName = "demo-bodies.cfg";
             simHostGo.AddComponent<PlaceholderRenderer>();
             simHostGo.AddComponent<DebugOverlay>();
 
-            // SettingsUI
             var settingsGo = new GameObject("SettingsUI");
             settingsGo.AddComponent<SettingsUI>();
 
-            // Camera
             var cam = Camera.main;
             if (cam != null)
             {
@@ -80,6 +78,37 @@ namespace Periapsis.Editor
                 cam.transform.position = new Vector3(0, 10, -20);
                 cam.transform.LookAt(Vector3.zero);
             }
+
+            EditorSceneManager.SaveScene(scene, path);
+            Debug.Log($"[Periapsis] Created PartsViewer scene: {path}");
+        }
+
+        /// <summary>
+        /// FreePlay: loads solar-system.cfg, shows orbiting bodies with textures, orbit lines,
+        /// and a navigable solar system camera.
+        /// </summary>
+        private static void BuildFreePlayScene()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            var path = Path.Combine(ScenesDir, "FreePlay.unity");
+
+            EnsureEventSystem();
+
+            var serviceGo = new GameObject("ContentRootService");
+            serviceGo.AddComponent<ContentRootService>();
+
+            var simHostGo = new GameObject("SimHost");
+            var host = simHostGo.AddComponent<DemoFreePlayHost>();
+            host.bodiesFileName = "solar-system.cfg";
+            host.bodyId = 2; // Earth
+            host.altitudeMetres = 200_000;
+            simHostGo.AddComponent<BodyRenderer>();
+            simHostGo.AddComponent<OrbitLineRenderer>();
+            simHostGo.AddComponent<SolarSystemCamera>();
+            simHostGo.AddComponent<DebugOverlay>();
+
+            var settingsGo = new GameObject("SettingsUI");
+            settingsGo.AddComponent<SettingsUI>();
 
             EditorSceneManager.SaveScene(scene, path);
             Debug.Log($"[Periapsis] Created FreePlay scene: {path}");
@@ -91,16 +120,13 @@ namespace Periapsis.Editor
             {
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PathPicker.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "FreePlay.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → FreePlay");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → FreePlay, PartsViewer");
         }
 
-        /// <summary>
-        /// Creates an EventSystem if one doesn't exist.
-        /// Required for UI input (button clicks, etc.) to work.
-        /// </summary>
         private static void EnsureEventSystem()
         {
             if (Object.FindFirstObjectByType<EventSystem>() == null)

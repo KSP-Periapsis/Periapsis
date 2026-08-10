@@ -29,7 +29,7 @@ namespace Periapsis.UnityIntegration
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
         [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg).")]
-        public string bodiesFileName = "solar-system.cfg";
+        public string bodiesFileName = "demo-bodies.cfg";
 
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
