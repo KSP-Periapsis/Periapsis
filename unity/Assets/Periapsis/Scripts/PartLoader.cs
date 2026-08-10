@@ -172,12 +172,18 @@ namespace Periapsis.UnityIntegration
         {
             var partNode = FindPartNode(configFile.Nodes, partName);
             if (partNode == null)
+            {
+                Debug.LogWarning($"[Periapsis] PART node not found for '{partName}' (searched recursively)");
                 return null;
+            }
 
             // Get model key
             var modelVals = partNode.GetValues("model");
             if (modelVals.Count == 0)
+            {
+                Debug.LogWarning($"[Periapsis] PART '{partName}' has no 'model' key");
                 return null;
+            }
 
             var modelRef = modelVals[0]; // e.g., "Squad/Parts/Utility/probe-stack-point/model"
             if (string.IsNullOrEmpty(modelRef))
