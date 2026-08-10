@@ -67,6 +67,12 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Created ContentRootService");
             }
 
+            // Ensure ContentRootService has loaded its settings (Start() may not have run yet)
+            if (contentService.Roots == null)
+            {
+                contentService.Reload();
+            }
+
             // PartRegistry
             var registry = FindFirstObjectByType<PartRegistry>();
             if (registry == null)
