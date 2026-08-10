@@ -163,27 +163,13 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Extract the model path from a PART config node.
-        /// Looks for the PART node with matching name, then reads its "model" key
-        /// (e.g., "model = Squad/Parts/Utility/probe-stack-point/model").
+        /// Recursively searches for the PART node with matching name (PART nodes
+        /// can be nested inside other nodes), then reads its "model" key.
         /// Converts to absolute path with .mu extension.
         /// </summary>
         private static string ExtractModelPath(ConfigFile configFile, string partName, string gameDataPath)
         {
-            // Find the PART node with matching name
-            ConfigNode partNode = null;
-            foreach (var node in configFile.Nodes)
-            {
-                if (node.Name != "PART")
-                    continue;
-
-                var nameVals = node.GetValues("name");
-                if (nameVals.Count > 0 && nameVals[0] == partName)
-                {
-                    partNode = node;
-                    break;
-                }
-            }
-
+            var partNode = FindPartNode(configFile.Nodes, partName);
             if (partNode == null)
                 return null;
 
@@ -200,6 +186,28 @@ namespace Periapsis.UnityIntegration
             var relativePath = modelRef.Replace('/', System.IO.Path.DirectorySeparatorChar);
             var fullPath = System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
             return fullPath;
+        }
+
+        /// <summary>
+        /// Recursively search for a PART node with the given name.
+        /// PART nodes can be nested inside other nodes in KSP config files.
+        /// </summary>
+        private static ConfigNode FindPartNode(IEnumerable<ConfigNode> nodes, string partName)
+        {
+            foreach (var node in nodes)
+            {
+                if (node.Name == "PART")
+                {
+                    var nameVals = node.GetValues("name");
+                    if (nameVals.Count > 0 && nameVals[0] == partName)
+                        return node;
+                }
+                // Recurse into child nodes
+                var found = FindPartNode(node.Nodes, partName);
+                if (found != null)
+                    return found;
+            }
+            return null;
         }
     }
 }
