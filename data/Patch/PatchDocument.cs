@@ -83,7 +83,7 @@ public sealed class PatchDocument
 
     public static IReadOnlyList<PatchDocument> ParseAll(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var list = new List<PatchDocument>();
         foreach (var n in file.Nodes)
         {
@@ -96,7 +96,7 @@ public sealed class PatchDocument
 
     public static PatchDocument FromNode(ConfigNode patchNode)
     {
-        ArgumentNullException.ThrowIfNull(patchNode);
+        Guard.ThrowIfNull(patchNode);
         if (!string.Equals(patchNode.Name, PatchNodeName, StringComparison.Ordinal))
             throw new ArgumentException($"Expected {PatchNodeName}, got {patchNode.Name}.", nameof(patchNode));
 
@@ -123,8 +123,8 @@ public sealed class PatchDocument
     /// </summary>
     public static IReadOnlyList<string> ParseModList(ConfigNode patchNode, string key)
     {
-        ArgumentNullException.ThrowIfNull(patchNode);
-        ArgumentNullException.ThrowIfNull(key);
+        Guard.ThrowIfNull(patchNode);
+        Guard.ThrowIfNull(key);
         var list = new List<string>();
         foreach (var raw in patchNode.GetValues(key))
         {

@@ -62,7 +62,7 @@ public sealed class CraftDocument
     /// </summary>
     public static string GetPartName(string partValue)
     {
-        ArgumentNullException.ThrowIfNull(partValue);
+        Guard.ThrowIfNull(partValue);
         var i = partValue.LastIndexOf('_');
         if (i <= 0 || i == partValue.Length - 1)
             return partValue;
@@ -135,7 +135,7 @@ public sealed class CraftDocument
     /// </summary>
     public static CraftDocument Parse(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
 
         var header = new List<ConfigPair>();
         var parts = new List<CraftPart>();

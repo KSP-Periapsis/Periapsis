@@ -38,7 +38,7 @@ public static class BodyCatalogueConfig
 
     public static BodyCatalogue FromTree(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var bodies = new Dictionary<int, BodyRecord>();
         var atms = new Dictionary<int, ExponentialAtmosphere>();
 
@@ -65,7 +65,7 @@ public static class BodyCatalogueConfig
 
     public static (BodyRecord Record, ExponentialAtmosphere? Atmosphere) FromNode(ConfigNode node)
     {
-        ArgumentNullException.ThrowIfNull(node);
+        Guard.ThrowIfNull(node);
         if (!string.Equals(node.Name, NodeName, StringComparison.Ordinal))
             throw new ArgumentException($"Expected node name '{NodeName}', got '{node.Name}'.", nameof(node));
 

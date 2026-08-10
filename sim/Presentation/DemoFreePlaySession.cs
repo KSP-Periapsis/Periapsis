@@ -1,0 +1,128 @@
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Vessel;
+using SimWorld = Periapsis.Sim.World.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Thin rails free-play session for presentation hosts (Unity U2, tests).
+/// Demo content only — no reference-install load (U4). No UnityEngine types.
+/// </summary>
+public sealed class DemoFreePlaySession
+{
+    public const int DefaultBodyId = 2;
+    public const double DefaultAltitudeMetres = 200_000;
+    public const double RailsMaxStep = 60.0;
+
+    private DemoFreePlaySession(
+        SimWorld world,
+        string? demoRoot,
+        string bodiesSource,
+        string? craftSource)
+    {
+        World = world;
+        DemoRoot = demoRoot;
+        BodiesSource = bodiesSource;
+        CraftSource = craftSource;
+    }
+
+    public SimWorld World { get; }
+    public string? DemoRoot { get; }
+    public string BodiesSource { get; }
+    public string? CraftSource { get; }
+    public double UniversalTime => World.UniversalTime;
+    public int VesselCount => World.Vessels.Count;
+
+    /// <summary>
+    /// Create a demo free-play world: circular orbit on <paramref name="bodyId"/> at
+    /// <paramref name="altitudeAboveSurface"/> using demo craft when present, else a probe.
+    /// </summary>
+    public static DemoFreePlaySession Create(
+        string? demoRoot = null,
+        int bodyId = DefaultBodyId,
+        double altitudeAboveSurface = DefaultAltitudeMetres,
+        string? currentDirectory = null,
+        string? assemblyBaseDirectory = null)
+    {
+        demoRoot ??= ContentRootResolver.ResolveDemoRoot(currentDirectory, assemblyBaseDirectory);
+        if (demoRoot is null || !Directory.Exists(demoRoot))
+        {
+            throw new DirectoryNotFoundException(
+                "Demo content root not found (expected content/ with demo-bodies.cfg). " +
+                "Run from repo root or pass demoRoot.");
+        }
+
+        var bodiesPath = Path.Combine(demoRoot, ContentRootResolver.DemoMarkerFileName);
+        if (!File.Exists(bodiesPath))
+            throw new FileNotFoundException("demo-bodies.cfg missing under demo root.", bodiesPath);
+
+        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(bodiesPath));
+        var bodies = cat.ToList();
+        if (!bodies.Any(b => b.Id == bodyId))
+            throw new InvalidOperationException($"Body id {bodyId} not in demo catalogue.");
+
+        var body = bodies.First(b => b.Id == bodyId);
+        var positions = BodyLayout.DemoLayout(bodies);
+        var world = new SimWorld(bodies, positions, universalTime: 0);
+
+        string? craftSource = null;
+        var craftPath = Path.Combine(demoRoot, "demo-craft.craft");
+        var partsPath = Path.Combine(demoRoot, "demo-parts.cfg");
+        var resourcesPath = Path.Combine(demoRoot, "demo-resources.cfg");
+
+        if (File.Exists(craftPath) && File.Exists(partsPath))
+        {
+            var craft = CraftDocument.Parse(File.ReadAllText(craftPath));
+            var parts = PartCatalogue.FromText(File.ReadAllText(partsPath));
+            IReadOnlyDictionary<string, double>? densities = null;
+            if (File.Exists(resourcesPath))
+            {
+                var defs = ResourceDefinitionConfig.ParseAll(File.ReadAllText(resourcesPath));
+                densities = CraftResourceBuilder.DensityMap(defs);
+            }
+
+            var spawn = CraftSpawn.ToCircularOrbit(
+                craft,
+                parts,
+                body,
+                altitudeAboveSurface,
+                universalTime: 0,
+                useAssemblyCom: true,
+                resourceDensities: densities,
+                currentStage: 1);
+            world.AddVessel(spawn.Vessel, spawn.Inventory, partNames: null, sit: null);
+            craftSource = craftPath;
+        }
+        else
+        {
+            // Probe fallback (same spirit as Headless --probe).
+            var R = body.EquatorialRadius ?? 600_000;
+            var radius = R + altitudeAboveSurface;
+            var elements = new OrbitalElements(radius, 0, 0, 0, 0, 0, 0, bodyId);
+            world.AddVessel(new RailsVessel(bodyId, elements, universalTime: 0, name: "DemoProbe"));
+        }
+
+        return new DemoFreePlaySession(world, demoRoot, bodiesPath, craftSource);
+    }
+
+    /// <summary>Advance rails by <paramref name="deltaTime"/> seconds (clamped ≥ 0).</summary>
+    public void Step(double deltaTime)
+    {
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        if (deltaTime == 0)
+            return;
+        World.AdvanceRails(deltaTime, RailsMaxStep);
+    }
+
+    /// <summary>Camera-local presentation frame (origin = primary vessel by default).</summary>
+    public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0) =>
+        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex);
+}

@@ -10,7 +10,7 @@ public static class ConfigParser
 {
     public static ConfigParseResult Parse(string text)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        Guard.ThrowIfNull(text);
 
         // Tolerate and discard a leading UTF-8 BOM if present as a char (docs/01 §2.1).
         if (text.Length > 0 && text[0] == '\uFEFF')
@@ -22,7 +22,7 @@ public static class ConfigParser
 
     public static ConfigParseResult Parse(Stream stream, Encoding? encoding = null)
     {
-        ArgumentNullException.ThrowIfNull(stream);
+        Guard.ThrowIfNull(stream);
         encoding ??= new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
         using var reader = new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
@@ -32,7 +32,7 @@ public static class ConfigParser
 
     public static ConfigParseResult ParseFile(string path)
     {
-        ArgumentNullException.ThrowIfNull(path);
+        Guard.ThrowIfNull(path);
         var bytes = System.IO.File.ReadAllBytes(path);
         return Parse(bytes);
     }

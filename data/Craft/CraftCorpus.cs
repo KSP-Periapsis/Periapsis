@@ -14,7 +14,7 @@ public static class CraftCorpus
     /// </summary>
     public static IEnumerable<string> EnumerateCraftFiles(string root)
     {
-        ArgumentNullException.ThrowIfNull(root);
+        Guard.ThrowIfNull(root);
         if (!Directory.Exists(root))
             yield break;
 

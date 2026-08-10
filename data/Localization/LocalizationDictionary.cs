@@ -23,7 +23,7 @@ public sealed class LocalizationDictionary
 
     public LocalizationDictionary(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> languages)
     {
-        ArgumentNullException.ThrowIfNull(languages);
+        Guard.ThrowIfNull(languages);
         _languages = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (lang, map) in languages)
         {
@@ -47,7 +47,7 @@ public sealed class LocalizationDictionary
     /// </summary>
     public static LocalizationDictionary Load(string text)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        Guard.ThrowIfNull(text);
         var result = ConfigParser.Parse(text);
         if (!result.Success || result.File is null)
             throw new InvalidOperationException(
@@ -59,7 +59,7 @@ public sealed class LocalizationDictionary
     /// <summary>Load from an already-parsed config tree.</summary>
     public static LocalizationDictionary Load(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         ConfigNode? root = null;
         foreach (var n in file.Nodes)
         {
@@ -95,7 +95,7 @@ public sealed class LocalizationDictionary
     /// </summary>
     public bool TryLookup(string languageCode, string key, out string value)
     {
-        ArgumentNullException.ThrowIfNull(key);
+        Guard.ThrowIfNull(key);
         if (_languages.TryGetValue(languageCode, out var map) && map.TryGetValue(key, out var v))
         {
             value = v;
@@ -109,7 +109,7 @@ public sealed class LocalizationDictionary
     /// <summary>Lookup or null if missing (does not return the key).</summary>
     public string? Lookup(string languageCode, string key)
     {
-        ArgumentNullException.ThrowIfNull(key);
+        Guard.ThrowIfNull(key);
         if (_languages.TryGetValue(languageCode, out var map) && map.TryGetValue(key, out var v))
             return v;
         return null;
@@ -122,7 +122,7 @@ public sealed class LocalizationDictionary
     /// </summary>
     public static string Format(string template, params string[] args)
     {
-        ArgumentNullException.ThrowIfNull(template);
+        Guard.ThrowIfNull(template);
         args ??= Array.Empty<string>();
         return PositionalPlaceholder.Replace(template, m =>
         {
@@ -142,7 +142,7 @@ public sealed class LocalizationDictionary
     /// </summary>
     public string Resolve(string languageCode, string valueOrAutoLoc, params string[] args)
     {
-        ArgumentNullException.ThrowIfNull(valueOrAutoLoc);
+        Guard.ThrowIfNull(valueOrAutoLoc);
         args ??= Array.Empty<string>();
 
         string template;

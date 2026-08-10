@@ -16,7 +16,7 @@ public static class Staging
     /// </summary>
     public static ResourceInventory ActivateStage(ResourceInventory inventory, double droppedDryMass = 0)
     {
-        ArgumentNullException.ThrowIfNull(inventory);
+        Guard.ThrowIfNull(inventory);
         if (inventory.CurrentStage <= 0)
             return inventory;
 

@@ -37,7 +37,7 @@ public static class CraftResourceBuilder
     /// </summary>
     public static IReadOnlyList<PartResourceSpec> ParseResourceNodes(ConfigNode partNode)
     {
-        ArgumentNullException.ThrowIfNull(partNode);
+        Guard.ThrowIfNull(partNode);
         var list = new List<PartResourceSpec>();
         foreach (var child in partNode.Nodes)
         {
@@ -58,7 +58,7 @@ public static class CraftResourceBuilder
         CraftPart craftPart,
         PartDefinition? definition)
     {
-        ArgumentNullException.ThrowIfNull(craftPart);
+        Guard.ThrowIfNull(craftPart);
 
         // Instance-level RESOURCE (stock craft often stores amounts here)
         var fromInstance = new List<PartResourceSpec>();
@@ -89,8 +89,8 @@ public static class CraftResourceBuilder
         IReadOnlyDictionary<string, double>? densities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
 
         densities ??= new Dictionary<string, double>(StringComparer.Ordinal);
 
@@ -142,7 +142,7 @@ public static class CraftResourceBuilder
         IReadOnlyDictionary<string, double>? densities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(partCatalogue);
         return BuildInventory(craft, partCatalogue.ByName, densities, currentStage);
     }
 
@@ -160,7 +160,7 @@ public static class CraftResourceBuilder
     public static bool TryParseResourceNode(ConfigNode node, out PartResourceSpec spec)
     {
         spec = default;
-        ArgumentNullException.ThrowIfNull(node);
+        Guard.ThrowIfNull(node);
         if (!string.Equals(node.Name, ResourceNodeName, StringComparison.Ordinal))
             return false;
 

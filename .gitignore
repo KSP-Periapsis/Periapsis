@@ -19,6 +19,7 @@ coverage/
 # NuGet
 *.nupkg
 **/packages/
+!unity/Packages/
 project.lock.json
 project.fragment.lock.json
 artifacts/

@@ -62,13 +62,13 @@ public static class MuReader
 
     public static MuParseResult ReadFile(string path)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
+        Guard.ThrowIfNullOrEmpty(path);
         return Read(File.ReadAllBytes(path));
     }
 
     public static MuParseResult Read(byte[] data)
     {
-        ArgumentNullException.ThrowIfNull(data);
+        Guard.ThrowIfNull(data);
 
         if (data.Length < 8)
             return Fail(data, 0, "file too short for header");

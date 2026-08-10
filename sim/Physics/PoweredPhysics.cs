@@ -33,7 +33,7 @@ public static class PoweredPhysics
             AeroProfile? aeroProfile = null,
             ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
     {
-        ArgumentNullException.ThrowIfNull(inventory);
+        Guard.ThrowIfNull(inventory);
         if (mu < 0)
             throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
         if (deltaTime < 0)

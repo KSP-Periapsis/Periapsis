@@ -71,14 +71,14 @@ public readonly record struct AttachmentNode(
     /// <summary>All attachment nodes from a PART definition's pairs (document order; invalid lines skipped).</summary>
     public static IReadOnlyList<AttachmentNode> ParseAll(PartDefinition part)
     {
-        ArgumentNullException.ThrowIfNull(part);
+        Guard.ThrowIfNull(part);
         return ParseAll(part.SourceNode);
     }
 
     /// <summary>All attachment nodes from a config node pairs (document order).</summary>
     public static IReadOnlyList<AttachmentNode> ParseAll(ConfigNode partNode)
     {
-        ArgumentNullException.ThrowIfNull(partNode);
+        Guard.ThrowIfNull(partNode);
         var list = new List<AttachmentNode>();
         foreach (var pair in partNode.Pairs)
         {

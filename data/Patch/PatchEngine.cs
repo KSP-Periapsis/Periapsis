@@ -41,10 +41,10 @@ public static class PatchEngine
     public static PatchApplyResult Apply(
         ConfigFile baseTree,
         IEnumerable<string> patchTextsInOrder,
-        IReadOnlySet<string>? presentMods = null)
+        IEnumerable<string>? presentMods = null)
     {
-        ArgumentNullException.ThrowIfNull(baseTree);
-        ArgumentNullException.ThrowIfNull(patchTextsInOrder);
+        Guard.ThrowIfNull(baseTree);
+        Guard.ThrowIfNull(patchTextsInOrder);
 
         var patches = new List<PatchDocument>();
         foreach (var text in patchTextsInOrder)
@@ -75,12 +75,16 @@ public static class PatchEngine
     public static PatchApplyResult Apply(
         ConfigFile baseTree,
         IReadOnlyList<PatchDocument> patches,
-        IReadOnlySet<string>? presentMods)
+        IEnumerable<string>? presentMods)
     {
-        ArgumentNullException.ThrowIfNull(baseTree);
-        ArgumentNullException.ThrowIfNull(patches);
+        Guard.ThrowIfNull(baseTree);
+        Guard.ThrowIfNull(patches);
 
-        var mods = presentMods ?? new HashSet<string>(StringComparer.Ordinal);
+        // Materialise once for Contains (netstandard2.1 has no IReadOnlySet).
+        var mods = presentMods is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : presentMods as HashSet<string>
+              ?? new HashSet<string>(presentMods, StringComparer.Ordinal);
         var tree = ConfigTreeClone.Clone(baseTree);
         var warnings = new List<string>();
         var skipped = new List<string>();

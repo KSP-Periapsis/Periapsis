@@ -10,13 +10,13 @@ public static class MuMeshExtractor
 
     public static ModelExtract ExtractFile(string path)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
+        Guard.ThrowIfNullOrEmpty(path);
         return Extract(File.ReadAllBytes(path));
     }
 
     public static ModelExtract Extract(byte[] data)
     {
-        ArgumentNullException.ThrowIfNull(data);
+        Guard.ThrowIfNull(data);
         if (data.Length < 8)
             throw new InvalidDataException("file too short for .mu header");
 

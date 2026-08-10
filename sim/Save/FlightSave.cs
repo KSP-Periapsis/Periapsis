@@ -28,7 +28,7 @@ public static class FlightSave
     /// <summary>Walk the tree for <c>VESSEL</c> nodes; skip those without ORBIT.</summary>
     public static IReadOnlyList<FlightVesselSnapshot> FindVessels(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var list = new List<FlightVesselSnapshot>();
         Collect(file.Nodes, list);
         return list;
@@ -37,7 +37,7 @@ public static class FlightSave
     /// <summary>Also accept a single parent node (e.g. FLIGHTSTATE) as search root.</summary>
     public static IReadOnlyList<FlightVesselSnapshot> FindVessels(ConfigNode root)
     {
-        ArgumentNullException.ThrowIfNull(root);
+        Guard.ThrowIfNull(root);
         var list = new List<FlightVesselSnapshot>();
         if (string.Equals(root.Name, VesselNodeName, StringComparison.Ordinal))
         {

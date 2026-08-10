@@ -1,16 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;netstandard2.1</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.Sim</RootNamespace>
     <AssemblyName>Periapsis.Sim</AssemblyName>
-    <Description>Headless simulation core (float64 frames, two-body Kepler, rails). No engine types. References Data for ORBIT config bridge only.</Description>
+    <Description>Headless simulation core (float64 frames, two-body Kepler, rails). No engine types. netstandard2.1 for Unity plugins.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>
 
 </Project>

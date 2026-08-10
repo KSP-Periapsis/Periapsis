@@ -44,8 +44,8 @@ public static class ConfigTreeEquality
     /// </summary>
     public static bool EqualsWithNumericTolerance(ConfigFile a, ConfigFile b, double relativeTolerance = 1e-9, double absoluteTolerance = 1e-6)
     {
-        ArgumentNullException.ThrowIfNull(a);
-        ArgumentNullException.ThrowIfNull(b);
+        Guard.ThrowIfNull(a);
+        Guard.ThrowIfNull(b);
         return ElementsEqualTolerant(a.Elements, b.Elements, relativeTolerance, absoluteTolerance);
     }
 

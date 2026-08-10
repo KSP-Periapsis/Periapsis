@@ -49,7 +49,7 @@ public sealed class FlightSession
         RailsVessel vessel,
         HandoffPolicy? policy = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(vessel);
         return new FlightSession(
             FlightMode.Rails,
             vessel,
@@ -175,8 +175,8 @@ public sealed class FlightSession
         ExponentialAtmosphere? atmosphere = null,
         AeroProfile? aeroProfile = null)
     {
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         if (maxStep <= 0)
@@ -270,10 +270,10 @@ public sealed class FlightSession
         AeroProfile? aeroProfile = null,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
     {
-        ArgumentNullException.ThrowIfNull(inventory);
-        ArgumentNullException.ThrowIfNull(thruster);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(inventory);
+        Guard.ThrowIfNull(thruster);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         if (maxStep <= 0)

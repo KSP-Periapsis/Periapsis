@@ -40,7 +40,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 |---|---|---|---|
 | **U0** | Policy + plan docs (this file, ADR-015) | Lock content-root rules | **done** (docs) |
 | **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **done** |
-| **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | pending |
+| **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | **done** |
 | **U3** | First-run path UI + install validation | Browse/save path; GameData check; “demo only” | pending |
 | **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | pending |
 | **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | pending |
@@ -77,12 +77,14 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 - [x] API usable by Headless and future Unity (`ContentRootSettings`, `ContentRootResolver`, `InstallValidator`).  
 - [x] Headless: `--install <path>` (saves by default), `--demo-only`, `--print-content-roots`, `--clear-install-settings`.
 
-### U2 — Thin Unity host
+### U2 — Thin Unity host **[done]**
 
-- Unity 6 project (exact version recorded).  
-- Assembly references to Periapsis.Sim / Periapsis.Data.  
-- Tick loop: step sim → project float32 camera-local → draw placeholders (demo spheres/meshes).  
-- Free-play with **demo** bodies/craft only first.
+- [x] Unity 6 project (`unity/`; version 6000.0.35f1 recorded in `ProjectSettings/ProjectVersion.txt`).
+- [x] Assembly references to Periapsis.Sim / Periapsis.Data via `sync-plugins.ps1`/`.sh` (netstandard2.1 DLLs).
+- [x] Sim presentation adapter (`sim/Presentation/`): `RenderFrameSnapshot`, `SimPresentationAdapter`, `DemoFreePlaySession`.
+- [x] Tick loop + placeholders (`unity/Assets/Periapsis/Scripts/`): `DemoFreePlayHost`, `PlaceholderRenderer`, `CameraFollow`, `DebugOverlay`.
+- [x] Free-play with **demo** bodies/craft only (no install path UI).
+- [x] Scale policy documented in `unity/README.md`.
 
 ### U3 — Path UI
 

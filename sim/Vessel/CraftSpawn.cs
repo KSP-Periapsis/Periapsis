@@ -79,8 +79,8 @@ public static class CraftSpawn
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
         if (body.Mu <= 0)
             throw new ArgumentException("Body μ must be > 0.", nameof(body));
         if (radiusFromCentre <= 0)
@@ -132,7 +132,7 @@ public static class CraftSpawn
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
             craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
             allowMissingParts, useAssemblyCom, resourceDensities, currentStage);
@@ -160,8 +160,8 @@ public static class CraftSpawn
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
         if (body.Mu <= 0)
             throw new ArgumentException("Body μ must be > 0.", nameof(body));
         if (body.EquatorialRadius is not double R || R <= 0)
@@ -221,7 +221,7 @@ public static class CraftSpawn
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0)
     {
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(partCatalogue);
         return ToSurface(
             craft, partCatalogue.ByName, body, universalTime, padClearanceMetres,
             allowMissingParts, useAssemblyCom, resourceDensities, currentStage);

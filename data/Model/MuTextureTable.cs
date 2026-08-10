@@ -60,14 +60,14 @@ public static class MuTextureTableReader
 
     public static MuTextureTableResult ReadFile(string path)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
+        Guard.ThrowIfNullOrEmpty(path);
         var bytes = File.ReadAllBytes(path);
         return Read(bytes);
     }
 
     public static MuTextureTableResult Read(byte[] data)
     {
-        ArgumentNullException.ThrowIfNull(data);
+        Guard.ThrowIfNull(data);
 
         if (data.Length < 8)
             return Fail("file too short for header");

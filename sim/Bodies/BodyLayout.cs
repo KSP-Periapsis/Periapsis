@@ -22,7 +22,7 @@ public static class BodyLayout
     /// </summary>
     public static IReadOnlyDictionary<int, Vec3> DemoLayout(IReadOnlyList<BodyRecord> bodies)
     {
-        ArgumentNullException.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodies);
         var map = new Dictionary<int, Vec3>();
         var byId = new Dictionary<int, BodyRecord>();
         foreach (var b in bodies)

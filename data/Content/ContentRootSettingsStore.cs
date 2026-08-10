@@ -100,7 +100,7 @@ public static class ContentRootSettingsStore
     /// </summary>
     public static void Save(ContentRootSettings settings, string? settingsPath = null)
     {
-        ArgumentNullException.ThrowIfNull(settings);
+        Guard.ThrowIfNull(settings);
         var path = ResolveSettingsPath(settingsPath);
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))

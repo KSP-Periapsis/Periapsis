@@ -1,30 +1,31 @@
 # NEXT — implementer brief (clean-room)
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
-**Orchestrator:** separate session.  
-**Previous:** free-play sandbox F5 — **accepted** (`STATUS.md`; 98 data + 261 sim green). F1–F5 complete.
+**Previous:** U1 content root service — **done** (`STATUS.md`; 106 data + 265 sim green). F1–F5 + U0–U1 complete.
 
 **Direction:** Unity integration track — see **`UNITY.md`**.  
-This brief is **U1: content root service** (engine-agnostic). **No Unity Editor project required this brief.**
+This brief is **U2: thin Unity 6 host + sim adapter**. Demo free-play only; no install path UI (U3), no stock load (U4).
 
-**Policy already recorded:** ADR-015 + `UNITY.md` U0 (read install **in place**; no wholesale copy).
+**Policy already recorded:** ADR-001–003, ADR-015, `UNITY.md` U0–U1 (engine = presentation; sim owns float64; install read-in-place).
 
 **No stretch goals** — required tasks only.  
-**No** missions, career, science, or GameData copy/extract wizards.
+**No** missions, career, science, path-picker GUI, stock PART/mu, GameData copy/extract.
 
 ---
 
 ## Hard constraints
 
 1. Work **only** inside this repository. Do not browse parent directories for decompiled sources.
-2. Use existing projects, `docs/`, `content/`, `UNITY.md`, `SANDBOX.md`, this file, `README.md`, `STATUS.md`.
+2. Use existing projects, `docs/`, `content/`, `UNITY.md`, `SANDBOX.md`, this file, `README.md`, `STATUS.md`, `data/Content/`.
 3. No decompiled / reconstructed game sources.
-4. **No hardcoded** machine-specific install paths.  
-5. **Never write** into a reference install.  
-6. **Never commit** game bytes or a copied GameData tree.  
-7. Naming: `docs/06-terminology.md` — UI/docs strings say “reference install” / “game data folder,” not trademarks.  
-8. Keep **all existing tests green**.  
+4. **No hardcoded** machine-specific install paths.
+5. **Never write** into a reference install.
+6. **Never commit** game bytes or a copied GameData tree.
+7. Naming: `docs/06-terminology.md` — UI/docs strings say “reference install” / “game data folder,” not trademarks.
+8. Keep **all existing tests green** (Headless free-play must not regress).
 9. Prefer small commits.
+10. **ADR-002:** zero `UnityEngine` types in `sim/` or `data/`. CI/tests must not require the Unity Editor.
+11. **ADR-003:** record the exact Unity 6 version string in the project; upgrades are deliberate.
 
 ---
 
@@ -32,10 +33,10 @@ This brief is **U1: content root service** (engine-agnostic). **No Unity Editor 
 
 | Gap | Deliverable |
 |---|---|
-| Install path only ad hoc CLI | Shared **content root** API + user settings file |
-| No validate-before-use | `GameData` (or documented markers) check |
-| Demo vs install unclear | Explicit **demo-only** vs **install+demo** modes |
-| Headless can’t use saved path | Optional `--install` + settings load |
+| No presentation host | `unity/` Unity 6 project (thin) |
+| No sim→render seam implementation | Pure C# adapter: step sim → camera-local float32 snapshot |
+| Free-play only in Headless | Demo free-play bootstrap reusable by Unity (and tests) |
+| Placeholders only | Draw bodies/vessel as simple spheres (or equivalent primitives) |
 
 ---
 
@@ -43,92 +44,79 @@ This brief is **U1: content root service** (engine-agnostic). **No Unity Editor 
 
 | Area | Location |
 |---|---|
-| Path-as-argument tooling | Validate, Headless content walk-up |
-| Synthetic `content/` | demo bodies/parts/craft/resources |
-| ADR-015 / `UNITY.md` | policy + phase table |
-| Free-play Headless | complete F1–F5 |
+| Content roots (demo + settings) | `data/Content/` |
+| `CameraProjection` / `Float3` | `sim/Frames`, `sim/Math` |
+| Free-play World / rails / demo craft | `sim/`, Headless, `content/` |
+| Presentation contracts | `docs/10-presentation-layer.md` §1.1 |
+| ADR-001–003, 015 | `docs/07-architecture-decisions.md` |
 
 ---
 
-## Primary task A — content root model **[required]**
+## Primary task A — sim presentation adapter **[required]**
 
-Add an engine-agnostic API (prefer `data/` or a small new project under `data/` / `host/` — keep **zero** Unity references), e.g.:
+Add **engine-free** types under `sim/` (e.g. `sim/Presentation/`), no Unity references:
 
 ```text
-ContentRootSettings  // paths + mode
-ContentRootResolver  // resolve demo dir, optional install dir
-InstallValidator     // read-only checks
+RenderBodySnapshot     // id, name?, camera-local position, optional radius (float32)
+RenderVesselSnapshot   // id/name, camera-local position, camera-local forward/up or quat float32
+RenderFrameSnapshot    // UT, camera origin (float64), bodies[], vessels[]
+SimPresentationAdapter // pure: World (+ layout) → RenderFrameSnapshot
+DemoFreePlaySession    // thin rails free-play: load demo content, Step(dt), CaptureFrame()
 ```
 
 Requirements:
 
-1. **Demo root:** resolve committed `content/` (walk-up from cwd/assembly like Headless already does, or explicit).  
-2. **Install root (optional):** absolute path to reference install; must not be required for demo-only.  
-3. **Validation** (install present):  
-   - path exists and is a directory;  
-   - contains a `GameData` directory (case sensitivity: document OS behaviour; on Windows accept `GameData`).  
-   - clear error codes/messages if missing (no throw of opaque exceptions for “wrong folder”).  
-4. **Read-only:** API must not offer write helpers into install; document “install is read-only.”  
-5. **No copy/extract** methods in this API.
+1. **Camera origin:** active vessel inertial position (flight-near-vessel policy from `docs/10` §1.1); vessel itself projects to ~origin.
+2. **Projection:** use existing `CameraProjection.ProjectToCameraLocal` (ADR-001).
+3. **Bodies:** project body centres from `World` layout; include equatorial radius as float32 when known (for placeholder scale).
+4. **Vessels:** project each vessel inertial position; orientation may be identity / prograde placeholder if full attitude not yet available — document choice.
+5. **Demo free-play:** load committed `content/` via `ContentRootResolver` / existing catalogue parsers; spawn circular orbit (or surface) with **demo** craft when files present — same spirit as Headless default, rails-only is enough for U2.
+6. **No** `UnityEngine` in this layer.
 
-**Tests** (use temp dirs; never require a real game install on the machine):
+**Tests** (xUnit in `Periapsis.Sim.Tests`; no Unity):
 
-1. Demo root resolves when `content/demo-bodies.cfg` is findable.  
-2. Temp dir **without** GameData → validation fails with clear reason.  
-3. Temp dir **with** empty `GameData/` → validation succeeds (structure only this brief).  
-4. Null/empty install → demo-only mode OK.
+1. After create, `CaptureFrame` has ≥1 body and ≥1 vessel.  
+2. Vessel camera-local position magnitude is small (near origin) when origin follows vessel.  
+3. After `Step`, `UniversalTime` advances; frame UT matches.  
+4. Same world + origin → bit-stable float32 vessel position (reuse projection invariant).
 
 ---
 
-## Primary task B — user settings persistence **[required]**
+## Primary task B — Unity 6 project shell **[required]**
 
-1. Store optional install path in a **user-local** settings file (not under the git repo).  
-   - Prefer OS app-data style path, e.g. `%AppData%/Periapsis/content-root.json` (Windows) / equivalent via `Environment.GetFolderPath(ApplicationData)`.  
-2. Schema (JSON is fine): install path string, maybe schema version.  
-3. Load/save API; missing file = demo-only defaults.  
-4. **Never** write settings into the reference install.  
-5. Tests: save to a **temp** settings path (inject path for testability); reload round-trip.
+Create `unity/` presentation host:
+
+1. **Record exact version** in `ProjectSettings/ProjectVersion.txt` (Unity **6** LTS line — prefer current **6.3 LTS** family, e.g. `6000.3.x`; document in `unity/README.md`).  
+2. Minimal project layout: `Packages/manifest.json`, `ProjectSettings/`, `Assets/`.  
+3. **Assembly references** to `Periapsis.Sim` / `Periapsis.Data`:  
+   - Prefer precompiled plugins under `Assets/Periapsis/Plugins/` produced by a repo script (e.g. `unity/sync-plugins.ps1` / `.sh`) that `dotnet build`s sim+data and copies DLLs.  
+   - Multi-target or otherwise ensure plugins load in Unity (document TFM; if multi-target `netstandard2.1` is needed for plugins, do the minimal change without breaking net8 tests).  
+4. **Do not** require Unity Editor for `dotnet test Periapsis.sln`.  
+5. `.gitignore` Unity junk (`Library/`, `Temp/`, `Logs/`, `obj/`, etc.); do not commit `Library/`.
 
 ---
 
-## Primary task C — Headless wiring **[required]**
+## Primary task C — tick loop + placeholders **[required]**
 
-```text
-dotnet run --project tools/Headless -- --steps 3 --dt 1
-# demo-only (unchanged default)
+Unity-side (scripts under `Assets/…`, may reference `UnityEngine`):
 
-dotnet run --project tools/Headless -- --install "C:\path\to\reference-install" --steps 1
-# if install invalid → clear error, non-zero exit (need not load stock craft yet)
+1. Bootstrap demo free-play session on play (resolve demo root from project / walk-up; **demo-only**, no install UI).  
+2. Each frame (or fixed step): `Step(simDt)` → `CaptureFrame()` → update placeholder transforms.  
+3. Placeholders: one sphere (or primitive) per body + per vessel; scale bodies by radius if available (clamped/log scale OK if raw metres are huge — **document** scale policy in `unity/README.md`).  
+4. Simple camera: follow origin / look at vessel (camera-local zero).  
+5. Optional: on-screen UT / vessel count (debug text); no mission UI.
 
-dotnet run --project tools/Headless -- --clear-install-settings
-# optional but useful: delete saved path
-```
-
-| Flag | Meaning |
-|---|---|
-| `--install <path>` | Use this install root for this run; optionally **save** to settings (document: save by default **or** `--save-install` — pick one, test it). |
-| `--demo-only` | Ignore saved install for this run. |
-| `--print-content-roots` | stderr: demo path, install path or `(none)`, validation result. |
-
-Rules:
-
-1. Default free-play demos stay working with no install.  
-2. Invalid `--install` → fail fast (this brief does **not** require loading stock parts).  
-3. Valid install → print roots OK; stock load is **U4**, not this brief.
-
-**Tests:**
-
-1. `--print-content-roots` in demo-only shows demo path and no install (or none).  
-2. Temp fake install with GameData + `--install` validates OK.  
-3. Existing Headless smoke tests still pass without new flags.
+**Manual check** (when Unity 6 Editor available): open project, enter Play, see body + vessel placeholders move/orbit.  
+**Automated:** adapter tests above; script `sync-plugins` runs without Editor.
 
 ---
 
 ## Primary task D — docs + roadmap **[required]**
 
-1. Short `data/README.md` or content-root section: settings location, flags, read-in-place policy.  
-2. Root `README.md`: one paragraph + link to `UNITY.md`.  
-3. `UNITY.md`: mark **U1** done when finished; U0 already done.
+1. `unity/README.md`: Unity version, how to open, sync-plugins, scale policy, demo-only scope, ADR-002 boundary.  
+2. Root `README.md`: one short paragraph + link to `unity/`.  
+3. `UNITY.md`: mark **U2** done when finished; U1 already done.  
+4. `STATUS.md` when finished.
 
 ---
 
@@ -137,27 +125,30 @@ Rules:
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --print-content-roots --steps 0
-# or --steps 1 if steps 0 disallowed
-dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1
+# plugins sync (no Unity Editor required)
+powershell -File unity/sync-plugins.ps1
+# Headless still green
+dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1 --no-status
 ```
+
+Optional (Editor installed): open `unity/` with recorded Unity 6 version → Play FreePlay scene/host.
 
 ---
 
 ## Out of scope
 
-- Unity Editor project (U2)  
-- Path picker GUI (U3)  
-- Loading stock PART/mu from install (U4)  
+- Path picker / first-run install UI (U3)  
+- Loading stock PART / `.mu` / textures from install (U4)  
 - Derived cache (U5)  
-- Copy/extract GameData  
+- Shaders beyond default primitive materials  
 - Missions / career / science  
+- Physics mode, warp UI, staging UI (Headless already covers free-play depth)
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`UNITY.md`** U1 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`UNITY.md`** U2 row. Stop for a new `NEXT.md` (likely U3).
 
 ---
 
@@ -165,6 +156,6 @@ Update **`STATUS.md`**. Update **`UNITY.md`** U1 row. Stop for a new `NEXT.md`.
 
 ```text
 Working directory: Periapsis repo root
-Instruction: Follow NEXT.md only. Plan: UNITY.md (U1 content root). Free-play sandbox is complete; do not add missions.
+Instruction: Follow NEXT.md (U2 thin Unity host). Plan: UNITY.md. No orchestrator. No missions.
 git log -1 --oneline
 ```

@@ -32,7 +32,7 @@ public static class PhysicsIntegrator
         double deltaTime,
         Func<Vec3, Vec3, Vec3> extraAcceleration)
     {
-        ArgumentNullException.ThrowIfNull(extraAcceleration);
+        Guard.ThrowIfNull(extraAcceleration);
         if (mu < 0)
             throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
         if (deltaTime < 0)

@@ -41,8 +41,8 @@ public static class CraftMassEstimate
         CraftDocument craft,
         IReadOnlyDictionary<string, PartDefinition> catalogue)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(catalogue);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(catalogue);
 
         double total = 0;
         var withMass = 0;
@@ -72,7 +72,7 @@ public static class CraftMassEstimate
     /// <summary>Overload using <see cref="PartCatalogue.ByName"/>.</summary>
     public static CraftDryMassEstimate EstimateDryMass(CraftDocument craft, PartCatalogue catalogue)
     {
-        ArgumentNullException.ThrowIfNull(catalogue);
+        Guard.ThrowIfNull(catalogue);
         return EstimateDryMass(craft, catalogue.ByName);
     }
 
@@ -86,9 +86,9 @@ public static class CraftMassEstimate
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         IReadOnlyDictionary<string, double> resourceDensities)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(partCatalogue);
-        ArgumentNullException.ThrowIfNull(resourceDensities);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(resourceDensities);
 
         var dry = EstimateDryMass(craft, partCatalogue);
         double resourceMass = 0;

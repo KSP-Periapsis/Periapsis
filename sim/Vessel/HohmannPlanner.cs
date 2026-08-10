@@ -21,8 +21,8 @@ public static class HohmannPlanner
         IReadOnlyList<BodyRecord> bodies,
         double targetRadius)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
 
         var body = FindBody(bodies, vessel.DominantBodyId);
         if (vessel.Elements.Eccentricity > CircularEccentricityTolerance)

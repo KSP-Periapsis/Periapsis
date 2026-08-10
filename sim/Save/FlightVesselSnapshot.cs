@@ -42,7 +42,7 @@ public sealed class FlightVesselSnapshot
     /// </summary>
     public RailsVessel ToRailsVessel(IReadOnlyList<BodyRecord> bodies)
     {
-        ArgumentNullException.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodies);
         BodyRecord? found = null;
         foreach (var b in bodies)
         {

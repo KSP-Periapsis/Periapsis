@@ -20,7 +20,7 @@ public readonly record struct PhysicsState(
     /// <summary>Build physics state from on-rails elements at the vessel UT.</summary>
     public static PhysicsState FromRails(RailsVessel vessel, double muDominant, double mass = 1.0)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(vessel);
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass), "Mass must be positive.");
         var rel = vessel.RelativeState(muDominant);

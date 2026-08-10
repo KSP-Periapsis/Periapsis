@@ -25,7 +25,7 @@ public static class OrbitConfigMap
     /// </summary>
     public static OrbitalElements FromNode(ConfigNode orbitNode)
     {
-        ArgumentNullException.ThrowIfNull(orbitNode);
+        Guard.ThrowIfNull(orbitNode);
         if (!string.Equals(orbitNode.Name, NodeName, StringComparison.Ordinal))
             throw new ArgumentException($"Expected node name '{NodeName}', got '{orbitNode.Name}'.", nameof(orbitNode));
 
@@ -45,7 +45,7 @@ public static class OrbitConfigMap
     /// </summary>
     public static OrbitalElements FromTree(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var node = FindOrbitNode(file)
             ?? throw new InvalidOperationException("No ORBIT node found in config tree.");
         return FromNode(node);
@@ -53,7 +53,7 @@ public static class OrbitConfigMap
 
     public static OrbitalElements FromTree(ConfigNode parentOrOrbit)
     {
-        ArgumentNullException.ThrowIfNull(parentOrOrbit);
+        Guard.ThrowIfNull(parentOrOrbit);
         if (string.Equals(parentOrOrbit.Name, NodeName, StringComparison.Ordinal))
             return FromNode(parentOrOrbit);
 
@@ -103,7 +103,7 @@ public static class OrbitConfigMap
 
     public static ConfigNode? FindOrbitNode(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         foreach (var n in file.Nodes)
         {
             if (string.Equals(n.Name, NodeName, StringComparison.Ordinal))

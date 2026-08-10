@@ -54,7 +54,7 @@ public sealed class PartDefinition
     public static bool TryParse(ConfigNode node, out PartDefinition? definition)
     {
         definition = null;
-        ArgumentNullException.ThrowIfNull(node);
+        Guard.ThrowIfNull(node);
         if (!string.Equals(node.Name, NodeName, StringComparison.Ordinal))
             return false;
 

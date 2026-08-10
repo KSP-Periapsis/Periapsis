@@ -16,7 +16,7 @@ public static class ResourceDefinitionConfig
     /// <summary>Parse a single node. Requires <c>name</c>; <c>density</c> defaults to 0 if absent.</summary>
     public static ResourceDefinition FromNode(ConfigNode node)
     {
-        ArgumentNullException.ThrowIfNull(node);
+        Guard.ThrowIfNull(node);
         if (!string.Equals(node.Name, NodeName, StringComparison.Ordinal))
             throw new ArgumentException($"Expected node name '{NodeName}', got '{node.Name}'.", nameof(node));
 
@@ -40,7 +40,7 @@ public static class ResourceDefinitionConfig
     /// <summary>All top-level (and nested) <c>RESOURCE_DEFINITION</c> nodes in document order.</summary>
     public static IReadOnlyList<ResourceDefinition> FromTree(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var list = new List<ResourceDefinition>();
         Collect(file.Nodes, list);
         return list;

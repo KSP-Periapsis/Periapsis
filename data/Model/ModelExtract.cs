@@ -141,7 +141,7 @@ public sealed class ModelExtract
     /// </summary>
     public IReadOnlyList<TextureResolveResult> ResolveTextures(string modelDirectory)
     {
-        ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
+        Guard.ThrowIfNullOrEmpty(modelDirectory);
         var list = new List<TextureResolveResult>(TextureRefs.Count);
         foreach (var r in TextureRefs)
             list.Add(TextureResolver.Resolve(modelDirectory, r));
@@ -151,7 +151,7 @@ public sealed class ModelExtract
     /// <summary>Main texture ref string for a material, if table index is valid.</summary>
     public string? MainTextureRef(MaterialData material)
     {
-        ArgumentNullException.ThrowIfNull(material);
+        Guard.ThrowIfNull(material);
         if (material.MainTexIndex is not int i || i < 0 || i >= TextureRefs.Count)
             return null;
         return TextureRefs[i];

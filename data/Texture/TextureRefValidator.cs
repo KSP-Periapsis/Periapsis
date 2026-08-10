@@ -14,8 +14,8 @@ public static class TextureRefValidator
         string gameData,
         int unresolvedListLimit = DefaultUnresolvedListLimit)
     {
-        ArgumentException.ThrowIfNullOrEmpty(installRoot);
-        ArgumentException.ThrowIfNullOrEmpty(gameData);
+        Guard.ThrowIfNullOrEmpty(installRoot);
+        Guard.ThrowIfNullOrEmpty(gameData);
 
         var muFiles = Directory.EnumerateFiles(gameData, "*.mu", SearchOption.AllDirectories)
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)

@@ -52,8 +52,8 @@ public static class DockingProximity
         double maxDistance,
         double maxRelSpeed)
     {
-        ArgumentNullException.ThrowIfNull(vessel1);
-        ArgumentNullException.ThrowIfNull(vessel2);
+        Guard.ThrowIfNull(vessel1);
+        Guard.ThrowIfNull(vessel2);
         if (vessel1.DominantBodyId != vessel2.DominantBodyId)
             throw new InvalidOperationException("DockingProximity requires the same dominant body.");
 

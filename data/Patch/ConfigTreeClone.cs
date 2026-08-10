@@ -7,7 +7,7 @@ public static class ConfigTreeClone
 {
     public static ConfigFile Clone(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         return new ConfigFile(file.Elements.Select(CloneElement));
     }
 

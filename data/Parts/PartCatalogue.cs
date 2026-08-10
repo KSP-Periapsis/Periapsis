@@ -25,7 +25,7 @@ public sealed class PartCatalogue
     /// <summary>All named PART nodes in a config file (any depth), document order.</summary>
     public static PartCatalogue FromConfigFile(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var list = new List<PartDefinition>();
         Collect(file.Nodes, list);
         return new PartCatalogue(list);
@@ -49,7 +49,7 @@ public sealed class PartCatalogue
         string directory,
         SearchOption searchOption = SearchOption.AllDirectories)
     {
-        ArgumentNullException.ThrowIfNull(directory);
+        Guard.ThrowIfNull(directory);
         var parts = new List<PartDefinition>();
         var errors = new List<PartCatalogueFileError>();
 

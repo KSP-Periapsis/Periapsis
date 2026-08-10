@@ -21,9 +21,9 @@ public static class RailsPropagator
         double deltaTime,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
 
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime), "Δt must be ≥ 0.");
@@ -68,9 +68,9 @@ public static class RailsPropagator
         double maxStep,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
 
         if (maxStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxStep), "maxStep must be positive.");
@@ -103,9 +103,9 @@ public static class RailsPropagator
         Vec3 deltaVInertial,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
 
         var byId = IndexBodies(bodies);
         if (!byId.TryGetValue(vessel.DominantBodyId, out var currentBody))
@@ -141,9 +141,9 @@ public static class RailsPropagator
         double deltaVRadial,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
 
         var byId = IndexBodies(bodies);
         if (!byId.TryGetValue(vessel.DominantBodyId, out var currentBody))
@@ -192,9 +192,9 @@ public static class RailsPropagator
         double maxStep,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
-        ArgumentNullException.ThrowIfNull(bodies);
-        ArgumentNullException.ThrowIfNull(bodyPositionsInertial);
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(bodyPositionsInertial);
 
         if (node.UniversalTime < vessel.UniversalTime)
             throw new ArgumentOutOfRangeException(

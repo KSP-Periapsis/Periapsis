@@ -17,8 +17,8 @@ public static class TextureResolver
     /// <returns>Resolved path and how it was found, or unresolved.</returns>
     public static TextureResolveResult Resolve(string directory, string reference)
     {
-        ArgumentException.ThrowIfNullOrEmpty(directory);
-        ArgumentNullException.ThrowIfNull(reference);
+        Guard.ThrowIfNullOrEmpty(directory);
+        Guard.ThrowIfNull(reference);
 
         if (string.IsNullOrWhiteSpace(reference))
             return TextureResolveResult.Unresolved(reference);
@@ -58,8 +58,8 @@ public static class TextureResolver
     /// </summary>
     public static IReadOnlyList<string> ListCandidateExtensions(string directory, string stem)
     {
-        ArgumentException.ThrowIfNullOrEmpty(directory);
-        ArgumentException.ThrowIfNullOrEmpty(stem);
+        Guard.ThrowIfNullOrEmpty(directory);
+        Guard.ThrowIfNullOrEmpty(stem);
 
         var found = new List<string>();
         foreach (var ext in FallbackExtensions)

@@ -38,8 +38,8 @@ public static class DemoEngineModule
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         out DemoEngineSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(craft);
-        ArgumentNullException.ThrowIfNull(partCatalogue);
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
         spec = default;
 
         foreach (var craftPart in craft.Parts)
@@ -55,14 +55,14 @@ public static class DemoEngineModule
 
     public static bool TryFindFirst(CraftDocument craft, PartCatalogue catalogue, out DemoEngineSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(catalogue);
+        Guard.ThrowIfNull(catalogue);
         return TryFindFirst(craft, catalogue.ByName, out spec);
     }
 
     /// <summary>First matching MODULE on a single part definition.</summary>
     public static bool TryFindOnPart(PartDefinition definition, out DemoEngineSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(definition);
+        Guard.ThrowIfNull(definition);
         foreach (var child in definition.SourceNode.Nodes)
         {
             if (TryParseModule(child, out spec))
@@ -76,7 +76,7 @@ public static class DemoEngineModule
     public static bool TryParseModule(ConfigNode module, out DemoEngineSpec spec)
     {
         spec = default;
-        ArgumentNullException.ThrowIfNull(module);
+        Guard.ThrowIfNull(module);
         if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
             return false;
 

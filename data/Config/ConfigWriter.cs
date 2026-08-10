@@ -15,7 +15,7 @@ public static class ConfigWriter
 
     public static string WriteToString(ConfigFile file)
     {
-        ArgumentNullException.ThrowIfNull(file);
+        Guard.ThrowIfNull(file);
         var sb = new StringBuilder();
         WriteElements(sb, file.Elements, depth: 0);
         return sb.ToString();
@@ -23,8 +23,8 @@ public static class ConfigWriter
 
     public static void Write(ConfigFile file, Stream stream, bool leaveOpen = false)
     {
-        ArgumentNullException.ThrowIfNull(file);
-        ArgumentNullException.ThrowIfNull(stream);
+        Guard.ThrowIfNull(file);
+        Guard.ThrowIfNull(stream);
 
         var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         // StreamWriter disposes the stream unless leaveOpen; we control that.
@@ -36,8 +36,8 @@ public static class ConfigWriter
 
     public static void WriteFile(ConfigFile file, string path)
     {
-        ArgumentNullException.ThrowIfNull(file);
-        ArgumentNullException.ThrowIfNull(path);
+        Guard.ThrowIfNull(file);
+        Guard.ThrowIfNull(path);
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
         Write(file, fs, leaveOpen: false);
     }

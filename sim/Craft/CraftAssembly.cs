@@ -51,7 +51,7 @@ public sealed class CraftAssembly
         CraftDocument craft,
         IReadOnlyDictionary<string, PartDefinition>? catalogue = null)
     {
-        ArgumentNullException.ThrowIfNull(craft);
+        Guard.ThrowIfNull(craft);
         if (craft.Parts.Count == 0)
             return new CraftAssembly(0, Array.Empty<CraftAssemblyPart>(), Vec3.Zero, Array.Empty<string>());
 

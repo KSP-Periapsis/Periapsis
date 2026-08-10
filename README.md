@@ -22,8 +22,12 @@ Periapsis/
   docs/           # Format & architecture specs (clean-room inputs)
   allowlists/     # Known residuals (e.g. one .mu file)
   sim/            # Headless sim core (frames, two-body Kepler)
-  unity/          # (future) presentation
+  unity/          # Unity 6 presentation host (demo free-play)
 ```
+
+The `unity/` folder is a Unity 6 project that loads the sim as precompiled
+plugins. See [`unity/README.md`](unity/README.md) for setup. Demo free-play
+only — no reference-install load (U4), no path picker UI (U3).
 
 This tree is the **product**. Do not implement against decompiled or reconstructed game sources.
 

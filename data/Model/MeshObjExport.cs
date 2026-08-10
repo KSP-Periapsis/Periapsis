@@ -12,8 +12,8 @@ public static class MeshObjExport
     /// <summary>Write a single mesh as OBJ text. Positions required; vn/vt when present.</summary>
     public static void Write(MeshData mesh, TextWriter writer, string? objectName = null)
     {
-        ArgumentNullException.ThrowIfNull(mesh);
-        ArgumentNullException.ThrowIfNull(writer);
+        Guard.ThrowIfNull(mesh);
+        Guard.ThrowIfNull(writer);
 
         if (!string.IsNullOrEmpty(objectName))
             writer.WriteLine($"o {objectName}");
@@ -83,8 +83,8 @@ public static class MeshObjExport
     /// </summary>
     public static IReadOnlyList<string> WriteModel(ModelExtract extract, string directory)
     {
-        ArgumentNullException.ThrowIfNull(extract);
-        ArgumentException.ThrowIfNullOrEmpty(directory);
+        Guard.ThrowIfNull(extract);
+        Guard.ThrowIfNullOrEmpty(directory);
         Directory.CreateDirectory(directory);
         var paths = new List<string>(extract.Meshes.Count);
         for (var i = 0; i < extract.Meshes.Count; i++)

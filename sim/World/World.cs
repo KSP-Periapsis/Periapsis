@@ -48,14 +48,14 @@ public sealed class World
         IReadOnlyList<string>? partNames = null,
         string? sit = null)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(vessel);
         _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit));
     }
 
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
     public void ReplaceVessel(int index, RailsVessel vessel)
     {
-        ArgumentNullException.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(vessel);
         if (index < 0 || index >= _vessels.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
         var entry = _vessels[index];
@@ -114,8 +114,8 @@ public sealed class World
         IReadOnlyDictionary<int, Vec3>? bodyPositionsInertial = null,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
-        ArgumentNullException.ThrowIfNull(configText);
-        ArgumentNullException.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(configText);
+        Guard.ThrowIfNull(bodies);
 
         var positions = bodyPositionsInertial ?? BuildDefaultPositions(bodies);
         var snaps = FlightSave.FindVessels(configText);
