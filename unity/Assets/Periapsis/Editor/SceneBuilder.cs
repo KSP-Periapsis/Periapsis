@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using System.IO;
@@ -33,6 +34,9 @@ namespace Periapsis.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             var path = Path.Combine(ScenesDir, "PathPicker.unity");
 
+            // EventSystem (required for UI input)
+            EnsureEventSystem();
+
             // ContentRootService
             var serviceGo = new GameObject("ContentRootService");
             serviceGo.AddComponent<ContentRootService>();
@@ -49,6 +53,9 @@ namespace Periapsis.Editor
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             var path = Path.Combine(ScenesDir, "FreePlay.unity");
+
+            // EventSystem (required for UI input)
+            EnsureEventSystem();
 
             // ContentRootService
             var serviceGo = new GameObject("ContentRootService");
@@ -87,6 +94,20 @@ namespace Periapsis.Editor
 
             EditorBuildSettings.scenes = buildScenes;
             Debug.Log("[Periapsis] Build settings updated: PathPicker → FreePlay");
+        }
+
+        /// <summary>
+        /// Creates an EventSystem if one doesn't exist.
+        /// Required for UI input (button clicks, etc.) to work.
+        /// </summary>
+        private static void EnsureEventSystem()
+        {
+            if (Object.FindFirstObjectByType<EventSystem>() == null)
+            {
+                var esGo = new GameObject("EventSystem");
+                esGo.AddComponent<EventSystem>();
+                esGo.AddComponent<StandaloneInputModule>();
+            }
         }
     }
 }
