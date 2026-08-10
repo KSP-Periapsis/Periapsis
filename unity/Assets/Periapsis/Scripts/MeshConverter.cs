@@ -49,6 +49,14 @@ namespace Periapsis.UnityIntegration
                     var uvs = ConvertUVs(meshData.Uv0);
                     allUvs.AddRange(uvs);
                 }
+                else
+                {
+                    // Add zero UVs for vertices without UVs to maintain array size match
+                    for (int i = 0; i < meshData.VertexCount; i++)
+                    {
+                        allUvs.Add(Vector2.zero);
+                    }
+                }
 
                 // Convert submeshes (adjust indices for vertex offset)
                 foreach (var submesh in meshData.Submeshes)

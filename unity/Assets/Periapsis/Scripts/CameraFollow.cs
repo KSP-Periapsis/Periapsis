@@ -16,7 +16,7 @@ namespace Periapsis.UnityIntegration
 
         [Header("Input")]
         public float rotateSpeed = 3f;
-        public float zoomSpeed = 10f;
+        public float zoomSpeed = 1000f;
 
         void LateUpdate()
         {
@@ -31,9 +31,9 @@ namespace Periapsis.UnityIntegration
                     pitch = Mathf.Clamp(pitch, -80f, 80f);
                 }
 
-                // Scroll to zoom.
-                distance -= mouse.scroll.y.ReadValue() * 0.01f * zoomSpeed;
-                distance = Mathf.Clamp(distance, 5f, 5000f);
+                // Scroll to zoom (proportional to distance for consistent feel).
+                distance -= mouse.scroll.y.ReadValue() * 0.01f * zoomSpeed * (distance / 50f);
+                distance = Mathf.Clamp(distance, 0.1f, 5000f);
             }
 
             var rot = Quaternion.Euler(pitch, yaw, 0f);

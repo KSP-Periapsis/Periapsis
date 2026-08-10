@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -22,6 +23,11 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, GameObject> _vesselParts = new Dictionary<int, GameObject>();
 
         /// <summary>
+        /// Vessel index → resolved part name (cached so we don't pick a different random part each frame).
+        /// </summary>
+        private readonly Dictionary<int, string> _resolvedPartNames = new Dictionary<int, string>();
+
+        /// <summary>
         /// Fallback placeholder cubes used when PartRegistry is unavailable or a part
         /// cannot be loaded.  We own these and destroy them when vessels disappear.
         /// </summary>
@@ -30,6 +36,13 @@ namespace Periapsis.UnityIntegration
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+
+            // Disable PlaceholderRenderer if present — we handle vessel rendering
+            var placeholder = GetComponent<PlaceholderRenderer>();
+            if (placeholder != null)
+            {
+                placeholder.enabled = false;
+            }
         }
 
         void LateUpdate()
@@ -38,7 +51,31 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
+            // Hotkey: press N to cycle to a new random part
+            if (Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame)
+            {
+                CycleToNextPart();
+            }
+
             UpdateVessels(frame);
+        }
+
+        /// <summary>
+        /// Clear cached part selections so the next frame picks new random parts.
+        /// Hides the old parts before clearing.
+        /// </summary>
+        private void CycleToNextPart()
+        {
+            // Hide old parts
+            foreach (var kvp in _vesselParts)
+            {
+                if (kvp.Value != null)
+                    kvp.Value.SetActive(false);
+            }
+
+            _resolvedPartNames.Clear();
+            _vesselParts.Clear();
+            Debug.Log("[Periapsis] Cycling to next random part...");
         }
 
         private void UpdateVessels(RenderFrameSnapshot frame)
@@ -53,77 +90,73 @@ namespace Periapsis.UnityIntegration
                 var vessel = frame.Vessels[i];
                 seen.Add(i);
 
-                var rootPartName = GetRootPartName(vessel);
-
-                if (registry != null && !string.IsNullOrEmpty(rootPartName))
+                // Check if we already have a part loaded for this vessel
+                if (_vesselParts.TryGetValue(i, out var existingPart) && existingPart != null)
                 {
-                    PartInstance partInstance = null;
+                    // Just reposition the existing part
+                    existingPart.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
+                    existingPart.transform.localRotation = Quaternion.LookRotation(
+                        SimToUnityDir(vessel.CameraLocalForward),
+                        SimToUnityDir(vessel.CameraLocalUp));
+                    continue;
+                }
 
-                    // Skip demo-only part names (they won't exist in real installs)
-                    if (!rootPartName.StartsWith("demo.", System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        partInstance = registry.LoadPart(rootPartName);
-                    }
+                // Need to load a part for this vessel
+                if (registry == null)
+                {
+                    EnsureFallback(i, vessel);
+                    continue;
+                }
 
-                    // If the requested part doesn't exist or is a demo part, try a random available part
-                    if (partInstance == null)
+                // Check if we have a cached resolved part name for this vessel
+                if (!_resolvedPartNames.TryGetValue(i, out var partName))
+                {
+                    // First time resolving — try root part name, then random
+                    var rootPartName = GetRootPartName(vessel);
+
+                    if (!string.IsNullOrEmpty(rootPartName) &&
+                        !rootPartName.StartsWith("demo.", System.StringComparison.OrdinalIgnoreCase))
                     {
-                        var randomPartName = registry.GetRandomPartName();
-                        if (!string.IsNullOrEmpty(randomPartName))
+                        // Try the requested part first
+                        var testInstance = registry.LoadPart(rootPartName);
+                        if (testInstance?.GameObject != null)
                         {
-                            partInstance = registry.LoadPart(randomPartName);
+                            partName = rootPartName;
                         }
                     }
 
+                    // If root part didn't work, pick a random part and cache it
+                    if (partName == null)
+                    {
+                        partName = registry.GetRandomPartName();
+                    }
+
+                    if (partName != null)
+                    {
+                        _resolvedPartNames[i] = partName;
+                    }
+                }
+
+                // Try to load the resolved part name
+                if (partName != null)
+                {
+                    var partInstance = registry.LoadPart(partName);
                     if (partInstance?.GameObject != null)
                     {
                         var go = partInstance.GameObject;
-
-                        // Track in dictionary (idempotent — same reference each frame).
+                        go.SetActive(true);
                         _vesselParts[i] = go;
-
-                        // Remove any fallback that was occupying this slot.
                         RemoveFallback(i);
 
-                        // Position and rotate.
                         go.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
                         go.transform.localRotation = Quaternion.LookRotation(
                             SimToUnityDir(vessel.CameraLocalForward),
                             SimToUnityDir(vessel.CameraLocalUp));
-
                         continue;
                     }
-
-                    // LoadPart returned null or GameObject is null — fall through to fallback.
-                }
-                else if (registry != null && string.IsNullOrEmpty(rootPartName))
-                {
-                    // No part name (e.g., probe fallback) — try a random available part
-                    var randomPartName = registry.GetRandomPartName();
-                    if (!string.IsNullOrEmpty(randomPartName))
-                    {
-                        Debug.Log($"[PartVesselRenderer] No part name for vessel {i}, using random: '{randomPartName}'");
-                        var partInstance = registry.LoadPart(randomPartName);
-                        if (partInstance?.GameObject != null)
-                        {
-                            var go = partInstance.GameObject;
-                            _vesselParts[i] = go;
-                            RemoveFallback(i);
-                            go.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
-                            go.transform.localRotation = Quaternion.LookRotation(
-                                SimToUnityDir(vessel.CameraLocalForward),
-                                SimToUnityDir(vessel.CameraLocalUp));
-                            continue;
-                        }
-                    }
-                }
-                else if (registry == null)
-                {
-                    // Registry not yet initialised — only warn once per missing registry.
-                    // (Don't spam every frame.)
                 }
 
-                // Fallback: cyan cube.
+                // Couldn't load any part — use fallback cube
                 EnsureFallback(i, vessel);
             }
 
@@ -214,6 +247,7 @@ namespace Periapsis.UnityIntegration
             {
                 // PartRegistry owns the GameObject; just drop our reference.
                 _vesselParts.Remove(idx);
+                _resolvedPartNames.Remove(idx);
             }
         }
 

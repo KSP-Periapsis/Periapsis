@@ -32,15 +32,18 @@ namespace Periapsis.UnityIntegration
                 return null;
 
             // Find the part config file
-            var partConfig = FindPartConfig(partName, gameDataPath);
-            if (partConfig == null)
+            var partConfigResult = FindPartConfig(partName, gameDataPath);
+            if (partConfigResult == null)
             {
                 Debug.LogWarning($"[Periapsis] Part config not found: {partName}");
                 return null;
             }
 
+            var partConfig = partConfigResult.Value.File;
+            var configPath = partConfigResult.Value.Path;
+
             // Extract model path from config
-            var modelPath = ExtractModelPath(partConfig, partName, gameDataPath);
+            var modelPath = ExtractModelPath(partConfig, partName, gameDataPath, configPath);
             if (modelPath == null || !System.IO.File.Exists(modelPath))
             {
                 Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}, path: {modelPath ?? "(null)"}");
@@ -135,8 +138,9 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Find a part config file by name in GameData.
         /// Searches recursively for *.cfg files containing a PART node with matching name.
+        /// Returns both the parsed ConfigFile and the path to the config file.
         /// </summary>
-        private static ConfigFile FindPartConfig(string partName, string gameDataPath)
+        private static (ConfigFile File, string Path)? FindPartConfig(string partName, string gameDataPath)
         {
             if (!System.IO.Directory.Exists(gameDataPath))
                 return null;
@@ -151,7 +155,7 @@ namespace Periapsis.UnityIntegration
 
                     var catalogue = PartCatalogue.FromConfigFile(result.File);
                     if (catalogue.TryGet(partName, out var def))
-                        return result.File;
+                        return (result.File, cfgPath);
                 }
                 catch
                 {
@@ -165,10 +169,13 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Extract the model path from a PART config node.
         /// Recursively searches for the PART node with matching name (PART nodes
-        /// can be nested inside other nodes), then reads its "model" key.
-        /// Converts to absolute path with .mu extension.
+        /// can be nested inside other nodes), then reads its "model" or "mesh" key.
+        /// 
+        /// Model resolution rules (from docs/03-texture-pipeline.md):
+        /// - "model" key: GameData-rooted, forward slashes, no extension → append .mu
+        /// - "mesh" key: filename relative to config file directory, already has extension
         /// </summary>
-        private static string ExtractModelPath(ConfigFile configFile, string partName, string gameDataPath)
+        private static string ExtractModelPath(ConfigFile configFile, string partName, string gameDataPath, string configPath)
         {
             var partNode = FindPartNode(configFile.Nodes, partName);
             if (partNode == null)
@@ -177,22 +184,63 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
 
-            // Get model key
-            var modelVals = partNode.GetValues("model");
-            if (modelVals.Count == 0)
+            string modelRef = null;
+            bool isMeshKey = false;
+
+            // 1. Direct "model" key on PART node (GameData-rooted, no extension)
+            var directModel = partNode.GetValues("model");
+            if (directModel.Count > 0 && !string.IsNullOrEmpty(directModel[0]))
+                modelRef = directModel[0];
+
+            // 2. "model" key inside MODEL child node(s) (GameData-rooted, no extension)
+            if (modelRef == null)
             {
-                Debug.LogWarning($"[Periapsis] PART '{partName}' has no 'model' key");
+                foreach (var child in partNode.Nodes)
+                {
+                    if (child.Name != "MODEL")
+                        continue;
+                    var innerModel = child.GetValues("model");
+                    if (innerModel.Count > 0 && !string.IsNullOrEmpty(innerModel[0]))
+                    {
+                        modelRef = innerModel[0];
+                        break;
+                    }
+                }
+            }
+
+            // 3. Legacy "mesh" key (relative to config directory, has extension)
+            if (modelRef == null)
+            {
+                var meshVals = partNode.GetValues("mesh");
+                if (meshVals.Count > 0 && !string.IsNullOrEmpty(meshVals[0]))
+                {
+                    modelRef = meshVals[0];
+                    isMeshKey = true;
+                }
+            }
+
+            if (string.IsNullOrEmpty(modelRef))
+            {
+                Debug.LogWarning($"[Periapsis] PART '{partName}' has no model/mesh reference");
                 return null;
             }
 
-            var modelRef = modelVals[0]; // e.g., "Squad/Parts/Utility/probe-stack-point/model"
-            if (string.IsNullOrEmpty(modelRef))
-                return null;
+            Debug.Log($"[Periapsis] Part '{partName}' model reference: '{modelRef}'");
 
             // Convert to absolute path
             var relativePath = modelRef.Replace('/', System.IO.Path.DirectorySeparatorChar);
-            var fullPath = System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
-            return fullPath;
+            
+            if (isMeshKey)
+            {
+                // mesh key: relative to config file directory, already has extension
+                var configDir = System.IO.Path.GetDirectoryName(configPath);
+                return System.IO.Path.Combine(configDir, relativePath);
+            }
+            else
+            {
+                // model key: GameData-rooted, no extension → append .mu
+                return System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
+            }
         }
 
         /// <summary>
