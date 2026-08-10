@@ -48,6 +48,15 @@ public class SolarSystemScaleTests
     }
 
     [Fact]
+    public void Sun_has_no_rotation()
+    {
+        var cat = LoadSolarSystem();
+        var sun = cat[1];
+
+        Assert.Null(sun.RotationPeriod);
+    }
+
+    [Fact]
     public void Earth_rotation_period_is_7_6_hours()
     {
         var cat = LoadSolarSystem();
