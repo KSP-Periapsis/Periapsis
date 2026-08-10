@@ -42,7 +42,7 @@ A free-play session can:
 | # | Item | Why free-play | Status |
 |---|---|---|---|
 | F1 | **Surface / pad spawn** | Free-play must start on the ground, not only circular orbit | **done** |
-| F2 | **Rails time warp** | Operator control for long coasts | pending |
+| F2 | **Rails time warp** | Operator control for long coasts | **next** |
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | pending |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | pending |
 | F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | pending |

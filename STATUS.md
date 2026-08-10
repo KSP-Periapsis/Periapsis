@@ -3,7 +3,7 @@
 **Brief:** `NEXT.md` (F1 free-play surface / pad spawn)  
 **Date:** 2026-08-10  
 **Prior:** forbidsMod + thermal accepted  
-**Orchestrator:** awaiting acceptance
+**Orchestrator:** primary acceptance **OK** (2026-08-10) — 98 data + 238 sim green; next brief is F2 rails time warp.
 
 ## 1. Paths added/changed
 
@@ -43,7 +43,7 @@ dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
 dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
 ```
 
-**Counts:** data 98 + sim 238 = **336**.
+**Counts:** data 98 + sim 238 = **336** (orchestrator re-ran: 0 failed).
 
 ## 3. Doc gaps
 
@@ -51,3 +51,7 @@ dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosp
 |---|---|
 | Planetary rotation / launch sites | Out of scope (toy pad). |
 | Gravity turn autopilot | Out of scope. |
+
+## 4. Skipped
+
+None required.

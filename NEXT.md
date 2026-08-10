@@ -2,11 +2,10 @@
 
 **Audience:** implementer working **only** in this `Periapsis` git repository.  
 **Orchestrator:** separate session.  
-**Previous brief:** `forbidsMod` + Headless thermal — **accepted** (`STATUS.md`; 98 data + 231 sim green).
+**Previous brief:** F1 surface / pad spawn — **accepted** (`STATUS.md`; 98 data + 238 sim green).
 
-**Direction:** **Sandbox = free flight** (see `SANDBOX.md`).  
-No missions, no scenario files, no career, no science.  
-This brief is **F1: surface / pad spawn**.
+**Direction:** **Sandbox = free flight** (`SANDBOX.md`). No missions, scenarios, career, science.  
+This brief is **F2: rails time warp**.
 
 **Unity:** deferred.  
 **No stretch goals** — required tasks only.
@@ -23,7 +22,7 @@ This brief is **F1: surface / pad spawn**.
 6. Demo content stays **synthetic** (not stock).
 7. Keep **all existing tests green**.
 8. Prefer small commits. No Unity.
-9. **Do not** add scenario packs, mission defs, contracts, science, or career systems.
+9. **Do not** add missions, scenarios, career, or science.
 
 ---
 
@@ -31,9 +30,9 @@ This brief is **F1: surface / pad spawn**.
 
 | Gap | Deliverable |
 |---|---|
-| Spawn is circular-orbit only | Surface / pad spawn for free-play |
-| Physics ascent has no ground start on CLI | Headless surface start + short loft path |
-| “Landed” situation unused | Classify / print surface sit when appropriate |
+| Headless only steps at real-time `dt` | Operator **warp** multiplies rails step size |
+| Long coasts awkward | Warp on rails free-play without physics substeps |
+| Warp rate invisible | Print `warp=` on samples / once at start |
 
 ---
 
@@ -41,79 +40,63 @@ This brief is **F1: surface / pad spawn**.
 
 | Area | Location |
 |---|---|
-| `CraftSpawn.ToCircularOrbit` | orbit free-play start |
-| `PoweredPhysics`, atmosphere, thruster MODULE | ascent building blocks |
-| Demo body 2: R, atm fields | `content/demo-bodies.cfg` |
-| Situation classifier (ellipse/escape) | extend or sibling for surface |
-| Headless flags | `tools/Headless` |
+| `World` multi-vessel rails advance | shared UT |
+| `RailsPropagator` / vessel step | Kepler advance by Δt |
+| Headless `--steps` / `--dt` | wall-loop of equal steps |
+| SOI re-select on rails step | keep correct under large Δt |
 
 ---
 
-## Primary task A — surface spawn API **[required]**
+## Primary task A — warp factor API **[required]**
 
-Add a free-play spawn helper (name up to you), e.g. `CraftSpawn.ToSurface` / `ToPad`:
+Free-play control: sim-time advanced per Headless step becomes `dt * warp`.
 
-1. Place vessel at (or slightly above) body surface on the dominant body.  
-2. **Default:** non-rotating body frame for this brief — fixed surface point in the body-centred inertial frame used elsewhere (document: “toy pad,” no planetary rotation unless already trivial).  
-3. Velocity: **near zero** relative to body centre for a static pad (or body-surface rest if you already have spin — default static is fine).  
-4. Return same shape as circular spawn where possible: vessel + inventory + dry/wet mass + warnings.  
-5. Reject unknown body / missing radius clearly.
-
-**Altitude flag semantics:**
-
-| Mode | Meaning |
-|---|---|
-| Surface spawn | Height above surface ≈ 0 (or small pad clearance, e.g. 1–10 m — document). |
-| Existing `--alt` | Unchanged: circular orbit altitude when **not** in surface mode. |
+1. Add a clear helper or policy (e.g. `effectiveDt = dt * warpRate`) used by rails advance paths Headless already calls.  
+2. **Warp applies to rails only** this brief.  
+3. Allowed warp rates: positive integers or doubles ≥ 1 (document). Reject `warp < 1` or `warp <= 0` with a clear error. Cap max if you want (e.g. 1e6) to avoid overflow — document.  
+4. Default warp = **1** (unchanged behaviour).
 
 **Tests:**
 
-1. Surface spawn: radial distance ≈ body.Radius (+ clearance); speed ≈ 0.  
-2. Wet demo craft still builds inventory.  
-3. Circular `--alt` path still green.
+1. Same orbit, warp=1 vs warp=10, one step with dt=1 → UT advances 1 vs 10.  
+2. True anomaly / phase advances more with higher warp for equal step count (or SMA stable on circular coast).  
+3. warp=0 or negative → error.
 
 ---
 
-## Primary task B — Headless free-play surface start **[required]**
+## Primary task B — Headless `--warp` **[required]**
 
 ```text
-dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 30 --steps 40 --dt 1
-dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
-# rails on surface: allowed but mostly static; do not error
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 1
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--surface` | Spawn on pad/surface instead of circular orbit. Ignores `--alt` for spawn radius (or treat `--alt` as clearance only — document one rule). |
+| `--warp <rate>` | Multiply rails step duration by rate (default **1**). |
 
 Rules:
 
-1. Default remains **circular orbit** (no `--surface`) — free-play orbit start unchanged.  
-2. `--surface` + `--hohmann-to-alt` / non-zero `--dv-*` → **error** (surface is not a circular departure for those helpers) **or** allow dv after user lifts (prefer **error** for clarity this brief).  
-3. `--surface` + `--target-alt` → error (multi-vessel target is orbit-only this brief).  
-4. With `--physics --atmosphere --burn-seconds > 0`, thruster may loft; do not require orbit insertion success — only no throw and altitude can increase when burning “up.”  
-5. Thrust direction on surface: document **radial-out / “up”** while surface-launched physics burn (not prograde-of-zero-velocity). Reuse or extend thruster direction selection.
+1. **`--physics` + `--warp` with rate ≠ 1 → error** this brief (no physics warp / no mixed policy). Rate 1 with physics is fine (no-op).  
+2. Works with multi-vessel rails (`--target-alt`): both vessels advance under shared UT with effective dt.  
+3. Works with `--load` rails resume.  
+4. stderr once: `warp: rate=…` when rate ≠ 1 (or always — document).  
+5. Sample lines include `warp=` when rate ≠ 1 (optional always).  
+6. Impulsive `--dv-at` / `--activate-stage-at` / undock-at use **sim UT** (already); large warp may skip past thresholds in one step — apply “once when UT ≥ threshold” still holds (may fire at first step after crossing). Document that coarse warp can jump past a UT gate in one step.
 
 **Tests:**
 
-1. `--surface` session creates vessel with r ≈ R.  
-2. Physics + atmosphere + burn: radius after burn ≥ radius at t=0 (loft smoke).  
-3. `--surface --hohmann-to-alt 400000` → error.  
-4. Default orbit spawn tests unchanged.
+1. Headless/session: 10 steps, dt=1, warp=60 → UT increased by ~600 s from start.  
+2. `--physics --warp 10` → error.  
+3. Default no `--warp`: UT += steps*dt as today.
 
 ---
 
-## Primary task C — situation / print **[required]**
+## Primary task C — docs + roadmap **[required]**
 
-1. When on/near surface (e.g. alt &lt; small threshold and low speed), sample lines or stderr should show a clear sit token such as `Landed` / `Surface` (pick one; document).  
-2. Existing `BoundEllipse` / `Escaping` remain for orbit.  
-3. README: free-play surface example; state that this is **not** a mission — just a spawn mode.
-
----
-
-## Primary task D — roadmap touch **[required]**
-
-Update `SANDBOX.md`: mark **F1** done when finished.
+1. README / content README: free-play warp example; rails-only.  
+2. `SANDBOX.md`: mark **F2** done when finished.  
+3. Remind: warp is operator free-play control, not a mission time mechanic.
 
 ---
 
@@ -122,25 +105,25 @@ Update `SANDBOX.md`: mark **F1** done when finished.
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --surface --steps 5 --dt 1
-dotnet run --project tools/Headless -- --surface --physics --no-handoff --atmosphere --burn-seconds 20 --steps 25 --dt 1
+dotnet run --project tools/Headless -- --steps 10 --dt 1 --warp 100
+dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 30 --warp 50
 ```
 
 ---
 
 ## Out of scope
 
-- Scenario/mission/career/science systems (**never** for sandbox track)  
-- Planetary rotation / launch sites catalogue  
-- Autopilot gravity turn  
-- F2 time warp, F3 decouple vessel, F4 moon free-flight (later briefs)  
+- Physics-mode warp / adaptive integrators  
+- Stock warp altitude limits / rails-only altitude gates  
+- Missions / scenarios / career / science  
+- F3 decouple vessel, F4 moon free-flight, F5 session status block  
 - Unity, stock µ, joints  
 
 ---
 
 ## When finished
 
-Update **`STATUS.md`**. Update **`SANDBOX.md`** F1 row. Stop for a new `NEXT.md`.
+Update **`STATUS.md`**. Update **`SANDBOX.md`** F2 row. Stop for a new `NEXT.md`.
 
 ---
 
