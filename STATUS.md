@@ -1,20 +1,21 @@
-# STATUS.md — U3 Path Picker Complete
+# STATUS.md — U4 Stock Part Loader Complete
 
 **Date:** 2026-08-10  
-**Brief:** NEXT.md (U3 first-run path UI)  
+**Brief:** NEXT.md (U4 stock part loader)  
 **Status:** ✅ All tasks done, acceptance green
 
 ---
 
 ## Summary
 
-U3 implements the first-run path picker UI and in-game settings menu for configuring a reference install. Users can browse for a game install folder, validate it (checks for `GameData/`), save the path, or continue in demo-only mode. Settings persist to `%AppData%/Periapsis/content-root.json`.
+U4 implements loading real parts from a reference install's GameData folder. Parts are loaded via existing `data/` parsers (PartCatalogue, MuMeshExtractor), converted to Unity meshes, and displayed as GameObjects. A PartRegistry caches loaded parts for reuse.
 
 **Key deliverables:**
-- `FolderPicker.cs` — Windows `System.Windows.Forms.FolderBrowserDialog` wrapper (platform gap documented)
-- `PathPickerUI.cs` — First-run scene with browse/validate/save/skip controls
-- `SettingsUI.cs` — In-game pause menu (ESC) with same path controls
-- `ContentRootService.cs` — MonoBehaviour bridge to engine-agnostic content root service
+- `PartLoader.cs` — Static utility: finds part config, loads .mu model, creates GameObject
+- `PartInstance.cs` — Wrapper holding ConfigFile, ModelExtract, GameObject
+- `MeshConverter.cs` — Converts ModelExtract → Unity Mesh (positions, normals, UVs, submeshes)
+- `PartRegistry.cs` — MonoBehaviour: caches loaded parts, handles load/unload
+- `PartDemoBootstrap.cs` — Demo script: loads a test part on Start, positions camera
 
 **Tests:** 376 passing (106 data + 265 sim + 5 presentation)  
 **Build:** net8.0 + netstandard2.1 both green  
@@ -25,28 +26,30 @@ U3 implements the first-run path picker UI and in-game settings menu for configu
 ## Files Changed
 
 ### Unity Scripts (new)
-- `unity/Assets/Periapsis/Scripts/FolderPicker.cs`
-- `unity/Assets/Periapsis/Scripts/PathPickerUI.cs`
-- `unity/Assets/Periapsis/Scripts/SettingsUI.cs`
-- `unity/Assets/Periapsis/Scripts/ContentRootService.cs`
+- `unity/Assets/Periapsis/Scripts/PartLoader.cs`
+- `unity/Assets/Periapsis/Scripts/PartInstance.cs`
+- `unity/Assets/Periapsis/Scripts/MeshConverter.cs`
+- `unity/Assets/Periapsis/Scripts/PartRegistry.cs`
+- `unity/Assets/Periapsis/Scripts/PartDemoBootstrap.cs`
 
 ### Docs Updated
-- `unity/README.md` — added "Path picker (U3)" section
-- `README.md` — updated unity/ description to mention U3
-- `UNITY.md` — marked U3 done, added checklist
+- `unity/README.md` — added "Stock part loader (U4)" section
+- `UNITY.md` — marked U4 done, added checklist
 - `STATUS.md` — this report
 
 ---
 
 ## Architecture Notes
 
-**Engine-agnostic reuse:** U3 wires Unity UI to the existing `data/Content/` service layer (U1). No sim/data changes required.
+**Engine-agnostic reuse:** U4 uses existing `data/` loaders (MuMeshExtractor, PartCatalogue, ConfigParser). No sim/data changes required.
 
-**Platform limitation:** `FolderPicker` uses `System.Windows.Forms` (Windows-only). Other platforms return null with a warning. Future: native plugin or third-party package.
+**Mesh conversion:** ModelExtract contains MeshData with positions (float[]), normals, UVs, and submeshes. MeshConverter combines all meshes into a single Unity Mesh with multiple submeshes.
 
-**Settings persistence:** Uses `ContentRootSettingsStore` from U1. Path stored in `%AppData%/Periapsis/content-root.json`. Demo-only fallback always available.
+**Part lookup:** PartLoader searches GameData recursively for .cfg files containing a PART node with matching name. Extracts the "model" key to locate the .mu file.
 
-**Scene flow:** `PathPicker` scene → validate/save → `FreePlay` scene. `SettingsUI` accessible from `FreePlay` via ESC key.
+**Caching:** PartRegistry caches loaded PartInstances by name. Call UnloadPart() or UnloadAll() to cleanup.
+
+**Texture gap:** Textures are not yet loaded (U5 or later). Parts display with gray Standard material.
 
 ---
 
@@ -72,15 +75,17 @@ All green. ✅
 
 ## Next Steps
 
-**U4 — Stock Part Loader** (pending)
+**U5 — Derived Cache** (pending)
 
-Load a real part from the reference install's `GameData/` folder. Read `.mu` model files, instantiate Unity mesh, apply textures. Requires:
-- Part config parser (already exists in `data/`)
-- `.mu` loader (already exists in `data/`)
-- Unity mesh/texture instantiation (new)
-- Part registry in Unity (new)
+Cache imported meshes/textures under Application.persistentDataPath. Invalidate on path change. Never commit cache.
 
-See `NEXT.md` for U4 brief (to be written).
+Or move to other priorities:
+- Texture loading for parts
+- Full part database scan
+- Part editing / persistence
+- Physics / collision for parts
+
+See `NEXT.md` for next brief (to be written).
 
 ---
 

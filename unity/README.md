@@ -60,8 +60,31 @@ Sim operates in metres (float64 world positions). Unity display is float32.
 
 ## Scope
 
-**Demo free-play + path picker (U3).** No reference-install load (U4),
-no stock parts/textures. See `NEXT.md` for the roadmap.
+**Demo free-play + path picker (U3) + stock part loader (U4).** No texture loading yet (U5 or later).
+See `NEXT.md` for the roadmap.
+
+## Stock part loader (U4)
+
+Load real parts from a reference install's GameData folder.
+
+| Component | Role |
+|---|---|
+| `PartLoader` | Static utility: finds part config, loads .mu model, creates GameObject |
+| `PartInstance` | Wrapper holding ConfigFile, ModelExtract, and GameObject |
+| `MeshConverter` | Converts ModelExtract → Unity Mesh (positions, normals, UVs, submeshes) |
+| `PartRegistry` | MonoBehaviour: caches loaded parts, handles load/unload |
+| `PartDemoBootstrap` | Demo script: loads a test part on Start, positions camera |
+
+**Usage:**
+1. Configure a reference install via PathPicker (U3)
+2. Add `PartRegistry` + `PartDemoBootstrap` to a scene
+3. Set `partName` on `PartDemoBootstrap` (e.g., "probe-stack-point")
+4. Play the scene
+
+**Notes:**
+- Textures not yet loaded (U5) — parts display with gray material
+- Parts are cached in `PartRegistry` for reuse
+- Call `PartRegistry.UnloadAll()` on scene cleanup
 
 ## Path picker (U3)
 

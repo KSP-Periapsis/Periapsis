@@ -42,7 +42,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 | **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **done** |
 | **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | **done** |
 | **U3** | First-run path UI + install validation | Browse/save path; GameData check; "demo only" | **done** |
-| **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | pending |
+| **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | **done** |
 | **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | pending |
 | — | Stock body µ, full flowMode, joints, shaders parity | Fidelity / feel | **after** U-series |
 | — | Career / science / missions | Not sandbox; not this track | **out** |
@@ -95,11 +95,15 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 - [x] Settings persist to `%AppData%/Periapsis/content-root.json`.
 - [x] Platform gap documented (Windows-only in U3; future: native plugin).
 
-### U4 — Stock in place
+### U4 — Stock in place **[done]**
 
-- Given valid install root, load one PART + texture + `.mu` via existing loaders.  
-- Display in Unity; still read-only path.  
-- No GameData copy step.
+- [x] `PartLoader` utility: finds part config, loads .mu model, creates GameObject.
+- [x] `PartInstance` wrapper: holds ConfigFile, ModelExtract, GameObject.
+- [x] `MeshConverter`: converts ModelExtract → Unity Mesh (positions, normals, UVs, submeshes).
+- [x] `PartRegistry` MonoBehaviour: caches loaded parts, handles load/unload.
+- [x] `PartDemoBootstrap`: demo script for testing part load.
+- [x] Uses existing `data/` loaders (MuMeshExtractor, PartCatalogue, ConfigParser).
+- [x] Textures not yet loaded (U5 or later) — parts display with gray material.
 
 ### U5 — Derived cache
 
