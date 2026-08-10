@@ -1,4 +1,5 @@
 using System.Globalization;
+using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Aero;
@@ -107,6 +108,11 @@ public static class Program
         var decoupleSep = 10.0;
         int? nearBodyId = null;
         var printStatus = true;
+        string? installCli = null;
+        var demoOnly = false;
+        var printContentRoots = false;
+        var clearInstallSettings = false;
+        string? settingsPathCli = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -240,6 +246,22 @@ public static class Program
                 case "--no-status":
                     printStatus = false;
                     break;
+                case "--install" when i + 1 < args.Length:
+                    installCli = args[++i];
+                    break;
+                case "--demo-only":
+                    demoOnly = true;
+                    break;
+                case "--print-content-roots":
+                    printContentRoots = true;
+                    break;
+                case "--clear-install-settings":
+                    clearInstallSettings = true;
+                    break;
+                case "--settings-path" when i + 1 < args.Length:
+                    // Test / power-user override; default is %AppData%/Periapsis/content-root.json
+                    settingsPathCli = args[++i];
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -249,6 +271,74 @@ public static class Program
                     PrintHelp();
                     return 2;
             }
+        }
+
+        var settingsPath = ContentRootSettingsStore.ResolveSettingsPath(settingsPathCli);
+
+        if (demoOnly && installCli is not null)
+        {
+            Console.Error.WriteLine(
+                "error: --demo-only cannot be combined with --install (omit one).");
+            return 2;
+        }
+
+        if (clearInstallSettings)
+        {
+            var cleared = ContentRootSettingsStore.Clear(settingsPath);
+            Console.Error.WriteLine(
+                cleared
+                    ? $"content-root: cleared settings ({settingsPath})"
+                    : $"content-root: no settings file to clear ({settingsPath})");
+        }
+
+        // Resolve content roots: CLI --install (saved by default) > saved settings > demo-only.
+        // --demo-only ignores saved install for this run (does not delete settings unless --clear).
+        ContentRootSettings contentSettings;
+        if (demoOnly)
+        {
+            contentSettings = ContentRootSettings.DemoOnly;
+        }
+        else if (installCli is not null)
+        {
+            var cliValidation = InstallValidator.Validate(installCli);
+            if (!cliValidation.IsValid)
+            {
+                Console.Error.WriteLine($"error: invalid --install: {cliValidation.Message}");
+                return 2;
+            }
+
+            contentSettings = ContentRootSettings.WithInstall(cliValidation.InstallRoot!);
+            // Save by default so headless / future Unity share the path (ADR-015).
+            ContentRootSettingsStore.Save(contentSettings, settingsPath);
+            Console.Error.WriteLine($"content-root: saved install path → {settingsPath}");
+        }
+        else
+        {
+            contentSettings = ContentRootSettingsStore.Load(settingsPath);
+            if (contentSettings.Mode == ContentRootMode.InstallAndDemo)
+            {
+                var savedValidation = InstallValidator.Validate(contentSettings.InstallPath);
+                if (!savedValidation.IsValid)
+                {
+                    Console.Error.WriteLine(
+                        $"error: saved reference install is invalid: {savedValidation.Message}");
+                    Console.Error.WriteLine(
+                        "hint: pass --demo-only, or --install <path>, or --clear-install-settings");
+                    return 2;
+                }
+
+                contentSettings = ContentRootSettings.WithInstall(savedValidation.InstallRoot!);
+            }
+        }
+
+        var contentRoots = ContentRootResolver.Resolve(contentSettings);
+        if (printContentRoots)
+            Console.Error.WriteLine(contentRoots.FormatSummary());
+
+        if (!contentRoots.IsReady && contentRoots.InstallValidation is { IsValid: false } bad)
+        {
+            Console.Error.WriteLine($"error: reference install not ready: {bad.Message}");
+            return 2;
         }
 
         if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0 || dvAt < 0)
@@ -601,8 +691,16 @@ public static class Program
               --decouple-sep M    Radial separation metres (default 10)
               --near-body ID      Free-play place primary on circular orbit about body ID (e.g. 3 moon)
               --no-status         Suppress start/end status telemetry blocks (default: print)
+              --install PATH      Reference install root (must contain GameData); validates; saves to user settings
+              --demo-only         Ignore saved install for this run (demo content only)
+              --print-content-roots  stderr: demo/install paths + validation
+              --clear-install-settings  Delete saved install path from user settings
+              --settings-path PATH  Override settings file (default: %AppData%/Periapsis/content-root.json)
               -h, --help
 
+            Content roots: demo content/ works with no install. Install is read-only (no copy/extract).
+            --install validates structure (GameData present) and saves path by default for later runs.
+            Env PERIAPSIS_CONTENT_ROOT_SETTINGS also overrides the settings file path.
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             Multi-body free-play: full demo hierarchy with static centres (root/planet/moon); --body 3 for moon LEO.
             --near-body 3: free-play SOI placement about moon (not a mission).
@@ -1912,18 +2010,9 @@ public sealed class HeadlessSession
     public static IEnumerable<string> EnumerateBodiesCandidates() =>
         EnumerateContentCandidates("demo-bodies.cfg");
 
-    public static IEnumerable<string> EnumerateContentCandidates(string fileName)
-    {
-        yield return Path.Combine(Directory.GetCurrentDirectory(), "content", fileName);
-        yield return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "content", fileName));
-        yield return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", fileName));
-        yield return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "content", fileName));
-
-        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (dir is not null)
-        {
-            yield return Path.Combine(dir.FullName, "content", fileName);
-            dir = dir.Parent;
-        }
-    }
+    /// <summary>
+    /// Demo content file candidates (shared walk-up with <see cref="ContentRootResolver"/>).
+    /// </summary>
+    public static IEnumerable<string> EnumerateContentCandidates(string fileName) =>
+        ContentRootResolver.EnumerateDemoContentCandidates(fileName);
 }

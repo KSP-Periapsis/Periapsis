@@ -2,6 +2,51 @@
 
 Clean-room **format loaders** (config container, textures, `.mu`). No engine types. No sim maths.
 
+## Content roots (U1)
+
+`Content/` — engine-agnostic **content root** service (no Unity references). Policy: ADR-015 / `UNITY.md`.
+
+| Type | Role |
+|---|---|
+| `ContentRootSettings` | Optional install path + schema version; mode = demo-only or install+demo |
+| `ContentRootResolver` | Resolve committed `content/` (walk-up); compose roots |
+| `InstallValidator` | Read-only structure check (`GameData` present) |
+| `ContentRootSettingsStore` | Load/save user settings JSON |
+
+**Read-in-place:** the reference install is **read-only**. This API has no write, copy, or extract helpers into the install.
+
+**Settings file (user-local, not in git):**
+
+| OS | Default path |
+|---|---|
+| Windows | `%AppData%\Periapsis\content-root.json` |
+| Other | `Environment.SpecialFolder.ApplicationData` / `Periapsis/content-root.json` |
+
+Override: env `PERIAPSIS_CONTENT_ROOT_SETTINGS`, or Headless `--settings-path`. Missing file → demo-only.
+
+**Schema (JSON):** `{ "schemaVersion": 1, "installPath": "<optional absolute path>" }`
+
+**Validation:** path exists, is a directory, contains a `GameData` child (empty dir OK this phase). On case-insensitive FS (Windows), casing of `GameData` follows OS rules; on case-sensitive FS prefer exact `GameData`.
+
+**Headless flags:**
+
+```text
+dotnet run --project tools/Headless -- --print-content-roots --steps 0
+dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1
+dotnet run --project tools/Headless -- --install "C:\path\to\reference-install" --steps 1
+dotnet run --project tools/Headless -- --clear-install-settings
+```
+
+| Flag | Meaning |
+|---|---|
+| `--install PATH` | Use install for this run; **saves** path to settings by default |
+| `--demo-only` | Ignore saved install for this run |
+| `--print-content-roots` | stderr: demo path, install or `(none)`, validation |
+| `--clear-install-settings` | Delete saved path |
+| `--settings-path PATH` | Override settings file (tests / power users) |
+
+Stock PART/mesh load from install is **U4**, not this module.
+
 ## Config
 
 `Config/` — shared parser/writer for `.cfg` / `.craft` / `.sfs` / `.loadmeta` (docs/01).

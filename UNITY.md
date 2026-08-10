@@ -39,7 +39,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 | # | Goal | Why | Status |
 |---|---|---|---|
 | **U0** | Policy + plan docs (this file, ADR-015) | Lock content-root rules | **done** (docs) |
-| **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **next** |
+| **U1** | Content root service (engine-agnostic) | Path resolve, validate, settings, demo-only mode | **done** |
 | **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | pending |
 | **U3** | First-run path UI + install validation | Browse/save path; GameData check; “demo only” | pending |
 | **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | pending |
@@ -67,15 +67,15 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 - [x] `UNITY.md` plan  
 - [x] ADR-015 content root  
 
-### U1 — Content root service **[current NEXT]**
+### U1 — Content root service **[done]**
 
-Engine-agnostic (lives in `data/` or small `host/` library — **not** Unity-required):
+Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 
-- Resolve content roots: demo `content/`, optional install path from settings file / env / CLI.  
-- Validate install: directory exists; looks like a reference install (e.g. `GameData` present).  
-- Persist path under user config dir (not repo).  
-- API usable by Headless and future Unity.  
-- Headless: `--install <path>` and/or read saved settings; demo-only remains default.
+- [x] Resolve content roots: demo `content/`, optional install path from settings file / env / CLI.  
+- [x] Validate install: directory exists; looks like a reference install (`GameData` present).  
+- [x] Persist path under user config dir (not repo): `%AppData%/Periapsis/content-root.json`.  
+- [x] API usable by Headless and future Unity (`ContentRootSettings`, `ContentRootResolver`, `InstallValidator`).  
+- [x] Headless: `--install <path>` (saves by default), `--demo-only`, `--print-content-roots`, `--clear-install-settings`.
 
 ### U2 — Thin Unity host
 

@@ -75,6 +75,10 @@ dotnet run --project tools/Headless -- --body 3 --alt 50000 --steps 10 --dt 1
 dotnet run --project tools/Headless -- --near-body 3 --steps 5 --dt 1
 # free-play status telemetry on stderr (start + end); suppress with --no-status
 dotnet run --project tools/Headless -- --steps 5 --dt 1
+# content roots (U1): demo-only default; optional reference install (read-only, no copy)
+dotnet run --project tools/Headless -- --print-content-roots --steps 0
+dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1
+# dotnet run --project tools/Headless -- --install "C:\path\to\reference-install" --steps 1
 ```
 
 ## Demo content
@@ -172,4 +176,5 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 See **`STATUS.md`** for the latest implementer report.  
 See **`SANDBOX.md`** for free-play sandbox (F1–F5 **complete**).  
 See **`UNITY.md`** for Unity integration & content-root plan (install **read in place**; no wholesale copy).  
-See **`NEXT.md`** for the active implementer brief (**U1** content root service).
+**U1 done:** engine-agnostic content roots live in `data/Content/` — resolve demo `content/`, optional reference install (validated via `GameData`), user settings under `%AppData%/Periapsis/content-root.json`. Headless: `--install`, `--demo-only`, `--print-content-roots` (see `data/README.md`).  
+See **`NEXT.md`** for the active implementer brief.
