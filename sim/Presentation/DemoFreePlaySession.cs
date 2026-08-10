@@ -69,8 +69,13 @@ public sealed class DemoFreePlaySession
             throw new InvalidOperationException($"Body id {bodyId} not in demo catalogue.");
 
         var body = bodies.First(b => b.Id == bodyId);
-        var positions = BodyLayout.DemoLayout(bodies);
-        var world = new SimWorld(bodies, positions, universalTime: 0);
+        var positions = HasAnyEphemeris(bodies)
+            ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
+            : BodyLayout.DemoLayout(bodies);
+        var velocities = HasAnyEphemeris(bodies)
+            ? BodyPropagator.ComputeVelocities(bodies, universalTime: 0)
+            : null;
+        var world = new SimWorld(bodies, positions, universalTime: 0, velocities);
 
         string? craftSource = null;
         var craftPath = Path.Combine(demoRoot, "demo-craft.craft");
@@ -128,4 +133,14 @@ public sealed class DemoFreePlaySession
     /// <summary>Camera-local presentation frame (origin = primary vessel by default).</summary>
     public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0) =>
         SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex);
+
+    private static bool HasAnyEphemeris(IReadOnlyList<BodyRecord> bodies)
+    {
+        for (var i = 0; i < bodies.Count; i++)
+        {
+            if (bodies[i].Ephemeris is not null)
+                return true;
+        }
+        return false;
+    }
 }

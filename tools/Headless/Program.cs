@@ -1051,7 +1051,13 @@ public sealed class HeadlessSession
         var bodies = cat.ToList();
         if (!bodies.Any(b => b.Id == bodyId))
             bodies = bodies.Append(body).ToList();
-        var positions = BodyLayout.DemoLayout(bodies);
+        var hasEph = bodies.Any(b => b.Ephemeris is not null);
+        var positions = hasEph
+            ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
+            : BodyLayout.DemoLayout(bodies);
+        var velocities = hasEph
+            ? BodyPropagator.ComputeVelocities(bodies, universalTime: 0)
+            : null;
 
         // --- Resume from partial FLIGHTSTATE (rails vessels only) ---
         if (!string.IsNullOrWhiteSpace(loadPath))
@@ -1060,7 +1066,7 @@ public sealed class HeadlessSession
             if (!File.Exists(fullLoad))
                 throw new FileNotFoundException($"Load file not found: {fullLoad}");
 
-            var loadedWorld = World.FromFlightSave(File.ReadAllText(fullLoad), bodies, positions);
+            var loadedWorld = World.FromFlightSave(File.ReadAllText(fullLoad), bodies, positions, velocities);
             if (loadedWorld.Vessels.Count == 0)
                 throw new InvalidOperationException($"No vessels loaded from {fullLoad} (check ORBIT REF vs body catalogue).");
 
@@ -1082,7 +1088,7 @@ public sealed class HeadlessSession
             return loadedSession;
         }
 
-        var world = new World(bodies, positions, universalTime: 0);
+        var world = new World(bodies, positions, universalTime: 0, velocities);
 
         string? craftSource = null;
         string? resourcesSource = null;

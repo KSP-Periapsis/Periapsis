@@ -2,6 +2,7 @@ using System.Globalization;
 using Periapsis.Data.Config;
 using Periapsis.Sim.Aero;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Orbit;
 
 namespace Periapsis.Sim.Config;
 
@@ -31,6 +32,9 @@ public sealed class BodyCatalogue
 /// Schema keys (neutral, not claimed as stock):
 /// <c>id</c>, <c>mu</c>, <c>radius</c>, <c>soi</c>, <c>parent</c> (0 or absent = root),
 /// optional <c>atmRho0</c>, <c>atmScaleHeight</c>, <c>atmTop</c>.
+/// Optional orbital elements for body ephemerides (docs/09 §1.2):
+/// <c>sma</c>, <c>ecc</c>, <c>inc</c> (degrees), <c>lpe</c> (degrees), <c>lan</c> (degrees),
+/// <c>mna</c> (radians), <c>epoch</c> (seconds).
 /// </summary>
 public static class BodyCatalogueConfig
 {
@@ -94,7 +98,26 @@ public static class BodyCatalogueConfig
                 parentId = parent;
         }
 
-        var record = new BodyRecord(id, mu, soi, parentId, radius);
+        BodyEphemeris? ephemeris = null;
+        if (TryGetDouble(node, "sma", out var sma) && sma != 0)
+        {
+            var ecc = RequireDouble(node, "ecc");
+            var inc = RequireDouble(node, "inc");
+            var lpe = RequireDouble(node, "lpe");
+            var lan = RequireDouble(node, "lan");
+            var mna = RequireDouble(node, "mna");
+            var epoch = TryGetDouble(node, "epoch", out var ep) ? ep : 0.0;
+
+            if (parentId is null)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: orbital elements require a parent body.");
+
+            var elements = OrbitalElements.FromSaveDegrees(
+                sma, ecc, inc, lpe, lan, mna, epoch, parentId.Value);
+            ephemeris = new BodyEphemeris(elements);
+        }
+
+        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris);
 
         ExponentialAtmosphere? atm = null;
         var hasRho = TryGetDouble(node, "atmRho0", out var rho0);

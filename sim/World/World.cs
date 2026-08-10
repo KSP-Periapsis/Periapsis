@@ -16,6 +16,9 @@ namespace Periapsis.Sim.World;
 public sealed class World
 {
     private readonly List<WorldVessel> _vessels = new();
+    private readonly Dictionary<int, Vec3> _bodyPositions;
+    private readonly Dictionary<int, Vec3>? _bodyVelocities;
+    private readonly bool _hasBodyEphemerides;
 
     public World(
         IReadOnlyList<BodyRecord> bodies,
@@ -24,15 +27,28 @@ public sealed class World
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null)
     {
         Bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
-        BodyPositions = bodyPositionsInertial ?? throw new ArgumentNullException(nameof(bodyPositionsInertial));
-        BodyVelocities = bodyVelocitiesInertial;
+        _bodyPositions = new Dictionary<int, Vec3>(bodyPositionsInertial ?? throw new ArgumentNullException(nameof(bodyPositionsInertial)));
+        for (var i = 0; i < bodies.Count; i++)
+        {
+            if (bodies[i].Ephemeris is not null)
+            {
+                _hasBodyEphemerides = true;
+                break;
+            }
+        }
+
+        _bodyVelocities = bodyVelocitiesInertial is not null
+            ? new Dictionary<int, Vec3>(bodyVelocitiesInertial)
+            : _hasBodyEphemerides
+                ? new Dictionary<int, Vec3>()
+                : null;
         UniversalTime = universalTime;
         SkippedUnknownRef = Array.Empty<string>();
     }
 
     public IReadOnlyList<BodyRecord> Bodies { get; }
-    public IReadOnlyDictionary<int, Vec3> BodyPositions { get; }
-    public IReadOnlyDictionary<int, Vec3>? BodyVelocities { get; }
+    public IReadOnlyDictionary<int, Vec3> BodyPositions => _bodyPositions;
+    public IReadOnlyDictionary<int, Vec3>? BodyVelocities => _bodyVelocities;
 
     /// <summary>Shared mission clock. After <see cref="AdvanceRails"/>, all vessel UTs equal this.</summary>
     public double UniversalTime { get; private set; }
@@ -75,7 +91,8 @@ public sealed class World
 
     /// <summary>
     /// Advance every rails vessel to <c>UniversalTime + deltaTime</c> (shared clock).
-    /// Body positions fixed for the interval. Each vessel UT is set to the shared UT.
+    /// When bodies have ephemerides, their positions (and velocities) are recomputed from
+    /// Keplerian propagation each tick. Each vessel UT is set to the shared UT.
     /// </summary>
     public void AdvanceRails(double deltaTime, double maxStep)
     {
@@ -87,6 +104,10 @@ public sealed class World
             return;
 
         var targetUt = UniversalTime + deltaTime;
+
+        if (_hasBodyEphemerides)
+            UpdateBodyPositions(targetUt);
+
         for (var i = 0; i < _vessels.Count; i++)
         {
             var entry = _vessels[i];
@@ -101,6 +122,18 @@ public sealed class World
         }
 
         UniversalTime = targetUt;
+    }
+
+    private void UpdateBodyPositions(double universalTime)
+    {
+        var (positions, velocities) = BodyPropagator.ComputeAll(Bodies, universalTime);
+        foreach (var kv in positions)
+            _bodyPositions[kv.Key] = kv.Value;
+        if (_bodyVelocities is not null)
+        {
+            foreach (var kv in velocities)
+                _bodyVelocities[kv.Key] = kv.Value;
+        }
     }
 
     /// <summary>

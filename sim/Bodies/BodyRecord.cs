@@ -11,9 +11,14 @@ namespace Periapsis.Sim.Bodies;
 /// <param name="EquatorialRadius">
 /// Optional spherical radius R (m) for altitude gates. Synthetic only when set; not stock.
 /// </param>
+/// <param name="Ephemeris">
+/// Optional orbital elements defining this body's orbit around its parent (docs/09 §1.2).
+/// When present, <see cref="BodyPropagator"/> computes live positions instead of static layout.
+/// </param>
 public readonly record struct BodyRecord(
     int Id,
     double Mu,
     double SphereOfInfluenceRadius,
     int? ParentId,
-    double? EquatorialRadius = null);
+    double? EquatorialRadius = null,
+    BodyEphemeris? Ephemeris = null);
