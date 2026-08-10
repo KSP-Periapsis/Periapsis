@@ -1,9 +1,9 @@
 # STATUS — implementer report
 
-**Brief:** `NEXT.md` (Headless FLIGHTSTATE `--save` / `--load`)  
-**Date:** 2026-08-09  
-**Prior:** multi-vessel Headless accepted  
-**Orchestrator:** primary acceptance **OK** (2026-08-10) — 94 data + 222 sim green; next brief is undock CLI + SOI change report.
+**Brief:** `NEXT.md` (undock CLI + SOI transition report)  
+**Date:** 2026-08-10  
+**Prior:** FLIGHTSTATE save/load accepted  
+**Orchestrator:** awaiting acceptance
 
 ## 1. Paths added/changed
 
@@ -11,46 +11,48 @@
 
 | Path | Role |
 |---|---|
-| `tests/.../HeadlessSaveLoadTests.cs` | save parse, two-vessel, round-trip, errors, post-dock |
+| `tests/.../HeadlessUndockSoiTests.cs` | dock→undock, skip path, SOI report, LEO stable |
 
 ### Changed
 
 | Path | Change |
 |---|---|
-| `tools/Headless/Program.cs` | `--save`, `--load`; `SaveFlightState`; load path in `Create` |
-| `README.md`, `content/README.md` | partial FLIGHTSTATE docs |
+| `tools/Headless/Program.cs` | `--try-undock`, `--undock-at/fraction/sep`; SOI printer; `body=` on sample lines |
+| `README.md`, `content/README.md` | undock + SOI docs |
 
 ### Policies
 
-- **`--save <path>`:** end of run; `World.ToFlightSaveText()`; create parent dirs; stderr `save: … vessels=N UT=…`.  
-- **`--load <path>`:** `World.FromFlightSave` + demo body catalogue for µ/REF; rails-only.  
-- Exclusive with `--craft`, `--probe`, `--target-alt`, `--physics`.  
-- Partial FLIGHTSTATE only (UT + VESSEL/ORBIT) — **not** stock career `.sfs`.  
-- Multi-vessel saves include all vessels; post-dock save has one vessel.
+**Undock (bookkeeping only — not decoupler impulse):**  
+- Requires prior **dock success this session**; otherwise one-time `undock: skipped (no prior dock this session)`.  
+- Once when `UT ≥ --undock-at` (default 0).  
+- Defaults: fraction **0.5**, sep **10 m**.  
+- Step order: **dock, then undock**.  
+- stderr success: `undock: ok newIndex=… vessels=N`.
+
+**SOI:** after rails step, if primary `DominantBodyId` changes → stderr `soi: UT=… body=A -> body=B`. Sample lines include `body=`. No spam on single-body LEO (body stays 2).
 
 ## 2. How to test
 
 ```powershell
 cd Periapsis
 dotnet test Periapsis.sln
-dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
-dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
-dotnet run --project tools/Headless -- --steps 3 --dt 1 --target-alt 200000 --target-phase-deg 15 --save out/two.cfg
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
+dotnet run --project tools/Headless -- --steps 20 --dt 1 --alt 200000
 ```
 
-**Counts:** data 94 + sim 222 = **316** (orchestrator re-ran: 0 failed).
+**Counts:** data 94 + sim 228 = **322**.
 
 ## 3. Doc gaps
 
 | Topic | Note |
 |---|---|
-| Full career GAME tree | Out of scope. |
-| Physics resume from save | Out of scope (rails-only load). |
+| Soft-dock / impulse undock | Out of scope. |
+| Automated moon transfer | Out of scope; SOI report unit-tested. |
 
 ## 4. Skipped
 
-- Stretch B (`forbidsMod`)  
-- Stretch C (explicit range after load steps — covered lightly in round-trip)  
-- Stretch A (post-dock save) — covered by unit test  
+- Stretch A (`forbidsMod`)  
+- Stretch B (fixture moon SOI intercept)  
+- Stretch C (undock without dock inventory split)  
 
 Primary acceptance only.

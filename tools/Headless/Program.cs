@@ -80,6 +80,10 @@ public static class Program
         var dockMaxRelSpeed = 50.0;
         string? savePath = null;
         string? loadPath = null;
+        var tryUndock = false;
+        var undockAt = 0.0;
+        var undockFraction = 0.5;
+        var undockSep = 10.0;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -177,6 +181,18 @@ public static class Program
                 case "--load" when i + 1 < args.Length:
                     loadPath = args[++i];
                     break;
+                case "--try-undock":
+                    tryUndock = true;
+                    break;
+                case "--undock-at" when i + 1 < args.Length:
+                    undockAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--undock-fraction" when i + 1 < args.Length:
+                    undockFraction = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
+                case "--undock-sep" when i + 1 < args.Length:
+                    undockSep = double.Parse(args[++i], CultureInfo.InvariantCulture);
+                    break;
                 case "-h":
                 case "--help":
                     PrintHelp();
@@ -209,6 +225,12 @@ public static class Program
         if (dockDistance < 0 || dockMaxRelSpeed < 0)
         {
             Console.Error.WriteLine("error: dock distance / max rel speed must be ≥ 0.");
+            return 2;
+        }
+
+        if (undockAt < 0 || undockSep < 0 || undockFraction <= 0 || undockFraction >= 1)
+        {
+            Console.Error.WriteLine("error: invalid undock-at / undock-sep / undock-fraction (fraction in (0,1)).");
             return 2;
         }
 
@@ -289,7 +311,11 @@ public static class Program
             tryDock: tryDock,
             dockDistance: dockDistance,
             dockMaxRelSpeed: dockMaxRelSpeed,
-            loadPath: loadPath);
+            loadPath: loadPath,
+            tryUndock: tryUndock,
+            undockAt: undockAt,
+            undockFraction: undockFraction,
+            undockSep: undockSep);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -415,10 +441,16 @@ public static class Program
               --dock-max-rel-speed M/S  Max relative speed (default 50)
               --save PATH         Write partial FLIGHTSTATE after run (creates parent dirs)
               --load PATH         Resume from partial FLIGHTSTATE (rails; needs --bodies/demo)
+              --try-undock        Enable bookkeeping undock (World.Undock) after prior dock
+              --undock-at UT      Undock once when UT >= value (default 0)
+              --undock-fraction F Mass fraction to new vessel (default 0.5, in (0,1))
+              --undock-sep M      Radial separation of undocked vessel (default 10 m)
               -h, --help
 
             Save/load: partial FLIGHTSTATE only (not stock career .sfs). Bodies from catalogue.
             --load exclusive with --craft / --probe / --target-alt / --physics.
+            Dock then undock: try-dock each step, then undock-at (bookkeeping, not decoupler impulse).
+            SOI: stderr "soi: UT=… body=A -> body=B" when primary dominant body changes.
             Thruster (physics): from MODULE name=demo.engine when present; else fallback LiquidFuel/Isp=250/mDot=0.02.
             Impulsive Δv: rails-only orbital local frame (P/N/R), m/s; incompatible with --physics.
             Hohmann: rails-only; exclusive with non-zero --dv-*; near-circular departure (e≤1e-6).
@@ -459,6 +491,10 @@ public sealed class HeadlessSession
     private readonly bool _tryDock;
     private readonly double _dockDistance;
     private readonly double _dockMaxRelSpeed;
+    private readonly bool _tryUndock;
+    private readonly double _undockAt;
+    private readonly double _undockFraction;
+    private readonly double _undockSep;
     private FlightSession? _flight;
     private ResourceInventory? _inventory;
     private SimpleThruster? _thruster;
@@ -469,6 +505,9 @@ public sealed class HeadlessSession
     private bool _dvApplied;
     private bool _hohmannExecuted;
     private bool _dockSucceeded;
+    private bool _undockSucceeded;
+    private bool _undockSkippedWarned;
+    private int? _lastPrimaryBodyId;
 
     public HeadlessSession(
         World world,
@@ -501,7 +540,11 @@ public sealed class HeadlessSession
         double? hohmannToAlt = null,
         bool tryDock = false,
         double dockDistance = 1000,
-        double dockMaxRelSpeed = 50)
+        double dockMaxRelSpeed = 50,
+        bool tryUndock = false,
+        double undockAt = 0,
+        double undockFraction = 0.5,
+        double undockSep = 10)
     {
         _world = world;
         _mu = mu;
@@ -535,6 +578,12 @@ public sealed class HeadlessSession
         _tryDock = tryDock;
         _dockDistance = dockDistance;
         _dockMaxRelSpeed = dockMaxRelSpeed;
+        _tryUndock = tryUndock;
+        _undockAt = undockAt;
+        _undockFraction = undockFraction;
+        _undockSep = undockSep;
+        if (world.Vessels.Count > 0)
+            _lastPrimaryBodyId = world.Vessels[0].Vessel.DominantBodyId;
     }
 
     public World World => _world;
@@ -556,7 +605,10 @@ public sealed class HeadlessSession
     public bool ImpulsiveDvApplied => _dvApplied;
     public bool HohmannExecuted => _hohmannExecuted;
     public bool DockSucceeded => _dockSucceeded;
+    public bool UndockSucceeded => _undockSucceeded;
     public int VesselCount => _world.Vessels.Count;
+    public int? PrimaryBodyId =>
+        _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
     public bool HasPendingImpulsiveDv =>
         !_dvApplied && (_dvPrograde != 0 || _dvNormal != 0 || _dvRadial != 0);
 
@@ -617,7 +669,11 @@ public sealed class HeadlessSession
         bool tryDock = false,
         double dockDistance = 1000,
         double dockMaxRelSpeed = 50,
-        string? loadPath = null)
+        string? loadPath = null,
+        bool tryUndock = false,
+        double undockAt = 0,
+        double undockFraction = 0.5,
+        double undockSep = 10)
     {
         if (physicsMode && (dvPrograde != 0 || dvNormal != 0 || dvRadial != 0))
             throw new InvalidOperationException(
@@ -697,7 +753,9 @@ public sealed class HeadlessSession
                 activateStageAt: activateStageAt, stageDryDrop: stageDryDrop,
                 thrusterFromModule: false, dvPrograde: dvPrograde, dvNormal: dvNormal,
                 dvRadial: dvRadial, dvAt: dvAt, hohmannToAlt: hohmannToAlt,
-                tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed);
+                tryDock: tryDock, dockDistance: dockDistance, dockMaxRelSpeed: dockMaxRelSpeed,
+                tryUndock: tryUndock, undockAt: undockAt, undockFraction: undockFraction,
+                undockSep: undockSep);
             session.LoadSource = fullLoad;
             return session;
         }
@@ -808,7 +866,7 @@ public sealed class HeadlessSession
             mass, dryMass, physicsMode, enableHandoff, flowMode, flight, inventory, thruster,
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
-            tryDock, dockDistance, dockMaxRelSpeed);
+            tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep);
     }
 
     public static HeadlessSession CreateFromDemoContent(string? bodiesPath = null, int bodyId = 2) =>
@@ -844,7 +902,10 @@ public sealed class HeadlessSession
             // Stage activate after rails step if requested (UT from world).
             TryActivateStage(_world.UniversalTime);
             TryApplyImpulsiveDvIfDue();
+            // Dock before undock so undock-at can run on a later UT after capture.
             TryDockIfEnabled();
+            TryUndockIfEnabled();
+            ReportSoiIfChanged();
             return;
         }
 
@@ -894,6 +955,7 @@ public sealed class HeadlessSession
             // Impulsive Δv only on rails branch after handoff.
             if (_flight.Mode == FlightMode.Rails)
                 TryApplyImpulsiveDvIfDue();
+            ReportSoiIfChanged();
             AnnounceModeIfChanged();
             remaining -= stepDt;
         }
@@ -1082,7 +1144,7 @@ public sealed class HeadlessSession
             : "";
         var rel = FormatRelativeSuffix();
         return string.Create(CultureInfo.InvariantCulture,
-            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} name={v.Name}{rel}");
+            $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr} mode=Rails sit={sit0} body={v.DominantBodyId} name={v.Name}{rel}");
     }
 
     /// <summary>Distance / rel speed / phase (deg) when a second vessel is present.</summary>
@@ -1131,8 +1193,108 @@ public sealed class HeadlessSession
             Console.Error.WriteLine("dock: ok");
             if (_world.Vessels.Count > 0)
                 _vesselName = _world.Vessels[0].Vessel.Name ?? _vesselName;
+            // Inventory may have merged onto vessel 0 bookkeeping — optional sync
+            var inv = _world.Vessels[0].Inventory;
+            if (inv is not null)
+            {
+                _inventory = inv;
+                Mass = inv.TotalMass;
+            }
         }
     }
+
+    /// <summary>
+    /// Bookkeeping undock via <see cref="World.Undock"/> (not a decoupler impulse).
+    /// Fires once when UT ≥ <c>--undock-at</c> and a prior dock succeeded this session.
+    /// Never-docked / not yet docked → one-time skip warning.
+    /// </summary>
+    public void TryUndockIfEnabled()
+    {
+        if (!_tryUndock || _undockSucceeded)
+            return;
+
+        var ut = CurrentUniversalTime;
+        if (ut + 1e-12 < _undockAt)
+            return;
+
+        if (!_dockSucceeded)
+        {
+            if (!_undockSkippedWarned)
+            {
+                Console.Error.WriteLine("undock: skipped (no prior dock this session)");
+                _undockSkippedWarned = true;
+            }
+
+            return;
+        }
+
+        if (_world.Vessels.Count < 1)
+        {
+            if (!_undockSkippedWarned)
+            {
+                Console.Error.WriteLine("undock: skipped (no vessels)");
+                _undockSkippedWarned = true;
+            }
+
+            return;
+        }
+
+        var result = _world.Undock(0, _undockFraction, _undockSep);
+        if (!result.Success)
+        {
+            if (!_undockSkippedWarned)
+            {
+                Console.Error.WriteLine($"undock: skipped ({result.Reason})");
+                _undockSkippedWarned = true;
+            }
+
+            return;
+        }
+
+        _undockSucceeded = true;
+        if (_world.Vessels.Count > 0)
+        {
+            var inv = _world.Vessels[0].Inventory;
+            if (inv is not null)
+            {
+                _inventory = inv;
+                Mass = inv.TotalMass;
+            }
+        }
+
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"undock: ok newIndex={result.NewVesselIndex} vessels={_world.Vessels.Count} UT={ut:F3}"));
+    }
+
+    /// <summary>
+    /// When primary dominant body id changes after a rails step, print once:
+    /// <c>soi: UT=… body=A -&gt; body=B</c>.
+    /// </summary>
+    public void ReportSoiIfChanged()
+    {
+        if (_world.Vessels.Count == 0)
+            return;
+        var id = _world.Vessels[0].Vessel.DominantBodyId;
+        if (_lastPrimaryBodyId is null)
+        {
+            _lastPrimaryBodyId = id;
+            return;
+        }
+
+        if (id == _lastPrimaryBodyId)
+            return;
+
+        var from = _lastPrimaryBodyId.Value;
+        _lastPrimaryBodyId = id;
+        Console.Error.WriteLine(
+            string.Create(CultureInfo.InvariantCulture,
+                $"soi: UT={CurrentUniversalTime:F3} body={from} -> body={id}"));
+    }
+
+    /// <summary>Format SOI transition line (for tests / shared style).</summary>
+    public static string FormatSoiTransition(double ut, int fromBodyId, int toBodyId) =>
+        string.Create(CultureInfo.InvariantCulture, $"soi: UT={ut:F3} body={fromBodyId} -> body={toBodyId}");
 
     /// <summary>
     /// Write partial FLIGHTSTATE text (UT + VESSEL/ORBIT) via <see cref="World.ToFlightSaveText"/>.

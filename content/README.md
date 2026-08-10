@@ -97,9 +97,26 @@ dotnet run --project tools/Headless -- --steps 5 --dt 1 --alt 200000 --target-al
 # partial FLIGHTSTATE save/load (synthetic Periapsis text — not a stock career .sfs)
 dotnet run --project tools/Headless -- --steps 5 --dt 1 --save out/demo-flight.cfg
 dotnet run --project tools/Headless -- --load out/demo-flight.cfg --steps 5 --dt 1
+
+# dock then undock (bookkeeping split — not a decoupler impulse)
+dotnet run --project tools/Headless -- --steps 8 --dt 1 --alt 200000 --target-alt 200000 --target-phase-deg 0 --try-dock --dock-distance 1000 --try-undock --undock-at 4 --save out/after-undock.cfg
 ```
 
 `--atmosphere` errors if the selected body has no `atmRho0` / `atmScaleHeight` / `atmTop`. Above `atmTop` density is 0 (vacuum-like).
+
+### Undock (bookkeeping)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--try-undock` | off | enable undock after a **prior dock this session** |
+| `--undock-at` | 0 (UT s) | once when `UT ≥` value |
+| `--undock-fraction` | **0.5** | mass fraction to the new vessel (`World.Undock`) |
+| `--undock-sep` | **10** m | radial separation of undocked vessel |
+
+Step order: **dock check, then undock-at**. Not a physics decoupler burn.  
+stderr success: `undock: ok newIndex=… vessels=N`. Skip without prior dock: `undock: skipped (no prior dock this session)`.
+
+SOI: when primary dominant body id changes, stderr once per transition: `soi: UT=… body=A -> body=B`. Sample lines include `body=`.
 
 ### Save / load (partial FLIGHTSTATE)
 
