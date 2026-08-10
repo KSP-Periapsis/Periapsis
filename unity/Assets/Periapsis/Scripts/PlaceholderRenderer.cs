@@ -27,6 +27,7 @@ namespace Periapsis.UnityIntegration
 
         void LateUpdate()
         {
+            if (_host == null) return;
             var frame = _host.LastFrame;
             if (frame == null) return;
 
@@ -36,6 +37,8 @@ namespace Periapsis.UnityIntegration
 
         private void UpdateBodies(RenderFrameSnapshot frame)
         {
+            if (_host == null || frame == null || frame.Bodies == null) return;
+
             var scale = _host.bodyRadiusDisplayScale;
             var minR = _host.minBodyDisplayRadius;
 
@@ -43,7 +46,7 @@ namespace Periapsis.UnityIntegration
             foreach (var body in frame.Bodies)
             {
                 seen.Add(body.Id);
-                if (!_bodyObjects.TryGetValue(body.Id, out var t))
+                if (!_bodyObjects.TryGetValue(body.Id, out var t) || t == null)
                 {
                     var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                     go.name = $"Body_{body.Id}";
@@ -58,13 +61,21 @@ namespace Periapsis.UnityIntegration
                     if (col != null) Destroy(col);
 
                     _bodyObjects[body.Id] = go.transform;
+                    continue;
                 }
+
+                t = _bodyObjects[body.Id];
+                if (t == null) continue;
 
                 var pos = SimToUnity(body.CameraLocalPosition);
                 t.localPosition = pos;
 
-                var displayRadius = Mathf.Max(minR, Mathf.Log10(1f + body.RadiusMetres * scale) * 10f);
-                t.localScale = Vector3.one * displayRadius * 2f; // diameter
+                var r = body.RadiusMetres;
+                if (!float.IsFinite(r) || !float.IsFinite(scale)) continue;
+
+                var displayRadius = Mathf.Max(minR, Mathf.Log10(1f + r * scale) * 10f);
+                if (!float.IsFinite(displayRadius)) continue;
+                t.localScale = Vector3.one * displayRadius * 2f;
             }
 
             // Remove stale bodies.
@@ -76,16 +87,18 @@ namespace Periapsis.UnityIntegration
             }
             foreach (var id in stale)
             {
-                if (_bodyObjects.TryGetValue(id, out var t))
+                if (_bodyObjects.TryGetValue(id, out var t) && t != null)
                 {
                     Destroy(t.gameObject);
-                    _bodyObjects.Remove(id);
                 }
+                _bodyObjects.Remove(id);
             }
         }
 
         private void UpdateVessels(RenderFrameSnapshot frame)
         {
+            if (_host == null || frame == null || frame.Vessels == null) return;
+
             // Ensure we have enough vessel placeholders.
             while (_vesselObjects.Count < frame.Vessels.Count)
             {
