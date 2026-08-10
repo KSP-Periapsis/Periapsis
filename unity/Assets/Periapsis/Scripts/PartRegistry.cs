@@ -143,12 +143,6 @@ namespace Periapsis.UnityIntegration
                         continue;
 
                     var catalogue = Periapsis.Data.Parts.PartCatalogue.FromConfigFile(result.File);
-                    
-                    // Check if this config file has any PART with a model key
-                    // (some files only contain internal/structural parts with no model)
-                    if (!ConfigFileHasAnyModel(result.File))
-                        continue;
-                    
                     foreach (var partName in catalogue.ByName.Keys)
                     {
                         if (!_availableParts.Contains(partName))
@@ -179,24 +173,6 @@ namespace Periapsis.UnityIntegration
 
             var index = Random.Range(0, _availableParts.Count);
             return _availableParts[index];
-        }
-
-        /// <summary>
-        /// Check if a config file has any PART node with a "model" key.
-        /// Files without any models (internal/structural) can't contribute renderable parts.
-        /// </summary>
-        private static bool ConfigFileHasAnyModel(Periapsis.Data.Config.ConfigFile configFile)
-        {
-            foreach (var node in configFile.Nodes)
-            {
-                if (node.Name != "PART")
-                    continue;
-
-                var modelVals = node.GetValues("model");
-                if (modelVals.Count > 0 && !string.IsNullOrEmpty(modelVals[0]))
-                    return true;
-            }
-            return false;
         }
     }
 }
