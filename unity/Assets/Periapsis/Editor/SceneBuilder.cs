@@ -102,6 +102,8 @@ namespace Periapsis.Editor
             host.bodiesFileName = "solar-system.cfg";
             host.bodyId = 2; // Earth
             host.altitudeMetres = 200_000;
+            host.simDt = 10000; // 10000 sim seconds per step (~2.8 hours)
+            host.maxStepsPerFrame = 10;
             simHostGo.AddComponent<BodyRenderer>();
             simHostGo.AddComponent<OrbitLineRenderer>();
             simHostGo.AddComponent<SolarSystemCamera>();
