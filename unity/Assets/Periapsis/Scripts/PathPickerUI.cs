@@ -88,7 +88,7 @@ namespace Periapsis.UnityIntegration
 
             // Validate button
             _validateButton = CreateButton(panel.transform, "ValidateButton", "Validate");
-            _validateButton.onClick.AddListener(OnValidate);
+            _validateButton.onClick.AddListener(PerformValidation);
 
             // Status text
             _statusText = CreateText(panel.transform, "StatusText", "", 14, FontStyles.Normal);
@@ -120,7 +120,7 @@ namespace Periapsis.UnityIntegration
             _pathLabel.text = string.IsNullOrEmpty(_currentPath)
                 ? "Current: (demo-only)"
                 : $"Current: {_currentPath}";
-            OnValidate();
+            PerformValidation();
         }
 
         private void OnBrowse()
@@ -133,7 +133,7 @@ namespace Periapsis.UnityIntegration
                 {
                     _pathInput.text = path;
                     _currentPath = path;
-                    OnValidate();
+                    PerformValidation();
                 }
             }
             catch (System.Exception ex)
@@ -147,9 +147,9 @@ namespace Periapsis.UnityIntegration
             _currentPath = newPath;
         }
 
-        private void OnValidate()
+        private void PerformValidation()
         {
-            Debug.Log("[Periapsis] PathPickerUI: OnValidate clicked");
+            Debug.Log("[Periapsis] PathPickerUI: PerformValidation called");
             if (_service == null)
             {
                 Debug.LogWarning("[Periapsis] PathPickerUI: Service not initialized yet.");
@@ -163,7 +163,7 @@ namespace Periapsis.UnityIntegration
             }
             catch (System.Exception ex)
             {
-                Debug.LogError($"[Periapsis] OnValidate error: {ex.Message}\n{ex.StackTrace}");
+                Debug.LogError($"[Periapsis] PerformValidation error: {ex.Message}\n{ex.StackTrace}");
             }
         }
 
