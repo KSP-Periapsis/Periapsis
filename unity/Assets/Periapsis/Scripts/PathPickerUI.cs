@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
+using TMPro;
 using Periapsis.Data.Content;
 
 namespace Periapsis.UnityIntegration
@@ -20,10 +21,10 @@ namespace Periapsis.UnityIntegration
         private InstallValidationResult _lastValidation;
 
         // UI references
-        private Text _titleText;
-        private Text _pathLabel;
-        private InputField _pathInput;
-        private Text _statusText;
+        private TextMeshProUGUI _titleText;
+        private TextMeshProUGUI _pathLabel;
+        private TMP_InputField _pathInput;
+        private TextMeshProUGUI _statusText;
         private Button _browseButton;
         private Button _validateButton;
         private Button _saveButton;
@@ -62,40 +63,28 @@ namespace Periapsis.UnityIntegration
             layout.childForceExpandHeight = false;
 
             // Title
-            _titleText = CreateText(panel.transform, "Title", "Periapsis — Reference Install", 24, FontStyle.Bold);
+            _titleText = CreateText(panel.transform, "Title", "Periapsis — Reference Install", 24, FontStyles.Bold);
 
             // Path label
-            _pathLabel = CreateText(panel.transform, "PathLabel", "Current: (none)", 14, FontStyle.Normal);
+            _pathLabel = CreateText(panel.transform, "PathLabel", "Current: (none)", 14, FontStyles.Normal);
             _pathLabel.color = Color.gray;
 
             // Browse button
             _browseButton = CreateButton(panel.transform, "BrowseButton", "Browse...");
             _browseButton.onClick.AddListener(OnBrowse);
 
-            // Path input
+            // Path input (TMP_InputField)
             var inputGo = new GameObject("PathInput");
             inputGo.transform.SetParent(panel.transform, false);
             var inputRect = inputGo.AddComponent<RectTransform>();
             inputRect.sizeDelta = new Vector2(0, 30);
             var inputImage = inputGo.AddComponent<Image>();
             inputImage.color = new Color(0.2f, 0.2f, 0.2f);
-            _pathInput = inputGo.AddComponent<InputField>();
-            _pathInput.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            _pathInput = inputGo.AddComponent<TMP_InputField>();
             _pathInput.fontSize = 14;
-            _pathInput.textColor = Color.white;
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(inputGo.transform, false);
-            var textRect = textGo.AddComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(5, 0);
-            textRect.offsetMax = new Vector2(-5, 0);
-            var text = textGo.AddComponent<Text>();
-            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            text.fontSize = 14;
-            text.color = Color.white;
-            text.alignment = TextAnchor.MiddleLeft;
-            _pathInput.textComponent = text;
+            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", 14, FontStyles.Normal);
+            _pathInput.textComponent.color = Color.white;
+            _pathInput.textComponent.alignment = TextAlignmentOptions.Left;
             _pathInput.onValueChanged.AddListener(OnPathChanged);
 
             // Validate button
@@ -103,8 +92,8 @@ namespace Periapsis.UnityIntegration
             _validateButton.onClick.AddListener(OnValidate);
 
             // Status text
-            _statusText = CreateText(panel.transform, "StatusText", "", 14, FontStyle.Normal);
-            _statusText.alignment = TextAnchor.MiddleLeft;
+            _statusText = CreateText(panel.transform, "StatusText", "", 14, FontStyles.Normal);
+            _statusText.alignment = TextAlignmentOptions.Left;
 
             // Button row
             var buttonRow = new GameObject("ButtonRow");
@@ -166,12 +155,12 @@ namespace Periapsis.UnityIntegration
             }
             if (_lastValidation.IsValid)
             {
-                _statusText.text = $"✓ Valid ({_lastValidation.GameDataPath})";
+                _statusText.text = $"Valid ({_lastValidation.GameDataPath})";
                 _statusText.color = Color.green;
             }
             else
             {
-                _statusText.text = $"✗ {_lastValidation.Code}: {_lastValidation.Message}";
+                _statusText.text = $"{_lastValidation.Code}: {_lastValidation.Message}";
                 _statusText.color = Color.red;
             }
         }
@@ -226,19 +215,36 @@ namespace Periapsis.UnityIntegration
             return go;
         }
 
-        private Text CreateText(Transform parent, string name, string content, int fontSize, FontStyle style)
+        private TextMeshProUGUI CreateText(Transform parent, string name, string content, float fontSize, FontStyles style)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
             rect.sizeDelta = new Vector2(0, fontSize + 10);
-            var text = go.AddComponent<Text>();
+            var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
-            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             text.fontSize = fontSize;
             text.fontStyle = style;
             text.color = Color.white;
-            text.alignment = TextAnchor.MiddleCenter;
+            text.alignment = TextAlignmentOptions.Center;
+            return text;
+        }
+
+        private TextMeshProUGUI CreateTextMeshPro(Transform parent, string content, float fontSize, FontStyles style)
+        {
+            var go = new GameObject("TMP_Text");
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(5, 0);
+            rect.offsetMax = new Vector2(-5, 0);
+            var text = go.AddComponent<TextMeshProUGUI>();
+            text.text = content;
+            text.fontSize = fontSize;
+            text.fontStyle = style;
+            text.color = Color.white;
+            text.alignment = TextAlignmentOptions.Left;
             return text;
         }
 
@@ -253,19 +259,8 @@ namespace Periapsis.UnityIntegration
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
 
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var textRect = textGo.AddComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            var text = textGo.AddComponent<Text>();
-            text.text = label;
-            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            text.fontSize = 14;
-            text.color = Color.white;
-            text.alignment = TextAnchor.MiddleCenter;
+            var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal);
+            text.alignment = TextAlignmentOptions.Center;
 
             return btn;
         }

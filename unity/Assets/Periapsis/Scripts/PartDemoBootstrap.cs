@@ -31,7 +31,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Setup light
-            var light = FindObjectOfType<Light>();
+            var light = FindFirstObjectByType<Light>();
             if (light == null)
             {
                 var lightGo = new GameObject("Directional Light");
@@ -43,7 +43,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Setup registry
-            _registry = FindObjectOfType<PartRegistry>();
+            _registry = FindFirstObjectByType<PartRegistry>();
             if (_registry == null)
             {
                 var registryGo = new GameObject("PartRegistry");
@@ -51,7 +51,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Get GameData path from content root service
-            var contentService = FindObjectOfType<ContentRootService>();
+            var contentService = FindFirstObjectByType<ContentRootService>();
             if (contentService != null && contentService.Roots != null)
             {
                 var installRoot = contentService.Roots.InstallRoot;

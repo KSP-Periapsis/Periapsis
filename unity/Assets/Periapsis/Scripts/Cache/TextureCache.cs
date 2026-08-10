@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.ImageConversion;
 using System.IO;
 
 namespace Periapsis.UnityIntegration.Cache
