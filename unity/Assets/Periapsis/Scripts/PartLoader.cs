@@ -39,7 +39,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Extract model path from config
-            var modelPath = ExtractModelPath(partConfig, gameDataPath);
+            var modelPath = ExtractModelPath(partConfig, partName, gameDataPath);
             if (modelPath == null || !System.IO.File.Exists(modelPath))
             {
                 Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}, path: {modelPath ?? "(null)"}");
@@ -163,16 +163,21 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Extract the model path from a PART config node.
-        /// Looks for "model" key (e.g., "model = Squad/Parts/Utility/probe-stack-point/model").
+        /// Looks for the PART node with matching name, then reads its "model" key
+        /// (e.g., "model = Squad/Parts/Utility/probe-stack-point/model").
         /// Converts to absolute path with .mu extension.
         /// </summary>
-        private static string ExtractModelPath(ConfigFile configFile, string gameDataPath)
+        private static string ExtractModelPath(ConfigFile configFile, string partName, string gameDataPath)
         {
-            // Find the PART node
+            // Find the PART node with matching name
             ConfigNode partNode = null;
             foreach (var node in configFile.Nodes)
             {
-                if (node.Name == "PART")
+                if (node.Name != "PART")
+                    continue;
+
+                var nameVals = node.GetValues("name");
+                if (nameVals.Count > 0 && nameVals[0] == partName)
                 {
                     partNode = node;
                     break;
