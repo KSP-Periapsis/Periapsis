@@ -94,7 +94,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Ensure PartVesselRenderer and BodyRenderer exist on this GameObject.
+        /// Ensure PartVesselRenderer, BodyRenderer, OrbitLineRenderer, and SolarSystemCamera exist.
         /// </summary>
         private void EnsureRenderer()
         {
@@ -111,6 +111,28 @@ namespace Periapsis.UnityIntegration
                 gameObject.AddComponent<BodyRenderer>();
                 Debug.Log("[Periapsis] Added BodyRenderer");
             }
+
+            var orbitRenderer = GetComponent<OrbitLineRenderer>();
+            if (orbitRenderer == null)
+            {
+                gameObject.AddComponent<OrbitLineRenderer>();
+                Debug.Log("[Periapsis] Added OrbitLineRenderer");
+            }
+
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam == null)
+            {
+                gameObject.AddComponent<SolarSystemCamera>();
+                Debug.Log("[Periapsis] Added SolarSystemCamera");
+            }
+
+            // Disable old CameraFollow if present (replaced by SolarSystemCamera).
+            var oldCam = GetComponent<CameraFollow>();
+            if (oldCam != null)
+            {
+                oldCam.enabled = false;
+                Debug.Log("[Periapsis] Disabled CameraFollow (replaced by SolarSystemCamera)");
+            }
         }
 
         void Update()
@@ -121,7 +143,10 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < steps; i++)
                 Session.Step(simDt);
 
-            LastFrame = Session.CaptureFrame();
+            // Use SolarSystemCamera origin if available, else default (primary vessel).
+            var solarCam = GetComponent<SolarSystemCamera>();
+            var origin = solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null;
+            LastFrame = Session.CaptureFrame(origin);
         }
     }
 }
