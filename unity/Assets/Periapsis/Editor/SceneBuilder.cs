@@ -22,9 +22,6 @@ namespace Periapsis.Editor
             if (!Directory.Exists(ScenesDir))
                 Directory.CreateDirectory(ScenesDir);
 
-            // Force old Input Manager so StandaloneInputModule (UI input) works.
-            PlayerSettings.activeInputHandling = ActiveInputHandling.InputManagerOld;
-
             BuildPathPickerScene();
             BuildFreePlayScene();
             UpdateBuildSettings();
