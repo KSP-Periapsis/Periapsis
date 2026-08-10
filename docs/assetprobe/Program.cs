@@ -1,0 +1,164 @@
+// Probes Unity SerializedFile-format main data files (KSP_x64_Data/*.assets, level*, globalgamemanagers,
+// resources.assets), as distinct from the UnityFS AssetBundle format already documented in doc 08.
+// Not a game loader; an instrument for deriving the spec that will live in format-docs/09-*.md.
+using System.Text;
+
+class BE
+{
+    public byte[] B; public int P;
+    public BE(byte[] b, int p = 0) { B = b; P = p; }
+    public uint U32() { uint v = (uint)(B[P] << 24 | B[P + 1] << 16 | B[P + 2] << 8 | B[P + 3]); P += 4; return v; }
+    public byte U8() => B[P++];
+    public string CStr() { int s = P; while (P < B.Length && B[P] != 0) P++; var r = Encoding.ASCII.GetString(B, s, P - s); P++; return r; }
+}
+
+class LE
+{
+    public byte[] B; public int P;
+    public LE(byte[] b, int p = 0) { B = b; P = p; }
+    public uint U32() { var v = BitConverter.ToUInt32(B, P); P += 4; return v; }
+    public int I32() { var v = BitConverter.ToInt32(B, P); P += 4; return v; }
+    public long I64() { var v = BitConverter.ToInt64(B, P); P += 8; return v; }
+    public short I16() { var v = BitConverter.ToInt16(B, P); P += 2; return v; }
+    public byte U8() => B[P++];
+    public bool Can(int n) => P + n <= B.Length;
+    public string CStr() { int s = P; while (P < B.Length && B[P] != 0) P++; var r = Encoding.ASCII.GetString(B, s, P - s); P++; return r; }
+}
+
+class Header
+{
+    public uint MetadataSize, FileSize, Version, DataOffset;
+    public byte Endianness;
+    public string UnityVersion = "";
+    public int TargetPlatform;
+    public bool EnableTypeTree;
+    public int TypeCount;
+    public int TypeTableStart;   // offset where per-type entries begin
+
+    public static Header Read(byte[] b)
+    {
+        var r = new BE(b, 0);
+        var h = new Header
+        {
+            MetadataSize = r.U32(),
+            FileSize = r.U32(),
+            Version = r.U32(),
+            DataOffset = r.U32(),
+        };
+        h.Endianness = r.U8();
+        r.P += 3;   // reserved
+        h.UnityVersion = r.CStr();
+        var le = new LE(b, r.P);
+        h.TargetPlatform = le.I32();
+        h.EnableTypeTree = le.U8() != 0;
+        h.TypeCount = le.I32();
+        h.TypeTableStart = le.P;
+        return h;
+    }
+}
+
+class TypeEntry
+{
+    public int ClassId;
+    public bool IsStrippedType;
+    public short ScriptTypeIndex;
+    public byte[]? ScriptId;   // 16 bytes, only for classId < 0 or == 114 (MonoBehaviour)
+    public byte[] OldTypeHash = Array.Empty<byte>();   // 16 bytes
+}
+
+static class Types
+{
+    // Public, Unity-engine-owned class IDs (documented in Unity's own scripting API,
+    // "Class ID Reference") -- not derived from the game's decompiled source, and used
+    // here the same way doc 08 uses public knowledge of the UnityFS container format.
+    public static readonly Dictionary<int, string> Known = new()
+    {
+        {1,"GameObject"},{4,"Transform"},{21,"Material"},{23,"MeshRenderer"},{25,"Renderer"},
+        {28,"Texture2D"},{33,"MeshFilter"},{43,"Mesh"},{48,"Shader"},{83,"AudioClip"},
+        {114,"MonoBehaviour"},{115,"MonoScript"},{128,"Font"},{142,"AssetBundle"},
+        {156,"TerrainData"},{213,"Sprite"},{224,"RectTransform"},
+    };
+}
+
+static class Program
+{
+    static void Main(string[] args)
+    {
+        if (args.Length < 1)
+        {
+            Console.Error.WriteLine("usage: assetprobe <path-to-file-or-KSP_x64_Data-dir> [mode]");
+            Console.Error.WriteLine("  modes: header (default)  typeraw  objects  strings <needle>");
+            Environment.Exit(2);
+        }
+        string target = args[0];
+        string mode = args.Length > 1 ? args[1] : "header";
+
+        var files = Directory.Exists(target)
+            ? Directory.GetFiles(target, "*", SearchOption.TopDirectoryOnly)
+                .Where(f => !f.EndsWith(".resS") && !f.EndsWith(".resource") && !Path.GetFileName(f).Contains('.'))
+                .Concat(Directory.GetFiles(target, "*.assets"))
+                .Distinct().OrderBy(f => f).ToArray()
+            : new[] { target };
+
+        if (mode == "header") { foreach (var f in files) PrintHeader(f); return; }
+        if (mode == "typeraw") { TypeRaw(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "typewalk") { TypeWalk(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "objects") { Objects.Run(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "strings") { Strings.Run(files, args.Length > 2 ? args[2] : "Kerbin"); return; }
+        if (mode == "correlate") { Correlate.Run(files, args.Length > 2 ? args[2] : "Kerbin"); return; }
+        if (mode == "names") { NamedObjects.Run(files, args.Length > 2 ? int.Parse(args[2]) : 28, args.Length > 3 ? args[3] : null); return; }
+    }
+
+    static void PrintHeader(string f)
+    {
+        var b = File.ReadAllBytes(f);
+        var h = Header.Read(b);
+        bool sizeOk = h.FileSize == (uint)b.Length;
+        Console.WriteLine($"{Path.GetFileName(f),-28} len={b.Length,-12} metadataSize={h.MetadataSize,-8} fileSize={h.FileSize,-10} " +
+                           $"[{(sizeOk ? "OK" : "MISMATCH")}] version={h.Version} dataOffset={h.DataOffset} endian={h.Endianness} " +
+                           $"unity=\"{h.UnityVersion}\" platform={h.TargetPlatform} enableTypeTree={h.EnableTypeTree} typeCount={h.TypeCount}");
+    }
+
+    static void TypeWalk(string[] files, string? which)
+    {
+        var f = which != null ? files.First(x => Path.GetFileName(x).Equals(which, StringComparison.OrdinalIgnoreCase)) : files[0];
+        var b = File.ReadAllBytes(f);
+        var h = Header.Read(b);
+        Console.WriteLine($"file={Path.GetFileName(f)} typeTableStart={h.TypeTableStart} typeCount={h.TypeCount}");
+        var le = new LE(b, h.TypeTableStart);
+        for (int i = 0; i < h.TypeCount; i++)
+        {
+            int start = le.P;
+            int classId = le.I32();
+            byte stripped = le.U8();
+            short scriptIdx = le.I16();
+            string extra = "";
+            if (classId == 114)
+            {
+                var hash16 = new byte[16]; Array.Copy(b, le.P, hash16, 0, 16); le.P += 16;
+                extra = " scriptId=" + BitConverter.ToString(hash16).Replace("-", "");
+            }
+            var oldHash = new byte[16]; Array.Copy(b, le.P, oldHash, 0, 16); le.P += 16;
+            Console.WriteLine($"  [{i,3}] @{start,-7} classId={classId,-8} stripped={stripped} scriptIdx={scriptIdx,-5}{extra} oldHash={BitConverter.ToString(oldHash).Replace("-","")}");
+        }
+        Console.WriteLine($"type table ends at {le.P}");
+        int objCount = new LE(b, le.P).I32();
+        Console.WriteLine($"objectCount field @ {le.P} = {objCount}");
+    }
+
+    static void TypeRaw(string[] files, string? which)
+    {
+        var f = which != null ? files.First(x => Path.GetFileName(x).Equals(which, StringComparison.OrdinalIgnoreCase)) : files[0];
+        var b = File.ReadAllBytes(f);
+        var h = Header.Read(b);
+        Console.WriteLine($"file={Path.GetFileName(f)} typeTableStart={h.TypeTableStart} typeCount={h.TypeCount}");
+        var sb = new StringBuilder();
+        int from = h.TypeTableStart, to = Math.Min(b.Length, from + 256);
+        for (int o = from; o < to; o++)
+        {
+            if ((o - from) % 16 == 0) { if (o != from) sb.Append('\n'); sb.Append($"{o,7}: "); }
+            sb.Append(b[o].ToString("X2")).Append(' ');
+        }
+        Console.WriteLine(sb.ToString());
+    }
+}

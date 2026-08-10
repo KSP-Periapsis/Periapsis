@@ -67,8 +67,13 @@ meaningful to a reader who has never played the original.
 
 **Verified facts about these literals** (measured across all `.cfg` files in a reference install):
 
-- The star's data literal is `Sun`. The in-fiction star name that appears in community usage **does not occur
-  anywhere in the data files** — a loader must not look for it.
+- The star's data literal is `Sun`. The in-fiction star name that appears in community usage **never occurs as
+  a `Body`/`Name`/`BodyName`/`PlanetName` value in any `.cfg` file** — a loader must not look for it there.
+  **Correction:** an earlier draft of this line claimed the name "does not occur anywhere in the data files,"
+  which was broader than what had actually been measured (`.cfg` files only). It does occur four times as a
+  `Texture2D` object name in the `KSP_x64_Data/sharedassets9.assets` `SerializedFile` — an artist's decorative
+  name for a scenery structure, not a body-identifier value — so the claim is now scoped to where it was
+  actually checked. See `14-planetary-scene-data.md` §7.2 for the evidence.
 - Body names never appear as node names. They occur only as *values*.
 - Keys observed carrying a body-name value: `Body`, `Name`, `BodyName`, `PlanetName`.
 

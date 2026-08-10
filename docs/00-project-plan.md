@@ -109,8 +109,9 @@ intent and not licence.
 
 ### 1.5 Engineering baseline
 
-- [ ] Repo layout: `sim/` (engine-independent), `data/` (format loaders), `unity/` (presentation),
-      `docs/` (specs), `tools/` (analysis + validation).
+- [x] Repo layout started under clean-room product root **`Periapsis/`**: `data/` (loaders),
+      `tools/Validate/`, `tests/`, `docs/` (spec copies). Future: `sim/`, `unity/` beside `data/`.
+      (Monorepo `format-docs/` remains the RE/spec workshop; implementers use `Periapsis/` only.)
 - [ ] `sim/` in C#, with **zero references to UnityEngine types**. Enforced by a CI check, not by intent.
 - [ ] Unity **6** (latest), not the original's 2019.4 engine. Record the exact version; upgrades are a
       deliberate decision, not drift.
@@ -221,9 +222,8 @@ intent and not licence.
       `02` §8.12.
 - [x] **Mesh sub-tag 20** — bone-weight block (not vertex colour); empty when `vertexCount = 0` (`02` §8.2.2).
 - [ ] Shader index → name for the 13 unmapped old-format indices.
-- [ ] Write / merge the real `.mu` loader into main product `data/` (clean-room `MuReader` is a candidate).
-      Done when it consumes all 702 files with zero unknown tags and zero unconsumed bytes. Current bar:
-      **701/702**; sole residual `decouplerRadialHDM.mu` (`02` §8.9).
+- [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). Current bar **701/702**;
+      sole residual `decouplerRadialHDM.mu` (`02` §8.9). Done for 702/702 when that residual closes.
 
 ### 2.3 Remaining formats
 
@@ -271,7 +271,10 @@ material, which is why it should come from textbooks.
 **Requirements surface:** `09-simulation-core.md` (rev.2). Pure contracts and equations; no `sim/` code yet.
 Body \(\mu/R/R_{\mathrm{SOI}}\) tables are **not** in GameData text nor as plaintext field/value pairs in
 scanned Unity assets (`09` §1.2.1). Residual extraction path: Unity `PSystemBody` serialisation or
-behavioural dump.
+behavioural dump. The `SerializedFile` container that would hold `PSystemBody`'s serialised fields is now
+specified (`14-planetary-scene-data.md`) — object table validated at zero anomalies across 39 files — but
+locating the specific `MonoBehaviour` objects and decoding their field layout (blocked on `enableTypeTree =
+false`, `14` §3 and §8 item 2) has not been done.
 
 ### 3.1 Coordinates and frames
 
@@ -431,7 +434,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
 | GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
-| Stock body catalogue not extractable from GameData text (`09` Q1) | **high for M3** | SerializedFile parse of `sharedassets0/9`, or observation dump, or independent system (Q10) |
+| Stock body catalogue not extractable from GameData text (`09` Q1) | **high for M3** | `SerializedFile` container now specified (`14`, zero anomalies across 39 files); locating the actual `CelestialBody`/PQS component objects inside it is the remaining step, or observation dump, or independent system (Q10) |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
 | Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |
@@ -474,8 +477,12 @@ The legitimate channel for everything the data files don't state. Runs continuou
       Clean-room reader already at **701/702** (`02` draft 9).
 - [x] 6. Check whether `.craft` and `.sfs` use config-container syntax — yes; collapsed into `01` (§2.3).
 - [x] 7. Animation (tag 2) and skinned mesh (tag 9) **layouts** decoded — runtime still open under loader / M5.
-- [ ] 11. **Extract body numeric catalogue** — SerializedFile parse of `sharedassets0/9` (or observation
-      dump); without \(\mu, R, R_{\mathrm{SOI}}\) stock-flight acceptance cannot close.
+- [x]/[ ] 11. **Extract body numeric catalogue** — `SerializedFile` container format specified and
+      corpus-validated (`14-planetary-scene-data.md`): header/type-table/object-table, zero anomalies across
+      39 `KSP_x64_Data/*.assets`/`level*` files. Scaled-space and PQS surface **textures** located by name in
+      `sharedassets0/2/9.assets`. Still open: finding the actual `CelestialBody`/PQS `MonoBehaviour` objects
+      and reading their numeric fields — `14` §8 items 1–2. Without that, \(\mu, R, R_{\mathrm{SOI}}\)
+      stock-flight acceptance still cannot close.
 - [ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
       (synthetic bodies until item 11).
 - [x] 13. **Phase 3 requirements skeleton** — `10-presentation-layer.md`: adapter, 27 shaders, UI functions,

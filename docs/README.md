@@ -11,8 +11,8 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 ## Status
 
-**Pre-implementation.** No engine code exists yet. Current work is the data layer — specifying the file
-formats a reference install uses, so that an independent engine can read them.
+**Specs + clean-room product underway.** Format documentation and RE tooling live here (`docs/`).
+Implementation lives alongside it in this same repo (`data/`, `sim/`, `unity/`, `tools/`) — clean-room only.
 
 | Format / layer | State |
 |---|---|
@@ -23,6 +23,7 @@ formats a reference install uses, so that an independent engine can read them.
 | Archives (`.ksp`) | Unity AssetBundles; directory reader 219/228; node payloads not yet parsed |
 | **Simulation core (Phase 2)** | **Requirements skeleton** in `09` — contracts and textbook maths; no `sim/` code yet |
 | **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; no `unity/` code yet |
+| Scene data / planetary textures (`KSP_x64_Data/*.assets`) | **Container specified.** `SerializedFile` header/type-table/object-table validated at zero anomalies across 39 files (`14`); locating compiled body/PQS component data and reading texture pixel bytes are still open |
 
 ---
 
@@ -47,6 +48,7 @@ Read in this order.
 | 11 | [`11-behavioural-observation.md`](11-behavioural-observation.md) | How behavioural knowledge enters; promotion into specs |
 | 12 | [`12-moddability.md`](12-moddability.md) | Phase 4: content, patches, plugins, runtime options |
 | 13 | [`13-validation-harness.md`](13-validation-harness.md) | Corpus validation CLI/profiles/exit codes |
+| 14 | [`14-planetary-scene-data.md`](14-planetary-scene-data.md) | Unity `SerializedFile` scene data (`KSP_x64_Data/`): header/type-table/object-table, and where body-surface and scaled-space textures live |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
 
 ---
