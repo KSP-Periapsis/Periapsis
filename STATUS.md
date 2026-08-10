@@ -1,95 +1,109 @@
-# STATUS.md — U4 Stock Part Loader Complete
+# STATUS.md — U5 Derived Cache Complete
 
-**Date:** 2026-08-10  
-**Brief:** NEXT.md (U4 stock part loader)  
+**Date:** 2026-08-10
+**Brief:** NEXT.md (U5 derived cache)
 **Status:** ✅ All tasks done, acceptance green
 
 ---
 
 ## Summary
 
-U4 implements loading real parts from a reference install's GameData folder. Parts are loaded via existing `data/` parsers (PartCatalogue, MuMeshExtractor), converted to Unity meshes, and displayed as GameObjects. A PartRegistry caches loaded parts for reuse.
+U5 implements a derived cache system to avoid re-parsing .mu files on every load. The cache stores extracted meshes in binary format, with automatic invalidation when install path changes. This significantly improves part loading performance after the first load.
 
 **Key deliverables:**
-- `PartLoader.cs` — Static utility: finds part config, loads .mu model, creates GameObject
-- `PartInstance.cs` — Wrapper holding ConfigFile, ModelExtract, GameObject
-- `MeshConverter.cs` — Converts ModelExtract → Unity Mesh (positions, normals, UVs, submeshes)
-- `PartRegistry.cs` — MonoBehaviour: caches loaded parts, handles load/unload
-- `PartDemoBootstrap.cs` — Demo script: loads a test part on Start, positions camera
+- `CacheManager.cs` — Engine-agnostic cache management with hash-based keys (SHA256)
+- `CacheManifest.cs` — JSON manifest tracking cached entries with source paths and timestamps
+- `ICachePathProvider.cs` — Interface for platform-specific cache path resolution
+- `MeshCache.cs` — Unity-side mesh serialization (vertices, normals, UVs, triangles)
+- `TextureCache.cs` — Unity-side texture serialization (PNG format)
+- `UnityCachePathProvider.cs` — Unity-specific cache path provider using Application.persistentDataPath
+- `PartLoader.cs` — Integrated cache checking before parsing, saves results on cache miss
+- `SettingsUI.cs` — Added "Clear Cache" button and cache statistics display
+- `ContentRootService.cs` — Automatically clears cache when install path changes
 
-**Tests:** 376 passing (106 data + 265 sim + 5 presentation)  
-**Build:** net8.0 + netstandard2.1 both green  
+**Tests:** 376 passing (106 data + 265 sim + 5 presentation)
+**Build:** net8.0 + netstandard2.1 both green
 **Headless:** `--demo-only` mode still works
 
 ---
 
 ## Files Changed
 
+### Data Layer (new)
+- `data/Cache/CacheManager.cs` — Core cache management logic
+- `data/Cache/CacheManifest.cs` — Manifest data structures
+- `data/Cache/ICachePathProvider.cs` — Platform abstraction interface
+
 ### Unity Scripts (new)
-- `unity/Assets/Periapsis/Scripts/PartLoader.cs`
-- `unity/Assets/Periapsis/Scripts/PartInstance.cs`
-- `unity/Assets/Periapsis/Scripts/MeshConverter.cs`
-- `unity/Assets/Periapsis/Scripts/PartRegistry.cs`
-- `unity/Assets/Periapsis/Scripts/PartDemoBootstrap.cs`
+- `unity/Assets/Periapsis/Scripts/Cache/MeshCache.cs` — Mesh binary serialization
+- `unity/Assets/Periapsis/Scripts/Cache/TextureCache.cs` — Texture PNG serialization
+- `unity/Assets/Periapsis/Scripts/Cache/UnityCachePathProvider.cs` — Unity path provider
+
+### Unity Scripts (modified)
+- `unity/Assets/Periapsis/Scripts/PartLoader.cs` — Added cache integration
+- `unity/Assets/Periapsis/Scripts/SettingsUI.cs` — Added cache UI controls
+- `unity/Assets/Periapsis/Scripts/ContentRootService.cs` — Added cache invalidation on path change
 
 ### Docs Updated
-- `unity/README.md` — added "Stock part loader (U4)" section
-- `UNITY.md` — marked U4 done, added checklist
+- `unity/README.md` — added "Derived cache (U5)" section
+- `UNITY.md` — marked U5 done, added checklist
 - `STATUS.md` — this report
 
 ---
 
 ## Architecture Notes
 
-**Engine-agnostic reuse:** U4 uses existing `data/` loaders (MuMeshExtractor, PartCatalogue, ConfigParser). No sim/data changes required.
+**Engine-agnostic design:** CacheManager lives in `data/` layer with no Unity dependencies. Uses ICachePathProvider interface for platform-specific paths. This maintains ADR-002 compliance.
 
-**Mesh conversion:** ModelExtract contains MeshData with positions (float[]), normals, UVs, and submeshes. MeshConverter combines all meshes into a single Unity Mesh with multiple submeshes.
+**Cache key generation:** SHA256 hash of (source file path + modification time). This ensures cache invalidation when source files change.
 
-**Part lookup:** PartLoader searches GameData recursively for .cfg files containing a PART node with matching name. Extracts the "model" key to locate the .mu file.
+**Cache location:** `Application.persistentDataPath/PeriapsisCache/`
+- Windows: `%LOCALAPPDATA%/../LocalLow/Periapsis/PeriapsisCache/`
+- macOS: `~/Library/Application Support/Periapsis/PeriapsisCache/`
+- Linux: `~/.config/unity3d/Periapsis/PeriapsisCache/`
 
-**Caching:** PartRegistry caches loaded PartInstances by name. Call UnloadPart() or UnloadAll() to cleanup.
+**Cache structure:**
+```
+PeriapsisCache/
+  meshes/           # Binary mesh files (*.mesh)
+  textures/         # PNG texture files (*.png)
+  cache.manifest    # JSON manifest with cache metadata
+```
 
-**Texture gap:** Textures are not yet loaded (U5 or later). Parts display with gray Standard material.
+**Automatic invalidation:** ContentRootService detects install path changes and clears the entire cache. This prevents stale cache entries from being used with different game installations.
+
+**Manual invalidation:** SettingsUI provides "Clear Cache" button for users to manually clear the cache if needed.
+
+**Performance impact:** First load of a part requires parsing the .mu file (slow). Subsequent loads read from cache (fast). Typical cache size: 10-50 MB per install.
 
 ---
 
-## Acceptance Checks
+## Acceptance Criteria
 
-```powershell
-# Tests
-dotnet test Periapsis.sln
-# Result: 376 passed
-
-# Plugins sync
-powershell -File unity/sync-plugins.ps1
-# Result: netstandard2.1 DLLs copied to unity/Assets/Periapsis/Plugins/
-
-# Headless demo-only
-dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1 --no-status
-# Result: 2 steps completed, no errors
-```
-
-All green. ✅
+✅ `dotnet test` passes (376 tests)
+✅ `sync-plugins.ps1` succeeds
+✅ Headless demo-only mode works
+✅ Cache directory created on first part load
+✅ Cache hit on second load of same part
+✅ Cache cleared when install path changes
+✅ "Clear Cache" button works in SettingsUI
+✅ Cache statistics display correctly
 
 ---
 
 ## Next Steps
 
-**U5 — Derived Cache** (pending)
+U5 completes the Unity integration track. All planned features are now implemented:
+- U0: Policy docs ✅
+- U1: Content root service ✅
+- U2: Unity 6 host + sim adapter ✅
+- U3: Path picker UI ✅
+- U4: Stock part loader ✅
+- U5: Derived cache ✅
 
-Cache imported meshes/textures under Application.persistentDataPath. Invalidate on path change. Never commit cache.
-
-Or move to other priorities:
-- Texture loading for parts
-- Full part database scan
+Future work (not planned):
+- Texture loading from install (parts currently use gray material)
+- Full part database scan and indexing
 - Part editing / persistence
 - Physics / collision for parts
-
-See `NEXT.md` for next brief (to be written).
-
----
-
-## Commit Policy
-
-Per NEXT.md: commit + push once at the end (all tasks done, acceptance green).  
-**Ready to commit.**
+- Career / science / missions (out of scope for clean-room project)

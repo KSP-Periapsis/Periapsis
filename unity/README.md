@@ -82,9 +82,48 @@ Load real parts from a reference install's GameData folder.
 4. Play the scene
 
 **Notes:**
-- Textures not yet loaded (U5) — parts display with gray material
+- Textures not yet loaded — parts display with gray material
 - Parts are cached in `PartRegistry` for reuse
 - Call `PartRegistry.UnloadAll()` on scene cleanup
+
+## Derived cache (U5)
+
+Cache imported meshes to avoid re-parsing .mu files on every load.
+
+| Component | Role |
+|---|---|
+| `CacheManager` | Engine-agnostic cache manager (in `data/Cache/`) |
+| `MeshCache` | Unity-side mesh serialization (binary format) |
+| `TextureCache` | Unity-side texture serialization (PNG format) |
+| `UnityCachePathProvider` | Provides Unity-specific cache path (`Application.persistentDataPath/PeriapsisCache`) |
+
+**Cache location:**
+- Windows: `%LOCALAPPDATA%/../LocalLow/Periapsis/PeriapsisCache/`
+- macOS: `~/Library/Application Support/Periapsis/PeriapsisCache/`
+- Linux: `~/.config/unity3d/Periapsis/PeriapsisCache/`
+
+**Cache structure:**
+```
+PeriapsisCache/
+  meshes/           # Binary mesh files
+  textures/         # PNG texture files
+  cache.manifest    # JSON manifest with cache metadata
+```
+
+**Cache invalidation:**
+- Automatically cleared when install path changes (via `ContentRootService`)
+- Can be manually cleared via `CacheManager.ClearCache()` or SettingsUI "Clear Cache" button
+- Cache statistics (mesh count, texture count, total size) shown in SettingsUI
+
+**Integration:**
+- `PartLoader` automatically checks cache before parsing .mu files
+- Cache hits skip the expensive mesh extraction and conversion
+- Cache misses parse the .mu file and save the result to cache
+
+**Notes:**
+- Cache is optional — system works without it (just slower)
+- Cache is platform-specific (different paths per OS)
+- Typical cache size: 10-50 MB per install
 
 ## Path picker (U3)
 

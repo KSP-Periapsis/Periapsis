@@ -1,16 +1,19 @@
 using UnityEngine;
 using UnityEngine.UI;
 using Periapsis.Data.Content;
+using Periapsis.Data.Cache;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// In-game settings overlay (pause menu). Accessible from FreePlay via ESC or button.
     /// Provides install path config: browse, validate, save, clear, demo-only fallback.
+    /// Also displays cache statistics and provides cache clear functionality.
     /// </summary>
     public class SettingsUI : MonoBehaviour
     {
         private ContentRootService _service;
+        private CacheManager _cacheManager;
         private string _currentPath = "";
         private InstallValidationResult _lastValidation;
         private bool _isVisible;
@@ -20,6 +23,7 @@ namespace Periapsis.UnityIntegration
         private Text _pathLabel;
         private InputField _pathInput;
         private Text _statusText;
+        private Text _cacheStatsText;
 
         void Start()
         {
@@ -29,6 +33,8 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning("[Periapsis] SettingsUI requires ContentRootService in scene.");
                 return;
             }
+
+            _cacheManager = _service.CacheManager;
 
             BuildUI();
             _panel.SetActive(false);
@@ -63,7 +69,7 @@ namespace Periapsis.UnityIntegration
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Panel (centered)
-            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(600, 400));
+            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(600, 500));
             var layout = _panel.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(20, 20, 20, 20);
             layout.spacing = 10;
@@ -115,6 +121,15 @@ namespace Periapsis.UnityIntegration
             _statusText = CreateText(layout.transform, "StatusText", "", 14, FontStyle.Normal);
             _statusText.alignment = TextAnchor.MiddleLeft;
 
+            // Cache section title
+            var cacheTitle = CreateText(layout.transform, "CacheTitle", "Derived Cache", 18, FontStyle.Bold);
+            cacheTitle.alignment = TextAnchor.MiddleLeft;
+
+            // Cache statistics text
+            _cacheStatsText = CreateText(layout.transform, "CacheStatsText", "Cache: (not initialized)", 14, FontStyle.Normal);
+            _cacheStatsText.alignment = TextAnchor.MiddleLeft;
+            _cacheStatsText.color = Color.gray;
+
             // Button row
             var buttonRow = new GameObject("ButtonRow");
             buttonRow.transform.SetParent(layout.transform, false);
@@ -129,6 +144,8 @@ namespace Periapsis.UnityIntegration
             saveButton.onClick.AddListener(OnSave);
             var clearButton = CreateButton(rowLayout.transform, "ClearButton", "Clear");
             clearButton.onClick.AddListener(OnClear);
+            var clearCacheButton = CreateButton(rowLayout.transform, "ClearCacheButton", "Clear Cache");
+            clearCacheButton.onClick.AddListener(OnClearCache);
             var closeButton = CreateButton(rowLayout.transform, "CloseButton", "Close");
             closeButton.onClick.AddListener(() => Toggle());
         }
@@ -142,6 +159,19 @@ namespace Periapsis.UnityIntegration
                 ? "Current: (demo-only)"
                 : $"Current: {_currentPath}";
             OnValidate();
+            UpdateCacheStats();
+        }
+
+        private void UpdateCacheStats()
+        {
+            if (_cacheManager == null)
+            {
+                _cacheStatsText.text = "Cache: (not initialized)";
+                return;
+            }
+
+            var stats = _cacheManager.GetStatistics();
+            _cacheStatsText.text = $"Meshes: {stats.MeshCount} | Textures: {stats.TextureCount} | Size: {stats.TotalSizeMB:F2} MB";
         }
 
         private void OnBrowse()
@@ -203,6 +233,19 @@ namespace Periapsis.UnityIntegration
             _pathInput.text = "";
             _currentPath = "";
             RefreshFromSettings();
+        }
+
+        private void OnClearCache()
+        {
+            if (_cacheManager == null)
+            {
+                Debug.LogWarning("[Periapsis] CacheManager not available.");
+                return;
+            }
+
+            _cacheManager.ClearCache();
+            Debug.Log("[Periapsis] Cache cleared.");
+            UpdateCacheStats();
         }
 
         // UI helpers (same as PathPickerUI)

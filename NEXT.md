@@ -1,107 +1,144 @@
-# NEXT.md — U4 Stock Part Loader
+# NEXT.md — U5 Derived Cache
 
-**Goal:** Load real parts from the reference install's GameData folder and display them in Unity.
+## Goal
 
-**Scope:**
-- Read part configs (PART nodes) from GameData
-- Load .mu model files (meshes + materials)
-- Instantiate Unity GameObjects with MeshFilter/MeshRenderer
-- Create a PartRegistry MonoBehaviour for managing loaded parts
-- Demo: load one part and display it in a test scene
+Implement a derived cache system for imported meshes and textures. The cache stores processed assets under `Application.persistentDataPath` to avoid re-parsing `.mu` files and re-importing textures on every load.
 
-**Out of scope:**
-- Texture loading (U5 or later)
-- Full part database scan (just load what's requested)
-- Part editing / persistence
-- Physics / collision (just visual for now)
+## Scope
 
-**Acceptance:**
-- `dotnet test` passes (376 tests)
-- `sync-plugins.ps1` succeeds
-- Headless demo-only mode works
-- Unity test scene shows a loaded part mesh
+### In scope
+- Cache directory structure under `Application.persistentDataPath/PeriapsisCache/`
+- Cache key generation (hash of source file path + modification time)
+- Mesh cache: serialize Unity Mesh to binary format
+- Texture cache: save imported textures as PNG files
+- Cache invalidation on install path change
+- Cache clear button in SettingsUI
+- Cache statistics display (count, size)
 
-**Commit policy:** commit + push once at the end (all tasks done, acceptance green).
+### Out of scope
+- Texture loading from install (still U4 gap)
+- Full part database pre-caching
+- Cache compression
+- Cross-platform cache sharing
 
----
+## Architecture
 
-## Task A: PartLoader utility (Unity-side)
+### Cache location
+```
+Application.persistentDataPath/PeriapsisCache/
+  ├── meshes/
+  │   └── {hash}.mesh.bin
+  ├── textures/
+  │   └── {hash}.png
+  └── cache.manifest.json
+```
 
-Create `unity/Assets/Periapsis/Scripts/PartLoader.cs`:
-- Static utility class for loading parts
-- `LoadPart(string partName, string gameDataPath)` → returns PartInstance
-- Uses existing `data/` loaders (PartConfig, MuModel)
-- Converts MuModel → Unity Mesh (vertex positions, normals, triangles)
-- Creates GameObject with MeshFilter + MeshRenderer
+### Cache key
+```
+hash = SHA256(sourceFilePath + "|" + fileModificationTime)
+```
 
-**Dependencies:** None (pure utility)
+### Cache manifest
+```json
+{
+  "version": 1,
+  "installPath": "C:/Games/KSP",
+  "entries": [
+    {
+      "key": "abc123...",
+      "sourcePath": "GameData/Squad/Parts/...",
+      "sourceModTime": "2024-01-15T10:30:00Z",
+      "cachePath": "meshes/abc123.mesh.bin",
+      "type": "mesh"
+    }
+  ]
+}
+```
 
----
+### Invalidation
+- When install path changes, delete entire cache directory
+- When clear button pressed, delete entire cache directory
+- On load, verify source file still exists and mod time matches
 
-## Task B: PartInstance + MeshConverter
+## Tasks
 
-Create `unity/Assets/Periapsis/Scripts/PartInstance.cs`:
-- Wrapper class holding the loaded part GameObject
-- Properties: PartConfig, MuModel, GameObject
-- Methods: Show(), Hide(), Destroy()
+### Task A: CacheManager (engine-agnostic)
+Create `data/Cache/CacheManager.cs`:
+- `GetCachePath()` → returns `Application.persistentDataPath/PeriapsisCache/`
+- `GetMeshCachePath(hash)` → returns full path for mesh cache file
+- `GetTextureCachePath(hash)` → returns full path for texture cache file
+- `GenerateCacheKey(sourcePath)` → returns SHA256 hash
+- `ClearCache()` → deletes entire cache directory
+- `GetCacheStatistics()` → returns entry count and total size
 
-Create `unity/Assets/Periapsis/Scripts/MeshConverter.cs`:
-- Static utility: `ConvertToUnityMesh(MuModel model)` → UnityEngine.Mesh
-- Maps vertex positions, normals, UVs, triangle indices
-- Handles submeshes (one per material)
+**Note:** This lives in `data/` but uses `Application.persistentDataPath` via an injected path provider interface to maintain engine-agnostic design.
 
-**Dependencies:** Task A (uses PartLoader output)
+### Task B: MeshCache (Unity-side)
+Create `unity/Assets/Periapsis/Scripts/MeshCache.cs`:
+- `SaveMesh(hash, mesh)` → serializes Unity Mesh to binary
+- `LoadMesh(hash)` → deserializes binary to Unity Mesh
+- Uses Unity's Mesh serialization (vertices, normals, UVs, triangles)
 
----
+### Task C: TextureCache (Unity-side)
+Create `unity/Assets/Periapsis/Scripts/TextureCache.cs`:
+- `SaveTexture(hash, texture)` → saves Texture2D as PNG
+- `LoadTexture(hash)` → loads PNG to Texture2D
+- Note: Texture loading from install still not implemented (future work)
 
-## Task C: PartRegistry MonoBehaviour
+### Task D: Integrate with PartLoader
+Modify `unity/Assets/Periapsis/Scripts/PartLoader.cs`:
+- Check mesh cache before parsing `.mu`
+- Save to mesh cache after parsing
+- Add cache hit/miss logging
 
-Create `unity/Assets/Periapsis/Scripts/PartRegistry.cs`:
-- MonoBehaviour that manages loaded parts
-- Dictionary<string, PartInstance> for caching
-- `LoadPart(string partName)` → loads or returns cached instance
-- `UnloadPart(string partName)` → destroys and removes from cache
-- `UnloadAll()` → cleanup
+### Task E: Cache UI
+Modify `unity/Assets/Periapsis/Scripts/SettingsUI.cs`:
+- Add "Clear Cache" button
+- Add cache statistics display (entry count, total size in MB)
+- Wire up to CacheManager.ClearCache()
 
-**Dependencies:** Tasks A, B
+### Task F: Cache invalidation
+Modify `unity/Assets/Periapsis/Scripts/ContentRootService.cs`:
+- When install path changes, call CacheManager.ClearCache()
+- Update cache manifest with new install path
 
----
-
-## Task D: Demo scene + docs
-
-Create `unity/Assets/Periapsis/Scenes/PartDemo.unity`:
-- Empty scene with PartRegistry + camera + light
-- Script to load a test part on Start() (e.g., "probe-stack-point")
-- Position camera to view the part
-
+### Task G: Documentation
 Update `unity/README.md`:
-- Document PartLoader, PartInstance, PartRegistry
-- Explain how to run PartDemo scene
-- Note: textures not yet loaded (U5)
+- Add "Derived Cache (U5)" section
+- Document cache location, invalidation, clear button
+- Note cache size is typically 10-50 MB per install
 
 Update `STATUS.md`:
-- Mark U4 complete
-- List deliverables
+- Mark U5 complete
+- Update test counts
 
-**Dependencies:** Tasks A, B, C
+## Acceptance Criteria
 
----
+```powershell
+# All existing tests pass
+dotnet test Periapsis.sln
 
-## Execution order
+# Plugins sync works
+powershell -File unity/sync-plugins.ps1
 
-1. Task A (PartLoader)
-2. Task B (PartInstance + MeshConverter)
-3. Task C (PartRegistry)
-4. Task D (Demo scene + docs)
-5. Acceptance checks
-6. Commit + push
+# Headless still works
+dotnet run --project tools/Headless -- --demo-only --steps 2 --dt 1 --no-status
+```
 
----
+Manual testing (requires Unity Editor):
+1. Load a part → verify mesh cache file created
+2. Load same part again → verify cache hit (no re-parse)
+3. Change install path → verify cache cleared
+4. Click "Clear Cache" button → verify cache directory deleted
+5. Verify cache statistics display correctly
+
+## Commit Policy
+
+Commit + push once at the end (all tasks done, acceptance green).
 
 ## Notes
 
-- Use existing `data/Model/MuReader.cs` for .mu parsing
-- Use existing `data/Parts/PartCatalogue.cs` for PART config parsing
-- Mesh conversion: MuModel uses left-handed coords, Unity uses left-handed (no flip needed)
-- For demo, hardcode a part name that exists in typical KSP installs (e.g., "probe-stack-point")
-- If no reference install configured, PartRegistry should handle gracefully (log warning, no crash)
+- This is the final U-series task
+- After U5, we can move to texture loading, physics, or other features
+- Cache is optional — system works without it (just slower)
+- Cache is platform-specific (different persistentDataPath per OS)

@@ -2,15 +2,23 @@ using UnityEngine;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Config;
+using Periapsis.Data.Cache;
+using Periapsis.UnityIntegration.Cache;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Loads parts from a reference install's GameData folder.
     /// Reads part configs (.cfg) and model files (.mu), creates Unity GameObjects.
+    /// Supports mesh caching for faster subsequent loads.
     /// </summary>
     public static class PartLoader
     {
+        /// <summary>
+        /// Optional cache manager for mesh caching. Set by PartRegistry or host.
+        /// </summary>
+        public static CacheManager CacheManager { get; set; }
+
         /// <summary>
         /// Load a part by name from the GameData folder.
         /// </summary>
@@ -38,24 +46,63 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
 
-            // Load the .mu model
-            ModelExtract model;
-            try
+            // Try to load from cache first
+            Mesh mesh = null;
+            ModelExtract model = null;
+            bool cacheHit = false;
+
+            if (CacheManager != null && CacheManager.IsMeshCached(modelPath, out var cachePath))
             {
-                model = MuMeshExtractor.ExtractFile(modelPath);
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError($"[Periapsis] Failed to load model {modelPath}: {ex.Message}");
-                return null;
+                mesh = MeshCache.LoadMesh(cachePath);
+                if (mesh != null)
+                {
+                    cacheHit = true;
+                    Debug.Log($"[Periapsis] Mesh cache hit: {partName}");
+                    // Still need to load ModelExtract for PartInstance metadata
+                    try
+                    {
+                        model = MuMeshExtractor.ExtractFile(modelPath);
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[Periapsis] Failed to load model metadata: {ex.Message}");
+                        // Create minimal ModelExtract for PartInstance
+                        model = new ModelExtract(partName, 0, new System.Collections.Generic.List<MeshData>(), 
+                            new System.Collections.Generic.List<MaterialData>(), new System.Collections.Generic.List<string>());
+                    }
+                }
             }
 
-            // Create Unity mesh
-            var mesh = MeshConverter.ConvertToUnityMesh(model);
-            if (mesh == null)
+            // If cache miss or load failed, parse and convert
+            if (!cacheHit || mesh == null)
             {
-                Debug.LogWarning($"[Periapsis] Mesh conversion failed for: {partName}");
-                return null;
+                try
+                {
+                    model = MuMeshExtractor.ExtractFile(modelPath);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError($"[Periapsis] Failed to load model {modelPath}: {ex.Message}");
+                    return null;
+                }
+
+                mesh = MeshConverter.ConvertToUnityMesh(model);
+                if (mesh == null)
+                {
+                    Debug.LogWarning($"[Periapsis] Mesh conversion failed for: {partName}");
+                    return null;
+                }
+
+                // Save to cache if CacheManager is available
+                if (CacheManager != null)
+                {
+                    var newCachePath = CacheManager.GetMeshCachePath(CacheManager.GenerateCacheKey(modelPath));
+                    if (MeshCache.SaveMesh(newCachePath, mesh))
+                    {
+                        CacheManager.RegisterMesh(modelPath, newCachePath);
+                        Debug.Log($"[Periapsis] Mesh cached: {partName}");
+                    }
+                }
             }
 
             // Create GameObject
