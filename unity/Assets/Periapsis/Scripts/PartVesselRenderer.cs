@@ -153,6 +153,10 @@ namespace Periapsis.UnityIntegration
                         _vesselParts[i] = go;
                         RemoveFallback(i);
 
+                        // Marks the loaded part double-click-focusable (SolarSystemCamera
+                        // finds it by screen-space position, not a collider — see FocusTarget).
+                        FocusTarget.EnsureOn(go, bodyId: -1);
+
                         go.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
                         go.transform.localRotation = Quaternion.LookRotation(
                             SimToUnityDir(vessel.CameraLocalForward),
@@ -212,8 +216,9 @@ namespace Periapsis.UnityIntegration
                 if (renderer != null)
                     renderer.material.color = Color.cyan;
 
-                var col = go.GetComponent<Collider>();
-                if (col != null) Destroy(col);
+                // Marks this fallback cube double-click-focusable (SolarSystemCamera finds it
+                // by screen-space position, not a collider — see FocusTarget).
+                FocusTarget.EnsureOn(go, bodyId: -1);
 
                 go.transform.localScale = Vector3.one * 2f;
 

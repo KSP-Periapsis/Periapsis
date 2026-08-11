@@ -10,7 +10,8 @@ namespace Periapsis.UnityIntegration
     /// Free-flying solar system camera with body focus selection.
     /// Orbits around a focused body, with adaptive speed based on distance.
     /// Controls: right-click-drag or WASD/arrow keys to aim, scroll or Q/E/PageUp/PageDown
-    /// to zoom, 1/2/3 to focus Sun/Earth/Moon, 0 to follow the vessel.
+    /// to zoom, 1/2/3 to focus Sun/Earth/Moon, 0 to follow the vessel, double-click a body
+    /// or the vessel to focus it directly.
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
@@ -42,6 +43,19 @@ namespace Periapsis.UnityIntegration
 
         [Tooltip("Keyboard zoom speed (fraction of current distance per second) for Page Up/Down or Q/E.")]
         public float keyboardZoomSpeed = 1f;
+
+        [Header("Double-click focus")]
+        [Tooltip("Max seconds between clicks to count as a double-click.")]
+        public float doubleClickMaxInterval = 0.35f;
+
+        [Tooltip("Max screen-pixel drift between clicks to still count as a double-click.")]
+        public float doubleClickMaxPixelDrift = 12f;
+
+        [Tooltip("Max screen-pixel distance from the click for a focus target to count as hit.")]
+        public float focusClickPixelTolerance = 40f;
+
+        private float _lastLeftClickTime = -10f;
+        private Vector2 _lastLeftClickPos;
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -83,6 +97,24 @@ namespace Periapsis.UnityIntegration
                 distance = Mathf.Clamp(distance, 0.5f, 1e6f);
             }
 
+            // Double-click a body or the vessel to focus it directly.
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                var pos = mouse.position.ReadValue();
+                var now = Time.time;
+                if (now - _lastLeftClickTime <= doubleClickMaxInterval &&
+                    (pos - _lastLeftClickPos).magnitude <= doubleClickMaxPixelDrift)
+                {
+                    TryFocusAt(pos);
+                    _lastLeftClickTime = -10f; // consumed — a third click starts a fresh pair
+                }
+                else
+                {
+                    _lastLeftClickTime = now;
+                    _lastLeftClickPos = pos;
+                }
+            }
+
             if (keyboard != null)
             {
                 // Number keys to switch focus body.
@@ -115,6 +147,39 @@ namespace Periapsis.UnityIntegration
                     distance = Mathf.Clamp(distance, 0.5f, 1e6f);
                 }
             }
+        }
+
+        /// <summary>
+        /// Finds whichever <see cref="FocusTarget"/>'s screen-projected position is closest to
+        /// the click, within <see cref="focusClickPixelTolerance"/>, and switches focus to it
+        /// — same effect as pressing the matching number key. A 3D raycast against each
+        /// target's collider would need the Moon (a handful of pixels across from the default
+        /// view) to be hit almost exactly; comparing screen positions is forgiving regardless
+        /// of how small or far away the target currently looks.
+        /// </summary>
+        private void TryFocusAt(Vector2 screenPos)
+        {
+            if (_camera == null) return;
+
+            var targets = FindObjectsByType<FocusTarget>(FindObjectsSortMode.None);
+            FocusTarget best = null;
+            var bestSqrDist = float.MaxValue;
+
+            foreach (var target in targets)
+            {
+                var screenPoint = _camera.WorldToScreenPoint(target.transform.position);
+                if (screenPoint.z <= 0f) continue; // behind the camera
+
+                var sqrDist = ((Vector2)screenPoint - screenPos).sqrMagnitude;
+                if (sqrDist < bestSqrDist)
+                {
+                    bestSqrDist = sqrDist;
+                    best = target;
+                }
+            }
+
+            if (best != null && bestSqrDist <= focusClickPixelTolerance * focusClickPixelTolerance)
+                focusBodyId = best.bodyId;
         }
 
         private void UpdateOrigin()

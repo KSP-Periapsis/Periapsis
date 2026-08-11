@@ -20,11 +20,11 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
-            GUILayout.BeginArea(new Rect(10, 10, 380, 120));
+            GUILayout.BeginArea(new Rect(10, 10, 380, 140));
             GUILayout.Label($"UT: {frame.UniversalTime:F1} s");
             GUILayout.Label($"Bodies: {frame.Bodies.Count}");
             GUILayout.Label($"Vessels: {frame.Vessels.Count}");
-            GUILayout.Label($"Focus: {GetFocusLabel()}  [1/2/3/0 to switch]");
+            GUILayout.Label($"Focus: {GetFocusLabel()}  [1/2/3/0, or double-click a body/vessel]");
             GUILayout.Label("Aim: right-drag or WASD/arrows — Zoom: scroll or Q/E");
             GUILayout.EndArea();
         }

@@ -34,6 +34,11 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg).")]
         public string bodiesFileName = "demo-bodies.cfg";
 
+        [Tooltip("Load real part models for the vessel (PartVesselRenderer) instead of a " +
+                 "plain placeholder cube (PlaceholderRenderer). Off for FreePlay for now — " +
+                 "real part loading in this scene is deferred, not removed.")]
+        public bool loadRealParts = false;
+
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
 
@@ -101,15 +106,23 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Ensure PartVesselRenderer, BodyRenderer, OrbitLineRenderer, and SolarSystemCamera exist.
+        /// Ensure a vessel renderer (real parts or placeholder, per <see cref="loadRealParts"/>),
+        /// BodyRenderer, OrbitLineRenderer, and SolarSystemCamera exist.
         /// </summary>
         private void EnsureRenderer()
         {
-            var renderer = GetComponent<PartVesselRenderer>();
-            if (renderer == null)
+            if (loadRealParts)
             {
-                gameObject.AddComponent<PartVesselRenderer>();
-                Debug.Log("[Periapsis] Added PartVesselRenderer");
+                if (GetComponent<PartVesselRenderer>() == null)
+                {
+                    gameObject.AddComponent<PartVesselRenderer>();
+                    Debug.Log("[Periapsis] Added PartVesselRenderer");
+                }
+            }
+            else if (GetComponent<PlaceholderRenderer>() == null)
+            {
+                gameObject.AddComponent<PlaceholderRenderer>();
+                Debug.Log("[Periapsis] Added PlaceholderRenderer (loadRealParts is off)");
             }
 
             var bodyRenderer = GetComponent<BodyRenderer>();

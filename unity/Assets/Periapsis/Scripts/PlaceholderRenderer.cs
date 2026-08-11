@@ -44,8 +44,9 @@ namespace Periapsis.UnityIntegration
                 if (renderer != null)
                     renderer.material.color = Color.cyan;
 
-                var col = go.GetComponent<Collider>();
-                if (col != null) Destroy(col);
+                // Marks this cube double-click-focusable (SolarSystemCamera finds it by
+                // screen-space position, not a collider — see FocusTarget).
+                FocusTarget.EnsureOn(go, bodyId: -1);
 
                 go.transform.localScale = Vector3.one * 2f;
                 _vesselObjects.Add(go.transform);

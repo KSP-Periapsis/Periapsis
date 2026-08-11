@@ -76,9 +76,9 @@ namespace Periapsis.UnityIntegration
             go.name = $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
             go.transform.SetParent(transform, worldPositionStays: true);
 
-            // Remove collider (not needed for visualisation).
-            var col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            // Marks this sphere double-click-focusable (SolarSystemCamera finds it by
+            // screen-space position, not a collider — see FocusTarget).
+            FocusTarget.EnsureOn(go, body.Id);
 
             // Material: unlit emissive for root (sun), lit standard for planets.
             Material mat;
