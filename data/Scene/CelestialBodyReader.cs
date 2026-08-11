@@ -53,6 +53,11 @@ public static class CelestialBodyReader
             // Read internal name from customDataStart+0 (docs/15 §3)
             string internalName = ReadInternalName(sf.RawBytes, mbBase.Value.CustomDataStart, objEnd);
 
+            // Debug: log the customDataStart and name
+            System.Diagnostics.Debug.WriteLine(
+                $"[CelestialBody] objStart={objStart} customDataStart={mbBase.Value.CustomDataStart} " +
+                $"name='{internalName}' objSize={obj.ByteSize}");
+
             // Fall back to GameObject name if internal name is empty
             string bodyName = !string.IsNullOrEmpty(internalName)
                 ? internalName
@@ -61,7 +66,7 @@ public static class CelestialBodyReader
             if (string.IsNullOrEmpty(bodyName))
                 continue;
 
-            var data = TryReadBodyData(sf.RawBytes, objStart, objEnd, bodyName);
+            var data = TryReadBodyData(sf.RawBytes, objStart, objEnd, bodyName, mbBase.Value.CustomDataStart);
             if (data != null)
                 results.Add(data);
         }
@@ -161,21 +166,33 @@ public static class CelestialBodyReader
         catch { return ""; }
     }
 
-    private static CelestialBodyData? TryReadBodyData(byte[] data, long objStart, long objEnd, string name)
+    private static CelestialBodyData? TryReadBodyData(byte[] data, long objStart, long objEnd, string name, long customDataStart)
     {
+        // Try both offset groups — the correct one gives a round-number radius AND plausible gravity
         var groupA = TryReadAtOffsets(data, objStart, objEnd, GroupARadiusOffset, GroupAGravityOffset);
-        if (groupA != null && IsRoundRadius(groupA.Value.RadiusMetres))
-            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG);
-
         var groupB = TryReadAtOffsets(data, objStart, objEnd, GroupBRadiusOffset, GroupBGravityOffset);
-        if (groupB != null && IsRoundRadius(groupB.Value.RadiusMetres))
-            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG);
 
-        if (groupA != null)
-            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG);
-        if (groupB != null)
-            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG);
+        bool aValid = groupA != null && IsRoundRadius(groupA.Value.RadiusMetres) && IsPlausibleGravity(groupA.Value.SurfaceGravityG);
+        bool bValid = groupB != null && IsRoundRadius(groupB.Value.RadiusMetres) && IsPlausibleGravity(groupB.Value.SurfaceGravityG);
+
+        if (aValid)
+            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
+        if (bValid)
+            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
+
+        // Neither group fully valid — return whichever has a round radius (may be a mod body)
+        if (groupA != null && IsRoundRadius(groupA.Value.RadiusMetres))
+            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
+        if (groupB != null && IsRoundRadius(groupB.Value.RadiusMetres))
+            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
+
         return null;
+    }
+
+    private static bool IsPlausibleGravity(float gravity)
+    {
+        // Surface gravity should be in the range [0.001, 100] g
+        return gravity >= 0.001f && gravity <= 100f;
     }
 
     private static (double RadiusMetres, float SurfaceGravityG)? TryReadAtOffsets(
@@ -184,14 +201,16 @@ public static class CelestialBodyReader
         long radiusPos = objStart + radiusOffset;
         long gravityPos = objStart + gravityOffset;
 
-        if (radiusPos + 8 > objEnd || gravityPos + 4 > objEnd)
+        // Both radius and gravity are stored as doubles (8 bytes each)
+        if (radiusPos + 8 > objEnd || gravityPos + 8 > objEnd)
             return null;
 
         double radius = BitConverter.ToDouble(data, (int)radiusPos);
-        float gravity = BitConverter.ToSingle(data, (int)gravityPos);
+        double gravityDouble = BitConverter.ToDouble(data, (int)gravityPos);
+        float gravity = (float)gravityDouble;
 
         if (!double.IsFinite(radius) || radius <= 0 || radius > 1e12) return null;
-        if (!float.IsFinite(gravity) || gravity < 0 || gravity > 100) return null;
+        if (!double.IsFinite(gravityDouble) || gravityDouble <= 0 || gravityDouble > 100) return null;
 
         return (radius, gravity);
     }
@@ -223,16 +242,24 @@ public sealed class CelestialBodyData
     /// <summary>Surface gravity in units of standard gravity (g₀ = 9.80665 m/s²).</summary>
     public float SurfaceGravityG { get; }
 
+    /// <summary>Object start offset in the SerializedFile (for debugging).</summary>
+    public long ObjectStart { get; }
+
+    /// <summary>Custom data start offset (after MonoBehaviour base, for debugging).</summary>
+    public long CustomDataStart { get; }
+
     /// <summary>
     /// Gravitational parameter μ = g_ASL × g₀ × radius² (derived, not stored — docs/15 §6).
     /// </summary>
     public double GravitationalParameter => SurfaceGravityG * 9.80665 * RadiusMetres * RadiusMetres;
 
-    public CelestialBodyData(string name, double radiusMetres, float surfaceGravityG)
+    public CelestialBodyData(string name, double radiusMetres, float surfaceGravityG, long objectStart = 0, long customDataStart = 0)
     {
         Name = name;
         RadiusMetres = radiusMetres;
         SurfaceGravityG = surfaceGravityG;
+        ObjectStart = objectStart;
+        CustomDataStart = customDataStart;
     }
 
     public override string ToString() =>

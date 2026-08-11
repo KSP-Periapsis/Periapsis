@@ -70,6 +70,7 @@ namespace Periapsis.UnityIntegration
                     StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
                     stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
                     Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
+                    Debug.Log($"[Periapsis] Generated config (first 2000 chars):\n{stockConfigText.Substring(0, System.Math.Min(2000, stockConfigText.Length))}");
 
                     // Adjust default bodyId for stock system if still at demo default
                     if (bodyId == 2)

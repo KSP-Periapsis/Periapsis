@@ -95,6 +95,7 @@ public static class StockBodyConfigGenerator
         sb.AppendLine("BODY");
         sb.AppendLine("{");
         sb.AppendLine($"	id = {id}");
+        sb.AppendLine($"	// debug: name={body.Name} radius={physical.RadiusMetres} gravity={physical.SurfaceGravityG} mu={physical.GravitationalParameter} objStart={physical.ObjectStart} customDataStart={physical.CustomDataStart}");
         sb.AppendLine($"	mu = {FormatDouble(physical.GravitationalParameter)}");
         sb.AppendLine($"	radius = {FormatDouble(physical.RadiusMetres)}");
 
