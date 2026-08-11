@@ -12,7 +12,7 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public static class BodyTextureLoader
     {
-        private static BodyTextureCatalog? _catalog;
+        private static BodyTextureCatalog _catalog;
         private static readonly Dictionary<string, Texture2D> _cache = new();
 
         /// <summary>
@@ -46,7 +46,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Try to load a body texture by name. Returns a cached Unity Texture2D if available.
         /// </summary>
-        public static Texture2D? TryLoad(string textureName)
+        public static Texture2D TryLoad(string textureName)
         {
             if (_catalog == null || string.IsNullOrEmpty(textureName))
                 return null;
@@ -111,7 +111,7 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
-        private static Texture2D? CreateUnityTexture(DecodedTexture decoded)
+        private static Texture2D CreateUnityTexture(DecodedTexture decoded)
         {
             try
             {
