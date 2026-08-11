@@ -2,6 +2,36 @@ using Periapsis.Data.Scene;
 
 namespace Periapsis.Data.Tests;
 
+public class CelestialBodyDataTests
+{
+    [Fact]
+    public void GravitationalParameter_DerivedCorrectly()
+    {
+        // Kerbin: R=600000m, g=1.00034g → μ = g × 9.80665 × R²
+        var body = new CelestialBodyData("Kerbin", 600_000, 1.00034f);
+        // Use the same float→double conversion the property uses
+        var expectedMu = (double)1.00034f * 9.80665 * 600_000.0 * 600_000.0;
+        Assert.Equal(expectedMu, body.GravitationalParameter, 0);
+    }
+
+    [Fact]
+    public void GravitationalParameter_MunOrderOfMagnitude()
+    {
+        // Mun: R=200000m, g=0.166057g → μ ≈ 6.51e10 m³/s²
+        var mun = new CelestialBodyData("Mun", 200_000, 0.166057f);
+        Assert.InRange(mun.GravitationalParameter, 6e10, 7e10);
+    }
+
+    [Fact]
+    public void ToString_ContainsNameAndRadius()
+    {
+        var body = new CelestialBodyData("Eve", 700_000, 1.70058f);
+        var str = body.ToString();
+        Assert.Contains("Eve", str);
+        Assert.Contains("700000", str);
+    }
+}
+
 public class BlockDecoderTests
 {
     [Fact]
