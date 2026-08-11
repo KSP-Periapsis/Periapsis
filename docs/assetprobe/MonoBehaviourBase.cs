@@ -65,7 +65,8 @@ static class MonoBehaviourBaseMode
     public static void Run(string[] files)
     {
         int total = 0, parseOk = 0, gameObjectResolves = 0, enabledPlausible = 0, nameEmpty = 0;
-        int gameObjectExternal = 0, gameObjectNull = 0;
+        int gameObjectExternal = 0, gameObjectNull = 0, gameObjectResolvesButWrongClass = 0;
+        var wrongClassExamples = new System.Collections.Generic.List<string>();
         var errors = new System.Collections.Generic.Dictionary<string,int>();
         var nonEmptyNameExamples = new System.Collections.Generic.List<string>();
         foreach (var f in files)
@@ -87,7 +88,17 @@ static class MonoBehaviourBaseMode
                     continue;
                 }
                 parseOk++;
-                if (m.GameObject.FileId == 0 && byPathId.ContainsKey(m.GameObject.PathId)) gameObjectResolves++;
+                if (m.GameObject.FileId == 0 && byPathId.TryGetValue(m.GameObject.PathId, out var goObj))
+                {
+                    gameObjectResolves++;
+                    bool isActuallyGameObject = goObj.TypeId >= 0 && goObj.TypeId < pf.Types.Count && pf.Types[goObj.TypeId].ClassId == 1;
+                    if (!isActuallyGameObject)
+                    {
+                        gameObjectResolvesButWrongClass++;
+                        if (wrongClassExamples.Count < 10)
+                            wrongClassExamples.Add($"{Path.GetFileName(f)}: pathId={o.PathId} scriptId={(pf.Types[o.TypeId].ScriptId != null ? BitConverter.ToString(pf.Types[o.TypeId].ScriptId!).Replace("-","") : "?")} m_GameObject.PathId={m.GameObject.PathId} resolvedClassId={(goObj.TypeId>=0 && goObj.TypeId<pf.Types.Count ? pf.Types[goObj.TypeId].ClassId : -1)}");
+                    }
+                }
                 else if (m.GameObject.FileId != 0) gameObjectExternal++;
                 else if (m.GameObject.PathId == 0) gameObjectNull++;
                 if (m.Enabled == 0 || m.Enabled == 1) enabledPlausible++;
@@ -101,6 +112,8 @@ static class MonoBehaviourBaseMode
         Console.WriteLine($"  m_GameObject resolves to a real in-file object : {gameObjectResolves} of {parseOk}");
         Console.WriteLine($"  m_GameObject is an external (cross-file) reference : {gameObjectExternal} of {parseOk}");
         Console.WriteLine($"  m_GameObject is null (fileId==0, pathId==0 -- ScriptableObject, not GameObject-attached) : {gameObjectNull} of {parseOk}");
+        Console.WriteLine($"  m_GameObject resolves but referenced object is NOT classId==1 (GameObject) : {gameObjectResolvesButWrongClass} of {gameObjectResolves}");
+        if (wrongClassExamples.Count > 0) { Console.WriteLine("\nwrong-class examples:"); foreach (var e in wrongClassExamples) Console.WriteLine($"   {e}"); }
         Console.WriteLine($"  m_Enabled is 0 or 1 : {enabledPlausible} of {parseOk}");
         Console.WriteLine($"  m_Name is empty : {nameEmpty} of {parseOk}");
         if (nonEmptyNameExamples.Count > 0) { Console.WriteLine("\nnon-empty-name examples:"); foreach (var e in nonEmptyNameExamples) Console.WriteLine($"   {e}"); }

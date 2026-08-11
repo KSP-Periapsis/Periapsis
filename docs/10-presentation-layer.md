@@ -159,6 +159,13 @@ question as an extraction problem — find the right bytes and the heightmap app
    technique that reliably finds every other class this document discusses. If the stock game used
    Unity's heightmap terrain feature at all, it would show up the same way `Texture2D` and
    `MonoBehaviour` do.
+3. **Nor is one hiding in a sibling/child component `[C]`.** `14` §7.9–§7.10 decoded Unity's scene
+   parent/child hierarchy and walked every one of the 18 PQS-owning `GameObject`s' descendants,
+   corpus-wide. Every height-generating descendant is named `_Height` or `_HeightNoise` (never anything
+   texture-suggestive), draws from a closed set of 12 recurring component types shared across many
+   different bodies, and **none of the 12 reference a `Texture2D`** in any instance actually attached
+   under a body's height hierarchy. This was the one gap the original investigation (§7.7) left open —
+   it is now closed the same way the other two were.
 
 **What this means for ADR-013 (still open):** "faithful to the original's system" is not just
 unresolved by data analysis — it is **foreclosed by provenance regardless of preference.** PQS is

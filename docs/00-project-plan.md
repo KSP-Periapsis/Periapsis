@@ -342,8 +342,10 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 - [ ] Sim→render adapter: camera-local frame, interpolation, LOD — *implementation*.
 - [ ] Scene-graph construction from loaded `.mu` hierarchies.
 - [ ] Planetary terrain: quadsphere LOD, heightmaps. **No longer blocked on finding body/surface assets** —
-      `10` §1.3 / `14` §7.7 found no stored heightmap anywhere in the corpus (neither PQS's own fields nor
-      Unity's built-in `Terrain`/`TerrainData`, checked corpus-wide). Blocked on **ADR-013** alone now: an
+      `10` §1.3 / `14` §7.7/§7.10 found no stored heightmap anywhere in the corpus, checked exhaustively: not
+      PQS's own fields, not Unity's built-in `Terrain`/`TerrainData`, and not any sibling/child component
+      under a body's height-generating hierarchy either (all 18 PQS instances walked, 12 recurring component
+      types checked corpus-wide for a `Texture2D` reference, found none). Blocked on **ADR-013** alone now: an
       independent design decision, not further data analysis — "faithful to the original" is foreclosed by
       provenance (`07` ADR-013).
 
@@ -439,7 +441,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
 | GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
 | Stock body catalogue not extractable from GameData text (`09` Q1) | **medium for M3, down from high** | `SerializedFile` container specified; `Texture2D`/`GameObject`/`MonoBehaviour` fields decoded; `CelestialBody`/PQS located by scriptId recurrence; **radius and surface gravity decoded and cross-checked against a public reference (`15`)**. Remaining: SOI, orbital elements, name/description strings — plausibly a separate orbit component rather than a gap (`15` §6) |
-| Terrain generation has no faithful-reproduction path (ADR-013) | **medium for M3** | Not a data gap — `10` §1.3/`14` §7.7 checked both places a heightmap could live (PQS's own fields; Unity's built-in `Terrain`) and found neither, corpus-wide. Independent design is the only option; ADR-013 needs formal acceptance, not more RE |
+| Terrain generation has no faithful-reproduction path (ADR-013) | **medium for M3** | Not a data gap — `10` §1.3/`14` §7.7/§7.10 checked every place a heightmap could structurally live (PQS's own fields; Unity's built-in `Terrain`; every sibling/child component under a body's height hierarchy, exhaustively across all 18 PQS instances and 12 recurring component types) and found neither, corpus-wide. Independent design is the only option; ADR-013 needs formal acceptance, not more RE |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
 | Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |

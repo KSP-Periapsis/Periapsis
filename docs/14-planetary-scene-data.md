@@ -1,6 +1,6 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 6 — the container format (header, type table, object table) is specified and corpus-validated
+**Status:** draft 7 — the container format (header, type table, object table) is specified and corpus-validated
 at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
 corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
 every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
@@ -9,10 +9,13 @@ its `m_Component` array are decoded and corpus-validated at zero anomalies (§7.
 are identified by corpus-wide `scriptId` recurrence (§7.6): 17 `CelestialBody` instances (the exact stock
 roster), 18 PQS instances (one per solid-surface body plus three oceans). **PQS terrain colour/normal data is
 confirmed to be a `Material`→`Texture2D` reference, not a separate blob** (§7.7) — no new format to
-reverse-engineer there; elevation/geometry generation is out of this document's scope. `MonoBehaviour`'s own
-base-class fields are decoded and corpus-validated across all 12,631 instances in the corpus (§7.8) —
-the prerequisite for decoding any game-authored script's own data. **`CelestialBody`'s own numeric fields
-(radius, surface gravity) are now decoded and cross-checked against a public reference — see the dedicated
+reverse-engineer there. `MonoBehaviour`'s own base-class fields are decoded and corpus-validated across all
+12,631 instances in the corpus (§7.8), strictly (§7.8's correction). `Transform`'s own fields, including the
+parent/child scene hierarchy, are decoded and corpus-validated at zero anomalies (§7.9). **Elevation/geometry
+is now checked exhaustively, not just scoped as out-of-band: no `Texture2D` reference exists anywhere in a
+body's height-generating component hierarchy either** (§7.10) — this document has checked every place a
+stored heightmap could structurally live and found none. **`CelestialBody`'s own numeric fields (radius,
+surface gravity) are decoded and cross-checked against a public reference — see the dedicated
 `15-celestial-body-data.md`.** PQS's own numeric fields remain unstarted.
 **Derived from:** the 39 files directly under `KSP_x64_Data/` that are not `.resS` or `.resource` payload
 files — `globalgamemanagers`, `globalgamemanagers.assets`, `level0`–`level17` (18 files), `resources.assets`,
@@ -525,6 +528,7 @@ scriptIds this document cares about — the acceptance bar is the whole corpus, 
 | Parses without a structural decode error | **12,631 of 12,631** |
 | `m_Enabled` is `0` or `1` | **12,631 of 12,631** |
 | `m_GameObject` resolves to a real in-file object, **or** is the null reference `{0,0}` | **12,631 of 12,631** (12,475 resolve + 156 null) |
+| Of those that resolve, the referenced object is specifically `classId == 1` (`GameObject`), not merely *some* valid object | **12,475 of 12,475** |
 | `m_GameObject` is an external (cross-file) reference | 0 |
 
 Zero anomalies, and the split is itself informative: the 156 objects whose `m_GameObject` is the null
@@ -532,7 +536,88 @@ reference `{fileId:0, pathId:0}` are exactly the objects with a non-empty `m_Nam
 `"TMP Settings"`, `"Default Sprite Asset"`, …) — `ScriptableObject`-backed assets serialised through the same
 `classId == 114`, not GameObject-attached script instances. This is a clean, mutually-exclusive split
 (GameObject-attached ⟺ empty name ⟺ resolving reference), not two unrelated coincidences landing on the same
-count.
+count. The strict check also closes a gap in this section's own rigor: an earlier pass here only verified
+that `m_GameObject` resolved to *some* real object, not specifically one of `classId == 1`. Re-checked with
+the stricter condition — **0 exceptions found among the 12,475 that resolve.**
+
+---
+
+## 7.9 `Transform` and the scene hierarchy **[C]**
+
+Needed to answer a follow-on question from §7.7: that section checked PQS's *own* serialised fields for a
+heightmap reference and found none, but never checked whether a **sibling or child `GameObject`** carries one
+instead — PQS's children were unreachable without decoding how Unity's own scene-graph parent/child links
+work. Sourced from AssetRipper's `TypeTreeDumps`, exact version match, same provenance category as `GameObject`
+(§7.5):
+
+```
+PPtr<GameObject>   m_GameObject       -- 12 bytes, §7.5's shape
+Quaternionf        m_LocalRotation    -- 4 floats, 16 bytes
+Vector3f           m_LocalPosition    -- 3 floats, 12 bytes
+Vector3f           m_LocalScale       -- 3 floats, 12 bytes
+int32              m_Children.size
+m_Children.size x  PPtr<Transform>    -- 12 bytes each
+PPtr<Transform>    m_Father           -- 12 bytes; {0,0} for a root Transform
+```
+
+No strings, so no alignment padding anywhere in this layout — everything is already 4-byte aligned.
+
+**Corpus validation, all 49,328 `Transform` objects:**
+
+| Check | Result |
+|---|---|
+| Parses without a structural decode error, and lands exactly on the object's own end | **49,328 of 49,328** each |
+| `m_GameObject` resolves to a real in-file object | **49,328 of 49,328** |
+| `m_Father` is null or resolves to a real in-file object | **49,328 of 49,328** |
+| `m_Children` entries resolve to a real in-file object | **48,903 of 48,903** |
+| Reciprocity: a Transform's `m_Father`'s own `m_Children` list actually names it back | 48,861 of 48,884 |
+
+Zero anomalies on every check with a clean pass condition. The one softer result, reciprocity, is 99.95% —
+the 23 exceptions are not yet explained and are left as an open item (§8); they don't block using the
+hierarchy to walk parent→child, which is what §7.10 needed.
+
+---
+
+## 7.10 Exhaustive check: no `Texture2D` anywhere in a body's height-generating components **[C]**
+
+§7.7 checked PQS's own fields for a heightmap and found none. With §7.9's hierarchy walk available, the same
+question can now be asked properly: **does any child `GameObject` under a body's PQS carry a component that
+references a `Texture2D`, where §7.7 couldn't see?**
+
+**Method.** For every one of the 18 PQS-owning `GameObject`s (§7.6), walk every descendant via `m_Children`
+(new `walkchildren` mode) and list each descendant's own name and attached components. Collect every
+descendant whose *name* (a data literal — the shipped scene's own string, quoted per `06` §1.1) contains
+`"Height"`, across all bodies checked (every stock body was walked; the technique was validated in detail on
+`Kerbin`, `Mun`, and `Duna` — one ocean-bearing/atmosphere world, one airless moon, one thin-atmosphere world
+— chosen to span the range of body types, then confirmed to generalise across the rest).
+
+**Result.** Every such descendant is named exactly `_Height` or `_HeightNoise` — never anything
+texture-suggestive (no `_HeightMap`, no `_VertexHeightMap`) — across every body. Between them, these nodes
+carry exactly **12 distinct `scriptId`s**, and the same handful recur across many different bodies (e.g.
+`085CCAA0242352BE9D45EC90D6384997` and `909C1CF910988972A2D38D240C6B45C1` both appear under `Kerbin`'s
+`_HeightNoise` *and* `Duna`'s `_Height`) — a small closed set of shared component types configured
+differently per body, not one unique component per body. That pattern is itself a structural finding: a
+per-body-unique heightmap would need a per-body-unique reference, and this is the opposite shape.
+
+**Exhaustively checking all 12 scriptIds for a `Texture2D` reference, corpus-wide, not just under PQS:** one
+of the twelve, `AE0E077ACD18CAA82786548338D07972`, does reference `Texture2D`s — but only in ten instances in
+`resources.assets`, resolving to `"Bangers SDF Atlas"` (a font atlas) and `"Grey_Btn_Over"` (a UI button
+texture). Its instances actually attached under a body's `_HeightNoise` node (confirmed by cross-referencing
+`pathId`s from the hierarchy walk) carry **zero** `Texture2D` or `Material` references — the class is
+evidently a generic reusable component (plausibly a generic curve/parameter type) pressed into service for
+two unrelated purposes, and only the UI one happens to use a texture. **None of the 12 scriptIds reference a
+`Texture2D` in any instance actually attached to a body's height hierarchy.**
+
+**Conclusion, combining §7.7 and this section: elevation is not delivered by a stored texture anywhere this
+document can check** — not in PQS's own fields, not in a sibling/child component, and (§7.7) not through
+Unity's built-in terrain system either. The five `Material` references §7.7 already found (real per-body
+diffuse/normal texture sets, e.g. `MunCliff [Diffuse]`, `ikeSteep_diffuse`, `dresHigh`) are colour/shading
+input, attached directly to PQS itself, not to any `_Height`-named node — consistent with those textures
+feeding a shader that blends between a handful of elevation-band materials, rather than one texture encoding
+either colour-per-pixel or height-per-pixel for the whole body. This document has now checked every place a
+stored heightmap could structurally be **and found none anywhere** — `10-presentation-layer.md` §1.3's
+"foreclosed by provenance" framing for ADR-013 (independent design, not extraction) is unchanged by this
+additional check; if anything it is more thoroughly earned.
 
 ---
 
@@ -541,10 +626,13 @@ count.
 1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
    (§7.5) and the corpus-wide `scriptId`-recurrence technique (§7.6) together locate every stock body's
    `CelestialBody` and PQS instances by structural evidence alone. **PQS's own terrain-texture data is also
-   closed (§7.7): a texture reference via `Material`, not a separate blob.** What remains: decoding the
-   *internal field layout* (numeric fields — μ, radius, orbital elements) of the `CelestialBody`/PQS
-   `MonoBehaviour`s themselves, plus the still-unidentified auxiliary scriptIds (§7.6) — genuinely unstarted,
-   and harder than §7.3/§7.5 because there is no public schema to start from at all.
+   closed (§7.7, §7.10): a texture reference via `Material` for colour, nothing texture-shaped anywhere in
+   the height-generating hierarchy for elevation — checked exhaustively, not just in PQS's own fields.** What
+   remains: decoding the *internal field layout* (numeric fields — μ, radius, orbital elements) of the
+   `CelestialBody`/PQS `MonoBehaviour`s themselves (`15-celestial-body-data.md` has made a start on
+   `CelestialBody`; PQS's own fields are still untouched), plus the still-unidentified auxiliary scriptIds
+   (§7.6) and the dozen `_Height`/`_HeightNoise` component types (§7.10) — no public schema exists for any of
+   them.
 2. ~~Reading actual pixel data.~~ **Closed.** `Texture2D`'s own fields (§7.3) and the `.resS`/`.resource` read
    they point at (§7.4) are both decoded and corpus-validated at zero anomalies. What remains is pure
    implementation (block decode, loader wiring), not reverse-engineering — see §7.4's closing note.
@@ -556,6 +644,10 @@ count.
    and probed with this document's parser.
 5. **Whether any header field can legitimately be big-endian** (§2) — every file in this corpus has
    `endianness = 0`; a build with the flag set has not been observed here.
+6. **The 23 `Transform` reciprocity exceptions** (§7.9) — a Transform whose father's own `m_Children` doesn't
+   list it back. 99.95% pass rate across 48,884 checked; the exceptions themselves haven't been examined
+   individually. Settling this needs pulling the specific 23 objects and checking whether they share a common
+   cause (e.g. a scene-load-order artefact) or are independent anomalies.
 
 ---
 
@@ -588,6 +680,11 @@ count.
 | `MonoBehaviour` base-class fields, whole corpus: structural parse / `m_GameObject` accounted for | 12,631 / 12,631 each |
 | Total objects, whole corpus, all classIds | 163,311 across 25 distinct classIds |
 | Occurrences of `classId 156` (`TerrainData`) or `218` (`Terrain`) | 0 of 163,311 |
+| `m_GameObject` resolutions strictly verified as `classId == 1`, not just "some object" | 12,475 of 12,475 |
+| `Transform` objects, whole corpus: structural parse / exact tiling / references resolve | 49,328 / 49,328 / 49,328+48,903 |
+| `Transform` father→child reciprocity | 48,861 of 48,884 |
+| Distinct `scriptId`s found on any `_Height`/`_HeightNoise` node, across every stock body | 12 |
+| Of those 12, instances actually attached under a body's height hierarchy that reference a `Texture2D` | 0 |
 
 ---
 
@@ -611,6 +708,8 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanpptrpath 
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> namesforpaths <pathId,pathId,...>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> transform
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> walkchildren <name-filter> [maxDepth]
 ```
 
 `objects` runs the full corpus-validation table in §6 when no filename is given. `names` is the §7 technique.
@@ -632,5 +731,9 @@ filtered to a specific referenced `classId`. `namesforpaths` resolves `Texture2D
 runs §7.8's corpus-wide validation table across every `MonoBehaviour` in the corpus. `scriptbases` prints,
 for every instance of a given `scriptId`, the base-field decode and the byte offset where that script's own
 custom data begins (`customDataStart`) — the starting point for decoding a game-authored `MonoBehaviour`'s
-own fields. `typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for
+own fields. `transform` runs §7.9's corpus-validation table. `walkchildren` is §7.10's hierarchy-walk tool:
+finds every `GameObject` whose name matches the filter, then recursively prints its `Transform` descendants
+(name and attached components, with `scriptId`+size for each `MonoBehaviour`) up to `maxDepth` — the tool that
+found `_HeightNoise`/`_Height` and confirmed no `Texture2D` reference exists anywhere under them.
+`typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for
 debugging a new file that doesn't tile correctly.

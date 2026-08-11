@@ -129,6 +129,12 @@ static class Program
             NumericScanMode.FindUniquePerBody(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 10);
             return;
         }
+        if (mode == "transform") { TransformMode.Run(files); return; }
+        if (mode == "walkchildren")
+        {
+            TransformMode.WalkChildren(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 3);
+            return;
+        }
         if (mode == "scanpptrpath")
         {
             int cid = int.Parse(args[2]);
