@@ -12,27 +12,42 @@ Earth. Bodies move according to real Keplerian mechanics (the solver already exi
 `sim/Orbit/`). Bodies are rendered as textured spheres. The user can watch the system evolve
 over time with time-warp controls.
 
-**Scale policy:** the simulation runs in real SI units (metres, seconds, m³/s²). The
-presentation layer applies a 1:10 visual scale factor — all body radii and orbital distances
-are divided by 10 for rendering. This keeps proportions correct while fitting the system
-on screen. Vessels remain 1:1 (camera-local, near origin) per existing policy.
+**Scale policy:** `content/solar-system.cfg` bakes a 1:10 spatial scale directly into the
+body data — radius, semi-major axis, SOI, and atmosphere heights are all real values ÷10.
+μ is real ÷100 (not ÷10): Kepler's third law, T = 2π√(a³/μ), means shrinking `a` by 10×
+while compressing time by √10 requires μ_new = μ_real/100 (see the derivation comment at
+the top of `solar-system.cfg`). This is a genuine 1:10 model, not a presentation-only trick
+— an earlier version of this file described the latter, but the data never actually matched
+that description (only μ was touched; radius/sma/soi stayed at real, unscaled values).
+Vessels remain 1:1 (camera-local, near origin) per existing policy.
+
+Even at 1:10, Earth's orbit (1.496e10 m) is still far beyond what a float32 Unity transform
+can render — object positions at that magnitude quantize to the point where a body's own
+mesh vertices collapse into each other. `DisplayScale` (`unity/.../DisplayScale.cs`) applies
+a further logarithmic distance compression at render time, shared identically between
+`BodyRenderer` and `OrbitLineRenderer` so a body and its orbit line never drift apart.
 
 ---
 
 ## 1. Body Parameters (1:10 scale reference)
 
-Real values for the 3 bodies, with the 1:10 display equivalents noted. The sim always stores
-and computes in real SI. The scale factor is presentation-only.
+Real physical values alongside what's actually stored in `content/solar-system.cfg`
+(radius/sma/SOI ÷10, μ ÷100 — see §0). SOI is the patched-conic radius
+r_soi = a·(μ_body/μ_parent)^0.4; since every μ is scaled by the same /100 factor the mass
+ratio is unchanged, so SOI scales exactly like `a` (÷10 from real).
 
-| Body | μ (m³/s²) | Radius (m) | SOI (m) | Display radius (Unity) | Display orbit distance |
-|---|---|---|---|---|---|
-| Sun | 1.327e20 | 6.957e8 | ~1e18 (root) | 6.957e7 | origin |
-| Earth | 3.986e14 | 6.371e6 | 9.24e7 | 6.371e5 | 1.496e10 → 1.496e9 display |
-| Moon | 4.905e12 | 1.737e6 | 6.61e7 | 1.737e5 | 3.844e8 → 3.844e7 display |
+| Body | Real μ (m³/s²) | cfg μ (m³/s²) | Real radius (m) | cfg radius (m) | Real SOI (m) | cfg SOI (m) |
+|---|---|---|---|---|---|---|
+| Sun | 1.327e20 | 1.327e18 | 6.957e8 | 6.957e7 | ~1e19 (root, arbitrary) | 1e17 |
+| Earth | 3.986e14 | 3.986e12 | 6.371e6 | 6.371e5 | 9.216e8 | 9.216e7 |
+| Moon | 4.905e12 | 4.905e10 | 1.737e6 | 1.737e5 | 6.626e7 | 6.626e6 |
 
-**Note:** at 1:10 scale the Sun's display radius is ~70 million Unity units and Earth's orbit
-is ~1.5 billion. This is still too large for direct rendering — we need a **camera-relative
-scale policy** that adjusts per-body based on camera distance (see §5).
+Real orbit distances: Earth–Sun 1.496e11 m → cfg 1.496e10 m; Moon–Earth 3.844e8 m → cfg
+3.844e7 m.
+
+**Note:** even at the cfg's 1:10 scale, Earth's orbit is 1.5e10 Unity units — still far too
+large for direct rendering. `DisplayScale`'s logarithmic distance compression (§0) is what
+actually makes this renderable; it isn't optional polish, it's load-bearing.
 
 ### 1.1 Orbital elements for ephemerides
 
@@ -373,21 +388,25 @@ serialization knowledge. We need either:
 The `assetprobe` tool can already list texture names by classId — it's the pixel data
 extraction that's missing.
 
-### 6.2 Is 1:10 scale actually usable?
+### 6.2 Is 1:10 scale actually usable? — RESOLVED
 
-At 1:10:
-- Sun display radius: 6.957e7 Unity units
-- Earth orbit display radius: 1.496e9 Unity units
-- Moon orbit display radius: 3.844e7 Unity units
-- Earth display radius: 6.371e5 Unity units
+No, not on its own. At 1:10 (see §1 for the corrected figures — an earlier version of this
+section understated Earth's orbit distance by another 10× through the same µ-vs-distance
+mixup that affected §0/§1):
+- Sun radius: 6.957e7 Unity units
+- Earth orbit distance: 1.496e10 Unity units
+- Moon orbit distance: 3.844e7 Unity units
+- Earth radius: 6.371e5 Unity units
 
-These are still enormous for Unity's float32 renderer. The adaptive compression (§5) is
-not optional — it's required. The 1:10 figure is a starting point for the compression
-curve, not a literal render scale.
-
-Alternative: use a **logarithmic universe** where the user navigates by focus/target, and
-the scale is always relative to what they're looking at. This is closer to how the
-reference game works.
+These are still far too large for direct rendering — a body's own mesh vertices collapse
+into a single point once its position magnitude swamps its size in float32. The adaptive
+compression this section called "required" is now implemented: `DisplayScale.CompressDistance`
+(`unity/.../DisplayScale.cs`) renders distances under 100 m 1:1 and compresses everything
+beyond that logarithmically, shared identically by `BodyRenderer` and `OrbitLineRenderer`.
+The 1:10 figure in `solar-system.cfg` is the simulation's actual spatial scale (so the
+physics has sane proportions); `DisplayScale` is a separate, render-only transform on top
+of it, applied fresh every frame from the real (well, 1:10) camera-local offset — not a
+one-time bake.
 
 ### 6.3 Body models from game data
 

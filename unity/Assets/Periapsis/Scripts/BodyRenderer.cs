@@ -13,6 +13,7 @@ namespace Periapsis.UnityIntegration
     public class BodyRenderer : MonoBehaviour
     {
         private DemoFreePlayHost _host;
+        private Light _sunLight;
         private readonly Dictionary<int, BodyDisplay> _bodies = new();
 
         [Header("Scale")]
@@ -25,13 +26,18 @@ namespace Periapsis.UnityIntegration
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+            _sunLight = FindFirstObjectByType<Light>();
         }
 
         void LateUpdate()
         {
-            if (_host == null) return;
+            if (_host?.Session?.World == null) return;
             var frame = _host.LastFrame;
             if (frame == null) return;
+
+            var world = _host.Session.World;
+            var origin = frame.CameraOriginInertial;
+            var displayPositions = new Dictionary<int, Vector3>();
 
             var seen = new HashSet<int>();
             foreach (var body in frame.Bodies)
@@ -42,8 +48,11 @@ namespace Periapsis.UnityIntegration
                     display = CreateBody(body);
                     _bodies[body.Id] = display;
                 }
-                UpdateBody(display, body, frame);
+                var displayPos = DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions);
+                UpdateBody(display, body, displayPos);
             }
+
+            UpdateSunLightDirection(displayPositions);
 
             // Remove stale bodies.
             var stale = new List<int>();
@@ -92,13 +101,12 @@ namespace Periapsis.UnityIntegration
             return new BodyDisplay(go, mat);
         }
 
-        private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, RenderFrameSnapshot frame)
+        private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition)
         {
             var go = display.GameObject;
             if (go == null) return;
 
-            // Position: sim camera-local → Unity transform.
-            go.transform.localPosition = SimToUnity(body.CameraLocalPosition);
+            go.transform.localPosition = displayPosition;
 
             // Scale: distance-adaptive log clamp.
             var r = body.RadiusMetres;
@@ -110,6 +118,27 @@ namespace Periapsis.UnityIntegration
 
             // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
             go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+        }
+
+        /// <summary>
+        /// Points the scene's directional light so it shines from the Sun's rendered position
+        /// toward Earth's. The light previously had a fixed rotation baked into the scene at
+        /// creation time, unrelated to where the Sun actually is — Earth and the Moon were
+        /// never really lit "by the sun." Anchored to Sun→Earth specifically rather than
+        /// Sun→camera-origin, so it stays well-defined even when the camera is focused on the
+        /// Sun itself (where the Sun's own display position is exactly the origin, and
+        /// "direction to origin" would be a zero vector).
+        /// </summary>
+        private void UpdateSunLightDirection(Dictionary<int, Vector3> displayPositions)
+        {
+            if (_sunLight == null) return;
+            if (!displayPositions.TryGetValue(1, out var sunPos) || !displayPositions.TryGetValue(2, out var earthPos))
+                return;
+
+            var toEarth = earthPos - sunPos;
+            if (toEarth.sqrMagnitude < 1e-6f) return;
+
+            _sunLight.transform.rotation = Quaternion.LookRotation(toEarth.normalized);
         }
 
         private float ComputeDisplayRadius(float radiusMetres)
@@ -206,9 +235,6 @@ namespace Periapsis.UnityIntegration
             }
             return false;
         }
-
-        private static Vector3 SimToUnity(Periapsis.Sim.Math.Float3 f) =>
-            new Vector3(f.X, f.Y, f.Z);
 
         private sealed class BodyDisplay
         {

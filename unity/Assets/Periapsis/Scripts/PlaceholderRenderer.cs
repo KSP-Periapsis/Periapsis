@@ -63,15 +63,18 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Sim camera-local (X=right, Y=up, Z=forward) → Unity left-hand (X=right, Y=up, Z=forward).
-        /// Same handedness; direct mapping.
+        /// Sim camera-local vectors are inertial-frame (translated, not rotated): the orbital
+        /// reference plane is X-Y and Z is the orbit normal (standard astrodynamics convention,
+        /// see TwoBody.RotatePerifocalToInertial). Unity is Y-up, so Y and Z swap here — without
+        /// this, a near-zero-inclination orbit that the sim keeps flat in its own X-Y plane
+        /// stands up on edge in Unity instead of lying in the horizontal plane.
         /// </summary>
         private static Vector3 SimToUnity(Periapsis.Sim.Math.Float3 f) =>
-            new Vector3(f.X, f.Y, f.Z);
+            new Vector3(f.X, f.Z, f.Y);
 
         private static Vector3 SimToUnityDir(Periapsis.Sim.Math.Float3 f)
         {
-            var v = new Vector3(f.X, f.Y, f.Z);
+            var v = new Vector3(f.X, f.Z, f.Y);
             return v.sqrMagnitude > 1e-12f ? v.normalized : Vector3.forward;
         }
     }

@@ -9,12 +9,15 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Free-flying solar system camera with body focus selection.
     /// Orbits around a focused body, with adaptive speed based on distance.
+    /// Controls: right-click-drag or WASD/arrow keys to aim, scroll or Q/E/PageUp/PageDown
+    /// to zoom, 1/2/3 to focus Sun/Earth/Moon, 0 to follow the vessel.
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class SolarSystemCamera : MonoBehaviour
     {
         private DemoFreePlayHost _host;
+        private Camera _camera;
 
         [Header("Orbit")]
         [Tooltip("Distance from focus body (in display units).")]
@@ -33,7 +36,12 @@ namespace Periapsis.UnityIntegration
         [Header("Input")]
         public float rotateSpeed = 3f;
         public float zoomSpeed = 50f;
-        public float moveSpeed = 0.5f;
+
+        [Tooltip("Keyboard look-around speed (degrees/sec) for arrow keys / WASD.")]
+        public float moveSpeed = 60f;
+
+        [Tooltip("Keyboard zoom speed (fraction of current distance per second) for Page Up/Down or Q/E.")]
+        public float keyboardZoomSpeed = 1f;
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -41,6 +49,7 @@ namespace Periapsis.UnityIntegration
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+            _camera = Camera.main;
         }
 
         void LateUpdate()
@@ -74,13 +83,37 @@ namespace Periapsis.UnityIntegration
                 distance = Mathf.Clamp(distance, 0.5f, 1e6f);
             }
 
-            // Number keys to switch focus body.
             if (keyboard != null)
             {
+                // Number keys to switch focus body.
                 if (keyboard.digit1Key.wasPressedThisFrame) focusBodyId = 1;
                 if (keyboard.digit2Key.wasPressedThisFrame) focusBodyId = 2;
                 if (keyboard.digit3Key.wasPressedThisFrame) focusBodyId = 3;
                 if (keyboard.digit0Key.wasPressedThisFrame) focusBodyId = -1;
+
+                // WASD / arrow keys to aim, as a keyboard alternative to right-click-drag.
+                var lookX = 0f;
+                var lookY = 0f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) lookX -= 1f;
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) lookX += 1f;
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) lookY += 1f;
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) lookY -= 1f;
+                if (lookX != 0f || lookY != 0f)
+                {
+                    yaw += lookX * moveSpeed * Time.deltaTime;
+                    pitch += lookY * moveSpeed * Time.deltaTime;
+                    pitch = Mathf.Clamp(pitch, -85f, 85f);
+                }
+
+                // Q/E or Page Up/Down to zoom, as a keyboard alternative to scroll.
+                var zoomDir = 0f;
+                if (keyboard.eKey.isPressed || keyboard.pageUpKey.isPressed) zoomDir -= 1f;
+                if (keyboard.qKey.isPressed || keyboard.pageDownKey.isPressed) zoomDir += 1f;
+                if (zoomDir != 0f)
+                {
+                    distance *= 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime;
+                    distance = Mathf.Clamp(distance, 0.5f, 1e6f);
+                }
             }
         }
 
@@ -101,16 +134,21 @@ namespace Periapsis.UnityIntegration
 
         private void ApplyTransform()
         {
-            // Position camera in Unity world relative to the origin.
-            // The origin is at the sim inertial position; Unity renders camera-local.
-            // So the camera sits at a local offset from the origin.
-            var rot = Quaternion.Euler(pitch, yaw, 0f);
-            var localOffset = rot * new Vector3(0f, 0f, -distance);
+            if (_camera == null) return;
 
-            // Place the camera GameObject at the local offset (since origin maps to Unity world origin
-            // after the sim→Unity projection subtracts it).
-            transform.localPosition = localOffset;
-            transform.LookAt(Vector3.zero);
+            // Position the actual Camera in Unity world relative to the origin. The origin
+            // is at the sim inertial position; Unity renders camera-local, so the camera
+            // sits at a local offset from the origin. This component lives on SimHost (for
+            // DemoFreePlayHost access), so "this.transform" is SimHost, not the camera —
+            // moving that instead would drag the whole scene (every body sphere and orbit
+            // line, all parented under SimHost) around a stationary camera, which looks
+            // identical for foreground objects but leaves the skybox — which only ever
+            // depends on the camera's own rotation — frozen in place.
+            var rot = Quaternion.Euler(pitch, yaw, 0f);
+            var offset = rot * new Vector3(0f, 0f, -distance);
+
+            _camera.transform.position = offset;
+            _camera.transform.LookAt(Vector3.zero);
         }
     }
 }

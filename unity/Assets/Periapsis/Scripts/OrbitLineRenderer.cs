@@ -1,10 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Bodies;
-using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
-using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -49,12 +47,16 @@ namespace Periapsis.UnityIntegration
 
             var world = _host.Session.World;
             var origin = frame.CameraOriginInertial;
+            // Shared with BodyRenderer's own per-frame cache only in spirit, not instance —
+            // each recomputes the same deterministic function of world/origin independently,
+            // so they can never disagree.
+            var displayCache = new Dictionary<int, Vector3>();
 
-            UpdateBodyOrbits(world, origin);
-            UpdateVesselOrbits(world, origin);
+            UpdateBodyOrbits(world, origin, displayCache);
+            UpdateVesselOrbits(world, origin, displayCache);
         }
 
-        private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin)
+        private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache)
         {
             var seen = new HashSet<int>();
             foreach (var body in world.Bodies)
@@ -64,18 +66,18 @@ namespace Periapsis.UnityIntegration
 
                 seen.Add(body.Id);
                 var parentBody = FindBody(world.Bodies, parentId);
-                if (!world.BodyPositions.TryGetValue(parentId, out var parentPos))
-                    continue;
 
                 var line = GetOrCreateLine(_bodyLines, body.Id, bodyOrbitWidth, bodyOrbitColor);
-                SampleOrbit(line, parentBody.Mu, eph.Elements, parentPos, origin,
+                var parentIsRoot = parentBody.ParentId is null;
+                var centreDisplay = DisplayScale.GetBodyDisplayPosition(parentId, world, origin, displayCache);
+                SampleOrbit(line, parentBody.Mu, eph.Elements, centreDisplay, parentIsRoot,
                     world.UniversalTime, samplesPerOrbit);
             }
 
             RemoveStale(_bodyLines, seen);
         }
 
-        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin)
+        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache)
         {
             var seen = new HashSet<int>();
             for (var i = 0; i < world.Vessels.Count; i++)
@@ -83,12 +85,12 @@ namespace Periapsis.UnityIntegration
                 var entry = world.Vessels[i];
                 var vessel = entry.Vessel;
                 var body = FindBody(world.Bodies, vessel.DominantBodyId);
-                if (!world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPos))
-                    continue;
 
                 seen.Add(i);
                 var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
-                SampleOrbit(line, body.Mu, vessel.Elements, bodyPos, origin,
+                var parentIsRoot = body.ParentId is null;
+                var centreDisplay = DisplayScale.GetBodyDisplayPosition(vessel.DominantBodyId, world, origin, displayCache);
+                SampleOrbit(line, body.Mu, vessel.Elements, centreDisplay, parentIsRoot,
                     world.UniversalTime, samplesPerOrbit);
             }
 
@@ -96,18 +98,27 @@ namespace Periapsis.UnityIntegration
         }
 
         private void SampleOrbit(LineRenderer line, double mu, OrbitalElements elements,
-            Vec3 centreInertial, Vec3 origin, double ut, int samples)
+            Vector3 centreDisplay, bool parentIsRoot, double ut, int samples)
         {
             var positions = new Vector3[samples + 1];
             var period = TwoBody.Period(mu, elements.SemiMajorAxis);
+            var sma = elements.SemiMajorAxis;
 
             for (var i = 0; i <= samples; i++)
             {
                 var t = ut + period * i / samples;
                 var state = TwoBody.StateFromElements(mu, elements, t);
-                var worldPos = centreInertial + state.Position;
-                var local = CameraProjection.ProjectToCameraLocal(worldPos, origin);
-                positions[i] = new Vector3(local.X, local.Y, local.Z);
+
+                // Y/Z swap: sim inertial frame is X-Y reference plane / Z normal (standard
+                // astrodynamics convention); Unity is Y-up (see DisplayScale.GetBodyDisplayPosition,
+                // which applies the same swap for body positions).
+                var offsetFromParent = new Vector3((float)state.Position.X, (float)state.Position.Z, (float)state.Position.Y);
+
+                // CompressHopOffset matches BodyRenderer's own per-hop compression exactly
+                // (log-compressed if the parent is the root, fixed-radius otherwise), so an
+                // orbit line is always concentric with, and correctly proportioned against,
+                // the body sphere it belongs to.
+                positions[i] = centreDisplay + DisplayScale.CompressHopOffset(offsetFromParent, parentIsRoot, sma);
             }
 
             line.positionCount = positions.Length;

@@ -102,16 +102,45 @@ namespace Periapsis.Editor
             host.bodiesFileName = "solar-system.cfg";
             host.bodyId = 2; // Earth
             host.altitudeMetres = 200_000;
-            host.simDt = 1; // 1:1 real-time; Earth rotation = 7.6 hours, orbit = ~116 days
-            host.timeScale = 1f;
+            host.simDt = 1;
+            // Sim-time is real-time × timeScale (Update() does Session.Step(Time.deltaTime *
+            // timeScale) — simDt/maxStepsPerFrame above are unused by that path). At 1:1 real
+            // time, Earth's ~115-sim-day orbit and Moon's ~8.6-sim-day orbit are imperceptibly
+            // slow over a normal play session. 15120 matches solar-system.cfg's documented
+            // "~15,120 sim-sec per real-sec" figure: Earth orbit ~11 min real, Moon ~70 sec real.
+            host.timeScale = 15120f;
             host.maxStepsPerFrame = 10;
             simHostGo.AddComponent<BodyRenderer>();
             simHostGo.AddComponent<OrbitLineRenderer>();
-            simHostGo.AddComponent<SolarSystemCamera>();
+
+            // Default focus = Sun (id 1), not the vessel. The Sun is the root body: its true
+            // inertial position is always exactly (0,0,0). BodyRenderer displays each body as
+            // parent-relative-compressed-offset + parent's own display position, so whichever
+            // body the camera follows renders at ~0 by construction (its own term cancels the
+            // accumulated chain back to it) — following the vessel (which tracks Earth) pins
+            // Earth to the origin and makes the Sun appear to swing around it instead. Focusing
+            // the Sun anchors the one body that's actually fixed, so Earth and the Moon show
+            // their real motion. distance widened to fit Earth's now-correctly-sized orbit
+            // (≈1735 compressed units from the Sun) plus room for the Moon's orbit beyond it.
+            var solarCam = simHostGo.AddComponent<SolarSystemCamera>();
+            solarCam.focusBodyId = 1;
+            solarCam.distance = 2500f;
+
             simHostGo.AddComponent<DebugOverlay>();
+
+            // Without a real skybox, Unity's flat default background gives no visual feedback
+            // when the free-look camera rotates — it looks the same wherever you point it.
+            simHostGo.AddComponent<StarfieldSkybox>();
 
             var settingsGo = new GameObject("SettingsUI");
             settingsGo.AddComponent<SettingsUI>();
+
+            // Default far clip (1000) is too short once DisplayScale compresses distant
+            // bodies (Sun ≈1735 units from a near-Earth origin) — those would be culled
+            // by the camera itself even though the geometry now renders fine.
+            var cam = Camera.main;
+            if (cam != null)
+                cam.farClipPlane = 10000f;
 
             EditorSceneManager.SaveScene(scene, path);
             Debug.Log($"[Periapsis] Created FreePlay scene: {path}");
