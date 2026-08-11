@@ -49,8 +49,8 @@ namespace Periapsis.Editor
         }
 
         /// <summary>
-        /// PartsViewer: loads demo-bodies.cfg, shows textured parts with placeholder vessels.
-        /// For inspecting individual part models from the KSP install.
+        /// PartsViewer: loads a single stock part from the install and holds it
+        /// still at the origin for inspection. No simulation, no orbit stepping.
         /// </summary>
         private static void BuildPartsViewerScene()
         {
@@ -62,11 +62,12 @@ namespace Periapsis.Editor
             var serviceGo = new GameObject("ContentRootService");
             serviceGo.AddComponent<ContentRootService>();
 
-            var simHostGo = new GameObject("SimHost");
-            var host = simHostGo.AddComponent<DemoFreePlayHost>();
-            host.bodiesFileName = "demo-bodies.cfg";
-            simHostGo.AddComponent<PlaceholderRenderer>();
-            simHostGo.AddComponent<DebugOverlay>();
+            var registryGo = new GameObject("PartRegistry");
+            registryGo.AddComponent<PartRegistry>();
+
+            var bootstrapGo = new GameObject("PartDemoBootstrap");
+            var bootstrap = bootstrapGo.AddComponent<PartDemoBootstrap>();
+            bootstrap.cameraDistance = 5f;
 
             var settingsGo = new GameObject("SettingsUI");
             settingsGo.AddComponent<SettingsUI>();
@@ -74,9 +75,8 @@ namespace Periapsis.Editor
             var cam = Camera.main;
             if (cam != null)
             {
-                cam.gameObject.AddComponent<CameraFollow>();
-                cam.transform.position = new Vector3(0, 10, -20);
-                cam.transform.LookAt(Vector3.zero);
+                var follow = cam.gameObject.AddComponent<CameraFollow>();
+                follow.distance = bootstrap.cameraDistance;
             }
 
             EditorSceneManager.SaveScene(scene, path);

@@ -28,8 +28,35 @@ bash unity/sync-plugins.sh
 
 Output: `unity/Assets/Periapsis/Plugins/Periapsis.Data.dll` + `Periapsis.Sim.dll`.
 
+## Scenes are code-generated — do not hand-edit the `.unity` files
+
+`PathPicker.unity`, `FreePlay.unity`, and `PartsViewer.unity` are all produced by
+`Assets/Periapsis/Editor/SceneBuilder.cs` via the **Periapsis → Build Scenes** menu
+command, not assembled by hand in the Editor.
+
+**Never edit the scene YAML directly to change what's in one of these three scenes.**
+The next `Build Scenes` run overwrites it silently, and even just opening a
+stale copy in the Editor and hitting Save can write the old in-memory version
+back over a manual edit — so a fix that looks applied on disk can vanish with
+no error. This already cost a round-trip once: `PartsViewer` had `SimHost` /
+`DemoFreePlayHost` / `PlaceholderRenderer` / `DebugOverlay` (the solar-system
+orbit-stepping stack, copy-pasted from `BuildFreePlayScene()`) wired into
+`BuildPartsViewerScene()` in `SceneBuilder.cs`, so a hand-edit to the `.unity`
+file kept getting reintroduced.
+
+To change one of these three scenes: edit the matching `Build*Scene()` method in
+`SceneBuilder.cs`, then re-run **Periapsis → Build Scenes**.
+
+`PartsViewer` in particular must stay simulation-free — a single static part
+held at the origin via `PartRegistry` + `PartDemoBootstrap`. The orbit-stepping
+components (`DemoFreePlayHost`, `PlaceholderRenderer`, `DebugOverlay`,
+`BodyRenderer`, `OrbitLineRenderer`, `SolarSystemCamera`) belong only in
+`BuildFreePlayScene()`.
+
 ## Scene setup
 
+The table below is for building an additional custom scene by hand (e.g. in a
+throwaway test scene) — it does not apply to the three generated scenes above.
 Attach these MonoBehaviours to a GameObject (e.g. an empty "SimHost"):
 
 | Component | Role |
