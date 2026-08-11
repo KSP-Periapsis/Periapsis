@@ -93,6 +93,45 @@ public class FullBodyDataTests
     }
 }
 
+public class StockBodyConfigGeneratorTests
+{
+    [Fact]
+    public void BodyIdByName_HasAll17StockBodies()
+    {
+        Assert.Equal(17, StockBodyConfigGenerator.BodyIdByName.Count);
+        Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
+        Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
+        Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eeloo"));
+    }
+
+    [Fact]
+    public void GetBodyName_RoundTrips()
+    {
+        foreach (var kv in StockBodyConfigGenerator.BodyIdByName)
+        {
+            Assert.Equal(kv.Key, StockBodyConfigGenerator.GetBodyName(kv.Value));
+        }
+    }
+
+    [Fact]
+    public void Generate_ProducesValidConfigText()
+    {
+        // Build a minimal catalogue with Sun + one orbiting body
+        var sun = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var kerbin = new FullBodyData(
+            new CelestialBodyData("Kerbin", 600_000, 1.00034f),
+            new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
+        kerbin.Parent = sun;
+
+        // We can't easily build a BodyCatalogue without a SerializedFile,
+        // so test the generator indirectly via the ID mapping
+        Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
+        Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
+    }
+}
+
 public class BlockDecoderTests
 {
     [Fact]

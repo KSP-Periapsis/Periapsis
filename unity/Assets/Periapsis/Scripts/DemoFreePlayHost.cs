@@ -1,5 +1,6 @@
 using UnityEngine;
 using Periapsis.Sim.Presentation;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.UnityIntegration
 {
@@ -11,6 +12,10 @@ namespace Periapsis.UnityIntegration
     /// Also ensures the required services (<see cref="ContentRootService"/> and
     /// <see cref="PartRegistry"/>) exist and are wired up, so the scene does not
     /// need manual GameObject setup for textured-part loading.
+    ///
+    /// When a reference install is configured, builds a stock body catalogue from
+    /// the install's scene data (docs/15) and uses real orbital elements instead of
+    /// the 3-body demo config.
     /// </summary>
     public class DemoFreePlayHost : MonoBehaviour
     {
@@ -25,13 +30,14 @@ namespace Periapsis.UnityIntegration
         public float timeScale = 1f;
 
         [Header("Demo")]
-        [Tooltip("Body id for the primary orbit (default 2 = demo planet).")]
-        public int bodyId = DemoFreePlaySession.DefaultBodyId;
+        [Tooltip("Body id for the primary orbit (default 5 = Kerbin in stock, 2 = demo planet).")]
+        public int bodyId = DefaultBodyId;
 
         [Tooltip("Altitude above surface in metres.")]
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
-        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg).")]
+        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg). " +
+                 "Ignored when stock bodies are loaded from install.")]
         public string bodiesFileName = "demo-bodies.cfg";
 
         [Tooltip("Load real part models for the vessel (PartVesselRenderer) instead of a " +
@@ -39,20 +45,49 @@ namespace Periapsis.UnityIntegration
                  "real part loading in this scene is deferred, not removed.")]
         public bool loadRealParts = false;
 
+        /// <summary>Default body id: 5 for stock (Kerbin), 2 for demo.</summary>
+        public static int DefaultBodyId => 5;
+
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
+
+        /// <summary>Stock body catalogue, built from install when available.</summary>
+        public BodyCatalogue? StockBodies { get; private set; }
 
         void Start()
         {
             EnsureServices();
             EnsureRenderer();
 
+            // Try to build stock body catalogue from install
+            string? stockConfigText = null;
+            var contentService = FindFirstObjectByType<ContentRootService>();
+            if (contentService?.Roots?.InstallRoot != null)
+            {
+                try
+                {
+                    var kspDataDir = System.IO.Path.Combine(contentService.Roots.InstallRoot, "KSP_x64_Data");
+                    StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
+                    stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
+                    Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
+
+                    // Adjust default bodyId for stock system if still at demo default
+                    if (bodyId == 2)
+                        bodyId = DefaultBodyId; // Kerbin
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Periapsis] Failed to load stock bodies: {ex.Message}");
+                }
+            }
+
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
-                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName);
+                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName,
+                bodiesConfigText: stockConfigText);
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
-                      $"UT={Session.UniversalTime:F1}");
+                      $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
         }
 
         /// <summary>

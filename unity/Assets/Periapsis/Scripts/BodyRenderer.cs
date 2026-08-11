@@ -34,19 +34,32 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Map body IDs to candidate texture names in the reference install.
-        /// These are the stock texture names from docs/14 §7.7 / SOLAR-SYSTEM.md §6.1.
+        /// Uses stock body names from StockBodyConfigGenerator (docs/15 / docs/06 terminology).
         /// The first match found is used; if none match, procedural textures are used.
         /// </summary>
         private static readonly Dictionary<int, string[]> BodyTextureNames = new()
         {
-            // Sun — no surface texture in the stock assets (it's a star). Keep procedural.
-            // { 1, new[] { ... } },
-
-            // Earth/home body analogue → Kerbin scaled-space textures
-            { 2, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },
-
-            // Moon/major moon analogue → Mun ground textures
-            { 3, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },
+            // Sun (id=1) — no surface texture, keep procedural
+            // Inner planets
+            { 2, new[] { "MohoScaledSpace" } },           // Moho
+            { 3, new[] { "EveScaledSpace" } },            // Eve
+            { 4, new[] { "GillyScaledSpace" } },          // Gilly
+            // Kerbin system
+            { 5, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },  // Kerbin
+            { 6, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },  // Mun
+            { 7, new[] { "Minmus [Diffuse]" } },          // Minmus
+            // Outer planets
+            { 8, new[] { "DunaScaledSpace" } },           // Duna
+            { 9, new[] { "ikeGround_diffuse" } },         // Ike
+            { 10, new[] { "DresScaledSpace" } },          // Dres
+            { 11, new[] { "JoolScaledSpace" } },          // Jool
+            // Jool moons
+            { 12, new[] { "laytheSand_diffuse" } },       // Laythe
+            { 13, new[] { "VallScaledSpace" } },          // Vall
+            { 14, new[] { "TyloScaledSpace" } },          // Tylo
+            { 15, new[] { "BopScaledSpace" } },           // Bop
+            { 16, new[] { "PolScaledSpace" } },           // Pol
+            { 17, new[] { "EelooScaledSpace" } },         // Eeloo
         };
 
         void LateUpdate()
