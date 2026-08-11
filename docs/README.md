@@ -11,8 +11,8 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 ## Status
 
-**Specs + clean-room product underway.** Format documentation and RE tooling live here (`docs/`).
-Implementation lives alongside it in this same repo (`data/`, `sim/`, `unity/`, `tools/`) — clean-room only.
+**Specs + clean-room product started.** Format documentation lives here (`format-docs/`).  
+**Implementation** lives in monorepo sibling **`Periapsis/`** (`data/`, `tools/`, `tests/`) — clean-room only.
 
 | Format / layer | State |
 |---|---|
@@ -48,7 +48,8 @@ Read in this order.
 | 11 | [`11-behavioural-observation.md`](11-behavioural-observation.md) | How behavioural knowledge enters; promotion into specs |
 | 12 | [`12-moddability.md`](12-moddability.md) | Phase 4: content, patches, plugins, runtime options |
 | 13 | [`13-validation-harness.md`](13-validation-harness.md) | Corpus validation CLI/profiles/exit codes |
-| 14 | [`14-planetary-scene-data.md`](14-planetary-scene-data.md) | Unity `SerializedFile` scene data (`KSP_x64_Data/`): header/type-table/object-table, and where body-surface and scaled-space textures live |
+| 14 | [`14-planetary-scene-data.md`](14-planetary-scene-data.md) | Unity `SerializedFile` scene data (`KSP_x64_Data/`): header/type-table/object-table, `Texture2D`/`GameObject`/`MonoBehaviour` field layouts, and locating `CelestialBody`/PQS by scriptId |
+| 15 | [`15-celestial-body-data.md`](15-celestial-body-data.md) | `CelestialBody`'s own game-authored fields: radius, surface gravity, and the derived-vs-stored μ question |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
 
 ---

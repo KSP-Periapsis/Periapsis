@@ -107,6 +107,36 @@ static class Program
         if (mode == "strings") { Strings.Run(files, args.Length > 2 ? args[2] : "Kerbin"); return; }
         if (mode == "correlate") { Correlate.Run(files, args.Length > 2 ? args[2] : "Kerbin"); return; }
         if (mode == "names") { NamedObjects.Run(files, args.Length > 2 ? int.Parse(args[2]) : 28, args.Length > 3 ? args[3] : null); return; }
+        if (mode == "texture2d") { Texture2DMode.Run(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "texture2dv") { Texture2DMode.RunVerbose(files, args[2], args[3]); return; }
+        if (mode == "fmttally") { Texture2DMode.FormatTally(files); return; }
+        if (mode == "resscheck") { Texture2DMode.ResSCheck(files); return; }
+        if (mode == "gameobject") { GameObjectMode.Run(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "components") { GameObjectMode.Components(files, args.Length > 2 ? args[2] : ""); return; }
+        if (mode == "scriptowners") { GameObjectMode.ScriptIdOwners(files, args[2]); return; }
+        if (mode == "scanpptr") { GameObjectMode.ScanPPtr(files, args[2]); return; }
+        if (mode == "namesforpaths") { Texture2DMode.NamesForPathIds(files, args[2].Split(',').Select(long.Parse).ToHashSet()); return; }
+        if (mode == "monobase") { MonoBehaviourBaseMode.Run(files); return; }
+        if (mode == "scriptbases") { MonoBehaviourBaseMode.ScriptIdBases(files, args[2]); return; }
+        if (mode == "diffcustom") { ByteDiffMode.DiffCustomData(files, args[2]); return; }
+        if (mode == "scandoubles")
+        {
+            NumericScanMode.ScanDoubles(files, args[2], double.Parse(args[3]), double.Parse(args[4]));
+            return;
+        }
+        if (mode == "finduniqueperbody")
+        {
+            NumericScanMode.FindUniquePerBody(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 10);
+            return;
+        }
+        if (mode == "scanpptrpath")
+        {
+            int cid = int.Parse(args[2]);
+            var ids = args[3].Split(',').Select(long.Parse).ToHashSet();
+            int? onlyRef = args.Length > 4 ? int.Parse(args[4]) : null;
+            GameObjectMode.ScanPPtrForPathIds(files, cid, ids, onlyRef);
+            return;
+        }
     }
 
     static void PrintHeader(string f)

@@ -1,9 +1,19 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 1 — the container format (header, type table, object table) is specified and corpus-validated
-at zero anomalies. Locating the *compiled celestial-body/PQS component data* inside the object graph is not
-yet done; locating body-surface and scaled-space *textures* by name is done and several candidate files are
-identified. Reading actual texture pixel data (the external `.resS`/`.resource` streams) is not attempted.
+**Status:** draft 6 — the container format (header, type table, object table) is specified and corpus-validated
+at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
+corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
+every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
+closed; block-format pixel *decode* is unstarted implementation, not RE (§7.4 closing note). `GameObject` and
+its `m_Component` array are decoded and corpus-validated at zero anomalies (§7.5). `CelestialBody` and PQS
+are identified by corpus-wide `scriptId` recurrence (§7.6): 17 `CelestialBody` instances (the exact stock
+roster), 18 PQS instances (one per solid-surface body plus three oceans). **PQS terrain colour/normal data is
+confirmed to be a `Material`→`Texture2D` reference, not a separate blob** (§7.7) — no new format to
+reverse-engineer there; elevation/geometry generation is out of this document's scope. `MonoBehaviour`'s own
+base-class fields are decoded and corpus-validated across all 12,631 instances in the corpus (§7.8) —
+the prerequisite for decoding any game-authored script's own data. **`CelestialBody`'s own numeric fields
+(radius, surface gravity) are now decoded and cross-checked against a public reference — see the dedicated
+`15-celestial-body-data.md`.** PQS's own numeric fields remain unstarted.
 **Derived from:** the 39 files directly under `KSP_x64_Data/` that are not `.resS` or `.resource` payload
 files — `globalgamemanagers`, `globalgamemanagers.assets`, `level0`–`level17` (18 files), `resources.assets`,
 `sharedassets0.assets`–`sharedassets17.assets` (18 files) — reference install, Steam build `03190`.
@@ -219,19 +229,325 @@ remains accurate and is a narrower, still-correct claim. The broader sentence ha
 
 ---
 
+## 7.3 `Texture2D` field layout **[C]**
+
+Fields beyond `m_Name` (§7): sourced from AssetStudio (github.com/aelurum/AssetStudio, Perfare/AssetStudio),
+an MIT-licensed, independent, public reverse-engineering of Unity's own `SerializedFile` class layouts — the
+same category of background knowledge §1 already treats the `SerializedFile` container shape as, and the same
+treatment §4 gives class IDs: `[P]` starting hypothesis, promoted to `[C]` only once every field was
+independently validated against this corpus's own bytes.
+
+```
+        (m_Name already consumed, §7)
+int32   m_ForcedFallbackFormat
+byte    m_DownscaleFallback
+        align to 4
+int32   m_Width
+int32   m_Height
+uint32  m_CompleteImageSize
+int32   m_TextureFormat
+int32   m_MipCount
+byte    m_IsReadable
+byte    m_IgnoreMasterTextureLimit
+byte    m_StreamingMipmaps
+        align to 4
+int32   m_StreamingMipmapsPriority
+int32   m_ImageCount
+int32   m_TextureDimension
+int32   m_FilterMode
+int32   m_Aniso
+float   m_MipBias
+int32   m_WrapU
+int32   m_WrapV
+int32   m_WrapW
+int32   m_LightmapFormat
+int32   m_ColorSpace
+        (m_PlatformBlob skipped — version < 2020.2, not present in this corpus)
+int32   image_data_size
+byte[]  image data              -- length = image_data_size; present only when non-zero (inline pixels)
+StreamingInfo:
+  uint32  offset                -- version < 2020: uint32, not int64
+  uint32  size
+  string  path                  -- aligned string (§2); empty when not externally streamed
+```
+
+**Correction recorded here, per house style.** An earlier draft of this reading placed the `StreamingInfo`
+trailer immediately after `image_data_size`, on the hypothesis that the trailer is present unconditionally on
+disk and the inline pixel bytes (when present) follow it. That produced 71 `streamingInfo-path` parse
+failures — the bytes right after the assumed trailer decoded as an implausible string length, and dumping
+them raw showed byte patterns consistent with actual RGBA32 pixel values (e.g. `08 08 09 00 08 08 09 11 51 52
+54 78 76 77 7A A9 ...` immediately following an `image_data_size` of 2880 on a 40×18 texture — `40 * 18 * 4 =
+2880` exactly, for `m_TextureFormat = 4`, RGBA32). **The order is reversed**: the inline pixel array (when
+`image_data_size > 0`) comes first, and `StreamingInfo` — real offset/size/path when streamed, all-zero/empty
+when not — always follows it, never precedes it.
+
+**Corpus validation, all 2216 `Texture2D` objects across the 39-file corpus:**
+
+| Check | Result |
+|---|---|
+| Parses without a structural decode error | **2216 of 2216** |
+| Parse lands exactly on the object's own end (tiling oracle, same role as §5/§6) | **2216 of 2216** |
+| `m_TextureFormat` is a value Unity's public `TextureFormat` enum defines | **2216 of 2216** |
+| Externally streamed (`.resS`/`.resource`) vs. inline | 2080 streamed, 136 inline |
+
+Zero anomalies. One `m_TextureFormat` value (`26`) fell outside the plausibility allowlist as first
+transcribed from public documentation; it turned out to be a real, still-undocumented-here enum member, not a
+parse error — the object carrying it (`DetailPattern` in `sharedassets9.assets`, 8192×4096, streamed to a
+valid `.resS` path) is internally consistent in every other respect, so `26` (and `27`, adjacent and untested
+but from the same enum region) were added to the allowlist. This is the same category of correction as §4's
+`classId` table: a `[P]` reference list widened by corpus evidence, not a structural finding.
+
+---
+
+## 7.4 Validating the `.resS`/`.resource` read **[C]**
+
+§7.3 decodes `StreamingInfo` but stops at trusting its `offset`/`size`/`path` fields. This closes the loop:
+for every streamed `Texture2D`, resolve `path` against the directory the `.assets` file lives in, and check
+the referenced byte range actually holds plausible pixel data.
+
+There is no magic-byte check available here — unlike `.mbm`/DDS/PNG (`03`), a `.resS`/`.resource` stream is
+raw pixel/block bytes with no container header, so the applicable falsification test from this document's own
+method (`05`) is exact size arithmetic: compute the full mip-chain byte count from `m_Width`/`m_Height`/
+`m_MipCount`/`m_TextureFormat` using Unity's public per-format byte-per-pixel / bytes-per-4×4-block constants
+(`UnityCsReference`, `GraphicsEnums.cs` — same provenance category as §7.3's field layout), and require an
+**exact** match against `StreamingInfo.size`, not an approximate one.
+
+**Format-name correction, before the numbers below could be trusted.** The enum-value-to-name mapping used
+for §7.3's plausibility allowlist was transcribed from memory and was wrong for exactly the values this
+document's own texture corpus exercises most: `DXT5 = 12` (not `13`), `BC7 = 25` (not `24`), `BC4 = 26` (not
+`25`), `BC5 = 27`. Fetched directly from Unity's own published source rather than continuing to guess, because
+a wrong bpp/block-size constant would make the size-arithmetic test below meaningless — it would silently
+compute the wrong expected size and could still coincidentally pass or, worse, systematically fail a correct
+decode. The corpus itself is what exposed the risk: `fmt=25` (77 occurrences) and `fmt=26` (1 occurrence, the
+`DetailPattern` texture already noted in §7.3) are exactly where a transcription slip would do the most
+damage, since they're common enough to dominate any aggregate pass rate if silently miscounted.
+
+**Corpus validation, all 2080 externally-streamed `Texture2D` objects:**
+
+| Check | Result |
+|---|---|
+| `StreamingInfo.size` equals `m_CompleteImageSize` (the two size fields agree) | **2080 of 2080** |
+| `offset + size` falls within the actual on-disk length of the referenced `.resS`/`.resource` file | **2080 of 2080** |
+| Referenced stream file exists at the resolved path | **2080 of 2080** (0 missing) |
+| Computed mip-chain byte size == `StreamingInfo.size`, exact, for every non-crunched format | **2045 of 2045** |
+| Crunched formats (`DXT1Crunched`, `DXT5Crunched`) — size is not predictable from dimensions, excluded from the formula check by design, not a gap in it | 35 |
+| Sampled bytes at the referenced offset are not degenerate (not a constant run) | 195 of 200 sampled |
+
+Zero anomalies on every check that has a defined pass condition. The 5 "degenerate" samples out of 200 are not
+counted as failures: `White1px` is a literal 1×1 solid-colour texture (degenerate by design), and the other
+four (a font atlas, two UI icon sprites, one texture with a long transparent margin) are exactly the kind of
+asset that legitimately has a large all-zero (fully transparent) region at its first bytes — a font atlas in
+particular is mostly blank space by construction. None of the five contradicts the exact-size match already
+established for that same object.
+
+This is the strongest falsification test available for this data (`04` §2's bar: "what result would falsify
+this, and did I run it?") — an exact byte-count match, not an approximate or plausibility-only one, across
+every format this corpus actually contains outside the two crunched exceptions. **Reading pixel data out of
+`.resS`/`.resource` is now specified and corpus-validated; decoding the block-compressed formats into RGBA
+(DXT1/DXT5/BC4/BC7 bit-unpacking) is unstarted implementation work, not remaining reverse-engineering** — `03`
+§4 already fully specifies DXT1/DXT5 decode for the `.mbm` pipeline, and the same decoder applies here.
+
+---
+
+## 7.5 `GameObject` and `m_Component` **[C]**
+
+`GameObject` (`classId == 1`) does **not** put `m_Name` first — unlike `Texture2D` (§7.3), its component list
+comes first. Layout sourced from AssetRipper's `TypeTreeDumps` (github.com/AssetRipper/TypeTreeDumps), an
+independent public archive of Unity's own per-version struct layouts, with an exact version match for this
+corpus (`2019.4.18f1`) — same provenance category as §7.3's `Texture2D` source, and again `[P]` until
+corpus-validated below.
+
+```
+int32   m_Component.size
+m_Component.size x:
+  int32   m_FileID     -- PPtr<Component>; 0 means "this file", nonzero is a cross-file reference
+  int64   m_PathID      -- indexes this file's own object table (§5) when m_FileID == 0
+uint32  m_Layer
+string  m_Name          -- aligned string (§2), same encoding as every other name in this document
+uint16  m_Tag
+bool    m_IsActive
+```
+
+**Corpus validation, all 55,812 `GameObject` objects across the 39-file corpus:**
+
+| Check | Result |
+|---|---|
+| Parses without a structural decode error | **55,812 of 55,812** |
+| Parse lands exactly on the object's own end — `diff = objEnd − parseEnd`, and the entire histogram is a single bucket at `diff = 0` | **55,812 of 55,812**, zero slop, not merely within the §5 padding tolerance |
+| Component refs with `m_FileID == 0` (in-file) vs. cross-file | **96,983 of 96,983** (100% in-file; no cross-file `GameObject` component reference exists anywhere in this corpus) |
+| In-file component refs whose `m_PathID` resolves to a real object in the same file's object table | **96,983 of 96,983** |
+| Every `GameObject` has at least one component | **55,812 of 55,812** |
+| First component resolves to `Transform` or `RectTransform` | **55,812 of 55,812** |
+
+Zero anomalies on every check, including the strongest one: **exact** tiling with no tolerance needed at all
+(contrast §5's object table, which needs up to 7 bytes of padding tolerance between objects — `GameObject`'s
+own span has none). The last row is a structural invariant check, not a name-based one: Unity requires every
+`GameObject` to carry exactly one `Transform`-family component, and it is always serialised first — this
+corpus confirms that invariant holds for all 55,812 instances without exception, which is strong independent
+corroboration that `m_Component`'s array-of-`PPtr` layout (and `PPtr`'s own `int32`+`int64` shape) is being
+read correctly, not just landing on a plausible byte count by chance.
+
+---
+
+## 7.6 Locating `CelestialBody` and PQS by corpus-wide `scriptId` recurrence **[C for the technique and the two identified scriptIds; [H] for the auxiliary ones]**
+
+Unlike `Texture2D` and `GameObject` (§7.3, §7.5), the class actually named `CelestialBody` and the PQS system
+are the **game's own compiled scripts**, not Unity engine types — there is no public Unity documentation to
+start from, and per this project's provenance rule, no decompiled source may be consulted either. The only
+legitimate technique available is exactly this document's method (`05`): find a byte-level `scriptId`
+(§4) that recurs across every plausible instance with a sizing pattern that matches expectations independently
+derivable from the object graph itself (which `GameObject`s carry it, and how many).
+
+**Method.** Pick a `GameObject` known (by its data-literal name — a body name is a value the shipped data
+itself uses, quoted per `06` §1.1's data-identifier rule, not project prose) to be a celestial body — `Kerbin`
+— read its attached `MonoBehaviour` `scriptId`s and sizes (new `components` mode, §7.5's technique plus
+`TypeEntry.ScriptId`, §4), then search the **whole corpus** for every other object carrying each candidate
+`scriptId` and which `GameObject` owns it (new `scriptowners` mode: build the scriptId→object-size map first,
+then scan every `GameObject`'s own `m_Component` list for a match — there is no child→parent pointer to follow
+forward, so this direction is the only one available).
+
+**`CelestialBody`, scriptId `336B6C216939DF4710FA42DF36EECF85`.** Found on exactly one `GameObject` per body,
+always at `m_Layer == 0`, always `m_IsActive == true`, in `sharedassets9.assets` only. **17 owners, and the
+set of names is exactly the stock 17-body roster** (star + sixteen orbiting bodies) with no extras and no
+misses — the corpus-wide search was not told to look for these names, it surfaced them by recurrence of the
+scriptId alone. Sizes vary widely and track body complexity in a way independently checkable from the names
+alone, without needing to decode a single internal field: barren moons sit at a fixed 1,280/1,284 bytes, the
+gas giant is 13,384 bytes, the largest and most feature-rich body is 17,744 bytes, and the home body (oceans,
+biomes) is 7,856 bytes — far above the barren-moon floor but below the gas giant. This is strong independent
+corroboration that the identification is right, not just that some object recurs 17 times.
+
+**PQS, scriptId `27D4F45C3AD0190BC3F3190912BC1215`.** Found on 18 objects: one per body at `m_Layer == 15`
+(the visual/surface object, sizes 808–904 bytes) for every body **except** the star and the gas giant — bodies
+with no solid surface to quad-sphere — plus three more on separately-named `"<Body>Ocean"` GameObjects at
+`m_Layer == 4`, sized close to the surface instances (808–824 bytes). The three ocean-bearing bodies this
+identifies purely from object-graph structure (which bodies get a second PQS instance under an `Ocean`-suffixed
+name) match a closed, small set — exactly the kind of independently-checkable pattern `04` calls for.
+
+**Data-literal correction, recorded here.** The `CelestialBody`-owning root object for the outermost stock
+body reads its `m_Name` as `"Eloo"` (4 letters), while the PQS-owning and mesh-carrying objects for the same
+body read `"Eeloo"` (5 letters) — verified independently via both the `components` and `scriptowners` search
+paths, so not a parser artefact. Quoted here as a plain data-literal fact about the shipped files (`06` §1.1),
+not an assertion about why it differs.
+
+**Auxiliary scriptIds found on the same `CelestialBody`-owning `GameObject`, not yet identified `[H]`:**
+`241C2ADF73FBC321A567D170381CDE18` (872 bytes, constant across all 17 bodies), `0DF50409CE725167D38500519256ABD7`
+(148 bytes, constant), `BB114116EAB3B8AAF482FB28DDEB507A` (32 bytes, constant), and a fourth,
+`B8ED259BACFB1C3B4095E31625DAC4AA` (76 bytes), on a separate `"<Body>System"` parent `GameObject`. Constant
+size across bodies of wildly different complexity argues against these holding per-body arrays (unlike
+`CelestialBody` itself) — plausibly fixed-shape orbital/rendering helper components — but identifying which is
+out of scope for what this step needed and is left open.
+
+---
+
+## 7.7 PQS terrain data: texture reference, not a separate heightmap blob **[C]**
+
+The open question from §7.6: does PQS's own serialised data carry a heightmap/texture blob directly, or only a
+reference into the already-specified `Texture2D` pipeline (§7.3–§7.4)? Since PQS has no public schema (§7.6),
+the only legitimate technique is the same blind byte-pattern scan already used to find `m_Component` entries
+(`05`'s method): at every 4-byte-aligned offset inside each of the 18 PQS instances, try reading 12 bytes as a
+`PPtr` (`int32` `m_FileID`, `int64` `m_PathID`, §7.5's shape) and keep only the ones that resolve to a real
+object in the same file — then look for offsets that recur across many independent instances, which a
+coincidental byte pattern would not do.
+
+**Result: no direct `Texture2D` reference, but five recurring `Material` references.** Five offsets (relative
+to the PQS object's own start) resolve to a `Material` (`classId == 21`) on all 18 instances, with a
+body-specific `pathId` at each — i.e. every body's PQS carries five of its own distinct materials, not five
+shared ones. (Two more recurring offsets resolve to the *same* object, `pathId == 1`, `classId == 150`, on
+every instance regardless of body — evidently a shared default/fallback reference, unidentified but clearly
+unrelated to terrain data since it never varies with the body.)
+
+**Those five `Material`s each carry `Texture2D` references, and the names settle the question.** Applying the
+identical blind-scan technique to the `Material` objects themselves (not `PQS` — `Material` also has no
+embedded schema used here, same method) finds `Texture2D` `PPtr`s recurring at consistent offsets across the
+sampled materials. Resolving those `Texture2D`s' `m_Name` fields (§7.3) returns exactly the names one would
+expect for elevation-banded terrain texturing: `laytheSand_diffuse`, `laytheSand_nrm`, `laytheSnow_diff`,
+`laytheSteep_nrm`, `ikeSteep_diffuse`, `ikeSteep_nrm`, `ikeGround_diffuse`, `ikeGround_nrm`, `MohoSteep`,
+`MohoSteep_nrm`, `MohoMid`, `MohoMid_nrm`, `dresMid`, `dresMidNRM`, `dresHigh`, `dresSteepDiffuse`,
+`DresSteepNRM`, `Minmus [Diffuse]`, `Minmus [Normal]`, `MunCliff [Diffuse]`, `terrain_sand00` — all 1024×1024
+(or 512×512 for the last), all `DXT1`/`DXT5`/`BC4` (§7.4's format list), all sitting inside the already fully
+specified and validated pixel-location pipeline. Diffuse/normal pairs per elevation band (`Steep`/`Mid`/`High`/
+`Ground`/`Sand`/`Snow`) is exactly the shape five per-body materials would need.
+
+**Conclusion for this step's stated question: terrain colour/normal data is a texture reference, fully
+resolved into the existing pipeline — not a separate blob format requiring new reverse-engineering.** What
+this does *not* settle: whether surface *elevation* (mesh displacement/heightmap, as opposed to colour) comes
+from a stored blob or is computed procedurally at runtime. The blind scan found no other recurring embedded
+reference of any kind beyond the five materials and the one shared default object — no additional array or
+blob reference showed up at a consistent offset across instances. That is evidence of absence for an
+elevation-data reference living in PQS's own fixed fields, not proof there is none anywhere in the scene
+(e.g. in a still-unidentified auxiliary `MonoBehaviour`, §7.6). Elevation/geometry generation is `unity/`'s
+terrain-rendering scope (Part 3), not this document's — recorded here as the honest boundary of what this
+investigation covered, per this project's "no silent caps" standard.
+
+**Extending that boundary check: Unity's own built-in terrain system is not used anywhere in the corpus
+`[C]`.** `TerrainData` is Unity's public heightmap-container class, `classId == 156` (same public-class-ID
+category as §4's table — engine-owned, not the game's own code). A full corpus tally of every `classId` present
+across all 39 files (§10's `objects` mode) finds **zero occurrences of `classId 156`, and none of `classId 218`
+(`Terrain`) either** — out of 163,311 total objects, spanning 25 distinct class IDs, none of which is either
+one. This is a clean negative result, not an absence-of-evidence shrug: the same tally cleanly finds every
+other class this document discusses (`Texture2D` 2,216, `MonoBehaviour` 12,631, `GameObject` 55,812, ...), so a
+Unity `Terrain`/`TerrainData` pair would have shown up the same way if present anywhere in `KSP_x64_Data`.
+**Combined with the negative result above, elevation data is definitively not delivered through either of the
+two Unity-native heightmap mechanisms this document has access to check** (a custom blob in PQS's own fields,
+or Unity's built-in terrain system). What remains genuinely undetermined — and requires either finding PQS's
+actual algorithm through public, non-decompiled channels (its name and general concept are public knowledge:
+a real-time procedural quadsphere mesh, not a stored heightmap) or accepting an independent design — is
+recorded as this document's contribution to Part 3's scoping question; see `10-presentation-layer.md` §1.3 for
+where that decision actually gets made.
+
+---
+
+## 7.8 `MonoBehaviour`'s own base-class fields (`Component`→`Behaviour`→`MonoBehaviour`) **[C]**
+
+Prerequisite for decoding `CelestialBody`/PQS's own game-authored fields (§8 item 1): every `MonoBehaviour`
+carries public Unity base-class fields *before* its script's own data begins, and those bytes must be skipped
+correctly or every subsequent offset is wrong. Sourced from AssetStudio's `Component.cs`/`Behaviour.cs`/
+`MonoBehaviour.cs` (same provenance category as §7.3/§7.5's sources — public reverse-engineering of Unity's
+own engine layout, not the game's code):
+
+```
+PPtr<GameObject> m_GameObject   -- int32 m_FileID, int64 m_PathID (12 bytes, §7.5's PPtr shape)
+byte             m_Enabled
+                 align to 4
+PPtr<MonoScript> m_Script       -- same 12-byte PPtr shape
+string           m_Name         -- aligned string (§2)
+```
+
+28 fixed bytes plus `m_Name`'s length. Everything from this point to the object's own end is the compiled
+script's own serialised fields — for a game-authored class like `CelestialBody` or PQS, data with no public
+schema at all (§7.6).
+
+**Corpus validation, every `MonoBehaviour` object in the 39-file corpus (12,631 total, not just the two
+scriptIds this document cares about — the acceptance bar is the whole corpus, `04`/`05`):**
+
+| Check | Result |
+|---|---|
+| Parses without a structural decode error | **12,631 of 12,631** |
+| `m_Enabled` is `0` or `1` | **12,631 of 12,631** |
+| `m_GameObject` resolves to a real in-file object, **or** is the null reference `{0,0}` | **12,631 of 12,631** (12,475 resolve + 156 null) |
+| `m_GameObject` is an external (cross-file) reference | 0 |
+
+Zero anomalies, and the split is itself informative: the 156 objects whose `m_GameObject` is the null
+reference `{fileId:0, pathId:0}` are exactly the objects with a non-empty `m_Name` (`"Arial SDF"`,
+`"TMP Settings"`, `"Default Sprite Asset"`, …) — `ScriptableObject`-backed assets serialised through the same
+`classId == 114`, not GameObject-attached script instances. This is a clean, mutually-exclusive split
+(GameObject-attached ⟺ empty name ⟺ resolving reference), not two unrelated coincidences landing on the same
+count.
+
+---
+
 ## 8. Not yet decoded
 
-1. **Compiled `CelestialBody`/PQS component data.** Nothing in this document identifies which `MonoBehaviour`
-   objects carry per-body physical/orbital parameters, or what those objects' `scriptId` hashes are. The
-   natural next step is applying §7's `NamedObject`-reading technique to `classId == 1` (`GameObject`) to find
-   objects literally named after a body, then inspecting whichever `MonoBehaviour` components attach to them
-   — but that has not been done.
-2. **Reading actual pixel data.** Texture2D's own serialised fields beyond `m_Name` (width, height, format,
-   and a `StreamingInfo` reference — externally-stored data's path/offset/size into a `.resS`/`.resource`
-   file) are undecoded. `enableTypeTree = false` (§3) means there is no embedded schema to lean on; the field
-   layout would have to come from Unity's own public `Texture2D` serialization layout for 2019.4.18f1,
-   applied the same way §4 already treats class IDs as `[P]` public information, then validated against this
-   corpus the same way everything else in this document was.
+1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
+   (§7.5) and the corpus-wide `scriptId`-recurrence technique (§7.6) together locate every stock body's
+   `CelestialBody` and PQS instances by structural evidence alone. **PQS's own terrain-texture data is also
+   closed (§7.7): a texture reference via `Material`, not a separate blob.** What remains: decoding the
+   *internal field layout* (numeric fields — μ, radius, orbital elements) of the `CelestialBody`/PQS
+   `MonoBehaviour`s themselves, plus the still-unidentified auxiliary scriptIds (§7.6) — genuinely unstarted,
+   and harder than §7.3/§7.5 because there is no public schema to start from at all.
+2. ~~Reading actual pixel data.~~ **Closed.** `Texture2D`'s own fields (§7.3) and the `.resS`/`.resource` read
+   they point at (§7.4) are both decoded and corpus-validated at zero anomalies. What remains is pure
+   implementation (block decode, loader wiring), not reverse-engineering — see §7.4's closing note.
 3. **Class IDs without a confirmed name** (§4's table) — plausible from public documentation, not
    independently checked against this corpus's own content.
 4. **Whether `SerializedFile` inside a decompressed `UnityFS` bundle (`08` §1.4) uses the identical header/
@@ -259,6 +575,19 @@ remains accurate and is a narrower, still-correct claim. The broader sentence ha
 | `Texture2D` objects readably named, `sharedassets0.assets` / `sharedassets2.assets` / `sharedassets9.assets` | 923 / 53 / 513 |
 | Occurrences of the data literal `Kerbin` in `resources.assets`, all inside one `TextAsset` | 13 |
 | Occurrences of the data literal `Kerbol`, all `Texture2D` names in `sharedassets9.assets` | 4 |
+| `Texture2D` objects, whole corpus: structural parse / tiling-exact / format-plausible | 2216 / 2216 / 2216 |
+| `Texture2D` objects externally streamed vs. inline | 2080 / 136 |
+| Streamed objects: `StreamingInfo.size == m_CompleteImageSize`, and offset+size within the referenced file | 2080 / 2080 each |
+| Streamed objects: computed mip-chain byte size == `StreamingInfo.size` exact (non-crunched formats) | 2045 of 2045 |
+| `GameObject` objects, whole corpus: structural parse / exact tiling / component-refs-resolve | 55,812 / 55,812 / 96,983 each |
+| `GameObject`s whose first component is `Transform`/`RectTransform` | 55,812 of 55,812 |
+| `CelestialBody`-scriptId owners found corpus-wide | 17 (exact stock roster) |
+| PQS-scriptId owners found corpus-wide | 18 (15 surface + 3 ocean) |
+| Recurring `Material` refs found inside every PQS instance (blind byte scan) | 5 of 18/18 |
+| Sampled PQS materials' `Texture2D` refs resolved to plausible terrain names | 23 of 23 sampled |
+| `MonoBehaviour` base-class fields, whole corpus: structural parse / `m_GameObject` accounted for | 12,631 / 12,631 each |
+| Total objects, whole corpus, all classIds | 163,311 across 25 distinct classIds |
+| Occurrences of `classId 156` (`TerrainData`) or `218` (`Terrain`) | 0 of 163,311 |
 
 ---
 
@@ -270,8 +599,38 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objects [file
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> names <classId> [name-filter]
 dotnet run --project format-docs/assetprobe -- <file-or-dir-path> strings <needle>
 dotnet run --project format-docs/assetprobe -- <file-or-dir-path> correlate <needle>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> texture2d [filename]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> texture2dv <filename> <texture-name>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> fmttally
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resscheck
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> gameobject [filename]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> components <name-filter>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptowners <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanpptr <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanpptrpath <classId> <pathId,pathId,...> [onlyRefClassId]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> namesforpaths <pathId,pathId,...>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
 ```
 
 `objects` runs the full corpus-validation table in §6 when no filename is given. `names` is the §7 technique.
-`typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for debugging a
-new file that doesn't tile correctly.
+`texture2d` runs the §7.3 corpus-validation table when no filename is given, or prints one file's decoded
+fields when given one. `texture2dv` prints every field of one named texture in one file, annotated with its
+byte offset — the mode used to read the raw bytes during the §7.3 correction. `fmttally` counts occurrences of
+each `m_TextureFormat` value in the corpus (used to prioritise which formats §7.4's size formula needs to
+cover). `resscheck` runs the §7.4 `.resS`/`.resource` validation table. `gameobject` runs the §7.5
+corpus-validation table when no filename is given, or prints one file's decoded `GameObject`s when given one.
+`components` is the §7.5/§7.6 search tool: finds `GameObject`s whose `m_Name` contains the given filter
+and lists each attached component's resolved class name, byte size, and (for `MonoBehaviour`) `scriptId`.
+`scriptowners` is §7.6's reverse-lookup tool: given a `scriptId`, finds every instance corpus-wide and the name
+of whichever `GameObject` owns it. `scanpptr` is §7.7's blind byte-pattern scan: given a `scriptId`, tries
+every 4-byte-aligned offset inside each instance as a `PPtr` and reports which offsets resolve to a real
+object, grouped by recurrence. `scanpptrpath` is the same scan restricted to specific `pathId`s of a given
+`classId` (used to check what a `Material` a `PQS` instance references in turn points at) and optionally
+filtered to a specific referenced `classId`. `namesforpaths` resolves `Texture2D` names for a list of `pathId`s
+(note `pathId`s are per-file, §5 — pass a single-file corpus if collisions across files matter). `monobase`
+runs §7.8's corpus-wide validation table across every `MonoBehaviour` in the corpus. `scriptbases` prints,
+for every instance of a given `scriptId`, the base-field decode and the byte offset where that script's own
+custom data begins (`customDataStart`) — the starting point for decoding a game-authored `MonoBehaviour`'s
+own fields. `typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for
+debugging a new file that doesn't tile correctly.

@@ -341,7 +341,11 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       placeholder rules, mode state machine: `10` §1.1–§1.3, §2.1–§2.3, §2.7.
 - [ ] Sim→render adapter: camera-local frame, interpolation, LOD — *implementation*.
 - [ ] Scene-graph construction from loaded `.mu` hierarchies.
-- [ ] Planetary terrain: quadsphere LOD, heightmaps from body data (blocked on body/surface assets or ADR-013).
+- [ ] Planetary terrain: quadsphere LOD, heightmaps. **No longer blocked on finding body/surface assets** —
+      `10` §1.3 / `14` §7.7 found no stored heightmap anywhere in the corpus (neither PQS's own fields nor
+      Unity's built-in `Terrain`/`TerrainData`, checked corpus-wide). Blocked on **ADR-013** alone now: an
+      independent design decision, not further data analysis — "faithful to the original" is foreclosed by
+      provenance (`07` ADR-013).
 
 ### 4.2 Shaders — bounded scope, 27 total
 
@@ -434,7 +438,8 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
 | GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
-| Stock body catalogue not extractable from GameData text (`09` Q1) | **high for M3** | `SerializedFile` container now specified (`14`, zero anomalies across 39 files); locating the actual `CelestialBody`/PQS component objects inside it is the remaining step, or observation dump, or independent system (Q10) |
+| Stock body catalogue not extractable from GameData text (`09` Q1) | **medium for M3, down from high** | `SerializedFile` container specified; `Texture2D`/`GameObject`/`MonoBehaviour` fields decoded; `CelestialBody`/PQS located by scriptId recurrence; **radius and surface gravity decoded and cross-checked against a public reference (`15`)**. Remaining: SOI, orbital elements, name/description strings — plausibly a separate orbit component rather than a gap (`15` §6) |
+| Terrain generation has no faithful-reproduction path (ADR-013) | **medium for M3** | Not a data gap — `10` §1.3/`14` §7.7 checked both places a heightmap could live (PQS's own fields; Unity's built-in `Terrain`) and found neither, corpus-wide. Independent design is the only option; ADR-013 needs formal acceptance, not more RE |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
 | Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |
@@ -480,9 +485,25 @@ The legitimate channel for everything the data files don't state. Runs continuou
 - [x]/[ ] 11. **Extract body numeric catalogue** — `SerializedFile` container format specified and
       corpus-validated (`14-planetary-scene-data.md`): header/type-table/object-table, zero anomalies across
       39 `KSP_x64_Data/*.assets`/`level*` files. Scaled-space and PQS surface **textures** located by name in
-      `sharedassets0/2/9.assets`. Still open: finding the actual `CelestialBody`/PQS `MonoBehaviour` objects
-      and reading their numeric fields — `14` §8 items 1–2. Without that, \(\mu, R, R_{\mathrm{SOI}}\)
-      stock-flight acceptance still cannot close.
+      `sharedassets0/2/9.assets`. **`Texture2D`'s own field layout, including the `StreamingInfo` trailer, and
+      the `.resS`/`.resource` read it points at, are both decoded and corpus-validated at zero anomalies**
+      (`14` §7.3–§7.4: 2216/2216 objects parse and tile exactly; 2045/2045 non-crunched streamed objects match
+      computed pixel byte size exactly). Texture *location* is fully closed; block decode is unstarted
+      implementation, not RE. **`GameObject`/`m_Component` also decoded and corpus-validated — 55,812/55,812
+      exact, zero tolerance needed** (`14` §7.5). **`CelestialBody` and PQS themselves are now identified by
+      corpus-wide `scriptId` recurrence — 17 `CelestialBody` instances (exact stock roster), 18 PQS instances
+      (15 surface + 3 ocean)** (`14` §7.6). **PQS terrain colour/normal data confirmed to be a
+      `Material`→`Texture2D` reference into the already-specified pipeline, not a separate blob — no new
+      format there** (`14` §7.7); elevation/geometry generation remains `unity/`'s scope, not this item's.
+      **`MonoBehaviour`'s own base fields decoded corpus-wide (12,631/12,631)** (`14` §7.8). **New:
+      `15-celestial-body-data.md` — `CelestialBody`'s own `m_Radius` (17/17 distinct, `[C]`) and surface
+      gravity (`[C]` for 11 bodies cross-checked against a public reference, matching to ≥3 significant
+      figures) are decoded. μ is derivable from the two (`μ = g·g₀·R²`) though not yet found as its own
+      stored field.** Still open: SOI, orbital elements, body name/description strings, and PQS's own numeric
+      fields — plausibly separate components rather than gaps in this scan (`15` §6). \(R\) and surface
+      gravity no longer block anything; \(\mu\) has a working formula pending confirmation it isn't also
+      stored directly; \(R_{\mathrm{SOI}}\) and orbital elements remain the blockers for full stock-flight
+      acceptance.
 - [ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
       (synthetic bodies until item 11).
 - [x] 13. **Phase 3 requirements skeleton** — `10-presentation-layer.md`: adapter, 27 shaders, UI functions,

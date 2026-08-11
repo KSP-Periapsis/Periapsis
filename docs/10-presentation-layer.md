@@ -137,14 +137,44 @@ implementation:
 
 | Input | Role |
 |---|---|
-| Body radius \(R\), optional heightmap / PQS-like displacement | surface geometry |
+| Body radius \(R\) | surface geometry (now `[C]`, `15-celestial-body-data.md` §3 — decoded and corpus-validated) |
+| Elevation/displacement source | surface geometry — **not resolved by data analysis; see below** |
 | Body-fixed frame from `09` | place the mesh under the vessel |
 | LOD policy | quadsphere or equivalent; camera-local float32 verts |
 
-**[H]** Exact stock heightmap storage is tied to the same Unity body-asset problem as the body
-catalogue (`09` Q1 — `sharedassets0` / `sharedassets9`). Presentation may ship a simplified
-sphere + procedural noise until body displacement data is extracted or redesigned (plan ADR-013
-open).
+**Correction, recorded in place per `04` §5.** This section previously read: *"Exact stock heightmap
+storage is tied to the same Unity body-asset problem as the body catalogue... presentation may ship a
+simplified sphere + procedural noise until body displacement data is extracted."* That framed the
+question as an extraction problem — find the right bytes and the heightmap appears. Since then,
+`14-planetary-scene-data.md` §7.7 has closed off both places a stored heightmap could plausibly have been:
+
+1. **Not embedded in PQS's own serialised fields.** A blind byte-pattern scan of every PQS instance
+   (`14` §7.7) found exactly five recurring `Material` references (diffuse/normal texture pairs,
+   already resolved into the `Texture2D` pipeline, `14` §7.3–§7.4) and nothing else recurring at any
+   offset. That is a real result, not a shrug: the same technique that reliably found `CelestialBody`'s
+   own `m_Radius` and surface gravity (`15` §3–§4) found nothing heightmap-shaped here.
+2. **Unity's own built-in terrain system is not used anywhere in the reference install `[C]`.**
+   `TerrainData`/`Terrain` (Unity's public `classId 156`/`218`) occur **zero times** across all
+   163,311 objects in the 39-file corpus (`14` §7.7, corpus-wide tally) — the same enumeration
+   technique that reliably finds every other class this document discusses. If the stock game used
+   Unity's heightmap terrain feature at all, it would show up the same way `Texture2D` and
+   `MonoBehaviour` do.
+
+**What this means for ADR-013 (still open):** "faithful to the original's system" is not just
+unresolved by data analysis — it is **foreclosed by provenance regardless of preference.** PQS is
+publicly known, by name and general concept, to be a real-time procedural quadsphere (this is public
+information about *what kind of system it is*, the same category `06`/`07` already treat as fair game
+for naming purposes — not its algorithm). But its actual noise functions, LOD-split thresholds, and
+mod-stacking behaviour are compiled game code with no public specification, and reading them would
+require the decompiled source `CONTRIBUTING.md` §1 and `07` ADR-010 prohibit. There is no clean-room
+path to *reproducing* PQS's exact behaviour, independent of how much reverse-engineering effort goes
+into finding where its data might live — because the missing piece isn't data, it's an algorithm, and
+algorithms aren't recoverable by the corpus-statistics method this project relies on. **The only
+options actually available are:** an independent quadsphere LOD design (procedural noise or a
+new-authored heightmap), or a design that happens to converge with PQS's *observable behaviour*
+through `11-behavioural-observation.md`'s channel (watching the original run, recording what terrain
+looks like) rather than its internals. Accepting ADR-013 as "independent design" is not a fallback
+forced by an unfinished investigation — the investigation is finished, and this is what it found.
 
 **Non-goal (plan §9):** pixel-exact Ultra-terrain recovery where assets are unrecoverable.
 
@@ -491,7 +521,7 @@ Public protocols only: no private original rendering hooks, no requirement to lo
 | P1 | UV V-axis convention for stock meshes vs DDS | all textured rendering | one-part render test (`03` §4) |
 | P2 | Remaining 13 old-format shader indices → names | old `.mu` materials | correlation method in `02` §7.2 |
 | P3 | Minimal Lingoona grammar subset worth implementing | non-English quality | product; English ok with positional only |
-| P4 | Terrain heightmap source / independent design | planetary surface fidelity | ADR-013 + `09` Q1 assets |
+| P4 | Terrain elevation: independent design specifics (noise params, LOD thresholds) — data analysis is exhausted, per §1.3 | planetary surface fidelity | design decision + `11` behavioural observation, not further data analysis |
 | P5 | UI framework (uGUI vs UI Toolkit vs hybrid) | editor/HUD effort | engineering choice |
 | P6 | Whether to runtime-load DDS from GameData vs import cache | first-run UX / perf | prototype |
 | P7 | Particle / FX system scope for M3 vs M5 | polish | milestone planning |
@@ -513,7 +543,8 @@ Aligns with milestones M1 → M3:
 8. **Map + manoeuvre gizmos** for M3.
 9. **Alpha / particles / internals** as needed by content.
 10. **Localization load + positional format** anytime after dictionary path is stable; grammar later.
-11. **Terrain** when body surface data or independent mesh exists.
+11. **Terrain** — no longer blocked on finding body surface data (§1.3 closes that question); blocked on an
+    ADR-013 design decision instead. Body radius (`15` §3) is already available.
 
 ---
 
@@ -521,6 +552,14 @@ Aligns with milestones M1 → M3:
 
 First published revision of the presentation requirements surface. Amend in place when evidence
 overturns a claim (`04` §5).
+
+**§1.3, terrain elevation source.** The original text framed stock heightmap storage as an unresolved
+*extraction* problem — implying the right bytes had simply not been found yet. `14-planetary-scene-data.md`
+§7.7 has since closed that off from two independent directions (no embedded blob in PQS's own fields; zero
+occurrences of Unity's own `Terrain`/`TerrainData` classes anywhere in the 163,311-object corpus). The
+correction is not just a data update: it changes what P4 and ADR-013 actually are. They were an open data
+question; they are now a design decision with the data question already answered "no" on both counts data
+analysis could check.
 
 ---
 
