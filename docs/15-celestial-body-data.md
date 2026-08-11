@@ -1,13 +1,19 @@
 # CelestialBody's Own Fields — Numeric Body Data
 
-**Status:** draft 1 — two fields (`m_Radius`, surface gravity) located and corpus-validated by byte-pattern
-statistics, cross-checked against a citable public reference for every body that has a published value. The
-gravitational parameter (μ) is not directly located but is derivable from the two fields found. Orbital
-elements, sphere-of-influence, atmosphere data, and the body's own name/description strings are not yet
-located.
+**Status:** draft 3 — `m_Radius` and surface gravity located on `CelestialBody` and corpus-validated by
+byte-pattern statistics, cross-checked against a citable public reference for every body that has a published
+value. **All six classical orbital elements are now located too — but on a separate component
+(`241C2ADF73FBC321A567D170381CDE18`, §7), not on `CelestialBody` itself** — cross-checked against a public
+reference table for all seven planets with published figures, matching exactly or within source-rounding on
+every field. **The body's own internal name string is located** (§3), exactly matching `06-terminology.md`'s
+data-literal table, and it turns out to be the cause of the §2 offset split. The gravitational parameter (μ)
+and sphere of influence are not directly located but are both derivable from fields now in hand. Atmosphere
+data is not yet located.
 **Derived from:** the 17 `CelestialBody`-scriptId `MonoBehaviour` instances identified in
-`14-planetary-scene-data.md` §7.6 (`sharedassets9.assets`, reference install Steam build `03190`), plus the
-39-file `KSP_x64_Data` corpus that document's container-format claims already cover.
+`14-planetary-scene-data.md` §7.6, plus the 16 instances of the orbit-holding scriptId
+(`241C2ADF73FBC321A567D170381CDE18`, §7 — one per orbiting body, absent on the Sun) already flagged as an
+unidentified auxiliary in that same section (`sharedassets9.assets`, reference install Steam build `03190`),
+plus the 39-file `KSP_x64_Data` corpus that document's container-format claims already cover.
 **Deliberately not consulted:** the game's own loader/script implementation. `CelestialBody` is a game-authored
 class with no public Unity schema (unlike `Texture2D`/`GameObject` in `14` §7.3/§7.5) — every offset below was
 found by blind statistical byte-pattern analysis of the shipped data (`05`'s method: distribution testing,
@@ -43,7 +49,7 @@ compiled field data, with no source of ground truth except the bytes themselves.
 
 ---
 
-## 2. Two field groups, offset by a constant 4 bytes **[C for the split; unexplained cause]**
+## 2. Two field groups, offset by a constant 4 bytes **[C]** — cause identified in §3
 
 Not every `CelestialBody` instance places its fields at the same offset. Splitting the 17 instances by the
 relative offset at which the fields below were found produces exactly two groups:
@@ -53,22 +59,78 @@ relative offset at which the fields below were found produces exactly two groups
 | A (12) | `Bop`, `Dres`, `Duna`, `Eve`, `Ike`, `Jool`, `Moho`, `Mun`, `Pol`, `Sun`, `Tylo`, `Vall` | `+76` | `+68` |
 | B (5) | `Eeloo`, `Gilly`, `Kerbin`, `Laythe`, `Minmus` | `+80` | `+72` |
 
-**The split is not explained by total object size** — group B contains both the smallest instances (`Gilly`,
-`Minmus`, `Eeloo` at 1,252 bytes of custom data) and one of the largest (`Kerbin`, atmosphere-bearing, at
-7,824 bytes), and group A likewise spans from the 1,248-byte airless moons up to `Sun` at 17,712 bytes. It is
-also not explained by any obvious shared property tried: not atmosphere presence (`Kerbin`/`Laythe` have one,
-`Minmus`/`Gilly`/`Eeloo` do not, and both subsets land in group B together), not ocean presence (only
-`Kerbin`/`Laythe` of the five have one), not orbit-parent type (three of the five orbit a planet, two orbit
-the star directly). **Left as an open question (§4)** — the grouping itself is a solid structural finding
-(every one of the 17 instances falls cleanly into one of exactly two offsets, no stragglers), but *why* these
-five specifically is not yet determined from this data alone.
-
 Absolute offsets from each object's own start: Group A radius/gravity at `+108`/`+100`; Group B at
-`+112`/`+104` (both `= 32 + <above>`).
+`+112`/`+104` (both `= 32 + <above>`). §3 explains the split completely — it is not atmosphere, ocean, or
+orbit-parent type (all tried and ruled out before the real cause was found), and not a hidden flag.
 
 ---
 
-## 3. `m_Radius` **[C]**
+## 3. The body's own internal name, and why the §2 split exists **[C]**
+
+`customDataStart + 0` is an aligned string (`14` §2's encoding: 4-byte length prefix, ASCII payload, padded to
+the next 4-byte boundary) holding the body's own internal name. Found by the same technique already used for
+`Texture2D`/`GameObject` names elsewhere (new `scanstrings` mode: scan every 4-byte-aligned offset for a
+length-prefixed run of printable ASCII).
+
+**Corpus result, all 17 instances:**
+
+| Body (owning `GameObject`) | Internal name (data literal) |
+|---|---|
+| `Bop` | `"Bop"` |
+| `Dres` | `"Dres"` |
+| `Duna` | `"Duna"` |
+| `Eeloo`-owning object | `"Eeloo"` |
+| `Eve` | `"Eve"` |
+| `Gilly` | `"Gilly"` |
+| `Ike` | `"Ike"` |
+| `Jool` | `"Jool"` |
+| `Kerbin` | `"Kerbin"` |
+| `Laythe` | `"Laythe"` |
+| `Minmus` | `"Minmus"` |
+| `Moho` | `"Moho"` |
+| `Mun` | `"Mun"` |
+| `Pol` | `"Pol"` |
+| `Sun` | `"Sun"` |
+| `Tylo` | `"Tylo"` |
+| `Vall` | `"Vall"` |
+
+**Every value matches `06-terminology.md` §3's data-literal column exactly**, including `"Eeloo"` — note this
+is the *five*-letter spelling, from the object whose owning `GameObject` for the root/`CelestialBody` node was
+found spelled `"Eloo"` (four letters) in `14` §7.6. That earlier finding stands (it's a different string, on a
+different object — the `GameObject`'s own name, not this internal field); the two are now known to disagree
+with each other for this one body, which is itself a fact about the shipped data, not a contradiction between
+this document and `14`.
+
+**This is also the complete explanation for §2's offset split.** The aligned-string encoding rounds every
+name up to a multiple of 4 bytes total (4-byte length prefix + payload, padded): a 3–4 character name (`Bop`
+… `Vall`, group A) always rounds to exactly **8 bytes**; a 5–6 character name (`Eeloo`, `Gilly`, `Kerbin`,
+`Laythe`, `Minmus`, group B) always rounds to exactly **12 bytes**. That 4-byte difference propagates forward
+unchanged through every field that follows — which is exactly, and only, the two groups §2 found. No flag,
+no boolean, no per-body branch in the data; ordinary variable-length-string arithmetic, once the field
+causing it was actually found.
+
+**Three `#autoLOC_*` localization keys follow the name**, at offsets that inherit the same 4-byte shift
+(group A / group B):
+
+| Field | Group A offset | Group B offset | Example (`Bop` / `Kerbin`) |
+|---|---|---|---|
+| Key 1 | `+8` | `+12` | `"#autoLOC_910023"` / `"#autoLOC_910048"` |
+| Key 2 | `+28` | `+32` | `"#autoLOC_6004061"` / `"#autoLOC_6004069"` |
+| Key 3 | `+48` | `+52` | `"#autoLOC_910001"` / `"#autoLOC_900101"` |
+
+These are references into the localization dictionary format `01` §4.3–§4.5 already specifies — this document
+does not resolve what each key's displayed text actually is (that's `01`'s dictionary lookup, not a new
+format), only that `CelestialBody` stores three of them, plausibly a display name, a description, and a
+discovery message, in that order — `[H]`, not confirmed by content (the keys were read, not the dictionary
+entries they point to).
+
+**Gravity (`14`-numbered §5 below) begins immediately after the third key**, with no further strings in
+between — consistent with the name+3-keys block being a complete, self-contained header before the numeric
+physical fields start.
+
+---
+
+## 4. `m_Radius` **[C]**
 
 An `int64`-aligned `double`, metres. Found by the technique in `05`: scan every 4-byte-aligned offset in the
 custom-data region across all 17 instances for a value that is (a) finite, (b) physically plausible in
@@ -99,7 +161,7 @@ the values were already extracted and matched back to owning `GameObject` names.
 
 ---
 
-## 4. Surface gravity, in units of standard gravity **[C for 11 of 17, cross-checked; [P] for the rest]**
+## 5. Surface gravity, in units of standard gravity **[C for 11 of 17, cross-checked; [P] for the rest]**
 
 A `float32` at the offset immediately preceding `m_Radius` in each group (Group A `+68`, Group B `+72`). This
 is the strongest single falsification result in this document: it was checked against a citable public
@@ -144,12 +206,12 @@ decompiled or otherwise, was consulted to obtain or verify these figures.
 
 ---
 
-## 5. Gravitational parameter (μ) — derived, not (yet) found as its own field
+## 6. Gravitational parameter (μ) — derived, not (yet) found as its own field
 
 μ was searched for directly with the same all-distinct-value technique used for radius, across the full
 custom-data region and across both `double` and `float32` interpretations, restricted only by a broad
-finite-magnitude filter. **No corpus-wide all-distinct candidate was found.** Given `radius` (§3) and surface
-gravity `g_ASL` (§4) are both located, μ does not need to be stored separately to be *computed*:
+finite-magnitude filter. **No corpus-wide all-distinct candidate was found.** Given `radius` (§4) and surface
+gravity `g_ASL` (§5) are both located, μ does not need to be stored separately to be *computed*:
 
 ```
 μ = g_ASL × g₀ × radius²        (g₀ = standard gravity, 9.80665 m/s²)
@@ -162,55 +224,138 @@ independent corpus check, so it is not itself evidence for anything beyond arith
 This is recorded as a finding in its own right: **either the game computes μ from these two fields at load
 time and never stores it in `CelestialBody`, or μ is stored somewhere this document's scan did not reach**
 (a different offset outside the scanned custom-data span, a different data type, or a companion object). Not
-distinguishable from this corpus alone — see §6.
+distinguishable from this corpus alone — see §8.
 
 ---
 
-## 6. Not yet decoded
+## 7. Orbital elements — a separate component, not `CelestialBody` **[C]**
 
-1. **Why instances split into exactly two offset groups (§2).** The split is real and corpus-wide (17 of 17
-   fall cleanly into one of two groups, no stragglers), but no tried property (atmosphere, ocean, orbit-parent
-   type, total object size) explains *which* five bodies land in group B. Settling this needs either finding
-   the field that causes the size difference (a boolean or short array whose presence/absence shifts every
-   following offset by a constant 4 bytes) or accepting it as a closed enumeration with no further structural
-   explanation.
-2. **μ as a possibly-separate stored field.** §5 shows μ is *derivable* but has not been *found* as its own
+§6 left this open: orbital elements might live on `CelestialBody` itself or on a separate orbit-driver-style
+object. **They are on a separate object.** One of the auxiliary scriptIds already flagged in `14` §7.6 as
+attached to the same `GameObject` as `CelestialBody` — `241C2ADF73FBC321A567D170381CDE18`, 872 bytes, present
+on every body **except the Sun** (the Sun has no orbit to describe, which is itself corroborating: an
+orbit-holding object should be absent from exactly the one body that has no orbit, and it is) — carries all
+six classical orbital elements, found by the same all-distinct-value technique that found `m_Radius`, applied
+across the whole 840-byte custom-data region instead of just its first 100 bytes.
+
+**Layout, six contiguous 8-byte `double` fields starting at `customDataStart + 60`:**
+
+```
++60   double  inclination           (degrees)
++68   double  eccentricity          (unitless)
++76   double  semi-major axis       (metres)
++84   double  longitude of ascending node   (degrees)
++92   double  argument of periapsis (degrees)
++100  double  mean anomaly          (radians — 0.0 for every stock body)
+```
+
+**Cross-checked against a public reference table** (KSP community wiki figures for the seven planets,
+aggregated via web search — same provenance category as §5's surface-gravity check, player-observable
+game-design data, no decompiled code consulted):
+
+| Body | Inclination (°) | Eccentricity | Semi-major axis (m) | LAN (°) | Arg. of periapsis (°) |
+|---|---|---|---|---|---|
+| `Moho` | 7 ✓ | 0.2 ✓ | 5,263,138,304 (5.26314×10⁹) ✓ | 70 ✓ | 15 ✓ |
+| `Eve` | 2.1 ✓ | 0.01 ✓ | 9,832,684,544 (9.83268×10⁹) ✓ | 15 ✓ | 0 ✓ |
+| `Kerbin` | 0 (below detection floor, see note) | 0 (ditto) | 13,599,840,256 (1.35998×10¹⁰) ✓ | 0 (ditto) | 0 ✓ |
+| `Duna` | 0.06 ✓ | 0.05 ≈ (extracted 0.051) | 20,726,155,264 (2.07262×10¹⁰) ✓ | 135.5 ✓ | 0 ✓ |
+| `Dres` | 5 ✓ | 0.14 ≈ (extracted 0.145) | 40,839,348,203 (4.08393×10¹⁰) ✓ | 280 ✓ | 90 ✓ |
+| `Jool` | 1.304 ✓ | 0.05 ✓ | 68,773,560,320 (6.87736×10¹⁰) ✓ | 52 ✓ | 0 ✓ |
+| `Eeloo` | 6.15 ✓ | 0.26 ✓ | 90,118,820,000 (9.01188×10¹⁰) ✓ | 50 ✓ | 260 ✓ |
+
+**All seven semi-major-axis values match to the full precision quoted by the source — not approximately, to
+the exact metre.** Inclination, LAN, and argument of periapsis match exactly wherever the source gives a
+nonzero value; eccentricity matches exactly for five of seven, with `Duna`/`Dres` differing at the second
+decimal place (extracted `0.051`/`0.145` vs. published `0.05`/`0.14` — consistent with the source rounding to
+two significant figures, not a decode error, since every other field for those same two bodies matches
+exactly). This is `[C]` per `04` §2's bar: seven independent bodies, five fields each, correct to the exact
+value the source publishes wherever it publishes one — not a plausible-guess match.
+
+**`Kerbin` is real signal, not a gap.** The published table gives `Kerbin` as `0` for inclination,
+eccentricity, and LAN. `0.0` is a valid double, but it was excluded from the *initial* all-distinct scan
+because that scan's plausibility filter requires a nonzero magnitude (the same property that makes a value
+useful for finding a field by distinctness also excludes the one value most likely to repeat harmlessly
+across bodies). Re-querying those exact offsets without the magnitude floor confirms `Kerbin = 0` at all
+three — exactly matching the reference, not merely consistent with it.
+
+**Mean anomaly is `0.0` for every single body, including the moons the reference table doesn't cover.**
+Read at `customDataStart + 100`, immediately after argument of periapsis, with no exceptions across all 16
+orbiting bodies. This is recorded as a `[C]` structural fact (it is exactly what the bytes say, unanimously)
+and a `[P]` interpretation (the stock system defines every body's compiled orbit starting at mean anomaly
+zero, with actual gameplay position presumably computed from universal time at load rather than a
+per-body phase offset) — the interpretation is not independently confirmed, only the byte value is.
+
+**Reference-body identity is not needed from this scriptId.** Which body a given orbit is *around* is already
+established structurally, independent of this component: the scene hierarchy's own parent/child chain
+(`<Body>System` → `PSystemBody` → the body's `GameObject`, `14` §7.9) gives that for free — and `14` §7.9's
+`PSystemBody` component was itself checked for orbital elements first (same technique) and ruled out: its own
+fields are a small header plus one `PPtr` per direct child body (sizes are exactly `72 + 12×N` for `N` direct
+children), not orbit data.
+
+**One coincidental reuse, noted and excluded.** This exact `scriptId` also occurs once outside the celestial
+body hierarchy, on an unrelated `GameObject` named `"flag"` (likely a flagpole/decal prop) — the same pattern
+already seen for other scriptIds reused for unrelated purposes elsewhere in the game (`14` §7.10's
+`AE0E077A...` case). It was excluded from the table above by cross-referencing owning `GameObject` names, not
+counted as an eighteenth body.
+
+---
+
+## 8. Not yet decoded
+
+1. ~~Why instances split into exactly two offset groups.~~ **Closed (§3).** Caused by the body's own internal
+   name string's length (3–4 vs. 5–6 characters), nothing else.
+2. **μ as a possibly-separate stored field.** §6 shows μ is *derivable* but has not been *found* as its own
    byte range. Not settled: whether it exists elsewhere in this object (outside the scanned span — the scan
    covered the full custom-data region, so "elsewhere in this object" would have to be a data type not tried,
    e.g. a `PPtr` to a companion data object) or is genuinely absent and computed at load time.
-3. **Sphere of influence (SOI).** Not found by the same technique. Plausibly absent from `CelestialBody`
-   itself for a principled reason: SOI is a function of an orbit (`r_soi = a·(μ_body/μ_parent)^0.4`, per
-   `09-simulation-core.md`'s own note), not an intrinsic body property, so it may legitimately belong to a
-   different object (an `OrbitDriver`-equivalent) rather than being missing from this scan.
-4. **Orbital elements** (semi-major axis, eccentricity, inclination, etc.) — not searched yet. Same caveat as
-   SOI: these describe a body's *orbit*, which may be a separate component from the body's own physical
-   properties.
-5. **The body's own name/description strings.** `CelestialBody.m_Name` (the `MonoBehaviour` base field, §1)
-   is empty for every instance — the body's actual in-fiction name/description, if stored at all in this
-   object, is somewhere in the still-unmapped custom-data bytes, not in the base `m_Name`.
-6. **Atmosphere-presence data.** The large variable-length region that makes atmosphere-bearing bodies'
-   custom-data length differ from airless bodies' (`14` §7.7 found the analogous region in PQS to be
-   zero-filled for airless bodies) has not been mapped field-by-field here — only its existence and rough
-   size range is known from the raw byte-size differences in §2's table source data.
-7. **The four still-unidentified auxiliary `scriptId`s** already flagged in `14` §7.6, attached to the same
-   `GameObject`s as `CelestialBody` — not investigated further here.
+3. **Sphere of influence (SOI).** Not found on `CelestialBody`, and not found on the orbit component (§7)
+   either — the orbit component's fields are fully accounted for (six classical elements, exactly 48 bytes,
+   nothing else all-distinct in the remaining ~700 bytes of that object). Still plausibly derivable rather
+   than stored: `r_soi = a·(μ_body/μ_parent)^0.4` (`09-simulation-core.md`), and both `a` (§7) and μ (§6,
+   derived) are now known for every body, so this is arithmetic away, not a byte search away.
+4. ~~Orbital elements~~ **Closed (§7).** All six classical elements found, cross-checked against a public
+   reference, `[C]`.
+5. ~~The body's own name/description strings.~~ **Closed for the internal identifier (§3)** — the `#autoLOC_*`
+   keys' own *content* (what text they resolve to) is `01`'s dictionary format, not re-specified here.
+6. **Atmosphere-presence data — not mapped, but a concrete lead exists `[H]`.** A low-threshold all-distinct
+   scan restricted to the five atmosphere-bearing bodies (`Kerbin`, `Eve`, `Duna`, `Jool`, `Laythe`) finds
+   several `float32` fields in the 480–600 byte range with values that look exactly like temperature-altitude
+   curve keyframes: `Kerbin = 216.65` at one offset is the ISA stratosphere temperature in kelvin
+   (`-56.5°C`, the real-world standard-atmosphere figure KSP's own atmosphere model is publicly known to be
+   loosely based on), alongside neighbouring fields with monotonically increasing per-body values consistent
+   with altitude breakpoints. **Not confirmed as a field-by-field decode** — this is a promising, concretely
+   evidenced lead for the next pass, not a result. The region contains many more all-distinct candidates than
+   plausible independent fields, meaning most are artefacts of `float32` reads overlapping adjacent `double`
+   fields (the same overlap pattern `14` §7.3 already documents for radius) rather than real distinct data;
+   separating true fields from overlap artefacts here needs the same discipline §3–§7 already applied
+   (identify field boundaries via `diffcustom` first, then test one field at a time), not a repeat of this
+   broad, unfiltered scan.
+7. **Three of the four auxiliary `scriptId`s remain unidentified** (`0DF50409...`, `BB114116...` on the
+   `CelestialBody`-owning `GameObject`; `B8ED259B...` on the `<Body>System` parent) — `241C2ADF...` is now
+   identified (§7); the other three were scanned for all-distinct numeric fields (same technique) and nothing
+   emerged, which is consistent with them holding non-numeric data (references, small enums, or flags) rather
+   than per-body physical/orbital parameters, but that is `[H]`, not confirmed.
 
 ---
 
-## 7. Measurements
+## 9. Measurements
 
 | Measurement | Value |
 |---|---|
 | `CelestialBody` instances | 17 (exact stock roster, per `14` §7.6) |
 | `m_Name` empty on every instance (fixes `customDataStart` at `+32`) | 17 of 17 |
 | Instances in offset Group A / Group B | 12 / 5 |
+| Internal name strings matching `06-terminology.md` §3's data literals exactly | 17 of 17 |
 | `m_Radius` values: distinct across the corpus | 17 of 17 |
 | Surface-gravity values matching a located published figure, to ≥3 significant figures | 11 of 11 located |
 | Surface-gravity values with no located published figure (kept at `[P]`/`[H]`) | 6 (`Minmus`, `Gilly`, `Ike`, `Vall`, `Sun`, plus `Eeloo` partially cited) |
+| Orbit-component (`241C2ADF...`) instances found, of 16 orbiting bodies (`Sun` excluded correctly) | 16 of 16 |
+| Orbital-element values matching a published reference exactly, of those the reference states | 33 of 35 (inc/LAN/lpe/sma: 26 of 26; ecc: 5 of 7 exact, 2 of 7 within 2 s.f. rounding) |
+| Mean anomaly value across all 16 orbiting bodies | `0.0`, unanimous |
 
 ---
 
-## 8. Tooling
+## 10. Tooling
 
 ```
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
@@ -218,14 +363,21 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> diffcustom <scriptId-hex>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scandoubles <scriptId-hex> <lo> <hi>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> finduniqueperbody <scriptId-hex> [minHits]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanstrings <scriptId-hex> [minLen] [maxLen]
 ```
 
 `monobase`/`scriptbases` are `14` §7.8's tools (base-field decode; `scriptbases` prints `customDataStart` per
 instance). `diffcustom` byte-diffs every same-custom-length instance group of a scriptId, reporting runs of
 constant vs. varying bytes — the first pass used to scope where per-body data lives before guessing at field
-types. `scandoubles` prints every recurring `double` in a magnitude range, by offset, across every instance —
-used with a radius-plausible range (`1e4`–`1e8`) and a μ-plausible range (`1e8`–`1e20`) in this investigation.
-`finduniqueperbody` is the stronger, magnitude-agnostic version: flags offsets where every hit across a
+types; with a scriptId that is the *same* size for every instance (like `241C2ADF...`), it diffs all instances
+in one group and maps the whole object in one pass. `scandoubles` prints every recurring `double` in a
+magnitude range, by offset, across every instance — used with a radius-plausible range (`1e4`–`1e8`), a
+μ-plausible range (`1e8`–`1e20`), and (§7) an inclusive-of-zero angle range (`-1`–`400`) to catch orbital
+elements that are legitimately zero for some bodies, which an all-distinct/nonzero filter would otherwise
+hide. `finduniqueperbody` is the stronger, magnitude-agnostic version: flags offsets where every hit across a
 `minHits`-or-more group is pairwise distinct, for both `double` and `float32` — this is what actually found
-`m_Radius`; the surface-gravity field was found by manually inspecting offsets between the zero-filled
-atmosphere/ocean block and `m_Radius` once that block's boundary was known from `diffcustom`.
+`m_Radius` and the orbit component's semi-major axis; the surface-gravity and remaining orbital-element
+fields were found by lowering `minHits` and manually inspecting neighbouring offsets once a first field
+anchored the region. `scanstrings` (§3) is the same recurring-value-by-offset technique applied to aligned
+strings instead of numbers: flags every offset where a plausible length-prefixed printable-ASCII run occurs,
+across every instance of a scriptId.

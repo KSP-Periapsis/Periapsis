@@ -435,13 +435,22 @@ body read `"Eeloo"` (5 letters) — verified independently via both the `compone
 paths, so not a parser artefact. Quoted here as a plain data-literal fact about the shipped files (`06` §1.1),
 not an assertion about why it differs.
 
-**Auxiliary scriptIds found on the same `CelestialBody`-owning `GameObject`, not yet identified `[H]`:**
-`241C2ADF73FBC321A567D170381CDE18` (872 bytes, constant across all 17 bodies), `0DF50409CE725167D38500519256ABD7`
-(148 bytes, constant), `BB114116EAB3B8AAF482FB28DDEB507A` (32 bytes, constant), and a fourth,
-`B8ED259BACFB1C3B4095E31625DAC4AA` (76 bytes), on a separate `"<Body>System"` parent `GameObject`. Constant
-size across bodies of wildly different complexity argues against these holding per-body arrays (unlike
-`CelestialBody` itself) — plausibly fixed-shape orbital/rendering helper components — but identifying which is
-out of scope for what this step needed and is left open.
+**Auxiliary scriptIds found on the same `CelestialBody`-owning `GameObject`:** `241C2ADF73FBC321A567D170381CDE18`
+(872 bytes, constant across 16 of the 17 bodies), `0DF50409CE725167D38500519256ABD7` (148 bytes, constant),
+`BB114116EAB3B8AAF482FB28DDEB507A` (32 bytes, constant), and a fourth, `B8ED259BACFB1C3B4095E31625DAC4AA`
+(76 bytes), on a separate `"<Body>System"` parent `GameObject`. Constant size across bodies of wildly different
+complexity argues against these holding per-body arrays (unlike `CelestialBody` itself) — plausibly
+fixed-shape orbital/rendering helper components.
+
+**Correction: `241C2ADF...` is identified, and the "17 bodies" above was imprecise.** It carries the six
+classical orbital elements (inclination, eccentricity, semi-major axis, longitude of ascending node, argument
+of periapsis, mean anomaly) and is present on **16** of the 17 bodies, not 17 — it is absent specifically on
+`Sun`, which has no orbit to describe. That absence is corroborating evidence, not a gap: an
+orbit-holding component should be missing from exactly the one body with no orbit, and it is. Full decode,
+cross-checked against a public reference table for all seven planets with published figures, is in
+`15-celestial-body-data.md` §6. The other three scriptIds (`0DF50409...`, `BB114116...`, `B8ED259B...`) remain
+unidentified `[H]` — scanned with the same all-distinct-numeric-field technique and nothing emerged, consistent
+with (but not proof of) non-numeric content.
 
 ---
 
