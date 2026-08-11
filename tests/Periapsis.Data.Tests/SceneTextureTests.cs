@@ -7,7 +7,7 @@ public class CelestialBodyDataTests
     [Fact]
     public void GravitationalParameter_DerivedCorrectly()
     {
-        // Kerbin: R=600000m, g=1.00034g → μ = g × 9.80665 × R²
+        // The home body: R=600000m, g=1.00034g → μ = g × 9.80665 × R²
         var body = new CelestialBodyData("Kerbin", 600_000, 1.00034f);
         // Use the same float→double conversion the property uses
         var expectedMu = (double)1.00034f * 9.80665 * 600_000.0 * 600_000.0;
@@ -15,11 +15,11 @@ public class CelestialBodyDataTests
     }
 
     [Fact]
-    public void GravitationalParameter_MunOrderOfMagnitude()
+    public void GravitationalParameter_MajorMoonOrderOfMagnitude()
     {
-        // Mun: R=200000m, g=0.166057g → μ ≈ 6.51e10 m³/s²
-        var mun = new CelestialBodyData("Mun", 200_000, 0.166057f);
-        Assert.InRange(mun.GravitationalParameter, 6e10, 7e10);
+        // The home body's major moon: R=200000m, g=0.166057g → μ ≈ 6.51e10 m³/s²
+        var majorMoon = new CelestialBodyData("Mun", 200_000, 0.166057f);
+        Assert.InRange(majorMoon.GravitationalParameter, 6e10, 7e10);
     }
 
     [Fact]
@@ -67,18 +67,18 @@ public class FullBodyDataTests
     [Fact]
     public void SphereOfInfluence_DerivedFromParentAndSma()
     {
-        var sun = new FullBodyData(
+        var star = new FullBodyData(
             new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
 
-        var kerbin = new FullBodyData(
+        var homeBody = new FullBodyData(
             new CelestialBodyData("Kerbin", 600_000, 1.00034f),
             new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
-        kerbin.Parent = sun;
+        homeBody.Parent = star;
 
         // SOI = a × (μ_body / μ_parent)^0.4
-        var soi = kerbin.SphereOfInfluence;
+        var soi = homeBody.SphereOfInfluence;
         Assert.NotNull(soi);
-        // Kerbin's SOI should be in the ~84 million metre range
+        // The home body's SOI should be in the ~84 million metre range
         Assert.InRange(soi.Value, 50_000_000, 200_000_000);
     }
 
@@ -116,14 +116,14 @@ public class StockBodyConfigGeneratorTests
     [Fact]
     public void Generate_ProducesValidConfigText()
     {
-        // Build a minimal catalogue with Sun + one orbiting body
-        var sun = new FullBodyData(
+        // Build a minimal catalogue with the star + one orbiting body
+        var star = new FullBodyData(
             new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
 
-        var kerbin = new FullBodyData(
+        var homeBody = new FullBodyData(
             new CelestialBodyData("Kerbin", 600_000, 1.00034f),
             new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
-        kerbin.Parent = sun;
+        homeBody.Parent = star;
 
         // We can't easily build a BodyCatalogue without a SerializedFile,
         // so test the generator indirectly via the ID mapping

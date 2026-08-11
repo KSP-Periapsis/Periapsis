@@ -30,7 +30,7 @@ namespace Periapsis.UnityIntegration
         public float timeScale = 1f;
 
         [Header("Demo")]
-        [Tooltip("Body id for the primary orbit (default 5 = Kerbin in stock, 2 = demo planet).")]
+        [Tooltip("Body id for the primary orbit (default 5 = the home body in stock, 2 = demo planet).")]
         public int bodyId = DefaultBodyId;
 
         [Tooltip("Altitude above surface in metres.")]
@@ -45,7 +45,7 @@ namespace Periapsis.UnityIntegration
                  "real part loading in this scene is deferred, not removed.")]
         public bool loadRealParts = false;
 
-        /// <summary>Default body id: 5 for stock (Kerbin), 2 for demo.</summary>
+        /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
         public static int DefaultBodyId => 5;
 
         public DemoFreePlaySession Session { get; private set; }
@@ -73,7 +73,7 @@ namespace Periapsis.UnityIntegration
 
                     // Adjust default bodyId for stock system if still at demo default
                     if (bodyId == 2)
-                        bodyId = DefaultBodyId; // Kerbin
+                        bodyId = DefaultBodyId; // the home body
                 }
                 catch (System.Exception ex)
                 {

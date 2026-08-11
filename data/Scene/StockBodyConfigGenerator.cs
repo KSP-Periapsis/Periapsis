@@ -13,8 +13,9 @@ namespace Periapsis.Data.Scene;
 public static class StockBodyConfigGenerator
 {
     /// <summary>
-    /// Fixed body name → ID mapping. Sun is always 1 (root), planets 2-8, moons 9-17.
-    /// Order: star, inner→outer planets, then moons by parent.
+    /// Fixed body data-literal → ID mapping. The star is always 1 (root), then inner→outer
+    /// planets, then moons by parent. Keys are data literals (docs/06 §3) — strings the
+    /// loader must byte-match from the install, not project-chosen names.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, int> BodyIdByName = new Dictionary<string, int>(StringComparer.Ordinal)
     {

@@ -34,32 +34,33 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Map body IDs to candidate texture names in the reference install.
-        /// Uses stock body names from StockBodyConfigGenerator (docs/15 / docs/06 terminology).
+        /// Keys are integer IDs from <see cref="StockBodyConfigGenerator.BodyIdByName"/>.
+        /// Values are data-literal texture names from the install (docs/06 §3 exception).
         /// The first match found is used; if none match, procedural textures are used.
         /// </summary>
         private static readonly Dictionary<int, string[]> BodyTextureNames = new()
         {
-            // Sun (id=1) — no surface texture, keep procedural
+            // The star (id=1) — no surface texture, keep procedural
             // Inner planets
-            { 2, new[] { "MohoScaledSpace" } },           // Moho
-            { 3, new[] { "EveScaledSpace" } },            // Eve
-            { 4, new[] { "GillyScaledSpace" } },          // Gilly
-            // Kerbin system
-            { 5, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },  // Kerbin
-            { 6, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },  // Mun
-            { 7, new[] { "Minmus [Diffuse]" } },          // Minmus
+            { 2, new[] { "MohoScaledSpace" } },           // the inner scorched world
+            { 3, new[] { "EveScaledSpace" } },            // the veiled world
+            { 4, new[] { "GillyScaledSpace" } },          // the veiled world's captured moon
+            // Home body system
+            { 5, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },  // the home body
+            { 6, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },  // the home body's major moon
+            { 7, new[] { "Minmus [Diffuse]" } },          // the home body's minor moon
             // Outer planets
-            { 8, new[] { "DunaScaledSpace" } },           // Duna
-            { 9, new[] { "ikeGround_diffuse" } },         // Ike
-            { 10, new[] { "DresScaledSpace" } },          // Dres
-            { 11, new[] { "JoolScaledSpace" } },          // Jool
-            // Jool moons
-            { 12, new[] { "laytheSand_diffuse" } },       // Laythe
-            { 13, new[] { "VallScaledSpace" } },          // Vall
-            { 14, new[] { "TyloScaledSpace" } },          // Tylo
-            { 15, new[] { "BopScaledSpace" } },           // Bop
-            { 16, new[] { "PolScaledSpace" } },           // Pol
-            { 17, new[] { "EelooScaledSpace" } },         // Eeloo
+            { 8, new[] { "DunaScaledSpace" } },           // the rust world
+            { 9, new[] { "ikeGround_diffuse" } },         // the rust world's moon
+            { 10, new[] { "DresScaledSpace" } },          // the lone belt world
+            { 11, new[] { "JoolScaledSpace" } },          // the outer gas giant
+            // Gas giant's moons
+            { 12, new[] { "laytheSand_diffuse" } },       // the ocean moon
+            { 13, new[] { "VallScaledSpace" } },          // the ice moon
+            { 14, new[] { "TyloScaledSpace" } },          // the great moon
+            { 15, new[] { "BopScaledSpace" } },           // the tumbling moon
+            { 16, new[] { "PolScaledSpace" } },           // the polar moon
+            { 17, new[] { "EelooScaledSpace" } },         // the far world
         };
 
         void LateUpdate()
