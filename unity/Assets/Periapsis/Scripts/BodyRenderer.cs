@@ -8,6 +8,8 @@ namespace Periapsis.UnityIntegration
     /// Renders celestial bodies as textured spheres with proper materials,
     /// rotation, and distance-adaptive scale. Replaces body rendering from
     /// <see cref="PlaceholderRenderer"/>.
+    /// Uses real textures from the reference install when available (via BodyTextureLoader),
+    /// falling back to procedural textures for bodies without a real match.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class BodyRenderer : MonoBehaviour
@@ -15,6 +17,7 @@ namespace Periapsis.UnityIntegration
         private DemoFreePlayHost _host;
         private Light _sunLight;
         private readonly Dictionary<int, BodyDisplay> _bodies = new();
+        private bool _catalogInitialized;
 
         [Header("Scale")]
         [Tooltip("Log-scale factor for body radii (raw metres are huge).")]
@@ -29,9 +32,38 @@ namespace Periapsis.UnityIntegration
             _sunLight = FindFirstObjectByType<Light>();
         }
 
+        /// <summary>
+        /// Map body IDs to candidate texture names in the reference install.
+        /// These are the stock texture names from docs/14 §7.7 / SOLAR-SYSTEM.md §6.1.
+        /// The first match found is used; if none match, procedural textures are used.
+        /// </summary>
+        private static readonly Dictionary<int, string[]> BodyTextureNames = new()
+        {
+            // Sun — no surface texture in the stock assets (it's a star). Keep procedural.
+            // { 1, new[] { ... } },
+
+            // Earth/home body analogue → Kerbin scaled-space textures
+            { 2, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },
+
+            // Moon/major moon analogue → Mun ground textures
+            { 3, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },
+        };
+
         void LateUpdate()
         {
             if (_host?.Session?.World == null) return;
+
+            // Lazy-init the body texture catalog from the install path.
+            if (!_catalogInitialized)
+            {
+                _catalogInitialized = true;
+                var contentService = FindFirstObjectByType<ContentRootService>();
+                if (contentService?.Roots?.InstallRoot != null)
+                {
+                    BodyTextureLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+                }
+            }
+
             var frame = _host.LastFrame;
             if (frame == null) return;
 
@@ -86,12 +118,12 @@ namespace Periapsis.UnityIntegration
             {
                 mat = new Material(Shader.Find("Unlit/Color"));
                 mat.color = new Color(1f, 0.85f, 0.3f);
-                ApplyProceduralTexture(mat, body.Id, isSun: true);
+                ApplyTexture(mat, body.Id, isSun: true);
             }
             else
             {
                 mat = new Material(Shader.Find("Standard"));
-                ApplyProceduralTexture(mat, body.Id, isSun: false);
+                ApplyTexture(mat, body.Id, isSun: false);
             }
 
             var renderer = go.GetComponent<Renderer>();
@@ -99,6 +131,26 @@ namespace Periapsis.UnityIntegration
                 renderer.material = mat;
 
             return new BodyDisplay(go, mat);
+        }
+
+        /// <summary>
+        /// Try to apply a real texture from the reference install; fall back to procedural.
+        /// </summary>
+        private void ApplyTexture(Material mat, int bodyId, bool isSun)
+        {
+            // Try real texture from catalog first (not for sun — it has no surface texture).
+            if (!isSun && BodyTextureNames.TryGetValue(bodyId, out var candidates))
+            {
+                var realTex = BodyTextureLoader.TryLoadFirst(candidates);
+                if (realTex != null)
+                {
+                    mat.SetTexture("_MainTex", realTex);
+                    return;
+                }
+            }
+
+            // Fall back to procedural.
+            ApplyProceduralTexture(mat, bodyId, isSun);
         }
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition)

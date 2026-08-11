@@ -1,0 +1,169 @@
+using Periapsis.Data.Scene;
+
+namespace Periapsis.Data.Tests;
+
+public class BlockDecoderTests
+{
+    [Fact]
+    public void BC4_SolidRed_ProducesUniformOutput()
+    {
+        // A single 4×4 block with red0=red1=200 → all pixels should be 200.
+        // Block layout: red0, red1, then 6 bytes of indices (all zeros → index 0 → red0).
+        var src = new byte[] { 200, 200, 0, 0, 0, 0, 0, 0 };
+        var dst = BlockDecoders.DecodeBC4(src, 4, 4);
+
+        Assert.Equal(4 * 4 * 4, dst.Length); // 16 pixels × 4 bytes (RGBA)
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.Equal(200, dst[i * 4]);     // R
+            Assert.Equal(200, dst[i * 4 + 1]); // G
+            Assert.Equal(200, dst[i * 4 + 2]); // B
+            Assert.Equal(255, dst[i * 4 + 3]); // A
+        }
+    }
+
+    [Fact]
+    public void BC4_TwoBlockWide_HandlesNonMultipleOf4()
+    {
+        // 5×3 texture → 2×1 blocks (ceil(5/4) × ceil(3/4))
+        var src = new byte[2 * 8]; // 2 blocks
+        for (int b = 0; b < 2; b++)
+        {
+            src[b * 8] = 100;     // red0
+            src[b * 8 + 1] = 100; // red1
+        }
+        var dst = BlockDecoders.DecodeBC4(src, 5, 3);
+
+        Assert.Equal(5 * 3 * 4, dst.Length);
+        // All pixels should be 100 (both blocks have red0=red1=100)
+        for (int i = 0; i < 5 * 3; i++)
+        {
+            Assert.Equal(100, dst[i * 4]);
+            Assert.Equal(255, dst[i * 4 + 3]);
+        }
+    }
+
+    [Fact]
+    public void BC4_EightValueInterpolation_Red0GreaterThanRed1()
+    {
+        // red0=200, red1=50 → 8-value mode.
+        // Index 0 → red0=200, index 1 → red1=50
+        // Index 2 → (6*200 + 1*50 + 3)/7 = (1200+50+3)/7 = 1253/7 = 179
+        var src = new byte[8];
+        src[0] = 200; // red0
+        src[1] = 50;  // red1
+        // Indices: pixel 0 = index 0 (→200), pixel 1 = index 1 (→50), pixel 2 = index 2 (→179)
+        // 3 bits per pixel, packed LSB first in bytes 2-7
+        // pixel 0 (bits 0-2) = 000, pixel 1 (bits 3-5) = 001, pixel 2 (bits 6-8) = 010
+        // Byte 2 = bits 0-7: [pixel2_bit1][pixel2_bit0][pixel1_2][pixel1_1][pixel1_0][pixel0_2][pixel0_1][pixel0_0]
+        //       = 1 0 0 0 1 0 0 0 = 0x88
+        // Byte 3 = bits 8-15: pixel2_bit2 = 0, rest 0
+        src[2] = 0x88; // pixels 0,1,2
+        src[3] = 0x00; // pixel 2 continued
+
+        var dst = BlockDecoders.DecodeBC4(src, 4, 4);
+
+        // Pixel (0,0): index 0 → 200
+        Assert.Equal(200, dst[0]);
+        Assert.Equal(200, dst[1]);
+        Assert.Equal(200, dst[2]);
+
+        // Pixel (1,0): index 1 → 50
+        Assert.Equal(50, dst[4]);
+        Assert.Equal(50, dst[5]);
+        Assert.Equal(50, dst[6]);
+
+        // Pixel (2,0): index 2 → (6*200 + 1*50 + 3)/7 = 179
+        Assert.Equal(179, dst[8]);
+        Assert.Equal(179, dst[9]);
+        Assert.Equal(179, dst[10]);
+    }
+
+    [Fact]
+    public void BC4_SixValueInterpolation_Red0LessThanOrEqualToRed1()
+    {
+        // red0=50, red1=200 → 6-value mode.
+        // Index 6 → 0, index 7 → 255
+        var src = new byte[8];
+        src[0] = 50;  // red0
+        src[1] = 200; // red1
+        // Pixel 0 = index 6 (→0), pixel 1 = index 7 (→255)
+        // pixel 0 bits 0-2 = 110 (bit0=0, bit1=1, bit2=1)
+        // pixel 1 bits 3-5 = 111 (bit3=1, bit4=1, bit5=1)
+        // Byte 2 = bit7=0, bit6=0, bit5=1, bit4=1, bit3=1, bit2=1, bit1=1, bit0=0 = 0x3E
+        src[2] = 0x3E;
+
+        var dst = BlockDecoders.DecodeBC4(src, 4, 4);
+
+        // Pixel (0,0): index 6 → 0
+        Assert.Equal(0, dst[0]);
+        Assert.Equal(0, dst[1]);
+        Assert.Equal(0, dst[2]);
+
+        // Pixel (1,0): index 7 → 255
+        Assert.Equal(255, dst[4]);
+        Assert.Equal(255, dst[5]);
+        Assert.Equal(255, dst[6]);
+    }
+
+    [Fact]
+    public void BC4_TooSmall_Throws()
+    {
+        var src = new byte[4]; // need 8 bytes for one block
+        Assert.Throws<ArgumentException>(() => BlockDecoders.DecodeBC4(src, 4, 4));
+    }
+}
+
+public class UnityTextureFormatTests
+{
+    [Theory]
+    [InlineData(10, 8)]   // DXT1: 8 bytes per 4×4 block
+    [InlineData(12, 16)]  // DXT5: 16 bytes per 4×4 block
+    [InlineData(26, 8)]   // BC4: 8 bytes per 4×4 block
+    [InlineData(25, 16)]  // BC7: 16 bytes per 4×4 block
+    public void BytesPerBlock4x4_KnownFormats(int format, int expectedBytes)
+    {
+        Assert.Equal(expectedBytes, UnityTextureFormat.BytesPerBlock4x4(format));
+    }
+
+    [Theory]
+    [InlineData(4, 4)]    // RGBA32: 4 bytes per pixel
+    [InlineData(1, 1)]    // Alpha8: 1 byte per pixel
+    [InlineData(3, 3)]    // RGB24: 3 bytes per pixel
+    public void BytesPerPixel_KnownFormats(int format, int expectedBytes)
+    {
+        Assert.Equal(expectedBytes, UnityTextureFormat.BytesPerPixel(format));
+    }
+
+    [Fact]
+    public void ComputeMipChainBytes_DXT1_256x256_1mip()
+    {
+        // DXT1: 8 bytes per 4×4 block. 256/4 = 64 blocks per side. 64*64*8 = 32768
+        var result = UnityTextureFormat.ComputeMipChainBytes(10, 256, 256, 1);
+        Assert.Equal(32768L, result);
+    }
+
+    [Fact]
+    public void ComputeMipChainBytes_RGBA32_4x4_1mip()
+    {
+        // RGBA32: 4 bytes per pixel. 4*4*4 = 64
+        var result = UnityTextureFormat.ComputeMipChainBytes(4, 4, 4, 1);
+        Assert.Equal(64L, result);
+    }
+
+    [Fact]
+    public void ComputeMipChainBytes_Crunched_ReturnsNull()
+    {
+        Assert.Null(UnityTextureFormat.ComputeMipChainBytes(28, 256, 256, 1)); // DXT1Crunched
+    }
+
+    [Theory]
+    [InlineData(10, "DXT1")]
+    [InlineData(12, "DXT5")]
+    [InlineData(26, "BC4")]
+    [InlineData(999, "Unknown(999)")]
+    public void FormatName_KnownValues(int format, string expected)
+    {
+        Assert.Equal(expected, UnityTextureFormat.FormatName(format));
+    }
+}

@@ -1,0 +1,253 @@
+namespace Periapsis.Data.Scene;
+
+/// <summary>
+/// Name-indexed catalogue of Texture2D objects from Unity SerializedFile scene assets
+/// (docs/14 §7). Scans the candidate .assets files under KSP_x64_Data/ and provides
+/// lookup by texture name, returning metadata and raw pixel bytes.
+///
+/// The three known body-texture files are sharedassets0.assets, sharedassets2.assets,
+/// and sharedassets9.assets (SOLAR-SYSTEM.md §6.1). This catalogue scans all .assets
+/// files in the directory by default, so it also picks up textures from other files
+/// if the candidate list changes.
+/// </summary>
+public sealed class BodyTextureCatalog
+{
+    private readonly Dictionary<string, List<TextureEntry>> _byName = new(StringComparer.Ordinal);
+    private readonly List<TextureEntry> _all = new();
+
+    /// <summary>
+    /// Build a catalogue from all .assets files in a KSP_x64_Data directory.
+    /// </summary>
+    public static BodyTextureCatalog Build(string kspDataDirectory)
+    {
+        Guard.ThrowIfNullOrEmpty(kspDataDirectory);
+        if (!Directory.Exists(kspDataDirectory))
+            throw new DirectoryNotFoundException($"KSP_x64_Data directory not found: {kspDataDirectory}");
+
+        var catalog = new BodyTextureCatalog();
+
+        // Scan all .assets files (not .resS/.resource — those are stream payloads).
+        foreach (var file in Directory.GetFiles(kspDataDirectory, "*.assets"))
+        {
+            catalog.ScanFile(file);
+        }
+
+        return catalog;
+    }
+
+    /// <summary>
+    /// Build a catalogue from specific .assets file paths.
+    /// </summary>
+    public static BodyTextureCatalog BuildFromFiles(IEnumerable<string> assetsFilePaths)
+    {
+        Guard.ThrowIfNull(assetsFilePaths);
+        var catalog = new BodyTextureCatalog();
+        foreach (var file in assetsFilePaths)
+            catalog.ScanFile(file);
+        return catalog;
+    }
+
+    private void ScanFile(string assetsPath)
+    {
+        byte[] data;
+        try
+        {
+            data = File.ReadAllBytes(assetsPath);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[BodyTextureCatalog] failed to read {assetsPath}: {ex.Message}");
+            return;
+        }
+
+        SerializedFile sf;
+        try
+        {
+            sf = SerializedFile.Parse(data);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[BodyTextureCatalog] failed to parse {assetsPath}: {ex.Message}");
+            return;
+        }
+
+        string directory = Path.GetDirectoryName(assetsPath)!;
+        string fileName = Path.GetFileName(assetsPath);
+
+        foreach (var (obj, _) in sf.EnumerateByClassId(28)) // 28 = Texture2D
+        {
+            long objStart = sf.GetObjectOffset(obj);
+            long objEnd = objStart + obj.ByteSize;
+
+            SceneTexture2D tex;
+            try
+            {
+                tex = SceneTexture2D.Parse(data, objStart, objEnd);
+            }
+            catch
+            {
+                continue; // skip unparseable textures
+            }
+
+            if (string.IsNullOrEmpty(tex.Name))
+                continue;
+
+            var entry = new TextureEntry
+            {
+                Name = tex.Name,
+                Width = tex.Width,
+                Height = tex.Height,
+                TextureFormat = tex.TextureFormat,
+                MipCount = tex.MipCount,
+                IsStreamed = tex.IsStreamed,
+                SourceFile = fileName,
+                SourceDirectory = directory,
+                ObjectEntry = obj,
+                Texture = tex,
+                AssetsData = data,
+                AbsoluteObjStart = objStart,
+                AbsoluteObjEnd = objEnd,
+            };
+
+            _all.Add(entry);
+
+            if (!_byName.TryGetValue(tex.Name, out var list))
+            {
+                list = new List<TextureEntry>();
+                _byName[tex.Name] = list;
+            }
+            list.Add(entry);
+        }
+    }
+
+    /// <summary>Total number of Texture2D objects indexed.</summary>
+    public int Count => _all.Count;
+
+    /// <summary>All indexed texture names (distinct).</summary>
+    public IEnumerable<string> Names => _byName.Keys;
+
+    /// <summary>
+    /// Look up textures by exact name. Returns all matches (may exist in multiple .assets files).
+    /// </summary>
+    public IReadOnlyList<TextureEntry> FindByName(string name)
+    {
+        Guard.ThrowIfNullOrEmpty(name);
+        return _byName.TryGetValue(name, out var list) ? list : Array.Empty<TextureEntry>();
+    }
+
+    /// <summary>
+    /// Look up the first texture matching a name, or null if not found.
+    /// </summary>
+    public TextureEntry? FindFirst(string name)
+    {
+        Guard.ThrowIfNullOrEmpty(name);
+        return _byName.TryGetValue(name, out var list) && list.Count > 0 ? list[0] : null;
+    }
+
+    /// <summary>
+    /// Find textures whose name contains the given substring (case-insensitive).
+    /// Useful for discovering body texture naming patterns.
+    /// </summary>
+    public IEnumerable<TextureEntry> FindContaining(string substring)
+    {
+        Guard.ThrowIfNullOrEmpty(substring);
+        foreach (var kv in _byName)
+        {
+            if (kv.Key.Contains(substring, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var entry in kv.Value)
+                    yield return entry;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Read the raw pixel/block bytes for a texture entry.
+    /// </summary>
+    public byte[]? ReadPixelBytes(TextureEntry entry)
+    {
+        Guard.ThrowIfNull(entry);
+        return SceneTextureStream.ReadPixelBytes(
+            entry.SourceDirectory,
+            entry.AssetsData,
+            entry.AbsoluteObjStart,
+            entry.AbsoluteObjEnd,
+            entry.Texture);
+    }
+
+    /// <summary>
+    /// Read pixel bytes and decode to RGBA32 if the format requires software decompression.
+    /// For DXT1/DXT5, returns the raw block data (Unity can consume it directly via LoadRawTextureData).
+    /// For BC4, decodes to RGBA32.
+    /// For RGBA32/RGB24/etc., returns the raw pixel data as-is.
+    /// </summary>
+    public DecodedTexture? ReadDecoded(TextureEntry entry)
+    {
+        Guard.ThrowIfNull(entry);
+
+        var rawBytes = ReadPixelBytes(entry);
+        if (rawBytes == null)
+            return null;
+
+        // BC4 needs software decode to RGBA32
+        if (entry.TextureFormat == UnityTextureFormat.BC4)
+        {
+            var rgba = BlockDecoders.DecodeBC4(rawBytes, entry.Width, entry.Height);
+            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat);
+        }
+
+        // All other formats: pass through raw bytes, let the Unity layer handle them
+        return new DecodedTexture(rawBytes, entry.Width, entry.Height, DecodedFormat.RawBlockData, entry.TextureFormat);
+    }
+}
+
+/// <summary>Metadata for a single Texture2D object found in a scene asset file.</summary>
+public sealed class TextureEntry
+{
+    public string Name { get; init; } = "";
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public int TextureFormat { get; init; }
+    public int MipCount { get; init; }
+    public bool IsStreamed { get; init; }
+    public string SourceFile { get; init; } = "";
+    public string SourceDirectory { get; init; } = "";
+
+    // Internal data needed for pixel extraction
+    internal ObjectEntry ObjectEntry { get; init; } = null!;
+    internal SceneTexture2D Texture { get; init; } = null!;
+    internal byte[] AssetsData { get; init; } = null!;
+    internal long AbsoluteObjStart { get; init; }
+    internal long AbsoluteObjEnd { get; init; }
+
+    public override string ToString() =>
+        $"\"{Name}\" {Width}×{Height} {UnityTextureFormat.FormatName(TextureFormat)} ({SourceFile})";
+}
+
+/// <summary>Decoded texture data ready for upload to GPU.</summary>
+public sealed class DecodedTexture
+{
+    public byte[] PixelData { get; }
+    public int Width { get; }
+    public int Height { get; }
+    public DecodedFormat Format { get; }
+    public int SourceFormat { get; }
+
+    public DecodedTexture(byte[] pixelData, int width, int height, DecodedFormat format, int sourceFormat)
+    {
+        PixelData = pixelData;
+        Width = width;
+        Height = height;
+        Format = format;
+        SourceFormat = sourceFormat;
+    }
+}
+
+/// <summary>How pixel data is encoded in <see cref="DecodedTexture.PixelData"/>.</summary>
+public enum DecodedFormat
+{
+    /// <summary>Raw block-compressed or uncompressed data — pass directly to Unity's LoadRawTextureData.</summary>
+    RawBlockData = 0,
+    /// <summary>Software-decoded RGBA32 (4 bytes per pixel).</summary>
+    RGBA32 = 1,
+}
