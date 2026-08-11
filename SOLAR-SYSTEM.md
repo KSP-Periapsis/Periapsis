@@ -378,15 +378,13 @@ inside Unity `SerializedFile` assets under `KSP_x64_Data/`:
 | `sharedassets9.assets` | `.resS`, 1.3 GB + `.resource` 56 MB | Duna ground textures, Eve textures, Jool atmosphere gradient |
 | `sharedassets0.assets` | `.resS` | Per-body scatter/detail textures (rocks, vegetation): `Kerbin_Giant_Quartz_E/D/S/N`, `Mun_Large_Crater_D/N`, `Duna_Stone_D/N` |
 
-**Blocker for Phase C:** reading actual pixel data from these Texture2D objects is not yet
-decoded (docs/14 §8). The container format (header, type table, object table) is specified
-and validated, but Texture2D field layout beyond `m_Name` requires Unity 2019.4.18f1 public
-serialization knowledge. We need either:
+**Update:** pixel data extraction is no longer blocked — docs/14 §7.3–§7.4 now specify and
+corpus-validate `Texture2D`'s field layout and the `.resS`/`.resource` read, at zero anomalies.
+Implementing the reader/decoder and wiring it into `BodyRenderer` is real work, not a spec gap —
+see `PLANETARY-DATA.md` Part 1 for the task breakdown (this doc's procedural-texture fallback,
+item 2 below, is what's currently wired up while that work is pending).
 1. A `SerializedFile` Texture2D reader (extends the `assetprobe` tool from docs/assetprobe/)
-2. Fall back to procedural textures (solid colours, noise) for the initial demo
-
-The `assetprobe` tool can already list texture names by classId — it's the pixel data
-extraction that's missing.
+2. Fall back to procedural textures (solid colours, noise) for the initial demo — **current state**
 
 ### 6.2 Is 1:10 scale actually usable? — RESOLVED
 
