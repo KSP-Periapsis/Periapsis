@@ -32,6 +32,67 @@ public class CelestialBodyDataTests
     }
 }
 
+public class OrbitalElementsTests
+{
+    [Fact]
+    public void Constructor_SetsAllFields()
+    {
+        var orbit = new OrbitalElements("Kerbin", 0.0, 0.0, 13_599_840_256, 0.0, 0.0, 0.0);
+        Assert.Equal("Kerbin", orbit.BodyName);
+        Assert.Equal(13_599_840_256.0, orbit.SemiMajorAxisMetres);
+        Assert.Equal(0.0, orbit.Eccentricity);
+        Assert.Equal(0.0, orbit.MeanAnomalyRad);
+    }
+
+    [Fact]
+    public void ToString_ContainsBodyNameAndSma()
+    {
+        var orbit = new OrbitalElements("Eve", 2.1, 0.01, 9_832_684_544, 15, 0, 0);
+        var str = orbit.ToString();
+        Assert.Contains("Eve", str);
+        Assert.Contains("sma=", str);
+    }
+}
+
+public class FullBodyDataTests
+{
+    [Fact]
+    public void SphereOfInfluence_NullForSun()
+    {
+        var sun = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+        Assert.Null(sun.SphereOfInfluence);
+    }
+
+    [Fact]
+    public void SphereOfInfluence_DerivedFromParentAndSma()
+    {
+        var sun = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var kerbin = new FullBodyData(
+            new CelestialBodyData("Kerbin", 600_000, 1.00034f),
+            new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
+        kerbin.Parent = sun;
+
+        // SOI = a × (μ_body / μ_parent)^0.4
+        var soi = kerbin.SphereOfInfluence;
+        Assert.NotNull(soi);
+        // Kerbin's SOI should be in the ~84 million metre range
+        Assert.InRange(soi.Value, 50_000_000, 200_000_000);
+    }
+
+    [Fact]
+    public void SphereOfInfluence_NullWithoutParent()
+    {
+        var body = new FullBodyData(
+            new CelestialBodyData("Moho", 250_000, 0.275094f),
+            new OrbitalElements("Moho", 7, 0.2, 5_263_138_304, 70, 15, 0));
+        // No parent set
+        Assert.Null(body.SphereOfInfluence);
+    }
+}
+
 public class BlockDecoderTests
 {
     [Fact]
