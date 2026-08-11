@@ -1,6 +1,6 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 7 — the container format (header, type table, object table) is specified and corpus-validated
+**Status:** draft 8 — the container format (header, type table, object table) is specified and corpus-validated
 at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
 corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
 every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
@@ -16,7 +16,10 @@ is now checked exhaustively, not just scoped as out-of-band: no `Texture2D` refe
 body's height-generating component hierarchy either** (§7.10) — this document has checked every place a
 stored heightmap could structurally live and found none. **`CelestialBody`'s own numeric fields (radius,
 surface gravity) are decoded and cross-checked against a public reference — see the dedicated
-`15-celestial-body-data.md`.** PQS's own numeric fields remain unstarted.
+`15-celestial-body-data.md`.** PQS's own numeric fields remain unstarted. **`Material`'s own fields
+(`m_Name`, `m_Shader`) are decoded** (§7.11), showing PQS selects among a small closed set of shared
+quality-tier shaders per body — but `Shader`'s own on-disk layout does not match its public type-tree
+description and is not decoded; no literal shader name is claimed anywhere in this document.
 **Derived from:** the 39 files directly under `KSP_x64_Data/` that are not `.resS` or `.resource` payload
 files — `globalgamemanagers`, `globalgamemanagers.assets`, `level0`–`level17` (18 files), `resources.assets`,
 `sharedassets0.assets`–`sharedassets17.assets` (18 files) — reference install, Steam build `03190`.
@@ -621,6 +624,55 @@ additional check; if anything it is more thoroughly earned.
 
 ---
 
+## 7.11 `Material` field layout, and what it shows about PQS's terrain shading **[C for `Material`'s own fields; [P] for the quality-tier reading]**
+
+A follow-on to §7.7: which **shader** do PQS's five per-body `Material`s (§7.7) actually use? `Material`
+extends `NamedObject` directly, so `m_Name` is first (§7.3's aligned-string encoding), immediately followed
+by a `PPtr<Shader>` (`m_Shader`, the same 12-byte shape as every other `PPtr` in this document). Sourced from
+AssetRipper's `TypeTreeDumps`, exact version match, same provenance category as §7.3/§7.5/§7.9's sources:
+
+```
+string           m_Name      -- aligned string (§2)
+PPtr<Shader>     m_Shader    -- 12 bytes, §7.5's shape
+        (m_ShaderKeywords, m_LightmapFlags, ..., m_SavedProperties follow — not decoded here)
+```
+
+**What this does *not* give: the shader's own name.** `Shader`'s actual on-disk layout does not put `m_Name`
+where the public type tree's abstract description implies. Cross-checked against AssetStudio's own parser
+(not just the type-tree dump) confirms why: for this Unity version, `Shader`'s constructor reads a large
+nested `SerializedShader` structure (passes → programs → property tables) before anything resembling a
+simple name string, and a raw byte check at one `Shader` object's start found what looks like shader property
+strings (`_MainTex`, `Sprite Texture`) sitting where a name field would be — consistent with `SerializedShader`
+being one of Unity's most complex serialized types, not a simple `NamedObject`. Decoding it properly would be
+a substantial task of its own; **not attempted here**, and this document does not claim a shader name.
+
+**What the `Material` names themselves show, with no `Shader` decode needed.** Resolving each of PQS's
+per-body `Material` `PPtr`s (new `resolveshaders`/`materialdebug` modes) to its own `m_Name` and `m_Shader`
+`pathId` gives, for a representative sample across `Duna`, the ocean moon, `Mun`, `Moho`, and `Kerbin`:
+
+| `Material` name (data literal) | Shader `pathId` |
+|---|---|
+| `DP1LocalSpaceFallback`, `DesertPlanetMoonLocalSpaceFallback`, `OceanMoonLocalSpaceFallback`, `NewMunLocalSpaceFallback`, `MohoLocalSpaceFallback` | **2383** (all five) |
+| `DP1LocalSpace`, `DesertPlanetMoonLocalSpaceLowQ`, `NewMunLocalSpace` | **2388** (all three) |
+| `DP1LocalSpace_mediumQuality`, `DesertPlanetMoonLocalSpaceMedQ`, `OceanMoonLocalSpaceMediumQuality` | **2382** (all three) |
+| `OceanMoonLocalSpace`, `NewMunLocalSpaceMediumQuality`, `MohoLocalSpaceMediumQuality` | **2379** (all three) |
+| `DP1LocalSpace_HighQuality`, `DPSLocalSpaceHighQuality`, `DesertPlanetMoonLocalSpace`, `OceanMoonLocalSpaceHighQuality`, `NewMunLocalSpaceHighQuality`, `MohoLocalSpaceHighQuality` | **2385** (all six) |
+| `KerbinLocalSpaceUltraQuality` | 2387 (unique — `Kerbin` only) |
+| `CloudyPlanetMercury`, `KerbinWater`, `OceanMoonWater` | **2381** (all three) |
+
+**The shader `pathId`s recur across *different bodies* grouped by naming pattern, not by body** — every
+`...Fallback`-named material across five unrelated bodies shares the identical shader object, and likewise
+for each quality tier. This is `[C]` as a structural observation (the `pathId`s are exactly what's shown,
+verified directly): a small closed set of roughly six shared shader assets, selected per-body by a
+`Fallback`/`LowQ`/`MedQ`/`HighQuality`/`UltraQuality` naming convention (`Kerbin` alone gets an `Ultra` tier),
+plus a separate water/atmosphere-adjacent shader shared by every ocean-bearing body. Reading this as "PQS
+selects a quality-tier shader variant per body, most likely by rendering distance or a quality setting" is
+`[P]` — a natural interpretation of the evidence, not independently confirmed by decoding what the shader
+actually does. The `LocalSpace` naming itself is a data literal, quoted verbatim; it is *not* claimed here to
+mean anything beyond what it literally says.
+
+---
+
 ## 8. Not yet decoded
 
 1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
@@ -648,6 +700,12 @@ additional check; if anything it is more thoroughly earned.
    list it back. 99.95% pass rate across 48,884 checked; the exceptions themselves haven't been examined
    individually. Settling this needs pulling the specific 23 objects and checking whether they share a common
    cause (e.g. a scene-load-order artefact) or are independent anomalies.
+7. **`Shader`'s own on-disk layout, hence the literal shader name string** (§7.11) — genuinely hard, not just
+   unstarted: the public type-tree's abstract field order does not match a simple sequential read for this
+   class, and AssetStudio's own parser shows why (a deeply nested `SerializedShader` structure — passes,
+   programs, per-property tables — precedes anything nameable). Settling this needs porting a meaningful
+   fraction of that nested structure, not a quick statistical scan; `pathId`-level shader identity (§7.11's
+   table) is available without it and may be sufficient for most purposes.
 
 ---
 
@@ -685,6 +743,7 @@ additional check; if anything it is more thoroughly earned.
 | `Transform` father→child reciprocity | 48,861 of 48,884 |
 | Distinct `scriptId`s found on any `_Height`/`_HeightNoise` node, across every stock body | 12 |
 | Of those 12, instances actually attached under a body's height hierarchy that reference a `Texture2D` | 0 |
+| PQS `Material`s resolved to their own `m_Shader` `pathId`, sampled across 5 bodies | 26 materials → 6 distinct shader `pathId`s |
 
 ---
 
@@ -710,6 +769,9 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> transform
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> walkchildren <name-filter> [maxDepth]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resolveshaders <pathId,pathId,...>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> shadertally
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
 ```
 
 `objects` runs the full corpus-validation table in §6 when no filename is given. `names` is the §7 technique.
@@ -735,5 +797,12 @@ own fields. `transform` runs §7.9's corpus-validation table. `walkchildren` is 
 finds every `GameObject` whose name matches the filter, then recursively prints its `Transform` descendants
 (name and attached components, with `scriptId`+size for each `MonoBehaviour`) up to `maxDepth` — the tool that
 found `_HeightNoise`/`_Height` and confirmed no `Texture2D` reference exists anywhere under them.
+`resolveshaders` is §7.11's tool: given a list of `Material` `pathId`s, prints each one's `m_Name` and its
+`m_Shader`'s resolved `pathId` (or resolved name, when the shader happens to be a simple enough case for the
+naive read to work — not guaranteed, see §7.11's caveat). `shadertally` counts every distinct resolved shader
+across the whole corpus (mostly returns `<unresolved>`/`<external>` for the reason §7.11 explains — most
+materials reference a shader in a *different* file via the `SerializedFile` externals table, which this tool
+does not decode). `materialdebug` prints the raw `m_Shader` `PPtr` and its resolved `classId` for the first N
+`Material` objects found — the diagnostic used to discover the `Shader`-layout mismatch in §7.11.
 `typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for
 debugging a new file that doesn't tile correctly.

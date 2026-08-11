@@ -130,6 +130,10 @@ static class Program
             return;
         }
         if (mode == "transform") { TransformMode.Run(files); return; }
+        if (mode == "resolveshaders") { MaterialMode.ResolveShaders(files, args[2].Split(',').Select(long.Parse).ToHashSet()); return; }
+        if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }
+        if (mode == "materialdebug") { MaterialMode.Debug(files, args.Length > 2 ? int.Parse(args[2]) : 10); return; }
+        if (mode == "hexat") { MaterialMode.HexAt(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 32); return; }
         if (mode == "walkchildren")
         {
             TransformMode.WalkChildren(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 3);
