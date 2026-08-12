@@ -5,6 +5,7 @@ namespace Periapsis.Sim.Bodies;
 /// Values are supplied by the caller; stock catalogue is not loaded here.
 /// </summary>
 /// <param name="Id">Stable integer id (maps save REF roles in a full product).</param>
+/// <param name="Name">Body name (data literal from config, e.g. "Kerbin").</param>
 /// <param name="Mu">Gravitational parameter μ = GM (m³/s²).</param>
 /// <param name="SphereOfInfluenceRadius">R_SOI (m). Root may use a large sentinel.</param>
 /// <param name="ParentId">Parent body id, or null for the system root.</param>
@@ -31,6 +32,9 @@ public readonly record struct BodyRecord(
     double? RotationPeriod = null,
     double? InitialPhase = null)
 {
+    /// <summary>Body name (data literal from config, e.g. "Kerbin"). Null when not specified.</summary>
+    public string? Name { get; init; }
+
     /// <summary>
     /// Rotation angle at the given universal time: θ(t) = θ₀ + 2π · t / T_rot.
     /// Returns 0 when rotation is not defined.

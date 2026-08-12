@@ -119,7 +119,7 @@ namespace Periapsis.UnityIntegration
         {
             var isRoot = IsRootBody(body.Id);
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            go.name = $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
+            go.name = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
             go.transform.SetParent(transform, worldPositionStays: true);
 
             // Marks this sphere double-click-focusable (SolarSystemCamera finds it by

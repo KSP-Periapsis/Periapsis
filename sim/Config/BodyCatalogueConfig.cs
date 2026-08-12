@@ -74,6 +74,9 @@ public static class BodyCatalogueConfig
             throw new ArgumentException($"Expected node name '{NodeName}', got '{node.Name}'.", nameof(node));
 
         var id = RequireInt(node, "id");
+        string? name = null;
+        if (TryGetRaw(node, "name", out var rawName))
+            name = rawName;
         var mu = RequireDouble(node, "mu");
         if (mu <= 0)
             throw new InvalidOperationException($"BODY id={id}: mu must be > 0.");
@@ -128,7 +131,7 @@ public static class BodyCatalogueConfig
         if (TryGetDouble(node, "rotPhase", out var rph))
             rotPhase = rph;
 
-        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase);
+        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase) { Name = name };
 
         ExponentialAtmosphere? atm = null;
         var hasRho = TryGetDouble(node, "atmRho0", out var rho0);
@@ -197,6 +200,16 @@ public static class BodyCatalogueConfig
             return false;
         if (!double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
             throw new InvalidOperationException($"{NodeName} key '{key}' is not a number: '{values[0]}'.");
+        return true;
+    }
+
+    private static bool TryGetRaw(ConfigNode node, string key, out string value)
+    {
+        value = "";
+        var values = node.GetValues(key);
+        if (values.Count == 0)
+            return false;
+        value = values[0];
         return true;
     }
 

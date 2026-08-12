@@ -70,7 +70,31 @@ namespace Periapsis.UnityIntegration
                     StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
                     stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
                     Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
-                    Debug.Log($"[Periapsis] Generated config (first 2000 chars):\n{stockConfigText.Substring(0, System.Math.Min(2000, stockConfigText.Length))}");
+
+                    // Count how many orbit components were found
+                    int orbitCount = 0;
+                    foreach (var body in StockBodies.AllBodies)
+                    {
+                        if (body.Orbit != null)
+                            orbitCount++;
+                    }
+                    Debug.Log($"[Periapsis] Orbit components found: {orbitCount}");
+
+                    // Log orbital distances to diagnose spacing issues
+                    int bodiesWithOrbits = 0;
+                    foreach (var body in StockBodies.AllBodies)
+                    {
+                        if (body.Orbit != null)
+                        {
+                            bodiesWithOrbits++;
+                            Debug.Log($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
+                        }
+                        else
+                        {
+                            Debug.Log($"[Periapsis] {body.Name}: NO ORBIT DATA");
+                        }
+                    }
+                    Debug.Log($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{StockBodies.Count}");
 
                     // Adjust default bodyId for stock system if still at demo default
                     if (bodyId == 2)

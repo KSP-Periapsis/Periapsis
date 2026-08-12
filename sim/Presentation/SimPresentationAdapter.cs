@@ -31,7 +31,7 @@ public static class SimPresentationAdapter
             var local = CameraProjection.ProjectToCameraLocal(centre, origin);
             var radius = body.EquatorialRadius is double r && r > 0 ? (float)r : 0f;
             var rotAngle = (float)body.RotationAngleAt(world.UniversalTime);
-            bodies.Add(new RenderBodySnapshot(body.Id, name: null, local, radius, rotAngle));
+            bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle));
         }
 
         var vessels = new List<RenderVesselSnapshot>(world.Vessels.Count);

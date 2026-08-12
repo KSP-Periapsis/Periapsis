@@ -24,8 +24,8 @@ namespace Periapsis.UnityIntegration
         /// <summary>Distances at or below this (metres) render 1:1, uncompressed.</summary>
         public const float LinearRangeMetres = 100f;
 
-        /// <summary>Unity units added per decade of distance beyond <see cref="LinearRangeMetres"/>.</summary>
-        public const float LogScale = 200f;
+        /// <summary>Unity units added per square-root decade of distance beyond <see cref="LinearRangeMetres"/>.</summary>
+        public const float LogScale = 0.3f;
 
         /// <summary>
         /// Fixed target display radius (Unity units) for a "nested" orbit — any hop whose
@@ -42,14 +42,18 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Compresses a real-metre distance into a renderable Unity-unit distance:
-        /// identity below <see cref="LinearRangeMetres"/>, logarithmic beyond it.
+        /// identity below <see cref="LinearRangeMetres"/>, power law beyond it.
+        /// Power law (d^0.5) spreads planets out more than logarithmic compression.
         /// </summary>
         public static float CompressDistance(float distanceMetres)
         {
             if (distanceMetres <= LinearRangeMetres)
                 return distanceMetres;
 
-            return LinearRangeMetres + LogScale * Mathf.Log10(distanceMetres / LinearRangeMetres);
+            // Power law: display = LinearRange + Scale * (distance/LinearRange)^0.5
+            // This gives better separation than log compression
+            var ratio = distanceMetres / LinearRangeMetres;
+            return LinearRangeMetres + LogScale * Mathf.Sqrt(ratio);
         }
 
         /// <summary>

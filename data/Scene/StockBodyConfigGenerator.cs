@@ -53,8 +53,21 @@ public static class StockBodyConfigGenerator
         // Sort by ID for deterministic output
         var bodies = catalog.AllBodies
             .Select(b => (Body: b, Id: GetBodyId(b.Name)))
+            .Where(x => x.Id > 0) // Skip bodies not in the ID mapping
+            .Where(x => x.Body.Orbit != null || x.Body.Name == "Sun") // Skip bodies without orbit data (except Sun)
             .OrderBy(x => x.Id)
             .ToList();
+
+        var skippedBodies = catalog.AllBodies
+            .Where(b => b.Orbit == null && b.Name != "Sun")
+            .Select(b => b.Name)
+            .ToList();
+
+        if (skippedBodies.Count > 0)
+        {
+            sb.AppendLine($"// WARNING: Skipped {skippedBodies.Count} bodies without orbit data: {string.Join(", ", skippedBodies)}");
+            sb.AppendLine();
+        }
 
         foreach (var (body, id) in bodies)
         {
@@ -95,7 +108,7 @@ public static class StockBodyConfigGenerator
         sb.AppendLine("BODY");
         sb.AppendLine("{");
         sb.AppendLine($"	id = {id}");
-        sb.AppendLine($"	// debug: name={body.Name} radius={physical.RadiusMetres} gravity={physical.SurfaceGravityG} mu={physical.GravitationalParameter} objStart={physical.ObjectStart} customDataStart={physical.CustomDataStart}");
+        sb.AppendLine($"	name = {body.Name}");
         sb.AppendLine($"	mu = {FormatDouble(physical.GravitationalParameter)}");
         sb.AppendLine($"	radius = {FormatDouble(physical.RadiusMetres)}");
 
@@ -106,7 +119,6 @@ public static class StockBodyConfigGenerator
         if (orbit != null)
         {
             sb.AppendLine();
-            sb.AppendLine($"	// orbit debug: customDataStart={body.OrbitCustomDataStart} inc={orbit.InclinationDeg} ecc={orbit.Eccentricity} sma={orbit.SemiMajorAxisMetres} lan={orbit.LANDeg} aop={orbit.ArgOfPeriapsisDeg} mna={orbit.MeanAnomalyRad}");
             sb.AppendLine($"	sma = {FormatDouble(orbit.SemiMajorAxisMetres)}");
             sb.AppendLine($"	ecc = {FormatDouble(orbit.Eccentricity)}");
             sb.AppendLine($"	inc = {FormatDouble(orbit.InclinationDeg)}");

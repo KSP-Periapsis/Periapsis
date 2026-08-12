@@ -48,6 +48,10 @@ public static class OrbitReader
             // Resolve the owning GameObject name for identification
             string ownerName = ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
 
+            // Debug: log all orbit components found
+            System.Diagnostics.Debug.WriteLine(
+                $"[OrbitReader] Found orbit component: ownerName='{ownerName}' objStart={objStart} customDataStart={mbBase.Value.CustomDataStart}");
+
             // Debug: log what we're reading
             System.Diagnostics.Debug.WriteLine(
                 $"[OrbitReader] body={ownerName} objStart={objStart} customDataStart={mbBase.Value.CustomDataStart} " +
