@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Periapsis.Data.Config;
-using UnityEngine;
 
 namespace Periapsis.Data.Parts;
 
@@ -73,18 +72,18 @@ public sealed class PartDefinition
         var category = FirstOrNull(node, "category");
 
         // Load LOD models
-        Mesh originalModel = null;
-        Mesh planetModelWithExaggeratedMoons = null;
-        Mesh exaggeratedEverythingNoMoons = null;
+        GenericMesh originalModel = null;
+        GenericMesh planetModelWithExaggeratedMoons = null;
+        GenericMesh exaggeratedEverythingNoMoons = null;
 
         if (node.TryGetValue("OriginalModel", out string originalModelPath))
-            originalModel = LoadMesh(originalModelPath);
+            originalModel = LoadGenericMesh(originalModelPath);
 
         if (node.TryGetValue("PlanetModelWithExaggeratedMoons", out string planetModelPath))
-            planetModelWithExaggeratedMoons = LoadMesh(planetModelPath);
+            planetModelWithExaggeratedMoons = LoadGenericMesh(planetModelPath);
 
         if (node.TryGetValue("ExaggeratedEverythingNoMoons", out string exaggeratedModelPath))
-            exaggeratedEverythingNoMoons = LoadMesh(exaggeratedModelPath);
+            exaggeratedEverythingNoMoons = LoadGenericMesh(exaggeratedModelPath);
 
         // If LOD models are not available, use a default sphere or shader representation
         if (originalModel == null)
@@ -121,16 +120,16 @@ public sealed class PartDefinition
         return v.Count > 0 ? v[0] : null;
     }
 
-    private static Mesh LoadMesh(string path)
+    private static GenericMesh LoadGenericMesh(string path)
     {
         // Implement mesh loading logic here
-        return new Mesh();
+        return new GenericMesh();
     }
 
-    private static Mesh CreateDefaultSphere()
+    private static GenericMesh CreateDefaultSphere()
     {
         // Implement default sphere creation logic here
         // This could involve creating a simple sphere mesh or using a shader to represent it
-        return new Mesh();
+        return new GenericMesh();
     }
 }
