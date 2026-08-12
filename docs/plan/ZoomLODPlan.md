@@ -13,6 +13,9 @@ The goal of this project is to implement a dynamic level of detail system based 
 ### Celestial Bodies LOD
 - Use different mesh resolutions for celestial bodies at various zoom levels.
 - Implement a distance-based LOD system where higher detail is used closer to the object.
+  - **Original Model**: Used when watching a single object close.
+  - **Planet Model with Exaggerated Moons**: Used when viewing the Sphere of Influence (SOI) of the planet.
+  - **Exaggerated Everything, No Moons**: Used when viewing in solar system scale.
 
 ### Transition Mechanisms
 - Use morph targets or cross-fading techniques to ensure smooth transitions between LOD levels.
