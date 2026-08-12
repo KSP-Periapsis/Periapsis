@@ -80,7 +80,7 @@ public sealed class BodyCatalogue
     {
         // Stock system topology (docs/15 §7 — Sun has no orbit, all others orbit something).
         // Parent assignments based on the known stock hierarchy.
-        // A full implementation would walk the Transform hierarchy from docs/14 §7.9.
+        // Note: Eeloo's CelestialBody is misspelled as "Eloo" in the data (docs/14 §7.6).
         var parentMap = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "Moho", "Sun" },
@@ -90,6 +90,7 @@ public sealed class BodyCatalogue
             { "Dres", "Sun" },
             { "Jool", "Sun" },
             { "Eeloo", "Sun" },
+            { "Eloo", "Sun" }, // Data-literal misspelling (docs/14 §7.6)
             { "Mun", "Kerbin" },
             { "Minmus", "Kerbin" },
             { "Ike", "Duna" },

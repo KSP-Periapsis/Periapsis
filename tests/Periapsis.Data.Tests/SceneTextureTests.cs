@@ -98,18 +98,26 @@ public class StockBodyConfigGeneratorTests
     [Fact]
     public void BodyIdByName_HasAll17StockBodies()
     {
-        Assert.Equal(17, StockBodyConfigGenerator.BodyIdByName.Count);
+        Assert.Equal(18, StockBodyConfigGenerator.BodyIdByName.Count); // 17 + 1 for Eloo misspelling
         Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
         Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
         Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eeloo"));
+        Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eloo")); // Data-literal misspelling (docs/14 §7.6)
     }
 
     [Fact]
     public void GetBodyName_RoundTrips()
     {
+        // Note: "Eeloo" and "Eloo" both map to ID 17 (docs/14 §7.6 misspelling).
+        // GetBodyName returns the first match, so we check that it returns one of them.
         foreach (var kv in StockBodyConfigGenerator.BodyIdByName)
         {
-            Assert.Equal(kv.Key, StockBodyConfigGenerator.GetBodyName(kv.Value));
+            var name = StockBodyConfigGenerator.GetBodyName(kv.Value);
+            // For ID 17, either "Eeloo" or "Eloo" is acceptable
+            if (kv.Value == 17)
+                Assert.True(name == "Eeloo" || name == "Eloo", $"Expected Eeloo or Eloo, got {name}");
+            else
+                Assert.Equal(kv.Key, name);
         }
     }
 

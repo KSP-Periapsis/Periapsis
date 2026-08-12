@@ -13,9 +13,10 @@ namespace Periapsis.Data.Scene;
 public static class StockBodyConfigGenerator
 {
     /// <summary>
-    /// Fixed body data-literal → ID mapping. The star is always 1 (root), then inner→outer
+    /// Fixed body name → ID mapping. The star is always 1 (root), then inner→outer
     /// planets, then moons by parent. Keys are data literals (docs/06 §3) — strings the
     /// loader must byte-match from the install, not project-chosen names.
+    /// Note: Eeloo's CelestialBody is misspelled as "Eloo" in the data (docs/14 §7.6).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, int> BodyIdByName = new Dictionary<string, int>(StringComparer.Ordinal)
     {
@@ -36,6 +37,7 @@ public static class StockBodyConfigGenerator
         { "Bop", 15 },
         { "Pol", 16 },
         { "Eeloo", 17 },
+        { "Eloo", 17 }, // Data-literal misspelling (docs/14 §7.6)
     };
 
     /// <summary>
