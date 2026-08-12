@@ -10,7 +10,7 @@ namespace Periapsis.UnityIntegration
     /// Free-flying solar system camera with body focus selection.
     /// Orbits around a focused body, with adaptive speed based on distance.
     /// Controls: right-click-drag or WASD/arrow keys to aim, scroll or Q/E/PageUp/PageDown
-    /// to zoom, 1/2/3 to focus Sun/Earth/Moon, 0 to follow the vessel, double-click a body
+    /// to zoom, Tab/[/] to cycle focus bodies, 0 to follow the vessel, double-click a body
     /// or the vessel to focus it directly.
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
@@ -117,11 +117,12 @@ namespace Periapsis.UnityIntegration
 
             if (keyboard != null)
             {
-                // Number keys to switch focus body.
-                if (keyboard.digit1Key.wasPressedThisFrame) focusBodyId = 1;
-                if (keyboard.digit2Key.wasPressedThisFrame) focusBodyId = 2;
-                if (keyboard.digit3Key.wasPressedThisFrame) focusBodyId = 3;
-                if (keyboard.digit0Key.wasPressedThisFrame) focusBodyId = -1;
+                // Tab/Shift+Tab or [/] to cycle through bodies.
+                if (keyboard.tabKey.wasPressedThisFrame || keyboard.rightBracketKey.wasPressedThisFrame)
+                    CycleFocusBody(+1);
+                if (keyboard.tabKey.wasPressedThisFrame && keyboard.shiftKey.isPressed || keyboard.leftBracketKey.wasPressedThisFrame)
+                    CycleFocusBody(-1);
+                if (keyboard.digit0Key.wasPressedThisFrame) focusBodyId = -1; // 0 = follow vessel
 
                 // WASD / arrow keys to aim, as a keyboard alternative to right-click-drag.
                 var lookX = 0f;
@@ -152,7 +153,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Finds whichever <see cref="FocusTarget"/>'s screen-projected position is closest to
         /// the click, within <see cref="focusClickPixelTolerance"/>, and switches focus to it
-        /// — same effect as pressing the matching number key. A 3D raycast against each
+        /// — same effect as cycling with Tab/[/]. A 3D raycast against each
         /// target's collider would need the Moon (a handful of pixels across from the default
         /// view) to be hit almost exactly; comparing screen positions is forgiving regardless
         /// of how small or far away the target currently looks.
@@ -180,6 +181,44 @@ namespace Periapsis.UnityIntegration
 
             if (best != null && bestSqrDist <= focusClickPixelTolerance * focusClickPixelTolerance)
                 focusBodyId = best.bodyId;
+        }
+
+        /// <summary>
+        /// Cycle focus to the next/previous body in the world's body list.
+        /// direction: +1 for next, -1 for previous.
+        /// </summary>
+        private void CycleFocusBody(int direction)
+        {
+            var world = _host.Session?.World;
+            if (world == null) return;
+
+            var bodies = world.Bodies;
+            if (bodies.Count == 0) return;
+
+            // Find current index
+            int currentIndex = -1;
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                if (bodies[i].Id == focusBodyId)
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+
+            // Calculate next index
+            int nextIndex;
+            if (currentIndex < 0)
+            {
+                // No current focus, start at beginning or end
+                nextIndex = direction > 0 ? 0 : bodies.Count - 1;
+            }
+            else
+            {
+                nextIndex = (currentIndex + direction + bodies.Count) % bodies.Count;
+            }
+
+            focusBodyId = bodies[nextIndex].Id;
         }
 
         private void UpdateOrigin()

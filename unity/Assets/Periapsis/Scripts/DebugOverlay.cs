@@ -24,30 +24,35 @@ namespace Periapsis.UnityIntegration
             GUILayout.Label($"UT: {frame.UniversalTime:F1} s");
             GUILayout.Label($"Bodies: {frame.Bodies.Count}");
             GUILayout.Label($"Vessels: {frame.Vessels.Count}");
-            GUILayout.Label($"Focus: {GetFocusLabel()}  [1/2/3/0, or double-click a body/vessel]");
+            GUILayout.Label($"Focus: {GetFocusLabel()}  [Tab/[/], or double-click a body/vessel]");
             GUILayout.Label("Aim: right-drag or WASD/arrows — Zoom: scroll or Q/E");
             GUILayout.EndArea();
         }
 
         /// <summary>
-        /// Human-readable label for SolarSystemCamera.focusBodyId. Body-id-to-name mapping is
-        /// hardcoded to this demo's 3-body catalogue (Sun=1/Earth=2/Moon=3), matching how
-        /// BodyRenderer already hardcodes ids 2/3 for texturing — BodyRecord itself carries no
-        /// name field, naming is presentation-only.
+        /// Human-readable label for SolarSystemCamera.focusBodyId. Uses the body name from
+        /// the world's body catalogue when available.
         /// </summary>
         private string GetFocusLabel()
         {
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam == null) return "n/a";
 
-            return solarCam.focusBodyId switch
+            if (solarCam.focusBodyId < 0)
+                return "Vessel";
+
+            // Try to get the body name from the world's body catalogue
+            var world = _host.Session?.World;
+            if (world != null)
             {
-                < 0 => "Vessel",
-                1 => "Sun",
-                2 => "Earth",
-                3 => "Moon",
-                var id => $"Body {id}",
-            };
+                foreach (var body in world.Bodies)
+                {
+                    if (body.Id == solarCam.focusBodyId)
+                        return !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body {body.Id}";
+                }
+            }
+
+            return $"Body {solarCam.focusBodyId}";
         }
     }
 }
