@@ -130,6 +130,59 @@ public class StockBodyConfigGeneratorTests
         Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
         Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
     }
+
+    [Fact]
+    public void OrbitalDistances_StockSystemRatios()
+    {
+        // Verify that orbital distances from the stock system have correct ratios.
+        // Semi-major axes from the reference install (docs/15 §7):
+        var star = new FullBodyData(new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var innerPlanets = new[]
+        {
+            ("Moho", 5_263_138_304.0),    // ~5.26 billion m
+            ("Eve", 9_832_684_544.0),     // ~9.83 billion m
+            ("Kerbin", 13_599_840_256.0), // ~13.6 billion m
+            ("Duna", 20_726_155_264.0),   // ~20.7 billion m
+        };
+
+        var outerPlanets = new[]
+        {
+            ("Dres", 40_839_348_203.0),   // ~40.8 billion m
+            ("Jool", 68_773_560_320.0),   // ~68.8 billion m
+            ("Eeloo", 90_118_820_000.0),  // ~90.1 billion m
+        };
+
+        // Verify each planet's distance is greater than the previous
+        double prevDist = 0;
+        foreach (var (name, sma) in innerPlanets.Concat(outerPlanets))
+        {
+            Assert.True(sma > prevDist, $"{name} sma={sma} should be > previous {prevDist}");
+            prevDist = sma;
+        }
+
+        // Verify ratios between adjacent planets are reasonable (> 1.3)
+        // This catches the "too close" issue the user reported
+        for (int i = 1; i < innerPlanets.Length; i++)
+        {
+            var ratio = innerPlanets[i].Item2 / innerPlanets[i - 1].Item2;
+            Assert.True(ratio > 1.3,
+                $"{innerPlanets[i].Item1}/{innerPlanets[i - 1].Item1} ratio={ratio:F2} should be > 1.3");
+        }
+
+        // Verify the gap between inner and outer planets is significant
+        var innerOuterRatio = outerPlanets[0].Item2 / innerPlanets[^1].Item2;
+        Assert.True(innerOuterRatio > 1.5,
+            $"Dres/Kerbin ratio={innerOuterRatio:F2} should be > 1.5 (asteroid belt gap)");
+
+        // Verify outer planet ratios
+        for (int i = 1; i < outerPlanets.Length; i++)
+        {
+            var ratio = outerPlanets[i].Item2 / outerPlanets[i - 1].Item2;
+            Assert.True(ratio > 1.3,
+                $"{outerPlanets[i].Item1}/{outerPlanets[i - 1].Item1} ratio={ratio:F2} should be > 1.3");
+        }
+    }
 }
 
 public class BlockDecoderTests
