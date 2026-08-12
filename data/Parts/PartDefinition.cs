@@ -85,6 +85,16 @@ public sealed class PartDefinition
         if (node.TryGetValue("ExaggeratedEverythingNoMoons", out string exaggeratedModelPath))
             exaggeratedEverythingNoMoons = LoadMesh(exaggeratedModelPath);
 
+        // If LOD models are not available, use a default sphere or shader representation
+        if (originalModel == null)
+            originalModel = CreateDefaultSphere();
+
+        if (planetModelWithExaggeratedMoons == null)
+            planetModelWithExaggeratedMoons = CreateDefaultSphere();
+
+        if (exaggeratedEverythingNoMoons == null)
+            exaggeratedEverythingNoMoons = CreateDefaultSphere();
+
         definition = new PartDefinition(names[0], mass, title, category, node)
         {
             OriginalModel = originalModel,
@@ -113,6 +123,13 @@ public sealed class PartDefinition
     private static Mesh LoadMesh(string path)
     {
         // Implement mesh loading logic here
+        return new Mesh();
+    }
+
+    private static Mesh CreateDefaultSphere()
+    {
+        // Implement default sphere creation logic here
+        // This could involve creating a simple sphere mesh or using a shader to represent it
         return new Mesh();
     }
 }
