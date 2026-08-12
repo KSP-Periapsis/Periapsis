@@ -25,15 +25,15 @@ public sealed class BodyCatalogue
 
         // Read orbital elements from orbit components
         var orbits = OrbitReader.ReadOrbits(sf);
-        var orbitByName = new Dictionary<string, OrbitalElements>(StringComparer.Ordinal);
+        var orbitByName = new Dictionary<string, OrbitData>(StringComparer.Ordinal);
         foreach (var orbit in orbits)
             orbitByName[orbit.BodyName] = orbit;
 
         // Combine: every CelestialBody should have a matching orbit (except the Sun)
         foreach (var body in bodies)
         {
-            orbitByName.TryGetValue(body.Name, out var orbit);
-            var full = new FullBodyData(body, orbit);
+            orbitByName.TryGetValue(body.Name, out var orbitData);
+            var full = new FullBodyData(body, orbitData?.Elements, orbitData?.CustomDataStart ?? 0);
             catalog._byName[body.Name] = full;
         }
 
@@ -122,6 +122,9 @@ public sealed class FullBodyData
     /// <summary>Orbital elements (null for the Sun — it has no orbit).</summary>
     public OrbitalElements? Orbit { get; }
 
+    /// <summary>Orbit component customDataStart offset (for debugging).</summary>
+    public long OrbitCustomDataStart { get; }
+
     /// <summary>Parent body (null for the Sun).</summary>
     public FullBodyData? Parent { get; set; }
 
@@ -140,11 +143,12 @@ public sealed class FullBodyData
         }
     }
 
-    public FullBodyData(CelestialBodyData physical, OrbitalElements? orbit)
+    public FullBodyData(CelestialBodyData physical, OrbitalElements? orbit, long orbitCustomDataStart = 0)
     {
         Name = physical.Name;
         Physical = physical;
         Orbit = orbit;
+        OrbitCustomDataStart = orbitCustomDataStart;
     }
 
     public override string ToString()

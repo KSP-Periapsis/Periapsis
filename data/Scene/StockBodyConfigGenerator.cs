@@ -106,6 +106,7 @@ public static class StockBodyConfigGenerator
         if (orbit != null)
         {
             sb.AppendLine();
+            sb.AppendLine($"	// orbit debug: customDataStart={body.OrbitCustomDataStart} inc={orbit.InclinationDeg} ecc={orbit.Eccentricity} sma={orbit.SemiMajorAxisMetres} lan={orbit.LANDeg} aop={orbit.ArgOfPeriapsisDeg} mna={orbit.MeanAnomalyRad}");
             sb.AppendLine($"	sma = {FormatDouble(orbit.SemiMajorAxisMetres)}");
             sb.AppendLine($"	ecc = {FormatDouble(orbit.Eccentricity)}");
             sb.AppendLine($"	inc = {FormatDouble(orbit.InclinationDeg)}");

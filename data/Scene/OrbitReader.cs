@@ -21,13 +21,13 @@ public static class OrbitReader
 
     /// <summary>
     /// Read all orbit components from a SerializedFile.
-    /// Returns orbital elements keyed by the owning GameObject's pathId for cross-referencing.
+    /// Returns orbital elements with customDataStart for debugging.
     /// </summary>
-    public static IReadOnlyList<OrbitalElements> ReadOrbits(SerializedFile sf)
+    public static IReadOnlyList<OrbitData> ReadOrbits(SerializedFile sf)
     {
         Guard.ThrowIfNull(sf);
 
-        var results = new List<OrbitalElements>();
+        var results = new List<OrbitData>();
 
         foreach (var (obj, _) in sf.EnumerateByClassId(114))
         {
@@ -48,14 +48,22 @@ public static class OrbitReader
             // Resolve the owning GameObject name for identification
             string ownerName = ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
 
-            results.Add(new OrbitalElements(
+            // Debug: log what we're reading
+            System.Diagnostics.Debug.WriteLine(
+                $"[OrbitReader] body={ownerName} objStart={objStart} customDataStart={mbBase.Value.CustomDataStart} " +
+                $"inc={elements.Value.InclinationDeg} ecc={elements.Value.Eccentricity} sma={elements.Value.SemiMajorAxisMetres}");
+
+            results.Add(new OrbitData(
                 ownerName,
-                elements.Value.InclinationDeg,
-                elements.Value.Eccentricity,
-                elements.Value.SemiMajorAxisMetres,
-                elements.Value.LANDeg,
-                elements.Value.ArgOfPeriapsisDeg,
-                elements.Value.MeanAnomalyRad));
+                mbBase.Value.CustomDataStart,
+                new OrbitalElements(
+                    ownerName,
+                    elements.Value.InclinationDeg,
+                    elements.Value.Eccentricity,
+                    elements.Value.SemiMajorAxisMetres,
+                    elements.Value.LANDeg,
+                    elements.Value.ArgOfPeriapsisDeg,
+                    elements.Value.MeanAnomalyRad)));
         }
 
         return results;
@@ -151,4 +159,21 @@ public sealed class OrbitalElements
 
     public override string ToString() =>
         $"{BodyName}: sma={SemiMajorAxisMetres:E4}m, ecc={Eccentricity:F4}, inc={InclinationDeg:F2}°";
+}
+
+/// <summary>
+/// Orbit data with customDataStart offset for debugging.
+/// </summary>
+public sealed class OrbitData
+{
+    public string BodyName { get; }
+    public long CustomDataStart { get; }
+    public OrbitalElements Elements { get; }
+
+    public OrbitData(string bodyName, long customDataStart, OrbitalElements elements)
+    {
+        BodyName = bodyName;
+        CustomDataStart = customDataStart;
+        Elements = elements;
+    }
 }
