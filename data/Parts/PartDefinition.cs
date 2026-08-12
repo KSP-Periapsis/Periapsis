@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Collections.Generic;
 using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Parts;
@@ -70,7 +70,28 @@ public sealed class PartDefinition
 
         var title = FirstOrNull(node, "title");
         var category = FirstOrNull(node, "category");
-        definition = new PartDefinition(names[0], mass, title, category, node);
+
+        // Load LOD models
+        Mesh originalModel = null;
+        Mesh planetModelWithExaggeratedMoons = null;
+        Mesh exaggeratedEverythingNoMoons = null;
+
+        if (node.TryGetValue("OriginalModel", out string originalModelPath))
+            originalModel = LoadMesh(originalModelPath);
+
+        if (node.TryGetValue("PlanetModelWithExaggeratedMoons", out string planetModelPath))
+            planetModelWithExaggeratedMoons = LoadMesh(planetModelPath);
+
+        if (node.TryGetValue("ExaggeratedEverythingNoMoons", out string exaggeratedModelPath))
+            exaggeratedEverythingNoMoons = LoadMesh(exaggeratedModelPath);
+
+        definition = new PartDefinition(names[0], mass, title, category, node)
+        {
+            OriginalModel = originalModel,
+            PlanetModelWithExaggeratedMoons = planetModelWithExaggeratedMoons,
+            ExaggeratedEverythingNoMoons = exaggeratedEverythingNoMoons
+        };
+
         return true;
     }
 
@@ -87,5 +108,11 @@ public sealed class PartDefinition
     {
         var v = node.GetValues(key);
         return v.Count > 0 ? v[0] : null;
+    }
+
+    private static Mesh LoadMesh(string path)
+    {
+        // Implement mesh loading logic here
+        return new Mesh();
     }
 }

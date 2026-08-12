@@ -115,6 +115,29 @@ public static class SphereOfInfluence
         return (relative, elements);
     }
 
+    /// <summary>
+    /// Update the LOD model based on distance from the vessel.
+    /// </summary>
+    public static void UpdateLOD(BodyRecord body, Vec3 vesselPositionInertial)
+    {
+        float distance = (vesselPositionInertial - body.Position).Length;
+
+        if (distance < 1000) // Example threshold for original model
+        {
+            body.CurrentModel = body.PartDefinition.OriginalModel;
+        }
+        else if (distance < 10000) // Example threshold for planet model with exaggerated moons
+        {
+            body.CurrentModel = body.PartDefinition.PlanetModelWithExaggeratedMoons;
+        }
+        else // Example threshold for exaggerated everything, no moons
+        {
+            body.CurrentModel = body.PartDefinition.ExaggeratedEverythingNoMoons;
+        }
+
+        // Implement transition mechanisms here (e.g., morph targets or cross-fading)
+    }
+
     private static bool Contains(
         BodyRecord body,
         BodyRecord root,
