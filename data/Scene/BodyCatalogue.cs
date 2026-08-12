@@ -31,7 +31,9 @@ public sealed class BodyCatalogue
         foreach (var orbit in orbits)
         {
             System.Diagnostics.Debug.WriteLine($"[BodyCatalogue] Orbit for: {orbit.BodyName}");
-            orbitByName[orbit.BodyName] = orbit;
+            // Normalize "Eloo" to "Eeloo" (docs/14 §7.6 misspelling)
+            var normalizedName = orbit.BodyName == "Eloo" ? "Eeloo" : orbit.BodyName;
+            orbitByName[normalizedName] = orbit;
         }
 
         // Combine: every CelestialBody should have a matching orbit (except the Sun)

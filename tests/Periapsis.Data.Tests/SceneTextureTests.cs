@@ -98,11 +98,10 @@ public class StockBodyConfigGeneratorTests
     [Fact]
     public void BodyIdByName_HasAll17StockBodies()
     {
-        Assert.Equal(18, StockBodyConfigGenerator.BodyIdByName.Count); // 17 + 1 for Eloo misspelling
+        Assert.Equal(17, StockBodyConfigGenerator.BodyIdByName.Count);
         Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
         Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
         Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eeloo"));
-        Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eloo")); // Data-literal misspelling (docs/14 §7.6)
     }
 
     [Fact]
