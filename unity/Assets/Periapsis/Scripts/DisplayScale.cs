@@ -120,18 +120,15 @@ namespace Periapsis.UnityIntegration
         public static void InitInterpolation(double prevUt, double currUt, double stepDt,
             IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions)
         {
-            if (stepDt <= 0.0)
-            {
-                InterpolatedPositions = null;
-                return;
-            }
+            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0f : 
+                (float)((currUt - prevUt) / stepDt);
 
-            var fraction = (float)((currUt - prevUt) / stepDt);
-            // Clamp to [0, 1]. Even at fraction ≈ 1 the cache is useful (no snapping).
+            // Clamp to [0, 1]. Even at fraction ≈ 0/1 the cache is useful (no snapping).
             if (fraction < 0f) fraction = 0f;
             if (fraction > 1f) fraction = 1f;
 
             // Compute interpolated positions: mix prev → curr at given fraction.
+            // If no prior data exists, just copy current positions (fallback).
             var result = new Dictionary<int, Vec3>(currPositions.Count);
             foreach (var kv in currPositions)
             {
