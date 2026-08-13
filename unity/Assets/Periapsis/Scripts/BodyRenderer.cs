@@ -303,8 +303,8 @@ namespace Periapsis.UnityIntegration
 
             go.transform.localPosition = displayPosition;
 
-            // Visibility: moons visible at close/SOI, hidden only at system view.
-            var visible = !isMoonOfFocused || tier != BodyLodTier.System;
+            // All bodies always visible — moons are never hidden.
+            var visible = true;
             go.SetActive(visible);
             if (!visible) return;
 

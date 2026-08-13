@@ -239,6 +239,7 @@ namespace Periapsis.UnityIntegration
             // COMPUTED AFTER STEP so it matches the time of the interpolated positions.
             var solarCam = GetComponent<SolarSystemCamera>();
             var origin = solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null;
+            LastFrame = Session.CaptureFrame(origin);
 
             // Build previous-frame position dictionary using float precision.
             var prevDict = new Dictionary<int, Periapsis.Sim.Math.Vec3>(Session.World.Bodies.Count);
