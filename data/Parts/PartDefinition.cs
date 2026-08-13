@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Parts;
@@ -71,36 +72,7 @@ public sealed class PartDefinition
         var title = FirstOrNull(node, "title");
         var category = FirstOrNull(node, "category");
 
-        // Load LOD models
-        GenericMesh originalModel = null;
-        GenericMesh planetModelWithExaggeratedMoons = null;
-        GenericMesh exaggeratedEverythingNoMoons = null;
-
-        if (node.TryGetValue("OriginalModel", out string originalModelPath))
-            originalModel = LoadGenericMesh(originalModelPath);
-
-        if (node.TryGetValue("PlanetModelWithExaggeratedMoons", out string planetModelPath))
-            planetModelWithExaggeratedMoons = LoadGenericMesh(planetModelPath);
-
-        if (node.TryGetValue("ExaggeratedEverythingNoMoons", out string exaggeratedModelPath))
-            exaggeratedEverythingNoMoons = LoadGenericMesh(exaggeratedModelPath);
-
-        // If LOD models are not available, use a default sphere or shader representation
-        if (originalModel == null)
-            originalModel = CreateDefaultSphere();
-
-        if (planetModelWithExaggeratedMoons == null)
-            planetModelWithExaggeratedMoons = CreateDefaultSphere();
-
-        if (exaggeratedEverythingNoMoons == null)
-            exaggeratedEverythingNoMoons = CreateDefaultSphere();
-
-        definition = new PartDefinition(names[0], mass, title, category, node)
-        {
-            OriginalModel = originalModel,
-            PlanetModelWithExaggeratedMoons = planetModelWithExaggeratedMoons,
-            ExaggeratedEverythingNoMoons = exaggeratedEverythingNoMoons
-        };
+        definition = new PartDefinition(names[0], mass, title, category, node);
 
         return true;
     }
@@ -118,18 +90,5 @@ public sealed class PartDefinition
     {
         var v = node.GetValues(key);
         return v.Count > 0 ? v[0] : null;
-    }
-
-    private static GenericMesh LoadGenericMesh(string path)
-    {
-        // Implement mesh loading logic here
-        return new GenericMesh();
-    }
-
-    private static GenericMesh CreateDefaultSphere()
-    {
-        // Implement default sphere creation logic here
-        // This could involve creating a simple sphere mesh or using a shader to represent it
-        return new GenericMesh();
     }
 }

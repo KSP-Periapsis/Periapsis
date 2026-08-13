@@ -14,6 +14,8 @@ namespace Periapsis.UnityIntegration
     public class OrbitLineRenderer : MonoBehaviour
     {
         private DemoFreePlayHost _host;
+        private SolarSystemCamera _camera;
+        private BodyRenderer _bodyRenderer;
 
         [Header("Orbit")]
         [Tooltip("Number of sample points per orbit path.")]
@@ -31,12 +33,17 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Color for vessel orbit lines.")]
         public Color vesselOrbitColor = new Color(1f, 1f, 0.3f, 0.8f);
 
+        [Tooltip("Alpha multiplier for dimmed orbit lines (SOI tier, non-focused bodies).")]
+        public float dimmedOrbitAlpha = 0.2f;
+
         private readonly Dictionary<int, LineRenderer> _bodyLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselLines = new();
 
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+            _camera = GetComponent<SolarSystemCamera>();
+            _bodyRenderer = GetComponent<BodyRenderer>();
         }
 
         void LateUpdate()
@@ -47,16 +54,23 @@ namespace Periapsis.UnityIntegration
 
             var world = _host.Session.World;
             var origin = frame.CameraOriginInertial;
-            // Shared with BodyRenderer's own per-frame cache only in spirit, not instance —
-            // each recomputes the same deterministic function of world/origin independently,
-            // so they can never disagree.
             var displayCache = new Dictionary<int, Vector3>();
 
-            UpdateBodyOrbits(world, origin, displayCache);
+            // Compute LOD tier independently (same pure function as BodyRenderer).
+            var focusBodyId = _camera != null ? _camera.focusBodyId : -1;
+            var cameraDistance = _camera != null ? _camera.distance : float.MaxValue;
+            var bodyDisplayRadius = _camera != null ? _camera.FocusedBodyDisplayRadius : 0f;
+            var closeMultiplier = _bodyRenderer != null ? _bodyRenderer.closeLodMultiplier : 8f;
+            var soiMultiplier = _bodyRenderer != null ? _bodyRenderer.soiLodMultiplier : 15f;
+
+            var tier = BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
+
+            UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId);
             UpdateVesselOrbits(world, origin, displayCache);
         }
 
-        private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache)
+        private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
+            Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId)
         {
             var seen = new HashSet<int>();
             foreach (var body in world.Bodies)
@@ -67,9 +81,46 @@ namespace Periapsis.UnityIntegration
                 seen.Add(body.Id);
                 var parentBody = FindBody(world.Bodies, parentId);
 
+                // Classify this orbit.
+                var isFocusedBody = body.Id == focusBodyId;
+                var isMoonOfFocused = body.ParentId == focusBodyId && focusBodyId >= 0;
+
+                // Visibility per tier:
+                //   Moon of focused: visible at Close + SOI, hidden at system
+                //   Focused body:    visible at System + SOI, hidden at Close
+                //   Other:           visible at System, dimmed at SOI, hidden at Close
+                bool visible;
+                float alphaMultiplier;
+                switch (tier)
+                {
+                    case BodyLodTier.System:
+                        visible = !isMoonOfFocused;
+                        alphaMultiplier = 1f;
+                        break;
+                    case BodyLodTier.Soi:
+                        visible = true;
+                        alphaMultiplier = isFocusedBody ? dimmedOrbitAlpha : 1f;
+                        break;
+                    case BodyLodTier.Close:
+                    default:
+                        visible = true;
+                        alphaMultiplier = 1f;
+                        break;
+                }
+
                 var line = GetOrCreateLine(_bodyLines, body.Id, bodyOrbitWidth, bodyOrbitColor);
+                line.gameObject.SetActive(visible);
+                if (!visible) continue;
+
+                // Apply alpha.
+                var color = bodyOrbitColor;
+                color.a *= alphaMultiplier;
+                line.startColor = color;
+                line.endColor = color;
+
                 var parentIsRoot = parentBody.ParentId is null;
                 var centreDisplay = DisplayScale.GetBodyDisplayPosition(parentId, world, origin, displayCache);
+
                 SampleOrbit(line, parentBody.Mu, eph.Elements, centreDisplay, parentIsRoot,
                     world.UniversalTime, samplesPerOrbit);
             }
@@ -98,7 +149,8 @@ namespace Periapsis.UnityIntegration
         }
 
         private void SampleOrbit(LineRenderer line, double mu, OrbitalElements elements,
-            Vector3 centreDisplay, bool parentIsRoot, double ut, int samples)
+            Vector3 centreDisplay, bool parentIsRoot, double ut, int samples,
+            float? nestedOrbitRadiusOverride = null)
         {
             var positions = new Vector3[samples + 1];
             var period = TwoBody.Period(mu, elements.SemiMajorAxis);
@@ -118,7 +170,8 @@ namespace Periapsis.UnityIntegration
                 // (log-compressed if the parent is the root, fixed-radius otherwise), so an
                 // orbit line is always concentric with, and correctly proportioned against,
                 // the body sphere it belongs to.
-                positions[i] = centreDisplay + DisplayScale.CompressHopOffset(offsetFromParent, parentIsRoot, sma);
+                positions[i] = centreDisplay + DisplayScale.CompressHopOffset(
+                    offsetFromParent, parentIsRoot, sma, nestedOrbitRadiusOverride);
             }
 
             line.positionCount = positions.Length;

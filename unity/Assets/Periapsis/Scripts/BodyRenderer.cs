@@ -5,6 +5,20 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
+    /// LOD tier for celestial body rendering, driven by camera distance to the focused body.
+    /// Computed by <see cref="BodyRenderer.ComputeTier"/>.
+    /// </summary>
+    public enum BodyLodTier
+    {
+        /// <summary>Full system view — all bodies visible, moons at exaggerated orbits.</summary>
+        System,
+        /// <summary>Sphere-of-influence view — focused body + its moons, other orbits dimmed.</summary>
+        Soi,
+        /// <summary>Close-up — focused body enlarged, moons hidden, no orbit lines.</summary>
+        Close,
+    }
+
+    /// <summary>
     /// Renders celestial bodies as textured spheres with proper materials,
     /// rotation, and distance-adaptive scale. Replaces body rendering from
     /// <see cref="PlaceholderRenderer"/>.
@@ -19,12 +33,88 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, BodyDisplay> _bodies = new();
         private bool _catalogInitialized;
 
-        [Header("Scale")]
-        [Tooltip("Log-scale factor for body radii (raw metres are huge).")]
-        public float bodyRadiusDisplayScale = 0.001f;
+        [Header("LOD")]
+        [Tooltip("Camera distance multiplier for the close/SOI boundary (× body display radius).")]
+        public float closeLodMultiplier = 4.5f;
 
-        [Tooltip("Minimum displayed body radius (prevents invisible spheres).")]
-        public float minBodyDisplayRadius = 0.5f;
+        [Tooltip("Camera distance multiplier for the SOI/system boundary (× body display radius).")]
+        public float soiLodMultiplier = 9f;
+
+        /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
+        public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
+
+        private float _previousDistance = -1f;
+        private int _previousFocusBodyId = -2;
+
+        /// <summary>
+        /// Pure tier computation — no side effects. Both BodyRenderer and OrbitLineRenderer
+        /// call this independently with the same inputs to avoid execution-order coupling.
+        /// Returns <see cref="BodyLodTier.System"/> when <paramref name="bodyDisplayRadius"/> ≤ 0
+        /// (no focused body).
+        /// </summary>
+        public static BodyLodTier ComputeTier(float cameraDistance, float bodyDisplayRadius,
+            float closeMultiplier, float soiMultiplier)
+        {
+            if (bodyDisplayRadius <= 0f)
+                return BodyLodTier.System;
+
+            var closeThreshold = closeMultiplier * bodyDisplayRadius;
+            var soiThreshold = soiMultiplier * bodyDisplayRadius;
+
+            if (cameraDistance <= closeThreshold)
+                return BodyLodTier.Close;
+            if (cameraDistance <= soiThreshold)
+                return BodyLodTier.Soi;
+            return BodyLodTier.System;
+        }
+
+        /// <summary>
+        /// Tier computation with hysteresis. Uses 90%/110% dead zones on the boundary
+        /// thresholds to prevent flicker. Resets to direct computation when the focused
+        /// body changes.
+        /// </summary>
+        public static BodyLodTier ComputeTierWithHysteresis(float cameraDistance, float bodyDisplayRadius,
+            float closeMultiplier, float soiMultiplier, BodyLodTier currentTier,
+            float previousDistance, int currentFocusBodyId, int previousFocusBodyId)
+        {
+            if (bodyDisplayRadius <= 0f)
+                return BodyLodTier.System;
+
+            // Focus changed — reset hysteresis, compute directly.
+            if (currentFocusBodyId != previousFocusBodyId)
+                return ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
+
+            var closeThreshold = closeMultiplier * bodyDisplayRadius;
+            var soiThreshold = soiMultiplier * bodyDisplayRadius;
+
+            // Determine zoom direction.
+            var zoomingIn = cameraDistance < previousDistance;
+
+            switch (currentTier)
+            {
+                case BodyLodTier.Close:
+                    // Zooming out: switch to SOI at 110% of close threshold.
+                    if (cameraDistance > closeThreshold * 1.1f)
+                        return BodyLodTier.Soi;
+                    return BodyLodTier.Close;
+
+                case BodyLodTier.Soi:
+                    if (zoomingIn && cameraDistance <= closeThreshold * 0.9f)
+                        return BodyLodTier.Close;
+                    if (!zoomingIn && cameraDistance > soiThreshold * 1.1f)
+                        return BodyLodTier.System;
+                    return BodyLodTier.Soi;
+
+                case BodyLodTier.System:
+                    // Zooming in: switch to SOI at 90% of SOI threshold.
+                    if (cameraDistance <= soiThreshold * 0.9f)
+                        return BodyLodTier.Soi;
+                    return BodyLodTier.System;
+
+                default:
+                    return BodyLodTier.System;
+            }
+        }
 
         void Awake()
         {
@@ -85,6 +175,31 @@ namespace Periapsis.UnityIntegration
             var origin = frame.CameraOriginInertial;
             var displayPositions = new Dictionary<int, Vector3>();
 
+            // LOD tier computation.
+            var camera = GetComponent<SolarSystemCamera>();
+            var focusBodyId = camera != null ? camera.focusBodyId : -1;
+            var cameraDistance = camera != null ? camera.distance : float.MaxValue;
+            var bodyDisplayRadius = camera != null ? camera.FocusedBodyDisplayRadius : 0f;
+
+            CurrentLodTier = BodyRenderer.ComputeTierWithHysteresis(
+                cameraDistance, bodyDisplayRadius,
+                closeLodMultiplier, soiLodMultiplier,
+                CurrentLodTier, _previousDistance, focusBodyId, _previousFocusBodyId);
+
+            _previousDistance = cameraDistance;
+            _previousFocusBodyId = focusBodyId;
+
+            // Feed debug overlay.
+            var debugOverlay = GetComponent<DebugOverlay>();
+            if (debugOverlay != null)
+            {
+                debugOverlay.UpdateLodDebug(cameraDistance, bodyDisplayRadius,
+                    closeLodMultiplier * bodyDisplayRadius,
+                    soiLodMultiplier * bodyDisplayRadius);
+            }
+
+            var tier = CurrentLodTier;
+
             var seen = new HashSet<int>();
             foreach (var body in frame.Bodies)
             {
@@ -94,8 +209,14 @@ namespace Periapsis.UnityIntegration
                     display = CreateBody(body);
                     _bodies[body.Id] = display;
                 }
-                var displayPos = DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions);
-                UpdateBody(display, body, displayPos);
+
+                // Classify this body's role relative to the focused body.
+                var isMoonOfFocused = focusBodyId >= 0 && body.Id != focusBodyId && IsMoonOf(body.Id, focusBodyId, world);
+
+                var displayPos = DisplayScale.GetBodyDisplayPosition(
+                    body.Id, world, origin, displayPositions);
+
+                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance);
             }
 
             UpdateSunLightDirection(displayPositions);
@@ -113,6 +234,13 @@ namespace Periapsis.UnityIntegration
                     Destroy(display.GameObject);
                 _bodies.Remove(id);
             }
+        }
+
+        private static bool IsMoonOf(int bodyId, int parentId, Sim.World.World world)
+        {
+            foreach (var b in world.Bodies)
+                if (b.Id == bodyId) return b.ParentId == parentId;
+            return false;
         }
 
         private BodyDisplay CreateBody(RenderBodySnapshot body)
@@ -167,18 +295,24 @@ namespace Periapsis.UnityIntegration
             ApplyProceduralTexture(mat, bodyId, isSun);
         }
 
-        private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition)
+        private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
+            BodyLodTier tier, bool isMoonOfFocused, float cameraDistance)
         {
             var go = display.GameObject;
             if (go == null) return;
 
             go.transform.localPosition = displayPosition;
 
-            // Scale: distance-adaptive log clamp.
+            // Visibility: moons visible at close/SOI, hidden only at system view.
+            var visible = !isMoonOfFocused || tier != BodyLodTier.System;
+            go.SetActive(visible);
+            if (!visible) return;
+
+            // Scale: tiered sizing — 1:1 at close range, compressed beyond that.
             var r = body.RadiusMetres;
             if (float.IsFinite(r) && r > 0)
             {
-                var displayRadius = ComputeDisplayRadius(r);
+                var displayRadius = DisplayScale.ComputeDisplayRadius(r, cameraDistance);
                 go.transform.localScale = Vector3.one * displayRadius * 2f;
             }
 
@@ -205,12 +339,6 @@ namespace Periapsis.UnityIntegration
             if (toEarth.sqrMagnitude < 1e-6f) return;
 
             _sunLight.transform.rotation = Quaternion.LookRotation(toEarth.normalized);
-        }
-
-        private float ComputeDisplayRadius(float radiusMetres)
-        {
-            var scaled = Mathf.Log10(1f + radiusMetres * bodyRadiusDisplayScale) * 10f;
-            return Mathf.Max(minBodyDisplayRadius, scaled);
         }
 
         private void ApplyProceduralTexture(Material mat, int bodyId, bool isSun)

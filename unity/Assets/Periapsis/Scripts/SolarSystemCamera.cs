@@ -60,6 +60,29 @@ namespace Periapsis.UnityIntegration
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
 
+        /// <summary>
+        /// Display radius of the focused body (Unity units). Computed from the body's real
+        /// radius via <see cref="DisplayScale.ComputeDisplayRadius"/>. Returns 0 when no body
+        /// is focused (follow-vessel mode) or the body has no known radius.
+        /// </summary>
+        public float FocusedBodyDisplayRadius
+        {
+            get
+            {
+                if (focusBodyId < 0 || _host?.Session?.World == null)
+                    return 0f;
+                foreach (var b in _host.Session.World.Bodies)
+                {
+                    if (b.Id == focusBodyId)
+                    {
+                        var r = (float)(b.EquatorialRadius ?? 0);
+                        return r > 0 ? DisplayScale.ComputeDisplayRadius(r, distance) : 0f;
+                    }
+                }
+                return 0f;
+            }
+        }
+
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();

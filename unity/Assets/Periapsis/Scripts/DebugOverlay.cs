@@ -20,13 +20,42 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
-            GUILayout.BeginArea(new Rect(10, 10, 380, 140));
+            GUILayout.BeginArea(new Rect(10, 10, 420, 200));
             GUILayout.Label($"UT: {frame.UniversalTime:F1} s");
             GUILayout.Label($"Bodies: {frame.Bodies.Count}");
             GUILayout.Label($"Vessels: {frame.Vessels.Count}");
             GUILayout.Label($"Focus: {GetFocusLabel()}  [Tab/[/], or double-click a body/vessel]");
             GUILayout.Label("Aim: right-drag or WASD/arrows — Zoom: scroll or Q/E");
+            GUILayout.Space(4);
+            GUILayout.Label($"LOD Tier: {GetTierLabel()}");
+            GUILayout.Label($"Camera dist: {_cameraDistance:F0}   Body radius: {_bodyDisplayRadius:F1}");
+            GUILayout.Label($"Close ≤ {_closeThreshold:F0}   SOI ≤ {_soiThreshold:F0}");
             GUILayout.EndArea();
+        }
+
+        private float _cameraDistance;
+        private float _bodyDisplayRadius;
+        private float _closeThreshold;
+        private float _soiThreshold;
+
+        /// <summary>
+        /// Cache LOD values from the camera and body renderer for the debug display.
+        /// Called by BodyRenderer each frame so the overlay shows live data.
+        /// </summary>
+        public void UpdateLodDebug(float cameraDistance, float bodyDisplayRadius,
+            float closeThreshold, float soiThreshold)
+        {
+            _cameraDistance = cameraDistance;
+            _bodyDisplayRadius = bodyDisplayRadius;
+            _closeThreshold = closeThreshold;
+            _soiThreshold = soiThreshold;
+        }
+
+        private string GetTierLabel()
+        {
+            var bodyRenderer = GetComponent<BodyRenderer>();
+            if (bodyRenderer == null) return "n/a";
+            return bodyRenderer.CurrentLodTier.ToString();
         }
 
         /// <summary>
