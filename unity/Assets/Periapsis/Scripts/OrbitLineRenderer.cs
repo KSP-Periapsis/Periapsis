@@ -65,12 +65,12 @@ namespace Periapsis.UnityIntegration
 
             var tier = BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
 
-            UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId);
+            UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId, cameraDistance);
             UpdateVesselOrbits(world, origin, displayCache);
         }
 
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
-            Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId)
+            Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId, float cameraDistance)
         {
             var seen = new HashSet<int>();
             foreach (var body in world.Bodies)
@@ -113,15 +113,15 @@ namespace Periapsis.UnityIntegration
                 if (!visible) continue;
 
                 // Apply alpha.
-                var color = bodyOrbitColor;
-                color.a *= alphaMultiplier;
-                line.startColor = color;
-                line.endColor = color;
+                var colour = bodyOrbitColor;
+                colour.a *= alphaMultiplier;
+                line.startColor = colour;
+                line.endColor = colour;
 
-                var parentIsRoot = parentBody.ParentId is null;
-                var centreDisplay = DisplayScale.GetBodyDisplayPosition(parentId, world, origin, displayCache);
+                var centreDisplay = DisplayScale.GetBodyDisplayPosition(
+                    parentId, world, origin, displayCache);
 
-                SampleOrbit(line, parentBody.Mu, eph.Elements, centreDisplay, parentIsRoot,
+                SampleOrbit(line, parentBody.Mu, eph.Elements, centreDisplay,
                     world.UniversalTime, samplesPerOrbit);
             }
 
@@ -139,9 +139,8 @@ namespace Periapsis.UnityIntegration
 
                 seen.Add(i);
                 var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
-                var parentIsRoot = body.ParentId is null;
                 var centreDisplay = DisplayScale.GetBodyDisplayPosition(vessel.DominantBodyId, world, origin, displayCache);
-                SampleOrbit(line, body.Mu, vessel.Elements, centreDisplay, parentIsRoot,
+                SampleOrbit(line, body.Mu, vessel.Elements, centreDisplay,
                     world.UniversalTime, samplesPerOrbit);
             }
 
@@ -149,12 +148,10 @@ namespace Periapsis.UnityIntegration
         }
 
         private void SampleOrbit(LineRenderer line, double mu, OrbitalElements elements,
-            Vector3 centreDisplay, bool parentIsRoot, double ut, int samples,
-            float? nestedOrbitRadiusOverride = null)
+            Vector3 centreDisplay, double ut, int samples)
         {
             var positions = new Vector3[samples + 1];
             var period = TwoBody.Period(mu, elements.SemiMajorAxis);
-            var sma = elements.SemiMajorAxis;
 
             for (var i = 0; i <= samples; i++)
             {
@@ -166,12 +163,8 @@ namespace Periapsis.UnityIntegration
                 // which applies the same swap for body positions).
                 var offsetFromParent = new Vector3((float)state.Position.X, (float)state.Position.Z, (float)state.Position.Y);
 
-                // CompressHopOffset matches BodyRenderer's own per-hop compression exactly
-                // (log-compressed if the parent is the root, fixed-radius otherwise), so an
-                // orbit line is always concentric with, and correctly proportioned against,
-                // the body sphere it belongs to.
-                positions[i] = centreDisplay + DisplayScale.CompressHopOffset(
-                    offsetFromParent, parentIsRoot, sma, nestedOrbitRadiusOverride);
+                // Uniform linear scaling — every sample point scales identically to body positions.
+                positions[i] = centreDisplay + DisplayScale.SimToDisplay(offsetFromParent);
             }
 
             line.positionCount = positions.Length;
@@ -223,6 +216,17 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < bodies.Count; i++)
                 if (bodies[i].Id == id) return bodies[i];
             throw new System.InvalidOperationException($"Body id {id} not found.");
+        }
+
+        /// <summary>Get parent body's equatorial radius for moon orbit scaling.</summary>
+        private static double? GetParentDisplay(int bodyId, Sim.World.World world)
+        {
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id == bodyId && b.EquatorialRadius.HasValue)
+                    return b.EquatorialRadius;
+            }
+            return null;
         }
     }
 }

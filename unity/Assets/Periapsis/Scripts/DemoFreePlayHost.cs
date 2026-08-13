@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Presentation;
 using Periapsis.Data.Scene;
@@ -219,13 +220,45 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null) return;
 
+            // Capture pre-step UT + body positions for interpolation.
+            var prevUt = Session.UniversalTime;
+            var prevPosData = new float[Session.World.Bodies.Count * 3];
+            var idx = 0;
+            foreach (var kv in Session.World.BodyPositions)
+            {
+                prevPosData[idx++] = (float)kv.Value.X;
+                prevPosData[idx++] = (float)kv.Value.Y;
+                prevPosData[idx++] = (float)kv.Value.Z;
+            }
+
             // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
             Session.Step(Time.deltaTime * timeScale);
+            var stepDt = Session.UniversalTime - prevUt;
 
             // Use SolarSystemCamera origin if available, else default (primary vessel).
             var solarCam = GetComponent<SolarSystemCamera>();
             var origin = solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null;
             LastFrame = Session.CaptureFrame(origin);
+
+            // Build previous-frame position dictionary using float precision.
+            var prevDict = new Dictionary<int, Periapsis.Sim.Math.Vec3>(Session.World.Bodies.Count);
+            idx = 0;
+            var bodies = Session.World.Bodies;
+            for (var i = 0; i < bodies.Count; i++)
+            {
+                var id = bodies[i].Id;
+                if (prevPosData.Length > idx && id >= 0)
+                    prevDict[id] = new Periapsis.Sim.Math.Vec3(
+                        prevPosData[idx],
+                        prevPosData[idx + 1],
+                        prevPosData[idx + 2]);
+                idx += 3;
+            }
+
+            // Initialize interpolation for smooth motion between steps.
+            DisplayScale.InitInterpolation(prevUt, Session.UniversalTime, stepDt,
+                prevDict,
+                Session.World.BodyPositions);
         }
     }
 }

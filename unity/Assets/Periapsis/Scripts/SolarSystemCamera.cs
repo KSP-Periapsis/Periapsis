@@ -22,7 +22,7 @@ namespace Periapsis.UnityIntegration
 
         [Header("Orbit")]
         [Tooltip("Distance from focus body (in display units).")]
-        public float distance = 200f;
+        public float distance = 28f;
 
         [Tooltip("Pitch angle (degrees).")]
         public float pitch = 20f;
@@ -76,7 +76,7 @@ namespace Periapsis.UnityIntegration
                     if (b.Id == focusBodyId)
                     {
                         var r = (float)(b.EquatorialRadius ?? 0);
-                        return r > 0 ? DisplayScale.ComputeDisplayRadius(r, distance) : 0f;
+                        return r > 0 ? DisplayScale.ComputeDisplayRadius(r) : 0f;
                     }
                 }
                 return 0f;

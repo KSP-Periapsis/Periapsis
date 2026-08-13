@@ -51,6 +51,26 @@ namespace Periapsis.UnityIntegration
             _soiThreshold = soiThreshold;
         }
 
+        /// <summary>Print body positions to Unity console for debugging.</summary>
+        public void LogBodyPositions()
+        {
+            var world = _host?.Session?.World;
+            if (world == null) return;
+
+            Debug.Log($"=== WorldScale.Factor = {(double)WorldScale.Factor:E4} ===");
+            
+            foreach (var b in world.Bodies)
+            {
+                if (world.BodyPositions.TryGetValue(b.Id, out var pos))
+                {
+                    var r = b.EquatorialRadius.HasValue ? (float)b.EquatorialRadius.Value : 0f;
+                    var d = DisplayScale.ComputeDisplayRadius(r);
+                    var p = b.ParentId;
+                    Debug.Log($"  {b.Name ?? "?":8} [#{b.Id}] eqr={r:12:E2} dispR={d:8:F2} parent={(p.HasValue ? $"ID:{p.Value}" : "ROOT")}");
+                }
+            }
+        }
+
         private string GetTierLabel()
         {
             var bodyRenderer = GetComponent<BodyRenderer>();

@@ -308,11 +308,11 @@ namespace Periapsis.UnityIntegration
             go.SetActive(visible);
             if (!visible) return;
 
-            // Scale: tiered sizing — 1:1 at close range, compressed beyond that.
+            // Scale: pure linear — DisplayScale.ComputeDisplayRadius returns radius × Factor, no clamping.
             var r = body.RadiusMetres;
             if (float.IsFinite(r) && r > 0)
             {
-                var displayRadius = DisplayScale.ComputeDisplayRadius(r, cameraDistance);
+                var displayRadius = DisplayScale.ComputeDisplayRadius(r);
                 go.transform.localScale = Vector3.one * displayRadius * 2f;
             }
 
