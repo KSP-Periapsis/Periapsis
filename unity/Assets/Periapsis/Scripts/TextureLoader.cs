@@ -90,16 +90,13 @@ namespace Periapsis.UnityIntegration
 
                 // Determine format
                 TextureFormat format;
-                int blockSize;
                 if (fourCC == "DXT5")
                 {
                     format = TextureFormat.DXT5;
-                    blockSize = 16;
                 }
                 else if (fourCC == "DXT1")
                 {
                     format = TextureFormat.DXT1;
-                    blockSize = 8;
                 }
                 else
                 {

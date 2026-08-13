@@ -1,3 +1,6 @@
+// csc warnings: CS8632 (nullable ref types) only applies inside #nullable — we explicitly
+// suppress it here because Unity's compile pipeline does not enable nullable by default.
+#pragma warning disable CS8632
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Frames;
@@ -39,13 +42,23 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Active camera origin override. When set, overrides the caller-supplied origin
+        /// so that all display positions resolve relative to this point. Used to keep the
+        /// origin locked to whichever position source (raw or interpolated) is active.
+        /// </summary>
+        internal static Vec3? InterpolatedOrigin { get; set; }
+
+        /// <summary>
         /// Get display position of a body relative to camera origin.
-        /// Both root and child bodies use identical SimToDisplay scaling —
-        /// positions are accumulated as sums of constant-scale hops.
         ///
-        /// If interpolated positions were set via InitInterpolation(), those are used
-        /// so bodies appear smooth between simulation steps. Falls back to raw world
-        /// positions when no interpolation is active.
+        /// Every body computes its display position as a single (simPos − origin) × Factor
+        /// transform in double precision. No recursive accumulation, no float-cancellation
+        /// between a large root projection and child hops — each body gets one clean transform.
+        /// The focused body always yields exactly (0, 0, 0).
+        ///
+        /// When InterpolatedPositions is active, the origin must come from the same snapshot
+        /// via <see cref="InterpolatedOrigin"/> to prevent drift. Otherwise falls back to
+        /// the caller-supplied origin (= focus body's sim position).
         /// </summary>
         public static Vector3 GetBodyDisplayPosition(int bodyId, Sim.World.World world, Vec3 origin,
             Dictionary<int, Vector3> cache)
@@ -56,50 +69,28 @@ namespace Periapsis.UnityIntegration
             // Use interpolated positions if available for smooth motion.
             var posSource = InterpolatedPositions ?? world.BodyPositions;
 
-            // Pre-build parent-id lookup map once per call chain (O(N) instead of N² LINQ scans).
-            BuildParentMap(world, out var parentIdMap);
-
-            Vector3 result;
             if (!posSource.TryGetValue(bodyId, out var bodyPos))
             {
-                result = Vector3.zero;
+                cache[bodyId] = Vector3.zero;
+                return Vector3.zero;
             }
-            else if (parentIdMap.TryGetValue(bodyId, out int parentId))
-            {
-                // Child body: compute hop from parent, scale uniformly.
-                if (!posSource.TryGetValue(parentId, out var parentPos))
-                {
-                    result = Vector3.zero;
-                }
-                else
-                {
-                    var diff = bodyPos - parentPos;
-                    var offset = new Vector3((float)diff.X, (float)diff.Z, (float)diff.Y);
-                    var parentDisplay = GetBodyDisplayPosition(parentId, world, origin, cache);
-                    result = parentDisplay + SimToDisplay(offset);
-                }
-            }
-            else
-            {
-                // Root body (the star): project to camera-local space, apply uniform scale.
-                var local = CameraProjection.ProjectToCameraLocal(bodyPos, origin);
-                result = SimToDisplay(new Vector3(local.X, local.Z, local.Y));
-            }
+
+            // Resolve effective origin from the SAME source as positions.
+            // If InterpolatedPositions is active AND InterpolatedOrigin was set,
+            // use that. Otherwise trust the caller-supplied origin.
+            var effectiveOrigin = (posSource == InterpolatedPositions && InterpolatedOrigin.HasValue)
+                ? InterpolatedOrigin.Value : origin;
+
+            // Compute the relative vector entirely in double precision, then apply
+            // SimToDisplay (scale + rotate) exactly once. No recursion, no accumulation.
+            var relative = bodyPos - effectiveOrigin;
+            var result = new Vector3(
+                (float)(relative.X * WorldScale.Factor),
+                (float)(relative.Z * WorldScale.Factor),  // Y↔Z swap (Z-up sim → Y-up Unity)
+                (float)(relative.Y * WorldScale.Factor));
 
             cache[bodyId] = result;
             return result;
-        }
-
-        /// <summary>Build a body-id → parent-id map for O(1) lookups during position cascade.</summary>
-        private static void BuildParentMap(Sim.World.World world,
-            out Dictionary<int, int> parentIdMap)
-        {
-            parentIdMap = new Dictionary<int, int>();
-            foreach (var b in world.Bodies)
-            {
-                if (b.ParentId.HasValue && !parentIdMap.ContainsKey(b.Id))
-                    parentIdMap[b.Id] = b.ParentId.Value;
-            }
         }
 
         #region Interpolation
@@ -120,7 +111,32 @@ namespace Periapsis.UnityIntegration
         public static void InitInterpolation(double prevUt, double currUt, double stepDt,
             IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions)
         {
-            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0f : 
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId: -1);
+        }
+
+        /// <summary>
+        /// Initialize interpolation from previous-frame positions to current-frame positions.
+        /// Also resolves the camera origin from the same interpolated snapshot when a
+        /// <paramref name="focusBodyId"/> is provided.
+        /// </summary>
+        /// <param name="prevUt">Universal time before the sim step.</param>
+        /// <param name="currUt">Universal time after the sim step.</param>
+        /// <param name="stepDt">Total sim-time advanced this frame (deltaTime × timeScale).</param>
+        /// <param name="prevPositions">World body positions BEFORE stepping.</param>
+        /// <param name="currPositions">World body positions AFTER stepping.</param>
+        /// <param name="focusBodyId">ID of the focused body; its interpolated position becomes InterpolatedOrigin.</param>
+        public static void InitInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
+            int focusBodyId)
+        {
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId);
+        }
+
+        private static void InitializeInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
+            int focusBodyId)
+        {
+            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0f :
                 (float)((currUt - prevUt) / stepDt);
 
             // Clamp to [0, 1]. Even at fraction ≈ 0/1 the cache is useful (no snapping).
@@ -148,6 +164,19 @@ namespace Periapsis.UnityIntegration
                 }
             }
             InterpolatedPositions = result;
+
+            // Resolve camera origin from the SAME interpolated snapshot to prevent
+            // drift between origin and body positions used by GetBodyDisplayPosition.
+            if (focusBodyId >= 0 && result.TryGetValue(focusBodyId, out var focusInterpPos))
+            {
+                InterpolatedOrigin = focusInterpPos;
+            }
+            else
+            {
+                // Focus is vessel-based or unknown — clear override so callers fall back
+                // to their supplied origin.
+                InterpolatedOrigin = null;
+            }
         }
 
         #endregion
