@@ -300,8 +300,6 @@ namespace Periapsis.UnityIntegration
 
             var seen = new HashSet<int>();
             var bodyStats = new Dictionary<int, (string name, float trueR, float extR, float lodBlend)>();
-            // Two-pass sizing: collect raw exaggerated radii first, then cap moons.
-            var rawRadii = new Dictionary<int, float>();
             foreach (var body in frame.Bodies)
             {
                 seen.Add(body.Id);
@@ -317,15 +315,8 @@ namespace Periapsis.UnityIntegration
                 var displayPos = DisplayScale.GetBodyDisplayPosition(
                     body.Id, world, origin, displayPositions);
 
-                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats, rawRadii);
+                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats);
             }
-
-            // Post-process: cap moon exaggeration so no moon ever grows larger than half its parent planet's exaggerated size.
-            ApplyMoonRadiusCap(rawRadii, world);
-
-            // Fix up stats entries that were altered by moon capping.
-            foreach (var kv in rawRadii)
-                bodyStats[kv.Key] = (bodyStats[kv.Key].name, bodyStats[kv.Key].trueR, kv.Value, bodyStats[kv.Key].lodBlend);
 
             // Feed debug overlay per-body LOD stats.
             if (debugOverlay != null && bodyStats.Count > 0)
@@ -402,29 +393,15 @@ namespace Periapsis.UnityIntegration
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
             BodyLodTier tier, bool isMoonOfFocused, float cameraDistance,
-            Dictionary<int, (string name, float trueR, float extR, float lodBlend)> stats,
-            Dictionary<int, float> rawRadii)
+            Dictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
         {
             var go = display.GameObject;
             if (go == null) return;
 
             go.transform.localPosition = displayPosition;
 
-            // Visibility per tier: moons hidden at System tier unless they are children of the focused body.
-            var isAnyMoon = IsMoon(body.Id);
-            bool visible;
-            switch (tier)
-            {
-                case BodyLodTier.System:
-                    // Planets always visible. Only non-focused moons are hidden.
-                    visible = !isAnyMoon || isMoonOfFocused;
-                    break;
-                default:
-                    // Close/SOI tiers — all bodies visible.
-                    visible = true;
-                    break;
-            }
-
+            // All bodies always visible — moons are never hidden.
+            var visible = true;
             go.SetActive(visible);
             if (!visible) return;
 
@@ -435,20 +412,17 @@ namespace Periapsis.UnityIntegration
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
                 var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
-
-                // Compute raw exaggerated radius (moon capping happens in ApplyMoonRadiusCap).
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
                     effectiveFrac, effectiveMult, maxExaggerationDistance);
 
-                // Store raw exaggerated radius for moon capping post-process.
-                rawRadii[body.Id] = exaggeratedRadius;
+                go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
-                // Moons stay fully textured — no flat-color blend.
-                var lodBlend = isAnyMoon ? 0f : Mathf.Clamp01(
-                    trueDisplayRadius > 0f
-                        ? Mathf.InverseLerp(trueDisplayRadius, trueDisplayRadius * 2f, exaggeratedRadius)
-                        : 0f);
+                // Set _LodBlend: 0 = fully textured, 1 = fully flat.
+                // Blend starts at trueRadius and completes at 2 × trueRadius.
+                var lodBlend = trueDisplayRadius > 0f
+                    ? Mathf.InverseLerp(trueDisplayRadius, trueDisplayRadius * 2f, exaggeratedRadius)
+                    : 0f;
                 display.Material.SetFloat("_LodBlend", lodBlend);
 
                 // Collect per-body stats for DebugOverlay.
@@ -458,40 +432,6 @@ namespace Periapsis.UnityIntegration
                 // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
                 go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
             }
-        }
-
-        /// <summary>Cap moon exaggeration relative to parent planet sizes.</summary>
-        private void ApplyMoonRadiusCap(Dictionary<int, float> rawRadii, Sim.World.World world)
-        {
-            foreach (var b in world.Bodies)
-            {
-                if (!b.ParentId.HasValue || !rawRadii.TryGetValue(b.Id, out var rad))
-                    continue;
-
-                var parentRad = rawRadii.GetValueOrDefault(b.ParentId.Value, 0f);
-                if (parentRad <= 0f) continue;
-
-                // Cap: moon never exceeds half the exaggerated size of its parent.
-                var limit = parentRad * 0.5f;
-                if (rad > limit)
-                {
-                    rawRadii[b.Id] = limit;
-
-                    // Rescale the GameObject's transform to reflect the capped size.
-                    _bodies.TryGetValue(b.Id, out var display);
-                    if (display?.GameObject != null)
-                        display.GameObject.transform.localScale = Vector3.one * limit * 2f;
-                }
-            }
-        }
-
-        /// <summary>Returns true if this body orbits another body (has a parent).</summary>
-        private bool IsMoon(int bodyId)
-        {
-            if (_host?.Session?.World == null) return false;
-            foreach (var b in _host.Session.World.Bodies)
-                if (b.Id == bodyId && b.ParentId.HasValue) return true;
-            return false;
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
