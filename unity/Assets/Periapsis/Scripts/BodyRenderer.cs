@@ -384,12 +384,25 @@ namespace Periapsis.UnityIntegration
             // screen-space position, not a collider — see FocusTarget).
             FocusTarget.EnsureOn(go, body.Id);
 
-            // Material: BodyLOD shader handles textured ↔ flat-color blend.
-            Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
-            var mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
-            ApplyTexture(mat, body.Id, isSun: isRoot);
-            mat.SetColor("_FlatColor", GetBodyColor(body.Id));
-            mat.SetFloat("_LodBlend", 0f); // Start fully textured
+            // Material: Sun uses unlit shader to stay fully bright; planets use BodyLOD shader.
+            Material mat;
+            if (isRoot)
+            {
+                // Sun: unlit so it's always fully bright regardless of light direction
+                var unlitShader = Shader.Find("Unlit/Texture");
+                mat = new Material(unlitShader ?? Shader.Find("Standard"));
+                ApplyTexture(mat, body.Id, isSun: true);
+                mat.color = GetBodyColor(body.Id);
+            }
+            else
+            {
+                // Planets/moons: BodyLOD shader handles textured ↔ flat-color blend
+                Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
+                mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
+                ApplyTexture(mat, body.Id, isSun: false);
+                mat.SetColor("_FlatColor", GetBodyColor(body.Id));
+                mat.SetFloat("_LodBlend", 0f); // Start fully textured
+            }
 
             var renderer = go.GetComponent<Renderer>();
             if (renderer != null)
