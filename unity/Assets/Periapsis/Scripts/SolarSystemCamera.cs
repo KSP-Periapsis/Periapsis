@@ -54,6 +54,10 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Max screen-pixel distance from the click for a focus target to count as hit.")]
         public float focusClickPixelTolerance = 40f;
 
+        [Header("Camera Settings")]
+        [Tooltip("Far clip plane — planets beyond this distance won't render. Set high (1e5+) for full solar system view.")]
+        public float cameraFarClipPlane = 100000f;
+    
         private float _lastLeftClickTime = -10f;
         private Vector2 _lastLeftClickPos;
 
@@ -87,6 +91,8 @@ namespace Periapsis.UnityIntegration
         {
             _host = GetComponent<DemoFreePlayHost>();
             _camera = Camera.main;
+            if (_camera != null)
+                _camera.farClipPlane = cameraFarClipPlane;
         }
 
         void LateUpdate()
