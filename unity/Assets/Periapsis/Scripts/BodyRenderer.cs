@@ -51,6 +51,9 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Maximum exaggeration multiplier at System tier (capped, preserves small-body ratios).")]
         public float systemMaxMultiplier = 300f;
 
+        [Tooltip("Camera distance beyond which body sizes stop growing (caps exaggeration). Higher → larger bodies at far range.")]
+        public float maxExaggerationDistance = 3000f;
+
         [Tooltip("Minimum screen fraction for bodies at SOI tier.")]
         public float soiFraction = 0.02f;
 
@@ -100,14 +103,20 @@ namespace Periapsis.UnityIntegration
         /// trueDisplayRadius and targetMinRadius. Smaller bodies get relatively more
         /// exaggeration while larger bodies stay closer to true scale. This preserves
         /// planet-vs-moon ratios that a simple linear clamp would destroy.
+        /// At <paramref name="maxDistance"/> or beyond, body sizes are capped so they
+        /// never grow unbounded — planets remain proportional at system view.
         /// </summary>
         public static float ComputeExaggeratedRadius(
             float trueDisplayRadius,
             float cameraDistance,
             float fraction,
-            float maxPower)
+            float maxPower,
+            float maxDistance)
         {
-            var targetMinRadius = cameraDistance * fraction;
+            // Effective distance clamped at max for sizing purposes.
+            var effectiveDistance = Mathf.Min(cameraDistance, maxDistance);
+
+            var targetMinRadius = effectiveDistance * fraction;
             if (targetMinRadius <= trueDisplayRadius)
                 return trueDisplayRadius;
 
@@ -405,7 +414,7 @@ namespace Periapsis.UnityIntegration
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
-                    effectiveFrac, effectiveMult);
+                    effectiveFrac, effectiveMult, maxExaggerationDistance);
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
