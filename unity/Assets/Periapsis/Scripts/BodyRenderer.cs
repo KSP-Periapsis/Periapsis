@@ -239,6 +239,11 @@ namespace Periapsis.UnityIntegration
         {
             _host = GetComponent<DemoFreePlayHost>();
             _sunLight = FindFirstObjectByType<Light>();
+            if (_sunLight != null)
+            {
+                _sunLight.type = LightType.Directional;
+                _sunLight.intensity = 1.0f;
+            }
             _camera = GetComponent<SolarSystemCamera>();
         }
 
@@ -344,7 +349,7 @@ namespace Periapsis.UnityIntegration
             if (debugOverlay != null && bodyStats.Count > 0)
                 debugOverlay.UpdateBodyLodStats(bodyStats);
 
-            UpdateSunLightDirection(displayPositions);
+            UpdateSunLightDirection(displayPositions, focusBodyId);
 
             // Remove stale bodies.
             var stale = new List<int>();
@@ -563,24 +568,38 @@ namespace Periapsis.UnityIntegration
         /// Sun itself (where the Sun's own display position is exactly the origin, and
         /// "direction to origin" would be a zero vector).
         /// </summary>
-        private void UpdateSunLightDirection(Dictionary<int, Vector3> displayPositions)
+        private void UpdateSunLightDirection(Dictionary<int, Vector3> displayPositions, int focusBodyId)
         {
             if (_sunLight == null) return;
-            
-            // Get the sun's display position (body 1). Move the light here each frame.
+
+            // Get the sun's display position (body 1).
             if (!displayPositions.TryGetValue(1, out var sunPos))
                 return;
 
-            // Use point light so planets on the far side of the Sun are dark,
-            // and illumination correctly radiates FROM the Sun in all directions.
-            _sunLight.type = LightType.Point;
-            _sunLight.transform.SetPositionAndRotation(sunPos, Quaternion.identity);
-            
-            // Scale range with maxExaggerationDistance so the Sun illuminates at least
-            // as far as bodies are exaggerated. At default (3000), 1500 is sufficient
-            // to cover most inner-system scenarios. Increase for outer system view.
-            _sunLight.range = Mathf.Max(1500f, maxExaggerationDistance * 0.5f);
-            _sunLight.intensity = 1.2f;
+            // Get the focused body's display position.
+            Vector3 focusPos;
+            if (focusBodyId >= 0 && displayPositions.TryGetValue(focusBodyId, out var bodyPos))
+            {
+                focusPos = bodyPos;
+            }
+            else
+            {
+                // Focus is vessel or unknown — use camera origin (0,0,0) as fallback.
+                focusPos = Vector3.zero;
+            }
+
+            // Compute direction from Sun to focus.
+            var sunToFocus = focusPos - sunPos;
+            if (sunToFocus.sqrMagnitude < 1e-6f)
+            {
+                // Sun and focus are at the same position (focus IS the Sun).
+                // Use a default direction (e.g., toward camera or along +Z).
+                _sunLight.transform.rotation = Quaternion.LookRotation(Vector3.forward);
+                return;
+            }
+
+            // Point the directional light from Sun toward focus.
+            _sunLight.transform.rotation = Quaternion.LookRotation(sunToFocus.normalized);
         }
 
         private void ApplyProceduralTexture(Material mat, int bodyId, bool isSun)
