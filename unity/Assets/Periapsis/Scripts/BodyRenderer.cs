@@ -567,10 +567,16 @@ namespace Periapsis.UnityIntegration
         {
             if (_sunLight == null) return;
             
-            // Get the sun's display position (body 1) and Kerbin's (body 5) —
-            // anchoring to Kerbin keeps the light direction meaningful for the primary
-            // playable body regardless of which world the player is currently in.
-            if (!displayPositions.TryGetValue(1, out var sunPos) || !displayPositions.TryGetValue(5, out var kerbinPos))
+            // Get the sun's display position (body 1) and Kerbin's (body 5).
+            // Move the light to the Sun's display position so it tracks correctly
+            // when the camera focuses on different bodies.
+            if (!displayPositions.TryGetValue(1, out var sunPos))
+                return;
+
+            _sunLight.transform.position = new Vector3(sunPos.x, sunPos.y, sunPos.z);
+            
+            // Point from the Sun toward Kerbin (the primary playable body).
+            if (!displayPositions.TryGetValue(5, out var kerbinPos))
                 return;
 
             var toKerbin = kerbinPos - sunPos;
