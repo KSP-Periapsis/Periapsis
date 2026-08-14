@@ -160,6 +160,16 @@ namespace Periapsis.UnityIntegration
 
                 seen.Add(i);
                 var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
+                
+                // Scale vessel orbit width with distance, capped at maxExaggerationDistance.
+                // Vessel lines are thinner than body lines (0.75× default).
+                var effectiveDist = Mathf.Min(
+                    _camera != null ? _camera.distance : float.MaxValue,
+                    (_bodyRenderer?.maxExaggerationDistance ?? 3000f));
+                line.startWidth = vesselOrbitWidth * 1.5f * effectiveDist / 100f;
+                line.endWidth = line.startWidth;
+                line.material.SetColor("_Color", vesselOrbitColor);
+
                 var centreDisplay = DisplayScale.GetBodyDisplayPosition(vessel.DominantBodyId, world, origin, displayCache);
                 SampleOrbit(line, body.Mu, vessel.Elements, centreDisplay,
                     world.UniversalTime, samplesPerOrbit);
