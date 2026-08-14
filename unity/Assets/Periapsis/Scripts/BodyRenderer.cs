@@ -567,22 +567,20 @@ namespace Periapsis.UnityIntegration
         {
             if (_sunLight == null) return;
             
-            // Get the sun's display position (body 1) and Kerbin's (body 5).
-            // Move the light to the Sun's display position so it tracks correctly
-            // when the camera focuses on different bodies.
+            // Get the sun's display position (body 1). Move the light here each frame.
             if (!displayPositions.TryGetValue(1, out var sunPos))
                 return;
 
-            _sunLight.transform.position = new Vector3(sunPos.x, sunPos.y, sunPos.z);
+            // Use point light so planets on the far side of the Sun are dark,
+            // and illumination correctly radiates FROM the Sun in all directions.
+            _sunLight.type = LightType.Point;
+            _sunLight.transform.SetPositionAndRotation(sunPos, Quaternion.identity);
             
-            // Point from the Sun toward Kerbin (the primary playable body).
-            if (!displayPositions.TryGetValue(5, out var kerbinPos))
-                return;
-
-            var toKerbin = kerbinPos - sunPos;
-            if (toKerbin.sqrMagnitude < 1e-6f) return;
-
-            _sunLight.transform.rotation = Quaternion.LookRotation(toKerbin.normalized);
+            // Scale range with maxExaggerationDistance so the Sun illuminates at least
+            // as far as bodies are exaggerated. At default (3000), 1500 is sufficient
+            // to cover most inner-system scenarios. Increase for outer system view.
+            _sunLight.range = Mathf.Max(1500f, maxExaggerationDistance * 0.5f);
+            _sunLight.intensity = 1.2f;
         }
 
         private void ApplyProceduralTexture(Material mat, int bodyId, bool isSun)
