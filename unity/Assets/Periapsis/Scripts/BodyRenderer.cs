@@ -566,13 +566,17 @@ namespace Periapsis.UnityIntegration
         private void UpdateSunLightDirection(Dictionary<int, Vector3> displayPositions)
         {
             if (_sunLight == null) return;
-            if (!displayPositions.TryGetValue(1, out var sunPos) || !displayPositions.TryGetValue(2, out var earthPos))
+            
+            // Get the sun's display position (body 1) and Kerbin's (body 5) —
+            // anchoring to Kerbin keeps the light direction meaningful for the primary
+            // playable body regardless of which world the player is currently in.
+            if (!displayPositions.TryGetValue(1, out var sunPos) || !displayPositions.TryGetValue(5, out var kerbinPos))
                 return;
 
-            var toEarth = earthPos - sunPos;
-            if (toEarth.sqrMagnitude < 1e-6f) return;
+            var toKerbin = kerbinPos - sunPos;
+            if (toKerbin.sqrMagnitude < 1e-6f) return;
 
-            _sunLight.transform.rotation = Quaternion.LookRotation(toEarth.normalized);
+            _sunLight.transform.rotation = Quaternion.LookRotation(toKerbin.normalized);
         }
 
         private void ApplyProceduralTexture(Material mat, int bodyId, bool isSun)
