@@ -69,7 +69,7 @@ namespace Periapsis.UnityIntegration
             var tier = BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
 
             UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId, cameraDistance);
-            UpdateVesselOrbits(world, origin, displayCache);
+            UpdateVesselOrbits(world, origin, displayCache, cameraDistance);
         }
 
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
@@ -149,7 +149,7 @@ namespace Periapsis.UnityIntegration
             RemoveStale(_bodyLines, seen);
         }
 
-        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache)
+        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance)
         {
             var seen = new HashSet<int>();
             for (var i = 0; i < world.Vessels.Count; i++)
@@ -158,14 +158,24 @@ namespace Periapsis.UnityIntegration
                 var vessel = entry.Vessel;
                 var body = FindBody(world.Bodies, vessel.DominantBodyId);
 
+                // Visibility per classification:
+                //   Sun-orbit vessels: always visible (like planet orbits)
+                //   Planet-orbit vessels: hidden beyond 120 units (same as moons)
+                var isSunOrbit = vessel.DominantBodyId == 1;
+                var visible = isSunOrbit || cameraDistance <= 120f;
+                
                 seen.Add(i);
+                if (!visible)
+                {
+                    _vesselLines.Remove(i);
+                    continue;
+                }
+                
                 var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
                 
                 // Scale vessel orbit width with distance, capped at maxExaggerationDistance.
                 // Vessel lines are thinner than body lines (0.75× default).
-                var effectiveDist = Mathf.Min(
-                    _camera != null ? _camera.distance : float.MaxValue,
-                    (_bodyRenderer?.maxExaggerationDistance ?? 3000f));
+                var effectiveDist = Mathf.Min(cameraDistance, _bodyRenderer?.maxExaggerationDistance ?? 3000f);
                 line.startWidth = vesselOrbitWidth * 1.5f * effectiveDist / 100f;
                 line.endWidth = line.startWidth;
                 line.material.SetColor("_Color", vesselOrbitColor);
