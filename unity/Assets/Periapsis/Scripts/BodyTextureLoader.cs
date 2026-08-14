@@ -1,3 +1,6 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -12,7 +15,7 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public static class BodyTextureLoader
     {
-        private static BodyTextureCatalog? _catalog;
+        private static BodyTextureCatalog _catalog;
         private static readonly Dictionary<string, Texture2D> _cache = new();
 
         /// <summary>
@@ -46,7 +49,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Try to load a body texture by name. Returns a cached Unity Texture2D if available.
         /// </summary>
-        public static Texture2D? TryLoad(string textureName)
+        public static Texture2D TryLoad(string textureName)
         {
             if (_catalog == null || string.IsNullOrEmpty(textureName))
                 return null;
@@ -111,7 +114,7 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
-        private static Texture2D? CreateUnityTexture(DecodedTexture decoded)
+        private static Texture2D CreateUnityTexture(DecodedTexture decoded)
         {
             try
             {

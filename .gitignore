@@ -47,3 +47,10 @@ appsettings.*.local.json
 # Large or generated
 *.log
 *.tmp
+
+# Unity scene/prefab edits — auto-format causes noisy diffs
+unity/Assets/Periapsis/Scenes/*.unity
+unity/Assets/Periapsis/Scenes/*.meta
+unity/Assets/Periapsis/Prefabs/**/*.prefab*
+unity/Assets/Periapsis/Materials/**/*
+unity/Assets/Periapsis/Shaders/**/*

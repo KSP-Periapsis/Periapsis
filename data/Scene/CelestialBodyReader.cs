@@ -3,8 +3,9 @@ using System.Text;
 namespace Periapsis.Data.Scene;
 
 /// <summary>
-/// Reads CelestialBody numeric fields (radius, surface gravity) from Unity SerializedFile scene assets.
-/// Based on docs/15: two offset groups (A and B) with a constant 4-byte shift, cause unexplained.
+/// Reads CelestialBody numeric fields (name, radius, surface gravity) from Unity SerializedFile scene assets.
+/// Based on docs/15 draft 3: internal name at customDataStart+0, radius/gravity in two offset groups
+/// (the split is caused by the name string's variable length — 3-4 chars vs 5-6 chars).
 /// All 17 stock bodies validated against public reference data.
 /// </summary>
 public static class CelestialBodyReader
@@ -12,7 +13,7 @@ public static class CelestialBodyReader
     /// <summary>CelestialBody scriptId (docs/14 §7.6).</summary>
     public static readonly byte[] CelestialBodyScriptId = ParseHex("336B6C216939DF4710FA42DF36EECF85");
 
-    private static byte[] ParseHex(string hex)
+    internal static byte[] ParseHex(string hex)
     {
         var bytes = new byte[hex.Length / 2];
         for (int i = 0; i < bytes.Length; i++)
@@ -20,14 +21,16 @@ public static class CelestialBodyReader
         return bytes;
     }
 
-    // Offset groups from docs/15 §2. Absolute offsets from object start (including 32-byte MonoBehaviour base).
+    // Absolute offsets from object start (including 32-byte MonoBehaviour base).
+    // The two groups differ by 4 bytes because the internal name string at customDataStart+0
+    // is 8 bytes for 3-4 char names (Group A) vs 12 bytes for 5-6 char names (Group B).
     private const int GroupARadiusOffset = 108;
     private const int GroupAGravityOffset = 100;
     private const int GroupBRadiusOffset = 112;
     private const int GroupBGravityOffset = 104;
 
     /// <summary>
-    /// Read all CelestialBody instances from a SerializedFile, returning body name, radius, and surface gravity.
+    /// Read all CelestialBody instances from a SerializedFile.
     /// </summary>
     public static IReadOnlyList<CelestialBodyData> ReadBodies(SerializedFile sf)
     {
@@ -40,22 +43,30 @@ public static class CelestialBodyReader
             long objStart = sf.GetObjectOffset(obj);
             long objEnd = objStart + obj.ByteSize;
 
-            // Check scriptId matches CelestialBody
-            if (!MatchesCelestialBodyScript(sf, obj))
+            if (!MatchesScript(sf, obj, CelestialBodyScriptId))
                 continue;
 
-            // Parse MonoBehaviour base to get customDataStart and m_GameObject PPtr
             var mbBase = ParseMonoBehaviourBase(sf.RawBytes, objStart, objEnd);
             if (mbBase == null)
                 continue;
 
-            // Resolve GameObject name
-            string bodyName = ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
+            // Read internal name from customDataStart+0 (docs/15 §3)
+            string internalName = ReadInternalName(sf.RawBytes, mbBase.Value.CustomDataStart, objEnd);
+
+            // Debug: log the customDataStart and name
+            System.Diagnostics.Debug.WriteLine(
+                $"[CelestialBody] objStart={objStart} customDataStart={mbBase.Value.CustomDataStart} " +
+                $"name='{internalName}' objSize={obj.ByteSize}");
+
+            // Fall back to GameObject name if internal name is empty
+            string bodyName = !string.IsNullOrEmpty(internalName)
+                ? internalName
+                : ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
+
             if (string.IsNullOrEmpty(bodyName))
                 continue;
 
-            // Try both offset groups — the correct one gives a round-number radius
-            var data = TryReadBodyData(sf.RawBytes, objStart, objEnd, bodyName);
+            var data = TryReadBodyData(sf.RawBytes, objStart, objEnd, bodyName, mbBase.Value.CustomDataStart);
             if (data != null)
                 results.Add(data);
         }
@@ -63,17 +74,36 @@ public static class CelestialBodyReader
         return results;
     }
 
-    private static bool MatchesCelestialBodyScript(SerializedFile sf, ObjectEntry obj)
+    /// <summary>
+    /// Read the body's internal name string at customDataStart+0 (docs/15 §3).
+    /// Aligned string: int32 length, ASCII payload, padded to 4-byte boundary.
+    /// </summary>
+    private static string ReadInternalName(byte[] data, long customDataStart, long objEnd)
+    {
+        if (customDataStart + 4 > objEnd)
+            return "";
+        try
+        {
+            var r = new LittleEndianReader(data, (int)customDataStart);
+            return r.ReadAlignedString((int)objEnd);
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    internal static bool MatchesScript(SerializedFile sf, ObjectEntry obj, byte[] scriptId)
     {
         if (obj.TypeId < 0 || obj.TypeId >= sf.Types.Count)
             return false;
         var type = sf.Types[obj.TypeId];
         if (type.ClassId != 114 || type.ScriptId == null)
             return false;
-        return type.ScriptId.AsSpan().SequenceEqual(CelestialBodyScriptId);
+        return type.ScriptId.AsSpan().SequenceEqual(scriptId);
     }
 
-    private static MonoBehaviourBase? ParseMonoBehaviourBase(byte[] data, long objStart, long objEnd)
+    internal static MonoBehaviourBase? ParseMonoBehaviourBase(byte[] data, long objStart, long objEnd)
     {
         if (objEnd - objStart < 32)
             return null;
@@ -85,10 +115,10 @@ public static class CelestialBodyReader
         long gameObjectPathId = r.ReadInt64();
 
         // byte m_Enabled + align to 4
-        r.ReadByte(); // m_Enabled
+        r.ReadByte();
         r.Align4();
 
-        // PPtr<MonoScript>: int32 m_FileID, int64 m_PathID (skip)
+        // PPtr<MonoScript>: skip 12 bytes
         r.Position += 12;
 
         // string m_Name: int32 length + content + align
@@ -108,20 +138,14 @@ public static class CelestialBodyReader
 
     private static string ResolveGameObjectName(SerializedFile sf, int fileId, long pathId)
     {
-        // fileId == 0 means same file; pathId == 0 means null reference
         if (fileId != 0 || pathId == 0)
             return "";
 
-        // Find the GameObject by pathId
         foreach (var obj in sf.Objects)
         {
-            if (obj.PathId != pathId)
-                continue;
-            if (obj.TypeId < 0 || obj.TypeId >= sf.Types.Count)
-                continue;
-            if (sf.Types[obj.TypeId].ClassId != 1) // 1 = GameObject
-                continue;
-
+            if (obj.PathId != pathId) continue;
+            if (obj.TypeId < 0 || obj.TypeId >= sf.Types.Count) continue;
+            if (sf.Types[obj.TypeId].ClassId != 1) continue;
             return ParseGameObjectName(sf.RawBytes, sf.GetObjectOffset(obj), sf.GetObjectOffset(obj) + obj.ByteSize);
         }
         return "";
@@ -129,47 +153,46 @@ public static class CelestialBodyReader
 
     private static string ParseGameObjectName(byte[] data, long objStart, long objEnd)
     {
-        // GameObject layout (docs/14 §7.5): m_Component array first, then m_Layer, m_Name, m_Tag, m_IsActive
         var r = new LittleEndianReader(data, (int)objStart);
         int limit = (int)objEnd;
 
-        // m_Component.array: int32 size, then size × (int32 m_FileID + int64 m_PathID = 12 bytes each)
         int componentCount = r.ReadInt32();
-        if (componentCount < 0 || componentCount > 1000)
-            return "";
+        if (componentCount < 0 || componentCount > 1000) return "";
         r.Position += componentCount * 12;
 
-        // m_Layer (uint32)
-        r.ReadUInt32();
+        r.ReadUInt32(); // m_Layer
 
-        // m_Name (aligned string)
-        try
-        {
-            return r.ReadAlignedString(limit);
-        }
-        catch
-        {
-            return "";
-        }
+        try { return r.ReadAlignedString(limit); }
+        catch { return ""; }
     }
 
-    private static CelestialBodyData? TryReadBodyData(byte[] data, long objStart, long objEnd, string name)
+    private static CelestialBodyData? TryReadBodyData(byte[] data, long objStart, long objEnd, string name, long customDataStart)
     {
-        // Try Group A first, then Group B. The correct group gives a round-number radius.
+        // Try both offset groups — the correct one gives a round-number radius AND plausible gravity
         var groupA = TryReadAtOffsets(data, objStart, objEnd, GroupARadiusOffset, GroupAGravityOffset);
-        if (groupA != null && IsRoundRadius(groupA.Value.RadiusMetres))
-            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG);
-
         var groupB = TryReadAtOffsets(data, objStart, objEnd, GroupBRadiusOffset, GroupBGravityOffset);
-        if (groupB != null && IsRoundRadius(groupB.Value.RadiusMetres))
-            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG);
 
-        // Neither group gave a round radius — return Group A anyway (may be a mod body)
-        if (groupA != null)
-            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG);
-        if (groupB != null)
-            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG);
+        bool aValid = groupA != null && IsRoundRadius(groupA.Value.RadiusMetres) && IsPlausibleGravity(groupA.Value.SurfaceGravityG);
+        bool bValid = groupB != null && IsRoundRadius(groupB.Value.RadiusMetres) && IsPlausibleGravity(groupB.Value.SurfaceGravityG);
+
+        if (aValid)
+            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
+        if (bValid)
+            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
+
+        // Neither group fully valid — return whichever has a round radius (may be a mod body)
+        if (groupA != null && IsRoundRadius(groupA.Value.RadiusMetres))
+            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
+        if (groupB != null && IsRoundRadius(groupB.Value.RadiusMetres))
+            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
+
         return null;
+    }
+
+    private static bool IsPlausibleGravity(float gravity)
+    {
+        // Surface gravity should be in the range [0.001, 100] g
+        return gravity >= 0.001f && gravity <= 100f;
     }
 
     private static (double RadiusMetres, float SurfaceGravityG)? TryReadAtOffsets(
@@ -178,27 +201,26 @@ public static class CelestialBodyReader
         long radiusPos = objStart + radiusOffset;
         long gravityPos = objStart + gravityOffset;
 
-        if (radiusPos + 8 > objEnd || gravityPos + 4 > objEnd)
+        // Both radius and gravity are stored as doubles (8 bytes each)
+        if (radiusPos + 8 > objEnd || gravityPos + 8 > objEnd)
             return null;
 
         double radius = BitConverter.ToDouble(data, (int)radiusPos);
-        float gravity = BitConverter.ToSingle(data, (int)gravityPos);
+        double gravityDouble = BitConverter.ToDouble(data, (int)gravityPos);
+        float gravity = (float)gravityDouble;
 
-        if (!double.IsFinite(radius) || radius <= 0 || radius > 1e12)
-            return null;
-        if (!float.IsFinite(gravity) || gravity <= 0 || gravity > 100)
-            return null;
+        if (!double.IsFinite(radius) || radius <= 0 || radius > 1e12) return null;
+        if (!double.IsFinite(gravityDouble) || gravityDouble <= 0 || gravityDouble > 100) return null;
 
         return (radius, gravity);
     }
 
     private static bool IsRoundRadius(double radius)
     {
-        // All 17 stock radii are round numbers in metres (divisible by 1000).
         return radius >= 1000 && Math.Abs(radius - Math.Round(radius / 1000) * 1000) < 0.001;
     }
 
-    private struct MonoBehaviourBase
+    internal struct MonoBehaviourBase
     {
         public int GameObjectFileId;
         public long GameObjectPathId;
@@ -207,7 +229,7 @@ public static class CelestialBodyReader
 }
 
 /// <summary>
-/// Numeric data for a single celestial body, extracted from the reference install.
+/// Physical data for a single celestial body, extracted from the reference install.
 /// </summary>
 public sealed class CelestialBodyData
 {
@@ -220,16 +242,24 @@ public sealed class CelestialBodyData
     /// <summary>Surface gravity in units of standard gravity (g₀ = 9.80665 m/s²).</summary>
     public float SurfaceGravityG { get; }
 
+    /// <summary>Object start offset in the SerializedFile (for debugging).</summary>
+    public long ObjectStart { get; }
+
+    /// <summary>Custom data start offset (after MonoBehaviour base, for debugging).</summary>
+    public long CustomDataStart { get; }
+
     /// <summary>
-    /// Gravitational parameter μ = g_ASL × g₀ × radius² (derived, not stored — docs/15 §5).
+    /// Gravitational parameter μ = g_ASL × g₀ × radius² (derived, not stored — docs/15 §6).
     /// </summary>
     public double GravitationalParameter => SurfaceGravityG * 9.80665 * RadiusMetres * RadiusMetres;
 
-    public CelestialBodyData(string name, double radiusMetres, float surfaceGravityG)
+    public CelestialBodyData(string name, double radiusMetres, float surfaceGravityG, long objectStart = 0, long customDataStart = 0)
     {
         Name = name;
         RadiusMetres = radiusMetres;
         SurfaceGravityG = surfaceGravityG;
+        ObjectStart = objectStart;
+        CustomDataStart = customDataStart;
     }
 
     public override string ToString() =>

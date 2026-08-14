@@ -50,25 +50,43 @@ public sealed class DemoFreePlaySession
         double altitudeAboveSurface = DefaultAltitudeMetres,
         string? currentDirectory = null,
         string? assemblyBaseDirectory = null,
-        string? bodiesFileName = null)
+        string? bodiesFileName = null,
+        string? bodiesConfigText = null)
     {
         demoRoot ??= ContentRootResolver.ResolveDemoRoot(currentDirectory, assemblyBaseDirectory);
-        if (demoRoot is null || !Directory.Exists(demoRoot))
+
+        // If config text is provided directly (e.g. from stock body extraction), use it.
+        // Otherwise load from file.
+        IReadOnlyList<BodyRecord> bodies;
+        string bodiesSource;
+
+        if (!string.IsNullOrEmpty(bodiesConfigText))
         {
-            throw new DirectoryNotFoundException(
-                "Demo content root not found (expected content/ with demo-bodies.cfg). " +
-                "Run from repo root or pass demoRoot.");
+            var cat = BodyCatalogueConfig.Parse(bodiesConfigText);
+            bodies = cat.ToList();
+            bodiesSource = "<generated>";
+        }
+        else
+        {
+            if (demoRoot is null || !Directory.Exists(demoRoot))
+            {
+                throw new DirectoryNotFoundException(
+                    "Demo content root not found (expected content/ with demo-bodies.cfg). " +
+                    "Run from repo root or pass demoRoot.");
+            }
+
+            var bodiesFile = bodiesFileName ?? ContentRootResolver.DemoMarkerFileName;
+            var bodiesPath = Path.Combine(demoRoot, bodiesFile);
+            if (!File.Exists(bodiesPath))
+                throw new FileNotFoundException($"{bodiesFile} missing under demo root.", bodiesPath);
+
+            var cat = BodyCatalogueConfig.Parse(File.ReadAllText(bodiesPath));
+            bodies = cat.ToList();
+            bodiesSource = bodiesPath;
         }
 
-        var bodiesFile = bodiesFileName ?? ContentRootResolver.DemoMarkerFileName;
-        var bodiesPath = Path.Combine(demoRoot, bodiesFile);
-        if (!File.Exists(bodiesPath))
-            throw new FileNotFoundException($"{bodiesFile} missing under demo root.", bodiesPath);
-
-        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(bodiesPath));
-        var bodies = cat.ToList();
         if (!bodies.Any(b => b.Id == bodyId))
-            throw new InvalidOperationException($"Body id {bodyId} not in demo catalogue.");
+            throw new InvalidOperationException($"Body id {bodyId} not in catalogue.");
 
         var body = bodies.First(b => b.Id == bodyId);
         var positions = HasAnyEphemeris(bodies)
@@ -80,46 +98,51 @@ public sealed class DemoFreePlaySession
         var world = new SimWorld(bodies, positions, universalTime: 0, velocities);
 
         string? craftSource = null;
-        var craftPath = Path.Combine(demoRoot, "demo-craft.craft");
-        var partsPath = Path.Combine(demoRoot, "demo-parts.cfg");
-        var resourcesPath = Path.Combine(demoRoot, "demo-resources.cfg");
-
-        if (File.Exists(craftPath) && File.Exists(partsPath))
+        // Craft loading only works when demoRoot is available (not for generated configs)
+        if (demoRoot != null)
         {
-            var craft = CraftDocument.Parse(File.ReadAllText(craftPath));
-            var parts = PartCatalogue.FromText(File.ReadAllText(partsPath));
-            IReadOnlyDictionary<string, double>? densities = null;
-            if (File.Exists(resourcesPath))
+            var craftPath = Path.Combine(demoRoot, "demo-craft.craft");
+            var partsPath = Path.Combine(demoRoot, "demo-parts.cfg");
+            var resourcesPath = Path.Combine(demoRoot, "demo-resources.cfg");
+
+            if (File.Exists(craftPath) && File.Exists(partsPath))
             {
-                var defs = ResourceDefinitionConfig.ParseAll(File.ReadAllText(resourcesPath));
-                densities = CraftResourceBuilder.DensityMap(defs);
+                var craft = CraftDocument.Parse(File.ReadAllText(craftPath));
+                var parts = PartCatalogue.FromText(File.ReadAllText(partsPath));
+                IReadOnlyDictionary<string, double>? densities = null;
+                if (File.Exists(resourcesPath))
+                {
+                    var defs = ResourceDefinitionConfig.ParseAll(File.ReadAllText(resourcesPath));
+                    densities = CraftResourceBuilder.DensityMap(defs);
+                }
+
+                var assembly = CraftAssembly.Build(craft, parts);
+                var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+
+                var spawn = CraftSpawn.ToCircularOrbit(
+                    craft,
+                    parts,
+                    body,
+                    altitudeAboveSurface,
+                    universalTime: 0,
+                    useAssemblyCom: true,
+                    resourceDensities: densities,
+                    currentStage: 1);
+                world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);
+                craftSource = craftPath;
             }
-
-            var assembly = CraftAssembly.Build(craft, parts);
-            var partNames = assembly.Parts.Select(p => p.PartName).ToList();
-
-            var spawn = CraftSpawn.ToCircularOrbit(
-                craft,
-                parts,
-                body,
-                altitudeAboveSurface,
-                universalTime: 0,
-                useAssemblyCom: true,
-                resourceDensities: densities,
-                currentStage: 1);
-            world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);
-            craftSource = craftPath;
         }
-        else
+
+        // Probe fallback when no craft files available
+        if (world.Vessels.Count == 0)
         {
-            // Probe fallback (same spirit as Headless --probe).
             var R = body.EquatorialRadius ?? 600_000;
             var radius = R + altitudeAboveSurface;
             var elements = new OrbitalElements(radius, 0, 0, 0, 0, 0, 0, bodyId);
             world.AddVessel(new RailsVessel(bodyId, elements, universalTime: 0, name: "DemoProbe"));
         }
 
-        return new DemoFreePlaySession(world, demoRoot, bodiesPath, craftSource);
+        return new DemoFreePlaySession(world, demoRoot, bodiesSource, craftSource);
     }
 
     /// <summary>Advance rails by <paramref name="deltaTime"/> seconds (clamped ≥ 0).</summary>

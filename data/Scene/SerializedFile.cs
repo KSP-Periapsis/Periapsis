@@ -55,7 +55,12 @@ public sealed class SerializedFile
 
         int objectCount = le.ReadInt32();
         if (objectCount < 0 || objectCount > 2_000_000)
-            throw new InvalidDataException($"implausible objectCount {objectCount}");
+        {
+            throw new InvalidDataException(
+                $"implausible objectCount {objectCount} at pos {le.Position} " +
+                $"(typeCount={header.TypeCount}, typeTableStart={header.TypeTableStart}, " +
+                $"version={header.Version}, fileSize={header.FileSize}, dataOffset={header.DataOffset})");
+        }
 
         le.Align4();
 
@@ -128,33 +133,25 @@ public sealed class SerializedFileHeader
         h.Endianness = data[be.Position];
         be.Position += 4; // endianness + 3 reserved bytes
 
-        h.UnityVersion = ReadCString(data, ref be.Position);
-        h.TargetPlatform = ReadInt32LE(data, be.Position);
+        // Unity version is a null-terminated ASCII string (variable length)
+        int versionStart = be.Position;
+        while (be.Position < data.Length && data[be.Position] != 0)
+            be.Position++;
+        h.UnityVersion = System.Text.Encoding.ASCII.GetString(data, versionStart, be.Position - versionStart);
+        be.Position++; // skip NUL
+
+        // Remaining header fields are little-endian (match file endianness, which is 0=LE for all corpus files)
+        h.TargetPlatform = BitConverter.ToInt32(data, be.Position);
         be.Position += 4;
 
-        // enableTypeTree
         h.EnableTypeTree = data[be.Position] != 0;
-        be.Position += 4; // bool + 3 padding
+        be.Position += 1; // just the bool byte — no padding before TypeCount
 
-        h.TypeCount = ReadInt32LE(data, be.Position);
+        h.TypeCount = BitConverter.ToInt32(data, be.Position);
         be.Position += 4;
 
         h.TypeTableStart = be.Position;
         return h;
-    }
-
-    private static string ReadCString(byte[] data, ref int pos)
-    {
-        int start = pos;
-        while (pos < data.Length && data[pos] != 0) pos++;
-        var s = Encoding.ASCII.GetString(data, start, pos - start);
-        pos++; // skip NUL
-        return s;
-    }
-
-    private static int ReadInt32LE(byte[] data, int offset)
-    {
-        return BitConverter.ToInt32(data, offset);
     }
 }
 

@@ -1325,7 +1325,7 @@ public sealed class HeadlessSession
             const double mu = 1e14;
             const double R = 6e6;
             const double h = 200_000;
-            var body = new BodyRecord(1, mu, 1e12, null, R);
+            var body = new BodyRecord(1, mu, 1e12, null, R) { Name = "FallbackBody" };
             var bodies = new[] { body };
             var positions = new Dictionary<int, Vec3> { [1] = Vec3.Zero };
             var world = new World(bodies, positions, 0);

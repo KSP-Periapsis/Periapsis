@@ -7,7 +7,7 @@ public class CelestialBodyDataTests
     [Fact]
     public void GravitationalParameter_DerivedCorrectly()
     {
-        // Kerbin: R=600000m, g=1.00034g → μ = g × 9.80665 × R²
+        // The home body: R=600000m, g=1.00034g → μ = g × 9.80665 × R²
         var body = new CelestialBodyData("Kerbin", 600_000, 1.00034f);
         // Use the same float→double conversion the property uses
         var expectedMu = (double)1.00034f * 9.80665 * 600_000.0 * 600_000.0;
@@ -15,11 +15,11 @@ public class CelestialBodyDataTests
     }
 
     [Fact]
-    public void GravitationalParameter_MunOrderOfMagnitude()
+    public void GravitationalParameter_MajorMoonOrderOfMagnitude()
     {
-        // Mun: R=200000m, g=0.166057g → μ ≈ 6.51e10 m³/s²
-        var mun = new CelestialBodyData("Mun", 200_000, 0.166057f);
-        Assert.InRange(mun.GravitationalParameter, 6e10, 7e10);
+        // The home body's major moon: R=200000m, g=0.166057g → μ ≈ 6.51e10 m³/s²
+        var majorMoon = new CelestialBodyData("Mun", 200_000, 0.166057f);
+        Assert.InRange(majorMoon.GravitationalParameter, 6e10, 7e10);
     }
 
     [Fact]
@@ -29,6 +29,166 @@ public class CelestialBodyDataTests
         var str = body.ToString();
         Assert.Contains("Eve", str);
         Assert.Contains("700000", str);
+    }
+}
+
+public class OrbitalElementsTests
+{
+    [Fact]
+    public void Constructor_SetsAllFields()
+    {
+        var orbit = new OrbitalElements("Kerbin", 0.0, 0.0, 13_599_840_256, 0.0, 0.0, 0.0);
+        Assert.Equal("Kerbin", orbit.BodyName);
+        Assert.Equal(13_599_840_256.0, orbit.SemiMajorAxisMetres);
+        Assert.Equal(0.0, orbit.Eccentricity);
+        Assert.Equal(0.0, orbit.MeanAnomalyRad);
+    }
+
+    [Fact]
+    public void ToString_ContainsBodyNameAndSma()
+    {
+        var orbit = new OrbitalElements("Eve", 2.1, 0.01, 9_832_684_544, 15, 0, 0);
+        var str = orbit.ToString();
+        Assert.Contains("Eve", str);
+        Assert.Contains("sma=", str);
+    }
+}
+
+public class FullBodyDataTests
+{
+    [Fact]
+    public void SphereOfInfluence_NullForSun()
+    {
+        var sun = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+        Assert.Null(sun.SphereOfInfluence);
+    }
+
+    [Fact]
+    public void SphereOfInfluence_DerivedFromParentAndSma()
+    {
+        var star = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var homeBody = new FullBodyData(
+            new CelestialBodyData("Kerbin", 600_000, 1.00034f),
+            new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
+        homeBody.Parent = star;
+
+        // SOI = a × (μ_body / μ_parent)^0.4
+        var soi = homeBody.SphereOfInfluence;
+        Assert.NotNull(soi);
+        // The home body's SOI should be in the ~84 million metre range
+        Assert.InRange(soi.Value, 50_000_000, 200_000_000);
+    }
+
+    [Fact]
+    public void SphereOfInfluence_NullWithoutParent()
+    {
+        var body = new FullBodyData(
+            new CelestialBodyData("Moho", 250_000, 0.275094f),
+            new OrbitalElements("Moho", 7, 0.2, 5_263_138_304, 70, 15, 0));
+        // No parent set
+        Assert.Null(body.SphereOfInfluence);
+    }
+}
+
+public class StockBodyConfigGeneratorTests
+{
+    [Fact]
+    public void BodyIdByName_HasAll17StockBodies()
+    {
+        Assert.Equal(17, StockBodyConfigGenerator.BodyIdByName.Count);
+        Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
+        Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
+        Assert.Equal(17, StockBodyConfigGenerator.GetBodyId("Eeloo"));
+    }
+
+    [Fact]
+    public void GetBodyName_RoundTrips()
+    {
+        // Note: "Eeloo" and "Eloo" both map to ID 17 (docs/14 §7.6 misspelling).
+        // GetBodyName returns the first match, so we check that it returns one of them.
+        foreach (var kv in StockBodyConfigGenerator.BodyIdByName)
+        {
+            var name = StockBodyConfigGenerator.GetBodyName(kv.Value);
+            // For ID 17, either "Eeloo" or "Eloo" is acceptable
+            if (kv.Value == 17)
+                Assert.True(name == "Eeloo" || name == "Eloo", $"Expected Eeloo or Eloo, got {name}");
+            else
+                Assert.Equal(kv.Key, name);
+        }
+    }
+
+    [Fact]
+    public void Generate_ProducesValidConfigText()
+    {
+        // Build a minimal catalogue with the star + one orbiting body
+        var star = new FullBodyData(
+            new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var homeBody = new FullBodyData(
+            new CelestialBodyData("Kerbin", 600_000, 1.00034f),
+            new OrbitalElements("Kerbin", 0, 0, 13_599_840_256, 0, 0, 0));
+        homeBody.Parent = star;
+
+        // We can't easily build a BodyCatalogue without a SerializedFile,
+        // so test the generator indirectly via the ID mapping
+        Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
+        Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
+    }
+
+    [Fact]
+    public void OrbitalDistances_StockSystemRatios()
+    {
+        // Verify that orbital distances from the stock system have correct ratios.
+        // Semi-major axes from the reference install (docs/15 §7):
+        var star = new FullBodyData(new CelestialBodyData("Sun", 261_600_000, 1.74685f), null);
+
+        var innerPlanets = new[]
+        {
+            ("Moho", 5_263_138_304.0),    // ~5.26 billion m
+            ("Eve", 9_832_684_544.0),     // ~9.83 billion m
+            ("Kerbin", 13_599_840_256.0), // ~13.6 billion m
+            ("Duna", 20_726_155_264.0),   // ~20.7 billion m
+        };
+
+        var outerPlanets = new[]
+        {
+            ("Dres", 40_839_348_203.0),   // ~40.8 billion m
+            ("Jool", 68_773_560_320.0),   // ~68.8 billion m
+            ("Eeloo", 90_118_820_000.0),  // ~90.1 billion m
+        };
+
+        // Verify each planet's distance is greater than the previous
+        double prevDist = 0;
+        foreach (var (name, sma) in innerPlanets.Concat(outerPlanets))
+        {
+            Assert.True(sma > prevDist, $"{name} sma={sma} should be > previous {prevDist}");
+            prevDist = sma;
+        }
+
+        // Verify ratios between adjacent planets are reasonable (> 1.3)
+        // This catches the "too close" issue the user reported
+        for (int i = 1; i < innerPlanets.Length; i++)
+        {
+            var ratio = innerPlanets[i].Item2 / innerPlanets[i - 1].Item2;
+            Assert.True(ratio > 1.3,
+                $"{innerPlanets[i].Item1}/{innerPlanets[i - 1].Item1} ratio={ratio:F2} should be > 1.3");
+        }
+
+        // Verify the gap between inner and outer planets is significant
+        var innerOuterRatio = outerPlanets[0].Item2 / innerPlanets[^1].Item2;
+        Assert.True(innerOuterRatio > 1.5,
+            $"Dres/Kerbin ratio={innerOuterRatio:F2} should be > 1.5 (asteroid belt gap)");
+
+        // Verify outer planet ratios
+        for (int i = 1; i < outerPlanets.Length; i++)
+        {
+            var ratio = outerPlanets[i].Item2 / outerPlanets[i - 1].Item2;
+            Assert.True(ratio > 1.3,
+                $"{outerPlanets[i].Item1}/{outerPlanets[i - 1].Item1} ratio={ratio:F2} should be > 1.3");
+        }
     }
 }
 

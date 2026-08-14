@@ -14,7 +14,7 @@ namespace Periapsis.UnityIntegration
         public int faceSize = 256;
 
         [Tooltip("Fraction of pixels that are stars.")]
-        public float starDensity = 0.003f;
+        public float starDensity = 0.001f;
 
         void Awake()
         {
@@ -47,7 +47,7 @@ namespace Periapsis.UnityIntegration
             {
                 var x = rng.Next(faceSize);
                 var y = rng.Next(faceSize);
-                var brightness = 0.5f + (float)rng.NextDouble() * 0.5f;
+                var brightness = 0.2f + (float)rng.NextDouble() * 0.3f;
                 pixels[y * faceSize + x] = new Color(brightness, brightness, brightness);
             }
 

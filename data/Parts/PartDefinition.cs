@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using Periapsis.Data.Config;
 
@@ -70,7 +71,9 @@ public sealed class PartDefinition
 
         var title = FirstOrNull(node, "title");
         var category = FirstOrNull(node, "category");
+
         definition = new PartDefinition(names[0], mass, title, category, node);
+
         return true;
     }
 

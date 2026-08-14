@@ -1,5 +1,10 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
+using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Presentation;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.UnityIntegration
 {
@@ -11,6 +16,10 @@ namespace Periapsis.UnityIntegration
     /// Also ensures the required services (<see cref="ContentRootService"/> and
     /// <see cref="PartRegistry"/>) exist and are wired up, so the scene does not
     /// need manual GameObject setup for textured-part loading.
+    ///
+    /// When a reference install is configured, builds a stock body catalogue from
+    /// the install's scene data (docs/15) and uses real orbital elements instead of
+    /// the 3-body demo config.
     /// </summary>
     public class DemoFreePlayHost : MonoBehaviour
     {
@@ -25,13 +34,14 @@ namespace Periapsis.UnityIntegration
         public float timeScale = 1f;
 
         [Header("Demo")]
-        [Tooltip("Body id for the primary orbit (default 2 = demo planet).")]
-        public int bodyId = DemoFreePlaySession.DefaultBodyId;
+        [Tooltip("Body id for the primary orbit (default 5 = the home body in stock, 2 = demo planet).")]
+        public int bodyId = DefaultBodyId;
 
         [Tooltip("Altitude above surface in metres.")]
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
-        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg).")]
+        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg). " +
+                 "Ignored when stock bodies are loaded from install.")]
         public string bodiesFileName = "demo-bodies.cfg";
 
         [Tooltip("Load real part models for the vessel (PartVesselRenderer) instead of a " +
@@ -39,20 +49,74 @@ namespace Periapsis.UnityIntegration
                  "real part loading in this scene is deferred, not removed.")]
         public bool loadRealParts = false;
 
+        /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
+        public static int DefaultBodyId => 5;
+
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
+
+        /// <summary>Stock body catalogue, built from install when available.</summary>
+        public BodyCatalogue? StockBodies { get; private set; }
 
         void Start()
         {
             EnsureServices();
             EnsureRenderer();
 
+            // Try to build stock body catalogue from install
+            string? stockConfigText = null;
+            var contentService = FindFirstObjectByType<ContentRootService>();
+            if (contentService?.Roots?.InstallRoot != null)
+            {
+                try
+                {
+                    var kspDataDir = System.IO.Path.Combine(contentService.Roots.InstallRoot, "KSP_x64_Data");
+                    StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
+                    stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
+                    Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
+
+                    // Count how many orbit components were found
+                    int orbitCount = 0;
+                    foreach (var body in StockBodies.AllBodies)
+                    {
+                        if (body.Orbit != null)
+                            orbitCount++;
+                    }
+                    Debug.Log($"[Periapsis] Orbit components found: {orbitCount}");
+
+                    // Log orbital distances to diagnose spacing issues
+                    int bodiesWithOrbits = 0;
+                    foreach (var body in StockBodies.AllBodies)
+                    {
+                        if (body.Orbit != null)
+                        {
+                            bodiesWithOrbits++;
+                            Debug.Log($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
+                        }
+                        else
+                        {
+                            Debug.Log($"[Periapsis] {body.Name}: NO ORBIT DATA");
+                        }
+                    }
+                    Debug.Log($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{StockBodies.Count}");
+
+                    // Adjust default bodyId for stock system if still at demo default
+                    if (bodyId == 2)
+                        bodyId = DefaultBodyId; // the home body
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Periapsis] Failed to load stock bodies: {ex.Message}");
+                }
+            }
+
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
-                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName);
+                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName,
+                bodiesConfigText: stockConfigText);
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
-                      $"UT={Session.UniversalTime:F1}");
+                      $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
         }
 
         /// <summary>
@@ -159,13 +223,50 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null) return;
 
+            // Capture pre-step UT + body positions for interpolation.
+            var prevUt = Session.UniversalTime;
+            var prevPosData = new float[Session.World.Bodies.Count * 3];
+            var idx = 0;
+            foreach (var kv in Session.World.BodyPositions)
+            {
+                prevPosData[idx++] = (float)kv.Value.X;
+                prevPosData[idx++] = (float)kv.Value.Y;
+                prevPosData[idx++] = (float)kv.Value.Z;
+            }
+
             // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
             Session.Step(Time.deltaTime * timeScale);
+            var stepDt = Session.UniversalTime - prevUt;
 
             // Use SolarSystemCamera origin if available, else default (primary vessel).
+            // COMPUTED AFTER STEP so it matches the time of the interpolated positions.
             var solarCam = GetComponent<SolarSystemCamera>();
             var origin = solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null;
             LastFrame = Session.CaptureFrame(origin);
+
+            // Build previous-frame position dictionary using float precision.
+            var prevDict = new Dictionary<int, Periapsis.Sim.Math.Vec3>(Session.World.Bodies.Count);
+            idx = 0;
+            var bodies = Session.World.Bodies;
+            for (var i = 0; i < bodies.Count; i++)
+            {
+                var id = bodies[i].Id;
+                if (prevPosData.Length > idx && id >= 0)
+                    prevDict[id] = new Periapsis.Sim.Math.Vec3(
+                        prevPosData[idx],
+                        prevPosData[idx + 1],
+                        prevPosData[idx + 2]);
+                idx += 3;
+            }
+
+            // Initialize interpolation for smooth motion between steps.
+            // Pass focusBodyId so DisplayScale can resolve InterpolatedOrigin
+            // from the same interpolated snapshot, preventing origin/body drift.
+            var focusBodyId = solarCam != null ? solarCam.focusBodyId : -1;
+            DisplayScale.InitInterpolation(prevUt, Session.UniversalTime, stepDt,
+                prevDict,
+                Session.World.BodyPositions,
+                focusBodyId);
         }
     }
 }

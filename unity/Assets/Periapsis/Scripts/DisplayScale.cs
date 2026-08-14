@@ -1,3 +1,6 @@
+// csc warnings: CS8632 (nullable ref types) only applies inside #nullable — we explicitly
+// suppress it here because Unity's compile pipeline does not enable nullable by default.
+#pragma warning disable CS8632
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Frames;
@@ -6,96 +9,56 @@ using Periapsis.Sim.Math;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Shared distance-compression policy for solar-system rendering (SOLAR-SYSTEM.md §5).
-    /// Bodies and vessels are simulated in real metres; even at 1:10 display scale,
-    /// interplanetary distances (Earth's orbit ≈ 1.5e10 m) are far beyond what float32
-    /// world-space transforms can render — vertices at that magnitude collapse to a
-    /// single point (the mesh's own size is smaller than the float32 ULP at that
-    /// position), so the object renders as nothing, not even wireframe.
-    ///
-    /// <see cref="BodyRenderer"/> and <see cref="OrbitLineRenderer"/> both call
-    /// <see cref="GetBodyDisplayPosition"/> for a body's position and
-    /// <see cref="CompressHopOffset"/> for a vessel's orbit-line offset, so a body sphere
-    /// and its orbit line — or a vessel's orbit line — are always compressed identically
-    /// and can't visually drift apart, under any camera focus.
+    /// Single global scale factor — applied uniformly to ALL celestial entities.
+    /// Bodies use radius × Factor. Orbits use displacement × Factor. One multiplier, zero exceptions.
+    /// </summary>
+    public static class WorldScale
+    {
+        /// <summary>Global linear scale factor. Adjust in Inspector.</summary>
+        [Tooltip("Global scale — bodies, orbits, and positions all multiply their sim values by this value.")]
+        public static float Factor = 1e-6f;
+    }
+
+    /// <summary>
+    /// Shared rendering policy for solar-system display. Pure linear scaling — no clamping,
+    /// no compression, no tier overrides. Every length gets multiplied by WorldScale.Factor.
     /// </summary>
     public static class DisplayScale
     {
-        /// <summary>Distances at or below this (metres) render 1:1, uncompressed.</summary>
-        public const float LinearRangeMetres = 100f;
-
-        /// <summary>Unity units added per decade of distance beyond <see cref="LinearRangeMetres"/>.</summary>
-        public const float LogScale = 200f;
+        /// <summary>Body display radius: pure linear scale, no clamping.</summary>
+        public static float ComputeDisplayRadius(float radiusMetres) =>
+            radiusMetres * WorldScale.Factor;
 
         /// <summary>
-        /// Fixed target display radius (Unity units) for a "nested" orbit — any hop whose
-        /// parent is itself not the root (e.g. Moon around Earth, or a vessel around a
-        /// non-root body). Log-compressing a nested hop the same way as the outermost one
-        /// flattens large dynamic ranges so aggressively that a moon-scale orbit (~4e7 m)
-        /// displays at a size comparable to the planet-scale orbit (~1.5e10 m) it's nested
-        /// inside — e.g. the Moon nearly reaching the Sun. Scaling nested hops to a fixed
-        /// radius (by their own eccentricity, via realOffset/semiMajorAxis, which is always
-        /// close to 1) keeps them a small, comfortable circle around their actual parent
-        /// regardless of the outer hop's absolute scale.
+        /// Unified coordinate transform: sim-space offset → display-space Vector3.
+        /// Same operation for body radii, inter-body displacements, orbit offsets, root positions.
+        /// Zero-magnitude input returns zero vector (defensive guard).
         /// </summary>
-        public const float NestedOrbitDisplayRadius = 150f;
-
-        /// <summary>
-        /// Compresses a real-metre distance into a renderable Unity-unit distance:
-        /// identity below <see cref="LinearRangeMetres"/>, logarithmic beyond it.
-        /// </summary>
-        public static float CompressDistance(float distanceMetres)
+        public static Vector3 SimToDisplay(Vector3 simOffset)
         {
-            if (distanceMetres <= LinearRangeMetres)
-                return distanceMetres;
-
-            return LinearRangeMetres + LogScale * Mathf.Log10(distanceMetres / LinearRangeMetres);
-        }
-
-        /// <summary>
-        /// Compresses a camera-local offset's magnitude while preserving its direction.
-        /// </summary>
-        public static Vector3 CompressPosition(Vector3 cameraLocalOffset)
-        {
-            var distance = cameraLocalOffset.magnitude;
-            if (distance <= 1e-6f)
+            if (simOffset.sqrMagnitude < 1e-20f)
                 return Vector3.zero;
-
-            var compressed = CompressDistance(distance);
-            return cameraLocalOffset * (compressed / distance);
+            return simOffset * WorldScale.Factor;
         }
 
         /// <summary>
-        /// Scales a nested-hop offset (see <see cref="NestedOrbitDisplayRadius"/>) to a fixed
-        /// target radius by its own semi-major axis, preserving eccentricity-driven shape.
+        /// Active camera origin override. When set, overrides the caller-supplied origin
+        /// so that all display positions resolve relative to this point. Used to keep the
+        /// origin locked to whichever position source (raw or interpolated) is active.
         /// </summary>
-        public static Vector3 CompressNestedOrbitOffset(Vector3 realOffsetFromParent, double semiMajorAxisMetres)
-        {
-            if (semiMajorAxisMetres <= 0)
-                return Vector3.zero;
-
-            var scale = NestedOrbitDisplayRadius / (float)semiMajorAxisMetres;
-            return realOffsetFromParent * scale;
-        }
+        internal static Vec3? InterpolatedOrigin { get; set; }
 
         /// <summary>
-        /// Compresses one hop's real offset-from-parent: log-compressed when the parent is
-        /// the root (the one hop whose real distance is huge enough to need it), or scaled to
-        /// <see cref="NestedOrbitDisplayRadius"/> otherwise.
-        /// </summary>
-        public static Vector3 CompressHopOffset(Vector3 realOffsetFromParent, bool parentIsRoot,
-            double semiMajorAxisMetres)
-        {
-            return parentIsRoot
-                ? CompressPosition(realOffsetFromParent)
-                : CompressNestedOrbitOffset(realOffsetFromParent, semiMajorAxisMetres);
-        }
-
-        /// <summary>
-        /// A body's Unity display position, walking the parent chain to the root. Shared by
-        /// BodyRenderer (for the sphere) and OrbitLineRenderer (for an orbit line's centre)
-        /// so they can never mismatch under any camera focus. <paramref name="cache"/> is the
-        /// caller's own per-frame memo — pass a fresh dictionary each frame.
+        /// Get display position of a body relative to camera origin.
+        ///
+        /// Every body computes its display position as a single (simPos − origin) × Factor
+        /// transform in double precision. No recursive accumulation, no float-cancellation
+        /// between a large root projection and child hops — each body gets one clean transform.
+        /// The focused body always yields exactly (0, 0, 0).
+        ///
+        /// When InterpolatedPositions is active, the origin must come from the same snapshot
+        /// via <see cref="InterpolatedOrigin"/> to prevent drift. Otherwise falls back to
+        /// the caller-supplied origin (= focus body's sim position).
         /// </summary>
         public static Vector3 GetBodyDisplayPosition(int bodyId, Sim.World.World world, Vec3 origin,
             Dictionary<int, Vector3> cache)
@@ -103,46 +66,119 @@ namespace Periapsis.UnityIntegration
             if (cache.TryGetValue(bodyId, out var cached))
                 return cached;
 
-            Vector3 result;
-            if (!world.BodyPositions.TryGetValue(bodyId, out var bodyPos))
-            {
-                result = Vector3.zero;
-            }
-            else if (FindParentId(world, bodyId) is int parentId &&
-                     world.BodyPositions.TryGetValue(parentId, out var parentPos))
-            {
-                var parentDisplay = GetBodyDisplayPosition(parentId, world, origin, cache);
-                var diff = bodyPos - parentPos;
-                var offset = new Vector3((float)diff.X, (float)diff.Z, (float)diff.Y);
+            // Use interpolated positions if available for smooth motion.
+            var posSource = InterpolatedPositions ?? world.BodyPositions;
 
-                var parentIsRoot = FindParentId(world, parentId) is null;
-                var sma = GetOwnSemiMajorAxis(bodyId, world);
-                result = parentDisplay + CompressHopOffset(offset, parentIsRoot, sma);
-            }
-            else
+            if (!posSource.TryGetValue(bodyId, out var bodyPos))
             {
-                // Root body (no parent to be relative to): compress relative to the camera origin.
-                var local = CameraProjection.ProjectToCameraLocal(bodyPos, origin);
-                result = CompressPosition(new Vector3(local.X, local.Z, local.Y));
+                cache[bodyId] = Vector3.zero;
+                return Vector3.zero;
             }
+
+            // Resolve effective origin from the SAME source as positions.
+            // If InterpolatedPositions is active AND InterpolatedOrigin was set,
+            // use that. Otherwise trust the caller-supplied origin.
+            var effectiveOrigin = (posSource == InterpolatedPositions && InterpolatedOrigin.HasValue)
+                ? InterpolatedOrigin.Value : origin;
+
+            // Compute the relative vector entirely in double precision, then apply
+            // SimToDisplay (scale + rotate) exactly once. No recursion, no accumulation.
+            var relative = bodyPos - effectiveOrigin;
+            var result = new Vector3(
+                (float)(relative.X * WorldScale.Factor),
+                (float)(relative.Z * WorldScale.Factor),  // Y↔Z swap (Z-up sim → Y-up Unity)
+                (float)(relative.Y * WorldScale.Factor));
 
             cache[bodyId] = result;
             return result;
         }
 
-        public static int? FindParentId(Sim.World.World world, int bodyId)
+        #region Interpolation
+
+        /// <summary>
+        /// Position snapshots for smooth interpolation between simulation steps.
+        /// Populated each frame by <see cref="WorldScale.InitInterpolation"/>.
+        /// When active, <see cref="GetBodyDisplayPosition"/> reads from this instead of raw world data.
+        /// </summary>
+        private static Dictionary<int, Vec3>? InterpolatedPositions { get; set; }
+
+        /// <summary>Initialize interpolation from previous-frame positions to current-frame positions.</summary>
+        /// <param name="prevUt">Universal time before the sim step.</param>
+        /// <param name="currUt">Universal time after the sim step.</param>
+        /// <param name="stepDt">Total sim-time advanced this frame (deltaTime × timeScale).</param>
+        /// <param name="prevPositions">World body positions BEFORE stepping.</param>
+        /// <param name="currPositions">World body positions AFTER stepping.</param>
+        public static void InitInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions)
         {
-            foreach (var b in world.Bodies)
-                if (b.Id == bodyId) return b.ParentId;
-            return null;
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId: -1);
         }
 
-        private static double GetOwnSemiMajorAxis(int bodyId, Sim.World.World world)
+        /// <summary>
+        /// Initialize interpolation from previous-frame positions to current-frame positions.
+        /// Also resolves the camera origin from the same interpolated snapshot when a
+        /// <paramref name="focusBodyId"/> is provided.
+        /// </summary>
+        /// <param name="prevUt">Universal time before the sim step.</param>
+        /// <param name="currUt">Universal time after the sim step.</param>
+        /// <param name="stepDt">Total sim-time advanced this frame (deltaTime × timeScale).</param>
+        /// <param name="prevPositions">World body positions BEFORE stepping.</param>
+        /// <param name="currPositions">World body positions AFTER stepping.</param>
+        /// <param name="focusBodyId">ID of the focused body; its interpolated position becomes InterpolatedOrigin.</param>
+        public static void InitInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
+            int focusBodyId)
         {
-            foreach (var b in world.Bodies)
-                if (b.Id == bodyId && b.Ephemeris is Periapsis.Sim.Bodies.BodyEphemeris eph)
-                    return eph.Elements.SemiMajorAxis;
-            return 0;
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId);
         }
+
+        private static void InitializeInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
+            int focusBodyId)
+        {
+            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0f :
+                (float)((currUt - prevUt) / stepDt);
+
+            // Clamp to [0, 1]. Even at fraction ≈ 0/1 the cache is useful (no snapping).
+            if (fraction < 0f) fraction = 0f;
+            if (fraction > 1f) fraction = 1f;
+
+            // Compute interpolated positions: mix prev → curr at given fraction.
+            // If no prior data exists, just copy current positions (fallback).
+            var result = new Dictionary<int, Vec3>(currPositions.Count);
+            foreach (var kv in currPositions)
+            {
+                if (prevPositions.TryGetValue(kv.Key, out var prevPos))
+                {
+                    var dX = kv.Value.X - prevPos.X;
+                    var dY = kv.Value.Y - prevPos.Y;
+                    var dZ = kv.Value.Z - prevPos.Z;
+                    result[kv.Key] = new Vec3(
+                        prevPos.X + dX * fraction,
+                        prevPos.Y + dY * fraction,
+                        prevPos.Z + dZ * fraction);
+                }
+                else
+                {
+                    result[kv.Key] = kv.Value;
+                }
+            }
+            InterpolatedPositions = result;
+
+            // Resolve camera origin from the SAME interpolated snapshot to prevent
+            // drift between origin and body positions used by GetBodyDisplayPosition.
+            if (focusBodyId >= 0 && result.TryGetValue(focusBodyId, out var focusInterpPos))
+            {
+                InterpolatedOrigin = focusInterpPos;
+            }
+            else
+            {
+                // Focus is vessel-based or unknown — clear override so callers fall back
+                // to their supplied origin.
+                InterpolatedOrigin = null;
+            }
+        }
+
+        #endregion
     }
 }
