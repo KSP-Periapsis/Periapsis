@@ -36,9 +36,6 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Alpha multiplier for dimmed orbit lines (SOI tier, non-focused bodies).")]
         public float dimmedOrbitAlpha = 0.2f;
 
-        // BodyRenderer reference to read maxExaggerationDistance.
-        private BodyRenderer _bodyRenderer;
-
         private readonly Dictionary<int, LineRenderer> _bodyLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselLines = new();
 
