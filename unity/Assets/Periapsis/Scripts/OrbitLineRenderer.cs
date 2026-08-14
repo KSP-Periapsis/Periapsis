@@ -92,11 +92,12 @@ namespace Periapsis.UnityIntegration
                 //   Moon orbits:     hidden beyond 120 units
                 //   Planet orbits:   hidden when very close, always visible otherwise
                 bool visible;
-                float alphaMultiplier;
+                float alphaMultiplier = 1f;  // default for Close tier
                 
                 if (isMoonOrbit && cameraDistance > 120f)
                 {
                     visible = false;
+                    alphaMultiplier = 1f;
                 }
                 else
                 {
