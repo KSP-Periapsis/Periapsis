@@ -96,6 +96,101 @@ static class MaterialMode
         }
     }
 
+    // One-shot, unambiguous chain: for every owner of the given "scaled space carrier" scriptId (the
+    // constant scriptId on every body's m_Layer==10 GameObject), find its own GameObject's MeshRenderer,
+    // scan that MeshRenderer for a Material reference (any offset, not a fixed assumed one), then scan that
+    // Material for a Texture2D reference -- printing the owner name at every hop so there is no manual
+    // cross-referencing between separate command outputs to get wrong.
+    public static void ResolveScaledSpaceChain(string[] files, string carrierScriptIdHex)
+    {
+        var target = Convert.FromHexString(carrierScriptIdHex);
+        foreach (var f in files)
+        {
+            var b = File.ReadAllBytes(f);
+            var pf = SerializedFileParser.Parse(b);
+            if (pf.Error != null) continue;
+            var byPathId = pf.Objects.ToDictionary(o => o.PathId);
+
+            // pathId -> (name, components) for every GameObject in this file.
+            var goByPathId = new Dictionary<long, (string name, List<ComponentRef> components)>();
+            foreach (var o in pf.Objects)
+            {
+                if (o.TypeId < 0 || o.TypeId >= pf.Types.Count || pf.Types[o.TypeId].ClassId != 1) continue;
+                long gs = pf.H.DataOffset + o.ByteOffset;
+                var g = GameObjectParser.Parse(b, gs, gs + o.ByteSize);
+                if (g.Error != null) continue;
+                goByPathId[o.PathId] = (g.Name, g.Components);
+            }
+
+            foreach (var o in pf.Objects)
+            {
+                if (o.TypeId < 0 || o.TypeId >= pf.Types.Count) continue;
+                var te = pf.Types[o.TypeId];
+                if (te.ClassId != 114 || te.ScriptId == null || !te.ScriptId.AsSpan().SequenceEqual(target)) continue;
+                long ms = pf.H.DataOffset + o.ByteOffset;
+                var mb = MonoBehaviourBaseParser.Parse(b, ms, ms + o.ByteSize);
+                if (mb.Error != null || mb.GameObject.FileId != 0) continue;
+                if (!goByPathId.TryGetValue(mb.GameObject.PathId, out var owner)) continue;
+
+                var meshRendererPathId = owner.components.FirstOrDefault(c =>
+                    c.FileId == 0 && byPathId.TryGetValue(c.PathId, out var co) &&
+                    co.TypeId >= 0 && co.TypeId < pf.Types.Count && pf.Types[co.TypeId].ClassId == 23);
+                if (meshRendererPathId == null) { Console.WriteLine($"{owner.name}: no MeshRenderer found"); continue; }
+
+                // Scan the MeshRenderer's own bytes for ANY Material reference, at any offset -- report
+                // external (fileId!=0) references too, rather than silently skipping them.
+                var mrObj = byPathId[meshRendererPathId.PathId];
+                long mrStart = pf.H.DataOffset + mrObj.ByteOffset;
+                long? materialPathId = null;
+                var externalRefs = new List<(int offset, int fileId, long pathId)>();
+                for (int off = 0; off + 12 <= mrObj.ByteSize; off += 4)
+                {
+                    int abs = (int)mrStart + off;
+                    int fileId = BitConverter.ToInt32(b, abs);
+                    long pid = BitConverter.ToInt64(b, abs + 4);
+                    if (fileId != 0)
+                    {
+                        if (pid > 0 && pid < 100_000_000) externalRefs.Add((off, fileId, pid));
+                        continue;
+                    }
+                    if (byPathId.TryGetValue(pid, out var refObj) && refObj.TypeId >= 0 &&
+                        refObj.TypeId < pf.Types.Count && pf.Types[refObj.TypeId].ClassId == 21)
+                    { materialPathId = pid; break; }
+                }
+                if (materialPathId == null)
+                {
+                    var extDesc = externalRefs.Count > 0
+                        ? string.Join(", ", externalRefs.Select(e => $"@{e.offset}: externalFileId={e.fileId} pathId={e.pathId}"))
+                        : "none";
+                    Console.WriteLine($"{owner.name}: MeshRenderer pathId={meshRendererPathId.PathId} -> no internal Material reference; external candidates: {extDesc}");
+                    continue;
+                }
+
+                var matObj = byPathId[materialPathId.Value];
+                long matStart = pf.H.DataOffset + matObj.ByteOffset;
+                var mat = MaterialParser.Parse(b, matStart, matStart + matObj.ByteSize);
+                string matName = mat.Error == null ? mat.Name : $"<parse error: {mat.Error}>";
+
+                // Scan the Material's own bytes for a Texture2D reference.
+                var texNames = new List<string>();
+                for (int off = 0; off + 12 <= matObj.ByteSize; off += 4)
+                {
+                    int abs = (int)matStart + off;
+                    int fileId = BitConverter.ToInt32(b, abs);
+                    if (fileId != 0) continue;
+                    long pid = BitConverter.ToInt64(b, abs + 4);
+                    if (!byPathId.TryGetValue(pid, out var refObj) || refObj.TypeId < 0 ||
+                        refObj.TypeId >= pf.Types.Count || pf.Types[refObj.TypeId].ClassId != 28) continue;
+                    long ts = pf.H.DataOffset + refObj.ByteOffset;
+                    var tex = Tex2DParser.Parse(b, ts, ts + refObj.ByteSize);
+                    if (tex.Error == null) texNames.Add($"\"{tex.Name}\" {tex.Width}x{tex.Height}");
+                }
+
+                Console.WriteLine($"{owner.name}: MeshRenderer pathId={meshRendererPathId.PathId} -> Material pathId={materialPathId} name=\"{matName}\" -> Texture2D: {string.Join(", ", texNames)}");
+            }
+        }
+    }
+
     public static void Debug(string[] files, int count)
     {
         int shown = 0;

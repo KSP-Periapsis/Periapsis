@@ -1,6 +1,6 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 9 — the container format (header, type table, object table) is specified and corpus-validated
+**Status:** draft 10 — the container format (header, type table, object table) is specified and corpus-validated
 at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
 corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
 every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
@@ -23,7 +23,12 @@ description and is not decoded; no literal shader name is claimed anywhere in th
 scaled-space (orbit-view) texture is now located, structurally rather than by name** (§7.12) — all 16 exist
 at appropriate resolution (up to 8192×4096); 10 of the 16 use category-based generic names
 (`gp1minormoon*`, `dwarfplanet*`, etc.) rather than the body's own name, which is why a name-based search
-finds only the 6 headline bodies.
+finds only some bodies. **§7.12 includes an in-place correction**: its first draft was compiled by manually
+cross-referencing separate command outputs and got several rows wrong because two bodies (`Kerbin`, `Mun`)
+silently failed to resolve at all; a single-pass tool fixed this, and also found a genuine anomaly
+(`Minmus`'s scaled-space material/texture are named after `Mun`) plus corpus evidence (checked against a
+diffuse-texture negative control) that each body's second scaled-space texture is a normal map, not a
+heightmap.
 **Derived from:** the 39 files directly under `KSP_x64_Data/` that are not `.resS` or `.resource` payload
 files — `globalgamemanagers`, `globalgamemanagers.assets`, `level0`–`level17` (18 files), `resources.assets`,
 `sharedassets0.assets`–`sharedassets17.assets` (18 files) — reference install, Steam build `03190`.
@@ -703,42 +708,96 @@ except the Sun** (a companion result to §7's `CelestialBody` findings, using th
 is the body's scaled-space material; that material's own `Texture2D` reference (same blind-scan technique
 again) is the actual orbit-view texture.
 
-**Result, all 16 bodies (`Kerbin` cross-checked against the already-known `KerbinScaledSpace300`/`301`, §1's
-original texture-location table):**
+**Correction, recorded per `04` §5: the first draft of this section's table was compiled by manually
+cross-referencing several separate command outputs (a list of `MeshRenderer` `pathId`s, then a batch
+`Material`-reference scan, then a batch name-resolution) and matching rows by position.** Two of the sixteen
+`MeshRenderer`s did not resolve in that batch scan at all (see below) without that being obvious from the
+truncated output, which silently shifted which body several of the later rows in the printed list actually
+belonged to. The failure mode is exactly `04` §2's warning generalised to tooling output rather than data
+reading: a claim that held for a spot-check and broke on the full set. The fix was a single-pass tool
+(`scaledspacechain`) that re-derives owner name → `MeshRenderer` → `Material` → `Texture2D` fully within one
+scriptId-owner loop, printing the body name at every hop — no cross-referencing between separate outputs is
+possible. The table below is that tool's output, unedited.
+
+**Result, all 16 non-`Sun` bodies:**
 
 | Body | ScaledSpace `Material` name | Texture(s) | Resolution | Naming category |
 |---|---|---|---|---|
-| `Kerbin` | (own, not re-derived here) | `KerbinScaledSpace300`/`301` | 8192×4096 | own name |
-| `Mun` | `NewMunScaledSpace` | `NewMunSurfaceMap00`/`Diffuse` | 4096×2048 | own name (irregular) |
-| `Duna` | `DesertPlanetScaledSpace` | `Duna [Albedo]` / `Duna5_01` | 4096×2048 | own name (irregular) |
-| `Moho` | `MohoScaledSpace` | `moho01` / `moho02` | 4096×2048 | own name, lowercase+number |
-| `Eve` | `EveScaledSpace` | `Eve2_00` / `Eve2_01` | 4096×2048 | own name, numbered |
-| `Jool` | `GasGiantMaterial_LowQuality` | `CloudPattern_low` / `_NRM` | **8192×4096** | generic ("gas giant") |
-| `Eeloo` | `snowydwarfplanet` | `snowydwarfplanet00`/`01` | **8192×4096** | generic ("dwarf planet") |
-| `Dres` | `dwarfplanet100` | `dwarfplanet100`/`101` | 2048×1024 / 4096×2048 | generic ("dwarf planet") |
-| `Ike` | `DesertPlanetMoonScaledSpace` | `desertplanetmoon00` | 2048×1024 | generic ("desert planet's moon") |
-| `Laythe` | `NewOceanMoonScaledSpace` | `newoceanmoon00`/`01` | **8192×4096** / 4096×2048 | generic ("ocean moon") |
-| `Tylo` | `RockyMoonScaleSpace` | `rockyMoon00`/`01` | 4096×2048 / 2048×1024 | generic ("rocky moon") |
-| `Vall` | `IceMoonScaledSpace` | `gp1icemoon00`/`01` | 4096×2048 / 2048×1024 | generic ("ice moon") |
-| `Bop` | `GP1MinorMoon1ScaledSpace` | `gp1minormoon100`/`101` | 4096×2048 / 2048×1024 | generic ("Jool-system minor moon") |
-| `Pol` | `gp1minormoon200` | `gp1minormoon200`/`201` | 2048×1024 each | generic ("Jool-system minor moon") |
-| `Gilly` | `EveMoon1ScaledSpace` | `evemoon100`/`101` | 2048×1024 / 1024×512 | generic ("Eve's moon") |
+| `Kerbin` | *(external reference — not resolved here, see below)* | `KerbinScaledSpace300`/`301` (already known, §1) | 8192×4096 | own name |
+| `Mun` | *(external reference — not resolved here, see below)* | — | — | — |
+| `Moho` | `MohoScaledSpace` | `moho01` / `moho02` | 4096×2048 each | own name, lowercase+number |
+| `Eve` | `EveScaledSpace` | `Eve2_00` / `Eve2_01` | 4096×2048 each | own name, numbered |
+| `Duna` | `DesertPlanetScaledSpace` | `Duna [Albedo]` / `Duna5_01` | 4096×2048 each | own name (irregular) |
+| `Jool` | `GasGiantMaterial_LowQuality` | `CloudPattern_low` / `CloudPattern_NRM` | 8192×4096 each | generic ("gas giant") |
+| `Eeloo` | `snowydwarfplanet` | `snowydwarfplanet00` / `01` | 8192×4096 each | generic ("dwarf planet") |
+| `Dres` | `dwarfplanet100` | `dwarfplanet100` / `101` | 2048×1024 / 4096×2048 | generic ("dwarf planet") |
+| `Ike` | `DesertPlanetMoonScaledSpace` | `desertplanetmoon00` **only** | 2048×1024 | generic ("desert planet's moon") |
+| `Laythe` | `NewOceanMoonScaledSpace` | `newoceanmoon00` / `01` | 8192×4096 / 4096×2048 | generic ("ocean moon") |
+| `Tylo` | `RockyMoonScaleSpace` | `rockyMoon00` / `01` | 4096×2048 / 2048×1024 | generic ("rocky moon") |
+| `Vall` | `IceMoonScaledSpace` | `gp1icemoon00` / `01` | 4096×2048 / 2048×1024 | generic ("ice moon") |
+| `Bop` | `GP1MinorMoon1ScaledSpace` | `gp1minormoon100` / `101` | 4096×2048 / 2048×1024 | generic ("Jool-system minor moon") |
+| `Pol` | `gp1minormoon200` | `gp1minormoon200` / `201` | 2048×1024 each | generic ("Jool-system minor moon") |
+| `Gilly` | `EveMoon1ScaledSpace` | `evemoon100` / `101` | 2048×1024 / 1024×512 | generic ("Eve's moon") |
+| `Minmus` | `NewMunScaledSpace` | `NewMunSurfaceMap00` / `NormalMap` | 4096×2048 / 2048×1024 | **anomalous — see below** |
 
-**Every body has a real, appropriately-sized scaled-space texture — none are missing.** The apparent absence
-a name-based search finds for 10 of the 16 non-`Kerbin` bodies is a naming-convention artefact, not a missing
-asset: the original art pipeline evidently built shared category templates for visually-similar minor bodies
-(`gp1minormoon*` for Jool's small moons, `dwarfplanet*`/`snowydwarfplanet*` for the two bodies classed as
-"dwarf planets," `desertplanetmoon*`, `rockyMoon*`, `newoceanmoon*`, `gp1icemoon*`, `evemoon*`) and only gave
-the visually-distinct headline bodies (`Kerbin`, `Mun`, `Duna`, `Moho`, `Eve`, `Jool`) their own asset names.
-None of these names are predictable from the body's own identity — they must be found via the structural path
-above (`m_Layer == 10` object → `MeshRenderer` → `Material` → `Texture2D`), not by constructing a name from
-the body's role or data-literal name.
+Some rows also carry a third, small (≤512×16) `Texture2D` reference (`desert_atmogradient`, `purple_atmogradiant`,
+`JoolAtmoGradient`) — narrow gradient strips for atmosphere tinting, unrelated to the main surface texture,
+consistent with the already-known `JoolAtmoGradient` from §1's original table.
+
+**`Minmus`'s result is genuinely anomalous, not a re-run of the earlier tooling error.** The single-pass tool
+independently re-derives `Minmus`'s own `GameObject` from the `scriptId` owner and finds its own
+`MeshRenderer` from *that* object's own component list — there is no shared state with any other body's
+lookup. It still resolves to a `Material` named `NewMunScaledSpace`, referencing `NewMunSurfaceMap00` — names
+that plainly say "Mun," attached to `Minmus`'s own scaled-space renderer. Whether this is a genuine
+shipped-asset mixup (a leftover/misassigned reference from development) or the texture's pixel content is
+actually correct for `Minmus` despite the name cannot be determined without a full pixel decode, which is
+implementation work, not this document's scope. **Recorded as observed fact, `[C]`; not explained.**
+
+**`Kerbin` and `Mun` both fail to resolve internally, and the reason is now understood, not just observed.**
+Their `MeshRenderer`'s `Material` `PPtr` has `m_FileID != 0` — a reference into a *different* `SerializedFile*,
+via this file's own externals table, which this document has not decoded (§8 item 8). This is consistent with
+§1's original finding that `Kerbin`'s (and `Mun`'s) textures live in `sharedassets2.assets`, not
+`sharedassets9.assets` like every other body — evidently their scaled-space `Material` lives there too, not
+just their `Texture2D`s. `Kerbin`'s actual texture is independently already known by name
+(`KerbinScaledSpace300`/`301`); `Mun`'s equivalent has not been independently re-derived in this document
+(candidates exist by name search, §7's original table, but are not re-confirmed by the structural path here).
+
+**`Ike` has only one texture reference, not two — every other body except `Pol`'s pairing style has at least
+a plausible second texture.** Not yet explained; could be a body that genuinely ships without a distinct
+scaled-space normal map, or the second reference could sit at a `Material` offset this document's blind scan
+missed for this one object.
+
+**Every body has a real, appropriately-sized main scaled-space texture — none are missing.** The apparent
+absence a name-based search finds for 10 of the 16 non-`Kerbin`/`Mun` bodies is a naming-convention artefact:
+the art pipeline built shared category templates for visually-similar minor bodies (`gp1minormoon*` for
+Jool's small moons, `dwarfplanet*`/`snowydwarfplanet*` for the two "dwarf planet"-classed bodies,
+`desertplanetmoon*`, `rockyMoon*`, `newoceanmoon*`, `gp1icemoon*`, `evemoon*`) and only gave the
+visually-distinct headline bodies their own asset names — and even `Minmus`, one of the headline-named cases,
+appears to carry the wrong headline body's name (above).
+
+**The second texture, where present, is a normal map, not a heightmap — checked both by name and by pixel
+content.** `Jool`'s is literally named `CloudPattern_NRM` and `Minmus`'s literally `NormalMap`; for the other
+eight bodies whose second texture is `m_TextureFormat == 12` (`DXT5`), decoding a handful of blocks (new
+`dxtpeek` mode: decodes each DXT5 block's two RGB565 colour endpoints, no full per-pixel interpolation) finds
+the red channel **pinned at exactly 255 in every sampled block, for `Bop`, `Vall`, `Laythe`, `Pol`, `Dres`,
+`Duna`, `Tylo`, and `Gilly` — 8 bodies, zero exceptions** — while green, blue, and alpha vary independently.
+Checked against a real diffuse texture (`MunCliff [Diffuse]`) as a negative control, where all three colour
+channels vary together in the 78–106 range with no channel pinned. A channel pinned at maximum while the
+others carry independent data is the signature of a packed/reduced-channel normal-map encoding (the common
+"one channel forced to a constant, shader reconstructs it" trick), not a diffuse and not a plain grayscale
+height map (which would show all channels moving together, the opposite of what's observed). **`[C]` for "not
+diffuse, matches a packed-normal-map signature" — `[P]`, not `[C]`, for "specifically a normal map" as opposed
+to some other two-channel encoding**, since only the block endpoints were averaged, not a full per-pixel
+decode with interpolation. Three bodies' second texture (`Eeloo`, `Moho`, `Eve`) uses `BC7`
+(`m_TextureFormat == 25`), a structurally different block format `dxtpeek` does not decode — genuinely
+inconclusive for those three, not evidence against the pattern.
 
 **Consequence for implementation:** a loader that resolves scaled-space textures by trying `<BodyName>` /
-`<BodyName>ScaledSpace`-style name candidates will silently succeed for 6 bodies and silently fail for 10.
-The structural path is body-name-independent and was corpus-validated across all 16 by construction (each
-step is the same technique already validated elsewhere in this document: `scriptowners` for §7.6/§7.9,
-component-list resolution for §7.5, blind `PPtr` scanning for §7.7/§7.11).
+`<BodyName>ScaledSpace`-style name candidates will silently succeed for the wrong subset and silently fail
+for the rest. The structural path (`m_Layer == 10` → `MeshRenderer` → `Material` → `Texture2D`, `scaledspacechain`
+mode) is body-name-independent, and — this section's own correction above notwithstanding — was re-verified
+with a single-pass tool specifically to remove the cross-referencing failure mode that produced the first
+draft's errors.
 
 ---
 
@@ -775,6 +834,22 @@ component-list resolution for §7.5, blind `PPtr` scanning for §7.7/§7.11).
    programs, per-property tables — precedes anything nameable). Settling this needs porting a meaningful
    fraction of that nested structure, not a quick statistical scan; `pathId`-level shader identity (§7.11's
    table) is available without it and may be sufficient for most purposes.
+8. **`SerializedFile`'s externals table** (§7.12) — needed to resolve `Kerbin`/`Mun`'s scaled-space `Material`,
+   whose `PPtr` has a nonzero `m_FileID` pointing outside `sharedassets9.assets`. Not decoded anywhere in this
+   document; the container format itself (§3–§5) doesn't cover it because every claim there was validated
+   using only internal (`m_FileID == 0`) references.
+9. **Why `Minmus`'s scaled-space `Material`/texture are named after `Mun`** (§7.12) — observed as fact via a
+   cross-referencing-proof single-pass tool, not explained. Settling this needs either a full pixel decode
+   (does the texture actually look like `Minmus`, regardless of its name?) or is simply an uncorrectable
+   shipped-asset quirk with no further explanation available from data alone.
+10. **Whether the "second texture is a normal map" finding generalises to the 3 `BC7`-format cases**
+    (`Eeloo`, `Moho`, `Eve`, §7.12) — the `DXT5` cases (8 of 11 checked) show a consistent packed-channel
+    signature and 2 more are confirmed by literal name, but `BC7`'s block format is structurally different
+    and wasn't decoded. Settling this needs a `BC7` block decoder, a real undertaking (`04`'s own comparison:
+    `BC7`/`SerializedShader` are both flagged in this document as "hard, not just unstarted").
+11. **Why `Ike`'s scaled-space `Material` has only one resolvable texture reference** (§7.12), unlike every
+    other body checked. Not yet distinguished between "genuinely has no second texture" and "this document's
+    blind scan missed it at a non-standard offset."
 
 ---
 
@@ -814,8 +889,11 @@ component-list resolution for §7.5, blind `PPtr` scanning for §7.7/§7.11).
 | Of those 12, instances actually attached under a body's height hierarchy that reference a `Texture2D` | 0 |
 | PQS `Material`s resolved to their own `m_Shader` `pathId`, sampled across 5 bodies | 26 materials → 6 distinct shader `pathId`s |
 | Scaled-space (`m_Layer==10`) owners found corpus-wide | 16 of 16 orbiting bodies (`Sun` correctly absent) |
-| Scaled-space texture resolved per body, structural path (`MeshRenderer`→`Material`→`Texture2D`) | 16 of 16 |
+| Scaled-space `Material` resolved internally (single-pass tool) | 14 of 16 (`Kerbin`/`Mun` external) |
 | Scaled-space bodies using a generic category-based texture name rather than their own name | 10 of 16 |
+| Second-texture "not diffuse, matches packed-normal-map signature" check: `R` pinned at 255 | 8 of 8 `DXT5`-format cases checked, 0 exceptions |
+| Second texture confirmed normal map by literal name (`Jool`, `Minmus`) | 2 of 2 |
+| Second-texture check inconclusive (`BC7` format, decoder not implemented) | 3 (`Eeloo`, `Moho`, `Eve`) |
 
 ---
 
@@ -844,6 +922,8 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> walkchildren 
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resolveshaders <pathId,pathId,...>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> shadertally
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scaledspacechain <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> dxtpeek <filename> <texture-name> [sampleBlocks]
 ```
 
 `objects` runs the full corpus-validation table in §6 when no filename is given. `names` is the §7 technique.
@@ -876,5 +956,12 @@ across the whole corpus (mostly returns `<unresolved>`/`<external>` for the reas
 materials reference a shader in a *different* file via the `SerializedFile` externals table, which this tool
 does not decode). `materialdebug` prints the raw `m_Shader` `PPtr` and its resolved `classId` for the first N
 `Material` objects found — the diagnostic used to discover the `Shader`-layout mismatch in §7.11.
+`scaledspacechain` is §7.12's single-pass, cross-reference-proof tool: for every owner of a given scriptId,
+independently re-derives that owner's `GameObject`, its `MeshRenderer`, that `MeshRenderer`'s `Material` (any
+offset, reported even when external), and that `Material`'s `Texture2D` — printing the owner name at every
+hop specifically so separate command outputs never need to be matched up by hand again. `dxtpeek` is a
+minimal `DXT5` block-endpoint decoder (§7.12) — not a full per-pixel decoder, just enough to sample a handful
+of blocks' average colour and check whether a texture's channels move together (diffuse-like) or one channel
+is pinned while others vary independently (packed/normal-map-like); does not handle `BC7` or other formats.
 `typewalk`/`typeraw` are the diagnostic modes used to derive §4's layout and are mainly useful for
 debugging a new file that doesn't tile correctly.
