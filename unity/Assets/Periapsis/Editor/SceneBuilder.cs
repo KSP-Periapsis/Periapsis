@@ -24,6 +24,7 @@ namespace Periapsis.Editor
                 Directory.CreateDirectory(ScenesDir);
 
             BuildPathPickerScene();
+            BuildLoadingScene();
             BuildPartsViewerScene();
             BuildFreePlayScene();
             UpdateBuildSettings();
@@ -146,17 +147,41 @@ namespace Periapsis.Editor
             Debug.Log($"[Periapsis] Created FreePlay scene: {path}");
         }
 
+        /// <summary>
+        /// Loading: pre-loads textures on background threads while showing a progress bar,
+        /// then transitions to FreePlay with assets already available.
+        /// </summary>
+        private static void BuildLoadingScene()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            var path = Path.Combine(ScenesDir, "LoadingScene.unity");
+
+            EnsureEventSystem();
+
+            // Create ContentRootService so it exists for LoadingSceneManager.
+            // This ensures ContentRootService.Instance is never null when LoadingScene loads.
+            var serviceGo = new GameObject("ContentRootService");
+            serviceGo.AddComponent<ContentRootService>();
+
+            var managerGo = new GameObject("LoadingManager");
+            managerGo.AddComponent<LoadingSceneManager>();
+
+            EditorSceneManager.SaveScene(scene, path);
+            Debug.Log($"[Periapsis] Created LoadingScene: {path}");
+        }
+
         private static void UpdateBuildSettings()
         {
             var buildScenes = new[]
             {
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PathPicker.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "LoadingScene.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "FreePlay.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → FreePlay, PartsViewer");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → FreePlay → PartsViewer");
         }
 
         private static void EnsureEventSystem()

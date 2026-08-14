@@ -51,9 +51,11 @@ namespace Periapsis.UnityIntegration
                       $"demo={Roots.DemoRoot ?? "(not found)"}, " +
                       $"install={Roots.InstallRoot ?? "(none)"}");
 
-            // Check if install path changed and invalidate cache if needed
+            // Check if install path changed and invalidate cache if needed.
             var newPath = Settings?.InstallPath;
-            if (oldPath != newPath && CacheManager != null)
+            if (!string.IsNullOrEmpty(oldPath) && !string.IsNullOrEmpty(newPath) &&
+                oldPath != newPath &&
+                CacheManager != null)
             {
                 Debug.Log($"[Periapsis] Install path changed, clearing cache");
                 CacheManager.ClearCache();
