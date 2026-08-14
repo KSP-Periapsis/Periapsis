@@ -300,6 +300,8 @@ namespace Periapsis.UnityIntegration
 
             var seen = new HashSet<int>();
             var bodyStats = new Dictionary<int, (string name, float trueR, float extR, float lodBlend)>();
+            // Two-pass sizing: collect raw exaggerated radii first, then cap moons.
+            var rawRadii = new Dictionary<int, float>();
             foreach (var body in frame.Bodies)
             {
                 seen.Add(body.Id);
@@ -315,8 +317,15 @@ namespace Periapsis.UnityIntegration
                 var displayPos = DisplayScale.GetBodyDisplayPosition(
                     body.Id, world, origin, displayPositions);
 
-                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats);
+                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats, rawRadii);
             }
+
+            // Post-process: cap moon exaggeration so no moon ever grows larger than half its parent planet's exaggerated size.
+            ApplyMoonRadiusCap(rawRadii, world);
+
+            // Fix up stats entries that were altered by moon capping.
+            foreach (var kv in rawRadii)
+                bodyStats[kv.Key] = (bodyStats[kv.Key].name, bodyStats[kv.Key].trueR, kv.Value, bodyStats[kv.Key].lodBlend);
 
             // Feed debug overlay per-body LOD stats.
             if (debugOverlay != null && bodyStats.Count > 0)
@@ -393,7 +402,8 @@ namespace Periapsis.UnityIntegration
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
             BodyLodTier tier, bool isMoonOfFocused, float cameraDistance,
-            Dictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
+            Dictionary<int, (string name, float trueR, float extR, float lodBlend)> stats,
+            Dictionary<int, float> rawRadii)
         {
             var go = display.GameObject;
             if (go == null) return;
@@ -406,12 +416,15 @@ namespace Periapsis.UnityIntegration
             switch (tier)
             {
                 case BodyLodTier.System:
+                    // Planets always visible. Only non-focused moons are hidden.
                     visible = !isAnyMoon || isMoonOfFocused;
                     break;
                 default:
+                    // Close/SOI tiers — all bodies visible.
                     visible = true;
                     break;
             }
+
             go.SetActive(visible);
             if (!visible) return;
 
@@ -423,17 +436,13 @@ namespace Periapsis.UnityIntegration
                 var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
 
-                // Moons get a tighter exaggeration cap — never larger than half the exaggerated radius
-                // of their parent body, preventing moons from appearing bigger than planets.
-                float cappedMult = effectiveMult;
-                if (isAnyMoon)
-                    cappedMult *= 0.6f;
-
+                // Compute raw exaggerated radius (moon capping happens in ApplyMoonRadiusCap).
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
-                    effectiveFrac, cappedMult, maxExaggerationDistance);
+                    effectiveFrac, effectiveMult, maxExaggerationDistance);
 
-                go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
+                // Store raw exaggerated radius for moon capping post-process.
+                rawRadii[body.Id] = exaggeratedRadius;
 
                 // Moons stay fully textured — no flat-color blend.
                 var lodBlend = isAnyMoon ? 0f : Mathf.Clamp01(
@@ -448,6 +457,31 @@ namespace Periapsis.UnityIntegration
 
                 // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
                 go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+            }
+        }
+
+        /// <summary>Cap moon exaggeration relative to parent planet sizes.</summary>
+        private void ApplyMoonRadiusCap(Dictionary<int, float> rawRadii, Sim.World.World world)
+        {
+            foreach (var b in world.Bodies)
+            {
+                if (!b.ParentId.HasValue || !rawRadii.TryGetValue(b.Id, out var rad))
+                    continue;
+
+                var parentRad = rawRadii.GetValueOrDefault(b.ParentId.Value, 0f);
+                if (parentRad <= 0f) continue;
+
+                // Cap: moon never exceeds half the exaggerated size of its parent.
+                var limit = parentRad * 0.5f;
+                if (rad > limit)
+                {
+                    rawRadii[b.Id] = limit;
+
+                    // Rescale the GameObject's transform to reflect the capped size.
+                    _bodies.TryGetValue(b.Id, out var display);
+                    if (display?.GameObject != null)
+                        display.GameObject.transform.localScale = Vector3.one * limit * 2f;
+                }
             }
         }
 
