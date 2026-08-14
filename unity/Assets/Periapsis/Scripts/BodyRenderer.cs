@@ -436,13 +436,14 @@ namespace Periapsis.UnityIntegration
                 if (moonSizeFactor < 1f)
                     exaggeratedRadius *= moonSizeFactor;
 
-                // Debug: print raw values once per body type (uncomment one case below).
-                /*
-                int _debugId = body.Id;
-                if (_debugId == 5 || _debugId == 6) UnityEngine.Debug.LogFormat(
-                    "Body [{0}] trueR={1:F2} frac={2:F3} mult={3:F1} dist={4:F0} extR={5:F2} scale={6:F2}",
-                    body.Id, trueDisplayRadius, effectiveFrac, effectiveMult, cameraDistance, exaggeratedRadius, go.transform.localScale.x);
-                */
+                // Debug: print values for Kerbin (5) and Mun (6) every 60 frames.
+                if ((body.Id == 5 || body.Id == 6) && Time.frameCount % 60 == 0)
+                {
+                    UnityEngine.Debug.LogFormat(
+                        "Body [{0}] isMoon={1} trueR={2:F2} frac={3:F3} mult={4:F1} dist={5:F0} extR={6:F2} scale={7:F2}",
+                        body.Id, IsMoon(body.Id), trueDisplayRadius, effectiveFrac, effectiveMult, 
+                        cameraDistance, exaggeratedRadius, go.transform.localScale.x);
+                }
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
