@@ -40,17 +40,17 @@ The `fraction` and `maxMultiplier` values depend on the LOD tier, with smooth in
 | Tier | fraction | maxMultiplier | Behaviour |
 |------|----------|---------------|-----------|
 | Close | 0 | 1 | True scale, textured — original geometry |
-| SOI | 0.002 | 8 | Focused body at true scale; moons get up to 8× |
-| System | 0.005 | 30 | All bodies enlarged; Sun capped at 30× (preserves planet proportions) |
+| SOI | 0.02 | 80 | Focused body at true scale; moons get up to 80× |
+| System | 0.05 | 300 | All bodies enlarged; Sun capped at 300× (preserves planet proportions) |
 
 **Why these values work:**
 
 At System tier, distance = 15 000:
-- `minRadius = 75` units
-- Kerbin (6.4) → clamped to 75 (11.7×) — visible, ~8.7 pixels
-- Mun (2.0) → clamped to 75 (37.5× → capped at 30× = 60) — visible, ~7 pixels
-- Sun (69.6) → clamped to 75 (1.08×) — barely exaggerated, still proportional
-- Eeloo (3.4) → capped at 30× = 102 — visible
+- `minRadius = 750` units
+- Kerbin (6.4) → power-law exaggerated to ~1090 (power-law preserves proportionality vs linear clamp)
+- Mun (2.0) → exaggerated to ~145 (smaller than Kerbin, preserving ordering)
+- Sun (69.6) → exaggerated to ~100 (minimal exaggeration, stays dominant but not absurd)
+- Eeloo (3.4) → exaggerated to ~120 — visible as distinct disc
 
 At System tier, distance = 80 000:
 - `minRadius = 400` units

@@ -39,10 +39,10 @@ namespace Periapsis.UnityIntegration
 
         [Header("LOD")]
         [Tooltip("Camera distance multiplier for the close/SOI boundary (× body display radius).")]
-        public float closeLodMultiplier = 4.5f;
+        public float closeLodMultiplier = 15f;
 
-        [Tooltip("Camera distance multiplier for the SOI/system boundary (× body display radius).")]
-        public float soiLodMultiplier = 9f;
+        [Tooltip("Camera distance multiplier for the SOI/system boundary (× body display radius). Moons hidden at System tier.")]
+        public float soiLodMultiplier = 100f;
 
         [Header("Size Exaggeration")]
         [Tooltip("Minimum screen fraction for bodies at System tier. Higher → larger minimum size.")]

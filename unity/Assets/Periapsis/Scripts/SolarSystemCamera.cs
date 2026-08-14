@@ -36,13 +36,13 @@ namespace Periapsis.UnityIntegration
 
         [Header("Input")]
         public float rotateSpeed = 3f;
-        public float zoomSpeed = 50f;
+        public float zoomSpeed = 150f;
 
         [Tooltip("Keyboard look-around speed (degrees/sec) for arrow keys / WASD.")]
         public float moveSpeed = 60f;
 
         [Tooltip("Keyboard zoom speed (fraction of current distance per second) for Page Up/Down or Q/E.")]
-        public float keyboardZoomSpeed = 1f;
+        public float keyboardZoomSpeed = 10f;
 
         [Header("Double-click focus")]
         [Tooltip("Max seconds between clicks to count as a double-click.")]
