@@ -189,10 +189,16 @@ public sealed class BodyTextureCatalog
         if (rawBytes == null)
             return null;
 
-        // BC4 needs software decode to RGBA32
+        // BC4 and BC7 need software decode to RGBA32
         if (entry.TextureFormat == UnityTextureFormat.BC4)
         {
             var rgba = BlockDecoders.DecodeBC4(rawBytes, entry.Width, entry.Height);
+            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat);
+        }
+
+        if (entry.TextureFormat == UnityTextureFormat.BC7)
+        {
+            var rgba = BlockDecoders.DecodeBC7(rawBytes, entry.Width, entry.Height);
             return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat);
         }
 

@@ -183,3 +183,7 @@ See **`SANDBOX.md`** for free-play sandbox (F1–F5 **complete**).
 See **`UNITY.md`** for Unity integration & content-root plan (install **read in place**; no wholesale copy).  
 **U1 done:** engine-agnostic content roots live in `data/Content/` — resolve demo `content/`, optional reference install (validated via `GameData`), user settings under `%AppData%/Periapsis/content-root.json`. Headless: `--install`, `--demo-only`, `--print-content-roots` (see `data/README.md`).  
 See **`NEXT.md`** for the active implementer brief.
+
+## License
+
+Apache-2.0. See [ADR-005](docs/07-architecture-decisions.md) for the rationale.

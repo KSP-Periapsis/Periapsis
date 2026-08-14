@@ -42,7 +42,7 @@ namespace Periapsis.UnityIntegration
         public float moveSpeed = 60f;
 
         [Tooltip("Keyboard zoom speed (fraction of current distance per second) for Page Up/Down or Q/E.")]
-        public float keyboardZoomSpeed = 10f;
+        public float keyboardZoomSpeed = 2.5f;
 
         [Header("Double-click focus")]
         [Tooltip("Max seconds between clicks to count as a double-click.")]
@@ -60,6 +60,9 @@ namespace Periapsis.UnityIntegration
     
         private float _lastLeftClickTime = -10f;
         private Vector2 _lastLeftClickPos;
+
+        /// <summary>Minimum zoom distance — clamped to the focused body's display radius so you can't go below the surface.</summary>
+        float MinDistance => Mathf.Max(FocusedBodyDisplayRadius, 0.01f);
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -118,12 +121,13 @@ namespace Periapsis.UnityIntegration
                 pitch = Mathf.Clamp(pitch, -85f, 85f);
             }
 
-            // Scroll to zoom (proportional to distance).
+            // Scroll to zoom (proportional to distance, with extra damping up close).
             var scroll = mouse.scroll.y.ReadValue();
             if (Mathf.Abs(scroll) > 0.01f)
             {
-                distance -= scroll * 0.01f * zoomSpeed * Mathf.Max(1f, distance * 0.01f);
-                distance = Mathf.Clamp(distance, 0.5f, 1e6f);
+                float closeDamping = distance < 5f ? distance / 5f : 1f;
+                distance -= scroll * 0.01f * zoomSpeed * Mathf.Max(1f, distance * 0.01f) * closeDamping;
+                distance = Mathf.Clamp(distance, MinDistance, 1e6f);
             }
 
             // Double-click a body or the vessel to focus it directly.
@@ -173,8 +177,8 @@ namespace Periapsis.UnityIntegration
                 if (keyboard.qKey.isPressed || keyboard.pageDownKey.isPressed) zoomDir += 1f;
                 if (zoomDir != 0f)
                 {
-                    distance *= 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime;
-                    distance = Mathf.Clamp(distance, 0.5f, 1e6f);
+                    distance *= 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * Mathf.Clamp(distance / 5f, 0.25f, 1f);
+                    distance = Mathf.Clamp(distance, MinDistance, 1e6f);
                 }
             }
         }
@@ -282,6 +286,9 @@ namespace Periapsis.UnityIntegration
 
             _camera.transform.position = offset;
             _camera.transform.LookAt(Vector3.zero);
+
+            // Scale near clip with distance so close-up views don't clip the surface.
+            _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
         }
     }
 }

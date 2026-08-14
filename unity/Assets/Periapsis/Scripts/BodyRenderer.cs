@@ -257,25 +257,25 @@ namespace Periapsis.UnityIntegration
         {
             // The star (id=1) — no surface texture, keep procedural
             // Inner planets
-            { 2, new[] { "MohoScaledSpace" } },           // the inner scorched world
-            { 3, new[] { "EveScaledSpace" } },            // the veiled world
-            { 4, new[] { "GillyScaledSpace" } },          // the veiled world's captured moon
+            { 2, new[] { "moho01" } },
+            { 3, new[] { "Eve2_00" } },
+            { 4, new[] { "evemoon100" } },
             // Home body system
-            { 5, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },  // the home body
-            { 6, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },  // the home body's major moon
-            { 7, new[] { "Minmus [Diffuse]" } },          // the home body's minor moon
+            { 5, new[] { "KerbinScaledSpace300" } },
+            { 6, new[] { "NewMunSurfaceMapDiffuse" } },
+            { 7, new[] { "NewMunSurfaceMap00" } }, // anomalous: reuses Mun's scaled-space texture
             // Outer planets
-            { 8, new[] { "DunaScaledSpace" } },           // the rust world
-            { 9, new[] { "ikeGround_diffuse" } },         // the rust world's moon
-            { 10, new[] { "DresScaledSpace" } },          // the lone belt world
-            { 11, new[] { "JoolScaledSpace" } },          // the outer gas giant
+            { 8, new[] { "Duna [Albedo]" } },
+            { 9, new[] { "desertplanetmoon00" } },
+            { 10, new[] { "dwarfplanet100" } },
+            { 11, new[] { "CloudPattern_low" } },
             // Gas giant's moons
-            { 12, new[] { "laytheSand_diffuse" } },       // the ocean moon
-            { 13, new[] { "VallScaledSpace" } },          // the ice moon
-            { 14, new[] { "TyloScaledSpace" } },          // the great moon
-            { 15, new[] { "BopScaledSpace" } },           // the tumbling moon
-            { 16, new[] { "PolScaledSpace" } },           // the polar moon
-            { 17, new[] { "EelooScaledSpace" } },         // the far world
+            { 12, new[] { "newoceanmoon00" } },
+            { 13, new[] { "gp1icemoon00" } },
+            { 14, new[] { "rockyMoon00" } },
+            { 15, new[] { "gp1minormoon100" } },
+            { 16, new[] { "gp1minormoon200" } },
+            { 17, new[] { "snowydwarfplanet00" } },
         };
 
         void LateUpdate()
@@ -671,9 +671,15 @@ namespace Periapsis.UnityIntegration
             }
             else if (bodyId == 3)
             {
-                // Moon-like: grey with darker patches.
+                // Eve-like: deep purple/magenta.
                 baseColor = new Color(0.6f, 0.6f, 0.6f);
                 patchColor = new Color(0.35f, 0.35f, 0.38f);
+            }
+            else if (bodyId == 7)
+            {
+                // Minmus: mint-green surface.
+                baseColor = new Color(0.55f, 0.78f, 0.65f);
+                patchColor = new Color(0.4f, 0.65f, 0.5f);
             }
             else
             {
