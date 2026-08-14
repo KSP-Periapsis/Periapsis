@@ -422,8 +422,14 @@ namespace Periapsis.UnityIntegration
 
             go.transform.localPosition = displayPosition;
 
-            // All bodies always visible — moons are never hidden.
-            var visible = true;
+            // Visibility per tier: moons hidden beyond ~120 units for clarity at system view.
+            var isAnyMoon = IsMoon(body.Id);
+            bool visible;
+            if (isAnyMoon && cameraDistance > 120f)
+                visible = false;
+            else
+                visible = true;
+
             go.SetActive(visible);
             if (!visible) return;
 
@@ -442,15 +448,6 @@ namespace Periapsis.UnityIntegration
                 // Apply moon reduction AFTER power-law to guarantee moons stay half size.
                 if (moonSizeFactor < 1f)
                     exaggeratedRadius *= moonSizeFactor;
-
-                // Debug: print values for Kerbin (5) and Mun (6) every 60 frames.
-                if ((body.Id == 5 || body.Id == 6) && Time.frameCount % 60 == 0)
-                {
-                    UnityEngine.Debug.LogFormat(
-                        "Body [{0}] isMoon={1} trueR={2:F2} frac={3:F3} mult={4:F1} dist={5:F0} extR={6:F2} scale={7:F2}",
-                        body.Id, IsMoon(body.Id), trueDisplayRadius, effectiveFrac, effectiveMult, 
-                        cameraDistance, exaggeratedRadius, go.transform.localScale.x);
-                }
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
