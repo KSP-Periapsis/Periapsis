@@ -36,6 +36,9 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Alpha multiplier for dimmed orbit lines (SOI tier, non-focused bodies).")]
         public float dimmedOrbitAlpha = 0.2f;
 
+        // BodyRenderer reference to read maxExaggerationDistance.
+        private BodyRenderer _bodyRenderer;
+
         private readonly Dictionary<int, LineRenderer> _bodyLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselLines = new();
 
@@ -124,8 +127,10 @@ namespace Periapsis.UnityIntegration
                 if (!visible) continue;
 
                 // Scale line width inversely with distance so visual thickness stays
-                // ~constant on screen. At distance=100 → ~2px wide; at 200 → ~4px, etc.
-                var lineWorldWidth = bodyOrbitWidth * 2f * cameraDistance / 100f;
+                // ~constant on screen. Capped at maxExaggerationDistance to prevent
+                // lines from getting absurdly thick at extreme zoom-out.
+                var effectiveDist = Mathf.Min(cameraDistance, _bodyRenderer?.maxExaggerationDistance ?? 3000f);
+                var lineWorldWidth = bodyOrbitWidth * 2f * effectiveDist / 100f;
                 line.startWidth = lineWorldWidth;
                 line.endWidth = lineWorldWidth;
 
