@@ -24,6 +24,10 @@ namespace Periapsis.UnityIntegration
     /// <see cref="PlaceholderRenderer"/>.
     /// Uses real textures from the reference install when available (via BodyTextureLoader),
     /// falling back to procedural textures for bodies without a real match.
+    /// At close range bodies render at true linear scale (× Factor). At greater distances
+    /// sizes are exaggerated so planets remain visible discs rather than sub-pixel dots.
+    /// Exaggerated representations switch from textured to distinct flat colours via
+    /// <see cref="BodyLOD"/> shader to avoid stretched-texture artefacts.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class BodyRenderer : MonoBehaviour
@@ -40,11 +44,95 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Camera distance multiplier for the SOI/system boundary (× body display radius).")]
         public float soiLodMultiplier = 9f;
 
+        [Header("Size Exaggeration")]
+        [Tooltip("Minimum screen fraction for bodies at System tier. Higher → larger minimum size.")]
+        public float systemFraction = 0.05f;
+
+        [Tooltip("Maximum exaggeration multiplier at System tier (capped, preserves small-body ratios).")]
+        public float systemMaxMultiplier = 300f;
+
+        [Tooltip("Minimum screen fraction for bodies at SOI tier.")]
+        public float soiFraction = 0.02f;
+
+        [Tooltip("Maximum exaggeration multiplier at SOI tier.")]
+        public float soiMaxMultiplier = 80f;
+
+        // Boundary blending zone (fraction of threshold range).
+        [Tooltip("Blending margin near tier boundaries (as fraction of the boundary distance).")]
+        public float tierBlendMargin = 0.2f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
         private float _previousDistance = -1f;
         private int _previousFocusBodyId = -2;
+
+        #region Body colour palette
+
+        /// <summary>Distinct flat colours for every known body, keyed by body ID.</summary>
+        private static readonly Dictionary<int, Color> BodyColors = new()
+        {
+            { 1, new Color(1f, 0.85f, 0.4f) },     // Sun — warm yellow
+            { 2, new Color(0.55f, 0.47f, 0.35f) }, // Moho — dark tan
+            { 3, new Color(0.67f, 0.36f, 0.82f) }, // Eve — purple
+            { 4, new Color(0.63f, 0.50f, 0.44f) }, // Gilly — grey-brown
+            { 5, new Color(0.27f, 0.53f, 0.80f) }, // Kerbin — blue-green
+            { 6, new Color(0.69f, 0.69f, 0.69f) }, // Mun — light grey
+            { 7, new Color(0.88f, 0.91f, 0.94f) }, // Minmus — ice white
+            { 8, new Color(0.80f, 0.40f, 0.27f) }, // Duna — rust red
+            { 9, new Color(0.56f, 0.44f, 0.38f) }, // Ike — dark brown
+            {10, new Color(0.63f, 0.63f, 0.56f) }, // Dres — olive grey
+            {11, new Color(0.53f, 0.67f, 0.27f) }, // Jool — olive green
+            {12, new Color(0.33f, 0.53f, 0.73f) }, // Laythe — ocean blue
+            {13, new Color(0.78f, 0.85f, 0.91f) }, // Vall — ice blue
+            {14, new Color(0.75f, 0.66f, 0.53f) }, // Tylo — tan
+            {15, new Color(0.44f, 0.38f, 0.31f) }, // Bop — dark grey
+            {16, new Color(0.82f, 0.78f, 0.63f) }, // Pol — pale yellow
+            {17, new Color(0.85f, 0.82f, 0.75f) }, // Eeloo — pale cream
+        };
+
+        #endregion
+
+        #region Pure functions
+
+        /// <summary>
+        /// Compute exaggerated display radius using power-law interpolation between
+        /// trueDisplayRadius and targetMinRadius. Smaller bodies get relatively more
+        /// exaggeration while larger bodies stay closer to true scale. This preserves
+        /// planet-vs-moon ratios that a simple linear clamp would destroy.
+        /// </summary>
+        public static float ComputeExaggeratedRadius(
+            float trueDisplayRadius,
+            float cameraDistance,
+            float fraction,
+            float maxPower)
+        {
+            var targetMinRadius = cameraDistance * fraction;
+            if (targetMinRadius <= trueDisplayRadius)
+                return trueDisplayRadius;
+
+            // Interpolate using sqrt: sqrt(trueR/maxR) maps [0,max] → [0,1],
+            // then invert via pow(power, ...) to map back to radius space.
+            // Larger bodies get less relative exaggeration, preserving ordering.
+            var sqrtBase = Mathf.Sqrt(maxPower);  // √(maxPower)
+            var norm = Mathf.Sqrt(Mathf.Max(0f, trueDisplayRadius / maxPower));
+            var invNorm = Mathf.Pow(sqrtBase, 1.0f - norm);
+            var result = Mathf.Min(targetMinRadius, maxPower * invNorm);
+
+            return Mathf.Max(result, trueDisplayRadius);
+        }
+
+        /// <summary>
+        /// Get the distinct flat colour for a body by ID. Falls back to white for unknown IDs.
+        /// </summary>
+        public static Color GetBodyColor(int bodyId)
+        {
+            if (BodyColors.TryGetValue(bodyId, out var color))
+                return color;
+            return Color.white;
+        }
+
+        #endregion
 
         /// <summary>
         /// Pure tier computation — no side effects. Both BodyRenderer and OrbitLineRenderer
@@ -120,6 +208,7 @@ namespace Periapsis.UnityIntegration
         {
             _host = GetComponent<DemoFreePlayHost>();
             _sunLight = FindFirstObjectByType<Light>();
+            _camera = GetComponent<SolarSystemCamera>();
         }
 
         /// <summary>
@@ -201,6 +290,7 @@ namespace Periapsis.UnityIntegration
             var tier = CurrentLodTier;
 
             var seen = new HashSet<int>();
+            var bodyStats = new Dictionary<int, (string name, float trueR, float extR, float lodBlend)>();
             foreach (var body in frame.Bodies)
             {
                 seen.Add(body.Id);
@@ -216,8 +306,12 @@ namespace Periapsis.UnityIntegration
                 var displayPos = DisplayScale.GetBodyDisplayPosition(
                     body.Id, world, origin, displayPositions);
 
-                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance);
+                UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats);
             }
+
+            // Feed debug overlay per-body LOD stats.
+            if (debugOverlay != null && bodyStats.Count > 0)
+                debugOverlay.UpdateBodyLodStats(bodyStats);
 
             UpdateSunLightDirection(displayPositions);
 
@@ -254,19 +348,12 @@ namespace Periapsis.UnityIntegration
             // screen-space position, not a collider — see FocusTarget).
             FocusTarget.EnsureOn(go, body.Id);
 
-            // Material: unlit emissive for root (sun), lit standard for planets.
-            Material mat;
-            if (isRoot)
-            {
-                mat = new Material(Shader.Find("Unlit/Color"));
-                mat.color = new Color(1f, 0.85f, 0.3f);
-                ApplyTexture(mat, body.Id, isSun: true);
-            }
-            else
-            {
-                mat = new Material(Shader.Find("Standard"));
-                ApplyTexture(mat, body.Id, isSun: false);
-            }
+            // Material: BodyLOD shader handles textured ↔ flat-color blend.
+            Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
+            var mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
+            ApplyTexture(mat, body.Id, isSun: isRoot);
+            mat.SetColor("_FlatColor", GetBodyColor(body.Id));
+            mat.SetFloat("_LodBlend", 0f); // Start fully textured
 
             var renderer = go.GetComponent<Renderer>();
             if (renderer != null)
@@ -296,7 +383,8 @@ namespace Periapsis.UnityIntegration
         }
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
-            BodyLodTier tier, bool isMoonOfFocused, float cameraDistance)
+            BodyLodTier tier, bool isMoonOfFocused, float cameraDistance,
+            Dictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
         {
             var go = display.GameObject;
             if (go == null) return;
@@ -308,17 +396,121 @@ namespace Periapsis.UnityIntegration
             go.SetActive(visible);
             if (!visible) return;
 
-            // Scale: pure linear — DisplayScale.ComputeDisplayRadius returns radius × Factor, no clamping.
+            // Scale: compute exaggerated radius based on tier parameters.
             var r = body.RadiusMetres;
             if (float.IsFinite(r) && r > 0)
             {
-                var displayRadius = DisplayScale.ComputeDisplayRadius(r);
-                go.transform.localScale = Vector3.one * displayRadius * 2f;
+                var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
+                var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
+                var effectiveMult = GetEffectiveMaxMultiplier(tier);
+                var exaggeratedRadius = ComputeExaggeratedRadius(
+                    trueDisplayRadius, cameraDistance,
+                    effectiveFrac, effectiveMult);
+
+                go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
+
+                // Set _LodBlend: 0 = fully textured, 1 = fully flat.
+                // Blend starts at trueRadius and completes at 2 × trueRadius.
+                var lodBlend = trueDisplayRadius > 0f
+                    ? Mathf.InverseLerp(trueDisplayRadius, trueDisplayRadius * 2f, exaggeratedRadius)
+                    : 0f;
+                display.Material.SetFloat("_LodBlend", lodBlend);
+
+                // Collect per-body stats for DebugOverlay.
+                if (stats != null)
+                    stats[body.Id] = (body.Name ?? $"#{body.Id}", trueDisplayRadius, exaggeratedRadius, lodBlend);
+
+                // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
+                go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+            }
+        }
+
+        /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
+        private float GetEffectiveFraction(BodyLodTier tier, bool isMoonOfFocused)
+        {
+            var val = tier switch
+            {
+                BodyLodTier.Close => 0f,
+                BodyLodTier.Soi => soiFraction,
+                BodyLodTier.System => systemFraction,
+                _ => systemFraction
+            };
+
+            // Moons at SOI tier get slightly more exaggeration to stand out.
+            if (isMoonOfFocused && tier == BodyLodTier.Soi)
+                val *= 1.5f;
+
+            // Blend between adjacent tiers when crossing boundaries.
+            return BlendValue(val, GetPrevTierValue(tier, CurrentLodTier, isMoonOfFocused), tier);
+        }
+
+        /// <summary>Get effective max multiplier parameter for the current tier with smooth interpolation.</summary>
+        private float GetEffectiveMaxMultiplier(BodyLodTier tier)
+        {
+            var val = tier switch
+            {
+                BodyLodTier.Close => 1f,
+                BodyLodTier.Soi => soiMaxMultiplier,
+                BodyLodTier.System => systemMaxMultiplier,
+                _ => systemMaxMultiplier
+            };
+
+            return BlendValue(val, GetPrevTierValue(tier, CurrentLodTier, false), tier);
+        }
+
+        /// <summary>Pick the value to blend FROM based on the other tier.</summary>
+        private float GetPrevTierValue(BodyLodTier primary, BodyLodTier prev, bool isMoon)
+        {
+            var p = primary != prev ? prev : FindAdjacentTier(primary);
+            switch (p)
+            {
+                case BodyLodTier.Close: return 0f;
+                case BodyLodTier.Soi: return (isMoon ? 1.5f : 1f) * soiFraction;
+                default: return systemFraction;
+            }
+        }
+
+        private static BodyLodTier FindAdjacentTier(BodyLodTier self)
+        {
+            return self switch { BodyLodTier.Close => BodyLodTier.Soi, BodyLodTier.System => BodyLodTier.Soi, _ => BodyLodTier.Close };
+        }
+
+        /// <summary>Interpolate tween-tier values near tier boundaries using a blending margin.</summary>
+        private float BlendValue(float currentVal, float prevVal, BodyLodTier tier)
+        {
+            if (_previousDistance < 0f || CurrentLodTier == tier)
+                return currentVal;
+
+            var bodyRadius = _camera?.FocusedBodyDisplayRadius ?? 0f;
+            if (bodyRadius <= 0f) return currentVal;
+
+            var currDist = _camera?.distance ?? _previousDistance;
+            float start, end;
+
+            switch (tier)
+            {
+                case BodyLodTier.Close:
+                    end = closeLodMultiplier * bodyRadius;
+                    start = Mathf.Max(end * 0.8f, end * (1f - tierBlendMargin));
+                    break;
+                case BodyLodTier.Soi:
+                    start = closeLodMultiplier * bodyRadius * (1f + tierBlendMargin);
+                    end = soiLodMultiplier * bodyRadius * (1f - tierBlendMargin);
+                    break;
+                default: // System
+                    start = soiLodMultiplier * bodyRadius * (1f + tierBlendMargin);
+                    end = Mathf.Max(start * 1.05f, start + bodyRadius);
+                    break;
             }
 
-            // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
-            go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+            if (end <= start) return currentVal;
+
+            var t = Mathf.InverseLerp(start, end, currDist);
+            return Mathf.Lerp(prevVal, currentVal, t);
         }
+
+        // Cached camera reference to avoid repeated GetComponent calls.
+        private SolarSystemCamera _camera;
 
         /// <summary>
         /// Points the scene's directional light so it shines from the Sun's rendered position

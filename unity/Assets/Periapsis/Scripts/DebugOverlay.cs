@@ -1,26 +1,41 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Optional on-screen debug text: UT, vessel count, body count.
+    /// Optional on-screen debug text: UT, vessel count, body count, LOD stats.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class DebugOverlay : MonoBehaviour
     {
         private DemoFreePlayHost _host;
 
+        // Cached body exaggeration data from BodyRenderer
+        private readonly Dictionary<int, (string name, float trueR, float extR, float lodBlend)> _bodyLodStats = new();
+
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
         }
 
+        /// <summary>Receive per-body LOD stats from BodyRenderer each frame.</summary>
+        internal void UpdateBodyLodStats(IReadOnlyDictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
+        {
+            lock (_bodyLodStats)
+            {
+                _bodyLodStats.Clear();
+                foreach (var kv in stats)
+                    _bodyLodStats[kv.Key] = kv.Value;
+            }
+        }
+
         void OnGUI()
         {
-            var frame = _host.LastFrame;
+            var frame = _host?.LastFrame;
             if (frame == null) return;
 
-            GUILayout.BeginArea(new Rect(10, 10, 420, 200));
+            GUILayout.BeginArea(new Rect(10, 10, 520, frame.Bodies.Count > 8 ? 380f : 200f));
             GUILayout.Label($"UT: {frame.UniversalTime:F1} s");
             GUILayout.Label($"Bodies: {frame.Bodies.Count}");
             GUILayout.Label($"Vessels: {frame.Vessels.Count}");
@@ -30,6 +45,21 @@ namespace Periapsis.UnityIntegration
             GUILayout.Label($"LOD Tier: {GetTierLabel()}");
             GUILayout.Label($"Camera dist: {_cameraDistance:F0}   Body radius: {_bodyDisplayRadius:F1}");
             GUILayout.Label($"Close ≤ {_closeThreshold:F0}   SOI ≤ {_soiThreshold:F0}");
+
+            // Per-body exaggeration stats
+            List<(string name, float trueR, float extR, float lodBlend)> statsSnapshot;
+            lock (_bodyLodStats) statsSnapshot = new(_bodyLodStats.Values);
+
+            if (statsSnapshot.Count > 0)
+            {
+                GUILayout.Space(4);
+                GUILayout.Label("Body LOD Stats:");
+                foreach (var (name, trueR, extR, lb) in statsSnapshot)
+                {
+                    GUILayout.Label($"  {name,-8} true={trueR,6:F2} ext={extR,6:F2} ratio={extR / Mathf.Max(trueR, 0.001f),5:F1}×  blend={lb:F2}");
+                }
+            }
+
             GUILayout.EndArea();
         }
 
