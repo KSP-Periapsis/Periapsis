@@ -21,11 +21,11 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Number of sample points per orbit path.")]
         public int samplesPerOrbit = 128;
 
-        [Tooltip("Line width for body orbits.")]
-        public float bodyOrbitWidth = 0.5f;
+        [Tooltip("Screen-space width of body orbit lines in pixels when viewed normally. Scales automatically with distance.")]
+        public float bodyOrbitWidth = 2f;
 
-        [Tooltip("Line width for vessel orbits.")]
-        public float vesselOrbitWidth = 0.3f;
+        [Tooltip("Screen-space width of vessel orbit lines in pixels when viewed normally. Scales automatically with distance.")]
+        public float vesselOrbitWidth = 1.5f;
 
         [Tooltip("Color for body orbit lines.")]
         public Color bodyOrbitColor = new Color(0.4f, 0.6f, 1f, 0.6f);
@@ -122,6 +122,12 @@ namespace Periapsis.UnityIntegration
                 var line = GetOrCreateLine(_bodyLines, body.Id, bodyOrbitWidth, bodyOrbitColor);
                 line.gameObject.SetActive(visible);
                 if (!visible) continue;
+
+                // Scale line width inversely with distance so visual thickness stays
+                // ~constant on screen. At distance=100 → ~2px wide; at 200 → ~4px, etc.
+                var lineWorldWidth = bodyOrbitWidth * 2f * cameraDistance / 100f;
+                line.startWidth = lineWorldWidth;
+                line.endWidth = lineWorldWidth;
 
                 // Apply alpha tint via OrbitLine shader.
                 var colour = bodyOrbitColor;
