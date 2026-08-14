@@ -427,11 +427,22 @@ namespace Periapsis.UnityIntegration
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
                 var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
-                // Moons get halved exaggeration — planets stay at 1.0.
                 var moonSizeFactor = IsMoon(body.Id) ? 0.5f : 1f;
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
                     effectiveFrac, effectiveMult, maxExaggerationDistance, moonSizeFactor);
+
+                // Apply moon reduction AFTER power-law to guarantee moons stay half size.
+                if (moonSizeFactor < 1f)
+                    exaggeratedRadius *= moonSizeFactor;
+
+                // Debug: print raw values once per body type (uncomment one case below).
+                /*
+                int _debugId = body.Id;
+                if (_debugId == 5 || _debugId == 6) UnityEngine.Debug.LogFormat(
+                    "Body [{0}] trueR={1:F2} frac={2:F3} mult={3:F1} dist={4:F0} extR={5:F2} scale={6:F2}",
+                    body.Id, trueDisplayRadius, effectiveFrac, effectiveMult, cameraDistance, exaggeratedRadius, go.transform.localScale.x);
+                */
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
