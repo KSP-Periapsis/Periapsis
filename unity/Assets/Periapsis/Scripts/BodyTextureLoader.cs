@@ -131,9 +131,22 @@ namespace Periapsis.UnityIntegration
                         unityFormat = TextureFormat.DXT5;
                         blockSize = 16;
                         break;
+                    case UnityTextureFormat.DXT1Crunched:
+                        unityFormat = TextureFormat.DXT1Crunched;
+                        blockSize = 8;
+                        break;
+                    case UnityTextureFormat.DXT5Crunched:
+                        unityFormat = TextureFormat.DXT5Crunched;
+                        blockSize = 16;
+                        break;
                     case UnityTextureFormat.BC4:
+                    case UnityTextureFormat.BC7:
                         // Already decoded to RGBA32 by BlockDecoders
                         unityFormat = TextureFormat.RGBA32;
+                        blockSize = 0;
+                        break;
+                    case UnityTextureFormat.RGB24:
+                        unityFormat = TextureFormat.RGB24;
                         blockSize = 0;
                         break;
                     case UnityTextureFormat.RGBA32:
@@ -149,14 +162,40 @@ namespace Periapsis.UnityIntegration
 
                 if (decoded.Format == DecodedFormat.RGBA32)
                 {
-                    // Software-decoded (e.g. BC4) — upload as RGBA32
+                    // Software-decoded (e.g. BC4/BC7) — upload as RGBA32
                     var tex = new Texture2D(decoded.Width, decoded.Height, TextureFormat.RGBA32, false);
                     tex.LoadRawTextureData(decoded.PixelData);
                     tex.Apply(false, true);
                     return tex;
                 }
 
-                // Raw block data — upload directly
+                // Uncompressed formats — extract base level only (stream may contain mip chain)
+                if (blockSize == 0)
+                {
+                    int bpp = unityFormat == TextureFormat.RGB24 ? 3 : 4;
+                    int baseSize = decoded.Width * decoded.Height * bpp;
+                    if (decoded.PixelData.Length < baseSize)
+                    {
+                        Debug.LogWarning($"[Periapsis] Texture data too small: expected {baseSize} bytes " +
+                                         $"for {decoded.Width}×{decoded.Height} {unityFormat}, got {decoded.PixelData.Length}");
+                        return null;
+                    }
+                    var tex = new Texture2D(decoded.Width, decoded.Height, unityFormat, false);
+                    if (decoded.PixelData.Length == baseSize)
+                    {
+                        tex.LoadRawTextureData(decoded.PixelData);
+                    }
+                    else
+                    {
+                        var baseData = new byte[baseSize];
+                        System.Array.Copy(decoded.PixelData, baseData, baseSize);
+                        tex.LoadRawTextureData(baseData);
+                    }
+                    tex.Apply(false, true);
+                    return tex;
+                }
+
+                // Raw block-compressed data — upload directly
                 bool hasMips = decoded.PixelData.Length > blockSize *
                     ((decoded.Width + 3) / 4) * ((decoded.Height + 3) / 4);
                 var blockTex = new Texture2D(decoded.Width, decoded.Height, unityFormat, hasMips);

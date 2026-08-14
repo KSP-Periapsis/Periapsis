@@ -302,6 +302,100 @@ public class BlockDecoderTests
         var src = new byte[4]; // need 8 bytes for one block
         Assert.Throws<ArgumentException>(() => BlockDecoders.DecodeBC4(src, 4, 4));
     }
+
+    [Fact]
+    public void BC7_Mode6_SolidColor_ProducesCorrectOutput()
+    {
+        // Mode 6: 1 subset, 7-bit color + 7-bit alpha, 1 shared p-bit, 4-bit indices.
+        // Endpoints: R0=R1=100, G0=G1=50, B0=B1=72, A0=A1=72, p=0.
+        // All indices = 0 → every pixel = endpoint 0.
+        // After p-bit: R=(100<<1)=200, G=(50<<1)=100, B/A=(72<<1)=144.
+        var src = new byte[16];
+        int p = 0;
+        PackBC7(src, ref p, 0b1000000, 7);   // mode 6 (bit 6 set)
+        PackBC7(src, ref p, 100, 7);          // R0
+        PackBC7(src, ref p, 100, 7);          // R1
+        PackBC7(src, ref p, 50, 7);           // G0
+        PackBC7(src, ref p, 50, 7);           // G1
+        PackBC7(src, ref p, 72, 7);           // B0
+        PackBC7(src, ref p, 72, 7);           // B1
+        PackBC7(src, ref p, 72, 7);           // A0
+        PackBC7(src, ref p, 72, 7);           // A1
+        PackBC7(src, ref p, 0, 1);            // p-bit = 0
+
+        var dst = BlockDecoders.DecodeBC7(src, 4, 4);
+
+        Assert.Equal(4 * 4 * 4, dst.Length);
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.Equal(200, dst[i * 4]);     // R
+            Assert.Equal(100, dst[i * 4 + 1]); // G
+            Assert.Equal(144, dst[i * 4 + 2]); // B
+            Assert.Equal(144, dst[i * 4 + 3]); // A
+        }
+    }
+
+    [Fact]
+    public void BC7_Mode1_TwoSubsets_ProducesCorrectOutput()
+    {
+        // Mode 1: 2 subsets, 6-bit color, no alpha, no p-bits, 3-bit indices.
+        // Partition 0: left half = subset 0, right half = subset 1.
+        // Subset 0: R0=R1=63, G0=G1=0, B0=B1=0 → red
+        // Subset 1: R0=R1=0, G0=G1=63, B0=B1=0 → green
+        var src = new byte[16];
+        int p = 0;
+        PackBC7(src, ref p, 0b0000010, 2);         // mode 1 (bit 1 set)
+        PackBC7(src, ref p, 0, 6);            // partition = 0
+        PackBC7(src, ref p, 63, 6);           // R0[0]
+        PackBC7(src, ref p, 0, 6);            // R0[1]
+        PackBC7(src, ref p, 63, 6);           // R1[0]
+        PackBC7(src, ref p, 0, 6);            // R1[1]
+        PackBC7(src, ref p, 0, 6);            // G0[0]
+        PackBC7(src, ref p, 63, 6);           // G0[1]
+        PackBC7(src, ref p, 0, 6);            // G1[0]
+        PackBC7(src, ref p, 63, 6);           // G1[1]
+        PackBC7(src, ref p, 0, 6);            // B0[0]
+        PackBC7(src, ref p, 0, 6);            // B0[1]
+        PackBC7(src, ref p, 0, 6);            // B1[0]
+        PackBC7(src, ref p, 0, 6);            // B1[1]
+
+        var dst = BlockDecoders.DecodeBC7(src, 4, 4);
+
+        // Partition 0: columns — left (pixels 0,1,4,5,8,9,12,13) = subset 0, right (2,3,6,7,10,11,14,15) = subset 1
+        // Unquant(63, 6) = (63 << 2) | (63 >> 4) = 252 | 3 = 255
+
+        // Pixel (0,0) = position 0, subset 0 → R=255, G=0, B=0
+        Assert.Equal(255, dst[0]);
+        Assert.Equal(0, dst[1]);
+        Assert.Equal(0, dst[2]);
+        Assert.Equal(255, dst[3]); // A
+
+        // Pixel (1,0) = position 1, subset 0 → same
+        Assert.Equal(255, dst[4]);
+        Assert.Equal(0, dst[5]);
+
+        // Pixel (2,0) = position 2: subset 1 → R=0, G=255, B=0
+        Assert.Equal(0, dst[8]);
+        Assert.Equal(255, dst[9]);
+        Assert.Equal(0, dst[10]);
+    }
+
+    private static void PackBC7(byte[] buf, ref int pos, int value, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (((value >> i) & 1) != 0)
+                buf[pos >> 3] |= (byte)(1 << (pos & 7));
+            pos++;
+        }
+    }
+
+    [Fact]
+    public void BC7_TooSmall_Throws()
+    {
+        var src = new byte[8]; // need 16 bytes for one block
+        Assert.Throws<ArgumentException>(() => BlockDecoders.DecodeBC7(src, 4, 4));
+    }
 }
 
 public class UnityTextureFormatTests

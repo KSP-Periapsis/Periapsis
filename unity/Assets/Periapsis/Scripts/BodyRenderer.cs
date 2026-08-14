@@ -248,34 +248,34 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Map body IDs to candidate texture names in the reference install.
+        /// Map body IDs to candidate texture names (diffuse + normal map) in the reference install.
         /// Keys are integer IDs from <see cref="StockBodyConfigGenerator.BodyIdByName"/>.
-        /// Values are data-literal texture names from the install (docs/06 §3 exception).
-        /// The first match found is used; if none match, procedural textures are used.
+        /// Normal map names from docs/14 §7.12 — the second scaled-space texture per body.
+        /// Bodies without a normal map (Sun, Ike) have an empty normal array.
         /// </summary>
-        private static readonly Dictionary<int, string[]> BodyTextureNames = new()
+        private static readonly Dictionary<int, (string[] diffuse, string[] normal)> BodyTextureNames = new()
         {
             // The star (id=1) — no surface texture, keep procedural
             // Inner planets
-            { 2, new[] { "MohoScaledSpace" } },           // the inner scorched world
-            { 3, new[] { "EveScaledSpace" } },            // the veiled world
-            { 4, new[] { "GillyScaledSpace" } },          // the veiled world's captured moon
+            { 2, (new[] { "moho01" },          new[] { "moho02" }) },
+            { 3, (new[] { "Eve2_00" },         new[] { "Eve2_01" }) },
+            { 4, (new[] { "evemoon100" },      new[] { "evemoon101" }) },
             // Home body system
-            { 5, new[] { "KerbinScaledSpace300", "KerbinScaledSpace301" } },  // the home body
-            { 6, new[] { "MunFloor [Diffuse] High", "MunFloor [Diffuse] Medium" } },  // the home body's major moon
-            { 7, new[] { "Minmus [Diffuse]" } },          // the home body's minor moon
+            { 5, (new[] { "KerbinScaledSpace300" }, new[] { "KerbinScaledSpace301" }) },
+            { 6, (new[] { "NewMunSurfaceMapDiffuse" }, System.Array.Empty<string>()) },
+            { 7, (new[] { "NewMunSurfaceMap00" }, new[] { "NormalMap" }) },
             // Outer planets
-            { 8, new[] { "DunaScaledSpace" } },           // the rust world
-            { 9, new[] { "ikeGround_diffuse" } },         // the rust world's moon
-            { 10, new[] { "DresScaledSpace" } },          // the lone belt world
-            { 11, new[] { "JoolScaledSpace" } },          // the outer gas giant
+            { 8, (new[] { "Duna [Albedo]" },   new[] { "Duna5_01" }) },
+            { 9, (new[] { "desertplanetmoon00" }, System.Array.Empty<string>()) },
+            { 10, (new[] { "dwarfplanet100" }, new[] { "dwarfplanet101" }) },
+            { 11, (new[] { "CloudPattern_low" }, new[] { "CloudPattern_NRM" }) },
             // Gas giant's moons
-            { 12, new[] { "laytheSand_diffuse" } },       // the ocean moon
-            { 13, new[] { "VallScaledSpace" } },          // the ice moon
-            { 14, new[] { "TyloScaledSpace" } },          // the great moon
-            { 15, new[] { "BopScaledSpace" } },           // the tumbling moon
-            { 16, new[] { "PolScaledSpace" } },           // the polar moon
-            { 17, new[] { "EelooScaledSpace" } },         // the far world
+            { 12, (new[] { "newoceanmoon00" }, new[] { "newoceanmoon01" }) },
+            { 13, (new[] { "gp1icemoon00" },   new[] { "gp1icemoon01" }) },
+            { 14, (new[] { "rockyMoon00" },    new[] { "rockyMoon01" }) },
+            { 15, (new[] { "gp1minormoon100" }, new[] { "gp1minormoon101" }) },
+            { 16, (new[] { "gp1minormoon200" }, new[] { "gp1minormoon201" }) },
+            { 17, (new[] { "snowydwarfplanet00" }, new[] { "snowydwarfplanet01" }) },
         };
 
         void LateUpdate()
@@ -391,7 +391,7 @@ namespace Periapsis.UnityIntegration
                 // Sun: unlit so it's always fully bright regardless of light direction
                 var unlitShader = Shader.Find("Unlit/Texture");
                 mat = new Material(unlitShader ?? Shader.Find("Standard"));
-                ApplyTexture(mat, body.Id, isSun: true);
+                ApplyTextures(mat, body.Id, isSun: true);
                 mat.color = GetBodyColor(body.Id);
             }
             else
@@ -399,7 +399,7 @@ namespace Periapsis.UnityIntegration
                 // Planets/moons: BodyLOD shader handles textured ↔ flat-color blend
                 Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
                 mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
-                ApplyTexture(mat, body.Id, isSun: false);
+                ApplyTextures(mat, body.Id, isSun: false);
                 mat.SetColor("_FlatColor", GetBodyColor(body.Id));
                 mat.SetFloat("_LodBlend", 0f); // Start fully textured
             }
@@ -412,22 +412,32 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Try to apply a real texture from the reference install; fall back to procedural.
+        /// Try to apply real textures (diffuse + normal map) from the reference install;
+        /// fall back to procedural for the diffuse if no real match is found.
         /// </summary>
-        private void ApplyTexture(Material mat, int bodyId, bool isSun)
+        private void ApplyTextures(Material mat, int bodyId, bool isSun)
         {
-            // Try real texture from catalog first (not for sun — it has no surface texture).
-            if (!isSun && BodyTextureNames.TryGetValue(bodyId, out var candidates))
+            if (!isSun && BodyTextureNames.TryGetValue(bodyId, out var entry))
             {
-                var realTex = BodyTextureLoader.TryLoadFirst(candidates);
-                if (realTex != null)
+                var diffuse = BodyTextureLoader.TryLoadFirst(entry.diffuse);
+                if (diffuse != null)
+                    mat.SetTexture("_MainTex", diffuse);
+
+                if (entry.normal.Length > 0)
                 {
-                    mat.SetTexture("_MainTex", realTex);
-                    return;
+                    var normal = BodyTextureLoader.TryLoadFirst(entry.normal);
+                    if (normal != null)
+                    {
+                        mat.SetTexture("_BumpMap", normal);
+                        mat.SetFloat("_NormalStrength", 1f);
+                    }
                 }
+
+                if (diffuse != null)
+                    return;
             }
 
-            // Fall back to procedural.
+            // Fall back to procedural diffuse (no procedural normal map).
             ApplyProceduralTexture(mat, bodyId, isSun);
         }
 
@@ -671,9 +681,15 @@ namespace Periapsis.UnityIntegration
             }
             else if (bodyId == 3)
             {
-                // Moon-like: grey with darker patches.
+                // Eve-like: deep purple/magenta.
                 baseColor = new Color(0.6f, 0.6f, 0.6f);
                 patchColor = new Color(0.35f, 0.35f, 0.38f);
+            }
+            else if (bodyId == 7)
+            {
+                // Minmus: mint-green surface.
+                baseColor = new Color(0.55f, 0.78f, 0.65f);
+                patchColor = new Color(0.4f, 0.65f, 0.5f);
             }
             else
             {
