@@ -111,14 +111,15 @@ namespace Periapsis.UnityIntegration
             float cameraDistance,
             float fraction,
             float maxPower,
-            float maxDistance)
+            float maxDistance,
+            float extraSizeMultiplier = 1f)
         {
             // Effective distance clamped at max for sizing purposes.
             var effectiveDistance = Mathf.Min(cameraDistance, maxDistance);
 
             var targetMinRadius = effectiveDistance * fraction;
             if (targetMinRadius <= trueDisplayRadius)
-                return trueDisplayRadius;
+                return trueDisplayRadius * extraSizeMultiplier;
 
             // Interpolate using sqrt: sqrt(trueR/maxR) maps [0,max] → [0,1],
             // then invert via pow(power, ...) to map back to radius space.
@@ -128,7 +129,10 @@ namespace Periapsis.UnityIntegration
             var invNorm = Mathf.Pow(sqrtBase, 1.0f - norm);
             var result = Mathf.Min(targetMinRadius, maxPower * invNorm);
 
-            return Mathf.Max(result, trueDisplayRadius);
+            // Apply per-body modifier (e.g., 0.5f for moons).
+            result *= extraSizeMultiplier;
+
+            return Mathf.Max(result, trueDisplayRadius * extraSizeMultiplier);
         }
 
         /// <summary>
@@ -142,6 +146,15 @@ namespace Periapsis.UnityIntegration
         }
 
         #endregion
+
+        /// <summary>Returns true if this body orbits another body (has a parent).</summary>
+        private bool IsMoon(int bodyId)
+        {
+            if (_host?.Session?.World == null) return false;
+            foreach (var b in _host.Session.World.Bodies)
+                if (b.Id == bodyId && b.ParentId.HasValue) return true;
+            return false;
+        }
 
         /// <summary>
         /// Pure tier computation — no side effects. Both BodyRenderer and OrbitLineRenderer
@@ -412,9 +425,11 @@ namespace Periapsis.UnityIntegration
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
                 var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
+                // Moons get halved exaggeration — planets stay at 1.0.
+                var moonSizeFactor = IsMoon(body.Id) ? 0.5f : 1f;
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
-                    effectiveFrac, effectiveMult, maxExaggerationDistance);
+                    effectiveFrac, effectiveMult, maxExaggerationDistance, moonSizeFactor);
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
