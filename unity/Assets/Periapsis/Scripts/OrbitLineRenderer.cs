@@ -84,39 +84,48 @@ namespace Periapsis.UnityIntegration
                 // Classify this orbit.
                 var isFocusedBody = body.Id == focusBodyId;
                 var isMoonOfFocused = body.ParentId == focusBodyId && focusBodyId >= 0;
+                
+                // Check if this is a moon orbit (parent is NOT the Sun/body 1).
+                bool isMoonOrbit = parentId != 1;
 
-                // Visibility per tier:
-                //   Moon of focused: visible at Close + SOI, hidden at system
-                //   Focused body:    visible at System + SOI, hidden at Close
-                //   Other:           visible at System, dimmed at SOI, hidden at Close
+                // Visibility rules:
+                //   Moon orbits:     hidden beyond 120 units
+                //   Planet orbits:   hidden when very close, always visible otherwise
                 bool visible;
                 float alphaMultiplier;
-                switch (tier)
+                
+                if (isMoonOrbit && cameraDistance > 120f)
                 {
-                    case BodyLodTier.System:
-                        visible = !isMoonOfFocused;
-                        alphaMultiplier = 1f;
-                        break;
-                    case BodyLodTier.Soi:
-                        visible = true;
-                        alphaMultiplier = isFocusedBody ? dimmedOrbitAlpha : 1f;
-                        break;
-                    case BodyLodTier.Close:
-                    default:
-                        visible = true;
-                        alphaMultiplier = 1f;
-                        break;
+                    visible = false;
+                }
+                else
+                {
+                    switch (tier)
+                    {
+                        case BodyLodTier.System:
+                            visible = true;
+                            alphaMultiplier = 1f;
+                            break;
+                        case BodyLodTier.Soi:
+                            visible = !isMoonOfFocused || isFocusedBody;
+                            alphaMultiplier = isFocusedBody ? dimmedOrbitAlpha : 1f;
+                            break;
+                        case BodyLodTier.Close:
+                        default:
+                            visible = false;
+                            alphaMultiplier = 1f;
+                            break;
+                    }
                 }
 
                 var line = GetOrCreateLine(_bodyLines, body.Id, bodyOrbitWidth, bodyOrbitColor);
                 line.gameObject.SetActive(visible);
                 if (!visible) continue;
 
-                // Apply alpha.
+                // Apply alpha tint via OrbitLine shader.
                 var colour = bodyOrbitColor;
                 colour.a *= alphaMultiplier;
-                line.startColor = colour;
-                line.endColor = colour;
+                line.material.SetColor("_Color", colour);
 
                 var centreDisplay = DisplayScale.GetBodyDisplayPosition(
                     parentId, world, origin, displayCache);
@@ -181,13 +190,13 @@ namespace Periapsis.UnityIntegration
             var lr = go.AddComponent<LineRenderer>();
             lr.startWidth = width;
             lr.endWidth = width;
-            lr.startColor = color;
-            lr.endColor = color;
             lr.useWorldSpace = false;
             lr.loop = true;
             lr.numCapVertices = 2;
 
-            var mat = new Material(Shader.Find("Sprites/Default"));
+            // Use Periapsis/OrbitLine shader — supports tint + alpha blend.
+            Shader orbitShader = Shader.Find("Periapsis/OrbitLine");
+            var mat = new Material(orbitShader ?? Shader.Find("Sprites/Default"));
             mat.color = color;
             lr.material = mat;
 
