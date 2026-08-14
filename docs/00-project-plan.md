@@ -341,13 +341,20 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       placeholder rules, mode state machine: `10` §1.1–§1.3, §2.1–§2.3, §2.7.
 - [ ] Sim→render adapter: camera-local frame, interpolation, LOD — *implementation*.
 - [ ] Scene-graph construction from loaded `.mu` hierarchies.
-- [ ] Planetary terrain: quadsphere LOD, heightmaps. **No longer blocked on finding body/surface assets** —
-      `10` §1.3 / `14` §7.7/§7.10 found no stored heightmap anywhere in the corpus, checked exhaustively: not
-      PQS's own fields, not Unity's built-in `Terrain`/`TerrainData`, and not any sibling/child component
-      under a body's height-generating hierarchy either (all 18 PQS instances walked, 12 recurring component
-      types checked corpus-wide for a `Texture2D` reference, found none). Blocked on **ADR-013** alone now: an
-      independent design decision, not further data analysis — "faithful to the original" is foreclosed by
-      provenance (`07` ADR-013).
+- [ ] Planetary terrain: quadsphere LOD, heightmaps. **⚠ This entry's premise was overturned by `14` draft 11
+      and must be re-read before acting on it.** It previously recorded that no stored heightmap exists
+      anywhere in the corpus. **Stored per-body elevation maps do exist** — as game-authored
+      `ScriptableObject` `MonoBehaviour`s holding raw length-prefixed byte arrays, *not* as `Texture2D`s, which
+      is why an exhaustive `Texture2D`-shaped search found nothing and reported it as an exhaustive search of
+      the corpus. Format specified and validated on four independent checks at zero anomalies across all 25
+      instances: `14` §7.13. The home body's is `kerbin_height_new`, 4096×2048×1 byte; `14` §7.14.5 gives the
+      full per-body map/scale table, and `14` §7.14.6 the eight other component types that consume maps
+      (including higher-precision 16-bit elevation decals for launch sites). **What is still genuinely missing
+      is the texel→metres scale rule** (`14` §8 item 12): the two stored `double`s per `_Height` instance are
+      dimensionally plausible but the home body's `A = 5000` is demonstrably not its peak elevation, so at
+      least one further term exists that the bytes do not reveal. That is a behavioural-observation task, not a
+      scanning task. **ADR-013 needs revisiting rather than merely accepting** — it was decided on the
+      now-withdrawn premise that nothing was extractable.
 
 ### 4.2 Shaders — bounded scope, 27 total
 
@@ -440,8 +447,8 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
 | GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
-| Stock body catalogue not extractable from GameData text (`09` Q1) | **low for M3, down from high** | `SerializedFile` container specified; `Texture2D`/`GameObject`/`MonoBehaviour`/`Transform` fields decoded; `CelestialBody`/PQS located by scriptId recurrence; **radius, surface gravity, the body's own internal name, and all six classical orbital elements decoded and cross-checked against public references (`15`)**. μ and SOI are both derivable (not yet found as stored fields, but arithmetic away). Remaining: atmosphere data (a concrete lead exists, `15` §8 item 6) and three still-unidentified auxiliary scriptIds |
-| Terrain generation has no faithful-reproduction path (ADR-013) | **medium for M3** | Not a data gap — `10` §1.3/`14` §7.7/§7.10 checked every place a heightmap could structurally live (PQS's own fields; Unity's built-in `Terrain`; every sibling/child component under a body's height hierarchy, exhaustively across all 18 PQS instances and 12 recurring component types) and found neither, corpus-wide. Independent design is the only option; ADR-013 needs formal acceptance, not more RE |
+| Stock body catalogue not extractable from GameData text (`09` Q1) | **low for M3, down from high** | `SerializedFile` container specified; `Texture2D`/`GameObject`/`MonoBehaviour`/`Transform` fields decoded; `CelestialBody`/PQS located by scriptId recurrence; **radius, surface gravity, the body's own internal name, and all six classical orbital elements decoded and cross-checked against public references (`15`)**. μ and SOI are both derivable (not yet found as stored fields, but arithmetic away). **Atmosphere data now fully decoded and cross-checked (`16-atmosphere-data.md`): pressure exact against a published figure on 4 of 4 locatable bodies, temperature curve reproducing the real-world ISA constants exactly.** **All three previously-unidentified auxiliary scriptIds resolved (`15` §8 item 7).** Remaining: SOI only, and it is derivable |
+| Terrain generation has no faithful-reproduction path (ADR-013) | **needs re-assessment — the row below was written on a premise since withdrawn** | ~~Not a data gap — every place a heightmap could structurally live was checked and found empty~~. **That was wrong (`14` draft 11).** The earlier sweep searched exhaustively for a `Texture2D` and reported the result as if it covered every mechanism; stored per-body elevation maps exist as game-authored `ScriptableObject` byte arrays (`14` §7.13, 25 of 25 validated at zero anomalies), bound to bodies by `_Height` (`14` §7.14.5, 11 of 11). So this **is** partly a data question after all. What remains genuinely absent from the data is the texel→metres scale rule (`14` §8 item 12) — a behavioural-observation task. ADR-013 should be re-decided, not merely accepted |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
 | Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |
@@ -506,6 +513,20 @@ The legitimate channel for everything the data files don't state. Runs continuou
       gravity no longer block anything; \(\mu\) has a working formula pending confirmation it isn't also
       stored directly; \(R_{\mathrm{SOI}}\) and orbital elements remain the blockers for full stock-flight
       acceptance.
+      **Update (`14` draft 11 / `15` draft 4 / new `16`).** Orbital elements and the body's internal name are
+      closed (`15` §3, §7). **Atmosphere data is now closed too — `16-atmosphere-data.md`**: sea-level
+      pressure, mean molar mass, adiabatic index, the full temperature-against-altitude `AnimationCurve` and
+      the atmosphere depth, for all five atmosphere-bearing bodies; pressure matches a published figure to
+      every stated digit for **4 of 4** bodies where one could be located, and the home body's temperature
+      keyframes reproduce the real-world ISA constants (288.15 / 216.65 / 228.65 / 270.65 / 214.65 K) exactly.
+      **All three remaining auxiliary `scriptId`s are resolved** (`15` §8 item 7): one has zero serialized
+      fields, one holds two per-body RGBA display colours (validated by the appearance test on 5 of 5 bodies),
+      one is a single root-system record. **PQS's own sub-component fields are no longer untouched** — `14`
+      §7.13–§7.15 decode the shared 24-byte PQS sub-component header (279 components), the stored elevation /
+      colour / surface-index map format (25 of 25, zero anomalies), `_TextureAtlas`, `_PQSROCControl`,
+      `_CoastlineLOD`, `_Height`, and the land-class/scatter component including the home body's 11 biome
+      names and per-biome scatter meshes. Remaining for this item: SOI (still derivable rather than found), and
+      the texel→metres elevation scale rule (`14` §8 item 12), which is a behavioural-observation task.
 - [ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
       (synthetic bodies until item 11).
 - [x] 13. **Phase 3 requirements skeleton** — `10-presentation-layer.md`: adapter, 27 shaders, UI functions,

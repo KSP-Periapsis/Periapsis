@@ -142,6 +142,22 @@ implementation:
 | Body-fixed frame from `09` | place the mesh under the vessel |
 | LOD policy | quadsphere or equivalent; camera-local float32 verts |
 
+> **⚠ Second correction, and it reverses the first one below. Read this before the rest of §1.3.**
+> The correction recorded below concluded, on the strength of `14` §7.7/§7.10, that no stored heightmap exists
+> anywhere in the corpus, and rewrote ADR-013 from an open data question into a foreclosed one. **`14` draft 11
+> withdraws that finding.** Stored per-body elevation maps do exist — as game-authored `ScriptableObject`
+> `MonoBehaviour`s holding raw length-prefixed byte arrays, so no Unity texture class is involved and a
+> `Texture2D`-shaped search cannot see them. The format is specified and validated at zero anomalies across all
+> 25 instances (`14` §7.13); `_Height` binds each body to its map on 11 of 11 instances (`14` §7.14.5); the
+> home body's is `kerbin_height_new`, 4096×2048 at one byte per texel. **The three numbered points below remain
+> individually true as written** — each is a correct negative result about `Texture2D`, Unity's built-in
+> `Terrain`/`TerrainData`, and sibling/child components respectively — but the conclusion drawn from them was a
+> statement about the places that had been thought of, not about the corpus. **ADR-013 is therefore an open
+> decision again, not a foreclosed one**, and the "P4 and ADR-013 are no longer a data question" reasoning at
+> the end of this document (§ on §1.3) is affected the same way. What *is* still missing from the data is the
+> rule converting a texel value to metres (`14` §8 item 12), which is a behavioural-observation task rather
+> than an extraction one.
+
 **Correction, recorded in place per `04` §5.** This section previously read: *"Exact stock heightmap
 storage is tied to the same Unity body-asset problem as the body catalogue... presentation may ship a
 simplified sphere + procedural noise until body displacement data is extracted."* That framed the

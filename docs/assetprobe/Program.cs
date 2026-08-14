@@ -140,6 +140,21 @@ static class Program
             return;
         }
         if (mode == "hexat") { MaterialMode.HexAt(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 32); return; }
+        if (mode == "ancestry") { PqsProbe.Ancestry(files, args[2]); return; }
+        if (mode == "blobprobe") { BlobProbe.Run(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 64); return; }
+        if (mode == "blobchannels") { BlobChannels.Run(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
+        if (mode == "mapassets") { MapAssets.Run(files, args[2]); return; }
+        if (mode == "objstrings") { ObjFields.Strings(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 3); return; }
+        if (mode == "objrgb") { ObjFields.Rgb(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 4); return; }
+        if (mode == "objfloats") { ObjFields.Floats(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
+        if (mode == "refsto") { MapAssets.RefsTo(files, args[2].Split(',').Select(long.Parse).ToHashSet()); return; }
+        if (mode == "pqsbase") { PqsBase.Run(files, args.Length > 2 ? args[2] : "27D4F45C3AD0190BC3F3190912BC1215"); return; }
+        if (mode == "customtable")
+        {
+            PqsProbe.CustomTable(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 1, args.Length > 4 ? int.Parse(args[4]) : 0);
+            return;
+        }
+        if (mode == "refnames") { PqsProbe.RefNames(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 1); return; }
         if (mode == "scanstrings")
         {
             StringScanMode.ScanStrings(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 2, args.Length > 4 ? int.Parse(args[4]) : 32);
