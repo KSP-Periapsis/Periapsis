@@ -118,21 +118,23 @@ namespace Periapsis.UnityIntegration
             var effectiveDistance = Mathf.Min(cameraDistance, maxDistance);
 
             var targetMinRadius = effectiveDistance * fraction;
-            if (targetMinRadius <= trueDisplayRadius)
-                return trueDisplayRadius * extraSizeMultiplier;
+
+            // Apply per-body modifier to the base true radius so the power-law
+            // operates on the correct physical size (e.g., 0.5× for moons).
+            var adjustedTrueR = trueDisplayRadius * extraSizeMultiplier;
+
+            if (targetMinRadius <= adjustedTrueR)
+                return adjustedTrueR;
 
             // Interpolate using sqrt: sqrt(trueR/maxR) maps [0,max] → [0,1],
             // then invert via pow(power, ...) to map back to radius space.
             // Larger bodies get less relative exaggeration, preserving ordering.
             var sqrtBase = Mathf.Sqrt(maxPower);  // √(maxPower)
-            var norm = Mathf.Sqrt(Mathf.Max(0f, trueDisplayRadius / maxPower));
+            var norm = Mathf.Sqrt(Mathf.Max(0f, adjustedTrueR / maxPower));
             var invNorm = Mathf.Pow(sqrtBase, 1.0f - norm);
             var result = Mathf.Min(targetMinRadius, maxPower * invNorm);
 
-            // Apply per-body modifier (e.g., 0.5f for moons).
-            result *= extraSizeMultiplier;
-
-            return Mathf.Max(result, trueDisplayRadius * extraSizeMultiplier);
+            return Mathf.Max(result, adjustedTrueR);
         }
 
         /// <summary>
