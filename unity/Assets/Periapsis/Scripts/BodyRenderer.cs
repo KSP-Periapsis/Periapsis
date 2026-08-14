@@ -400,8 +400,18 @@ namespace Periapsis.UnityIntegration
 
             go.transform.localPosition = displayPosition;
 
-            // All bodies always visible — moons are never hidden.
-            var visible = true;
+            // Visibility per tier: moons hidden at System tier unless they are children of the focused body.
+            var isAnyMoon = IsMoon(body.Id);
+            bool visible;
+            switch (tier)
+            {
+                case BodyLodTier.System:
+                    visible = !isAnyMoon || isMoonOfFocused;
+                    break;
+                default:
+                    visible = true;
+                    break;
+            }
             go.SetActive(visible);
             if (!visible) return;
 
@@ -412,17 +422,24 @@ namespace Periapsis.UnityIntegration
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
                 var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
                 var effectiveMult = GetEffectiveMaxMultiplier(tier);
+
+                // Moons get a tighter exaggeration cap — never larger than half the exaggerated radius
+                // of their parent body, preventing moons from appearing bigger than planets.
+                float cappedMult = effectiveMult;
+                if (isAnyMoon)
+                    cappedMult *= 0.6f;
+
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
-                    effectiveFrac, effectiveMult, maxExaggerationDistance);
+                    effectiveFrac, cappedMult, maxExaggerationDistance);
 
                 go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
 
-                // Set _LodBlend: 0 = fully textured, 1 = fully flat.
-                // Blend starts at trueRadius and completes at 2 × trueRadius.
-                var lodBlend = trueDisplayRadius > 0f
-                    ? Mathf.InverseLerp(trueDisplayRadius, trueDisplayRadius * 2f, exaggeratedRadius)
-                    : 0f;
+                // Moons stay fully textured — no flat-color blend.
+                var lodBlend = isAnyMoon ? 0f : Mathf.Clamp01(
+                    trueDisplayRadius > 0f
+                        ? Mathf.InverseLerp(trueDisplayRadius, trueDisplayRadius * 2f, exaggeratedRadius)
+                        : 0f);
                 display.Material.SetFloat("_LodBlend", lodBlend);
 
                 // Collect per-body stats for DebugOverlay.
@@ -432,6 +449,15 @@ namespace Periapsis.UnityIntegration
                 // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
                 go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
             }
+        }
+
+        /// <summary>Returns true if this body orbits another body (has a parent).</summary>
+        private bool IsMoon(int bodyId)
+        {
+            if (_host?.Session?.World == null) return false;
+            foreach (var b in _host.Session.World.Bodies)
+                if (b.Id == bodyId && b.ParentId.HasValue) return true;
+            return false;
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
