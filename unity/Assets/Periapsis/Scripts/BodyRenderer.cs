@@ -149,12 +149,19 @@ namespace Periapsis.UnityIntegration
 
         #endregion
 
-        /// <summary>Returns true if this body orbits another body (has a parent).</summary>
+        /// <summary>Returns true if this body orbits a planet (not the Sun).</summary>
         private bool IsMoon(int bodyId)
         {
             if (_host?.Session?.World == null) return false;
             foreach (var b in _host.Session.World.Bodies)
-                if (b.Id == bodyId && b.ParentId.HasValue) return true;
+            {
+                if (b.Id == bodyId && b.ParentId.HasValue)
+                {
+                    // A body is a moon only if its parent is NOT the Sun (body 1).
+                    // Planets orbit the Sun; moons orbit planets.
+                    return b.ParentId.Value != 1;
+                }
+            }
             return false;
         }
 
