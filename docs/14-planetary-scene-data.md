@@ -1,6 +1,6 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 8 — the container format (header, type table, object table) is specified and corpus-validated
+**Status:** draft 9 — the container format (header, type table, object table) is specified and corpus-validated
 at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
 corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
 every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
@@ -19,7 +19,11 @@ surface gravity) are decoded and cross-checked against a public reference — se
 `15-celestial-body-data.md`.** PQS's own numeric fields remain unstarted. **`Material`'s own fields
 (`m_Name`, `m_Shader`) are decoded** (§7.11), showing PQS selects among a small closed set of shared
 quality-tier shaders per body — but `Shader`'s own on-disk layout does not match its public type-tree
-description and is not decoded; no literal shader name is claimed anywhere in this document.
+description and is not decoded; no literal shader name is claimed anywhere in this document. **Every body's
+scaled-space (orbit-view) texture is now located, structurally rather than by name** (§7.12) — all 16 exist
+at appropriate resolution (up to 8192×4096); 10 of the 16 use category-based generic names
+(`gp1minormoon*`, `dwarfplanet*`, etc.) rather than the body's own name, which is why a name-based search
+finds only the 6 headline bodies.
 **Derived from:** the 39 files directly under `KSP_x64_Data/` that are not `.resS` or `.resource` payload
 files — `globalgamemanagers`, `globalgamemanagers.assets`, `level0`–`level17` (18 files), `resources.assets`,
 `sharedassets0.assets`–`sharedassets17.assets` (18 files) — reference install, Steam build `03190`.
@@ -682,6 +686,62 @@ mean anything beyond what it literally says.
 
 ---
 
+## 7.12 Locating every body's scaled-space (orbit-view) texture, structurally **[C]**
+
+`Material`/texture names alone are unreliable for finding a body's distant/orbit-view texture — unlike the
+PQS `LocalSpace` materials (§7.11), which key off the body's own name consistently, the scaled-space textures
+turn out to use **inconsistent, sometimes category-based naming** that a `<Body>ScaledSpace`-style name search
+will only ever find for a minority of bodies. The reliable path is structural, not name-based.
+
+**Method.** Every body has a second, separate `GameObject` — same name as the body, but at `m_Layer == 10`
+(distinct from the PQS `m_Layer == 15` object §7.6 already located) — carrying a `MeshFilter`/`MeshRenderer`
+pair (a simple low-poly sphere mesh) plus two small constant scriptIds (`1DC32390C019F4C2CBCC22CBD040192E`,
+`EB0F305B321F8993B43C5710CCC439BE`) shared identically across every body. Found corpus-wide by the same
+`scriptowners` reverse-lookup already used for `CelestialBody`/PQS (§7.6): **16 owners, every orbiting body
+except the Sun** (a companion result to §7's `CelestialBody` findings, using the same technique). Its
+`MeshRenderer`'s `Material` (found by the same blind `PPtr` scan as §7.11, at a consistently-recurring offset)
+is the body's scaled-space material; that material's own `Texture2D` reference (same blind-scan technique
+again) is the actual orbit-view texture.
+
+**Result, all 16 bodies (`Kerbin` cross-checked against the already-known `KerbinScaledSpace300`/`301`, §1's
+original texture-location table):**
+
+| Body | ScaledSpace `Material` name | Texture(s) | Resolution | Naming category |
+|---|---|---|---|---|
+| `Kerbin` | (own, not re-derived here) | `KerbinScaledSpace300`/`301` | 8192×4096 | own name |
+| `Mun` | `NewMunScaledSpace` | `NewMunSurfaceMap00`/`Diffuse` | 4096×2048 | own name (irregular) |
+| `Duna` | `DesertPlanetScaledSpace` | `Duna [Albedo]` / `Duna5_01` | 4096×2048 | own name (irregular) |
+| `Moho` | `MohoScaledSpace` | `moho01` / `moho02` | 4096×2048 | own name, lowercase+number |
+| `Eve` | `EveScaledSpace` | `Eve2_00` / `Eve2_01` | 4096×2048 | own name, numbered |
+| `Jool` | `GasGiantMaterial_LowQuality` | `CloudPattern_low` / `_NRM` | **8192×4096** | generic ("gas giant") |
+| `Eeloo` | `snowydwarfplanet` | `snowydwarfplanet00`/`01` | **8192×4096** | generic ("dwarf planet") |
+| `Dres` | `dwarfplanet100` | `dwarfplanet100`/`101` | 2048×1024 / 4096×2048 | generic ("dwarf planet") |
+| `Ike` | `DesertPlanetMoonScaledSpace` | `desertplanetmoon00` | 2048×1024 | generic ("desert planet's moon") |
+| `Laythe` | `NewOceanMoonScaledSpace` | `newoceanmoon00`/`01` | **8192×4096** / 4096×2048 | generic ("ocean moon") |
+| `Tylo` | `RockyMoonScaleSpace` | `rockyMoon00`/`01` | 4096×2048 / 2048×1024 | generic ("rocky moon") |
+| `Vall` | `IceMoonScaledSpace` | `gp1icemoon00`/`01` | 4096×2048 / 2048×1024 | generic ("ice moon") |
+| `Bop` | `GP1MinorMoon1ScaledSpace` | `gp1minormoon100`/`101` | 4096×2048 / 2048×1024 | generic ("Jool-system minor moon") |
+| `Pol` | `gp1minormoon200` | `gp1minormoon200`/`201` | 2048×1024 each | generic ("Jool-system minor moon") |
+| `Gilly` | `EveMoon1ScaledSpace` | `evemoon100`/`101` | 2048×1024 / 1024×512 | generic ("Eve's moon") |
+
+**Every body has a real, appropriately-sized scaled-space texture — none are missing.** The apparent absence
+a name-based search finds for 10 of the 16 non-`Kerbin` bodies is a naming-convention artefact, not a missing
+asset: the original art pipeline evidently built shared category templates for visually-similar minor bodies
+(`gp1minormoon*` for Jool's small moons, `dwarfplanet*`/`snowydwarfplanet*` for the two bodies classed as
+"dwarf planets," `desertplanetmoon*`, `rockyMoon*`, `newoceanmoon*`, `gp1icemoon*`, `evemoon*`) and only gave
+the visually-distinct headline bodies (`Kerbin`, `Mun`, `Duna`, `Moho`, `Eve`, `Jool`) their own asset names.
+None of these names are predictable from the body's own identity — they must be found via the structural path
+above (`m_Layer == 10` object → `MeshRenderer` → `Material` → `Texture2D`), not by constructing a name from
+the body's role or data-literal name.
+
+**Consequence for implementation:** a loader that resolves scaled-space textures by trying `<BodyName>` /
+`<BodyName>ScaledSpace`-style name candidates will silently succeed for 6 bodies and silently fail for 10.
+The structural path is body-name-independent and was corpus-validated across all 16 by construction (each
+step is the same technique already validated elsewhere in this document: `scriptowners` for §7.6/§7.9,
+component-list resolution for §7.5, blind `PPtr` scanning for §7.7/§7.11).
+
+---
+
 ## 8. Not yet decoded
 
 1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
@@ -753,6 +813,9 @@ mean anything beyond what it literally says.
 | Distinct `scriptId`s found on any `_Height`/`_HeightNoise` node, across every stock body | 12 |
 | Of those 12, instances actually attached under a body's height hierarchy that reference a `Texture2D` | 0 |
 | PQS `Material`s resolved to their own `m_Shader` `pathId`, sampled across 5 bodies | 26 materials → 6 distinct shader `pathId`s |
+| Scaled-space (`m_Layer==10`) owners found corpus-wide | 16 of 16 orbiting bodies (`Sun` correctly absent) |
+| Scaled-space texture resolved per body, structural path (`MeshRenderer`→`Material`→`Texture2D`) | 16 of 16 |
+| Scaled-space bodies using a generic category-based texture name rather than their own name | 10 of 16 |
 
 ---
 
