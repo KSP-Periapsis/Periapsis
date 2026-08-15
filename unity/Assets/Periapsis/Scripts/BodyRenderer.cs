@@ -70,6 +70,20 @@ namespace Periapsis.UnityIntegration
                  "tune _HeightGradientScale on the material directly to iterate at runtime.")]
         public float heightGradientExaggeration = 1f;
 
+        [Tooltip("Quads per cube-face edge on the generated quadsphere, for bodies that have an " +
+                 "elevation map. Quadsphere shares no vertices, so the count is 6 × N² × 2 × 3 — " +
+                 "36,864 at the default, 147,456 at 64. Higher looks better up close and costs " +
+                 "more both to generate (once, per body) and to render (every frame). A tuning " +
+                 "choice of this project's own, not a decoded value.")]
+        public int quadsphereSubdivisions = 32;
+
+        [Tooltip("Exaggeration on real vertex displacement of the generated quadsphere — the " +
+                 "geometric counterpart of heightGradientExaggeration above. 1 = plan 006 §4's " +
+                 "elevation formula unmodified. Read once when the body's mesh is built, so " +
+                 "changing it at runtime does nothing until that body is recreated. A tuning " +
+                 "choice of this project's own, not a decoded value.")]
+        public float heightDisplacementExaggeration = 1f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -383,7 +397,19 @@ namespace Periapsis.UnityIntegration
         private BodyDisplay CreateBody(RenderBodySnapshot body)
         {
             var isRoot = IsRootBody(body.Id);
-            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+
+            // Bodies with an elevation binding get a generated, vertex-displaced quadsphere
+            // (plan 006 Milestone 2). Everything else — Gilly, Minmus, Ike, Bop, Pol, Jool, the
+            // Sun — keeps Unity's primitive sphere with no behaviour change whatsoever, and so
+            // does any elevation-bearing body whose mesh could not be built (catalogue not loaded
+            // yet, no binding resolved): TryCreateQuadsphereBody returns null and the primitive
+            // path below takes over, so a body always ends up with *some* renderable sphere.
+            GameObject go = null;
+            if (!isRoot && Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.ContainsKey(body.Id))
+                go = TryCreateQuadsphereBody(body);
+            if (go == null)
+                go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+
             go.name = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
             go.transform.SetParent(transform, worldPositionStays: true);
 
@@ -419,6 +445,62 @@ namespace Periapsis.UnityIntegration
                 renderer.material = mat;
 
             return new BodyDisplay(go, mat);
+        }
+
+        /// <summary>
+        /// Build a GameObject carrying a generated, elevation-displaced quadsphere for one body
+        /// (plan 006 Milestone 2). Returns null when the mesh cannot be built — the caller falls
+        /// back to <c>GameObject.CreatePrimitive</c>, which is why every failure here is a quiet
+        /// null rather than an exception or an empty mesh.
+        ///
+        /// The mesh is built at radius 0.5 to match the primitive sphere's own convention, since
+        /// <see cref="UpdateBody"/> sets <c>localScale = exaggeratedRadius × 2</c> for both paths
+        /// alike. That uniform scale carries the baked-in displacement with it, so relief grows
+        /// and shrinks with the body's *displayed* size rather than staying pinned to its true
+        /// physical size — which is what makes the silhouette read as non-circular at the Close
+        /// tier at all.
+        ///
+        /// No collider is added, deliberately. <c>GameObject.CreatePrimitive</c> hands out a
+        /// SphereCollider as a side effect, but nothing uses it: focus picking is a screen-space
+        /// nearest search, not a physics raycast (see <see cref="FocusTarget"/>). A ~37k-triangle
+        /// MeshCollider here would be pure cost.
+        ///
+        /// <b>Known Milestone-2 cost:</b> generation is once per body, at creation, never
+        /// per-frame — but it is synchronous on the main thread, so several elevation-bearing
+        /// bodies created in the same frame (scene start being the obvious case, where all ten
+        /// appear together) will show up as a frame hitch. Accepted at this milestone; moving
+        /// generation off the main thread is named in plan 006's own Milestone 3 description
+        /// ("per-patch mesh generation off the main thread") and belongs there, alongside the
+        /// camera-driven LOD that makes it necessary rather than merely tidy.
+        /// </summary>
+        private GameObject TryCreateQuadsphereBody(RenderBodySnapshot body)
+        {
+            // Quadsphere.Generate throws below 1. This is an inspector-editable field, so guard
+            // rather than let a stray 0 turn into an exception that leaves the body with no
+            // GameObject at all.
+            if (quadsphereSubdivisions < 1)
+                return null;
+
+            var sampler = BodyHeightMapLoader.GetElevationSampler();
+            if (sampler == null)
+                return null;
+
+            var meshData = Periapsis.Data.Geometry.Quadsphere.Generate(
+                quadsphereSubdivisions,
+                baseRadius: 0.5,
+                elevationMetresSampler: (lat, lon) =>
+                    sampler.TryGetElevationMetres(body.Id, lat, lon, out var elevation) ? elevation : 0.0,
+                trueBodyRadiusMetres: body.RadiusMetres,
+                displacementScale: heightDisplacementExaggeration);
+
+            var mesh = QuadsphereMeshBuilder.Build(meshData);
+            if (mesh == null)
+                return null;
+
+            var go = new GameObject();
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>();
+            return go;
         }
 
         /// <summary>

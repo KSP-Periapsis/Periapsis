@@ -18,6 +18,7 @@ namespace Periapsis.UnityIntegration
     {
         private static IReadOnlyList<HeightBinding> _bindings;
         private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
+        private static BodyElevationSampler _elevationSampler;
 
         /// <summary>
         /// Initialise the binding list from a reference install root. Safe to call multiple times;
@@ -97,6 +98,25 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
+        /// <summary>
+        /// The CPU-side elevation query (plan 006 §5), built lazily from the same bindings
+        /// <see cref="EnsureCatalog"/> already loaded — deliberately not by re-reading
+        /// sharedassets9.assets, which is 552 MB (docs/14 §9) and would double both the parse cost
+        /// and the retained payload for no gain.
+        ///
+        /// This is the same sampler <c>sim/</c> is meant to use for radar altitude and landed-state
+        /// once vessels exist; the Milestone 2 mesh path is simply its first consumer. Returns null
+        /// if <see cref="EnsureCatalog"/> has not yet succeeded — mirroring <see cref="TryLoad"/>'s
+        /// null-on-no-catalogue contract, so callers must have a no-elevation fallback rather than
+        /// assume this is non-null.
+        /// </summary>
+        public static BodyElevationSampler GetElevationSampler()
+        {
+            if (_elevationSampler == null && _bindings != null)
+                _elevationSampler = BodyElevationSampler.BuildFromBindings(_bindings);
+            return _elevationSampler;
+        }
+
         /// <summary>Clear the catalogue and texture cache (e.g. when install path changes).</summary>
         public static void Reset()
         {
@@ -107,6 +127,7 @@ namespace Periapsis.UnityIntegration
             }
             _cache.Clear();
             _bindings = null;
+            _elevationSampler = null;
         }
 
         private static Texture2D CreateHeightTexture(SceneMapAssetData map)
