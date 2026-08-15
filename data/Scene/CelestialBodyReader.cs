@@ -125,6 +125,7 @@ public static class CelestialBodyReader
         int nameLen = r.ReadInt32();
         if (nameLen < 0 || nameLen > 1024 || r.Position + nameLen > objEnd)
             return null;
+        string name = Encoding.ASCII.GetString(data, r.Position, nameLen);
         r.Position += nameLen;
         r.Align4();
 
@@ -133,6 +134,7 @@ public static class CelestialBodyReader
             GameObjectFileId = gameObjectFileId,
             GameObjectPathId = gameObjectPathId,
             CustomDataStart = r.Position,
+            Name = name,
         };
     }
 
@@ -225,6 +227,7 @@ public static class CelestialBodyReader
         public int GameObjectFileId;
         public long GameObjectPathId;
         public int CustomDataStart;
+        public string Name;
     }
 }
 
