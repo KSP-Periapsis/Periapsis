@@ -284,7 +284,7 @@ namespace Periapsis.UnityIntegration
         /// Normal map names from docs/14 §7.12 — the second scaled-space texture per body.
         /// Bodies without a normal map (Sun, Ike) have an empty normal array.
         /// </summary>
-        private static readonly Dictionary<int, (string[] diffuse, string[] normal)> BodyTextureNames = new()
+        internal static readonly Dictionary<int, (string[] diffuse, string[] normal)> BodyTextureNames = new()
         {
             // The star (id=1) — no surface texture, keep procedural
             // Inner planets
