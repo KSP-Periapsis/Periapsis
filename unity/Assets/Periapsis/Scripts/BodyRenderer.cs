@@ -103,6 +103,14 @@ namespace Periapsis.UnityIntegration
 
         #region Body colour palette
 
+        /// <summary>
+        /// Interim flat albedo shown while a body's quadsphere is active (plan 006 Milestone 2),
+        /// in place of the diffuse texture — see UpdateQuadsphereMesh's remarks. A placeholder
+        /// pending a biome-colouring shader, not a per-body colour choice, so it's one constant
+        /// rather than an entry in <see cref="BodyColors"/>.
+        /// </summary>
+        private static readonly Color QuadsphereInterimColor = new Color(0.8f, 0.8f, 0.8f);
+
         /// <summary>Distinct flat colours for every known body, keyed by body ID.</summary>
         private static readonly Dictionary<int, Color> BodyColors = new()
         {
@@ -699,6 +707,30 @@ namespace Periapsis.UnityIntegration
 
             display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
             display.IsShowingQuadsphere = showQuadsphere;
+
+            // Interim: force flat light-grey albedo while the quadsphere shows, so relief is
+            // visible without the diffuse texture's own UV distortion (which doesn't match
+            // between mesh topologies near the poles — a known, accepted tradeoff, not a bug)
+            // competing for attention. Reuses the shader's existing UNITY_PASS_BODYLOD_FLAT
+            // keyword/_ShowFlat toggle rather than adding a new one — deliberately, since that
+            // keyword only overrides the final albedo-output branch and leaves _LodBlend (hence
+            // normalInfluence, hence the height-gradient shading this is meant to show off)
+            // completely untouched. Forcing _LodBlend itself to 1 instead would have silently
+            // killed that shading along with the texture, which is not what "just grey out the
+            // texture" means. This is explicitly a placeholder — the plan is a biome-colouring
+            // shader at this range once one exists, not to keep this flat grey forever.
+            if (showQuadsphere)
+            {
+                display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.SetFloat("_ShowFlat", 1f);
+                display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
+            }
+            else
+            {
+                display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.SetFloat("_ShowFlat", 0f);
+                display.Material.SetColor("_FlatColor", GetBodyColor(body.Id));
+            }
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
