@@ -268,21 +268,34 @@ public static class Quadsphere
     ///    its point of computation — this keeps <paramref name="lon"/> itself, as passed to a
     ///    caller-supplied elevation sampler, unchanged (see point 3).
     ///
-    /// 3. Neither fix necessarily means BodyElevationSampler.SampleOne's own U/V computation
-    ///    (which still uses the pre-fix signs for both) needs the same change — that formula
-    ///    indexes the raw elevation payload directly, bypassing Unity's texture/UV pipeline
-    ///    entirely, so "which row/column of the stored byte array is north/east" is a separate
-    ///    question from "what UV makes Unity display a texture right-side up and unmirrored."
-    ///    Whether the elevation payload's own row/column order happens to agree with either fix is
-    ///    still open and is exactly what `_HeightDebug` (docs/plans/006 step 3) is for: now that
-    ///    the diffuse texture displays correctly on both axes, comparing `_HeightDebug`'s greyscale
-    ///    pattern against it (do craters/coastlines line up, right-side up and unmirrored?) is the
-    ///    actual test. If it disagrees on either axis, SampleOne needs its own, independent fix on
-    ///    that axis — not necessarily both.
+    /// 3. Even with 1 and 2 fixed, the texture sat on the wrong side of the body (~180° off)
+    ///    compared to how the same body renders further out (Unity's primitive sphere). Sign and
+    ///    mirroring are properties of the *formula*; where U=0.5 (the texture's own centre
+    ///    meridian) actually points in local space is a separate, arbitrary convention that
+    ///    Unity's primitive sphere UV-unwrap happens to fix at some specific direction this
+    ///    generator's choice of "longitude zero" (<c>+Z</c>, from <c>atan2(sphereDir.X,
+    ///    sphereDir.Z)</c> upstream) didn't match. A half-turn constant closes exactly that gap —
+    ///    there is no principled way to derive the right value except by comparing against a real
+    ///    render, which is what fixed this one at π.
+    ///
+    /// 4. None of 1–3 necessarily means BodyElevationSampler.SampleOne's own U/V computation
+    ///    (which still uses none of these fixes) needs the same changes — that formula indexes the
+    ///    raw elevation payload directly, bypassing Unity's texture/UV pipeline entirely, so "which
+    ///    row/column of the stored byte array is north/east, and where its own longitude zero
+    ///    sits" is a separate question from "what UV makes Unity display a texture right-side up,
+    ///    unmirrored, and correctly rotated." Whether the elevation payload's own conventions agree
+    ///    with any of these fixes is still open and is exactly what `_HeightDebug` (docs/plans/006
+    ///    step 3) is for: now that the diffuse texture displays correctly on both axes and at the
+    ///    right rotation, comparing `_HeightDebug`'s greyscale pattern against it (do craters/
+    ///    coastlines line up, right-side up, unmirrored, same side of the body?) is the actual
+    ///    test. Disagreement on any one of these three axes needs its own independent fix on that
+    ///    axis — not necessarily all three.
     /// </summary>
     private static (double U, double V) EquirectUv(double lat, double lon)
     {
-        double u = -lon / (2.0 * Math.PI) + 0.5;
+        // The +0.5 phase shift (a half turn in longitude) has no derivation beyond "this is what
+        // lined the render up" — see remark 3 above.
+        double u = -lon / (2.0 * Math.PI) + 0.5 + 0.5;
         double v = 0.5 + lat / Math.PI;
         return (u, v);
     }
