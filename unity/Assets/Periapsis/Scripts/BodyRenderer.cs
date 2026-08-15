@@ -690,22 +690,47 @@ namespace Periapsis.UnityIntegration
             var isFocused = _camera != null && _camera.focusBodyId == body.Id;
             var wantQuadsphere = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
 
-            // Single-attempt: a failed generation (or one attempted before the elevation catalog
-            // had loaded) does not retry every frame the camera stays in range — the same
-            // try-once-and-accept-the-result approach this file already takes for the catalogue
-            // load itself (see LateUpdate's _catalogInitialized guard).
-            if (wantQuadsphere && display.QuadsphereMesh == null && !display.QuadsphereGenerationAttempted)
+            // Regenerate if quadsphereSubdivisions/heightDisplacementExaggeration changed since
+            // the last (successful) generation — these are exactly the values worth live-tuning
+            // while zoomed in on a body (e.g. cranking exaggeration to see whether real
+            // displacement is visible at all, given plan 006 §4's known undershoot), and without
+            // this they'd only take effect on the body's next re-creation (a Play-mode restart).
+            var parametersChanged = display.QuadsphereMesh != null &&
+                (display.QuadsphereGeneratedSubdivisions != quadsphereSubdivisions ||
+                 display.QuadsphereGeneratedExaggeration != heightDisplacementExaggeration);
+
+            // Single-attempt otherwise: a failed generation (or one attempted before the
+            // elevation catalog had loaded) does not retry every frame the camera stays in range
+            // with the SAME parameters — the same try-once-and-accept-the-result approach this
+            // file already takes for the catalogue load itself (see LateUpdate's
+            // _catalogInitialized guard). A parameter change is what re-opens that gate.
+            if (wantQuadsphere && (parametersChanged ||
+                (display.QuadsphereMesh == null && !display.QuadsphereGenerationAttempted)))
             {
                 display.QuadsphereMesh = TryGenerateQuadsphereMesh(body);
                 display.QuadsphereGenerationAttempted = true;
+                display.QuadsphereGeneratedSubdivisions = quadsphereSubdivisions;
+                display.QuadsphereGeneratedExaggeration = heightDisplacementExaggeration;
             }
 
             var showQuadsphere = wantQuadsphere && display.QuadsphereMesh != null;
 
-            if (showQuadsphere == display.IsShowingQuadsphere)
+            // A regeneration (parametersChanged) needs the MeshFilter to point at the NEW mesh
+            // object even when showQuadsphere's own true/false value hasn't changed — e.g. the
+            // body was already showing its quadsphere, you tweak heightDisplacementExaggeration,
+            // and it's still "showing the quadsphere" throughout, just a different mesh instance.
+            // Checking only the show/hide *value* here would silently keep displaying the stale
+            // mesh forever after a live parameter change.
+            if (showQuadsphere == display.IsShowingQuadsphere && !parametersChanged)
                 return;
 
             display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
+
+            // Material-mode (flat-grey vs textured) only needs redoing on an actual show/hide
+            // transition, not on every regeneration — skip it when only parametersChanged fired.
+            if (showQuadsphere == display.IsShowingQuadsphere)
+                return;
+
             display.IsShowingQuadsphere = showQuadsphere;
 
             // Interim: force flat light-grey albedo while the quadsphere shows, so relief is
@@ -990,8 +1015,17 @@ namespace Periapsis.UnityIntegration
             public Mesh QuadsphereMesh { get; set; }
 
             /// <summary>Set the first time generation is attempted (success or failure), so a
-            /// failure isn't retried every frame the camera stays in range.</summary>
+            /// failure isn't retried every frame the camera stays in range with unchanged
+            /// parameters.</summary>
             public bool QuadsphereGenerationAttempted { get; set; }
+
+            /// <summary>quadsphereSubdivisions baked into the current QuadsphereMesh, so a live
+            /// inspector change can be detected and trigger a regeneration.</summary>
+            public int? QuadsphereGeneratedSubdivisions { get; set; }
+
+            /// <summary>heightDisplacementExaggeration baked into the current QuadsphereMesh,
+            /// same purpose as QuadsphereGeneratedSubdivisions above.</summary>
+            public float? QuadsphereGeneratedExaggeration { get; set; }
 
             /// <summary>Which mesh is currently assigned, so UpdateQuadsphereMesh only touches
             /// MeshFilter.sharedMesh on an actual change, not every frame.</summary>
