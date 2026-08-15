@@ -1,6 +1,11 @@
 # CelestialBody's Own Fields — Numeric Body Data
 
-**Status:** draft 3 — `m_Radius` and surface gravity located on `CelestialBody` and corpus-validated by
+**Status:** draft 4 — draft 4 closes the last two open items from draft 3's §8. **Atmosphere data is decoded
+and moved to its own document, `16-atmosphere-data.md`** (§8 item 6 now records why draft 3's diagnosis of that
+region was wrong, which matters more than the values). **All three remaining auxiliary `scriptId`s are
+resolved** (§8 item 7): one has literally zero serialized fields, one holds two per-body RGBA display colours
+that match each body's known appearance, and one is a single root-system record, not a per-body component.
+Draft 3's content is otherwise unchanged: `m_Radius` and surface gravity located on `CelestialBody` and corpus-validated by
 byte-pattern statistics, cross-checked against a citable public reference for every body that has a published
 value. **All six classical orbital elements are now located too — but on a separate component
 (`241C2ADF73FBC321A567D170381CDE18`, §7), not on `CelestialBody` itself** — cross-checked against a public
@@ -317,7 +322,26 @@ counted as an eighteenth body.
    reference, `[C]`.
 5. ~~The body's own name/description strings.~~ **Closed for the internal identifier (§3)** — the `#autoLOC_*`
    keys' own *content* (what text they resolve to) is `01`'s dictionary format, not re-specified here.
-6. **Atmosphere-presence data — not mapped, but a concrete lead exists `[H]`.** A low-threshold all-distinct
+6. ~~**Atmosphere-presence data — not mapped, but a concrete lead exists `[H]`.**~~ **Closed — see the
+   dedicated `16-atmosphere-data.md`.** The lead below was correct (`216.65` is real, and is the ISA
+   stratosphere temperature) but **the diagnosis of why the region looked noisy was wrong**, and the way it
+   was wrong is the useful part. The text below blames `float32` reads overlapping adjacent `double` fields.
+   In fact the region contains almost no `double`s: it is a Unity `AnimationCurve`, a densely packed array of
+   **28-byte** `Keyframe` records of seven `float32`s each. Since `28 mod 8 = 4`, every `double` read across it
+   straddles two unrelated fields, and the all-distinct filter then *promotes* the resulting garbage, because
+   garbage reads are distinct almost by construction. The recommendation below — "identify field boundaries via
+   `diffcustom` first" — would also have failed, since no two bodies' `CelestialBody` objects share a size.
+   What worked was duller than any of it: dump the range printing `i32`, `f32` and `f64` side by side and read
+   down the columns, at which point the repeated `0.333333343` (Unity's default keyframe weight, twice per
+   record) makes the 28-byte stride visible by eye. **The generalisable correction: a distribution-based scan
+   locates fields in a *sparse* region and has no signal at all in a dense packed array — and its output in
+   that case looks like success rather than failure.** `16` §1 records this at length. Decoded there: sea-level
+   pressure, mean molar mass, adiabatic index, the full temperature-against-altitude curve and the atmosphere
+   depth, for all five atmosphere-bearing bodies, with sea-level pressure matching a published figure exactly
+   for 4 of 4 bodies where one could be located, and the home body's temperature constants reproducing the
+   real-world ISA profile exactly. Superseded reasoning retained below per `04` §5:
+
+   A low-threshold all-distinct
    scan restricted to the five atmosphere-bearing bodies (`Kerbin`, `Eve`, `Duna`, `Jool`, `Laythe`) finds
    several `float32` fields in the 480–600 byte range with values that look exactly like temperature-altitude
    curve keyframes: `Kerbin = 216.65` at one offset is the ISA stratosphere temperature in kelvin
@@ -330,11 +354,60 @@ counted as an eighteenth body.
    separating true fields from overlap artefacts here needs the same discipline §3–§7 already applied
    (identify field boundaries via `diffcustom` first, then test one field at a time), not a repeat of this
    broad, unfiltered scan.
-7. **Three of the four auxiliary `scriptId`s remain unidentified** (`0DF50409...`, `BB114116...` on the
-   `CelestialBody`-owning `GameObject`; `B8ED259B...` on the `<Body>System` parent) — `241C2ADF...` is now
-   identified (§7); the other three were scanned for all-distinct numeric fields (same technique) and nothing
-   emerged, which is consistent with them holding non-numeric data (references, small enums, or flags) rather
-   than per-body physical/orbital parameters, but that is `[H]`, not confirmed.
+7. ~~**Three of the four auxiliary `scriptId`s remain unidentified**~~ — **all three now resolved, and the
+   earlier `[H]` guess was right in substance: none holds numeric physical parameters, which is exactly why the
+   all-distinct scan found nothing.** The reason that scan could not have succeeded is worth stating: it looks
+   for per-body *numbers*, and two of these three hold colours, no numbers, and no data at all respectively.
+
+   **`BB114116EAB3B8AAF482FB28DDEB507A` — settled completely, and trivially. [C]** 17 instances, one per body
+   including `Sun`, every one **exactly 32 bytes**, which is `14` §7.8's fixed base (28 bytes) plus a 4-byte
+   empty-`m_Name` prefix. **`customDataLen` is 0 on all 17.** The component has no serialized fields
+   whatsoever. There was never anything to decode, and no scan could have reported that fact — only measuring
+   the size against the known base could. Falsification test: a single instance with a non-zero custom length
+   would refute it; 17 of 17 are zero.
+
+   **`0DF50409CE725167D38500519256ABD7` — two per-body RGBA colours. [C] for the structure and for "these are
+   the body's display colours"; [H] for which display surface.** 116 bytes of own data, 17 instances — the 16
+   orbiting bodies (absent on `Sun`, like the orbit component §7) plus one coincidental reuse on an unrelated
+   `GameObject` named `"flag"`, the same pattern §7 already documented. `diffcustom` shows the object is
+   constant except for two 15-byte runs at `+48` and `+64`, which read as two `float32[4]` groups, every
+   component within `[0,1]`:
+
+   | Body | Colour A (RGB) | Colour B (RGB) |
+   |---|---|---|
+   | `Kerbin` | 0.2706, 0.3961, 0.3804 | 0.5412, 0.7922, 0.7608 |
+   | `Duna` | 0.3176, 0.1216, 0.0784 | 0.6392, 0.2471, 0.1569 |
+   | `Jool` | 0.1647, 0.2588, 0.0353 | 0.3294, 0.5216, 0.0745 |
+   | `Eve` | 0.2118, 0.0627, 0.4471 | 0.4235, 0.1255, 0.8941 |
+   | `Mun` | 0.3059, 0.3137, 0.3529 | 0.6118, 0.6275, 0.7059 |
+
+   **This is the strongest falsification test available for a colour field and it passes on every body tried:**
+   the rust world reads red-dominant, the gas giant green-dominant, the veiled world purple-dominant, the home
+   body's major moon neutral grey, and the home body green-blue — each matching that body's publicly known,
+   player-observable appearance, with no input from body identity during extraction. Colour B is a
+   consistently brighter variant of colour A. The alpha component is `0.501961` on every body, and **every
+   component of every colour is an exact multiple of 1/255** (e.g. `0.270588 = 69/255`, `0.501961 = 128/255`),
+   showing they were authored as 8-bit values and widened. `[H]` on which surface consumes them — orbit line,
+   map-view marker and navball are all plausible and the data does not distinguish them. The remaining fields
+   are `float32 0.03` and `float32 25` at `+80`/`+84`, then five small `int32`s (`1, 0, 1, 0, 3, 1`),
+   undecoded.
+
+   **`B8ED259BACFB1C3B4095E31625DAC4AA` — one instance only, fully consumed. [C] for the layout.** It is not
+   per-body at all: there is exactly **one** instance in the corpus, on the single root system `GameObject`
+   (`14` §7.6 described it as sitting on "the `<Body>System` parent", which is accurate but reads as though
+   there were one per body). 44 bytes of own data, consumed exactly:
+
+   ```
+   +0    int32    2
+   +4    double   1.0
+   +12   double   1.0
+   +20   string   "Unnamed"        -- aligned (14 SS2)
+   +32   PPtr     -> the root PSystemBody component (3BB0062B4B0A928FBAC41A5326A4DDF5)
+         = 44 bytes, exact
+   ```
+
+   A root record naming the top of the body tree, holding a placeholder name and two unit scale factors. `[H]`
+   for the two `1.0`s' meaning — two constants on a single instance offer nothing to reason from.
 
 ---
 
@@ -352,6 +425,12 @@ counted as an eighteenth body.
 | Orbit-component (`241C2ADF...`) instances found, of 16 orbiting bodies (`Sun` excluded correctly) | 16 of 16 |
 | Orbital-element values matching a published reference exactly, of those the reference states | 33 of 35 (inc/LAN/lpe/sma: 26 of 26; ecc: 5 of 7 exact, 2 of 7 within 2 s.f. rounding) |
 | Mean anomaly value across all 16 orbiting bodies | `0.0`, unanimous |
+| Auxiliary `BB114116...`: instances, and `customDataLen` on each | 17, and **0 bytes on 17 of 17** |
+| Auxiliary `0DF50409...`: instances (16 bodies + 1 unrelated reuse) | 17 |
+| `0DF50409...`: colour components that are exact multiples of 1/255 | all sampled, 5 bodies × 8 components |
+| `0DF50409...`: bodies whose extracted colour matches their known appearance | 5 of 5 checked |
+| Auxiliary `B8ED259B...`: instances corpus-wide | **1** (not one per body), 44 bytes consumed exactly |
+| Atmosphere block (`16-atmosphere-data.md`): bodies carrying one | 5 of 17 |
 
 ---
 

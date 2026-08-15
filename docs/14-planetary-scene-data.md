@@ -1,6 +1,22 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 10 — the container format (header, type table, object table) is specified and corpus-validated
+**Status:** draft 11 — **draft 11 overturns draft 10's headline negative result.** §7.7 and §7.10 concluded
+that no stored elevation data exists anywhere in this corpus. **That conclusion was wrong**, and both sections
+now carry corrections in place naming the failure mode: they searched exhaustively for a `Texture2D` and
+reported the result as though it covered every possible mechanism. Elevation, colour and surface-index maps are
+stored as **game-authored `ScriptableObject` `MonoBehaviour`s holding raw length-prefixed byte arrays** — no
+Unity texture class involved. §7.13 specifies that format and validates it across all 25 instances on four
+independent checks at zero anomalies; the home body's is `kerbin_height_new`, 4096×2048×1 byte. §7.13.3
+profiles the corpus's largest data object, an 8192×4096×3 map the home body's `_TextureAtlas` binds to four
+otherwise-unexplained `Blend` materials, and shows by whole-payload statistics (27/159/26 distinct values per
+channel; 1,145 distinct tuples in 33.5 M texels) that it is a surface-index-and-blend map, not an image. §7.14
+decodes the **24-byte header shared by every PQS sub-component**, corpus-validated over 279 components, and
+with it `_TextureAtlas`, `_PQSROCControl` (a clean negative: it references nothing), `_CoastlineLOD` (present
+on exactly the three ocean bodies) and `_Height` (which is what binds a body to its elevation map). §7.15
+decodes the land-class/scatter component: the home body's 11 biome names, two RGBA colours per class at an
+exactly-repeating offset (324 bytes, 11 of 11 name lengths), and per-biome scatter `Material`/`Mesh`
+references. **`10-presentation-layer.md` §1.3 / ADR-013 cites the withdrawn finding and needs revisiting**
+(§8 item 0). Everything below this paragraph is draft 10's status text and remains accurate: the container format (header, type table, object table) is specified and corpus-validated
 at zero anomalies. `Texture2D`'s own field layout, including the `StreamingInfo` trailer, is specified and
 corpus-validated at zero anomalies (§7.3), and the `.resS`/`.resource` read it points at is validated against
 every streamed texture in the corpus by exact size arithmetic (§7.4) — texture pixel *location* is fully
@@ -492,10 +508,27 @@ expect for elevation-banded terrain texturing: `laytheSand_diffuse`, `laytheSand
 specified and validated pixel-location pipeline. Diffuse/normal pairs per elevation band (`Steep`/`Mid`/`High`/
 `Ground`/`Sand`/`Snow`) is exactly the shape five per-body materials would need.
 
+> **⚠ Correction, recorded per `04` §5 — the elevation half of this section's reasoning was wrong, and §7.10's
+> stronger restatement of it was wrong too.** Stored per-body elevation maps *do* exist in this corpus. They are
+> **not** `Texture2D` objects, so every literal `[C]` measurement in this section and in §7.10 still stands
+> exactly as written; what was wrong was the *inference* drawn from them. Both sections asked "is there a
+> `Texture2D` reference anywhere in the height hierarchy?", found none, and concluded elevation is not
+> delivered as stored data. The unexamined third possibility is a **game-authored `ScriptableObject`
+> `MonoBehaviour` holding a raw length-prefixed byte array** — no Unity texture class involved at all, so a
+> `Texture2D`-shaped search can never see it, and neither can the `classId 156`/`218` tally. §7.13 specifies
+> that format and validates it at zero anomalies across all 25 instances; `kerbin_height_new`, a 4096×2048
+> single-byte-per-texel map, is one of them. **The failure mode is worth naming because it is the exact
+> inverse of the one `04` §2 warns about:** not a claim over-generalised from too small a sample, but a
+> *negative* claim whose search space was drawn too narrowly and then reported as though it were exhaustive.
+> "Checked every place a stored heightmap could structurally be" (§7.10) was a statement about the places this
+> document had thought of, and it read as a statement about the corpus. The two are not the same and the
+> wording did not distinguish them.
+
 **Conclusion for this step's stated question: terrain colour/normal data is a texture reference, fully
 resolved into the existing pipeline — not a separate blob format requiring new reverse-engineering.** What
 this does *not* settle: whether surface *elevation* (mesh displacement/heightmap, as opposed to colour) comes
-from a stored blob or is computed procedurally at runtime. The blind scan found no other recurring embedded
+from a stored blob or is computed procedurally at runtime. **Now settled by §7.13: a stored blob, for every
+body that has one.** The blind scan found no other recurring embedded
 reference of any kind beyond the five materials and the one shared default object — no additional array or
 blob reference showed up at a consistent offset across instances. That is evidence of absence for an
 elevation-data reference living in PQS's own fixed fields, not proof there is none anywhere in the scene
@@ -635,10 +668,21 @@ Unity's built-in terrain system either. The five `Material` references §7.7 alr
 diffuse/normal texture sets, e.g. `MunCliff [Diffuse]`, `ikeSteep_diffuse`, `dresHigh`) are colour/shading
 input, attached directly to PQS itself, not to any `_Height`-named node — consistent with those textures
 feeding a shader that blends between a handful of elevation-band materials, rather than one texture encoding
-either colour-per-pixel or height-per-pixel for the whole body. This document has now checked every place a
-stored heightmap could structurally be **and found none anywhere** — `10-presentation-layer.md` §1.3's
-"foreclosed by provenance" framing for ADR-013 (independent design, not extraction) is unchanged by this
-additional check; if anything it is more thoroughly earned.
+either colour-per-pixel or height-per-pixel for the whole body. ~~This document has now checked every place a
+stored heightmap could structurally be **and found none anywhere**~~ — **struck; see the correction block at
+the end of §7.7 and the specification in §7.13.** The sentence was false: what had been checked was every
+place a heightmap could live *as a `Texture2D`*. The `_Height` component's own fields (§7.14) carry a `PPtr`
+at `+28` which resolves, on **11 of 11** instances, to a game-authored `ScriptableObject` holding a raw
+elevation byte array — including `kerbin_height_new` at 4096×2048. The reason this section's sweep missed it is
+mechanical and worth recording: §7.10 scanned *forward* from each of the 12 scriptIds asking "does this
+reference a `Texture2D`", and a `MonoBehaviour`→`MonoBehaviour` reference matches neither the class filter nor
+the intuition that a heightmap must be an image. The check that found it was the *reverse* direction —
+enumerate the large unowned `MonoBehaviour`s first, then ask who points at them (`refsto`, §10).
+
+`10-presentation-layer.md` §1.3's "foreclosed by provenance" framing for ADR-013 is **materially affected** and
+should be revisited: that decision was taken on the understanding that no extractable elevation data exists,
+and §7.13 shows that it does. That is a presentation-layer scoping decision, not this document's to make; it is
+flagged here and in §8 rather than silently left standing on a premise this document has since withdrawn.
 
 ---
 
@@ -801,8 +845,493 @@ draft's errors.
 
 ---
 
+## 7.13 The named 2D byte-map asset: where stored elevation, colour and index maps actually live **[C]**
+
+This is the format §7.7 and §7.10 concluded did not exist. It does, and it is the single most consequential
+finding in this document for close-range terrain work.
+
+**How it was found — the reverse direction, which is the transferable part.** §7.10 scanned forward from each
+height-hierarchy scriptId asking "does this reference a `Texture2D`". Nothing matched, because these assets are
+not textures. The scan that works runs the other way: `MonoBehaviour` objects with a **null `m_GameObject`** are
+`ScriptableObject`-backed assets rather than scene components — §7.8 already established that split at
+`156 of 156`, and used it only to explain an anomaly. Treated as a *search index* instead, it isolates every
+standalone data asset in the corpus; sorting those by `byteSize` puts a 100 MB object at the top; and asking
+"who points at this" (new `refsto` mode) names the consumer. Nothing about this requires guessing what the
+consumer does.
+
+### 7.13.1 Layout **[C]**
+
+Two `scriptId`s carry it — `FD9AD6035374F36306EC62B361F751F2` (24 instances) and
+`9FFCA02B0AE31BF00763F01F8E7D5B48` (1 instance) — with a **byte-identical field layout**. Offsets are relative
+to `customDataStart` (§7.8's base-field end):
+
+```
++0    int32    formatVersion       -- 1 in all 25 instances
++4    string   name                -- aligned string (§2); independent of the object's own m_Name
++N    int32    width
++N+4  int32    height
++N+8  int32    bytesPerTexel       -- 1, 2, 3 or 4
++N+12 int32    payloadLength       -- == width * height * bytesPerTexel
++N+16 byte[]   payload             -- row-major, interleaved, no per-row padding
+      int32    rowStride           -- == width * bytesPerTexel
+```
+
+`N` is 4 plus the aligned length of the name string, so it shifts per instance exactly as `15` §3's
+name-length arithmetic does — the same mechanism, in a different class.
+
+**Corpus validation, all 25 instances of both scriptIds:**
+
+| Check | Result |
+|---|---|
+| `formatVersion == 1` | **25 of 25** |
+| `payloadLength == width × height × bytesPerTexel` | **25 of 25** |
+| Layout consumes the object **exactly** — zero slack, not merely within §5's padding tolerance | **25 of 25** |
+| Trailing `int32 == width × bytesPerTexel` | **25 of 25** |
+
+Zero anomalies. This clears `04` §2's bar for `[C]` and the falsification test is stated rather than implied:
+**two independent arithmetic identities must both land exactly** — the declared array length must equal a
+product of three separately-read integers, *and* the total must consume the object to the byte. A misread
+`bytesPerTexel` breaks the first; a misread header size breaks the second; and the trailing-`int32` check is a
+third, redundant confirmation that costs nothing. Random bytes satisfying all three, 25 times, is not a
+plausible reading.
+
+### 7.13.2 The 25 assets **[C]**
+
+Names are data literals (`06` §1.1), read from the *inner* `name` field:
+
+| Inner name | Dimensions | bpp | Consumer component (§7.13.3) |
+|---|---|---|---|
+| `kerbin_height_new` | 4096 × 2048 | 1 | `_Height`, `QuadRemoveMap`, the home body's land-class component |
+| `eve_height_new` | 4096 × 2048 | 1 | `_HeightNoise`, `QuadRemoveMap` |
+| `desertplanet_height2` | 4096 × 2048 | 1 | `_Height` |
+| `munHeightMap2` | 4096 × 2048 | 1 | `_Height` |
+| `oceanmoon_height` | 4096 × 2048 | 1 | `_Height`, `QuadRemoveMap`, `_HeightNoise` |
+| `moho_height` | 2048 × 1024 | 1 | `_HeightNoise` |
+| `rockymoon_height` | 2048 × 1024 | 1 | `_Height` |
+| `dwarfplanet1_height` | 2048 × 1024 | 1 | `_HeightNoise` |
+| `snowydwarfplanet_height` | 2048 × 1024 | 1 | `_Height`, land-class |
+| `icemoon_mountains` | 1024 × 512 | 1 | `_Height`, `Scatter` |
+| `pyramid` | 1024 × 1024 | 1 | decal component |
+| `genericoffset` | 256 × 128 | 1 | `_Height` |
+| `desertplanetmoon_coloroverlay` | 1024 × 512 | 1 | `_Color` |
+| `8KIndex` | **8192 × 4096** | 3 | `_TextureAtlas` (home body only) |
+| `Mun [Albedo]` | 4096 × 2048 | 3 | `_Color` |
+| `duna_coloraddition` | 4096 × 2048 | 3 | `_LandClass` colour component |
+| `eve_coloraddition` | 1024 × 512 | 3 | `_LandClass` colour component |
+| `gilly_coloraddition` | 1024 × 512 | 3 | `_Color` |
+| `rockymoon_color` | 512 × 256 | 3 | `_Color` |
+| `bigcrater` | 1024 × 1024 | 3 | `_Crater1`, `_Crater2` |
+| `pyramidcolor` | 512 × 512 | 4 | decal component |
+| `ksc_decal_heightMap` | 1024 × 1024 | 2 | launch-site decal |
+| `decal_spaceport_0_height` | 1024 × 1024 | 2 | launch-site decal |
+| `island_runway_decal` | 256 × 256 | 2 | launch-site decal |
+| `saganface` | 512 × 512 | 2 | easter-egg decal |
+
+**The inner `name` and the object's own `m_Name` are independent fields and genuinely disagree** for three of
+the 25 assets — the table above lists inner names, and the corresponding `m_Name`s are:
+
+| Inner `name` | Object's `m_Name` |
+|---|---|
+| `Mun [Albedo]` | `munColorMap2` |
+| `island_runway_decal` | `island_runway_decal_heightmap` |
+| `desertplanet_height2` | `desertplanet_height` |
+
+A loader must decide which it keys on; neither is derivable from the other, and the divergence is not
+systematic (one drops a suffix, one adds one, one renames entirely). Recorded as observed fact, not explained.
+**§7.14's per-body tables quote `m_Name`**, because that is what a reference lookup surfaces.
+
+**`bytesPerTexel` correlates with role, `[P]`:** every global elevation map is `1`, every launch-site/easter-egg
+decal elevation map is `2`, every colour map is `3`, and the one RGBA colour map is `4`. The natural reading is
+8-bit global height, 16-bit height where a runway needs sub-metre precision, RGB colour, RGBA colour. This is
+`[P]` rather than `[C]` because it is a correlation across 25 assets, not a decoded semantic — the bytes say
+`bytesPerTexel`, they do not say "16-bit big-endian height".
+
+**What is deliberately *not* claimed here.** How a texel value maps to metres of elevation is **not** derivable
+from these bytes. It requires the consuming component's own scale parameters (§7.14 locates two `double`s per
+`_Height` instance that are dimensionally plausible for exactly that) and the arithmetic that combines them,
+which is algorithm, not data. §7.14 reports those numbers as stored values and labels the interpretation `[H]`.
+
+### 7.13.3 `8KIndex`: an index-and-blend map, not an image **[C for the classification]**
+
+The home body's `_TextureAtlas` (§7.14.2) points at `8KIndex` — 8192 × 4096 × 3 bytes, 100,663,296 bytes of
+payload, the largest single data object in the corpus. Its three interleaved channels were profiled over **all
+33,554,432 texels** (new `blobchannels` mode):
+
+| | Distinct values (of 256) | Value range | Dominant values |
+|---|---|---|---|
+| channel 0 | **27** | 0–57 | `40` 43.8%, `20` 23.2%, `10` 21.0% |
+| channel 1 | 159 | 0–255 | `255` 54.7%, `0` 41.7%, `125` 1.3% |
+| channel 2 | **26** | 0–57 | `40` 45.7%, `21` 20.5%, `49` 17.9% |
+
+**Distinct `(c0, c1, c2)` tuples across all 33,554,432 texels: 1,145.**
+
+This settles the classification against the alternative (a compressed or raw colour image) by a wide margin,
+and the falsification test is the one that was actually run: **a colour image over a whole planet cannot have
+27 distinct values in a channel, and cannot have 1,145 distinct pixel values in 33.5 million pixels.** A
+photographic or hand-painted 8K surface texture would show hundreds of values per channel and tuple counts in
+the millions. `[C]` for "channels 0 and 2 are indices into a closed set of at most 58 entries, channel 1 is a
+near-binary weight".
+
+**`[P]` for the two-index-plus-blend-weight reading**: channels 0 and 2 draw from the same small value set, and
+channel 1 sits at an extreme (`0` or `255`) for **32,361,103 of 33,554,432 texels = 96.44%**, with the
+remaining 3.56% spread across 157 intermediate values. A pair of surface-class indices with a blend factor that
+is saturated almost everywhere and transitions only near class boundaries is the reading that fits; 3.56% is a
+plausible fraction of a planet's surface to be within a blend band. It is `[P]` and not `[C]` because "index
+into what, blended how" is shader behaviour, and this document decodes neither shaders (§7.11, §8 item 7) nor
+the mapping from index to atlas tile.
+
+**What channel 1's intermediate values are *not*:** they are not a third index — the value set is continuous
+across 0–255 rather than clustered like channels 0 and 2, which is the opposite statistical signature.
+
+---
+
+## 7.14 PQS sub-components: a shared 24-byte header, and four decoded close-range components **[C for the header and for each component's byte layout; [P]/[H] as marked for meaning]**
+
+§7.6 located PQS itself. Under each of the 18 PQS `GameObject`s hangs a tree of child `GameObject`s whose names
+are data literals the shipped scene chose — for the home body: `_HeightNoise`, `_Material_ModProjection`,
+`_LandClassOcean`, `_Material_AerialPerspective`, `_Material_SurfaceQuads`, `_PQSROCControl`, `_TextureAtlas`,
+`_Height`, `_CoastlineLOD`, `_CelestialBody`, `_Material_SunLight`, plus the launch-site subtrees. Each carries
+one or more game-authored `MonoBehaviour`s with no public schema.
+
+**Mapping an instance to the body it belongs to is a prerequisite and was not previously available.** These
+components' owning `GameObject`s are named `_Height`, `Scatter`, etc. — never after the body — so a
+`scriptowners` listing (§7.6) cannot tell two bodies' instances apart. The new `ancestry` mode walks
+`Transform.m_Father` (§7.9) upward from each instance's owning `GameObject` and prints the ancestor name chain,
+which resolves every instance to a body. Every per-body table below depends on it.
+
+### 7.14.1 The shared header **[C]**
+
+The first 24 bytes of *every* PQS sub-component's own data are the same four fields:
+
+```
++0    PPtr     sphere      -- 12 bytes (§7.5's shape); a back-reference to the owning PQS instance
++12   int32    flags       -- bitfield
++16   int32    enabled     -- 0 or 1
++20   int32    order       -- non-negative ordering key
+```
+
+**Corpus validation.** All 18 PQS instances were walked to every descendant, yielding 342 `MonoBehaviour`
+components; 24 have fewer than 24 bytes of own data and cannot carry the header; of the remaining 318, the
+cohort test is deliberately non-circular — *does `+0` read as a `PPtr` resolving to an object that
+independently carries the PQS `scriptId`, or as the null reference?* That is checkable without assuming
+anything about the rest of the layout. 279 of 318 qualify; the 39 that do not are components in the launch-site
+and scenery subtrees, which hang under the PQS `GameObject` in the hierarchy but are not PQS sub-components
+(new `pqsbase` mode, which reports the excluded set rather than quietly dropping it).
+
+| Check, over the 279-component cohort | Result |
+|---|---|
+| `+0` `PPtr` points at the component's **own ancestor** PQS instance | **178 of 181** non-null |
+| `+0` `PPtr` points at a *different* PQS instance | 3 of 181 — **fully explained below, not an anomaly** |
+| `+0` `PPtr` is the null reference `{0,0}` | 98 |
+| `+16` is `0` or `1`, with **no other value occurring** | **279 of 279** (`1` × 266, `0` × 13) |
+| `+12` distinct values | **7**, all bitmask-shaped: `0` ×184, `32` ×34, `64` ×27, `34` ×14, `96` ×10, `66` ×9, `512` ×1 |
+| `+20` non-negative | 279 of 279 |
+
+The strongest single result is the first: **a component's leading 12 bytes name its own ancestor in the scene
+hierarchy**, 178 times, where "its own ancestor" was computed by a completely independent mechanism
+(`Transform.m_Father`). A coincidental byte pattern has no reason to agree with the hierarchy walk. `+12`
+taking only seven values, every one a sum of the bits {2, 32, 64, 512}, is `[C]` as "bitfield-shaped" and `[H]`
+as to meaning — nothing here says what any bit selects.
+
+**The 3 exceptions are the finding, not the residue.** They are the `_Material_AerialPerspective` component on
+each of the three ocean PQS instances, and each points at the *body's surface* PQS rather than at its own ocean
+PQS: `LaytheOcean`→`Laythe`, `EveOcean`→`Eve`, `KerbinOcean`→`Kerbin`. That is **3 of 3** ocean bodies, not a
+scattered handful, so it is a deliberate cross-reference rather than shipped-data damage — and it independently
+re-derives the ocean roster. Contrast §7.12's `Minmus` case, which is 1 of 16 and remains unexplained: the
+difference between "anomaly" and "pattern" here is a denominator, which is why `05` insists on reporting one.
+
+**`+16` reads as an enable flag and `+20` as an ordering key — `[P]`, and the evidence is indirect but real.**
+`+16` admits exactly two values across 279 components, which is what a serialized `bool` looks like and what
+essentially nothing else looks like. For `+20`, each `scriptId` uses a small, characteristic set of values
+(`_CoastlineLOD` always `9999`; `_TextureAtlas` and `_PQSROCControl` always `100`; the height family spreads
+across `9,10,20,49,99,100`; one material component sits at `999999999` and another at `2147483647` =
+`int.MaxValue`), and sentinel-looking extremes like `int.MaxValue` and `999999` are what an author writes into
+a sort key to force something last. This is a shape argument, not a decode; the label is `[P]`.
+
+### 7.14.2 `_TextureAtlas` — the home body's close-range atlas binding **[C]**
+
+`scriptId 9FF47548B472A0832F2FC2E4E514CFD2`. **Exactly one instance in the whole corpus, on the home body** —
+no other body has this component at all. 88 bytes of own data, consumed exactly:
+
+```
++0    header (§7.14.1)      -- sphere null, flags 0, enabled 1, order 100
++24   int32   0
++28   PPtr    -> the 8192 x 4096 x 3 index map, inner name `8KIndex` (§7.13.3)
++40   PPtr    -> Material `KerbinLocalSpaceUltraQuality - 1 Blend`
++52   PPtr    -> Material `KerbinLocalSpaceUltraQuality - 2 Blend`
++64   PPtr    -> Material `KerbinLocalSpaceUltraQuality - 3 Blend`
++76   PPtr    -> Material `KerbinLocalSpaceUltraQuality - 4 Blend`
+      = 88 bytes, exact
+```
+
+All five `PPtr`s resolve. The four `Material` names are data literals and extend §7.11's quality-tier table:
+§7.11 found `KerbinLocalSpaceUltraQuality` as the home body's unique `Ultra` tier, and this shows that tier is
+**backed by four numbered `Blend` materials plus an 8K index map, none of which any other body has.** That is a
+concrete answer to "what does close-up terrain rendering need beyond the 5 quality-tier materials": for the
+home body specifically, one 96 MB index map and four additional blend materials.
+
+**`[H]` on the count relationship.** Four `Blend` materials alongside an index map whose channels 0 and 2 range
+0–57 is *not* a 4-way correspondence, so the four materials are not simply "one per index value". Any account
+of how 58 index values drive 4 materials is shader behaviour and is not attempted.
+
+### 7.14.3 `_PQSROCControl` — a switch and a name, no geometry **[C], and a clean negative result**
+
+`scriptId 439D9C2DA5169E7A72072F52A8699303`. **15 instances — exactly one per solid-surface body**, i.e. the
+15 non-ocean PQS instances of §7.6, with no extras and no misses. Own data 56 or 60 bytes:
+
+```
++0    header (§7.14.1)      -- order 100 on all 15
++24   int32 x4  = 0,0,0,0
++40   string    the body's own name, aligned (§2)
++X    int32     0
++X+4  int32     0
+```
+
+**The 56/60 byte split is fully explained by the name string**, exactly as `15` §3 explains
+`CelestialBody`'s two offset groups: a 3–4 character name rounds to 8 bytes, a 5–6 character name to 12. The
+60-byte instances are precisely `Eeloo`, `Gilly`, `Kerbin`, `Laythe`, `Minmus` — the identical five-body Group B
+that `15` §3 derived independently from a different component. Two unrelated classes reproducing the same
+partition of the roster, from the same cause, is strong corroboration for both readings.
+
+**Negative result, stated because it closes the question the investigation opened.** "ROC" was hypothesised to
+be a scatter/surface-feature placement system that would reference meshes or prefabs. **It references nothing.**
+A blind `PPtr` scan (§7.7's technique, `refnames` mode) over all 15 instances at every 4-byte offset finds
+exactly two resolving references in total: one `sphere` back-reference (§7.14.1) and one `Material` hit on a
+single instance at `+16` — an offset the header says is the `enabled` flag, so that hit is a false positive of
+the scan, not a reference. **There is no mesh, prefab, `GameObject`, or `Material` reference in any instance.**
+Whatever surface-feature content this component governs is not reachable from its own serialized fields, and
+this document cannot say where it lives.
+
+**One per-body value does vary meaningfully: `+16` (`enabled`) is `1` on 14 bodies and `0` on the home body
+alone.** Recorded as observed fact `[C]`; the reason is not derivable from the data.
+
+### 7.14.4 `_CoastlineLOD` — three instances, and they are exactly the ocean bodies **[C]**
+
+`scriptId 2D467E569C95887477DAC625DE29D261`. **3 instances, on `Kerbin`, `Eve`, `Laythe`** — precisely and only
+the three bodies that §7.6 found carry a second, `Ocean`-suffixed PQS instance, re-derived here from a
+different component and confirmed a third time by §7.14.1's cross-reference finding. A coastline component
+existing on exactly the set of bodies that have a coast is the kind of independently-checkable structural
+agreement `04` asks for. 52 bytes, consumed exactly:
+
+```
++0    header (§7.14.1)      -- sphere non-null on all 3; flags 0; enabled 1; order 9999 on all 3
++24   int32 x3  = 0,0,0
++36   double    1.0     -- identical on all three bodies
++44   double    2.0     -- identical on all three bodies
+      = 52 bytes, exact
+```
+
+Note the `double`s sit at `+36` and `+44`, i.e. 4-byte-aligned rather than 8-byte-aligned — the same packing
+`15` §7 documents for the orbital elements at `+60`/`+68`. A loader must not assume `double` fields are
+8-aligned within a serialized object.
+
+**Both `double`s are byte-identical across all three bodies, so nothing here is per-body data.** The values
+`1.0` and `2.0` are recorded as what the bytes say. Reading them as LOD distance thresholds is **not**
+supported by this evidence and is not claimed: two constants cannot be distinguished from a threshold pair, a
+range, a pair of multipliers, or defaults that were never edited. This is exactly the case `04` §4 describes as
+undecidable from the data — settling it needs behavioural observation, not another scan.
+
+### 7.14.5 `_Height` — the component that binds a body to its elevation map **[C for the layout; [H] for the two `double`s' meaning]**
+
+`scriptId BFD85A1B14BA642AC8849254D32466AF`, one of the 12 height-family scriptIds §7.10 enumerated. 11
+instances, all 60 bytes, consumed exactly:
+
+```
++0    header (§7.14.1)      -- flags 66 where sphere is non-null, 0 where null; enabled 1 on all 11
++24   int32     0
++28   PPtr      -> a §7.13 map asset. Resolves on 11 of 11.
++40   double    A
++48   double    B
++56   int32     0
+      = 60 bytes, exact
+```
+
+**`+28` resolving on 11 of 11 to a §7.13 elevation map is the reference §7.7 and §7.10 concluded did not
+exist.** The per-instance values, with the body each instance hangs under (via `ancestry`):
+
+| Body | Map asset referenced | Map dimensions | `+40` (A) | `+48` (B) |
+|---|---|---|---|---|
+| `Kerbin` | `kerbin_height_new` | 4096 × 2048 × 1 | 5000 | −1500 |
+| `Eve` | `eve_height_new` | 4096 × 2048 × 1 | 5000 | −1500 |
+| `Duna` | `desertplanet_height` | 4096 × 2048 × 1 | 6000 | 0 |
+| `Laythe` | `oceanmoon_height` | 4096 × 2048 × 1 | 8000 | −2000 |
+| `Mun` | `munHeightMap2` | 4096 × 2048 × 1 | 7500 | 0 |
+| `Moho` | `moho_height` | 2048 × 1024 × 1 | 5000 | 0 |
+| `Tylo` | `rockymoon_height` | 2048 × 1024 × 1 | 6000 | 0 |
+| `Dres` | `dwarfplanet1_height` | 2048 × 1024 × 1 | 4000 | 0 |
+| `Eeloo` | `snowydwarfplanet_height` | 2048 × 1024 × 1 | 4100 | −300 |
+| `Vall` | `icemoon_mountains` | 1024 × 512 × 1 | 2000 | 0 |
+| `Vall` | `genericoffset` | 256 × 128 × 1 | 1000 | 0 |
+
+`Vall` has two instances, referencing two different maps at two different resolutions, with different `A`
+values — so a body may stack more than one elevation map, and the pair `(A, B)` is per-instance, not per-body.
+
+**`A` and `B` are reported as stored numbers, and their interpretation is held at `[H]` deliberately.** Every
+`A` is a round multiple of 100 in the 1,000–8,000 range and every `B` is zero or a round negative value in
+0…−2,000; both are dimensionally consistent with metres, and a one-byte texel scaled by `A` and offset by `B`
+would produce elevation ranges of the right order. **But that is arithmetic this document cannot verify**: it
+requires knowing how the consuming code combines them with the texel value, which is algorithm and is not
+recoverable from these bytes. Note as a caution against the tempting reading that `A` is *not* the body's
+maximum elevation — the home body's `A` is 5,000 while its highest terrain is publicly known to exceed 6,700 m,
+so `A` is a scale factor inside some larger computation, not a peak height. The label is `[H]` and the useful
+content is the table, not the interpretation.
+
+**`+12` (`flags`) is `66` on the 9 instances whose `sphere` is non-null and `0` on the 2 whose `sphere` is
+null.** The two fields are set or unset together, across 11 of 11 instances — consistent with `flags` being
+written only when the component was fully wired up, `[H]`.
+
+### 7.14.6 The wider map-consumer family **[C]**
+
+The `refsto` reverse scan names every component type that references a §7.13 asset. All of these are PQS
+sub-components sharing §7.14.1's header, and each puts its map `PPtr` at a fixed offset:
+
+| Component `scriptId` | Owning node names | Map `PPtr` offset | Instances | Maps referenced |
+|---|---|---|---|---|
+| `BFD85A1B14BA642AC8849254D32466AF` | `_Height`, `_HeightNoise` | `+28` | 11 | elevation, bpp 1 |
+| `2DF1E59B82A89FA8FA526071DD38C265` | `_Color` | `+28` | 4 | colour, bpp 1 and 3 |
+| `40C08A620A0DE06970B3488119645FBA` | `_LandClass` | `+28` | 2 | colour, bpp 3 |
+| `9EC44703709050B9847216CC356A39BC` | `QuadRemoveMap` | `+28` | 3 | elevation, bpp 1 |
+| `2850DEEA7ABBBEFE76FD65E748CD2B88` | `_HeightNoise` | `+64` | 1 | elevation, bpp 1 |
+| `A8E172629177008FC98E3F3B3589A7D7` | `Pyramid`, `_Crater1`, `_Crater2`, `Sagan`, `KSC2` | `+52`, `+88` | 5 | elevation **and** colour |
+| `C05DC8FF1BFE2755789E2FC8FB2A6240` | `KSC`, `IslandAirfield` | `+52` | 2 | elevation, bpp 2 |
+| `25259ABF0B16ACFC43A15354308F6A48` | `_LandClass`, `_LandClassOcean`, `Scatter` | variable (§7.15) | 5 of 13 | elevation |
+| `9FF47548B472A0832F2FC2E4E514CFD2` | `_TextureAtlas` | `+28` | 1 | `8KIndex`, bpp 3 |
+
+Three findings fall out of this table that no single component would have shown:
+
+1. **`QuadRemoveMap` sits on the three *ocean* PQS instances and references the corresponding body's *elevation*
+   map** (`kerbin_height_new`, `eve_height_new`, `oceanmoon_height`). An ocean surface consulting the land
+   elevation map is exactly what deciding "is there land above sea level here, so omit this ocean quad" would
+   need — `[P]`, from the structural pairing plus the node's own name, not from any decode.
+2. **Maps are shared between bodies.** The `_HeightNoise` instance under `Tylo` (`2850DEEA…`) references `oceanmoon_height`, the
+   ocean moon's map. The same reuse-of-another-body's-asset pattern §7.12 found for `Minmus`'s scaled-space
+   texture, here at a different layer, which makes it a house style rather than a one-off mistake.
+3. **Launch sites get their own higher-precision local elevation decals** (`bpp = 2`, 1024×1024 over a small
+   area) layered on top of the global 1-byte map. This is the mechanism by which close-range terrain at the
+   launch site is more detailed than the global map allows.
+
+---
+
+## 7.15 The land-class and scatter component: biome boundaries and close-range scatter objects **[C for the record structure and the name lists; [P]/[H] as marked]**
+
+`scriptId 25259ABF0B16ACFC43A15354308F6A48`. **13 instances, one per body**, on `GameObject`s named
+`_LandClassOcean` (home body), `_LandClass` (`Duna`, `Eve`, `Eeloo`, `Laythe`) or `Scatter` (`Bop`, `Gilly`,
+`Ike`, `Minmus`, `Mun`, `Pol`, `Tylo`, `Vall`). One class serving all three node names is itself the finding:
+land classes and scatter objects are **the same structure**, and the node name reflects which part a given
+body populates. `Moho` and `Dres` have no instance at all — 13 of the 15 solid-surface bodies.
+
+Sizes scale with body complexity and the home body's is by far the largest: 664 bytes (the eight `Scatter`-only
+bodies), 884 (`Pol`), 1220 (`Minmus`), 1572 (`Eve`, `Eeloo`), 2128 (`Duna`), 2972 (`Laythe`), **7908 (the home
+body)**. Sizes are irregular because the records contain variable-length strings, so no fixed stride exists —
+which is why `customtable` (fixed-offset columns) cannot read this component and two different instruments were
+needed (`objstrings`, `objrgb`).
+
+### 7.15.1 Record structure **[C]**
+
+Derived without assuming a layout, from the two properties that survive variable-length records: the offsets of
+aligned strings, and runs of `float32` constrained to `[0,1]`.
+
+**Land-class record.** Letting `E` be the offset just past the class's own aligned name string:
+
+```
+name            aligned string (§2) -- the land class's own name
+E+0    float32[4]   colour A (RGBA)
+E+16   float32[4]   colour B (RGBA)
+       ... 196 bytes not decoded ...
+E+228  float32[4]   quad C
+E+248  float32[4]   quad D
+       ... 
+E+324  scatter records begin (first scatter's name string starts here)
+```
+
+**The `E+324` figure is the load-bearing measurement and it is exact.** Across all 11 of the home body's land
+classes, whose names range from 6 to 15 characters and therefore start at 11 different offsets, the distance
+from the *end of the name* to the *start of the first scatter's name* is **324 bytes, 11 times, with zero
+variation**. That is the falsification test for the record shape: a wrong reading of the name-alignment rule or
+of the fixed block's size would produce a scatter of values, not one repeated 11 times across 11 different
+name lengths.
+
+Colours A and B were confirmed the same way — at `E+0` and `E+16` on every land class, four `float32` all
+within `[0,1]`, with the fourth consistently `1.0`. Examples (data literals for the class names):
+
+| Land class | Colour A (RGB) | Colour B (RGB) |
+|---|---|---|
+| `BaseBeach` | 0.6940, 0.6314, 0.4732 | 0.6045, 0.5821, 0.4544 |
+| `BaseLand` | 0.2351, 0.2761, 0.1902 | 0.1512, 0.2015, 0.0853 |
+
+Sand-coloured for the beach class and dark green for the land class is the correct qualitative result for a
+home body with beaches and vegetation, which is corroboration that these are surface colours — `[P]` for
+"surface/terrain colour" specifically, `[C]` for "two RGBA quadruples in `[0,1]` at these offsets".
+
+Quads C and D at `E+228`/`E+248` read `(1.0, 0, 0, 0.5)` and `(0.5, 0, 0, 0.5)` for `BaseBeach`, and
+`(1.0, 0, 0, 0.5)` and `(0.75, 0, 0, 0.9)` for `BaseLand`. Offsets confirmed constant relative to `E` across
+classes; **contents not interpreted** — with two of four components always zero these do not look like colours,
+and nothing in the data distinguishes a coverage/altitude/latitude range from a blend parameter. `[H]`.
+
+**Scatter record.** Two aligned name strings 8 bytes apart, then, at fixed offsets from the record start:
+
+```
++0     aligned string   scatter name
++X     aligned string   second name (8 bytes after the first string's end)
++56    PPtr             -> Material
++68    PPtr             -> Mesh
+       ... total 116 bytes when both names round to 12 ...
+```
+
+The `+56`/`+68` offsets were verified within a single body's records and across bodies: for the home body's
+`BaseBeach` class, the three scatter records at `+372`, `+488` and `+604` put a `Material` at `+428`, `+544`
+and `+660` — `+56` in every case — and a `Mesh` at `+440` and `+672` (`+68`), the middle record's `Mesh` `PPtr`
+being null. Resolving them gives data-literal asset names: `Material mapletree` + `Mesh mapletree`,
+`Material scatter_grass_00`, `Material scatter_rock_00` + `Mesh Rock00`.
+
+### 7.15.2 The home body's land classes and scatter objects **[C]**
+
+Eleven land classes, in serialized order (data literals):
+
+`BaseBeach`, `BaseLand`, `BaseMountains`, `BaseSnow`, `Tundra`, `DesertGround`, `DesertMountains`,
+`RockyGround`, `IceCaps`, `Ocean Bottom`, `Savannah`.
+
+Scatter names appearing across them: `Tree00`, `Grass00`, `Rock00`, `Pine00`, `cactus`, `boulder`. Other bodies
+use `SnowBoulder`, `IceBoulder`, `stalactite`, `Rock00`, `boulder`; their scatter `Material`/`Mesh` references
+resolve to `brown_cliff`, `brownrock`, `red_cliff`, `snowboulder`, `gilly_scatter`, `ikeScatter`, `vallScatter`,
+`scatter_rock_minmus`, `scatter_rock_laythe`, and `Mesh` objects `boulder`, `vallScatter`, `Cube`, `Rock00`.
+
+These are the close-range scatter objects — the per-biome trees, grass and rocks that appear only near the
+camera — and they connect to §7's original observation that `sharedassets0.assets` holds per-body scatter
+*textures* (`Kerbin_baobab_Tree_D/N`, `Kerbin_Giant_Quartz_E/D/S/N`, `Mun_Stone_D/N`). That section could only
+note the textures existed; the binding from biome to scatter mesh and material is here.
+
+**A trailing array follows the land-class array**, at `+7360` onward in the home body's instance: five records
+of stride **92** (not 116), each with a *single* name string — `Tree00`, `Grass00`, `boulder`, `Pine00`,
+`cactus` — after which the component's map-asset `PPtr` (§7.14.6) sits at `+7824`, 84 bytes before the object's
+end. Recorded as observed structure; **not decoded**. The single-name, different-stride shape says it is a
+different record type from the per-class scatter references, plausibly the definitions those references name,
+but nothing here establishes that.
+
+### 7.15.3 Negative result: string scanning has a specific false-positive mode worth knowing
+
+Two "strings" in the home body's instance read as `"fff"` and `"333?"`. Neither is a string. `333?` is the four
+bytes `33 33 33 3F`, which is `float32 0.7`; `fff` is part of `66 66 66 3F` = `0.9`. They are found because the
+preceding `int32` happens to equal 3 or 4 and the following bytes happen to be printable ASCII. **Any
+length-prefixed-string scanner over float-dense data will produce these**, and they cluster exactly where real
+parameters live, which makes them maximally misleading. The check that separates them is cheap and should be
+routine: re-read the candidate's bytes as a `float32` and see whether a round value appears.
+
+The `PPtr` scan has the mirror-image floor: `{fileId: 0, pathId: 1}` resolves in every file, so any occurrence
+of the byte pattern `01 00 00 00 00 00 00 00` preceded by a zero `int32` reads as a valid reference. §7.7
+already noticed the symptom — "two more recurring offsets resolve to the same object, `pathId == 1`, on every
+instance regardless of body" — and correctly discounted it; naming the cause here so the next reader discounts
+it immediately rather than re-deriving it.
+
+---
+
 ## 8. Not yet decoded
 
+0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's
+   correction, §7.13). That decision recorded elevation as unavailable from the shipped data; per-body
+   elevation maps are now specified and corpus-validated. This document does not re-take the decision — it may
+   well still be the right one for other reasons — but it must not continue to cite a finding that no longer
+   holds. Settling this is a presentation-layer design decision, not data analysis.
 1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
    (§7.5) and the corpus-wide `scriptId`-recurrence technique (§7.6) together locate every stock body's
    `CelestialBody` and PQS instances by structural evidence alone. **PQS's own terrain-texture data is also
@@ -850,6 +1379,25 @@ draft's errors.
 11. **Why `Ike`'s scaled-space `Material` has only one resolvable texture reference** (§7.12), unlike every
     other body checked. Not yet distinguished between "genuinely has no second texture" and "this document's
     blind scan missed it at a non-standard offset."
+12. **How a §7.13 map texel value becomes a quantity** — metres of elevation, a land-class index, a colour.
+    The container is fully specified and validated (§7.13.1) but the *scale* is not: `_Height` stores two
+    `double`s per instance (§7.14.5) that are dimensionally plausible as a scale and offset in metres, and the
+    home body's `A = 5000` is demonstrably **not** its peak elevation, so at least one further term exists.
+    This cannot be settled from these bytes — it needs behavioural observation (fly to a known coordinate,
+    read the altimeter, compare against the texel) rather than another scan. This is the single highest-value
+    open item for close-range terrain.
+13. **The 196 undecoded bytes inside each land-class record** (§7.15.1, between colour B at `E+16` and quad C
+    at `E+228`), and the meaning of quads C and D. The record *boundaries* are exact (`E+324`, 11 of 11), so
+    the unknown is bounded and well-located, which is the useful half.
+14. **The trailing 5-record, stride-92 array in the land-class component** (§7.15.2) — observed, not decoded.
+15. **What `_PQSROCControl` actually governs** (§7.14.3). Its own fields are fully consumed and contain no
+    reference of any kind, so whatever content it switches on is not reachable from this component. Settling
+    this needs finding the data it names elsewhere, not re-scanning it.
+16. **`_CoastlineLOD`'s two `double`s (`1.0`, `2.0`)** are identical on all three ocean bodies (§7.14.4), so
+    the data cannot distinguish thresholds from multipliers from unedited defaults. Behavioural observation
+    only.
+17. **The `+12` `flags` bitfield shared by every PQS sub-component** (§7.14.1) — seven observed values built
+    from bits {2, 32, 64, 512}. Which bit means what is not derivable from the distribution alone.
 
 ---
 
@@ -894,6 +1442,31 @@ draft's errors.
 | Second-texture "not diffuse, matches packed-normal-map signature" check: `R` pinned at 255 | 8 of 8 `DXT5`-format cases checked, 0 exceptions |
 | Second texture confirmed normal map by literal name (`Jool`, `Minmus`) | 2 of 2 |
 | Second-texture check inconclusive (`BC7` format, decoder not implemented) | 3 (`Eeloo`, `Moho`, `Eve`) |
+| §7.13 map assets found (two scriptIds, identical layout) | 25 (24 + 1) |
+| Map assets: `formatVersion == 1` / `payloadLength == w×h×bpp` / exact byte consumption / trailing `int32 == w×bpp` | **25 / 25 / 25 / 25**, zero anomalies |
+| Largest single data object in the corpus | `8KIndex`, 8192×4096×3 = 100,663,296 bytes of payload |
+| `8KIndex` texels profiled | 33,554,432 (all of them) |
+| `8KIndex` distinct values in channel 0 / channel 1 / channel 2 | **27 / 159 / 26** of 256 |
+| `8KIndex` distinct `(c0,c1,c2)` tuples across 33.5 M texels | **1,145** |
+| `8KIndex` texels where channel 1 is `0` or `255` | 32,361,103 of 33,554,432 = **96.44%** |
+| PQS instances walked for sub-components / `MonoBehaviour`s found under them | 18 / 342 |
+| Of those, in the PQS-mod cohort (leading `PPtr` resolves to a PQS, or is null) | 279 of 318 with ≥24 own bytes |
+| Cohort: `+16` is `0` or `1`, no other value | **279 of 279** (`1` ×266, `0` ×13) |
+| Cohort: `+12` distinct values, all bitmask-shaped | **7** (`0`,`32`,`34`,`64`,`66`,`96`,`512`) |
+| Cohort: leading `PPtr` names the component's own ancestor PQS | **178 of 181** non-null |
+| The 3 that do not: `_Material_AerialPerspective` on each ocean PQS → the body's surface PQS | 3 of 3 ocean bodies |
+| `_TextureAtlas` instances corpus-wide | **1** (home body only), 88 bytes consumed exactly |
+| `_PQSROCControl` instances / bodies | 15 of 15 solid-surface bodies |
+| `_PQSROCControl`: mesh/prefab/`Material` references found by blind `PPtr` scan | **0** |
+| `_PQSROCControl`: instances with `enabled == 0` | 1 (the home body) |
+| `_PQSROCControl` 60-byte vs 56-byte split explained by name length, matching `15` §3's Group B exactly | 5 / 10 |
+| `_CoastlineLOD` instances, and bodies | 3 — exactly `Kerbin`, `Eve`, `Laythe` |
+| `_Height` instances whose `+28` `PPtr` resolves to a §7.13 elevation map | **11 of 11** |
+| Component types referencing a §7.13 map asset (`refsto`) | 9 distinct scriptIds |
+| Land-class/scatter component instances | 13 (of 15 solid-surface bodies; `Moho`, `Dres` absent) |
+| Land classes in the home body's instance | 11 |
+| Land-class records: bytes from name end to first scatter name (11 classes, names 6–15 chars, 8 distinct aligned lengths) | **324, 11 of 11, zero variation** |
+| Scatter records: `Material` `PPtr` at `+56`, `Mesh` `PPtr` at `+68` | confirmed within and across bodies |
 
 ---
 
@@ -924,7 +1497,42 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> shadertally
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scaledspacechain <scriptId-hex>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> dxtpeek <filename> <texture-name> [sampleBlocks]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> customtable <scriptId-hex> [labelDepth] [maxOffset]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> refnames <scriptId-hex> [labelDepth]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> blobprobe <filename> <pathId> [hexBytes]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> blobchannels <filename> <pathId> <dataStart> <stride>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> mapassets <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> refsto <pathId,pathId,...>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> pqsbase [pqs-scriptId-hex]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objstrings <filename> <pathId> [minLen]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objrgb <filename> <pathId> [components]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
 ```
+
+The §7.13–§7.15 modes, and why each exists rather than extending an older one:
+
+`ancestry` is the prerequisite for everything in §7.14 — it walks `Transform.m_Father` (§7.9) up from each
+instance of a `scriptId` to print the ancestor `GameObject` name chain, which is the only way to say which
+*body* a node named `_Height` or `Scatter` belongs to. `scriptowners` cannot: it reports the owning
+`GameObject`, which for these components is never named after the body. `customtable` prints one column per
+instance and one row per 4-byte offset, showing hex/`i32`/`f32`/`f64` side by side, with columns labelled by
+body — this is what makes a shared field visible as a constant column and a per-body field as a varying one, in
+one screen, and it is how §7.14's header was found. `refnames` is `scanpptr` plus two things it lacked: the
+referenced object's own `m_Name`, and a body label on the source instance. `blobprobe` characterises one large
+unknown payload, and its central feature is the **exact-fit oracle** — it tests every small offset for an
+`int32` that, read as an array length times a candidate element size, consumes the object precisely; that is
+what turned a 100 MB blob into a decoded header in one run. `blobchannels` profiles an interleaved payload's
+per-channel value distributions and counts distinct tuples over every texel, which is the statistic that
+separates an index map from an image (§7.13.3). `mapassets` runs §7.13.1's four-way validation table.
+`refsto` is the **reverse** reference lookup — given asset `pathId`s, which components point at them, at what
+offset — and its absence is precisely why §7.10's forward-only sweep drew a false negative. `pqsbase` walks
+every PQS descendant to validate §7.14.1's header corpus-wide, and reports the components it *excludes* from
+the cohort rather than silently dropping them. `objstrings` and `objrgb` read a single object by the two
+properties that survive variable-length records — aligned-string offsets and `float32` runs constrained to
+`[0,1]` — which is what a fixed-offset table cannot do (§7.15). `objfloats` dumps one instance's fields over an
+offset range with `i32`/`f32`/`f64` in parallel, so a `float32` that is really the low half of a `double` is
+visible as such; it is the mode that decoded the atmosphere block in `16-atmosphere-data.md`.
 
 `objects` runs the full corpus-validation table in §6 when no filename is given. `names` is the §7 technique.
 `texture2d` runs the §7.3 corpus-validation table when no filename is given, or prints one file's decoded
