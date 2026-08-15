@@ -13,8 +13,8 @@ namespace Periapsis.UnityIntegration
     public class PathPickerUI : MonoBehaviour
     {
         [Header("Scene")]
-        [Tooltip("Scene to load after save/skip (default: FreePlay)")]
-        public string nextSceneName = "FreePlay";
+        [Tooltip("Scene to load after save/skip (default: LoadingScene)")]
+        public string nextSceneName = "LoadingScene";
 
         private ContentRootService _service;
         private string _currentPath = "";
@@ -210,8 +210,8 @@ namespace Periapsis.UnityIntegration
 
         private void OnDemoOnly()
         {
-            Debug.Log("[Periapsis] PathPickerUI: OnDemoOnly clicked");
-            LoadNextScene();
+            Debug.Log("[Periapsis] PathPickerUI: Demo-only mode — skipping loading scene.");
+            SceneManager.LoadScene("FreePlay");
         }
 
         private void OnClear()

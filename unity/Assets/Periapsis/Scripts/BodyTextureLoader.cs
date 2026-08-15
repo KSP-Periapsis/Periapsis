@@ -1,8 +1,10 @@
 // csc warnings: CS8632 — Unity does not enable nullable ref types by default;
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using UnityEngine;
 using Periapsis.Data.Scene;
 
@@ -17,6 +19,9 @@ namespace Periapsis.UnityIntegration
     {
         private static BodyTextureCatalog _catalog;
         private static readonly Dictionary<string, Texture2D> _cache = new();
+
+        /// <summary>Parallel dictionary: decoded byte[] stored during background loading.</summary>
+        private static readonly ConcurrentDictionary<string, DecodedTexture> _preheatCache = new();
 
         /// <summary>
         /// Initialise the catalogue from a KSP_x64_Data directory. Safe to call multiple times;
@@ -90,6 +95,63 @@ namespace Periapsis.UnityIntegration
             return null;
         }
 
+        /// <summary>
+        /// Preheat textures for background loading. Reads .assets files, decodes block data,
+        /// and stores raw pixel byte arrays in _preheatCache — no Texture2D creation.
+        /// Safe to call on background threads; each texture name is processed independently.
+        /// Must be followed by ApplyPreheatedTextures() on the main thread after all tasks complete.
+        /// </summary>
+        public static IEnumerable<Task> PreheatTextures(IEnumerable<string> textureNames)
+        {
+            if (_catalog == null) return System.Array.Empty<Task>();
+
+            var tasks = new List<Task>();
+            foreach (var name in textureNames)
+            {
+                tasks.Add(Task.Run(() =>
+                {
+                    try
+                    {
+                        if (string.IsNullOrEmpty(name)) return;
+                        var entry = _catalog.FindFirst(name);
+                        if (entry == null) return;
+                        var decoded = _catalog.ReadDecoded(entry);
+                        if (decoded == null) return;
+                        _preheatCache[name] = decoded;
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[Periapsis] Preheat failed for '{name}': {ex.Message}");
+                    }
+                }));
+            }
+            return tasks;
+        }
+
+        /// <summary>
+        /// Apply preheated textures on the main thread. Creates Unity Texture2D objects
+        /// from the decoded byte arrays stored during PreheatTextures, populates _cache,
+        /// and clears _preheatCache. Must be called AFTER all PreheatTextures tasks complete.
+        /// </summary>
+        public static void ApplyPreheatedTextures()
+        {
+            foreach (var kvp in _preheatCache)
+            {
+                // Skip if already cached (e.g. TryLoad ran in the meantime).
+                if (_cache.ContainsKey(kvp.Key)) continue;
+
+                var tex = CreateUnityTexture(kvp.Value);
+                if (tex != null)
+                {
+                    tex.name = kvp.Key;
+                    _cache[kvp.Key] = tex;
+                    Debug.Log($"[Periapsis] Applied preheat texture: \"{kvp.Key}\" " +
+                              $"{tex.width}×{tex.height} fmt={kvp.Value.SourceFormat}");
+                }
+            }
+            _preheatCache.Clear();
+        }
+
         /// <summary>Clear the catalogue and texture cache (e.g. when install path changes).</summary>
         public static void Reset()
         {
@@ -99,6 +161,7 @@ namespace Periapsis.UnityIntegration
                     Object.Destroy(tex);
             }
             _cache.Clear();
+            _preheatCache.Clear();
             _catalog = null;
         }
 

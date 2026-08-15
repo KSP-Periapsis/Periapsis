@@ -5,9 +5,12 @@ Shader "Periapsis/BodyLOD"
         _MainTex ("Texture", 2D) = "white" {}
         _BumpMap ("Normal Map", 2D) = "bump" {}
         _NormalStrength ("Normal Strength", Range(0, 2)) = 1.0
+        _HeightMap ("Elevation Map", 2D) = "black" {}
+        _HeightGradientScale ("Height Gradient Scale", Float) = 0
         _FlatColor ("Flat Color", Color) = (0.5, 0.5, 0.5, 1)
         _LodBlend ("Lod Blend (0=textured, 1=flat)", Range(0, 1)) = 0
         [Toggle(UNITY_PASS_BODYLOD_FLAT)] _ShowFlat("Show Flat (hold V)", Float) = 0
+        [Toggle(HEIGHT_DEBUG)] _HeightDebug("Height Debug (greyscale)", Float) = 0
     }
 
     SubShader
@@ -23,6 +26,7 @@ Shader "Periapsis/BodyLOD"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ UNITY_PASS_BODYLOD_FLAT
+            #pragma multi_compile _ HEIGHT_DEBUG
             #include "UnityCG.cginc"
 
             struct appdata
@@ -50,6 +54,12 @@ Shader "Periapsis/BodyLOD"
             half _NormalStrength;
             fixed4 _FlatColor;
             half _LodBlend;
+            // Single-channel elevation map (plan 006 M1). _TexelSize is supplied by Unity for any
+            // texture property; defaults to "black", which makes every gradient sample equal and
+            // the perturbation below exactly zero.
+            sampler2D _HeightMap;
+            float4 _HeightMap_TexelSize;
+            float _HeightGradientScale;
 
             v2f vert(appdata v)
             {
@@ -68,6 +78,13 @@ Shader "Periapsis/BodyLOD"
 
             fixed4 frag(v2f i) : SV_Target
             {
+#ifdef HEIGHT_DEBUG
+                // Raw elevation map as unlit greyscale. This exists to settle row order and
+                // longitude origin against the already-working diffuse texture (plan 006,
+                // implementation order step 3) — it is a sanity check, not a render mode.
+                fixed rawHeight = tex2D(_HeightMap, i.uv).r;
+                return fixed4(rawHeight, rawHeight, rawHeight, 1.0);
+#endif
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
                 float3 geomNormal = normalize(i.worldNormal);
 
@@ -84,6 +101,26 @@ Shader "Periapsis/BodyLOD"
 
                 // Blend between flat tangent normal and sampled, then transform to world
                 float3 tangentNormal = lerp(float3(0, 0, 1), sampledNormal, normalInfluence);
+
+                // Height-derived detail normal, composed on top of the shipped scaled-space normal
+                // rather than replacing it — the two describe relief at different scales (plan 006 M1).
+                // Central differences on the elevation map; (hL - hR) is proportional to -dh/du and
+                // (hD - hU) to -dh/dv, which is the standard heightfield normal (-dh/dx, -dh/dy, 1).
+                // The 2-texel sample spacing and the texel->metres factor are both folded into
+                // _HeightGradientScale on the CPU (BodyRenderer.ComputeHeightGradientScale).
+                // Perturbing xy and leaving z alone is the partial-derivative form of normal
+                // blending; the existing normalize(mul(tangentNormal, tbn)) below renormalizes.
+                // With the default "black" map every sample is 0, so the added term is exactly
+                // float2(0, 0) and tangentNormal is bit-identical to the line above.
+                float hL = tex2D(_HeightMap, i.uv - float2(_HeightMap_TexelSize.x, 0)).r;
+                float hR = tex2D(_HeightMap, i.uv + float2(_HeightMap_TexelSize.x, 0)).r;
+                float hD = tex2D(_HeightMap, i.uv - float2(0, _HeightMap_TexelSize.y)).r;
+                float hU = tex2D(_HeightMap, i.uv + float2(0, _HeightMap_TexelSize.y)).r;
+                // Fades with normalInfluence, so the flat distant path is untouched exactly as the
+                // scaled-space normal is.
+                float2 heightGradient = float2(hL - hR, hD - hU) * (_HeightGradientScale * normalInfluence);
+                tangentNormal = float3(tangentNormal.xy + heightGradient, tangentNormal.z);
+
                 float3x3 tbn;
                 tbn[0] = i.worldTangent;
                 tbn[1] = i.worldBitangent;
@@ -155,6 +192,11 @@ Shader "Periapsis/BodyLOD"
             half _NormalStrength;
             fixed4 _FlatColor;
             half _LodBlend;
+            // See the ForwardBase pass for the elevation-map contract; extra lights must agree
+            // with the base pass's normal or relief would only appear under the main light.
+            sampler2D _HeightMap;
+            float4 _HeightMap_TexelSize;
+            float _HeightGradientScale;
 
             v2f vert(appdata v)
             {
@@ -182,6 +224,15 @@ Shader "Periapsis/BodyLOD"
                 float nx = sqrt(max(0.0, 1.0 - dot(ny_nz, ny_nz)));
                 float3 sampledNormal = normalize(float3(nx, ny_nz.x, ny_nz.y));
                 float3 tangentNormal = lerp(float3(0, 0, 1), sampledNormal, normalInfluence);
+
+                // Height-derived detail normal — identical composition to the ForwardBase pass.
+                float hL = tex2D(_HeightMap, i.uv - float2(_HeightMap_TexelSize.x, 0)).r;
+                float hR = tex2D(_HeightMap, i.uv + float2(_HeightMap_TexelSize.x, 0)).r;
+                float hD = tex2D(_HeightMap, i.uv - float2(0, _HeightMap_TexelSize.y)).r;
+                float hU = tex2D(_HeightMap, i.uv + float2(0, _HeightMap_TexelSize.y)).r;
+                float2 heightGradient = float2(hL - hR, hD - hU) * (_HeightGradientScale * normalInfluence);
+                tangentNormal = float3(tangentNormal.xy + heightGradient, tangentNormal.z);
+
                 float3x3 tbn;
                 tbn[0] = i.worldTangent;
                 tbn[1] = i.worldBitangent;

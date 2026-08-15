@@ -62,7 +62,7 @@ namespace Periapsis.UnityIntegration
         private Vector2 _lastLeftClickPos;
 
         /// <summary>Minimum zoom distance — clamped to the focused body's display radius so you can't go below the surface.</summary>
-        float MinDistance => Mathf.Max(FocusedBodyDisplayRadius, 0.01f);
+        float MinDistance => Mathf.Max(FocusedBodyDisplayRadius * 0.95f, 0.001f);
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -121,12 +121,15 @@ namespace Periapsis.UnityIntegration
                 pitch = Mathf.Clamp(pitch, -85f, 85f);
             }
 
-            // Scroll to zoom (proportional to distance, with extra damping up close).
+            // Scroll to zoom. Uses fractional step relative to distance so that
+            // fine-grained scrolling works down to millimetre-scale offsets.
             var scroll = mouse.scroll.y.ReadValue();
             if (Mathf.Abs(scroll) > 0.01f)
             {
-                float closeDamping = distance < 5f ? distance / 5f : 1f;
-                distance -= scroll * 0.01f * zoomSpeed * Mathf.Max(1f, distance * 0.01f) * closeDamping;
+                // Fractional change: always ~2% per scroll tick, scaled down at extreme range
+                // for sub-millimetre precision during heightmap work.
+                var stepFrac = 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
+                distance *= 1f - stepFrac * scroll * Mathf.Sign(scroll);
                 distance = Mathf.Clamp(distance, MinDistance, 1e6f);
             }
 
@@ -177,7 +180,11 @@ namespace Periapsis.UnityIntegration
                 if (keyboard.qKey.isPressed || keyboard.pageDownKey.isPressed) zoomDir += 1f;
                 if (zoomDir != 0f)
                 {
-                    distance *= 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * Mathf.Clamp(distance / 5f, 0.25f, 1f);
+                    // Fractional zoom — scaled down aggressively at very close range so
+                    // surface-heightmap detail work gets sub-millimetre precision.
+                    var rate = Mathf.Min(distance / 5f, 1f);
+                    var factor = 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * rate;
+                    distance *= factor;
                     distance = Mathf.Clamp(distance, MinDistance, 1e6f);
                 }
             }
