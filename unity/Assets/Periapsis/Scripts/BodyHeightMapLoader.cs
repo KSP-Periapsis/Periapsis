@@ -113,7 +113,10 @@ namespace Periapsis.UnityIntegration
         {
             try
             {
-                var tex = new Texture2D(map.Width, map.Height, TextureFormat.R8, false)
+                // linear: true — this is elevation data, not colour, and must never go through
+                // sRGB gamma decoding on sample regardless of the project's colour space setting.
+                // The default (false = sRGB) would silently distort every texel's meaning.
+                var tex = new Texture2D(map.Width, map.Height, TextureFormat.R8, mipChain: false, linear: true)
                 {
                     // Equirectangular: wraps in longitude (U), does not in latitude (V).
                     wrapModeU = TextureWrapMode.Repeat,

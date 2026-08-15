@@ -64,6 +64,12 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Blending margin near tier boundaries (as fraction of the boundary distance).")]
         public float tierBlendMargin = 0.2f;
 
+        [Header("Elevation Maps")]
+        [Tooltip("Exaggeration on the height-derived normal perturbation. 1 = the slope the derived " +
+                 "scale gives with no artistic multiplier. Read when a body's material is created; " +
+                 "tune _HeightGradientScale on the material directly to iterate at runtime.")]
+        public float heightGradientExaggeration = 1f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -290,6 +296,7 @@ namespace Periapsis.UnityIntegration
                 if (contentService?.Roots?.InstallRoot != null)
                 {
                     BodyTextureLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+                    BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
                 }
             }
 
@@ -400,6 +407,9 @@ namespace Periapsis.UnityIntegration
                 Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
                 mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
                 ApplyTextures(mat, body.Id, isSun: false);
+                // Elevation map is planets/moons only — the Sun has no `_Height` binding and uses
+                // the unlit shader above, which has no _HeightMap property to set.
+                ApplyHeightMap(mat, body.Id, body.RadiusMetres);
                 mat.SetColor("_FlatColor", GetBodyColor(body.Id));
                 mat.SetFloat("_LodBlend", 0f); // Start fully textured
             }
@@ -439,6 +449,76 @@ namespace Periapsis.UnityIntegration
 
             // Fall back to procedural diffuse (no procedural normal map).
             ApplyProceduralTexture(mat, bodyId, isSun);
+        }
+
+        /// <summary>
+        /// Bind the body's elevation map (docs/14 §7.14.5, plan 006 M1) to the BodyLOD material and
+        /// set the derived gradient scale. Bodies with no `_Height` binding — Gilly, Minmus, Ike,
+        /// Bop, Pol, Jool, the Sun — set nothing at all, leaving `_HeightMap` at its "black" default
+        /// and `_HeightGradientScale` at 0, so they render exactly as they did before this shading
+        /// path existed. Shading only; no geometry change (that is plan 006 Milestone 2).
+        /// </summary>
+        private void ApplyHeightMap(Material mat, int bodyId, float bodyRadiusMetres)
+        {
+            // Reuses the sim-facing sampler's table rather than declaring a second copy that could
+            // drift out of sync — it is keyed by the map's *inner* name, which is the one that
+            // matters (Duna's m_Name and inner name disagree; docs/14 §7.13.2).
+            if (!Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.TryGetValue(bodyId, out var mapNames))
+                return;
+            if (mapNames == null || mapNames.Length == 0)
+                return;
+
+            // Deliberate M1 simplification, not an oversight: only the first map is bound. Vall
+            // (body 13) carries two `_Height` instances at two resolutions and plan 006 §4 treats
+            // elevation as a sum over instances, but summing several textures in-shader is deferred
+            // along with the rest of multi-instance compositing. Vall therefore renders with
+            // `icemoon_mountains` alone and without the `genericoffset` term.
+            var loaded = BodyHeightMapLoader.TryLoad(mapNames[0]);
+            if (loaded == null || loaded.Texture == null)
+                return;
+
+            mat.SetTexture("_HeightMap", loaded.Texture);
+            mat.SetFloat("_HeightGradientScale",
+                ComputeHeightGradientScale(loaded.A, loaded.Texture.width, bodyRadiusMetres,
+                    heightGradientExaggeration));
+        }
+
+        /// <summary>
+        /// Derive BodyLOD's `_HeightGradientScale` — the factor that turns the shader's central
+        /// difference of two normalized texels into a surface slope.
+        ///
+        /// The shader samples one texel either side, so its difference spans 2 texels. Under plan
+        /// 006 §4's independently-designed formula (elevation = texel/255 × A + B) that difference
+        /// is <c>Δtexel × A</c> metres of elevation; note B is a constant offset and cancels out of
+        /// any difference, which is why it plays no part here. The horizontal distance those 2
+        /// texels cover on an equirectangular map at the equator is <c>2 × 2πR / width</c> metres,
+        /// so slope = <c>Δtexel × A × width / (4πR)</c> — hence the expression below.
+        ///
+        /// Two things worth stating plainly rather than leaving implicit:
+        ///
+        /// 1. The result is dimensionless (metres over metres) and therefore does **not** involve
+        ///    the body's display radius, even though the sphere is drawn at
+        ///    DisplayScale.ComputeDisplayRadius(r) and exaggerated beyond that. Uniformly scaling a
+        ///    mesh does not change its normals, so folding a display-space factor in here would make
+        ///    relief depend on WorldScale.Factor and on the LOD exaggeration, which would be wrong.
+        ///    Display scale re-enters only for real vertex displacement (Milestone 2).
+        /// 2. All eleven elevation maps are 2:1 (width == 2 × height), so one scalar serves both
+        ///    axes: 2πR/width == πR/height. A non-2:1 map would need separate U and V factors.
+        ///
+        /// This is an engineering choice built on plan 006 §4's own independently-designed formula,
+        /// not a decoded constant, and it inherits that formula's known undershoot. The
+        /// <see cref="heightGradientExaggeration"/> multiplier exists because of it; the derived
+        /// value is what you get at 1.0. Longitudinal texel spacing also shrinks by cos(latitude),
+        /// which this ignores — gradients read progressively steeper toward the poles.
+        /// </summary>
+        public static float ComputeHeightGradientScale(double a, int mapWidth, float bodyRadiusMetres,
+            float exaggeration = 1f)
+        {
+            if (mapWidth <= 0 || !float.IsFinite(bodyRadiusMetres) || bodyRadiusMetres <= 0f)
+                return 0f;
+
+            var slopePerUnitTexel = a * mapWidth / (4.0 * Mathf.PI * bodyRadiusMetres);
+            return (float)(slopePerUnitTexel * exaggeration);
         }
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
