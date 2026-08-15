@@ -238,6 +238,8 @@ The user may:
 - **Request changes** → go back to Stage 3 (fix and re-review)
 - **Reject** → discard changes, revert branch if needed
 
+If a "finish"/"ship it" signal comes with a report that an acceptance criterion doesn't work, ask whether to fix first, ship with the gap tracked as a follow-up, or clarify what they meant. Don't assume.
+
 ### If Discarding Changes
 
 ```
@@ -286,21 +288,22 @@ Do this only with user confirmation. Never auto-abort.
 git checkout main
 ```
 
-### 5c. Merge Feature Branch
+### 5c. Merge Feature Branch — squash into `main`
 
 ```
-git merge --no-ff <feature-branch> -m "Merge <feature-slug>: <one-line description>"
+git merge --squash <feature-branch>
+git commit -m "<one-line description>"
 ```
 
-Use `--no-ff` to preserve the feature branch as a distinct merge commit in history. This makes it easy to see when features were landed.
+One commit on `main`. No merge commit, no branch parentage recorded.
 
 ### 5d. Delete Feature Branch
 
 ```
-git branch -d <feature-branch>
+git branch -D <feature-branch>
 ```
 
-Use `-d` (safe delete — fails if merge didn't actually happen). Only use `-D` (force delete) if the user explicitly requests it.
+`-D`, not `-d` — a squash merge leaves no ancestry link back to the feature branch, so `-d` always refuses with "not fully merged." Confirm with the user before force-deleting.
 
 ### 5e. Final Verification
 
@@ -308,7 +311,7 @@ Use `-d` (safe delete — fails if merge didn't actually happen). Only use `-D` 
 git log --oneline -n 5
 ```
 
-Confirm the merge commit appears at HEAD with correct description. Verify `main` is clean:
+Confirm the squash commit is at HEAD with the right message. Verify `main` is clean:
 ```
 git status
 ```
@@ -354,11 +357,11 @@ Start over. Inform the user what went wrong and propose adjustments before retry
 | 2 | Write plan + task doc | No changes to code | **Yes** — wait for approval |
 | 3 | Implement plan blocks | Working tree dirty | **Yes** — before commit |
 | 4 | Review & user approval | Working tree dirty | Yes — until approved |
-| 5a | Squash commit (short message) | Clean feature branch | No — commit done |
-| 5b | Update docs if needed | Same | No |
-| 5c | Push to remote | Same | No |
-| 5d | Merge to main (--no-ff) | Back on main | Yes |
-| 5e | Delete feature branch | Main, no feature branch | Yes |
+| 5a | Commit (short message) | Clean feature branch | No — commit done |
+| 5b | Switch to `main` | Same | No |
+| 5c | Squash-merge into `main` | Back on `main`, squash-committed | No |
+| 5d | Delete feature branch (`-D`, squash breaks `-d`) | `main`, no feature branch | Confirm before force-deleting |
+| 5e | Push to remote, only if asked | Same | Yes — never automatic |
 
 ---
 
