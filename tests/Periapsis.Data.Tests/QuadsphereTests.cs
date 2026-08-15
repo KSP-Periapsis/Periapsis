@@ -140,11 +140,12 @@ public class QuadsphereTests
     }
 
     [Fact]
-    public void NorthPoleVertices_HaveVNearZero()
+    public void NorthPoleVertices_HaveVNearOne()
     {
-        // Sanity check on the lat/lon convention itself: points near +Y (this generator's
-        // chosen north pole) should have V near 0, per EquirectUv/BodyElevationSampler's shared
-        // convention (V=0 at lat=+pi/2).
+        // Sanity check on the lat/lon convention itself: points near +Y (this generator's chosen
+        // north pole) should have V near 1, per EquirectUv's convention — verified against a real
+        // Unity render (the opposite sign displayed every texture upside-down on the quadsphere
+        // while the same textures were correct on the primitive-sphere mesh).
         var mesh = Quadsphere.Generate(8);
 
         bool foundNearPole = false;
@@ -154,7 +155,7 @@ public class QuadsphereTests
             if (p.Y > 0.99) // close to the +Y pole
             {
                 foundNearPole = true;
-                Assert.True(mesh.Uvs[i].V < 0.1, $"expected V near 0 at the north pole, got {mesh.Uvs[i].V}");
+                Assert.True(mesh.Uvs[i].V > 0.9, $"expected V near 1 at the north pole, got {mesh.Uvs[i].V}");
             }
         }
         Assert.True(foundNearPole, "test setup issue: no vertex was near the +Y pole");

@@ -43,12 +43,13 @@ public readonly struct Vec3d
 /// <c>subdivisions × subdivisions</c> grid of quads, projected onto a sphere and optionally
 /// displaced by an elevation sampler. Static geometry only — no LOD, no streaming (Milestone 3).
 ///
-/// UVs use the same equirectangular convention <c>BodyElevationSampler</c> assumes (north pole at
-/// V=0, longitude wrapping at U=0/1) — see <see cref="EquirectUv"/>. Which 3D axis is "north" and
-/// which is longitude zero is an internal, self-consistent convention chosen here
-/// (<see cref="Faces"/>'s basis vectors); it has not been checked against how the reference
-/// install's diffuse/normal textures actually sit on the existing primitive-sphere mesh, because
-/// that can only be checked by looking at the rendered result in the Unity Editor.
+/// UVs are equirectangular, with north pole at V=1 (verified against a real render — see
+/// <see cref="EquirectUv"/>'s remarks). Which 3D axis is "north" and which is longitude zero is
+/// otherwise an internal, self-consistent convention chosen here (<see cref="Faces"/>'s basis
+/// vectors). Note this V convention is <b>not</b> necessarily shared with
+/// <c>BodyElevationSampler</c>, which indexes a raw byte payload directly rather than going
+/// through Unity's texture/UV pipeline — see <see cref="EquirectUv"/>'s remarks for why that's a
+/// separate, still-open question.
 ///
 /// <b>Every triangle gets its own three unique vertices — nothing is shared, anywhere,
 /// including within a single face's own grid.</b> That is deliberate, not an oversight: an
@@ -248,15 +249,32 @@ public static class Quadsphere
     }
 
     /// <summary>
-    /// Same convention as BodyElevationSampler.SampleOne: U wraps longitude with 0 at the U
-    /// origin (not unwrapped here — the caller already unwrapped via
-    /// <see cref="UnwrapLongitude"/>), V is 0 at the north pole (<paramref name="lat"/> = +π/2)
-    /// and 1 at the south pole.
+    /// U wraps longitude with 0 at the U origin (not unwrapped here — the caller already
+    /// unwrapped via <see cref="UnwrapLongitude"/>). V is 1 at the north pole
+    /// (<paramref name="lat"/> = +π/2) and 0 at the south pole.
+    ///
+    /// VERIFIED IN EDITOR (regression): with the opposite sign, the diffuse/normal textures
+    /// rendered upside-down on the quadsphere while the same textures displayed correctly on
+    /// Unity's primitive-sphere mesh for other bodies — i.e. this V was inverted relative to
+    /// Unity's own UV convention (texture V=0 is conventionally the *bottom* of a texture, not
+    /// the top of a north-up equirectangular image, and this generator originally didn't account
+    /// for that). Flipped to match.
+    ///
+    /// This does NOT necessarily mean BodyElevationSampler.SampleOne's own V computation (which
+    /// still uses the pre-flip sign) needs the same change — that formula indexes the raw
+    /// elevation payload directly, bypassing Unity's texture/UV pipeline entirely, so it's a
+    /// separate question ("which row of the stored byte array is north") from this one ("what UV
+    /// makes Unity display a texture the right way up"). Whether the elevation payload's own row
+    /// order happens to agree is still open and is exactly what `_HeightDebug` (docs/plans/006
+    /// step 3) is for: now that this fix makes the diffuse texture display correctly, comparing
+    /// `_HeightDebug`'s greyscale pattern against it (do craters/coastlines line up?) is the
+    /// actual test. If `_HeightDebug` is also upside-down despite this fix, SampleOne's sign needs
+    /// its own, independent flip.
     /// </summary>
     private static (double U, double V) EquirectUv(double lat, double lon)
     {
         double u = lon / (2.0 * Math.PI) + 0.5;
-        double v = 0.5 - lat / Math.PI;
+        double v = 0.5 + lat / Math.PI;
         return (u, v);
     }
 
