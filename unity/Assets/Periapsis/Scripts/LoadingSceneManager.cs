@@ -33,17 +33,11 @@ namespace Periapsis.UnityIntegration
             // Read install root directly from ContentRootService singleton.
             // It should exist (created by SceneBuilder for LoadingScene).
             var svc = ContentRootService.Instance;
-            if (svc == null)
+            if (svc == null || string.IsNullOrEmpty(svc.Roots?.InstallRoot))
             {
-                Debug.LogError("[Loading] ContentRootService.Instance is null!");
-                HandleError("Service not initialized.");
-                return;
-            }
-
-            if (string.IsNullOrEmpty(svc.Roots?.InstallRoot))
-            {
-                Debug.LogWarning("[Loading] No install root configured in ContentRootService.");
-                HandleError("No install path configured. Set one via PathPicker.");
+                // No install path — route to PathPicker for setup.
+                Debug.LogWarning("[Loading] No install root configured — loading PathPicker first.");
+                SceneManager.LoadScene("PathPicker");
                 return;
             }
 
