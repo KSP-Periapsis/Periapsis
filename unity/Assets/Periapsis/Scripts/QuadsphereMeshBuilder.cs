@@ -1,0 +1,89 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using Periapsis.Data.Geometry;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Adapter from <see cref="Quadsphere"/>'s engine-agnostic <see cref="Quadsphere.MeshData"/>
+    /// (plan 006 Milestone 2) to a <see cref="Mesh"/>. The generator itself lives in
+    /// <c>Periapsis.Data</c> and must not reference UnityEngine — dependency direction is
+    /// unity/ → data/, never the reverse — so the double→float narrowing and the Unity-specific
+    /// mesh setup both belong here rather than there.
+    ///
+    /// The narrowing is safe by construction: this is a *display* mesh in Unity's small local
+    /// space (BodyRenderer calls Generate with baseRadius 0.5 and then uniformly scales the
+    /// transform), not simulation state. The double-precision discipline the rest of this codebase
+    /// keeps for positions and orbits does not apply to a unit-ish sphere's vertex coordinates.
+    /// </summary>
+    public static class QuadsphereMeshBuilder
+    {
+        /// <summary>
+        /// Build a Unity mesh from generated quadsphere data. Returns null for null/empty input.
+        /// </summary>
+        public static Mesh Build(Quadsphere.MeshData data)
+        {
+            var positions = data.Positions;
+            var sourceUvs = data.Uvs;
+            var triangles = data.Triangles;
+
+            if (positions == null || sourceUvs == null || triangles == null || positions.Length == 0)
+                return null;
+
+            var vertices = new Vector3[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                var p = positions[i];
+                vertices[i] = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
+            }
+
+            var uvs = new Vector2[sourceUvs.Length];
+            for (int i = 0; i < sourceUvs.Length; i++)
+            {
+                var uv = sourceUvs[i];
+                uvs[i] = new Vector2((float)uv.U, (float)uv.V);
+            }
+
+            // Radial (position-normalized) rather than Mesh.RecalculateNormals(). Quadsphere
+            // shares no vertices at all (see its class remarks — every triangle carries its own
+            // three, so the seam-wrapped equirectangular UVs stay correct), and normal-averaging
+            // only ever averages across triangles that share a vertex *index* — with none shared,
+            // RecalculateNormals() would give every triangle its own flat face normal, i.e.
+            // visibly faceted shading rather than a smooth sphere, and no subdivision count fixes
+            // that, only shrinks the facets. The radial direction is the correct smooth normal for
+            // an undisplaced sphere and a good approximation for one with the small elevation
+            // perturbations plan 006 §4 describes (a fraction of a percent of body radius) —
+            // fine-grained slope shading is deliberately not this mesh's job: Milestone 1's
+            // height-gradient normal perturbation in BodyLOD.shader already layers that on top, on
+            // any mesh, which is exactly why it was built before real displacement existed at all.
+            var normals = new Vector3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+                normals[i] = vertices[i].normalized;
+
+            var mesh = new Mesh { name = "Quadsphere" };
+
+            // Must be set BEFORE assigning vertices. Quadsphere's fully-unshared vertices put the
+            // count at 6 × subdivisions² × 2 × 3: 36,864 at subdivisions=32, 147,456 at 64. Unity's
+            // default 16-bit index format caps at 65,536 and would silently corrupt the mesh above
+            // that.
+            mesh.indexFormat = IndexFormat.UInt32;
+
+            mesh.vertices = vertices;
+            mesh.uv = uvs;
+            mesh.normals = normals;
+            mesh.triangles = triangles;
+
+            // BodyLOD.shader's appdata declares a TANGENT channel, used to build the TBN matrix
+            // for both the scaled-space normal map (plan 005) and the height-gradient normal
+            // (plan 006 M1) — leaving tangents unset would leave that matrix degenerate and break
+            // normal mapping on every body that gets this mesh. RecalculateTangents derives them
+            // from positions/UVs consistent with the smooth normals set above, rather than from
+            // flat per-triangle ones — the same faceting concern applies to tangents as to normals,
+            // and this fixes both the same way.
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+
+            return mesh;
+        }
+    }
+}

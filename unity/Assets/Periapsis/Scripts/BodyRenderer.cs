@@ -64,6 +64,37 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Blending margin near tier boundaries (as fraction of the boundary distance).")]
         public float tierBlendMargin = 0.2f;
 
+        [Header("Elevation Maps")]
+        [Tooltip("Exaggeration on the height-derived normal perturbation. 1 = the slope the derived " +
+                 "scale gives with no artistic multiplier. Read when a body's material is created; " +
+                 "tune _HeightGradientScale on the material directly to iterate at runtime.")]
+        public float heightGradientExaggeration = 1f;
+
+        [Tooltip("Quads per cube-face edge on the generated quadsphere, for bodies that have an " +
+                 "elevation map. Quadsphere shares no vertices, so the count is 6 × N² × 2 × 3 — " +
+                 "36,864 at the default, 147,456 at 64. Higher looks better up close and costs " +
+                 "more both to generate (once, per body) and to render (every frame). A tuning " +
+                 "choice of this project's own, not a decoded value.")]
+        public int quadsphereSubdivisions = 32;
+
+        [Tooltip("Exaggeration on real vertex displacement of the generated quadsphere — the " +
+                 "geometric counterpart of heightGradientExaggeration above. 1 = plan 006 §4's " +
+                 "elevation formula unmodified. Read once when the body's mesh is built, so " +
+                 "changing it at runtime does nothing until that body is recreated. A tuning " +
+                 "choice of this project's own, not a decoded value.")]
+        public float heightDisplacementExaggeration = 1f;
+
+        [Tooltip("Camera distance, as a multiplier of the body's TRUE (non-exaggerated) display " +
+                 "radius — same convention as closeLodMultiplier above — below which the focused " +
+                 "body swaps from Unity's primitive sphere to the generated, vertex-displaced " +
+                 "quadsphere (plan 006 Milestone 2). Only ever applies to the currently-focused " +
+                 "body: cameraDistance is only meaningful relative to whatever the camera orbits, " +
+                 "so a non-focused body — however close it happens to be — stays a primitive " +
+                 "sphere. The quadsphere mesh is generated lazily on first approach, not at body " +
+                 "creation, specifically so ten elevation-bearing bodies don't all pay the " +
+                 "generation cost simultaneously at scene start.")]
+        public float heightmapDistanceMultiplier = 5f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -71,6 +102,14 @@ namespace Periapsis.UnityIntegration
         private int _previousFocusBodyId = -2;
 
         #region Body colour palette
+
+        /// <summary>
+        /// Interim flat albedo shown while a body's quadsphere is active (plan 006 Milestone 2),
+        /// in place of the diffuse texture — see UpdateQuadsphereMesh's remarks. A placeholder
+        /// pending a biome-colouring shader, not a per-body colour choice, so it's one constant
+        /// rather than an entry in <see cref="BodyColors"/>.
+        /// </summary>
+        private static readonly Color QuadsphereInterimColor = new Color(0.8f, 0.8f, 0.8f);
 
         /// <summary>Distinct flat colours for every known body, keyed by body ID.</summary>
         private static readonly Dictionary<int, Color> BodyColors = new()
@@ -290,6 +329,7 @@ namespace Periapsis.UnityIntegration
                 if (contentService?.Roots?.InstallRoot != null)
                 {
                     BodyTextureLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+                    BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
                 }
             }
 
@@ -376,7 +416,15 @@ namespace Periapsis.UnityIntegration
         private BodyDisplay CreateBody(RenderBodySnapshot body)
         {
             var isRoot = IsRootBody(body.Id);
+
+            // Every body starts as Unity's primitive sphere — including bodies that have an
+            // elevation binding. The generated, vertex-displaced quadsphere (plan 006 Milestone 2)
+            // is swapped in later, lazily, only once the camera actually approaches the focused
+            // body within heightmapDistanceMultiplier (see UpdateBody) — not built here at
+            // creation time. That's deliberate: building all ten elevation-bearing bodies' meshes
+            // simultaneously at scene start was a known cost of the eager approach this replaces.
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+
             go.name = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
             go.transform.SetParent(transform, worldPositionStays: true);
 
@@ -400,6 +448,9 @@ namespace Periapsis.UnityIntegration
                 Shader bodyLodShader = Shader.Find("Periapsis/BodyLOD");
                 mat = new Material(bodyLodShader ?? Shader.Find("Standard"));
                 ApplyTextures(mat, body.Id, isSun: false);
+                // Elevation map is planets/moons only — the Sun has no `_Height` binding and uses
+                // the unlit shader above, which has no _HeightMap property to set.
+                ApplyHeightMap(mat, body.Id, body.RadiusMetres);
                 mat.SetColor("_FlatColor", GetBodyColor(body.Id));
                 mat.SetFloat("_LodBlend", 0f); // Start fully textured
             }
@@ -408,7 +459,60 @@ namespace Periapsis.UnityIntegration
             if (renderer != null)
                 renderer.material = mat;
 
-            return new BodyDisplay(go, mat);
+            var meshFilter = go.GetComponent<MeshFilter>();
+            var primitiveMesh = meshFilter != null ? meshFilter.sharedMesh : null;
+
+            // Whether this body is even eligible for a quadsphere swap (plan 006 Milestone 2) —
+            // checked once here rather than every frame in UpdateBody. The Sun is never eligible
+            // (no `_Height` binding, and it uses the unlit shader above, not BodyLOD).
+            var hasElevationBinding = !isRoot &&
+                Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.ContainsKey(body.Id);
+
+            return new BodyDisplay(go, mat, meshFilter, primitiveMesh, hasElevationBinding);
+        }
+
+        /// <summary>
+        /// Generate an elevation-displaced quadsphere mesh for one body (plan 006 Milestone 2).
+        /// Returns null when the mesh cannot be built (catalogue not loaded yet, no binding
+        /// resolved, or an invalid subdivision count) — every caller must keep using the body's
+        /// existing primitive-sphere mesh in that case, so a body never ends up without *some*
+        /// renderable geometry.
+        ///
+        /// Built at radius 0.5 to match the primitive sphere's own convention, since
+        /// <see cref="UpdateBody"/> sets <c>localScale = exaggeratedRadius × 2</c> regardless of
+        /// which mesh is currently assigned. That uniform scale carries the baked-in displacement
+        /// with it, so relief grows and shrinks with the body's *displayed* size rather than
+        /// staying pinned to its true physical size.
+        ///
+        /// Called lazily from <see cref="UpdateBody"/> on first approach, not from
+        /// <see cref="CreateBody"/> — generating all ten elevation-bearing bodies' meshes
+        /// simultaneously at scene start, before any of them might even be visited, was the
+        /// reason this moved. It is still synchronous on the main thread, so the first approach to
+        /// each body will show up as a (now isolated, one-body) frame hitch; moving generation off
+        /// the main thread entirely is named in plan 006's own Milestone 3 description ("per-patch
+        /// mesh generation off the main thread") and belongs there, alongside the camera-driven LOD
+        /// that makes it necessary rather than merely tidy.
+        /// </summary>
+        private Mesh TryGenerateQuadsphereMesh(RenderBodySnapshot body)
+        {
+            // Quadsphere.Generate throws below 1. This is an inspector-editable field, so guard
+            // rather than let a stray 0 turn into an exception.
+            if (quadsphereSubdivisions < 1)
+                return null;
+
+            var sampler = BodyHeightMapLoader.GetElevationSampler();
+            if (sampler == null)
+                return null;
+
+            var meshData = Periapsis.Data.Geometry.Quadsphere.Generate(
+                quadsphereSubdivisions,
+                baseRadius: 0.5,
+                elevationMetresSampler: (lat, lon) =>
+                    sampler.TryGetElevationMetres(body.Id, lat, lon, out var elevation) ? elevation : 0.0,
+                trueBodyRadiusMetres: body.RadiusMetres,
+                displacementScale: heightDisplacementExaggeration);
+
+            return QuadsphereMeshBuilder.Build(meshData);
         }
 
         /// <summary>
@@ -439,6 +543,76 @@ namespace Periapsis.UnityIntegration
 
             // Fall back to procedural diffuse (no procedural normal map).
             ApplyProceduralTexture(mat, bodyId, isSun);
+        }
+
+        /// <summary>
+        /// Bind the body's elevation map (docs/14 §7.14.5, plan 006 M1) to the BodyLOD material and
+        /// set the derived gradient scale. Bodies with no `_Height` binding — Gilly, Minmus, Ike,
+        /// Bop, Pol, Jool, the Sun — set nothing at all, leaving `_HeightMap` at its "black" default
+        /// and `_HeightGradientScale` at 0, so they render exactly as they did before this shading
+        /// path existed. Shading only; no geometry change (that is plan 006 Milestone 2).
+        /// </summary>
+        private void ApplyHeightMap(Material mat, int bodyId, float bodyRadiusMetres)
+        {
+            // Reuses the sim-facing sampler's table rather than declaring a second copy that could
+            // drift out of sync — it is keyed by the map's *inner* name, which is the one that
+            // matters (Duna's m_Name and inner name disagree; docs/14 §7.13.2).
+            if (!Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.TryGetValue(bodyId, out var mapNames))
+                return;
+            if (mapNames == null || mapNames.Length == 0)
+                return;
+
+            // Deliberate M1 simplification, not an oversight: only the first map is bound. Vall
+            // (body 13) carries two `_Height` instances at two resolutions and plan 006 §4 treats
+            // elevation as a sum over instances, but summing several textures in-shader is deferred
+            // along with the rest of multi-instance compositing. Vall therefore renders with
+            // `icemoon_mountains` alone and without the `genericoffset` term.
+            var loaded = BodyHeightMapLoader.TryLoad(mapNames[0]);
+            if (loaded == null || loaded.Texture == null)
+                return;
+
+            mat.SetTexture("_HeightMap", loaded.Texture);
+            mat.SetFloat("_HeightGradientScale",
+                ComputeHeightGradientScale(loaded.A, loaded.Texture.width, bodyRadiusMetres,
+                    heightGradientExaggeration));
+        }
+
+        /// <summary>
+        /// Derive BodyLOD's `_HeightGradientScale` — the factor that turns the shader's central
+        /// difference of two normalized texels into a surface slope.
+        ///
+        /// The shader samples one texel either side, so its difference spans 2 texels. Under plan
+        /// 006 §4's independently-designed formula (elevation = texel/255 × A + B) that difference
+        /// is <c>Δtexel × A</c> metres of elevation; note B is a constant offset and cancels out of
+        /// any difference, which is why it plays no part here. The horizontal distance those 2
+        /// texels cover on an equirectangular map at the equator is <c>2 × 2πR / width</c> metres,
+        /// so slope = <c>Δtexel × A × width / (4πR)</c> — hence the expression below.
+        ///
+        /// Two things worth stating plainly rather than leaving implicit:
+        ///
+        /// 1. The result is dimensionless (metres over metres) and therefore does **not** involve
+        ///    the body's display radius, even though the sphere is drawn at
+        ///    DisplayScale.ComputeDisplayRadius(r) and exaggerated beyond that. Uniformly scaling a
+        ///    mesh does not change its normals, so folding a display-space factor in here would make
+        ///    relief depend on WorldScale.Factor and on the LOD exaggeration, which would be wrong.
+        ///    Display scale re-enters only for real vertex displacement (Milestone 2).
+        /// 2. All eleven elevation maps are 2:1 (width == 2 × height), so one scalar serves both
+        ///    axes: 2πR/width == πR/height. A non-2:1 map would need separate U and V factors.
+        ///
+        /// This is an engineering choice built on plan 006 §4's own independently-designed formula,
+        /// not a decoded constant, and it inherits that formula's known undershoot. The
+        /// <see cref="heightGradientExaggeration"/> multiplier exists because of it; the derived
+        /// value is what you get at 1.0. Longitudinal texel spacing also shrinks by cos(latitude),
+        /// which this ignores — gradients read progressively steeper toward the poles.
+        /// </summary>
+        public static float ComputeHeightGradientScale(double a, int mapWidth, float bodyRadiusMetres,
+            float exaggeration = 1f)
+        {
+            if (mapWidth <= 0 || !float.IsFinite(bodyRadiusMetres) || bodyRadiusMetres <= 0f)
+                return 0f;
+
+            var slopePerUnitTexel = a * mapWidth / (4.0 * Mathf.PI * bodyRadiusMetres);
+            return (float)(slopePerUnitTexel * exaggeration);
         }
 
         private void UpdateBody(BodyDisplay display, RenderBodySnapshot body, Vector3 displayPosition,
@@ -492,6 +666,95 @@ namespace Periapsis.UnityIntegration
 
                 // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
                 go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+
+                UpdateQuadsphereMesh(display, body, trueDisplayRadius, cameraDistance);
+            }
+        }
+
+        /// <summary>
+        /// Swap between the body's primitive-sphere mesh and its generated quadsphere (plan 006
+        /// Milestone 2), based on distance from the camera to the *focused* body specifically —
+        /// <paramref name="cameraDistance"/> (camera.distance) is only meaningful relative to
+        /// whatever the camera currently orbits, so a non-focused body never shows terrain no
+        /// matter how close it happens to sit, and this is a no-op entirely for bodies with no
+        /// elevation binding. The mesh is generated on the first frame it's actually wanted, not
+        /// before — see <see cref="TryGenerateQuadsphereMesh"/>'s remarks on why generation moved
+        /// here from body creation.
+        /// </summary>
+        private void UpdateQuadsphereMesh(BodyDisplay display, RenderBodySnapshot body,
+            float trueDisplayRadius, float cameraDistance)
+        {
+            if (!display.HasElevationBinding || display.MeshFilter == null || trueDisplayRadius <= 0f)
+                return;
+
+            var isFocused = _camera != null && _camera.focusBodyId == body.Id;
+            var wantQuadsphere = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
+
+            // Regenerate if quadsphereSubdivisions/heightDisplacementExaggeration changed since
+            // the last (successful) generation — these are exactly the values worth live-tuning
+            // while zoomed in on a body (e.g. cranking exaggeration to see whether real
+            // displacement is visible at all, given plan 006 §4's known undershoot), and without
+            // this they'd only take effect on the body's next re-creation (a Play-mode restart).
+            var parametersChanged = display.QuadsphereMesh != null &&
+                (display.QuadsphereGeneratedSubdivisions != quadsphereSubdivisions ||
+                 display.QuadsphereGeneratedExaggeration != heightDisplacementExaggeration);
+
+            // Single-attempt otherwise: a failed generation (or one attempted before the
+            // elevation catalog had loaded) does not retry every frame the camera stays in range
+            // with the SAME parameters — the same try-once-and-accept-the-result approach this
+            // file already takes for the catalogue load itself (see LateUpdate's
+            // _catalogInitialized guard). A parameter change is what re-opens that gate.
+            if (wantQuadsphere && (parametersChanged ||
+                (display.QuadsphereMesh == null && !display.QuadsphereGenerationAttempted)))
+            {
+                display.QuadsphereMesh = TryGenerateQuadsphereMesh(body);
+                display.QuadsphereGenerationAttempted = true;
+                display.QuadsphereGeneratedSubdivisions = quadsphereSubdivisions;
+                display.QuadsphereGeneratedExaggeration = heightDisplacementExaggeration;
+            }
+
+            var showQuadsphere = wantQuadsphere && display.QuadsphereMesh != null;
+
+            // A regeneration (parametersChanged) needs the MeshFilter to point at the NEW mesh
+            // object even when showQuadsphere's own true/false value hasn't changed — e.g. the
+            // body was already showing its quadsphere, you tweak heightDisplacementExaggeration,
+            // and it's still "showing the quadsphere" throughout, just a different mesh instance.
+            // Checking only the show/hide *value* here would silently keep displaying the stale
+            // mesh forever after a live parameter change.
+            if (showQuadsphere == display.IsShowingQuadsphere && !parametersChanged)
+                return;
+
+            display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
+
+            // Material-mode (flat-grey vs textured) only needs redoing on an actual show/hide
+            // transition, not on every regeneration — skip it when only parametersChanged fired.
+            if (showQuadsphere == display.IsShowingQuadsphere)
+                return;
+
+            display.IsShowingQuadsphere = showQuadsphere;
+
+            // Interim: force flat light-grey albedo while the quadsphere shows, so relief is
+            // visible without the diffuse texture's own UV distortion (which doesn't match
+            // between mesh topologies near the poles — a known, accepted tradeoff, not a bug)
+            // competing for attention. Reuses the shader's existing UNITY_PASS_BODYLOD_FLAT
+            // keyword/_ShowFlat toggle rather than adding a new one — deliberately, since that
+            // keyword only overrides the final albedo-output branch and leaves _LodBlend (hence
+            // normalInfluence, hence the height-gradient shading this is meant to show off)
+            // completely untouched. Forcing _LodBlend itself to 1 instead would have silently
+            // killed that shading along with the texture, which is not what "just grey out the
+            // texture" means. This is explicitly a placeholder — the plan is a biome-colouring
+            // shader at this range once one exists, not to keep this flat grey forever.
+            if (showQuadsphere)
+            {
+                display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.SetFloat("_ShowFlat", 1f);
+                display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
+            }
+            else
+            {
+                display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.SetFloat("_ShowFlat", 0f);
+                display.Material.SetColor("_FlatColor", GetBodyColor(body.Id));
             }
         }
 
@@ -722,13 +985,51 @@ namespace Periapsis.UnityIntegration
 
         private sealed class BodyDisplay
         {
-            public BodyDisplay(GameObject gameObject, Material material)
+            public BodyDisplay(GameObject gameObject, Material material, MeshFilter meshFilter,
+                Mesh primitiveMesh, bool hasElevationBinding)
             {
                 GameObject = gameObject;
                 Material = material;
+                MeshFilter = meshFilter;
+                PrimitiveMesh = primitiveMesh;
+                HasElevationBinding = hasElevationBinding;
             }
+
             public GameObject GameObject { get; }
             public Material Material { get; }
+
+            /// <summary>The GameObject's MeshFilter, cached at creation so UpdateQuadsphereMesh
+            /// doesn't re-fetch it every frame.</summary>
+            public MeshFilter MeshFilter { get; }
+
+            /// <summary>Unity's default primitive-sphere mesh, captured at creation so the body
+            /// can swap back to it (plan 006 Milestone 2's distance gate).</summary>
+            public Mesh PrimitiveMesh { get; }
+
+            /// <summary>Whether this body has a `_Height` binding at all — checked once here
+            /// rather than every frame in UpdateBody.</summary>
+            public bool HasElevationBinding { get; }
+
+            /// <summary>Generated lazily on first approach; null until then, or forever if
+            /// generation was attempted and failed.</summary>
+            public Mesh QuadsphereMesh { get; set; }
+
+            /// <summary>Set the first time generation is attempted (success or failure), so a
+            /// failure isn't retried every frame the camera stays in range with unchanged
+            /// parameters.</summary>
+            public bool QuadsphereGenerationAttempted { get; set; }
+
+            /// <summary>quadsphereSubdivisions baked into the current QuadsphereMesh, so a live
+            /// inspector change can be detected and trigger a regeneration.</summary>
+            public int? QuadsphereGeneratedSubdivisions { get; set; }
+
+            /// <summary>heightDisplacementExaggeration baked into the current QuadsphereMesh,
+            /// same purpose as QuadsphereGeneratedSubdivisions above.</summary>
+            public float? QuadsphereGeneratedExaggeration { get; set; }
+
+            /// <summary>Which mesh is currently assigned, so UpdateQuadsphereMesh only touches
+            /// MeshFilter.sharedMesh on an actual change, not every frame.</summary>
+            public bool IsShowingQuadsphere { get; set; }
         }
     }
 }
