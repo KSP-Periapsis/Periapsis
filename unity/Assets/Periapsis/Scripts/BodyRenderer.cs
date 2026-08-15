@@ -84,6 +84,17 @@ namespace Periapsis.UnityIntegration
                  "choice of this project's own, not a decoded value.")]
         public float heightDisplacementExaggeration = 1f;
 
+        [Tooltip("Camera distance, as a multiplier of the body's TRUE (non-exaggerated) display " +
+                 "radius — same convention as closeLodMultiplier above — below which the focused " +
+                 "body swaps from Unity's primitive sphere to the generated, vertex-displaced " +
+                 "quadsphere (plan 006 Milestone 2). Only ever applies to the currently-focused " +
+                 "body: cameraDistance is only meaningful relative to whatever the camera orbits, " +
+                 "so a non-focused body — however close it happens to be — stays a primitive " +
+                 "sphere. The quadsphere mesh is generated lazily on first approach, not at body " +
+                 "creation, specifically so ten elevation-bearing bodies don't all pay the " +
+                 "generation cost simultaneously at scene start.")]
+        public float heightmapDistanceMultiplier = 5f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -398,17 +409,13 @@ namespace Periapsis.UnityIntegration
         {
             var isRoot = IsRootBody(body.Id);
 
-            // Bodies with an elevation binding get a generated, vertex-displaced quadsphere
-            // (plan 006 Milestone 2). Everything else — Gilly, Minmus, Ike, Bop, Pol, Jool, the
-            // Sun — keeps Unity's primitive sphere with no behaviour change whatsoever, and so
-            // does any elevation-bearing body whose mesh could not be built (catalogue not loaded
-            // yet, no binding resolved): TryCreateQuadsphereBody returns null and the primitive
-            // path below takes over, so a body always ends up with *some* renderable sphere.
-            GameObject go = null;
-            if (!isRoot && Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.ContainsKey(body.Id))
-                go = TryCreateQuadsphereBody(body);
-            if (go == null)
-                go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            // Every body starts as Unity's primitive sphere — including bodies that have an
+            // elevation binding. The generated, vertex-displaced quadsphere (plan 006 Milestone 2)
+            // is swapped in later, lazily, only once the camera actually approaches the focused
+            // body within heightmapDistanceMultiplier (see UpdateBody) — not built here at
+            // creation time. That's deliberate: building all ten elevation-bearing bodies' meshes
+            // simultaneously at scene start was a known cost of the eager approach this replaces.
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
 
             go.name = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
             go.transform.SetParent(transform, worldPositionStays: true);
@@ -444,40 +451,44 @@ namespace Periapsis.UnityIntegration
             if (renderer != null)
                 renderer.material = mat;
 
-            return new BodyDisplay(go, mat);
+            var meshFilter = go.GetComponent<MeshFilter>();
+            var primitiveMesh = meshFilter != null ? meshFilter.sharedMesh : null;
+
+            // Whether this body is even eligible for a quadsphere swap (plan 006 Milestone 2) —
+            // checked once here rather than every frame in UpdateBody. The Sun is never eligible
+            // (no `_Height` binding, and it uses the unlit shader above, not BodyLOD).
+            var hasElevationBinding = !isRoot &&
+                Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.ContainsKey(body.Id);
+
+            return new BodyDisplay(go, mat, meshFilter, primitiveMesh, hasElevationBinding);
         }
 
         /// <summary>
-        /// Build a GameObject carrying a generated, elevation-displaced quadsphere for one body
-        /// (plan 006 Milestone 2). Returns null when the mesh cannot be built — the caller falls
-        /// back to <c>GameObject.CreatePrimitive</c>, which is why every failure here is a quiet
-        /// null rather than an exception or an empty mesh.
+        /// Generate an elevation-displaced quadsphere mesh for one body (plan 006 Milestone 2).
+        /// Returns null when the mesh cannot be built (catalogue not loaded yet, no binding
+        /// resolved, or an invalid subdivision count) — every caller must keep using the body's
+        /// existing primitive-sphere mesh in that case, so a body never ends up without *some*
+        /// renderable geometry.
         ///
-        /// The mesh is built at radius 0.5 to match the primitive sphere's own convention, since
-        /// <see cref="UpdateBody"/> sets <c>localScale = exaggeratedRadius × 2</c> for both paths
-        /// alike. That uniform scale carries the baked-in displacement with it, so relief grows
-        /// and shrinks with the body's *displayed* size rather than staying pinned to its true
-        /// physical size — which is what makes the silhouette read as non-circular at the Close
-        /// tier at all.
+        /// Built at radius 0.5 to match the primitive sphere's own convention, since
+        /// <see cref="UpdateBody"/> sets <c>localScale = exaggeratedRadius × 2</c> regardless of
+        /// which mesh is currently assigned. That uniform scale carries the baked-in displacement
+        /// with it, so relief grows and shrinks with the body's *displayed* size rather than
+        /// staying pinned to its true physical size.
         ///
-        /// No collider is added, deliberately. <c>GameObject.CreatePrimitive</c> hands out a
-        /// SphereCollider as a side effect, but nothing uses it: focus picking is a screen-space
-        /// nearest search, not a physics raycast (see <see cref="FocusTarget"/>). A ~37k-triangle
-        /// MeshCollider here would be pure cost.
-        ///
-        /// <b>Known Milestone-2 cost:</b> generation is once per body, at creation, never
-        /// per-frame — but it is synchronous on the main thread, so several elevation-bearing
-        /// bodies created in the same frame (scene start being the obvious case, where all ten
-        /// appear together) will show up as a frame hitch. Accepted at this milestone; moving
-        /// generation off the main thread is named in plan 006's own Milestone 3 description
-        /// ("per-patch mesh generation off the main thread") and belongs there, alongside the
-        /// camera-driven LOD that makes it necessary rather than merely tidy.
+        /// Called lazily from <see cref="UpdateBody"/> on first approach, not from
+        /// <see cref="CreateBody"/> — generating all ten elevation-bearing bodies' meshes
+        /// simultaneously at scene start, before any of them might even be visited, was the
+        /// reason this moved. It is still synchronous on the main thread, so the first approach to
+        /// each body will show up as a (now isolated, one-body) frame hitch; moving generation off
+        /// the main thread entirely is named in plan 006's own Milestone 3 description ("per-patch
+        /// mesh generation off the main thread") and belongs there, alongside the camera-driven LOD
+        /// that makes it necessary rather than merely tidy.
         /// </summary>
-        private GameObject TryCreateQuadsphereBody(RenderBodySnapshot body)
+        private Mesh TryGenerateQuadsphereMesh(RenderBodySnapshot body)
         {
             // Quadsphere.Generate throws below 1. This is an inspector-editable field, so guard
-            // rather than let a stray 0 turn into an exception that leaves the body with no
-            // GameObject at all.
+            // rather than let a stray 0 turn into an exception.
             if (quadsphereSubdivisions < 1)
                 return null;
 
@@ -493,14 +504,7 @@ namespace Periapsis.UnityIntegration
                 trueBodyRadiusMetres: body.RadiusMetres,
                 displacementScale: heightDisplacementExaggeration);
 
-            var mesh = QuadsphereMeshBuilder.Build(meshData);
-            if (mesh == null)
-                return null;
-
-            var go = new GameObject();
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>();
-            return go;
+            return QuadsphereMeshBuilder.Build(meshData);
         }
 
         /// <summary>
@@ -654,7 +658,47 @@ namespace Periapsis.UnityIntegration
 
                 // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
                 go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+
+                UpdateQuadsphereMesh(display, body, trueDisplayRadius, cameraDistance);
             }
+        }
+
+        /// <summary>
+        /// Swap between the body's primitive-sphere mesh and its generated quadsphere (plan 006
+        /// Milestone 2), based on distance from the camera to the *focused* body specifically —
+        /// <paramref name="cameraDistance"/> (camera.distance) is only meaningful relative to
+        /// whatever the camera currently orbits, so a non-focused body never shows terrain no
+        /// matter how close it happens to sit, and this is a no-op entirely for bodies with no
+        /// elevation binding. The mesh is generated on the first frame it's actually wanted, not
+        /// before — see <see cref="TryGenerateQuadsphereMesh"/>'s remarks on why generation moved
+        /// here from body creation.
+        /// </summary>
+        private void UpdateQuadsphereMesh(BodyDisplay display, RenderBodySnapshot body,
+            float trueDisplayRadius, float cameraDistance)
+        {
+            if (!display.HasElevationBinding || display.MeshFilter == null || trueDisplayRadius <= 0f)
+                return;
+
+            var isFocused = _camera != null && _camera.focusBodyId == body.Id;
+            var wantQuadsphere = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
+
+            // Single-attempt: a failed generation (or one attempted before the elevation catalog
+            // had loaded) does not retry every frame the camera stays in range — the same
+            // try-once-and-accept-the-result approach this file already takes for the catalogue
+            // load itself (see LateUpdate's _catalogInitialized guard).
+            if (wantQuadsphere && display.QuadsphereMesh == null && !display.QuadsphereGenerationAttempted)
+            {
+                display.QuadsphereMesh = TryGenerateQuadsphereMesh(body);
+                display.QuadsphereGenerationAttempted = true;
+            }
+
+            var showQuadsphere = wantQuadsphere && display.QuadsphereMesh != null;
+
+            if (showQuadsphere == display.IsShowingQuadsphere)
+                return;
+
+            display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
+            display.IsShowingQuadsphere = showQuadsphere;
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
@@ -884,13 +928,42 @@ namespace Periapsis.UnityIntegration
 
         private sealed class BodyDisplay
         {
-            public BodyDisplay(GameObject gameObject, Material material)
+            public BodyDisplay(GameObject gameObject, Material material, MeshFilter meshFilter,
+                Mesh primitiveMesh, bool hasElevationBinding)
             {
                 GameObject = gameObject;
                 Material = material;
+                MeshFilter = meshFilter;
+                PrimitiveMesh = primitiveMesh;
+                HasElevationBinding = hasElevationBinding;
             }
+
             public GameObject GameObject { get; }
             public Material Material { get; }
+
+            /// <summary>The GameObject's MeshFilter, cached at creation so UpdateQuadsphereMesh
+            /// doesn't re-fetch it every frame.</summary>
+            public MeshFilter MeshFilter { get; }
+
+            /// <summary>Unity's default primitive-sphere mesh, captured at creation so the body
+            /// can swap back to it (plan 006 Milestone 2's distance gate).</summary>
+            public Mesh PrimitiveMesh { get; }
+
+            /// <summary>Whether this body has a `_Height` binding at all — checked once here
+            /// rather than every frame in UpdateBody.</summary>
+            public bool HasElevationBinding { get; }
+
+            /// <summary>Generated lazily on first approach; null until then, or forever if
+            /// generation was attempted and failed.</summary>
+            public Mesh QuadsphereMesh { get; set; }
+
+            /// <summary>Set the first time generation is attempted (success or failure), so a
+            /// failure isn't retried every frame the camera stays in range.</summary>
+            public bool QuadsphereGenerationAttempted { get; set; }
+
+            /// <summary>Which mesh is currently assigned, so UpdateQuadsphereMesh only touches
+            /// MeshFilter.sharedMesh on an actual change, not every frame.</summary>
+            public bool IsShowingQuadsphere { get; set; }
         }
     }
 }
