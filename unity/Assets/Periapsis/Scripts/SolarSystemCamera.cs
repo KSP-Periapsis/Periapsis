@@ -182,7 +182,7 @@ namespace Periapsis.UnityIntegration
                 {
                     // Fractional zoom — scaled down aggressively at very close range so
                     // surface-heightmap detail work gets sub-millimetre precision.
-                    var rate = Math.Min(distance / 5f, 1f);
+                    var rate = Mathf.Min(distance / 5f, 1f);
                     var factor = 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * rate;
                     distance *= factor;
                     distance = Mathf.Clamp(distance, MinDistance, 1e6f);
