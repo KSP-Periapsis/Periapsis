@@ -1,0 +1,153 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Loads celestial body elevation maps (docs/14 §7.13/§7.14.5, plan 006 M1) from the reference
+    /// install's sharedassets9.assets — the same file BodyCatalogue reads CelestialBody/PQS from
+    /// (docs/14 §7.6). Resolves the `_Height` binding by PPtr via <see cref="BodyHeightMapCatalog"/>
+    /// and uploads the elevation map as a single-channel Unity texture for BodyRenderer.
+    /// </summary>
+    public static class BodyHeightMapLoader
+    {
+        private static IReadOnlyList<HeightBinding> _bindings;
+        private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
+
+        /// <summary>
+        /// Initialise the binding list from a reference install root. Safe to call multiple times;
+        /// subsequent calls are no-ops once bindings are loaded.
+        /// </summary>
+        public static void EnsureCatalog(string installRoot)
+        {
+            if (_bindings != null) return;
+            if (string.IsNullOrEmpty(installRoot)) return;
+
+            var assetsPath = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
+            if (!File.Exists(assetsPath))
+            {
+                Debug.LogWarning($"[Periapsis] sharedassets9.assets not found at: {assetsPath}");
+                return;
+            }
+
+            try
+            {
+                var data = File.ReadAllBytes(assetsPath);
+                var sf = SerializedFile.Parse(data);
+                var bindings = BodyHeightMapCatalog.ReadAll(sf);
+                _bindings = bindings;
+
+                // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
+                // against that denominator rather than assume it silently (CLAUDE.md working
+                // agreements — numbers need a denominator).
+                Debug.Log($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Periapsis] Failed to build elevation map catalog: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Try to load an elevation map by its inner map name (docs/14 §7.13.2's `Name` column —
+        /// e.g. "kerbin_height_new"), keyed via the `_Height` PPtr rather than by any body's own
+        /// name. Returns null if no binding resolved to that map, or the map isn't single-channel
+        /// (bpp 1 — 16-bit launch-site decals and colour maps are out of scope here).
+        /// </summary>
+        public static LoadedHeightMap TryLoad(string mapName)
+        {
+            if (_bindings == null || string.IsNullOrEmpty(mapName))
+                return null;
+
+            if (_cache.TryGetValue(mapName, out var cached))
+                return cached;
+
+            HeightBinding match = null;
+            foreach (var binding in _bindings)
+            {
+                if (binding.Map.Name == mapName)
+                {
+                    match = binding;
+                    break;
+                }
+            }
+            if (match == null)
+                return null;
+
+            if (match.Map.BytesPerTexel != 1)
+            {
+                Debug.LogWarning($"[Periapsis] Elevation map \"{mapName}\" has bytesPerTexel=" +
+                                  $"{match.Map.BytesPerTexel}, expected 1 — skipping (not an M1 elevation map)");
+                return null;
+            }
+
+            var tex = CreateHeightTexture(match.Map);
+            if (tex == null)
+                return null;
+
+            var result = new LoadedHeightMap(tex, match.A, match.B);
+            _cache[mapName] = result;
+            Debug.Log($"[Periapsis] Loaded elevation map: \"{mapName}\" {tex.width}×{tex.height} " +
+                      $"A={match.A} B={match.B}");
+            return result;
+        }
+
+        /// <summary>Clear the catalogue and texture cache (e.g. when install path changes).</summary>
+        public static void Reset()
+        {
+            foreach (var loaded in _cache.Values)
+            {
+                if (loaded?.Texture != null)
+                    Object.Destroy(loaded.Texture);
+            }
+            _cache.Clear();
+            _bindings = null;
+        }
+
+        private static Texture2D CreateHeightTexture(SceneMapAssetData map)
+        {
+            try
+            {
+                var tex = new Texture2D(map.Width, map.Height, TextureFormat.R8, false)
+                {
+                    // Equirectangular: wraps in longitude (U), does not in latitude (V).
+                    wrapModeU = TextureWrapMode.Repeat,
+                    wrapModeV = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                };
+                tex.LoadRawTextureData(map.Payload);
+                tex.Apply(false, true);
+                return tex;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Periapsis] Failed to create elevation texture \"{map.Name}\": {ex.Message}");
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A loaded elevation map, paired with the stored A/B scale doubles from its `_Height` binding
+    /// (docs/14 §7.14.5). Combining these with a sampled texel into metres is an independently
+    /// designed formula, not decoded data — see plan 006 §4.
+    /// </summary>
+    public sealed class LoadedHeightMap
+    {
+        public Texture2D Texture { get; }
+        public double A { get; }
+        public double B { get; }
+
+        public LoadedHeightMap(Texture2D texture, double a, double b)
+        {
+            Texture = texture;
+            A = a;
+            B = b;
+        }
+    }
+}
