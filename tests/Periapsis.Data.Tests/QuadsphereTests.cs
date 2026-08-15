@@ -114,8 +114,10 @@ public class QuadsphereTests
 
             // Post self-correction, every triangle must satisfy the same sidedness — this is
             // the invariant EmitTriangle's winding fix promises, checked over the whole mesh
-            // rather than trusted from a single hand-traced example.
-            Assert.True(faceNormal.Dot(outward) <= 0,
+            // rather than trusted from a single hand-traced example. Sign matches EmitTriangle's
+            // corrected `< 0` condition (verified against a real Unity render — the original `> 0`
+            // rendered every elevation-bearing body inside-out).
+            Assert.True(faceNormal.Dot(outward) >= 0,
                 $"triangle at index {t} is wound the wrong way (dot={faceNormal.Dot(outward)})");
         }
     }

@@ -222,12 +222,14 @@ public static class Quadsphere
         // stand-in for "outward" here — only its sign matters, and any triangle small enough to
         // be on this mesh is far too small for the centroid to point the wrong way.
         //
-        // UNVERIFIED IN EDITOR: if the mesh renders inside-out (dark/culled from outside, lit
-        // from within), this condition's sense is backwards for this Unity project's actual
-        // winding convention — flip `> 0` to `< 0` here, nothing else needs to change.
+        // VERIFIED IN EDITOR (regression): the original `> 0` sense rendered every
+        // elevation-bearing body inside-out — visible only from within, lit backwards — which is
+        // exactly the failure mode the comment above once warned about. Flipped to `< 0`, i.e.
+        // Unity's front-facing convention is counter-clockwise as seen from outside, not
+        // clockwise as this generator originally assumed.
         var outward = p0 + p1 + p2;
         var faceNormal = (p1 - p0).Cross(p2 - p0);
-        if (faceNormal.Dot(outward) > 0)
+        if (faceNormal.Dot(outward) < 0)
         {
             (p1, p2) = (p2, p1);
             (uv1, uv2) = (uv2, uv1);
