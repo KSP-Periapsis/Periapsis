@@ -355,6 +355,14 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       least one further term exists that the bytes do not reveal. That is a behavioural-observation task, not a
       scanning task. **ADR-013 needs revisiting rather than merely accepting** — it was decided on the
       now-withdrawn premise that nothing was extractable.
+- [x] **On-foot surface character (plan 007)** — first walking presence in the engine, standing and
+      moving on a real, elevation-mapped body under real gravity. Confirmed working in the Editor:
+      gravity/falling, ground collision on a real-scale generated quadsphere collider, WASD movement,
+      turning, third-person camera. Reuses `sim/Physics/PhysicsIntegrator`'s existing point-mass
+      gravity (no new gravity model) via two small new sim types, `sim/Frames/BodyFixedFrame.cs` and
+      `sim/Bodies/SurfaceQuery.cs` (497/497 tests green including both). Known gap, deliberately
+      deprioritised rather than fixed: slope grip doesn't fully hold on shallow inclines — see plan
+      007's Risk/Trade-offs table and Future Enhancement 8.
 
 ### 4.2 Shaders — bounded scope, 27 total
 

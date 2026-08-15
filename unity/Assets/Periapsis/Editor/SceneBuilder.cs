@@ -127,6 +127,13 @@ namespace Periapsis.Editor
             solarCam.focusBodyId = 1;
             solarCam.distance = 2500f;
 
+            // Surface mode (plan 007): press G to stand a walking character on the focused body's
+            // terrain, G again to return. Declared here AND guarded in
+            // DemoFreePlayHost.EnsureRenderer(), which is exactly how BodyRenderer, OrbitLineRenderer
+            // and SolarSystemCamera above are already handled — the runtime check is a no-op once this
+            // scene has been rebuilt, and covers a scene that has not been.
+            simHostGo.AddComponent<SurfaceModeController>();
+
             simHostGo.AddComponent<DebugOverlay>();
 
             // Without a real skybox, Unity's flat default background gives no visual feedback

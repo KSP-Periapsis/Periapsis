@@ -210,6 +210,17 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added SolarSystemCamera");
             }
 
+            // Surface mode (plan 007) — the G-key toggle that swaps the solar-system view for a
+            // walking character on a body's terrain. SceneBuilder declares this at scene-build time
+            // too; this is the same belt-and-braces the four components above already have, so the
+            // toggle still works in a scene that has not been rebuilt since plan 007 landed.
+            var surfaceMode = GetComponent<SurfaceModeController>();
+            if (surfaceMode == null)
+            {
+                gameObject.AddComponent<SurfaceModeController>();
+                Debug.Log("[Periapsis] Added SurfaceModeController");
+            }
+
             // Disable old CameraFollow if present (replaced by SolarSystemCamera).
             var oldCam = GetComponent<CameraFollow>();
             if (oldCam != null)

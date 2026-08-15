@@ -40,6 +40,18 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
+            // Skip the picker entirely when a path is already saved and still validates — no reason
+            // to make the user click through "Save & Continue" again for a path that hasn't changed
+            // since last session. Reconfiguring is still reachable from FreePlay's own SettingsUI
+            // (Esc), which exposes the same browse/validate/save/clear controls.
+            var savedPath = _service.Settings?.InstallPath;
+            if (!string.IsNullOrEmpty(savedPath) && _service.ValidatePath(savedPath).IsValid)
+            {
+                Debug.Log($"[Periapsis] PathPickerUI: saved install path is still valid ({savedPath}) — skipping picker.");
+                LoadNextScene();
+                return;
+            }
+
             BuildUI();
             RefreshFromSettings();
         }
