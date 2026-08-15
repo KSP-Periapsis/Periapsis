@@ -52,9 +52,14 @@ public class SurfaceQueryTests
     {
         const double equatorialRadius = 600_000.0;
 
-        // Same 2x2 payload/indexing as BodyElevationSamplerTests.SingleInstanceBody_SamplesCentreTexel:
-        // lat=0, lon=0 -> u=0.5,v=0.5 -> x=1,y=1 -> texel=64.
-        var payload = new byte[] { 0, 255, 128, 64 };
+        // Uniform payload (every texel = 64): since plan 008, BodyElevationSampler.SampleOne is a
+        // Mitchell-Netravali bicubic weighted sum, not a single nearest-neighbour texel, so a
+        // non-uniform fixture's exact sampled value depends on filter internals this test doesn't
+        // want to pin down. A constant-value map sidesteps that entirely — partition of unity
+        // guarantees the bicubic filter returns the same value as nearest-neighbour would have,
+        // exactly, regardless of map size or the lat/lon queried. This test only cares that
+        // GroundRadius correctly adds whatever the sampler reports onto the equatorial radius.
+        var payload = new byte[] { 64, 64, 64, 64 };
         var binding = MakeKerbinBinding(payload, width: 2, height: 2, a: 1000.0, b: 0.0);
         var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
 

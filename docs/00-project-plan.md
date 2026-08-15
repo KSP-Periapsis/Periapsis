@@ -354,7 +354,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       dimensionally plausible but the home body's `A = 5000` is demonstrably not its peak elevation, so at
       least one further term exists that the bytes do not reveal. That is a behavioural-observation task, not a
       scanning task. **ADR-013 needs revisiting rather than merely accepting** — it was decided on the
-      now-withdrawn premise that nothing was extractable.
+      now-withdrawn premise that nothing was extractable. Elevation sampling for mesh generation
+      upgraded from nearest-neighbour to Mitchell-Netravali bicubic (B=1, C=0), providing smooth
+      interpolation between texels at both orbital and walking scales (plan 008).
 - [x] **On-foot surface character (plan 007)** — first walking presence in the engine, standing and
       moving on a real, elevation-mapped body under real gravity. Confirmed working in the Editor:
       gravity/falling, ground collision on a real-scale generated quadsphere collider, WASD movement,

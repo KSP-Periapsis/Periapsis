@@ -16,6 +16,20 @@ public class BodyElevationSamplerTests
         return new HeightBinding(map, a, b);
     }
 
+    /// <summary>
+    /// Inverse of SampleOne's own fractional-coordinate conversion (fx = u*width - 0.5, v =
+    /// 0.5 - lat/pi), so a test can ask "what lat/lon lands exactly at this fractional texel
+    /// position" instead of reasoning about the forward direction by hand.
+    /// </summary>
+    private static (double lat, double lon) LatLonFromTexelCoord(int width, int height, double fx, double fy)
+    {
+        double u = (fx + 0.5) / width;
+        double v = (fy + 0.5) / height;
+        double lon = (u - 0.5) * 2.0 * Math.PI;
+        double lat = (0.5 - v) * Math.PI;
+        return (lat, lon);
+    }
+
     [Fact]
     public void UnknownBodyId_ReturnsFalse()
     {
@@ -35,22 +49,125 @@ public class BodyElevationSamplerTests
         Assert.False(sampler.TryGetElevationMetres(5, 0, 0, out _));
     }
 
+    // SingleInstanceBody_SamplesCentreTexel used to live here: it asserted an exact
+    // nearest-neighbour texel value at the sample point, which no longer holds now that
+    // SampleOne blends a 4x4 neighbourhood (plan 008). Its indexing/wrap intent is now covered
+    // by ConstantFieldMap_ReturnsSameValueAtEveryPoint and AntimeridianWrap_BlendsAcrossSeam
+    // below, so it was deleted rather than patched with a hand-computed bicubic constant.
+
     [Fact]
-    public void SingleInstanceBody_SamplesCentreTexel()
+    public void ConstantFieldMap_ReturnsSameValueAtEveryPoint()
     {
-        // 2x2 map: texel values chosen so each quadrant is distinguishable.
-        // Row-major, row 0 assumed north (docs/14 §7.13.1 doesn't say; plan 006 settles this
-        // visually — this test only pins down the sampler's own indexing arithmetic, not the
-        // real corpus's row order).
-        var payload = new byte[] { 0, 255, 128, 64 }; // (x0,y0)=0 (x1,y0)=255 (x0,y1)=128 (x1,y1)=64
-        var binding = MakeBinding("kerbin_height_new", 2, 2, payload, a: 1000.0, b: 0.0);
+        // 8x8 so there's a real multi-tap neighbourhood (not the degenerate 1x1 case) — every
+        // texel is the same value, so partition-of-unity (weights always sum to 1) guarantees
+        // the filter can't perturb it, no matter where or how the 4x4 taps land.
+        const int size = 8;
+        const byte texelValue = 200;
+        const double a = 1000.0;
+        const double b = 50.0;
+
+        var payload = new byte[size * size];
+        Array.Fill(payload, texelValue);
+        var binding = MakeBinding("kerbin_height_new", size, size, payload, a, b);
         var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
 
-        // Longitude 0 (u=0.5) -> x=1 (right half); latitude 0 (v=0.5) -> y=1 (bottom half, since
-        // v = 0.5 - lat/pi, lat=0 -> v=0.5 -> y = min((int)(0.5*2),1) = 1).
-        Assert.True(sampler.TryGetElevationMetres(5, latitudeRadians: 0, longitudeRadians: 0, out var elevation));
-        double expectedTexel = payload[1 * 2 + 1]; // y=1, x=1 -> 64
-        Assert.Equal(expectedTexel / 255.0 * 1000.0, elevation, 6);
+        double expected = texelValue / 255.0 * a + b;
+
+        // Scattered lat/lon points, including some past the poles (clamp) and near the seam
+        // (wrap) — a constant field must come back exactly the same everywhere regardless.
+        (double lat, double lon)[] points =
+        {
+            (0.0, 0.0),
+            (0.3, 1.0),
+            (-0.5, -2.0),
+            (0.7, 3.0),
+            (-1.2, -3.0),
+        };
+
+        foreach (var (lat, lon) in points)
+        {
+            Assert.True(sampler.TryGetElevationMetres(5, lat, lon, out var elevation));
+            Assert.Equal(expected, elevation, 6);
+        }
+    }
+
+    [Fact]
+    public void NoRinging_SpikeNeverOvershootsBackgroundOrSpikeValue()
+    {
+        // 8x8 background of 50 with a single spike texel of 200 at (row 4, col 4). Because the
+        // B=1/C=0 kernel's weights are always >= 0 and always sum to 1 (MitchellNetravaliFilterTests),
+        // any sampled value is a convex combination of the texels it touches — and every texel
+        // here is either 50 or 200 — so the result can never fall outside [50, 200] once scaled.
+        // A naive/incorrect bicubic implementation (e.g. mismatched sign somewhere) could easily
+        // overshoot past the spike; the true kernel cannot.
+        const int size = 8;
+        const int spikeRow = 4;
+        const int spikeCol = 4;
+        const byte background = 50;
+        const byte spike = 200;
+        const double a = 1000.0;
+        const double b = 0.0; // zero B, positive A: ordering background < spike is unambiguous.
+
+        var payload = new byte[size * size];
+        Array.Fill(payload, background);
+        payload[spikeRow * size + spikeCol] = spike;
+        var binding = MakeBinding("kerbin_height_new", size, size, payload, a, b);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+
+        double backgroundElevation = background / 255.0 * a + b;
+        double spikeElevation = spike / 255.0 * a + b;
+
+        // Fractional texel coordinates scattered around and on the spike, so its kernel support
+        // (radius 2 texels) is actually exercised, plus one point far away that should come back
+        // as pure background.
+        (double fx, double fy)[] texelCoords =
+        {
+            (4.0, 4.0),
+            (3.5, 4.0),
+            (4.5, 3.5),
+            (3.25, 4.75),
+            (4.9, 3.1),
+            (0.0, 0.0),
+        };
+
+        foreach (var (fx, fy) in texelCoords)
+        {
+            var (lat, lon) = LatLonFromTexelCoord(size, size, fx, fy);
+            Assert.True(sampler.TryGetElevationMetres(5, lat, lon, out var elevation));
+            Assert.InRange(elevation, backgroundElevation - 1e-6, spikeElevation + 1e-6);
+        }
+    }
+
+    [Fact]
+    public void AntimeridianWrap_BlendsAcrossSeamRatherThanJumping()
+    {
+        // 8 wide x 4 tall: column 0 is a clearly distinct value from the last column (7), with a
+        // shared middle value everywhere else so only the seam-adjacent taps matter. Sampling at
+        // longitudes just inside +pi and just inside -pi are, in real terms, almost the same
+        // physical point (they straddle the wrap seam) and should therefore blend to nearly the
+        // same result — this specifically exercises SampleOne's per-tap wrap (each of the four
+        // x-taps wraps independently), not just the sample's own single wrapped u.
+        const int width = 8;
+        const int height = 4;
+        var row = new byte[] { 255, 128, 128, 128, 128, 128, 128, 0 };
+        var payload = new byte[width * height];
+        for (int r = 0; r < height; r++)
+            Array.Copy(row, 0, payload, r * width, width);
+
+        var binding = MakeBinding("kerbin_height_new", width, height, payload, a: 1000.0, b: 0.0);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+
+        double justInsidePositivePi = Math.PI - 0.001;
+        double justInsideNegativePi = -Math.PI + 0.001;
+
+        Assert.True(sampler.TryGetElevationMetres(5, 0.0, justInsidePositivePi, out var atPositiveSide));
+        Assert.True(sampler.TryGetElevationMetres(5, 0.0, justInsideNegativePi, out var atNegativeSide));
+
+        // The two queries land on opposite sides of the same seam and pull from the same four
+        // wrapped columns (6, 7, 0, 1) with only slightly different weights, so they should be
+        // close — nowhere near the ~1000-unit jump a broken (non-per-tap) wrap would produce.
+        Assert.True(Math.Abs(atPositiveSide - atNegativeSide) < 10.0,
+            $"expected near-continuity across the seam, got {atPositiveSide} vs {atNegativeSide}");
     }
 
     [Fact]

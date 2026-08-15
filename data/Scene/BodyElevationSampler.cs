@@ -65,12 +65,14 @@ public sealed class BodyElevationSampler
     }
 
     /// <summary>
-    /// Nearest-neighbour elevation sample in the body-fixed frame. Returns false if the body has
+    /// Mitchell-Netravali bicubic elevation sample in the body-fixed frame (B=1, C=0; plan 008 —
+    /// superseded what was originally a nearest-neighbour lookup). Returns false if the body has
     /// no `_Height` binding — callers fall back to the sphere radius, exactly as an
     /// unmodified-radius body does today. Sums over all of the body's instances (Vall stacks two,
     /// docs/14 §7.14.5) using the independently-designed formula from plan 006 §4:
-    /// <c>elevation = texel/255 * A + B</c> per instance. This is known to undershoot the body's
-    /// true peak (plan 006 §4) — it is not a decoded formula and must not be cited as one.
+    /// <c>elevation = texel/255 * A + B</c> per instance, where "texel" is now a bicubic-filtered
+    /// value rather than one raw byte (see <see cref="SampleOne"/>). This is known to undershoot the
+    /// body's true peak (plan 006 §4) — it is not a decoded formula and must not be cited as one.
     /// </summary>
     /// <param name="bodyId">Body id per <see cref="StockBodyConfigGenerator"/>.</param>
     /// <param name="latitudeRadians">Body-fixed latitude, -π/2 (south pole) to +π/2 (north pole).</param>
@@ -105,10 +107,19 @@ public sealed class BodyElevationSampler
     }
 
     /// <summary>
+    /// Mitchell-Netravali bicubic elevation sample (B=1, C=0; plan 008), replacing what was a
+    /// nearest-neighbour lookup: reads a 4x4 neighbourhood of texels around the fractional sample
+    /// point and returns their weighted sum rather than one texel's raw value, so displaced geometry
+    /// varies continuously between texels instead of snapping between them. See plan 008 for the
+    /// kernel formula, the partition-of-unity property that lets the `A`/`B` conversion be applied
+    /// once at the end rather than per-tap, and why this is deliberately not interpolating (does not
+    /// reproduce a texel's exact value even when the sample point sits on that texel's centre).
+    ///
     /// Row order and longitude origin are unverified (docs/14 §7.13.1 specifies row-major with no
     /// padding but says nothing about which row is north) — this assumes row 0 is the north pole
     /// and longitude 0 at the U origin. Plan 006 settles this visually via `_HeightDebug` before
     /// anything depends on it; if that flips the row order, this method is the one place to fix.
+    /// This assumption is orthogonal to the bicubic change above and still holds.
     /// </summary>
     private static double SampleOne(HeightBinding binding, double latitudeRadians, double longitudeRadians)
     {
@@ -120,12 +131,35 @@ public sealed class BodyElevationSampler
         double v = 0.5 - latitudeRadians / Math.PI;
         v = Math.Clamp(v, 0.0, 1.0); // clamp, not wrap — latitude does not wrap
 
-        int x = Math.Min((int)(u * map.Width), map.Width - 1);
-        int y = Math.Min((int)(v * map.Height), map.Height - 1);
+        double fx = u * map.Width - 0.5;
+        double fy = v * map.Height - 0.5;
 
-        int index = (y * map.Width + x) * map.BytesPerTexel;
-        byte texel = map.Payload[index];
+        var (xOffsets, xWeights) = MitchellNetravaliFilter.GetAxisTaps(fx);
+        var (yOffsets, yWeights) = MitchellNetravaliFilter.GetAxisTaps(fy);
 
-        return texel / 255.0 * binding.A + binding.B;
+        double weightedSum = 0;
+
+        for (int j = 0; j < 4; j++)
+        {
+            // Latitude clamps, not wraps — the poles are not a loop (extends the previous
+            // single-clamp behaviour to all four y-taps rather than changing its character).
+            int tapY = Math.Clamp(yOffsets[j], 0, map.Height - 1);
+
+            for (int i = 0; i < 4; i++)
+            {
+                // Longitude wraps per tap — a tap can cross the antimeridian seam even when the
+                // sample point itself is nowhere near it, at low map widths or near the edge.
+                // C#'s `%` can return a negative result for a negative operand, so re-add the
+                // width and mod again to land in [0, width).
+                int tapX = ((xOffsets[i] % map.Width) + map.Width) % map.Width;
+
+                int index = (tapY * map.Width + tapX) * map.BytesPerTexel;
+                byte texel = map.Payload[index];
+
+                weightedSum += texel * xWeights[i] * yWeights[j];
+            }
+        }
+
+        return weightedSum / 255.0 * binding.A + binding.B;
     }
 }
