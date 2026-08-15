@@ -17,8 +17,10 @@ public sealed class BodyElevationSampler
     /// Milestone-1 simplification plan 006 uses for rendering — superseded once the Transform
     /// hierarchy reader (docs/14 §7.9) exists and body attribution becomes structural (Milestone 2).
     /// Bodies absent here (Gilly, Minmus, Ike, Bop, Pol, Jool, the Sun) have no `_Height` instance.
+    /// Public so unity/'s rendering path (BodyRenderer) can reuse the same table this sampler
+    /// uses, rather than declaring a second copy that could drift out of sync.
     /// </summary>
-    private static readonly IReadOnlyDictionary<int, string[]> BodyMapNames = new Dictionary<int, string[]>
+    public static readonly IReadOnlyDictionary<int, string[]> BodyMapNames = new Dictionary<int, string[]>
     {
         [5] = new[] { "kerbin_height_new" },
         [3] = new[] { "eve_height_new" },
