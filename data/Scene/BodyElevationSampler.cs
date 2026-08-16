@@ -115,20 +115,40 @@ public sealed class BodyElevationSampler
     /// once at the end rather than per-tap, and why this is deliberately not interpolating (does not
     /// reproduce a texel's exact value even when the sample point sits on that texel's centre).
     ///
-    /// Row order and longitude origin are unverified (docs/14 §7.13.1 specifies row-major with no
-    /// padding but says nothing about which row is north) — this assumes row 0 is the north pole
-    /// and longitude 0 at the U origin. Plan 006 settles this visually via `_HeightDebug` before
-    /// anything depends on it; if that flips the row order, this method is the one place to fix.
-    /// This assumption is orthogonal to the bicubic change above and still holds.
+    /// Row order and longitude origin of the map payload were never independently verified (docs/14
+    /// §7.13.1 specifies row-major with no padding but says nothing about which row is north, and
+    /// these are not `Texture2D`s so Unity's own convention doesn't apply on its own). This method
+    /// originally guessed "row 0 is the north pole, longitude 0 at the U origin" — its own formula,
+    /// unrelated to how the mesh/shader side addresses the same bytes.
+    ///
+    /// <b>Correction (plan 009).</b> That guess was never actually the same convention the
+    /// quadsphere mesh and `BodyLOD.shader` use to sample the *same* elevation texture for their own
+    /// gradient-normal shading (`Quadsphere.EquirectUv`, `data/Geometry/Quadsphere.cs`) — the two
+    /// were derived independently and, on inspection, are exact mirror images of each other on both
+    /// axes (`u` negated, `v` inverted). Nothing caught this while only geometry displacement
+    /// consumed this method's output, because a mirrored body still displaces "correctly" against
+    /// itself. Plan 009's elevation-coloured terrain ramp made it visible for the first time:
+    /// colour/displacement (this method) and the shader's own height-gradient bump shading (`i.uv`)
+    /// disagreed on where the same terrain feature was. `u`/`v` below now match `EquirectUv`
+    /// exactly, so every consumer of the elevation payload — displacement, colour ramp, and
+    /// shader-side gradient shading — reads the same texel for the same lat/lon. Whether that
+    /// shared convention is the *correct* real-world orientation (vs. mirrored/rotated relative to
+    /// actual Kerbin geography) is still open — `EquirectUv`'s convention was chosen because it was
+    /// checked against the diffuse texture's real coastlines, not against this elevation payload
+    /// specifically — but internal self-consistency (the actual bug here) is now guaranteed by
+    /// construction rather than by two unrelated guesses happening to agree.
     /// </summary>
     private static double SampleOne(HeightBinding binding, double latitudeRadians, double longitudeRadians)
     {
         var map = binding.Map;
 
-        double u = longitudeRadians / (2.0 * Math.PI) + 0.5;
+        // Matches Quadsphere.EquirectUv exactly (data/Geometry/Quadsphere.cs) — see the correction
+        // note above. Longitude is negated (handedness) with a whole-turn offset (meridian phase),
+        // and v runs opposite to the original guess (v=1 at the north pole, not v=0).
+        double u = -longitudeRadians / (2.0 * Math.PI) + 1.0;
         u -= Math.Floor(u); // wrap to [0, 1)
 
-        double v = 0.5 - latitudeRadians / Math.PI;
+        double v = 0.5 + latitudeRadians / Math.PI;
         v = Math.Clamp(v, 0.0, 1.0); // clamp, not wrap — latitude does not wrap
 
         double fx = u * map.Width - 0.5;

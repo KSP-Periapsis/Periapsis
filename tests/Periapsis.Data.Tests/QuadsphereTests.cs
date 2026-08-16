@@ -38,6 +38,8 @@ public class QuadsphereTests
         Assert.Equal(expectedVertices, mesh.Positions.Length);
         Assert.Equal(expectedVertices, mesh.Uvs.Length);
         Assert.Equal(expectedVertices, mesh.Triangles.Length);
+        // Plan 009 Block A: ElevationsMetres is a fourth parallel array, same length as Positions
+        Assert.Equal(expectedVertices, mesh.ElevationsMetres.Length);
     }
 
     [Fact]
@@ -159,5 +161,58 @@ public class QuadsphereTests
             }
         }
         Assert.True(foundNearPole, "test setup issue: no vertex was near the +Y pole");
+    }
+
+    /// <summary>
+    /// Plan 009 Block A: with no elevation sampler, every entry of ElevationsMetres is exactly 0.0,
+    /// mirroring how the radius itself falls back to baseRadius in that case.
+    /// </summary>
+    [Fact]
+    public void NoElevationSampler_AllElevationsAreZero()
+    {
+        var mesh = Quadsphere.Generate(8);
+
+        foreach (var elev in mesh.ElevationsMetres)
+            Assert.Equal(0.0, elev);
+    }
+
+    /// <summary>
+    /// Plan 009 Block A: with a constant-elevation sampler, every entry of ElevationsMetres
+    /// equals that constant exactly (the raw sampled value, not divided or scaled).
+    /// Positive case: the elevation value used in ConstantElevation_ScalesRadiusUniformly.
+    /// </summary>
+    [Fact]
+    public void ConstantElevation_ElevationsMetresHoldsRawValue()
+    {
+        const double elevation = 500.0; // same as ConstantElevation_ScalesRadiusUniformly
+        const double trueBodyRadius = 1000.0;
+
+        var mesh = Quadsphere.Generate(6, baseRadius: 0.5,
+            elevationMetresSampler: (_, _) => elevation,
+            trueBodyRadiusMetres: trueBodyRadius, displacementScale: 1.0);
+
+        // ElevationsMetres holds the raw, un-exaggerated elevation value
+        foreach (var elev in mesh.ElevationsMetres)
+            Assert.Equal(elevation, elev);
+    }
+
+    /// <summary>
+    /// Plan 009 Block A: with a negative constant-elevation sampler, every entry of ElevationsMetres
+    /// equals that negative constant exactly, with the sign preserved.
+    /// This is the "below sea level" case that matters for water rendering.
+    /// </summary>
+    [Fact]
+    public void NegativeConstantElevation_ElevationsMetresHoldsNegativeValue()
+    {
+        const double elevation = -1500.0; // below sea level case for Kerbin
+        const double trueBodyRadius = 1000.0;
+
+        var mesh = Quadsphere.Generate(6, baseRadius: 0.5,
+            elevationMetresSampler: (_, _) => elevation,
+            trueBodyRadiusMetres: trueBodyRadius, displacementScale: 1.0);
+
+        // ElevationsMetres holds the raw, un-exaggerated elevation value, with sign preserved
+        foreach (var elev in mesh.ElevationsMetres)
+            Assert.Equal(elevation, elev);
     }
 }

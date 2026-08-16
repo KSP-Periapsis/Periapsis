@@ -9,6 +9,27 @@ Shader "Periapsis/BodyLOD"
         _HeightGradientScale ("Height Gradient Scale", Float) = 0
         _FlatColor ("Flat Color", Color) = (0.5, 0.5, 0.5, 1)
         _LodBlend ("Lod Blend (0=textured, 1=flat)", Range(0, 1)) = 0
+
+        // Elevation-driven terrain ramp (plan 009 Solution A). Four band tints keyed to three
+        // metre-valued thresholds, read per-vertex from the mesh's second UV channel. Original
+        // colour design, tuned by eye against the elevation range plan 006 §4 established for the
+        // home body (roughly -1,500 m to +3,500 m) — not derived from anything decoded.
+        // Only consumed when the TERRAIN_COLOR keyword is on; these defaults stand alone so the
+        // shader renders sensibly before BodyRenderer sets anything per-body, exactly as
+        // _HeightMap's "black" and _HeightGradientScale's 0 do for the elevation-map path.
+        _ShoreColor ("Terrain Shore/Seafloor Color", Color) = (0.72, 0.66, 0.52, 1)
+        _LowlandColor ("Terrain Lowland Color", Color) = (0.28, 0.44, 0.22, 1)
+        _HighlandColor ("Terrain Highland Color", Color) = (0.44, 0.40, 0.34, 1)
+        _SnowColor ("Terrain Snow Color", Color) = (0.94, 0.95, 0.96, 1)
+        // Each threshold is the elevation in metres at which the band it names is fully reached;
+        // the band below fades into it linearly from the previous threshold (0 m — sea level — is
+        // the implicit anchor of the shore tint, matching the sea-level radius plan 009 Solution B
+        // puts the water surface at). Must be strictly increasing; equal or inverted values are
+        // clamped harmlessly by the epsilon in TerrainRampAlbedo rather than dividing by zero.
+        _LowlandHeight ("Terrain Lowland Height (m)", Float) = 50
+        _HighlandHeight ("Terrain Highland Height (m)", Float) = 800
+        _SnowHeight ("Terrain Snow Height (m)", Float) = 2000
+
         [Toggle(UNITY_PASS_BODYLOD_FLAT)] _ShowFlat("Show Flat (hold V)", Float) = 0
         [Toggle(HEIGHT_DEBUG)] _HeightDebug("Height Debug (greyscale)", Float) = 0
     }
@@ -27,6 +48,7 @@ Shader "Periapsis/BodyLOD"
             #pragma fragment frag
             #pragma multi_compile _ UNITY_PASS_BODYLOD_FLAT
             #pragma multi_compile _ HEIGHT_DEBUG
+            #pragma multi_compile _ TERRAIN_COLOR
             #include "UnityCG.cginc"
 
             struct appdata
@@ -35,6 +57,11 @@ Shader "Periapsis/BodyLOD"
                 float3 normal : NORMAL;
                 float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
+                // Second UV channel. Unity binds a mesh's uv2 to TEXCOORD1 by its own convention;
+                // QuadsphereMeshBuilder writes the raw, un-exaggerated per-vertex elevation in
+                // metres into .x there (plan 009 Solution A). Zero on any mesh that doesn't set
+                // uv2, which lands the ramp on its shore tint rather than misbehaving.
+                float2 uv2 : TEXCOORD1;
             };
 
             struct v2f
@@ -44,6 +71,8 @@ Shader "Periapsis/BodyLOD"
                 float3 worldPos : TEXCOORD2;
                 float3 worldTangent : TEXCOORD3;
                 float3 worldBitangent : TEXCOORD4;
+                // Interpolated per-vertex elevation in metres; consumed only under TERRAIN_COLOR.
+                float elevation : TEXCOORD5;
                 float4 vertex : SV_POSITION;
             };
 
@@ -60,6 +89,36 @@ Shader "Periapsis/BodyLOD"
             sampler2D _HeightMap;
             float4 _HeightMap_TexelSize;
             float _HeightGradientScale;
+            // Terrain ramp (plan 009 Solution A) — see the Properties block for the contract.
+            fixed4 _ShoreColor;
+            fixed4 _LowlandColor;
+            fixed4 _HighlandColor;
+            fixed4 _SnowColor;
+            float _LowlandHeight;
+            float _HighlandHeight;
+            float _SnowHeight;
+
+            // Piecewise-linear elevation ramp, written as three sequential lerps rather than a
+            // branch per band. Each lerp's parameter saturates to 1 once the elevation passes that
+            // band's upper threshold, so the later lerps overwrite the earlier result exactly — the
+            // sequence is equivalent to selecting the band the elevation falls in and lerping
+            // between that band's two endpoint colours, with no discontinuity at any threshold.
+            // Below 0 m every parameter is 0 and the result is _ShoreColor; above _SnowHeight every
+            // parameter is 1 and the result is _SnowColor.
+            // The epsilon keeps a mis-set (equal or inverted) pair of thresholds from dividing by
+            // zero; it degrades to a hard step at the threshold instead of producing NaNs.
+            fixed3 TerrainRampAlbedo(float elevationMetres)
+            {
+                const float kMinBandWidth = 1e-3;
+                fixed3 albedo = _ShoreColor.rgb;
+                albedo = lerp(albedo, _LowlandColor.rgb,
+                    saturate(elevationMetres / max(_LowlandHeight, kMinBandWidth)));
+                albedo = lerp(albedo, _HighlandColor.rgb,
+                    saturate((elevationMetres - _LowlandHeight) / max(_HighlandHeight - _LowlandHeight, kMinBandWidth)));
+                albedo = lerp(albedo, _SnowColor.rgb,
+                    saturate((elevationMetres - _HighlandHeight) / max(_SnowHeight - _HighlandHeight, kMinBandWidth)));
+                return albedo;
+            }
 
             v2f vert(appdata v)
             {
@@ -68,6 +127,9 @@ Shader "Periapsis/BodyLOD"
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                // Raw metres — deliberately not run through TRANSFORM_TEX, which is a texture
+                // tiling/offset transform and has nothing to do with this channel.
+                o.elevation = v.uv2.x;
 
                 float3 worldTangent = UnityObjectToWorldDir(v.tangent.xyz);
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
@@ -136,6 +198,16 @@ Shader "Periapsis/BodyLOD"
                 float ndotv = saturate(dot(geomNormal, viewDir));
                 float rim = pow(1.0 - ndotv, 3.0) * 0.35;
 
+#ifdef TERRAIN_COLOR
+                // Elevation ramp path (plan 009 Solution A). This takes priority over both the
+                // flat and textured branches below — the ramp replaces the albedo source only, so
+                // the diffuse and rim terms are applied exactly as flatLit does, and everything
+                // above (HEIGHT_DEBUG early-out, height-gradient normal, TBN) is untouched.
+                fixed3 rampAlbedo = TerrainRampAlbedo(i.elevation);
+                fixed3 rampLit = rampAlbedo * diffuse + rampAlbedo * rim;
+                return fixed4(rampLit, 1.0);
+#endif
+
 #ifdef UNITY_PASS_BODYLOD_FLAT
                 // Force flat color mode — ignore texture
                 fixed3 flatLit = _FlatColor.rgb * diffuse + _FlatColor.rgb * rim;
@@ -165,6 +237,7 @@ Shader "Periapsis/BodyLOD"
             #pragma vertex vert
             #pragma fragment fragAdd
             #pragma multi_compile _ UNITY_PASS_BODYLOD_FLAT
+            #pragma multi_compile _ TERRAIN_COLOR
             #include "UnityCG.cginc"
 
             struct appdata
@@ -173,6 +246,9 @@ Shader "Periapsis/BodyLOD"
                 float3 normal : NORMAL;
                 float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
+                // See the ForwardBase pass for the uv2 contract; extra lights must derive the same
+                // albedo as the base pass or the ramp would only be visible under the main light.
+                float2 uv2 : TEXCOORD1;
             };
 
             struct v2f
@@ -182,6 +258,7 @@ Shader "Periapsis/BodyLOD"
                 float3 worldTangent : TEXCOORD2;
                 float3 worldBitangent : TEXCOORD3;
                 float2 uv : TEXCOORD4;
+                float elevation : TEXCOORD5;
                 float4 vertex : SV_POSITION;
             };
 
@@ -197,6 +274,28 @@ Shader "Periapsis/BodyLOD"
             sampler2D _HeightMap;
             float4 _HeightMap_TexelSize;
             float _HeightGradientScale;
+            // Terrain ramp — identical uniforms and identical ramp function to the ForwardBase
+            // pass; see there for the derivation and the threshold contract.
+            fixed4 _ShoreColor;
+            fixed4 _LowlandColor;
+            fixed4 _HighlandColor;
+            fixed4 _SnowColor;
+            float _LowlandHeight;
+            float _HighlandHeight;
+            float _SnowHeight;
+
+            fixed3 TerrainRampAlbedo(float elevationMetres)
+            {
+                const float kMinBandWidth = 1e-3;
+                fixed3 albedo = _ShoreColor.rgb;
+                albedo = lerp(albedo, _LowlandColor.rgb,
+                    saturate(elevationMetres / max(_LowlandHeight, kMinBandWidth)));
+                albedo = lerp(albedo, _HighlandColor.rgb,
+                    saturate((elevationMetres - _LowlandHeight) / max(_HighlandHeight - _LowlandHeight, kMinBandWidth)));
+                albedo = lerp(albedo, _SnowColor.rgb,
+                    saturate((elevationMetres - _HighlandHeight) / max(_SnowHeight - _HighlandHeight, kMinBandWidth)));
+                return albedo;
+            }
 
             v2f vert(appdata v)
             {
@@ -205,6 +304,7 @@ Shader "Periapsis/BodyLOD"
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.elevation = v.uv2.x;
 
                 float3 worldTangent = UnityObjectToWorldDir(v.tangent.xyz);
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
@@ -241,10 +341,17 @@ Shader "Periapsis/BodyLOD"
 
                 float diff = saturate(dot(norm, lightDir));
 
+#ifdef TERRAIN_COLOR
+                // Additive contribution of this extra light against the ramp albedo, mirroring the
+                // _FlatColor.rgb * diff form below (no ambient floor and no rim in an additive
+                // pass — those belong to ForwardBase and would be double-counted here).
+                return fixed4(TerrainRampAlbedo(i.elevation) * diff, 1.0);
+#endif
+
 #ifdef UNITY_PASS_BODYLOD_FLAT
                 return fixed4(_FlatColor.rgb * diff, 1.0);
 #else
-                return fixed4(diff, 1.0);
+                return fixed4(diff, diff, diff, 1.0);
 #endif
             }
             ENDCG

@@ -26,6 +26,7 @@ namespace Periapsis.UnityIntegration
             var positions = data.Positions;
             var sourceUvs = data.Uvs;
             var triangles = data.Triangles;
+            var elevationsMetres = data.ElevationsMetres;
 
             if (positions == null || sourceUvs == null || triangles == null || positions.Length == 0)
                 return null;
@@ -42,6 +43,15 @@ namespace Periapsis.UnityIntegration
             {
                 var uv = sourceUvs[i];
                 uvs[i] = new Vector2((float)uv.U, (float)uv.V);
+            }
+
+            // Plan 009 Block F: narrow elevations (double[]) to Vector2[] (elevation in .x, 0 in .y)
+            // for the second UV channel. This carries the raw, un-exaggerated elevation value to the
+            // shader so terrain-colour and water-surface shading can read it per-vertex.
+            var uv2s = new Vector2[elevationsMetres.Length];
+            for (int i = 0; i < elevationsMetres.Length; i++)
+            {
+                uv2s[i] = new Vector2((float)elevationsMetres[i], 0f);
             }
 
             // Radial (position-normalized) rather than Mesh.RecalculateNormals(). Quadsphere
@@ -70,6 +80,7 @@ namespace Periapsis.UnityIntegration
 
             mesh.vertices = vertices;
             mesh.uv = uvs;
+            mesh.uv2 = uv2s;
             mesh.normals = normals;
             mesh.triangles = triangles;
 

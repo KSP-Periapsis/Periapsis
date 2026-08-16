@@ -356,7 +356,23 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       scanning task. **ADR-013 needs revisiting rather than merely accepting** — it was decided on the
       now-withdrawn premise that nothing was extractable. Elevation sampling for mesh generation
       upgraded from nearest-neighbour to Mitchell-Netravali bicubic (B=1, C=0), providing smooth
-      interpolation between texels at both orbital and walking scales (plan 008).
+      interpolation between texels at both orbital and walking scales (plan 008). **Elevation-coloured
+      terrain ramp + procedural sea-level water (plan 009)**, home body only: `BodyLOD.shader` gained a
+      `TERRAIN_COLOR` keyword (shore/lowland/highland/snow bands keyed to metre-valued thresholds, fed by
+      a new per-vertex elevation channel on `Quadsphere.MeshData`), and a new `Periapsis/Water` shader
+      (fresnel tint, procedural sine ripple, no textures) renders a sea-level surface built from the exact
+      same `Quadsphere.Generate` call as the terrain mesh (same subdivisions, undisplaced) so its
+      triangulation matches the terrain's own vertex layout exactly — an earlier attempt using Unity's
+      primitive sphere mesh (an unrelated, independently-triangulated sphere approximation) produced a
+      patchwork of mismatched facet overlaps instead of a clean coastline, corrected in the same pass.
+      Landing this also surfaced and fixed a real bug predating plan 009: `BodyElevationSampler.SampleOne`'s
+      lat/lon→texel convention and `Quadsphere.EquirectUv`'s (used by the shader's own height-gradient
+      texture sampling) were exact mirror images of each other on both axes — invisible while only geometry
+      displacement consumed the CPU-side value, since a mirrored body still displaces "correctly" against
+      itself, but visible the moment a second signal (colour) had to agree with the first. `SampleOne` now
+      matches `EquirectUv` exactly. 515/515 `Periapsis.Data.Tests`/`Periapsis.Sim.Tests` green; confirmed
+      working in the Editor. Scope: Kerbin only (`TerrainColorBodies`/`OceanBodies` in `BodyRenderer.cs`);
+      Eve/Laythe and biome-driven colouring (docs/14 §7.15) are named future enhancements, not started.
 - [x] **On-foot surface character (plan 007)** — first walking presence in the engine, standing and
       moving on a real, elevation-mapped body under real gravity. Confirmed working in the Editor:
       gravity/falling, ground collision on a real-scale generated quadsphere collider, WASD movement,

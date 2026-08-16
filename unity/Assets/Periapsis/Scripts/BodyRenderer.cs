@@ -133,6 +133,30 @@ namespace Periapsis.UnityIntegration
             {17, new Color(0.85f, 0.82f, 0.75f) }, // Eeloo — pale cream
         };
 
+        /// <summary>
+        /// Bodies eligible for elevation-driven terrain ramp colouring (plan 009 Solution A).
+        /// The ramp reads per-vertex elevation from the quadsphere mesh's second UV channel and
+        /// blends between shore/lowland/highland/snow tints based on metre-valued thresholds,
+        /// replacing the interim flat grey that other elevation-bearing bodies keep. Kerbin only
+        /// for this first pass — extending to Eve and Laythe (also ocean-bearing per plan 006
+        /// Future Enhancement 5) is a future enhancement, scoped separately to avoid tuning multiple
+        /// bodies' ramps simultaneously. The set-based structure matches BodyColors/BodyMapNames/
+        /// BodyTextureNames and makes adding new bodies trivial (one-line change, no rewrite).
+        /// </summary>
+        private static readonly HashSet<int> TerrainColorBodies = new() { 5 }; // Kerbin only
+
+        /// <summary>
+        /// Bodies that show a child water sphere at sea level (plan 009 Solution B). Created
+        /// lazily on first approach, parented under the body's transform, scaled to 0.998f to avoid
+        /// z-fighting against terrain vertices exactly on the sea-level radius, and shown/hidden
+        /// in lockstep with the quadsphere itself (only at Close tier, where real terrain exists).
+        /// The water sphere uses the "Periapsis/Water" shader — an original, procedurally-rippled,
+        /// fresnel-tinted surface with no texture sampling (no real ocean texture exists to sample,
+        /// and none would be redistributed if it did). Kerbin only for this first pass, following
+        /// the same scope decision as TerrainColorBodies.
+        /// </summary>
+        private static readonly HashSet<int> OceanBodies = new() { 5 }; // Kerbin only
+
         #endregion
 
         #region Pure functions
@@ -715,6 +739,88 @@ namespace Periapsis.UnityIntegration
 
             var showQuadsphere = wantQuadsphere && display.QuadsphereMesh != null;
 
+            // Lazily create (and, on a live subdivision-count change, regenerate) the water sphere
+            // for bodies in OceanBodies (plan 009 Solution B — corrected).
+            //
+            // Originally built from Unity's primitive sphere mesh (GameObject.CreatePrimitive),
+            // which is a DIFFERENT, independently-triangulated approximation of a sphere than the
+            // terrain's own cube-projected quadsphere (Quadsphere.Generate). At the default
+            // subdivision count the two low-poly approximations don't share a common surface even
+            // at nominally the "same" radius — their facets bow in/out of the true sphere
+            // differently — so instead of a clean coastline the water showed through in an
+            // unpredictable patchwork of unrelated facet-overlap regions, and had to be scaled up
+            // to a full 1.0 (undershooting sea level everywhere) just to be visible at all.
+            //
+            // Fix: build the water surface from the EXACT SAME Quadsphere.Generate call the terrain
+            // mesh uses — same subdivisions, same baseRadius, same face/vertex/triangle layout —
+            // just with no elevation sampler, so every water vertex sits at exactly baseRadius and
+            // lines up 1:1 with the terrain mesh's own vertex at the same (face, i, j). "Water shows
+            // through" and "land occludes water" now follow the real elevation contour, because both
+            // meshes share identical triangulation instead of being two unrelated approximations.
+            if (OceanBodies.Contains(body.Id) && showQuadsphere)
+            {
+                var waterNeedsMesh = display.WaterSphere == null ||
+                    display.WaterMeshGeneratedSubdivisions != quadsphereSubdivisions;
+
+                if (waterNeedsMesh)
+                {
+                    var waterMeshData = Periapsis.Data.Geometry.Quadsphere.Generate(
+                        quadsphereSubdivisions, baseRadius: 0.5);
+                    var waterMesh = QuadsphereMeshBuilder.Build(waterMeshData);
+
+                    if (waterMesh != null)
+                    {
+                        if (display.WaterSphere == null)
+                        {
+                            var waterSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                            waterSphere.name = $"{body.Name ?? $"Body_{body.Id}"}_Water";
+                            waterSphere.transform.SetParent(display.GameObject.transform, worldPositionStays: false);
+                            waterSphere.transform.localPosition = Vector3.zero;
+                            // A tiny uniform inward bias — NOT a sea-depth value, just enough to
+                            // keep the now topology-matched water mesh from exactly coinciding with
+                            // terrain vertices at elevation == 0 and z-fighting there. Much smaller
+                            // than the old 0.998 (which, against real elevation variation of only a
+                            // few tenths of a percent of body radius, was large enough to sink the
+                            // whole ocean below nearly all terrain) — now that topology matches,
+                            // the only real z-fighting risk is the razor's-edge elevation==0 case,
+                            // which needs only a small bias, not one comparable to actual sea depth.
+                            waterSphere.transform.localScale = Vector3.one * 0.9999f;
+
+                            // Remove the collider CreatePrimitive adds — water shouldn't be a
+                            // physical obstacle.
+                            var collider = waterSphere.GetComponent<Collider>();
+                            if (collider != null)
+                                Destroy(collider);
+
+                            // Assign the water material with all shader properties at their
+                            // starting values (plan 009 Solution B). Reasonable first-pass values;
+                            // the shader's own defaults (Water.shader Properties block) are the
+                            // fallback.
+                            var waterMat = new Material(Shader.Find("Periapsis/Water"));
+                            waterMat.SetColor("_ShallowColor", new Color(0.06f, 0.28f, 0.45f, 1f));
+                            waterMat.SetColor("_FresnelColor", new Color(0.45f, 0.68f, 0.82f, 1f));
+                            waterMat.SetFloat("_WaterAlpha", 0.65f);
+                            waterMat.SetFloat("_FresnelPower", 3.0f);
+                            waterMat.SetFloat("_RippleAmplitude", 0.06f);
+                            waterMat.SetFloat("_RippleFrequency", 12.0f);
+                            waterMat.SetFloat("_RippleSpeed", 0.6f);
+
+                            var renderer = waterSphere.GetComponent<Renderer>();
+                            if (renderer != null)
+                                renderer.material = waterMat;
+
+                            display.WaterSphere = waterSphere;
+                        }
+
+                        var waterMeshFilter = display.WaterSphere.GetComponent<MeshFilter>();
+                        if (waterMeshFilter != null)
+                            waterMeshFilter.sharedMesh = waterMesh;
+
+                        display.WaterMeshGeneratedSubdivisions = quadsphereSubdivisions;
+                    }
+                }
+            }
+
             // A regeneration (parametersChanged) needs the MeshFilter to point at the NEW mesh
             // object even when showQuadsphere's own true/false value hasn't changed — e.g. the
             // body was already showing its quadsphere, you tweak heightDisplacementExaggeration,
@@ -733,29 +839,68 @@ namespace Periapsis.UnityIntegration
 
             display.IsShowingQuadsphere = showQuadsphere;
 
-            // Interim: force flat light-grey albedo while the quadsphere shows, so relief is
-            // visible without the diffuse texture's own UV distortion (which doesn't match
-            // between mesh topologies near the poles — a known, accepted tradeoff, not a bug)
-            // competing for attention. Reuses the shader's existing UNITY_PASS_BODYLOD_FLAT
-            // keyword/_ShowFlat toggle rather than adding a new one — deliberately, since that
-            // keyword only overrides the final albedo-output branch and leaves _LodBlend (hence
-            // normalInfluence, hence the height-gradient shading this is meant to show off)
-            // completely untouched. Forcing _LodBlend itself to 1 instead would have silently
-            // killed that shading along with the texture, which is not what "just grey out the
-            // texture" means. This is explicitly a placeholder — the plan is a biome-colouring
-            // shader at this range once one exists, not to keep this flat grey forever.
+            // Elevation-coloured terrain or interim flat-grey albedo while the quadsphere shows,
+            // depending on whether this body is in TerrainColorBodies (plan 009 Solution A).
+            // Bodies in that set show a per-vertex elevation ramp (shore/lowland/highland/snow);
+            // bodies not in it keep the existing interim flat light-grey behaviour indefinitely.
+            // The ramp reads per-vertex elevation from the mesh's second UV channel (populated by
+            // QuadsphereMeshBuilder from the raw metres sampled during mesh generation) and blends
+            // between ramp colours at metre-valued thresholds independent of heightDisplacementExaggeration,
+            // so tuning exaggeration and ramp thresholds are decoupled.
+            var isTerrainColorBody = TerrainColorBodies.Contains(body.Id);
             if (showQuadsphere)
             {
-                display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
-                display.Material.SetFloat("_ShowFlat", 1f);
-                display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
+                if (isTerrainColorBody)
+                {
+                    // Elevation ramp path (plan 009 Solution A). Enable the TERRAIN_COLOR keyword
+                    // instead of the interim flat-grey keyword, and set the ramp's four band tints
+                    // and three band thresholds to reasonable starting values (tuned against the
+                    // elevation range plan 006 §4 established for the home body: roughly -1,500 m
+                    // to +3,500 m). These values are tunable from C# code at runtime without a
+                    // shader edit, and they inherit the shader's own defaults as fallback.
+                    display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                    display.Material.EnableKeyword("TERRAIN_COLOR");
+                    display.Material.SetColor("_ShoreColor", new Color(0.72f, 0.66f, 0.52f, 1f));
+                    display.Material.SetColor("_LowlandColor", new Color(0.28f, 0.44f, 0.22f, 1f));
+                    display.Material.SetColor("_HighlandColor", new Color(0.44f, 0.40f, 0.34f, 1f));
+                    display.Material.SetColor("_SnowColor", new Color(0.94f, 0.95f, 0.96f, 1f));
+                    display.Material.SetFloat("_LowlandHeight", 50f);
+                    display.Material.SetFloat("_HighlandHeight", 800f);
+                    display.Material.SetFloat("_SnowHeight", 2000f);
+                }
+                else
+                {
+                    // Interim flat-grey path for non-ramp bodies. Reuses the existing
+                    // UNITY_PASS_BODYLOD_FLAT keyword/_ShowFlat toggle — deliberately, since that
+                    // keyword only overrides the final albedo-output branch and leaves _LodBlend
+                    // (hence normalInfluence, hence the height-gradient shading this is meant to
+                    // show off) completely untouched. Forcing _LodBlend itself to 1 instead would
+                    // have silently killed that shading along with the texture. This is explicitly
+                    // a placeholder (matching the original comment that follows).
+                    display.Material.DisableKeyword("TERRAIN_COLOR");
+                    display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                    display.Material.SetFloat("_ShowFlat", 1f);
+                    display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
+                }
             }
             else
             {
+                // Hide: always disable both the terrain-colour and interim-flat keywords, then
+                // restore the flat body colour for the regular textured/flat-blended path. Unconditionally
+                // disabling TERRAIN_COLOR here is safe even for bodies that never had it enabled
+                // (harmless no-op).
+                display.Material.DisableKeyword("TERRAIN_COLOR");
                 display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
                 display.Material.SetFloat("_ShowFlat", 0f);
                 display.Material.SetColor("_FlatColor", GetBodyColor(body.Id));
             }
+
+            // Water sphere visibility (plan 009 Solution B). Shown/hidden in lockstep with the
+            // quadsphere itself (only at Close tier, where real terrain exists). Never destroyed/
+            // recreated on toggle — only SetActive state changes. Bodies not in OceanBodies
+            // never created a water sphere, so this is a harmless no-op for them.
+            if (display.WaterSphere != null)
+                display.WaterSphere.SetActive(showQuadsphere);
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
@@ -1030,6 +1175,22 @@ namespace Periapsis.UnityIntegration
             /// <summary>Which mesh is currently assigned, so UpdateQuadsphereMesh only touches
             /// MeshFilter.sharedMesh on an actual change, not every frame.</summary>
             public bool IsShowingQuadsphere { get; set; }
+
+            /// <summary>Child water-sphere GameObject for bodies in OceanBodies (plan 009 Solution B),
+            /// created lazily on first approach to the quadsphere. Null for bodies not in OceanBodies,
+            /// and null until the quadsphere is first approached. Shown/hidden in lockstep with the
+            /// quadsphere mesh itself, never destroyed/recreated on toggle — only SetActive state
+            /// changes, matching the lifecycle pattern UpdateQuadsphereMesh already establishes for
+            /// the mesh itself.</summary>
+            public GameObject WaterSphere { get; set; }
+
+            /// <summary>quadsphereSubdivisions baked into WaterSphere's current mesh (plan 009
+            /// Solution B correction) — the water surface is generated from the same
+            /// Quadsphere.Generate call the terrain mesh uses (undisplaced, same subdivision count),
+            /// so its triangulation matches the terrain's own vertex layout exactly rather than being
+            /// an unrelated sphere approximation. Null until first generated; tracked the same way
+            /// QuadsphereGeneratedSubdivisions is, so a live subdivision change regenerates both.</summary>
+            public int? WaterMeshGeneratedSubdivisions { get; set; }
         }
     }
 }

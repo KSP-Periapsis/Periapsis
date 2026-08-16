@@ -84,11 +84,21 @@ public static class Quadsphere
         /// <see cref="Positions"/>.</summary>
         public int[] Triangles { get; }
 
-        public MeshData(Vec3d[] positions, (double, double)[] uvs, int[] triangles)
+        /// <summary>Raw elevation in metres at each vertex, parallel to <see cref="Positions"/>.
+        /// This is the un-exaggerated, un-scaled elevation sampled at each vertex — the same value
+        /// `Generate` computed before dividing by <paramref name="trueBodyRadiusMetres"/> and
+        /// multiplying by <paramref name="displacementScale"/> to compute the displaced radius.
+        /// When <paramref name="elevationMetresSampler"/> is null, every entry is exactly 0.0,
+        /// mirroring how the radius itself falls back to <paramref name="baseRadius"/> in that case.
+        /// (Plan 009 Block A: used to feed terrain-colour and water-surface shading.)</summary>
+        public double[] ElevationsMetres { get; }
+
+        public MeshData(Vec3d[] positions, (double, double)[] uvs, int[] triangles, double[] elevationsMetres)
         {
             Positions = positions;
             Uvs = uvs;
             Triangles = triangles;
+            ElevationsMetres = elevationsMetres;
         }
     }
 
@@ -154,6 +164,7 @@ public static class Quadsphere
         var positions = new List<Vec3d>();
         var uvs = new List<(double, double)>();
         var triangles = new List<int>();
+        var elevations = new List<double>();
 
         foreach (var face in Faces)
         {
@@ -161,6 +172,7 @@ public static class Quadsphere
             var grid = new Vec3d[n, n];
             var lonGrid = new double[n, n];
             var latGrid = new double[n, n];
+            var elevationGrid = new double[n, n];
 
             for (int i = 0; i < n; i++)
             {
@@ -174,16 +186,18 @@ public static class Quadsphere
                     double lat = Math.Asin(Math.Clamp(sphereDir.Y, -1.0, 1.0));
                     double lon = Math.Atan2(sphereDir.X, sphereDir.Z);
 
+                    double elevation = 0.0;
                     double radius = baseRadius;
                     if (elevationMetresSampler != null && trueBodyRadiusMetres > 0)
                     {
-                        double elevation = elevationMetresSampler(lat, lon);
+                        elevation = elevationMetresSampler(lat, lon);
                         radius = baseRadius * (1.0 + elevation / trueBodyRadiusMetres * displacementScale);
                     }
 
                     grid[i, j] = sphereDir * radius;
                     lonGrid[i, j] = lon;
                     latGrid[i, j] = lat;
+                    elevationGrid[i, j] = elevation;
                 }
             }
 
@@ -191,19 +205,19 @@ public static class Quadsphere
             {
                 for (int j = 0; j < subdivisions; j++)
                 {
-                    EmitTriangle(grid, lonGrid, latGrid, i, j, i + 1, j, i, j + 1, positions, uvs, triangles);
-                    EmitTriangle(grid, lonGrid, latGrid, i + 1, j, i + 1, j + 1, i, j + 1, positions, uvs, triangles);
+                    EmitTriangle(grid, lonGrid, latGrid, elevationGrid, i, j, i + 1, j, i, j + 1, positions, uvs, triangles, elevations);
+                    EmitTriangle(grid, lonGrid, latGrid, elevationGrid, i + 1, j, i + 1, j + 1, i, j + 1, positions, uvs, triangles, elevations);
                 }
             }
         }
 
-        return new MeshData(positions.ToArray(), uvs.ToArray(), triangles.ToArray());
+        return new MeshData(positions.ToArray(), uvs.ToArray(), triangles.ToArray(), elevations.ToArray());
     }
 
     private static void EmitTriangle(
-        Vec3d[,] grid, double[,] lonGrid, double[,] latGrid,
+        Vec3d[,] grid, double[,] lonGrid, double[,] latGrid, double[,] elevationGrid,
         int i0, int j0, int i1, int j1, int i2, int j2,
-        List<Vec3d> positions, List<(double, double)> uvs, List<int> triangles)
+        List<Vec3d> positions, List<(double, double)> uvs, List<int> triangles, List<double> elevations)
     {
         var p0 = grid[i0, j0];
         var p1 = grid[i1, j1];
@@ -212,6 +226,10 @@ public static class Quadsphere
         double lon0 = lonGrid[i0, j0];
         double lon1 = UnwrapLongitude(lonGrid[i1, j1], lon0);
         double lon2 = UnwrapLongitude(lonGrid[i2, j2], lon0);
+
+        double elev0 = elevationGrid[i0, j0];
+        double elev1 = elevationGrid[i1, j1];
+        double elev2 = elevationGrid[i2, j2];
 
         var uv0 = EquirectUv(latGrid[i0, j0], lon0);
         var uv1 = EquirectUv(latGrid[i1, j1], lon1);
@@ -234,6 +252,7 @@ public static class Quadsphere
         {
             (p1, p2) = (p2, p1);
             (uv1, uv2) = (uv2, uv1);
+            (elev1, elev2) = (elev2, elev1);
         }
 
         int baseIndex = positions.Count;
@@ -243,6 +262,9 @@ public static class Quadsphere
         uvs.Add(uv0);
         uvs.Add(uv1);
         uvs.Add(uv2);
+        elevations.Add(elev0);
+        elevations.Add(elev1);
+        elevations.Add(elev2);
         triangles.Add(baseIndex);
         triangles.Add(baseIndex + 1);
         triangles.Add(baseIndex + 2);
