@@ -1,3 +1,60 @@
+# STATUS.md — Docs reconciliation: terrain, walking character, and texture-pipeline work since the last entry
+
+**Date:** 2026-08-16
+**Status:** ℹ️ Not a new feature — a catch-up entry. This repo's status docs (this file, `README.md`,
+`UNITY.md`, `docs/00-project-plan.md`) had drifted well behind actual implementation state; this entry
+and the accompanying doc edits reconcile them.
+
+### What this file's last entries were missing
+
+Everything below shipped after the "Textured Parts in FreePlay" entry further down this file, in
+`docs/plans/004` through `009`, and was absent from this log entirely:
+
+- **004 — Solar lighting**, correct per-body shadows/sun direction.
+- **005 — Scaled-space normal maps** for distant-view body shading.
+- **006 — Async loading scene** (progress bar before `FreePlay`) *and* **006 — Body elevation maps**: real
+  per-body terrain relief via `data/Geometry/Quadsphere.cs` + `data/Scene/` extraction of the stock
+  elevation-map format from a reference install, uploaded/regenerated live by
+  `unity/…/QuadsphereMeshBuilder.cs`.
+- **007 — Surface character & gravity**: an on-foot `CharacterController` walking on real terrain under
+  real per-body gravity, entered via `SurfaceModeController` (`G` key) in the `FreePlay` scene.
+- **008 — Terrain bicubic filter**: Mitchell-Netravali resampling of the extracted elevation maps for
+  smooth terrain instead of blocky per-texel steps.
+- **009 — Terrain colour + water shader**: elevation-coloured ground ramp and a procedural sea-level water
+  shader for the home body.
+
+### Test count correction
+
+This file's most recent dated entries (below) report **376 passing (106 data + 270 sim)**. Actual current
+count: **515 passing, 0 failed** (195 `Periapsis.Data.Tests` + 320 `Periapsis.Sim.Tests`). Use 515 going
+forward; the 376 figure is stale.
+
+### Other doc corrections made alongside this entry
+
+- `README.md`: fixed a dangling reference to `NEXT.md` (deleted after the last brief closed, never
+  replaced), updated the repo layout description, added the missing capability rows above to the Status
+  table.
+- `UNITY.md`: marked complete (U0–U5 all done — U5 itself was still marked "pending" there despite being
+  finished per this file's own "U5 Derived Cache — Complete" entry below); added a forward pointer to
+  `docs/plans/004`–`009` since none of that work is tracked in `UNITY.md`'s own status table.
+- `data/README.md`: added missing sections for `data/Scene/` (real stock body/texture/elevation
+  extraction) and `data/Geometry/` (the quadsphere mesh generator) — both existed on disk but weren't
+  documented at all.
+- `docs/00-project-plan.md`: reconciled with actual `sim/`/`tools/Headless`/`unity/` implementation state
+  (was tracking spec-completion almost exclusively; several checkboxes for things that are now actually
+  built were still unchecked).
+
+### What's next
+
+No active `NEXT.md` brief exists. The most direct next step discussed: bridge the already-mature `sim/`
+physics/resources/staging model to the already-working single-part rendering (`PartVesselRenderer`) into
+an interactive, physics-driven, player-controllable vessel using the real terrain/gravity now in place —
+today, part display is purely visual with no rigidbody/collision (confirmed: no `Collider`/`Rigidbody` in
+`PartLoader`/`PartInstance`/`MeshConverter`/`PartVesselRenderer`), and vessel motion comes entirely from
+`sim/`'s own integrator, not from anything connected to player input in Unity yet.
+
+---
+
 # STATUS.md — Texture Loading (U4 Gap) Complete
 
 ---

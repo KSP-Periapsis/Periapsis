@@ -156,7 +156,32 @@ ModelExtract.ResolveTextures(modelDirectory)
 
 Bone-weight channels (sub-tag 20) are skipped (not stored). Structural `MuReader` remains the byte-exact corpus path.
 
+## Scene extraction (real stock body data)
+
+`Scene/` — reads Unity `SerializedFile`s directly out of `KSP_x64_Data/*.assets` (per the workshop's
+`format-docs/14-planetary-scene-data.md` spec) to pull real per-body data out of a reference install, not
+synthetic fixtures:
+
+- `CelestialBodyReader` — real stock `CelestialBody` fields (radius, surface gravity, name, orbital elements).
+- Real `Texture2D` pixel extraction, including block-compressed formats (`BlockDecoders`).
+- Per-body elevation/colour/index map extraction (the `format-docs` §7.13 map-asset format).
+- Mitchell-Netravali bicubic resampling of extracted elevation maps (`docs/plans/008`).
+- A stock-catalogue-to-Periapsis-`BODY`-cfg generator, bridging real extracted data into the same config
+  shape `sim/Config/BodyCatalogueConfig` already consumes.
+
+No game data is committed — this reads a user-supplied reference install path at runtime, same as every
+other loader in this package.
+
+## Geometry
+
+`Geometry/` — `Quadsphere.cs`: an engine-agnostic mesh generator (positions/normals/UVs/indices only, no
+Unity types) producing the subdivided-cube-sphere mesh that `unity/…/QuadsphereMeshBuilder.cs` uploads and
+regenerates live when subdivision/exaggeration settings change. This is the backbone of the real-terrain
+feature described in `docs/plans/006`/`008`/`009`.
+
 ## Other
 
 - `Texture/` — stem resolve / validation  
 - `Model/` — `.mu` structural reader + mesh extract  
+- `Cache/` — engine-agnostic derived-cache manifest/hashing (`CacheManager`, `CacheManifest`,
+  `ICachePathProvider`) for imported meshes/textures

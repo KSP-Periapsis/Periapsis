@@ -21,14 +21,17 @@ Periapsis/
   tests/          # Unit tests
   docs/           # Format & architecture specs (clean-room inputs)
   allowlists/     # Known residuals (e.g. one .mu file)
-  sim/            # Headless sim core (frames, two-body Kepler)
-  unity/          # Unity 6 presentation host (demo free-play)
+  sim/            # Sim core: frames, two-body Kepler, physics, resources/staging, docking, save/load, world
+  unity/          # Unity 6 presentation host (terrain, part rendering, walking character, demo free-play)
 ```
 
 The `unity/` folder is a Unity 6 project that loads the sim as precompiled
 plugins. See [`unity/README.md`](unity/README.md) for setup. First-run path
 picker (U3) lets users select a reference install; demo-only fallback always
-available. No stock load yet (U4).
+available. Real stock parts load with real geometry, textures, and materials
+(U4/U5, `PartsViewer` scene); real per-body terrain (quadsphere + elevation
+maps + colour/water shading) and an on-foot walking character under real
+gravity are implemented in `FreePlay` (see `docs/plans/006`–`009`).
 
 This tree is the **product**. Do not implement against decompiled or reconstructed game sources.
 
@@ -111,8 +114,11 @@ Modes and exit codes: `docs/13-validation-harness.md`.
 
 ## Current implementer task
 
-See **[`NEXT.md`](NEXT.md)** — single brief for the clean-room implementer.  
-Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation only. **NEXT.md** is authoritative for what to code now.
+**No active `NEXT.md` brief right now** — the last one (U5 derived cache / texture loading) is done and
+the file was removed; a new one hasn't been written yet. Until a new brief exists:
+`docs/00-project-plan.md` has just been reconciled with the actual implementation state below (as of
+2026-08-16) and its `## 7. Milestones` / `## 8. Risk register` / `## 10. Next actions` sections are a
+reasonable orientation starting point; `STATUS.md`'s most recent entry has the last implementer report.
 
 ## Provenance
 
@@ -177,12 +183,29 @@ Do not treat `docs/00-project-plan.md` as a build queue; the plan is orientation
 | Patch needsMod | gated `@PATCH` skip when mod absent |
 | Orbit situation | BoundEllipse / Escaping classifier |
 | Headless craft path | demo craft spawn; wet mass print |
+| Manoeuvre-node/Hohmann phasing | `HohmannPhase`/`TrueAnomalyTiming`/`RelativePhase` (rendezvous planning) |
+| Real stock part loading | `PartLoader`→`MeshConverter` — real `.mu` geometry, `PartsViewer`/`FreePlay` scenes |
+| Real part textures/materials | `TextureLoader` (PNG/TGA) + `MaterialBuilder` (`_MainTex`, magenta fallback for DDS) |
+| Derived mesh/texture cache | `CacheManager`/`MeshCache`/`TextureCache`, SHA256-keyed, cleared on install-path change |
+| Real per-body terrain | `Quadsphere` mesh generator + live regen on subdivision/exaggeration change (`docs/plans/006`) |
+| Real per-body elevation | `data/Scene/` extracts stock elevation maps; Mitchell-Netravali bicubic sampling (`docs/plans/008`) |
+| Terrain colour + water | Elevation-coloured ramp + procedural sea-level water shader, home body (`docs/plans/009`) |
+| Walking surface character | `CharacterController` under real per-body gravity, ground collision (`docs/plans/007`) |
+| Solar lighting | Correct shadows/sun direction per body (`docs/plans/004`) |
+| Scaled-space normal maps | Distant-view body shading (`docs/plans/005`) |
+| Loading scene | Async progress-bar load before `FreePlay` (`docs/plans/006-async-loading-scene`) |
+| First-run install picker | `PathPickerUI` browse/validate/save/skip-to-demo-only (U3) |
+| In-game settings | `SettingsUI` (ESC): install path + cache controls/stats (U3) |
+
+**Tests:** 515 passing (195 `Periapsis.Data.Tests` + 320 `Periapsis.Sim.Tests`) as of 2026-08-16 — see
+`STATUS.md` before trusting an older figure quoted elsewhere.
 
 See **`STATUS.md`** for the latest implementer report.  
 See **`SANDBOX.md`** for free-play sandbox (F1–F5 **complete**).  
 See **`UNITY.md`** for Unity integration & content-root plan (install **read in place**; no wholesale copy).  
 **U1 done:** engine-agnostic content roots live in `data/Content/` — resolve demo `content/`, optional reference install (validated via `GameData`), user settings under `%AppData%/Periapsis/content-root.json`. Headless: `--install`, `--demo-only`, `--print-content-roots` (see `data/README.md`).  
-See **`NEXT.md`** for the active implementer brief.
+**Unity content-root/part/terrain track (U0–U5) is complete** — see `UNITY.md`'s status table. Presentation
+work since then (terrain, lighting, walking character) is tracked in `docs/plans/004`–`009`, not `UNITY.md`.
 
 ## License
 

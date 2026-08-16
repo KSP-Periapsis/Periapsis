@@ -1,6 +1,10 @@
 # Unity integration & content root — plan
 
-**Status:** active (post free-play sandbox).  
+**Status:** complete (U0–U5 all done, confirmed 2026-08-16). This plan's own scope is closed. Presentation
+work continued **after** this plan in `docs/plans/004`–`009` (solar lighting, scaled-space normal maps,
+async loading scene, real per-body elevation/quadsphere terrain, bicubic terrain filtering, terrain
+colour + water shader) and `docs/plans/007` (walking surface character) — none of that is tracked in this
+file's own status table below; check those plans and `STATUS.md`'s latest entry instead.  
 **Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `SANDBOX.md` (free-play complete).
 
 ## Product model
@@ -43,7 +47,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 | **U2** | Thin Unity 6 host + sim adapter | Presentation only; demo free-play in editor/player | **done** |
 | **U3** | First-run path UI + install validation | Browse/save path; GameData check; "demo only" | **done** |
 | **U4** | Stock-in-place load (one part / craft) | Read install `GameData` for mesh/texture/part; no copy | **done** |
-| **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | pending |
+| **U5** | Derived cache (optional) | GPU/import cache under user dir; clearable | **done** |
 | — | Stock body µ, full flowMode, joints, shaders parity | Fidelity / feel | **after** U-series |
 | — | Career / science / missions | Not sandbox; not this track | **out** |
 
@@ -103,13 +107,17 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 - [x] `PartRegistry` MonoBehaviour: caches loaded parts, handles load/unload.
 - [x] `PartDemoBootstrap`: demo script for testing part load.
 - [x] Uses existing `data/` loaders (MuMeshExtractor, PartCatalogue, ConfigParser).
-- [x] Textures not yet loaded (U5 or later) — parts display with gray material.
+- [x] **Textures now load too** (closed the U4 gap, see `STATUS.md`): `TextureLoader` (PNG/TGA via
+      `ImageConversion.LoadImage`, DDS skipped with a warning) + `MaterialBuilder` (binds `_MainTex`,
+      magenta fallback for unsupported/missing textures) — parts render with their real textures, not gray.
 
-### U5 — Derived cache
+### U5 — Derived cache **[done]**
 
-- Cache imported meshes/textures under `Application.persistentDataPath` (or OS user cache).  
-- Invalidate on path change / clear button.  
-- Never commit cache.
+- [x] Cache imported meshes/textures under `Application.persistentDataPath` (or OS user cache) —
+      `CacheManager`/`MeshCache`/`TextureCache`, SHA256-keyed on (source path + mtime).
+- [x] Invalidate on path change / clear button — `ContentRootService` clears on install-path change;
+      `SettingsUI` has a manual "Clear Cache" button plus cache statistics.
+- [x] Never commit cache — lives under `Application.persistentDataPath`, not the repo.
 
 ---
 
