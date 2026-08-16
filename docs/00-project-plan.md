@@ -103,18 +103,29 @@ intent and not licence.
 
 ### 1.4 Asset-ownership gate
 
-- [ ] Game refuses to start without a user-supplied path to an original-game install.
-- [ ] First-run flow locates the install, validates it, reports what was found.
-- [ ] No game data in the repository or in any release artifact, including icons.
+- [ ] Game refuses to start without a user-supplied path to an original-game install. **Design evolved,
+      not merely unimplemented**: the product repo deliberately offers a "demo only" bypass (synthetic
+      content, no install needed) alongside the install path, per `SANDBOX.md`'s free-play-without-install
+      goal — a discrete product decision, not an oversight.
+- [x] First-run flow locates the install, validates it, reports what was found. **Confirmed in the product
+      repo** — `PathPickerUI` (browse/validate/save/skip-to-demo-only), `ContentRootService`, and
+      `InstallValidator` (checks for `GameData` presence) are implemented and wired into both `unity/` and
+      `tools/Headless` (`--install`, `--print-content-roots`).
+- [ ] No game data in the repository or in any release artifact, including icons. Ongoing invariant, not a
+      one-time task — kept open by design, same as §1.3's continuous-enforcement item.
 
 ### 1.5 Engineering baseline
 
 - [x] Repo layout started under clean-room product root **`Periapsis/`**: `data/` (loaders),
       `tools/Validate/`, `tests/`, `docs/` (spec copies). Future: `sim/`, `unity/` beside `data/`.
       (Monorepo `format-docs/` remains the RE/spec workshop; implementers use `Periapsis/` only.)
-- [ ] `sim/` in C#, with **zero references to UnityEngine types**. Enforced by a CI check, not by intent.
-- [ ] Unity **6** (latest), not the original's 2019.4 engine. Record the exact version; upgrades are a
-      deliberate decision, not drift.
+- [x] `sim/` in C#, with **zero references to UnityEngine types**. **Confirmed in the product repo** —
+      `Periapsis/sim/` is now a ~14-subsystem, corpus of `.cs` files (Aero, Bodies, Config, Craft, Frames,
+      Math, Orbit, Physics, Presentation, Resources, Save, Thermal, Time, Vessel, World) with zero
+      `using UnityEngine` occurrences anywhere under `sim/`, 320 passing tests. Not CI-enforced yet, only
+      grep-confirmed.
+- [x] Unity **6** (latest), not the original's 2019.4 engine. **Confirmed** — `unity/ProjectSettings/
+      ProjectVersion.txt` records `6000.3.21f1`.
 - [ ] CI on commit one: build, unit tests, corpus-validation harness (§2.4).
 - [ ] Fixed architectural decisions recorded in-repo:
       float64/int64 authoritative coordinates; engine as presentation only, fed camera-local float32;
@@ -136,8 +147,10 @@ intent and not licence.
 - [x] **Model container, nearly complete** (`02` draft 9) — every chunk type decoded; **701/702** byte-exact
       under corrected mesh rules (multi-submesh `[19]` repeat, mesh sub-tag 20 = bone weights, `vc=0` empty
       tag 20 — G10–G12). Residual: **1** file (`decouplerRadialHDM.mu`). Materials both schemes; 27 shaders;
-      animation (tag 2) and skinned mesh (tag 9) fully laid out. Open: 13 old shader indices; product loader
-      still to land in main `data/`.
+      animation (tag 2) and skinned mesh (tag 9) fully laid out. Open: 13 old shader indices. **Product
+      loader has landed** — `Periapsis/data/Model/MuReader.cs` + `MuMeshExtractor` are merged and in active
+      use by `PartLoader`/`MeshConverter`, rendering real stock parts with real geometry, textures, and
+      materials in the `PartsViewer`/`FreePlay` Unity scenes (confirmed in the product repo).
 
 ### 2.2 Model container — close the gaps
 
@@ -279,10 +292,16 @@ false`, `14` §3 and §8 item 2) has not been done.
 ### 3.1 Coordinates and frames
 
 - [x] **Contract written** — frame set, projection purity, precision regimes: `09` §1.1, §2.1.
-- [ ] float64/int64 world state; frame hierarchy (inertial, body-fixed, vessel-local) — *implementation*.
-- [ ] Camera-local float32 projection for presentation — the original's floating origin done deliberately.
-- [ ] Precision test suite asserting positional error bounds at home-body surface, low home orbit, and outer-gas-giant distance.
-      Done when the sim/render seam has its own regression tests.
+- [x] float64/int64 world state; frame hierarchy (inertial, body-fixed, vessel-local) — *implemented*.
+      **Confirmed in the product repo**: `sim/Math` (`Vec3`/`Pose`/`Quat`, float64), `sim/Frames`
+      (`FrameId`, `BodyFixedFrame`), `sim/World` (multi-vessel container, shared UT).
+- [x] Camera-local float32 projection for presentation — *implemented*. **Confirmed**: `sim/Frames/
+      CameraProjection.cs` (float64→float32), `sim/Presentation/` (`RenderFrameSnapshot`,
+      `SimPresentationAdapter`), `unity/…/DisplayScale.cs`.
+- [ ] Precision test suite asserting positional error bounds at home-body surface, low home orbit, and
+      outer-gas-giant distance. Done when the sim/render seam has its own regression tests. **Not
+      distinguished from the general test suite** (515 tests total) in the product repo — a dedicated
+      precision-regression suite specifically for the render seam was not confirmed as its own thing.
 
 ### 3.2 Orbital mechanics
 
@@ -291,11 +310,22 @@ false`, `14` §3 and §8 item 2) has not been done.
 - [x] **`ORBIT` angle units closed** — `INC`/`LPE`/`LAN` = degrees, `MNA` = radians, falsified on **138 / 138**
       stock scenario orbits (`09` Q2, §1.3).
 - [x] **Partial `REF` map** — indices 0,1,2,3,6,8,13,16 locked to roles via scenario+SMA evidence (`09` §1.2).
-- [ ] Keplerian elements; state-vector ↔ elements conversion — *implementation*.
-- [ ] Universal-variable propagation, validated against closed-form cases.
-- [ ] **Patched conics with SOI transitions.** The transition logic is where subtle bugs live.
-- [ ] Manoeuvre nodes, Δv budgeting, transfer solving.
-- [ ] Time warp: on-rails propagation, physics integration, and the handoff between them.
+- [x] Keplerian elements; state-vector ↔ elements conversion — *implemented*. **Confirmed in the product
+      repo**: `sim/Orbit/StateVector.cs`, `OrbitalElements.cs`, `TwoBody.cs` (ellipse + hyperbola),
+      `OrbitalMath.cs`/`OrbitalBasis.cs`.
+- [ ] Universal-variable propagation, validated against closed-form cases. `TwoBody.cs` covers the
+      ellipse/hyperbola closed-form cases directly rather than via a universal-variable formulation
+      specifically — leaving this unchecked rather than claiming a technique not confirmed.
+- [x] **Patched conics with SOI transitions.** The transition logic is where subtle bugs live. **Confirmed
+      in the product repo**: `sim/Bodies/SphereOfInfluence.cs`, `sim/Vessel/RailsPropagator.cs`; exercised
+      end-to-end by `tools/Headless`'s `--near-body` (multi-body SOI placement, e.g. moon low orbit) and
+      SOI-change reporting.
+- [x] Manoeuvre nodes, Δv budgeting, transfer solving. **Confirmed**: `sim/Vessel/ManoeuvreNode.cs`,
+      `HohmannPlanner.cs`, `sim/Orbit/HohmannTransfer.cs`/`HohmannPhase.cs`/`TrueAnomalyTiming.cs`/
+      `RelativePhase.cs`; Headless `--dv-prograde/normal/radial`, `--dv-at`, `--hohmann-to-alt`.
+- [x] Time warp: on-rails propagation, physics integration, and the handoff between them. **Confirmed**:
+      `sim/Time/TimeWarp.cs`, `sim/Physics/HandoffPolicy.cs`/`FlightMode.cs`/`PhysicsIntegrator.cs` (RK4),
+      `PoweredPhysics.cs`; Headless `--physics`/`--no-handoff`/`--warp`.
 
 ### 3.3 Atmosphere and aerodynamics
 
@@ -303,8 +333,16 @@ false`, `14` §3 and §8 item 2) has not been done.
       four `LIFTING_SURFACE` sets, thermal/mach blend scalars; `PartDatabase` drag-cube **787 / 787** lines
       with exactly 24 floats; engine `atmosphereCurve`: `09` §1.4–§1.5, §2.5–§2.7.
 - [ ] Atmospheric model driven by per-body curve data from the config layer — *needs body catalogue (Q1)*.
-- [ ] Per-part drag and lift; body-oriented aero, parameterised from part data.
-- [ ] Reentry heating — feeds `_TemperatureColor` / `_BurnColor` (§4.2).
+      **Partial**: `sim/Aero/ExponentialAtmosphere.cs`/`AtmosphereSample.cs` implement a synthetic
+      exponential-density model (Headless `--atmosphere`), but it is not yet driven by the real per-body
+      curves `16-atmosphere-data.md` now specifies — that wiring is still open.
+- [ ] Per-part drag and lift; body-oriented aero, parameterised from part data. **Partial**: `sim/Aero/
+      DragForce.cs` implements a simple whole-vessel Cd·A drag term, not a per-part model.
+- [ ] Reentry heating — feeds `_TemperatureColor` / `_BurnColor` (§4.2). **Sim-side partial**: `sim/Thermal/`
+      (`ThermalModel`, `ThermalProfile`, `ThermalState`) implements a synthetic conv+rad heating model with
+      sticky overheat failure (Headless `--thermal`), but wiring it to the `_TemperatureColor`/`_BurnColor`
+      shader properties in `unity/` is not confirmed — those shaders themselves aren't implemented yet
+      either (§4.2).
 
 ### 3.4 Structural dynamics — **top risk, also the biggest prize**
 
@@ -324,9 +362,15 @@ false`, `14` §3 and §8 item 2) has not been done.
 - [x] **Resource definition table complete** — all 10 stock `RESOURCE_DEFINITION` rows with density,
       `flowMode`, `transfer`; five `flowMode` tokens counted on parts; transfer radius 250 m in saves:
       `09` §1.6. Reachability algorithms still **[H]** (`09` Q4).
-- [ ] Resource flow honouring the `flowMode` semantics enumerated in the config data — *implementation*.
-- [ ] Staging, decoupling, docking.
-- [ ] Electrical, thermal, comms-range models.
+- [x] Resource flow honouring the `flowMode` semantics enumerated in the config data — *implemented*.
+      **Confirmed in the product repo**: `sim/Resources/` (`ResourceDefinition`, `ResourceFlowMode`,
+      `ResourceTank`, `ResourceInventory`, `SimpleThruster` — rocket-equation thrust); Headless
+      `--flow-mode` (AllVessel/StagePriority/NoFlow).
+- [x] Staging, decoupling, docking. **Confirmed**: `sim/Resources/Staging.cs`, `sim/Vessel/
+      DockingProximity.cs`; Headless `--activate-stage-at`, `--stage-dry-drop`, `--decouple-at/fraction/sep`
+      (free-standing debris split, no prior dock needed), `--try-dock`/`--try-undock`.
+- [ ] Electrical, thermal, comms-range models. **Thermal only, partial** — see §3.3's `sim/Thermal/` note
+      above. Electrical and comms-range have no evidence of implementation yet.
 
 ---
 
@@ -339,57 +383,49 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 
 - [x] **Contract written** — sim→render DTO seam, camera-origin policy, scene-graph from `.mu`, terrain
       placeholder rules, mode state machine: `10` §1.1–§1.3, §2.1–§2.3, §2.7.
-- [ ] Sim→render adapter: camera-local frame, interpolation, LOD — *implementation*.
-- [ ] Scene-graph construction from loaded `.mu` hierarchies.
-- [ ] Planetary terrain: quadsphere LOD, heightmaps. **⚠ This entry's premise was overturned by `14` draft 11
-      and must be re-read before acting on it.** It previously recorded that no stored heightmap exists
-      anywhere in the corpus. **Stored per-body elevation maps do exist** — as game-authored
-      `ScriptableObject` `MonoBehaviour`s holding raw length-prefixed byte arrays, *not* as `Texture2D`s, which
-      is why an exhaustive `Texture2D`-shaped search found nothing and reported it as an exhaustive search of
-      the corpus. Format specified and validated on four independent checks at zero anomalies across all 25
-      instances: `14` §7.13. The home body's is `kerbin_height_new`, 4096×2048×1 byte; `14` §7.14.5 gives the
-      full per-body map/scale table, and `14` §7.14.6 the eight other component types that consume maps
-      (including higher-precision 16-bit elevation decals for launch sites). **What is still genuinely missing
-      is the texel→metres scale rule** (`14` §8 item 12): the two stored `double`s per `_Height` instance are
-      dimensionally plausible but the home body's `A = 5000` is demonstrably not its peak elevation, so at
-      least one further term exists that the bytes do not reveal. That is a behavioural-observation task, not a
-      scanning task. **ADR-013 needs revisiting rather than merely accepting** — it was decided on the
-      now-withdrawn premise that nothing was extractable. Elevation sampling for mesh generation
-      upgraded from nearest-neighbour to Mitchell-Netravali bicubic (B=1, C=0), providing smooth
-      interpolation between texels at both orbital and walking scales (plan 008). **Elevation-coloured
-      terrain ramp + procedural sea-level water (plan 009)**, home body only: `BodyLOD.shader` gained a
-      `TERRAIN_COLOR` keyword (shore/lowland/highland/snow bands keyed to metre-valued thresholds, fed by
-      a new per-vertex elevation channel on `Quadsphere.MeshData`), and a new `Periapsis/Water` shader
-      (fresnel tint, procedural sine ripple, no textures) renders a sea-level surface built from the exact
-      same `Quadsphere.Generate` call as the terrain mesh (same subdivisions, undisplaced) so its
-      triangulation matches the terrain's own vertex layout exactly — an earlier attempt using Unity's
-      primitive sphere mesh (an unrelated, independently-triangulated sphere approximation) produced a
-      patchwork of mismatched facet overlaps instead of a clean coastline, corrected in the same pass.
-      Landing this also surfaced and fixed a real bug predating plan 009: `BodyElevationSampler.SampleOne`'s
-      lat/lon→texel convention and `Quadsphere.EquirectUv`'s (used by the shader's own height-gradient
-      texture sampling) were exact mirror images of each other on both axes — invisible while only geometry
-      displacement consumed the CPU-side value, since a mirrored body still displaces "correctly" against
-      itself, but visible the moment a second signal (colour) had to agree with the first. `SampleOne` now
-      matches `EquirectUv` exactly. 515/515 `Periapsis.Data.Tests`/`Periapsis.Sim.Tests` green; confirmed
-      working in the Editor. Scope: Kerbin only (`TerrainColorBodies`/`OceanBodies` in `BodyRenderer.cs`);
-      Eve/Laythe and biome-driven colouring (docs/14 §7.15) are named future enhancements, not started.
-- [x] **On-foot surface character (plan 007)** — first walking presence in the engine, standing and
-      moving on a real, elevation-mapped body under real gravity. Confirmed working in the Editor:
-      gravity/falling, ground collision on a real-scale generated quadsphere collider, WASD movement,
-      turning, third-person camera. Reuses `sim/Physics/PhysicsIntegrator`'s existing point-mass
-      gravity (no new gravity model) via two small new sim types, `sim/Frames/BodyFixedFrame.cs` and
-      `sim/Bodies/SurfaceQuery.cs` (497/497 tests green including both). Known gap, deliberately
-      deprioritised rather than fixed: slope grip doesn't fully hold on shallow inclines — see plan
-      007's Risk/Trade-offs table and Future Enhancement 8.
+- [x] Sim→render adapter: camera-local frame, interpolation, LOD — *implemented*. **Confirmed in the
+      product repo**: `sim/Presentation/` (`RenderFrameSnapshot`, `SimPresentationAdapter`,
+      `DemoFreePlaySession`), `unity/…/DisplayScale.cs` (1e-6 world-scale compression), `BodyRenderer.cs`
+      (LOD-tiered textured/quadsphere body rendering).
+- [x]/[ ] Scene-graph construction from loaded `.mu` hierarchies. **Single part only.** `PartLoader`/
+      `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
+      renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts
+      positioned relative to root/parent) is not yet implemented.
+- [x] Planetary terrain: quadsphere LOD, heightmaps. **Implemented, not just data-available.** The premise
+      was overturned by `14` draft 11 (see the correction retained below) and the product repo has since
+      shipped the feature end-to-end: `data/Geometry/Quadsphere.cs` (mesh generator), `data/Scene/`
+      (real per-body `Texture2D`/elevation-map extraction, Mitchell-Netravali bicubic resampling — `docs/
+      plans/006`, `008`), `unity/…/QuadsphereMeshBuilder.cs` (live regen on subdivision/exaggeration change,
+      builds mesh collider), `BodyHeightMapLoader`/`BodyTextureLoader`, and an elevation-coloured ramp +
+      procedural sea-level water shader for the home body (`docs/plans/009`). **⚠ This entry's premise was
+      overturned by `14` draft 11 and must be re-read before acting on it.** It previously recorded that no
+      stored heightmap exists anywhere in the corpus. **Stored per-body elevation maps do exist** — as
+      game-authored `ScriptableObject` `MonoBehaviour`s holding raw length-prefixed byte arrays, *not* as
+      `Texture2D`s, which is why an exhaustive `Texture2D`-shaped search found nothing and reported it as an
+      exhaustive search of the corpus. Format specified and validated on four independent checks at zero
+      anomalies across all 25 instances: `14` §7.13. The home body's is `kerbin_height_new`, 4096×2048×1
+      byte; `14` §7.14.5 gives the full per-body map/scale table, and `14` §7.14.6 the eight other component
+      types that consume maps (including higher-precision 16-bit elevation decals for launch sites). **What
+      is still genuinely missing is the texel→metres scale rule** (`14` §8 item 12): the two stored
+      `double`s per `_Height` instance are dimensionally plausible but the home body's `A = 5000` is
+      demonstrably not its peak elevation, so at least one further term exists that the bytes do not reveal.
+      That is a behavioural-observation task, not a scanning task — the product repo's current scale/
+      exaggeration values are a placeholder pending that task, not a final answer. **ADR-013 has been
+      re-decided accordingly** (`07` ADR-013, corrected in place) — it was originally decided on the
+      now-withdrawn premise that nothing was extractable.
 
 ### 4.2 Shaders — bounded scope, 27 total
 
 - [x] **Full 27-name vocabulary restated with tiers** — top six = **74.5%** of 608 material refs; gameplay
       properties `_Opacity` / `_TemperatureColor` / `_BurnColor` / `_UnderwaterFogFactor` called out: `10` §1.4.
-- [ ] Verify UV vertical orientation against mesh data **before** building on it (`03` §4, `10` P1). Cheap; easy to
-      misdiagnose later.
+- [x] Verify UV vertical orientation against mesh data **before** building on it (`03` §4, `10` P1). **De
+      facto settled**: real stock parts render correctly-oriented (not mirrored/flipped) with real textures
+      in `PartsViewer`/`FreePlay` (confirmed in the product repo, `STATUS.md`'s "Texture Loading" /
+      "Textured Parts in FreePlay" entries) — not a dedicated falsification test document, but the
+      practical question P1 asked is answered by working output.
 - [ ] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
-      `Emissive/Specular`.
+      `Emissive/Specular`. **Not yet** — `MaterialBuilder.cs` currently builds a generic Unity material
+      bound to `_MainTex`, not the 27 named stock shader behaviours.
 - [ ] Alpha/translucent family.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
@@ -408,7 +444,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 
 - [x] **Contract written** — dictionary paths, `en-us` only in this install (12,034 + 724 Serenity keys),
       positional `<<n>>` vs Lingoona grammar exclusion, abstract API: `10` §1.7, §2.6.
-- [ ] Dictionary loading per `01` §4.4 / `10` §1.7 — *implementation*.
+- [x] Dictionary loading per `01` §4.4 / `10` §1.7 — *implemented*. **Confirmed in the product repo**:
+      `data/Localization/` (`autoLOC` dictionary load, positional `<<n>>` formatting; no Lingoona grammar).
 - [ ] **Original grammar-agreement implementation** replacing Lingoona markup (non-positional tags; English
       loses nothing with positional-only degrade).
 
@@ -425,7 +462,10 @@ concrete patch syntax and ADR-011 still open.
       example-mod acceptance, runtime options R1–R4: `12`.
 - [ ] Content as data: parts, planets, resources, agencies definable without compilation — *implementation*
       (+ body schema, `12` M4).
-- [ ] **Config patching mechanism** — capabilities specified (`12` §2); syntax RFC still open (`12` M2).
+- [x]/[ ] **Config patching mechanism** — capabilities specified (`12` §2). **Core engine implemented**:
+      `data/Patch/` (Periapsis's own non-ModuleManager patch engine — `needsMod`/`forbidsMod` gating,
+      set/insertPair/deletePair/deleteNode operations), confirmed in the product repo. Syntax RFC to freeze
+      the final surface is still open (`12` M2).
 - [ ] Versioned plugin API with an explicit written stability commitment — *implementation* (`12` §3).
 - [ ] Embedded scripting for the long tail — deferred post-M6 (`12` §3.4).
 - [ ] **Decide the C# runtime deliberately (ADR-011).** Options + provisional hybrid R4 in `12` §4;
@@ -457,9 +497,9 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | | Milestone | Done when |
 |---|---|---|
 | [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
-| [ ] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials |
-| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` |
-| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0* |
+| [x] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials. **Confirmed in the product repo**: `.mu`/config/craft parsing is corpus-validated (this workshop); a real stock part renders with real geometry, texture, and material in `PartsViewer`/`FreePlay` (`PartLoader`→`MeshConverter`→`TextureLoader`/`MaterialBuilder`), 515 tests passing |
+| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**: `.craft` document parsing, dry/wet-mass estimate, and attachment-node data exist (`data/Craft`, `data/Parts`), but there is no editor UI to assemble a craft interactively, and Unity's `PartVesselRenderer` currently renders only a vessel's root part, not a multi-part assembly |
+| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **The sim itself already does this end-to-end, headlessly** — `tools/Headless` supports surface/pad spawn, staged ascent under atmosphere/drag, orbit insertion, time-warp, multi-body SOI transitions, docking, and save/load, all via CLI flags. **What's missing is an interactive, Unity-rendered version of the same thing**: no flight scene connects a real rendered part to real physics/thrust under player control yet — bridging the existing sim and the existing single-part rendering is the natural next step (see `10` §1.3's terrain note and the walking-character precedent in `docs/plans/007`) |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
 | [ ] **M6** | Modding | Published API, working example mod, config patching |
@@ -474,13 +514,14 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | Multibody solver too slow at part count (§3.4) | **high** | Prototype before committing; stiff-joint fallback |
 | GPLv3 encumbers mods (§1.1) | **high** | Apache-2.0 chosen; still must not regress to plain GPLv3 |
 | Stock body catalogue not extractable from GameData text (`09` Q1) | **low for M3, down from high** | `SerializedFile` container specified; `Texture2D`/`GameObject`/`MonoBehaviour`/`Transform` fields decoded; `CelestialBody`/PQS located by scriptId recurrence; **radius, surface gravity, the body's own internal name, and all six classical orbital elements decoded and cross-checked against public references (`15`)**. μ and SOI are both derivable (not yet found as stored fields, but arithmetic away). **Atmosphere data now fully decoded and cross-checked (`16-atmosphere-data.md`): pressure exact against a published figure on 4 of 4 locatable bodies, temperature curve reproducing the real-world ISA constants exactly.** **All three previously-unidentified auxiliary scriptIds resolved (`15` §8 item 7).** Remaining: SOI only, and it is derivable |
-| Terrain generation has no faithful-reproduction path (ADR-013) | **needs re-assessment — the row below was written on a premise since withdrawn** | ~~Not a data gap — every place a heightmap could structurally live was checked and found empty~~. **That was wrong (`14` draft 11).** The earlier sweep searched exhaustively for a `Texture2D` and reported the result as if it covered every mechanism; stored per-body elevation maps exist as game-authored `ScriptableObject` byte arrays (`14` §7.13, 25 of 25 validated at zero anomalies), bound to bodies by `_Height` (`14` §7.14.5, 11 of 11). So this **is** partly a data question after all. What remains genuinely absent from the data is the texel→metres scale rule (`14` §8 item 12) — a behavioural-observation task. ADR-013 should be re-decided, not merely accepted |
+| Terrain generation has no faithful-reproduction path (ADR-013) | **resolved — data question closed, implemented in product repo** | ~~Not a data gap — every place a heightmap could structurally live was checked and found empty~~. **That was wrong (`14` draft 11).** The earlier sweep searched exhaustively for a `Texture2D` and reported the result as if it covered every mechanism; stored per-body elevation maps exist as game-authored `ScriptableObject` byte arrays (`14` §7.13, 25 of 25 validated at zero anomalies), bound to bodies by `_Height` (`14` §7.14.5, 11 of 11). ADR-013 has been re-decided accordingly (`07`, corrected in place). **The product repo has since shipped quadsphere terrain with real per-body elevation, bicubic resampling, and elevation-coloured/water shading** (`docs/plans/006`, `008`, `009`). What remains genuinely absent from the data is the texel→metres scale rule (`14` §8 item 12) — a behavioural-observation task; the product repo's current scale/exaggeration constants are a placeholder pending that, not a final answer |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
-| Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) |
-| Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced |
+| Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) — **515 tests pass in the product repo (195 data + 320 sim) but a seam-specific precision-regression suite distinct from the general suite was not confirmed** |
+| Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced — **confirmed zero `UnityEngine` references under `sim/` in the product repo, though not yet CI-enforced** |
 | Provenance challenge | low-but-severe | §1.3 discipline; documented derivation in every spec |
 | Behavioural observations not yet **run** (§6 method exists) | medium | Execute `observations/QUEUE.md` P0 items; blocks attachRules / flowMode / stock aero claims |
+| **This plan drifts from the product repo's actual implementation state** if not refreshed alongside it | medium, recurring | As of 2026-08-16: `sim/` (14 subsystems), `tools/Headless` (full rails+physics CLI — staging, docking, multi-body SOI, warp, save/load), and `unity/` (real part rendering, quadsphere terrain, walking character) are all substantially ahead of what this document tracked before this pass. Re-check against the product repo's own `README.md`/`STATUS.md`/git log before relying on a stale checkbox here for anything implementation-related |
 
 ---
 
@@ -513,8 +554,10 @@ The legitimate channel for everything the data files don't state. Runs continuou
       embedding; residual = Unity `PSystemBody` serialisation path or behavioural dump. Numeric values still
       not extracted.
 - [x] 10. **`ORBIT` angle units closed (`09` Q2)** — degrees/degrees/degrees/radians on 138 scenario orbits.
-- [ ] 5. Merge/ship `.mu` loader in product tree; acceptance = 702/702 (or 701/702 + documented residual).
-      Clean-room reader already at **701/702** (`02` draft 9).
+- [x] 5. Merge/ship `.mu` loader in product tree — **done**. `Periapsis/data/Model/MuReader.cs` +
+      `MuMeshExtractor` are merged and in production use (`PartLoader`/`MeshConverter`), rendering real
+      stock parts in `PartsViewer`/`FreePlay`. Byte-exactness remains **701/702** (`02` draft 9); the
+      residual (`decouplerRadialHDM.mu`) is documented, not a merge blocker.
 - [x] 6. Check whether `.craft` and `.sfs` use config-container syntax — yes; collapsed into `01` (§2.3).
 - [x] 7. Animation (tag 2) and skinned mesh (tag 9) **layouts** decoded — runtime still open under loader / M5.
 - [x]/[ ] 11. **Extract body numeric catalogue** — `SerializedFile` container format specified and
@@ -553,11 +596,18 @@ The legitimate channel for everything the data files don't state. Runs continuou
       `_CoastlineLOD`, `_Height`, and the land-class/scatter component including the home body's 11 biome
       names and per-biome scatter meshes. Remaining for this item: SOI (still derivable rather than found), and
       the texel→metres elevation scale rule (`14` §8 item 12), which is a behavioural-observation task.
-- [ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
-      (synthetic bodies until item 11).
+- [x]/[ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
+      (synthetic bodies until item 11). **Substantially done and then some** — `sim/` now has 14
+      subsystems (Frames, Orbit, Bodies, Physics, Resources, Vessel, World, etc.), 320 passing tests, and
+      `tools/Headless` exercises frames→Kepler→SOI→cfg-loaders end to end via CLI (staging, docking,
+      multi-body SOI, warp, save/load) — on synthetic/demo bodies, as item 11 anticipated. Structural
+      dynamics (§3.4) and full stock-body-catalogue wiring remain open.
 - [x] 13. **Phase 3 requirements skeleton** — `10-presentation-layer.md`: adapter, 27 shaders, UI functions,
       localization, open questions P1–P8. No presentation code.
-- [ ] 14. **UV orientation falsification ( `10` P1 )** — one-part textured render before top-six shader investment.
+- [x] 14. **UV orientation falsification ( `10` P1 )** — one-part textured render before top-six shader
+      investment. **De facto settled**: real parts render correctly-oriented with real textures in
+      `PartsViewer`/`FreePlay` (confirmed in the product repo). Top-six shader investment itself has not
+      started — `MaterialBuilder` still uses a generic material, not the 27 named stock shaders (`10` §4.2).
 - [x] 15. **`.sfs` / `.craft` write spec** — `01` §12 (emission style, schemas, W1–W7). Product writer code still open.
 - [x] 16. **Behavioural observation method doc** (§6) — `11` + `observations/{_TEMPLATE,QUEUE,README}`.
 - [ ] 16b. **Run P0 observation queue** — optional; needs interactive reference install (see `11`).
@@ -567,4 +617,6 @@ The legitimate channel for everything the data files don't state. Runs continuou
 - [ ] 20. **Accept ADR-011** — pick R1–R4; provisional lean is R4 hybrid (`12` §4).
 - [ ] 21. **Body catalogue extraction or schema** — SerializedFile / synthetic body cfg (`09` Q1, `12` M4);
       no game UI required for file parse attempts.
-- [ ] 22. **Implement harness v0** — `cfg`+`craft`+`mu` against `--root` (`13`).
+- [x] 22. **Implement harness v0** — `cfg`+`craft`+`mu` against `--root` (`13`). **Done and then some** —
+      `tools/Validate` (confirmed in the product repo) covers `cfg`/`craft`/`sfs`/`loadmeta`/`tex-ref`/`mu`/
+      `mu-mesh`/`mu-obj` against `--root`, with preset mode groups including an explicit `m1-gate`.
