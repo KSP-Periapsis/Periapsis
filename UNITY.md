@@ -85,6 +85,7 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 
 - [x] Unity 6 project (`unity/`; version 6000.3.21f1 recorded in `ProjectSettings/ProjectVersion.txt`).
 - [x] Assembly references to Periapsis.Sim / Periapsis.Data via `sync-plugins.ps1`/`.sh` (netstandard2.1 DLLs).
+      Unity *scripts* stay **C# 9**; netstandard2.1 is the plugin API, not the Editor language. See `unity/README.md`.
 - [x] Sim presentation adapter (`sim/Presentation/`): `RenderFrameSnapshot`, `SimPresentationAdapter`, `DemoFreePlaySession`.
 - [x] Tick loop + placeholders (`unity/Assets/Periapsis/Scripts/`): `DemoFreePlayHost`, `PlaceholderRenderer`, `CameraFollow`, `DebugOverlay`.
 - [x] Free-play with **demo** bodies/craft only (no install path UI).

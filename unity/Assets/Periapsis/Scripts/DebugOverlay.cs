@@ -1,137 +1,116 @@
 using UnityEngine;
 using System.Collections.Generic;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Time;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Optional on-screen debug text: UT, vessel count, body count, LOD stats.
+    /// Flight-debug HUD (plan 010). LOD / catalogue dumps live in the console helpers if needed.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class DebugOverlay : MonoBehaviour
     {
         private DemoFreePlayHost _host;
 
-        // Cached body exaggeration data from BodyRenderer
-        private readonly Dictionary<int, (string name, float trueR, float extR, float lodBlend)> _bodyLodStats = new();
-
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
         }
 
-        /// <summary>Receive per-body LOD stats from BodyRenderer each frame.</summary>
-        internal void UpdateBodyLodStats(IReadOnlyDictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
-        {
-            lock (_bodyLodStats)
-            {
-                _bodyLodStats.Clear();
-                foreach (var kv in stats)
-                    _bodyLodStats[kv.Key] = kv.Value;
-            }
-        }
-
         void OnGUI()
         {
             var frame = _host?.LastFrame;
-            if (frame == null) return;
+            var session = _host?.Session;
+            if (frame == null || session == null) return;
 
-            GUILayout.BeginArea(new Rect(10, 10, 520, frame.Bodies.Count > 8 ? 380f : 200f));
-            GUILayout.Label($"UT: {frame.UniversalTime:F1} s");
-            GUILayout.Label($"Bodies: {frame.Bodies.Count}");
-            GUILayout.Label($"Vessels: {frame.Vessels.Count}");
-            GUILayout.Label($"Focus: {GetFocusLabel()}  [Tab/[/], or double-click a body/vessel]");
-            GUILayout.Label("Aim: right-drag or WASD/arrows — Zoom: scroll or Q/E");
-            GUILayout.Space(4);
-            GUILayout.Label($"LOD Tier: {GetTierLabel()}");
-            GUILayout.Label($"Camera dist: {_cameraDistance:F0}   Body radius: {_bodyDisplayRadius:F1}");
-            GUILayout.Label($"Close ≤ {_closeThreshold:F0}   SOI ≤ {_soiThreshold:F0}");
+            var cam = GetComponent<SolarSystemCamera>();
+            var camM = cam != null && WorldScale.Factor > 0f
+                ? cam.distance / WorldScale.Factor
+                : 0f;
 
-            // Per-body exaggeration stats
-            List<(string name, float trueR, float extR, float lodBlend)> statsSnapshot;
-            lock (_bodyLodStats) statsSnapshot = new(_bodyLodStats.Values);
+            GUILayout.BeginArea(new Rect(10, 10, 420, 110));
+            GUILayout.Label($"UT {frame.UniversalTime:F1}s   focus {GetFocusLabel()}");
+            GUILayout.Label($"Cam {camM:F2} m");
 
-            if (statsSnapshot.Count > 0)
-            {
-                GUILayout.Space(4);
-                GUILayout.Label("Body LOD Stats:");
-                foreach (var (name, trueR, extR, lb) in statsSnapshot)
-                {
-                    GUILayout.Label($"  {name,-8} true={trueR,6:F2} ext={extR,6:F2} ratio={extR / Mathf.Max(trueR, 0.001f),5:F1}×  blend={lb:F2}");
-                }
-            }
-
+            var c = session.CurrentControls;
+            var inv = session.PrimaryInventory;
+            double altM, speedMs;
+            TryCraftState(session, cam, out altM, out speedMs);
+            GUILayout.Label(
+                $"{session.FlightMode}  throttle {c.Throttle:P0}  warp {_host.timeScale:F0}x" +
+                (TimeWarp.AllowsPhysics(_host.timeScale) ? "" : " rails") +
+                " (, . /)  " +
+                $"alt {altM:F2} m  v {speedMs:F2} m/s");
+            if (inv != null)
+                GUILayout.Label(
+                    (session.UnlimitedPropellant ? "fuel inf  " : "") +
+                    $"wet {inv.TotalMass:F1} kg  stage {inv.CurrentStage}");
             GUILayout.EndArea();
         }
 
-        private float _cameraDistance;
-        private float _bodyDisplayRadius;
-        private float _closeThreshold;
-        private float _soiThreshold;
+        internal void UpdateBodyLodStats(IReadOnlyDictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
+        {
+        }
 
-        /// <summary>
-        /// Cache LOD values from the camera and body renderer for the debug display.
-        /// Called by BodyRenderer each frame so the overlay shows live data.
-        /// </summary>
         public void UpdateLodDebug(float cameraDistance, float bodyDisplayRadius,
             float closeThreshold, float soiThreshold)
         {
-            _cameraDistance = cameraDistance;
-            _bodyDisplayRadius = bodyDisplayRadius;
-            _closeThreshold = closeThreshold;
-            _soiThreshold = soiThreshold;
         }
 
-        /// <summary>Print body positions to Unity console for debugging.</summary>
-        public void LogBodyPositions()
+        private static void TryCraftState(Periapsis.Sim.Presentation.DemoFreePlaySession session,
+            SolarSystemCamera cam, out double altM, out double speedMs)
         {
-            var world = _host?.Session?.World;
-            if (world == null) return;
+            altM = 0;
+            speedMs = 0;
+            var world = session.World;
+            var idx = cam != null && cam.focusVesselIndex >= 0
+                ? cam.focusVesselIndex
+                : DemoFreePlaySession.PrimaryVesselIndex;
+            if (idx < 0 || idx >= world.Vessels.Count) return;
 
-            Debug.Log($"=== WorldScale.Factor = {(double)WorldScale.Factor:E4} ===");
-            
+            var vessel = world.Vessels[idx].Vessel;
+            Periapsis.Sim.Bodies.BodyRecord body = default;
+            var found = false;
             foreach (var b in world.Bodies)
             {
-                if (world.BodyPositions.TryGetValue(b.Id, out var pos))
-                {
-                    var r = b.EquatorialRadius.HasValue ? (float)b.EquatorialRadius.Value : 0f;
-                    var d = DisplayScale.ComputeDisplayRadius(r);
-                    var p = b.ParentId;
-                    Debug.Log($"  {b.Name ?? "?":8} [#{b.Id}] eqr={r:12:E2} dispR={d:8:F2} parent={(p.HasValue ? $"ID:{p.Value}" : "ROOT")}");
-                }
+                if (b.Id != vessel.DominantBodyId) continue;
+                body = b;
+                found = true;
+                break;
             }
+            if (!found) return;
+
+            var rel = vessel.RelativeState(body.Mu);
+            speedMs = rel.Velocity.Magnitude;
+            var r = rel.Position.Magnitude;
+            if (body.EquatorialRadius is double R)
+                altM = r - R;
+            else
+                altM = r;
         }
 
-        private string GetTierLabel()
-        {
-            var bodyRenderer = GetComponent<BodyRenderer>();
-            if (bodyRenderer == null) return "n/a";
-            return bodyRenderer.CurrentLodTier.ToString();
-        }
-
-        /// <summary>
-        /// Human-readable label for SolarSystemCamera.focusBodyId. Uses the body name from
-        /// the world's body catalogue when available.
-        /// </summary>
         private string GetFocusLabel()
         {
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam == null) return "n/a";
 
+            if (solarCam.focusVesselIndex >= 0)
+                return "craft " + solarCam.focusVesselIndex;
             if (solarCam.focusBodyId < 0)
-                return "Vessel";
+                return "none";
 
-            // Try to get the body name from the world's body catalogue
             var world = _host.Session?.World;
             if (world != null)
             {
                 foreach (var body in world.Bodies)
                 {
                     if (body.Id == solarCam.focusBodyId)
-                        return !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body {body.Id}";
+                        return !string.IsNullOrEmpty(body.Name) ? body.Name : ("body " + body.Id);
                 }
             }
 
-            return $"Body {solarCam.focusBodyId}";
+            return "body " + solarCam.focusBodyId;
         }
     }
 }

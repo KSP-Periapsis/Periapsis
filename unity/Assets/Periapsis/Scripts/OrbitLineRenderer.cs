@@ -3,12 +3,16 @@ using UnityEngine;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Vessel;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Draws orbital path lines for bodies and vessels using Unity LineRenderers.
-    /// Samples Keplerian orbits at fixed intervals and projects to camera-local space.
+    /// Kepler samples are cached in parent-relative space and re-projected through
+    /// <see cref="DisplayScale"/> each frame. Line width is pixel-constant, not a
+    /// world ribbon that grows with camera distance.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class OrbitLineRenderer : MonoBehaviour
@@ -16,16 +20,20 @@ namespace Periapsis.UnityIntegration
         private DemoFreePlayHost _host;
         private SolarSystemCamera _camera;
         private BodyRenderer _bodyRenderer;
+        private Camera _unityCamera;
 
         [Header("Orbit")]
         [Tooltip("Number of sample points per orbit path.")]
         public int samplesPerOrbit = 128;
 
-        [Tooltip("Screen-space width of body orbit lines in pixels when viewed normally. Scales automatically with distance.")]
+        [Tooltip("Body orbit line width in screen pixels (converted to a world width from FOV and distance).")]
         public float bodyOrbitWidth = 2f;
 
-        [Tooltip("Screen-space width of vessel orbit lines in pixels when viewed normally. Scales automatically with distance.")]
+        [Tooltip("Vessel orbit line width in screen pixels (converted to a world width from FOV and distance).")]
         public float vesselOrbitWidth = 1.5f;
+
+        [Tooltip("Hard cap on LineRenderer world width (display units). Stops extreme zoom-out from fattening the stroke past a thin line.")]
+        public float maxOrbitWorldWidth = 6f;
 
         [Tooltip("Color for body orbit lines.")]
         public Color bodyOrbitColor = new Color(0.4f, 0.6f, 1f, 0.6f);
@@ -33,17 +41,104 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Color for vessel orbit lines.")]
         public Color vesselOrbitColor = new Color(1f, 1f, 0.3f, 0.8f);
 
+        [Tooltip("Color after the first predicted SOI change (enter a moon, or leave for the parent).")]
+        public Color vesselSoiColor = new Color(1f, 0.4f, 0.15f, 0.9f);
+
         [Tooltip("Alpha multiplier for dimmed orbit lines (SOI tier, non-focused bodies).")]
         public float dimmedOrbitAlpha = 0.2f;
 
         private readonly Dictionary<int, LineRenderer> _bodyLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselLines = new();
+        private readonly Dictionary<int, LineRenderer> _vesselPatchLines = new();
+        private readonly Dictionary<int, CachedOrbit> _bodyCache = new();
+        private readonly Dictionary<int, CachedVesselPath> _vesselPathCache = new();
+
+        /// <summary>
+        /// Reused SetPositions buffer. Grown as needed; never allocated on a cache-hit
+        /// Kepler path (the whole point of the cache).
+        /// </summary>
+        private Vector3[] _projectBuffer = System.Array.Empty<Vector3>();
+
+        /// <summary>
+        /// Cached Kepler polyline in parent-relative Unity axes: sim metres, Y↔Z
+        /// already swapped (X, Z, Y) to match <see cref="DisplayScale"/>, but NOT
+        /// multiplied by <see cref="WorldScale.Factor"/>. Each visible frame only
+        /// does centreDisplay + SimToDisplay(cached).
+        ///
+        /// Invalidated when the shape-defining elements change (a, e, i, Ω, ω),
+        /// the attractor id changes, or the sample count changes. Mean anomaly and
+        /// UT are ignored — a coasting closed ellipse is the same loop.
+        /// </summary>
+        private sealed class CachedOrbit
+        {
+            public Vec3[] ParentRelative;
+            public int Count;
+            public bool Loop;
+            public double SemiMajorAxis;
+            public double Eccentricity;
+            public double Inclination;
+            public double Lan;
+            public double Aop;
+            public int AttractorId;
+            public int Samples;
+
+            public bool Matches(in OrbitalElements el, int attractorId, int samples) =>
+                Samples == samples
+                && AttractorId == attractorId
+                && SemiMajorAxis == el.SemiMajorAxis
+                && Eccentricity == el.Eccentricity
+                && Inclination == el.Inclination
+                && Lan == el.LongitudeOfAscendingNode
+                && Aop == el.ArgumentOfPeriapsis;
+
+            public void RememberShape(in OrbitalElements el, int attractorId, int samples)
+            {
+                SemiMajorAxis = el.SemiMajorAxis;
+                Eccentricity = el.Eccentricity;
+                Inclination = el.Inclination;
+                Lan = el.LongitudeOfAscendingNode;
+                Aop = el.ArgumentOfPeriapsis;
+                AttractorId = attractorId;
+                Samples = samples;
+            }
+        }
+
+        /// <summary>
+        /// Cached forward craft path. Invalidated on burn (elements moving) or
+        /// attractor change. Coasting only slides the start UT along the polyline.
+        /// </summary>
+        private sealed class CachedVesselPath
+        {
+            public ForwardOrbitPath.Result Path;
+            public double SemiMajorAxis;
+            public double Eccentricity;
+            public double Inclination;
+            public double Lan;
+            public double Aop;
+            public double Epoch;
+            public double MeanAnomaly;
+            public int AttractorId;
+            public int Samples;
+
+            public bool Matches(in OrbitalElements el, int attractorId, int samples) =>
+                Path != null
+                && Samples == samples
+                && AttractorId == attractorId
+                && SemiMajorAxis == el.SemiMajorAxis
+                && Eccentricity == el.Eccentricity
+                && Inclination == el.Inclination
+                && Lan == el.LongitudeOfAscendingNode
+                && Aop == el.ArgumentOfPeriapsis
+                && Epoch == el.Epoch
+                && MeanAnomaly == el.MeanAnomaly;
+        }
 
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
             _camera = GetComponent<SolarSystemCamera>();
             _bodyRenderer = GetComponent<BodyRenderer>();
+            _unityCamera = Camera.main;
         }
 
         void LateUpdate()
@@ -57,13 +152,15 @@ namespace Periapsis.UnityIntegration
             var displayCache = new Dictionary<int, Vector3>();
 
             // Compute LOD tier independently (same pure function as BodyRenderer).
-            var focusBodyId = _camera != null ? _camera.focusBodyId : -1;
+            var focusBodyId = _camera != null ? _camera.LodFocusBodyId : -1;
             var cameraDistance = _camera != null ? _camera.distance : float.MaxValue;
             var bodyDisplayRadius = _camera != null ? _camera.FocusedBodyDisplayRadius : 0f;
             var closeMultiplier = _bodyRenderer != null ? _bodyRenderer.closeLodMultiplier : 8f;
             var soiMultiplier = _bodyRenderer != null ? _bodyRenderer.soiLodMultiplier : 15f;
 
-            var tier = BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
+            var tier = (_camera != null && _camera.HasCraftFocus)
+                ? BodyLodTier.Soi
+                : BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
 
             UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId, cameraDistance);
             UpdateVesselOrbits(world, origin, displayCache, cameraDistance);
@@ -73,6 +170,9 @@ namespace Periapsis.UnityIntegration
             Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId, float cameraDistance)
         {
             var seen = new HashSet<int>();
+            var samples = Mathf.Max(3, samplesPerOrbit);
+            var lineWidth = PixelConstantWorldWidth(bodyOrbitWidth, cameraDistance);
+
             foreach (var body in world.Bodies)
             {
                 if (body.Ephemeris is not BodyEphemeris eph || body.ParentId is not int parentId)
@@ -84,7 +184,7 @@ namespace Periapsis.UnityIntegration
                 // Classify this orbit.
                 var isFocusedBody = body.Id == focusBodyId;
                 var isMoonOfFocused = body.ParentId == focusBodyId && focusBodyId >= 0;
-                
+
                 // Check if this is a moon orbit (parent is NOT the Sun/body 1).
                 bool isMoonOrbit = parentId != 1;
 
@@ -93,8 +193,16 @@ namespace Periapsis.UnityIntegration
                 //   Planet orbits:   hidden when very close, always visible otherwise
                 bool visible;
                 float alphaMultiplier = 1f;  // default for Close tier
-                
-                if (isMoonOrbit && cameraDistance > 120f)
+
+                if (_camera != null && _camera.HasCraftFocus)
+                {
+                    // Craft next to its planet: show that planet's moon orbits (Mun).
+                    // Close would hide every body line; the 120-unit test uses
+                    // distance-to-craft and would hide Mun as soon as you zoom out.
+                    visible = !isMoonOrbit || parentId == focusBodyId;
+                    alphaMultiplier = 1f;
+                }
+                else if (isMoonOrbit && cameraDistance > 120f)
                 {
                     visible = false;
                     alphaMultiplier = 1f;
@@ -123,91 +231,370 @@ namespace Periapsis.UnityIntegration
                 line.gameObject.SetActive(visible);
                 if (!visible) continue;
 
-                // Scale line width inversely with distance so visual thickness stays
-                // ~constant on screen. Capped at maxExaggerationDistance to prevent
-                // lines from getting absurdly thick at extreme zoom-out.
-                var effectiveDist = Mathf.Min(cameraDistance, _bodyRenderer?.maxExaggerationDistance ?? 3000f);
-                var lineWorldWidth = bodyOrbitWidth * 2f * effectiveDist / 100f;
-                line.startWidth = lineWorldWidth;
-                line.endWidth = lineWorldWidth;
+                line.startWidth = lineWidth;
+                line.endWidth = lineWidth;
 
                 // Apply alpha tint via OrbitLine shader.
                 var colour = bodyOrbitColor;
                 colour.a *= alphaMultiplier;
                 line.material.SetColor("_Color", colour);
 
-                var centreDisplay = DisplayScale.GetBodyDisplayPosition(
-                    parentId, world, origin, displayCache);
+                var cache = GetOrRebuild(_bodyCache, body.Id, parentBody.Mu, eph.Elements, parentId, samples);
+                if (cache == null)
+                {
+                    line.gameObject.SetActive(false);
+                    continue;
+                }
 
-                SampleOrbit(line, parentBody.Mu, eph.Elements, centreDisplay,
-                    world.UniversalTime, samplesPerOrbit);
+                ProjectRelative(line, cache.ParentRelative, cache.Count, parentId, world, origin, cache.Loop);
             }
 
-            RemoveStale(_bodyLines, seen);
+            RemoveStale(_bodyLines, _bodyCache, seen);
         }
 
         private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance)
         {
             var seen = new HashSet<int>();
+            var samples = Mathf.Max(3, samplesPerOrbit);
+            var lineWidth = PixelConstantWorldWidth(vesselOrbitWidth, cameraDistance);
+            var burning = _host.Session.FlightMode == FlightMode.Physics
+                || _host.Session.CurrentControls.Throttle > 0;
+
             for (var i = 0; i < world.Vessels.Count; i++)
             {
-                var entry = world.Vessels[i];
-                var vessel = entry.Vessel;
-                var body = FindBody(world.Bodies, vessel.DominantBodyId);
+                var vessel = world.Vessels[i].Vessel;
 
-                // Visibility per classification:
-                //   Sun-orbit vessels: always visible (like planet orbits)
-                //   Planet-orbit vessels: hidden beyond 120 units (same as moons)
                 var isSunOrbit = vessel.DominantBodyId == 1;
                 var visible = isSunOrbit || cameraDistance <= 120f;
-                
+
                 seen.Add(i);
+                var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
+                var patch = GetOrCreateLine(_vesselPatchLines, i, vesselOrbitWidth, vesselSoiColor);
+                line.gameObject.SetActive(visible);
                 if (!visible)
                 {
-                    _vesselLines.Remove(i);
+                    patch.gameObject.SetActive(false);
                     continue;
                 }
-                
-                var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
-                
-                // Scale vessel orbit width with distance, capped at maxExaggerationDistance.
-                // Vessel lines are thinner than body lines (0.75× default).
-                var effectiveDist = Mathf.Min(cameraDistance, _bodyRenderer?.maxExaggerationDistance ?? 3000f);
-                line.startWidth = vesselOrbitWidth * 1.5f * effectiveDist / 100f;
-                line.endWidth = line.startWidth;
-                line.material.SetColor("_Color", vesselOrbitColor);
 
-                var centreDisplay = DisplayScale.GetBodyDisplayPosition(vessel.DominantBodyId, world, origin, displayCache);
-                SampleOrbit(line, body.Mu, vessel.Elements, centreDisplay,
-                    world.UniversalTime, samplesPerOrbit);
+                line.startWidth = lineWidth;
+                line.endWidth = lineWidth;
+                line.material.SetColor("_Color", vesselOrbitColor);
+                patch.startWidth = lineWidth;
+                patch.endWidth = lineWidth;
+                patch.material.SetColor("_Color", vesselSoiColor);
+
+                var path = GetOrRebuildVesselPath(world, i, vessel, samples, burning);
+                if (path == null || path.Current.Count < 2)
+                {
+                    line.gameObject.SetActive(false);
+                    patch.gameObject.SetActive(false);
+                    continue;
+                }
+
+                var ut = world.UniversalTime;
+                DrawForwardSegment(line, path.Current, vessel.DominantBodyId, world, origin, ut, path.Loop);
+                if (path.Next.Count >= 2 && path.NextBodyId is int nextId)
+                {
+                    patch.gameObject.SetActive(true);
+                    DrawForwardSegment(patch, path.Next, nextId, world, origin, ut, loop: false);
+                }
+                else
+                {
+                    patch.gameObject.SetActive(false);
+                }
             }
 
             RemoveStale(_vesselLines, seen);
+            RemoveStale(_vesselPatchLines, seen);
+            var stalePaths = new List<int>();
+            foreach (var kv in _vesselPathCache)
+            {
+                if (!seen.Contains(kv.Key))
+                    stalePaths.Add(kv.Key);
+            }
+            foreach (var id in stalePaths)
+                _vesselPathCache.Remove(id);
         }
 
-        private void SampleOrbit(LineRenderer line, double mu, OrbitalElements elements,
-            Vector3 centreDisplay, double ut, int samples)
+        /// <summary>
+        /// World-space LineRenderer width that subtends <paramref name="pixelWidth"/>
+        /// screen pixels at <paramref name="cameraDistance"/>:
+        /// <c>pixelWidth * distance * 2 * tan(fov/2) / screenHeight</c>.
+        /// Capped at <see cref="maxOrbitWorldWidth"/> so a 1e6 zoom-out cannot
+        /// produce a ribbon. Closest point on a focused-body orbit is ~cameraDistance
+        /// from the camera, so this is the size that matters on screen.
+        /// </summary>
+        private float PixelConstantWorldWidth(float pixelWidth, float cameraDistance)
         {
-            var positions = new Vector3[samples + 1];
-            var period = TwoBody.Period(mu, elements.SemiMajorAxis);
+            if (pixelWidth <= 0f)
+                return 0f;
 
-            for (var i = 0; i <= samples; i++)
+            if (_unityCamera == null)
+                _unityCamera = Camera.main;
+
+            var cam = _unityCamera;
+            var pixelHeight = cam != null && cam.pixelHeight > 0
+                ? cam.pixelHeight
+                : Mathf.Max(Screen.height, 1);
+            pixelHeight = Mathf.Max(pixelHeight, 1);
+
+            float worldPerPixel;
+            if (cam != null && cam.orthographic)
             {
-                var t = ut + period * i / samples;
-                var state = TwoBody.StateFromElements(mu, elements, t);
-
-                // Y/Z swap: sim inertial frame is X-Y reference plane / Z normal (standard
-                // astrodynamics convention); Unity is Y-up (see DisplayScale.GetBodyDisplayPosition,
-                // which applies the same swap for body positions).
-                var offsetFromParent = new Vector3((float)state.Position.X, (float)state.Position.Z, (float)state.Position.Y);
-
-                // Uniform linear scaling — every sample point scales identically to body positions.
-                positions[i] = centreDisplay + DisplayScale.SimToDisplay(offsetFromParent);
+                worldPerPixel = (2f * cam.orthographicSize) / pixelHeight;
+            }
+            else
+            {
+                var fovDeg = cam != null ? cam.fieldOfView : 60f;
+                var dist = Mathf.Max(cameraDistance, 0.001f);
+                worldPerPixel = 2f * dist * Mathf.Tan(0.5f * fovDeg * Mathf.Deg2Rad) / pixelHeight;
             }
 
-            line.positionCount = positions.Length;
-            line.SetPositions(positions);
+            return Mathf.Min(pixelWidth * worldPerPixel, Mathf.Max(maxOrbitWorldWidth, 0f));
         }
+
+        /// <summary>
+        /// Return a cached parent-relative polyline, rebuilding only on a shape /
+        /// attractor / sample-count change. Does not call
+        /// <see cref="TwoBody.StateFromElements"/> on a hit.
+        /// </summary>
+        private static CachedOrbit GetOrRebuild(Dictionary<int, CachedOrbit> dict, int key,
+            double mu, OrbitalElements elements, int attractorId, int samples)
+        {
+            if (dict.TryGetValue(key, out var cached) && cached.Matches(elements, attractorId, samples))
+                return cached;
+
+            var reuse = cached != null && cached.ParentRelative != null
+                        && cached.ParentRelative.Length == samples
+                ? cached.ParentRelative
+                : null;
+
+            if (!TryBuildSamples(mu, elements, samples, reuse, out var points, out var loop))
+            {
+                dict.Remove(key);
+                return null;
+            }
+
+            cached ??= new CachedOrbit();
+            cached.ParentRelative = points;
+            cached.Count = points.Length;
+            cached.Loop = loop;
+            cached.RememberShape(elements, attractorId, samples);
+            dict[key] = cached;
+            return cached;
+        }
+
+        private ForwardOrbitPath.Result GetOrRebuildVesselPath(
+            Sim.World.World world, int key, RailsVessel vessel, int samples, bool burning)
+        {
+            var el = vessel.Elements;
+            CachedVesselPath cached;
+            if (!burning
+                && _vesselPathCache.TryGetValue(key, out cached)
+                && cached.Matches(el, vessel.DominantBodyId, samples)
+                && PathStillValid(cached.Path, world.UniversalTime))
+                return cached.Path;
+
+            var path = ForwardOrbitPath.Sample(
+                vessel,
+                world.Bodies,
+                world.BodyPositions,
+                world.BodyVelocities,
+                world.UniversalTime,
+                samples);
+
+            if (path.Current.Count < 2)
+            {
+                _vesselPathCache.Remove(key);
+                return null;
+            }
+
+            cached = new CachedVesselPath
+            {
+                Path = path,
+                SemiMajorAxis = el.SemiMajorAxis,
+                Eccentricity = el.Eccentricity,
+                Inclination = el.Inclination,
+                Lan = el.LongitudeOfAscendingNode,
+                Aop = el.ArgumentOfPeriapsis,
+                Epoch = el.Epoch,
+                MeanAnomaly = el.MeanAnomaly,
+                AttractorId = vessel.DominantBodyId,
+                Samples = samples
+            };
+            _vesselPathCache[key] = cached;
+            return path;
+        }
+
+        static bool PathStillValid(ForwardOrbitPath.Result path, double ut)
+        {
+            if (path == null || path.Current.Count == 0)
+                return false;
+            if (path.Loop)
+                return true;
+            // Past the predicted crossing but still on the old body: resample.
+            return path.Current[path.Current.Count - 1].Ut >= ut - 1e-3;
+        }
+
+        /// <summary>
+        /// Sample a planet Keplerian in parent-relative sim metres (float64).
+        /// Bound: one closed period from epoch. Hyperbolic: open arc around periapsis.
+        /// Crafts use <see cref="ForwardOrbitPath"/> instead.
+        /// </summary>
+        private static bool TryBuildSamples(double mu, OrbitalElements elements, int samples,
+            Vec3[] reuse, out Vec3[] points, out bool loop)
+        {
+            points = null;
+            loop = false;
+            if (samples < 3 || mu <= 0.0)
+                return false;
+
+            var dest = reuse != null && reuse.Length == samples
+                ? reuse
+                : new Vec3[samples];
+
+            var a = elements.SemiMajorAxis;
+            var e = elements.Eccentricity;
+
+            try
+            {
+                if (a > 0.0 && e < 1.0)
+                {
+                    var period = TwoBody.Period(mu, a);
+                    for (var i = 0; i < samples; i++)
+                    {
+                        var t = elements.Epoch + period * (double)i / samples;
+                        var state = TwoBody.StateFromElements(mu, elements, t);
+                        if (!IsFinite(state.Position))
+                            return false;
+                        dest[i] = state.Position;
+                    }
+
+                    points = dest;
+                    loop = true;
+                    return true;
+                }
+
+                if (a < 0.0 && e > 1.0)
+                {
+                    var n = TwoBody.MeanMotion(mu, a);
+                    if (n <= 0.0 || double.IsNaN(n) || double.IsInfinity(n))
+                        return false;
+
+                    var tPeri = elements.Epoch - elements.MeanAnomaly / n;
+                    const double span = 6.0;
+                    var half = span / n;
+                    var denom = samples - 1;
+                    for (var i = 0; i < samples; i++)
+                    {
+                        var t = tPeri + half * (2.0 * i / denom - 1.0);
+                        var state = TwoBody.StateFromElements(mu, elements, t);
+                        if (!IsFinite(state.Position))
+                            return false;
+                        dest[i] = state.Position;
+                    }
+
+                    points = dest;
+                    loop = false;
+                    return true;
+                }
+            }
+            catch (System.ArgumentOutOfRangeException)
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Project parent-relative sim metres through the same double (parent + rel − origin)
+        /// path bodies use, so the line does not jitter against the planet.
+        /// </summary>
+        private void ProjectRelative(LineRenderer line, Vec3[] src, int count, int attractorId,
+            Sim.World.World world, Vec3 originFallback, bool loop)
+        {
+            if (count < 2)
+            {
+                line.positionCount = 0;
+                return;
+            }
+
+            if (_projectBuffer.Length < count)
+                _projectBuffer = new Vector3[count];
+
+            var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
+            var origin = DisplayScale.ResolveOrigin(originFallback);
+            for (var i = 0; i < count; i++)
+                _projectBuffer[i] = DisplayScale.SimToDisplay((parent + src[i]) - origin);
+
+            line.loop = loop;
+            line.positionCount = count;
+            line.SetPositions(_projectBuffer);
+        }
+
+        private void DrawForwardSegment(
+            LineRenderer line,
+            IReadOnlyList<ForwardOrbitPath.Point> pts,
+            int attractorId,
+            Sim.World.World world,
+            Vec3 originFallback,
+            double ut,
+            bool loop)
+        {
+            var start = 0;
+            if (!loop)
+            {
+                start = StartIndex(pts, ut);
+                if (pts.Count - start < 2)
+                {
+                    line.gameObject.SetActive(false);
+                    return;
+                }
+            }
+            else
+            {
+                start = StartIndex(pts, ut);
+            }
+
+            var n = loop ? pts.Count : pts.Count - start;
+            if (n < 2)
+            {
+                line.gameObject.SetActive(false);
+                return;
+            }
+
+            if (_projectBuffer.Length < n)
+                _projectBuffer = new Vector3[n];
+
+            var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
+            var origin = DisplayScale.ResolveOrigin(originFallback);
+            for (var i = 0; i < n; i++)
+            {
+                var src = loop ? pts[(start + i) % pts.Count] : pts[start + i];
+                _projectBuffer[i] = DisplayScale.SimToDisplay((parent + src.Relative) - origin);
+            }
+
+            line.loop = loop;
+            line.positionCount = n;
+            line.SetPositions(_projectBuffer);
+        }
+
+        private static int StartIndex(IReadOnlyList<ForwardOrbitPath.Point> pts, double ut)
+        {
+            for (var i = 0; i < pts.Count; i++)
+            {
+                if (pts[i].Ut >= ut - 1e-6)
+                    return i;
+            }
+            return pts.Count;
+        }
+
+        private static bool IsFinite(Vec3 v) =>
+            !double.IsNaN(v.X) && !double.IsInfinity(v.X)
+            && !double.IsNaN(v.Y) && !double.IsInfinity(v.Y)
+            && !double.IsNaN(v.Z) && !double.IsInfinity(v.Z);
 
         private static LineRenderer GetOrCreateLine(Dictionary<int, LineRenderer> dict,
             int key, float width, Color color)
@@ -219,9 +606,14 @@ namespace Periapsis.UnityIntegration
             var lr = go.AddComponent<LineRenderer>();
             lr.startWidth = width;
             lr.endWidth = width;
+            // Local space on an identity-at-origin GO. Positions are already
+            // camera-origin-relative display coords from DisplayScale — same as
+            // world space here. Do not flip useWorldSpace; parenting is unchanged.
             lr.useWorldSpace = false;
             lr.loop = true;
             lr.numCapVertices = 2;
+            lr.startColor = Color.white;
+            lr.endColor = Color.white;
 
             // Use Periapsis/OrbitLine shader — supports tint + alpha blend.
             Shader orbitShader = Shader.Find("Periapsis/OrbitLine");
@@ -231,6 +623,24 @@ namespace Periapsis.UnityIntegration
 
             dict[key] = lr;
             return lr;
+        }
+
+        private static void RemoveStale(Dictionary<int, LineRenderer> dict,
+            Dictionary<int, CachedOrbit> cache, HashSet<int> seen)
+        {
+            var stale = new List<int>();
+            foreach (var kv in dict)
+            {
+                if (!seen.Contains(kv.Key))
+                    stale.Add(kv.Key);
+            }
+            foreach (var id in stale)
+            {
+                if (dict.TryGetValue(id, out var lr) && lr != null)
+                    Object.Destroy(lr.gameObject);
+                dict.Remove(id);
+                cache.Remove(id);
+            }
         }
 
         private static void RemoveStale(Dictionary<int, LineRenderer> dict, HashSet<int> seen)

@@ -42,6 +42,28 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Same as the Vector3 overload but keeps the subtraction in float64
+        /// (orbit lines: parent + relative − origin). Y↔Z swap.
+        /// </summary>
+        public static Vector3 SimToDisplay(Vec3 simOffset)
+        {
+            return new Vector3(
+                (float)(simOffset.X * WorldScale.Factor),
+                (float)(simOffset.Z * WorldScale.Factor),
+                (float)(simOffset.Y * WorldScale.Factor));
+        }
+
+        /// <summary>Interpolated body inertial, or live world position.</summary>
+        public static Vec3 ResolveBodyInertial(int bodyId, Sim.World.World world)
+        {
+            var src = InterpolatedPositions ?? world.BodyPositions;
+            return src.TryGetValue(bodyId, out var p) ? p : Vec3.Zero;
+        }
+
+        /// <summary>Interpolated camera origin when one is active.</summary>
+        public static Vec3 ResolveOrigin(Vec3 fallback) => InterpolatedOrigin ?? fallback;
+
+        /// <summary>
         /// Active camera origin override. When set, overrides the caller-supplied origin
         /// so that all display positions resolve relative to this point. Used to keep the
         /// origin locked to whichever position source (raw or interpolated) is active.
@@ -97,10 +119,16 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Position snapshots for smooth interpolation between simulation steps.
-        /// Populated each frame by <see cref="WorldScale.InitInterpolation"/>.
+        /// Populated each frame by <see cref="InitInterpolation"/>.
         /// When active, <see cref="GetBodyDisplayPosition"/> reads from this instead of raw world data.
         /// </summary>
         private static Dictionary<int, Vec3>? InterpolatedPositions { get; set; }
+
+        /// <summary>
+        /// Vessel inertial snapshots mixed in the same step as <see cref="InterpolatedPositions"/>.
+        /// Keyed by vessel index. When active, <see cref="GetVesselDisplayPosition"/> reads from this.
+        /// </summary>
+        private static Dictionary<int, Vec3>? InterpolatedVesselPositions { get; set; }
 
         /// <summary>Initialize interpolation from previous-frame positions to current-frame positions.</summary>
         /// <param name="prevUt">Universal time before the sim step.</param>
@@ -111,7 +139,8 @@ namespace Periapsis.UnityIntegration
         public static void InitInterpolation(double prevUt, double currUt, double stepDt,
             IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions)
         {
-            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId: -1);
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions,
+                focusBodyId: -1, prevVessels: null, currVessels: null, focusVesselIndex: -1);
         }
 
         /// <summary>
@@ -129,54 +158,129 @@ namespace Periapsis.UnityIntegration
             IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
             int focusBodyId)
         {
-            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions, focusBodyId);
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions,
+                focusBodyId, prevVessels: null, currVessels: null, focusVesselIndex: -1);
+        }
+
+        /// <summary>
+        /// Same as the body-only overload, plus vessel inertial snapshots so a focused
+        /// craft can pin <see cref="InterpolatedOrigin"/> the way a focused body does.
+        /// Craft and planets must share one snapshot or the craft jitters around the origin.
+        /// </summary>
+        public static void InitInterpolation(double prevUt, double currUt, double stepDt,
+            IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
+            int focusBodyId,
+            IReadOnlyDictionary<int, Vec3> prevVessels, IReadOnlyDictionary<int, Vec3> currVessels,
+            int focusVesselIndex)
+        {
+            InitializeInterpolation(prevUt, currUt, stepDt, prevPositions, currPositions,
+                focusBodyId, prevVessels, currVessels, focusVesselIndex);
+        }
+
+        /// <summary>
+        /// Display position of a vessel relative to camera origin. Same double-precision
+        /// (sim − origin) × Factor path as <see cref="GetBodyDisplayPosition"/>, using the
+        /// interpolated vessel/origin snapshot when one is active.
+        /// </summary>
+        public static Vector3 GetVesselDisplayPosition(int vesselIndex, Sim.World.World world, Vec3 origin,
+            Dictionary<int, Vector3> cache)
+        {
+            if (cache.TryGetValue(vesselIndex, out var cached))
+                return cached;
+
+            Vec3 vesselPos;
+            if (InterpolatedVesselPositions != null &&
+                InterpolatedVesselPositions.TryGetValue(vesselIndex, out var interpPos))
+            {
+                vesselPos = interpPos;
+            }
+            else if (world != null && vesselIndex >= 0 && vesselIndex < world.Vessels.Count)
+            {
+                vesselPos = Sim.Presentation.SimPresentationAdapter.VesselInertialPosition(
+                    world, world.Vessels[vesselIndex].Vessel);
+            }
+            else
+            {
+                cache[vesselIndex] = Vector3.zero;
+                return Vector3.zero;
+            }
+
+            var effectiveOrigin = InterpolatedOrigin ?? origin;
+            var relative = vesselPos - effectiveOrigin;
+            var result = new Vector3(
+                (float)(relative.X * WorldScale.Factor),
+                (float)(relative.Z * WorldScale.Factor),
+                (float)(relative.Y * WorldScale.Factor));
+
+            cache[vesselIndex] = result;
+            return result;
         }
 
         private static void InitializeInterpolation(double prevUt, double currUt, double stepDt,
             IReadOnlyDictionary<int, Vec3> prevPositions, IReadOnlyDictionary<int, Vec3> currPositions,
-            int focusBodyId)
+            int focusBodyId,
+            IReadOnlyDictionary<int, Vec3> prevVessels, IReadOnlyDictionary<int, Vec3> currVessels,
+            int focusVesselIndex)
         {
-            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0f :
-                (float)((currUt - prevUt) / stepDt);
+            var fraction = stepDt <= 0.0 || (currUt - prevUt) <= 0.0 ? 0.0 :
+                (currUt - prevUt) / stepDt;
 
             // Clamp to [0, 1]. Even at fraction ≈ 0/1 the cache is useful (no snapping).
-            if (fraction < 0f) fraction = 0f;
-            if (fraction > 1f) fraction = 1f;
+            if (fraction < 0.0) fraction = 0.0;
+            if (fraction > 1.0) fraction = 1.0;
 
-            // Compute interpolated positions: mix prev → curr at given fraction.
-            // If no prior data exists, just copy current positions (fallback).
-            var result = new Dictionary<int, Vec3>(currPositions.Count);
-            foreach (var kv in currPositions)
+            var result = MixSnapshots(prevPositions, currPositions, fraction);
+            InterpolatedPositions = result;
+
+            Dictionary<int, Vec3> vessels = null;
+            if (currVessels != null)
             {
-                if (prevPositions.TryGetValue(kv.Key, out var prevPos))
+                vessels = MixSnapshots(prevVessels, currVessels, fraction);
+                InterpolatedVesselPositions = vessels;
+            }
+            else
+            {
+                InterpolatedVesselPositions = null;
+            }
+
+            // Resolve camera origin from the SAME interpolated snapshot to prevent
+            // drift between origin and the positions used by GetBody/GetVesselDisplayPosition.
+            // Craft focus wins: pinning to the attractor stacked the craft on the planet.
+            if (focusVesselIndex >= 0 && vessels != null &&
+                vessels.TryGetValue(focusVesselIndex, out var focusVesselPos))
+            {
+                InterpolatedOrigin = focusVesselPos;
+            }
+            else if (focusBodyId >= 0 && result.TryGetValue(focusBodyId, out var focusInterpPos))
+            {
+                InterpolatedOrigin = focusInterpPos;
+            }
+            else
+            {
+                InterpolatedOrigin = null;
+            }
+        }
+
+        private static Dictionary<int, Vec3> MixSnapshots(
+            IReadOnlyDictionary<int, Vec3> prev, IReadOnlyDictionary<int, Vec3> curr, double fraction)
+        {
+            var result = new Dictionary<int, Vec3>(curr.Count);
+            foreach (var kv in curr)
+            {
+                if (prev != null && prev.TryGetValue(kv.Key, out var prevPos))
                 {
-                    var dX = kv.Value.X - prevPos.X;
-                    var dY = kv.Value.Y - prevPos.Y;
-                    var dZ = kv.Value.Z - prevPos.Z;
+                    var d = kv.Value - prevPos;
                     result[kv.Key] = new Vec3(
-                        prevPos.X + dX * fraction,
-                        prevPos.Y + dY * fraction,
-                        prevPos.Z + dZ * fraction);
+                        prevPos.X + d.X * fraction,
+                        prevPos.Y + d.Y * fraction,
+                        prevPos.Z + d.Z * fraction);
                 }
                 else
                 {
                     result[kv.Key] = kv.Value;
                 }
             }
-            InterpolatedPositions = result;
-
-            // Resolve camera origin from the SAME interpolated snapshot to prevent
-            // drift between origin and body positions used by GetBodyDisplayPosition.
-            if (focusBodyId >= 0 && result.TryGetValue(focusBodyId, out var focusInterpPos))
-            {
-                InterpolatedOrigin = focusInterpPos;
-            }
-            else
-            {
-                // Focus is vessel-based or unknown — clear override so callers fall back
-                // to their supplied origin.
-                InterpolatedOrigin = null;
-            }
+            return result;
         }
 
         #endregion

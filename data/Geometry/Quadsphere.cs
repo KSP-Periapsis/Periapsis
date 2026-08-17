@@ -315,9 +315,11 @@ public static class Quadsphere
     /// </summary>
     private static (double U, double V) EquirectUv(double lat, double lon)
     {
-        // The +0.5 phase shift (a half turn in longitude) has no derivation beyond "this is what
-        // lined the render up" — see remark 3 above.
-        double u = -lon / (2.0 * Math.PI) + 0.5 + 0.5;
+        // +1.0 = half-turn (remark 3) plus a full wrap that keeps u in a convenient range.
+        // −0.25 = quarter-turn CCW so displacement / terrain colour line up with the
+        // scaled-space diffuse on Unity's primitive sphere (editor: heightmap was 90°
+        // clockwise of that texture). Keep in lockstep with BodyElevationSampler.SampleOne.
+        double u = -lon / (2.0 * Math.PI) + 1.0 - 0.25;
         double v = 0.5 + lat / Math.PI;
         return (u, v);
     }

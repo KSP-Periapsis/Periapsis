@@ -1,0 +1,389 @@
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Vessel;
+
+namespace Periapsis.Sim.Orbit;
+
+/// <summary>
+/// Forward Kepler walk for a craft orbit line (plan 010 S9b).
+/// Starts at the current anomaly, stops at the first SOI enter/exit, and may
+/// attach <b>one</b> patched segment about the new body. A second crossing
+/// (fly-by that would leave the new SOI) aborts — no chain of patches.
+/// </summary>
+public static class ForwardOrbitPath
+{
+    public readonly struct Point
+    {
+        public Point(double ut, Vec3 relative, int attractorId)
+        {
+            Ut = ut;
+            Relative = relative;
+            AttractorId = attractorId;
+        }
+
+        public double Ut { get; }
+        public Vec3 Relative { get; }
+        public int AttractorId { get; }
+    }
+
+    public sealed class Result
+    {
+        public Result(
+            IReadOnlyList<Point> current,
+            IReadOnlyList<Point> next,
+            int? nextBodyId,
+            bool loop)
+        {
+            Current = current;
+            Next = next;
+            NextBodyId = nextBodyId;
+            Loop = loop;
+        }
+
+        /// <summary>Samples about the vessel's current dominant body, from now to the first SOI hit (or one period).</summary>
+        public IReadOnlyList<Point> Current { get; }
+
+        /// <summary>At most one patched segment about <see cref="NextBodyId"/>. Empty when the path stays put or the fly-by would re-exit.</summary>
+        public IReadOnlyList<Point> Next { get; }
+
+        public int? NextBodyId { get; }
+
+        /// <summary>True only for a bound ellipse that never hits an SOI in the walk.</summary>
+        public bool Loop { get; }
+    }
+
+    /// <summary>
+    /// Sample the path. <paramref name="positionsNow"/> / <paramref name="velocitiesNow"/>
+    /// seed bodies that have no ephemeris (static fixtures) and the "now" snapshot.
+    /// </summary>
+    public static Result Sample(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        double startUt,
+        int maxSamples)
+    {
+        Guard.ThrowIfNull(vessel);
+        Guard.ThrowIfNull(bodies);
+        Guard.ThrowIfNull(positionsNow);
+
+        var empty = new Result(Array.Empty<Point>(), Array.Empty<Point>(), null, loop: false);
+        if (maxSamples < 3)
+            return empty;
+
+        var current = FindBody(bodies, vessel.DominantBodyId);
+        var el = vessel.Elements;
+        if (!TrySpan(current.Mu, el, out var span, out var bound))
+            return empty;
+
+        var currentPts = new List<Point>(maxSamples);
+        Point? lastInside = null;
+        int? newBodyId = null;
+        double tCross = startUt;
+        StateVector? inertialCross = null;
+
+        var denom = maxSamples - 1;
+        for (var i = 0; i < maxSamples; i++)
+        {
+            var t = startUt + span * i / denom;
+            PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
+            if (!pos.TryGetValue(current.Id, out var centre))
+                break;
+
+            StateVector rel;
+            try
+            {
+                rel = TwoBody.StateFromElements(current.Mu, el, t);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+
+            var inertial = new StateVector(rel.Position + centre, rel.Velocity + VelAt(vel, current.Id));
+            var dominant = SphereOfInfluence.SelectDominant(bodies, inertial.Position, pos);
+            var pt = new Point(t, rel.Position, current.Id);
+
+            if (i == 0 || dominant == current.Id)
+            {
+                currentPts.Add(pt);
+                lastInside = pt;
+                continue;
+            }
+
+            // First SOI change. Refine the crossing, keep the last inside point.
+            newBodyId = dominant;
+            RefineCrossing(
+                bodies, current, el, lastInside?.Ut ?? startUt, t,
+                positionsNow, velocitiesNow, current.Id,
+                out tCross, out inertialCross);
+            if (inertialCross is StateVector cross)
+            {
+                var crossCentre = CentreAt(bodies, tCross, current.Id, positionsNow, velocitiesNow);
+                currentPts.Add(new Point(tCross, cross.Position - crossCentre, current.Id));
+            }
+
+            break;
+        }
+
+        if (currentPts.Count == 0)
+            return empty;
+
+        if (newBodyId is null)
+            return new Result(currentPts, Array.Empty<Point>(), null, loop: bound);
+
+        var next = TryBuildPatch(
+            bodies, newBodyId.Value, tCross, inertialCross,
+            positionsNow, velocitiesNow, maxSamples / 2);
+        return new Result(currentPts, next, newBodyId, loop: false);
+    }
+
+    private static IReadOnlyList<Point> TryBuildPatch(
+        IReadOnlyList<BodyRecord> bodies,
+        int newBodyId,
+        double tCross,
+        StateVector? inertialCross,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        int samples)
+    {
+        if (inertialCross is not StateVector inertial || samples < 3)
+            return Array.Empty<Point>();
+
+        var newBody = FindBody(bodies, newBodyId);
+        PositionsAt(bodies, tCross, positionsNow, velocitiesNow, out var pos0, out var vel0);
+        if (!pos0.TryGetValue(newBodyId, out var centre0))
+            return Array.Empty<Point>();
+
+        OrbitalElements elNew;
+        try
+        {
+            (_, elNew) = SphereOfInfluence.TransitionToBody(
+                newBody, inertial, centre0, VelAt(vel0, newBodyId), tCross);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return Array.Empty<Point>();
+        }
+
+        if (!TrySpan(newBody.Mu, elNew, out var span, out var bound))
+            return Array.Empty<Point>();
+
+        // A captured ellipse (apoapsis inside the new SOI) gets a full period.
+        // A fly-by would leave again — walk a chord-scale span and cut at the exit
+        // so the orange stub is actually visible instead of one sample then gone.
+        var soi = newBody.SphereOfInfluenceRadius;
+        var captured = bound
+            && soi > 0
+            && TwoBody.ApoapsisRadius(elNew.SemiMajorAxis, elNew.Eccentricity) < soi;
+        if (!captured)
+        {
+            var vRel = (inertial.Velocity - VelAt(vel0, newBodyId)).Magnitude;
+            var chord = 2.0 * soi / System.Math.Max(vRel, 1.0);
+            if (chord > 0 && double.IsFinite(chord))
+                span = System.Math.Min(span, chord);
+        }
+
+        var pts = new List<Point>(samples);
+        var denom = samples - 1;
+        for (var i = 0; i < samples; i++)
+        {
+            var t = tCross + span * i / denom;
+            PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
+            if (!pos.TryGetValue(newBodyId, out var centre))
+                break;
+
+            StateVector rel;
+            try
+            {
+                rel = TwoBody.StateFromElements(newBody.Mu, elNew, t);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+
+            var inertialNow = rel.Position + centre;
+            // The crossing sample is inside by construction. Later samples that
+            // leave are the fly-by cut — no second leftover loop.
+            if (i > 0 && SphereOfInfluence.SelectDominant(bodies, inertialNow, pos) != newBodyId)
+                break;
+
+            pts.Add(new Point(t, rel.Position, newBodyId));
+        }
+
+        // A one-sample "patch" is just the crossing; not enough to draw.
+        return pts.Count >= 2 ? pts : Array.Empty<Point>();
+    }
+
+    private static void RefineCrossing(
+        IReadOnlyList<BodyRecord> bodies,
+        BodyRecord current,
+        OrbitalElements el,
+        double t0,
+        double t1,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        int currentId,
+        out double tCross,
+        out StateVector? inertial)
+    {
+        // Keep the last *inside* time. Transition from an already-outside state
+        // makes the first patch sample fail SelectDominant and we drop the
+        // orange segment (the "you're about to hit this SOI" colour).
+        tCross = t0;
+        inertial = null;
+        for (var n = 0; n < 10; n++)
+        {
+            var mid = 0.5 * (t0 + t1);
+            if (!TryInertial(bodies, current, el, mid, positionsNow, velocitiesNow, out var st, out var pos))
+                break;
+            var dominant = SphereOfInfluence.SelectDominant(bodies, st.Position, pos);
+            if (dominant == currentId)
+            {
+                t0 = mid;
+                tCross = mid;
+                inertial = st;
+            }
+            else
+            {
+                t1 = mid;
+            }
+        }
+
+        if (TryInertial(bodies, current, el, tCross, positionsNow, velocitiesNow, out var final, out _))
+            inertial = final;
+    }
+
+    private static bool TryInertial(
+        IReadOnlyList<BodyRecord> bodies,
+        BodyRecord current,
+        OrbitalElements el,
+        double t,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        out StateVector inertial,
+        out Dictionary<int, Vec3> pos)
+    {
+        inertial = default;
+        PositionsAt(bodies, t, positionsNow, velocitiesNow, out pos, out var vel);
+        if (!pos.TryGetValue(current.Id, out var centre))
+            return false;
+        try
+        {
+            var rel = TwoBody.StateFromElements(current.Mu, el, t);
+            inertial = new StateVector(rel.Position + centre, rel.Velocity + VelAt(vel, current.Id));
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
+    private static Vec3 CentreAt(
+        IReadOnlyList<BodyRecord> bodies,
+        double t,
+        int id,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow)
+    {
+        PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out _);
+        return pos.TryGetValue(id, out var c) ? c : Vec3.Zero;
+    }
+
+    private static bool TrySpan(double mu, OrbitalElements el, out double span, out bool bound)
+    {
+        span = 0;
+        bound = false;
+        if (mu <= 0)
+            return false;
+
+        try
+        {
+            var a = el.SemiMajorAxis;
+            var e = el.Eccentricity;
+            if (a > 0.0 && e < 1.0)
+            {
+                span = TwoBody.Period(mu, a);
+                bound = true;
+                return span > 0 && double.IsFinite(span);
+            }
+
+            if (a < 0.0 && e > 1.0)
+            {
+                var n = TwoBody.MeanMotion(mu, a);
+                if (n <= 0 || !double.IsFinite(n))
+                    return false;
+                span = 8.0 / n;
+                return double.IsFinite(span) && span > 0;
+            }
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    private static void PositionsAt(
+        IReadOnlyList<BodyRecord> bodies,
+        double ut,
+        IReadOnlyDictionary<int, Vec3> fallbackPos,
+        IReadOnlyDictionary<int, Vec3>? fallbackVel,
+        out Dictionary<int, Vec3> pos,
+        out Dictionary<int, Vec3> vel)
+    {
+        if (HasEphemeris(bodies))
+        {
+            (pos, vel) = BodyPropagator.ComputeAll(bodies, ut);
+            foreach (var b in bodies)
+            {
+                if (b.Ephemeris is not null)
+                    continue;
+                if (fallbackPos.TryGetValue(b.Id, out var p))
+                    pos[b.Id] = p;
+                if (fallbackVel is not null && fallbackVel.TryGetValue(b.Id, out var v))
+                    vel[b.Id] = v;
+            }
+        }
+        else
+        {
+            pos = new Dictionary<int, Vec3>(fallbackPos.Count);
+            foreach (var kv in fallbackPos)
+                pos[kv.Key] = kv.Value;
+            vel = new Dictionary<int, Vec3>();
+            if (fallbackVel is not null)
+            {
+                foreach (var kv in fallbackVel)
+                    vel[kv.Key] = kv.Value;
+            }
+        }
+    }
+
+    private static bool HasEphemeris(IReadOnlyList<BodyRecord> bodies)
+    {
+        for (var i = 0; i < bodies.Count; i++)
+        {
+            if (bodies[i].Ephemeris is not null)
+                return true;
+        }
+        return false;
+    }
+
+    private static Vec3 VelAt(IReadOnlyDictionary<int, Vec3> vel, int id) =>
+        vel.TryGetValue(id, out var v) ? v : Vec3.Zero;
+
+    private static BodyRecord FindBody(IReadOnlyList<BodyRecord> bodies, int id)
+    {
+        for (var i = 0; i < bodies.Count; i++)
+        {
+            if (bodies[i].Id == id)
+                return bodies[i];
+        }
+
+        throw new InvalidOperationException($"Body id {id} is not in the catalogue.");
+    }
+}

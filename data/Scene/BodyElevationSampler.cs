@@ -145,7 +145,9 @@ public sealed class BodyElevationSampler
         // Matches Quadsphere.EquirectUv exactly (data/Geometry/Quadsphere.cs) — see the correction
         // note above. Longitude is negated (handedness) with a whole-turn offset (meridian phase),
         // and v runs opposite to the original guess (v=1 at the north pole, not v=0).
-        double u = -longitudeRadians / (2.0 * Math.PI) + 1.0;
+        // Must match Quadsphere.EquirectUv (including the −0.25 quarter-turn that
+        // lines the elevation payload up with the scaled-space diffuse).
+        double u = -longitudeRadians / (2.0 * Math.PI) + 1.0 - 0.25;
         u -= Math.Floor(u); // wrap to [0, 1)
 
         double v = 0.5 + latitudeRadians / Math.PI;

@@ -50,8 +50,19 @@ public sealed class SimpleThruster
     /// <summary>Thrust force (N) while flowing at the configured mass rate.</summary>
     public double ThrustForceNewtons => SpecificImpulseSeconds * StandardGravity * PropellantMassFlowKgPerSec;
 
-    public Vec3 ThrustDirection(StateVector relativeState)
+    /// <summary>
+    /// Thrust unit vector. When <paramref name="directionOverride"/> is set, that direction
+    /// (normalized) wins; otherwise prograde / radial-out / fixed-inertial as configured.
+    /// </summary>
+    public Vec3 ThrustDirection(StateVector relativeState, Vec3? directionOverride = null)
     {
+        if (directionOverride is Vec3 overrideDir)
+        {
+            if (overrideDir.SqrMagnitude == 0)
+                throw new ArgumentException("Thrust direction override must be non-zero.", nameof(directionOverride));
+            return overrideDir.Normalized;
+        }
+
         if (AimRadialOut)
         {
             if (relativeState.Position.SqrMagnitude == 0)

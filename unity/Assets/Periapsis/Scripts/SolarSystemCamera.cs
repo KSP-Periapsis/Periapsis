@@ -9,12 +9,14 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Free-flying solar system camera with body focus selection.
     /// Orbits around a focused body, with adaptive speed based on distance.
-    /// Controls: right-click-drag or WASD/arrow keys to aim, scroll or Q/E/PageUp/PageDown
-    /// to zoom, Tab/[/] to cycle focus bodies, 0 to follow the vessel, double-click a body
-    /// or the vessel to focus it directly.
+    /// Controls: right-click-drag to orbit, scroll to zoom.
+    /// Tab / Shift+Tab cycle bodies then crafts then none (plan 010 S3).
+    /// [ / ] cycle crafts only. Backspace clears focus (keeps last body as origin).
+    /// 0 focuses the primary craft. Double-click a body or craft to focus it.
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
+    [DefaultExecutionOrder(-100)]
     public class SolarSystemCamera : MonoBehaviour
     {
         private DemoFreePlayHost _host;
@@ -31,8 +33,19 @@ namespace Periapsis.UnityIntegration
         public float yaw = 0f;
 
         [Header("Focus")]
-        [Tooltip("Body id to focus on. -1 = follow primary vessel (default camera behaviour).")]
+        [Tooltip("Body id to focus on. Ignored while focusVesselIndex >= 0. -1 = no body focus.")]
         public int focusBodyId = -1;
+
+        [Tooltip("Craft index to focus on, or -1 if focus is a body / none.")]
+        public int focusVesselIndex = -1;
+
+        /// <summary>True when the camera is focused on a craft (burns are allowed once S7 wires them).</summary>
+        public bool HasCraftFocus => focusVesselIndex >= 0;
+
+        /// <summary>Body used for LOD tiers when a craft is focused (its dominant attractor).</summary>
+        public int LodFocusBodyId { get; private set; } = -1;
+
+        int _lastBodyId = 1;
 
         [Header("Input")]
         public float rotateSpeed = 3f;
@@ -55,14 +68,23 @@ namespace Periapsis.UnityIntegration
         public float focusClickPixelTolerance = 40f;
 
         [Header("Camera Settings")]
-        [Tooltip("Far clip plane — planets beyond this distance won't render. Set high (1e5+) for full solar system view.")]
-        public float cameraFarClipPlane = 100000f;
+        [Tooltip("Far clip — must clear the sun (~1.5e5 display units from a Kerbin-local origin).")]
+        public float cameraFarClipPlane = 500000f;
     
         private float _lastLeftClickTime = -10f;
         private Vector2 _lastLeftClickPos;
 
-        /// <summary>Minimum zoom distance — clamped to the focused body's display radius so you can't go below the surface.</summary>
-        float MinDistance => Mathf.Max(FocusedBodyDisplayRadius * 0.95f, 0.001f);
+        /// <summary>
+        /// Minimum zoom. On a body, stay outside the surface. On a craft, the attractor's
+        /// radius must not be the floor — that sat above the 200 km orbit and blocked
+        /// scroll-in (and the close-range scroll curve then made every notch a no-op).
+        /// </summary>
+        const float CraftMinZoomMetres = 5f;
+        const float CraftNearClipMetres = 0.5f;
+
+        float MinDistance => HasCraftFocus
+            ? Mathf.Max(CraftMinZoomMetres * WorldScale.Factor, 1e-8f)
+            : Mathf.Max(FocusedBodyDisplayRadius * 0.95f, 0.001f);
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -76,11 +98,11 @@ namespace Periapsis.UnityIntegration
         {
             get
             {
-                if (focusBodyId < 0 || _host?.Session?.World == null)
+                if (LodFocusBodyId < 0 || _host?.Session?.World == null)
                     return 0f;
                 foreach (var b in _host.Session.World.Bodies)
                 {
-                    if (b.Id == focusBodyId)
+                    if (b.Id == LodFocusBodyId)
                     {
                         var r = (float)(b.EquatorialRadius ?? 0);
                         return r > 0 ? DisplayScale.ComputeDisplayRadius(r) : 0f;
@@ -93,6 +115,7 @@ namespace Periapsis.UnityIntegration
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+            LodFocusBodyId = focusBodyId >= 0 ? focusBodyId : _lastBodyId;
             _camera = Camera.main;
             if (_camera != null)
                 _camera.farClipPlane = cameraFarClipPlane;
@@ -126,10 +149,16 @@ namespace Periapsis.UnityIntegration
             var scroll = mouse.scroll.y.ReadValue();
             if (Mathf.Abs(scroll) > 0.01f)
             {
-                // Fractional change: always ~2% per scroll tick, scaled down at extreme range
-                // for sub-millimetre precision during heightmap work.
-                var stepFrac = 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
-                distance *= 1f - stepFrac * scroll * Mathf.Sign(scroll);
+                // Body/system view: ~2% per tick, scaled down when already very close
+                // (heightmap work). Craft focus sits at ~0.05–2 display units, where
+                // that curve is ~0.05%/tick — feels like scroll is dead. Use a flat
+                // fraction there.
+                var stepFrac = HasCraftFocus
+                    ? 0.12f
+                    : 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
+                // Sign only: Input System wheel ticks are often ±120, and
+                // scroll * Sign(scroll) is |scroll| — both directions zoomed in.
+                distance *= 1f - stepFrac * Mathf.Sign(scroll);
                 distance = Mathf.Clamp(distance, MinDistance, 1e6f);
             }
 
@@ -153,36 +182,27 @@ namespace Periapsis.UnityIntegration
 
             if (keyboard != null)
             {
-                // Tab/Shift+Tab or [/] to cycle through bodies.
-                if (keyboard.tabKey.wasPressedThisFrame || keyboard.rightBracketKey.wasPressedThisFrame)
-                    CycleFocusBody(+1);
-                if (keyboard.tabKey.wasPressedThisFrame && keyboard.shiftKey.isPressed || keyboard.leftBracketKey.wasPressedThisFrame)
-                    CycleFocusBody(-1);
-                if (keyboard.digit0Key.wasPressedThisFrame) focusBodyId = -1; // 0 = follow vessel
+                // Tab / Shift+Tab: bodies, then crafts, then none (plan 010 S3).
+                // [ / ]: crafts only. Backspace: clear. 0: primary craft.
+                if (keyboard.tabKey.wasPressedThisFrame)
+                    CycleFocusAll(keyboard.shiftKey.isPressed ? -1 : +1);
+                if (keyboard.rightBracketKey.wasPressedThisFrame)
+                    CycleFocusVessel(+1);
+                if (keyboard.leftBracketKey.wasPressedThisFrame)
+                    CycleFocusVessel(-1);
+                if (keyboard.backspaceKey.wasPressedThisFrame)
+                    ClearFocus();
+                if (keyboard.digit0Key.wasPressedThisFrame)
+                    FocusVessel(0);
 
-                // WASD / arrow keys to aim, as a keyboard alternative to right-click-drag.
-                var lookX = 0f;
-                var lookY = 0f;
-                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) lookX -= 1f;
-                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) lookX += 1f;
-                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) lookY += 1f;
-                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) lookY -= 1f;
-                if (lookX != 0f || lookY != 0f)
-                {
-                    yaw += lookX * moveSpeed * Time.deltaTime;
-                    pitch += lookY * moveSpeed * Time.deltaTime;
-                    pitch = Mathf.Clamp(pitch, -85f, 85f);
-                }
-
-                // Q/E or Page Up/Down to zoom, as a keyboard alternative to scroll.
+                // Look/zoom keys that collided with flight binds are gone (plan 010 S7).
+                // Right-drag still orbits; scroll still zooms. Page Up/Down remain zoom.
                 var zoomDir = 0f;
-                if (keyboard.eKey.isPressed || keyboard.pageUpKey.isPressed) zoomDir -= 1f;
-                if (keyboard.qKey.isPressed || keyboard.pageDownKey.isPressed) zoomDir += 1f;
+                if (keyboard.pageUpKey.isPressed) zoomDir -= 1f;
+                if (keyboard.pageDownKey.isPressed) zoomDir += 1f;
                 if (zoomDir != 0f)
                 {
-                    // Fractional zoom — scaled down aggressively at very close range so
-                    // surface-heightmap detail work gets sub-millimetre precision.
-                    var rate = Mathf.Min(distance / 5f, 1f);
+                    var rate = HasCraftFocus ? 1f : Mathf.Min(distance / 5f, 1f);
                     var factor = 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * rate;
                     distance *= factor;
                     distance = Mathf.Clamp(distance, MinDistance, 1e6f);
@@ -220,60 +240,147 @@ namespace Periapsis.UnityIntegration
             }
 
             if (best != null && bestSqrDist <= focusClickPixelTolerance * focusClickPixelTolerance)
-                focusBodyId = best.bodyId;
+            {
+                if (best.vesselIndex >= 0)
+                    FocusVessel(best.vesselIndex);
+                else
+                    FocusBody(best.bodyId);
+            }
         }
 
         /// <summary>
-        /// Cycle focus to the next/previous body in the world's body list.
-        /// direction: +1 for next, -1 for previous.
+        /// Walk bodies, then crafts, then a none slot. direction: +1 next, -1 previous.
         /// </summary>
-        private void CycleFocusBody(int direction)
+        private void CycleFocusAll(int direction)
         {
             var world = _host.Session?.World;
             if (world == null) return;
 
             var bodies = world.Bodies;
-            if (bodies.Count == 0) return;
+            var nBody = bodies.Count;
+            var nCraft = world.Vessels.Count;
+            var n = nBody + nCraft + 1; // last slot = no focus
+            if (n <= 0) return;
 
-            // Find current index
-            int currentIndex = -1;
-            for (int i = 0; i < bodies.Count; i++)
+            var current = CurrentFocusSlot(nBody, nCraft);
+            var next = (current + direction) % n;
+            if (next < 0) next += n;
+
+            if (next < nBody)
+                FocusBody(bodies[next].Id);
+            else if (next < nBody + nCraft)
+                FocusVessel(next - nBody);
+            else
+                ClearFocus();
+        }
+
+        /// <summary>Cycle crafts only (original [ / ] vessel switch).</summary>
+        private void CycleFocusVessel(int direction)
+        {
+            var world = _host.Session?.World;
+            if (world == null || world.Vessels.Count == 0) return;
+
+            var n = world.Vessels.Count;
+            var current = focusVesselIndex >= 0 ? focusVesselIndex : (direction > 0 ? -1 : 0);
+            var next = (current + direction) % n;
+            if (next < 0) next += n;
+            FocusVessel(next);
+        }
+
+        private int CurrentFocusSlot(int nBody, int nCraft)
+        {
+            if (focusVesselIndex >= 0)
+                return nBody + Mathf.Clamp(focusVesselIndex, 0, Mathf.Max(0, nCraft - 1));
+            if (focusBodyId >= 0)
             {
-                if (bodies[i].Id == focusBodyId)
+                var bodies = _host.Session.World.Bodies;
+                for (var i = 0; i < bodies.Count; i++)
                 {
-                    currentIndex = i;
-                    break;
+                    if (bodies[i].Id == focusBodyId)
+                        return i;
                 }
             }
+            return nBody + nCraft; // none
+        }
 
-            // Calculate next index
-            int nextIndex;
-            if (currentIndex < 0)
-            {
-                // No current focus, start at beginning or end
-                nextIndex = direction > 0 ? 0 : bodies.Count - 1;
-            }
-            else
-            {
-                nextIndex = (currentIndex + direction + bodies.Count) % bodies.Count;
-            }
+        private void FocusBody(int bodyId)
+        {
+            focusVesselIndex = -1;
+            focusBodyId = bodyId;
+            if (bodyId >= 0)
+                _lastBodyId = bodyId;
+        }
 
-            focusBodyId = bodies[nextIndex].Id;
+        private void FocusVessel(int index)
+        {
+            var world = _host.Session?.World;
+            if (world == null || index < 0 || index >= world.Vessels.Count) return;
+            focusVesselIndex = index;
+            focusBodyId = -1;
+
+            // Spawn is circular orbit (R + altitude), not the planet centre. Pull the
+            // camera in so system-view distance (thousands of units) does not keep
+            // body-size exaggeration large enough to swallow the craft.
+            var vessel = world.Vessels[index].Vessel;
+            var inertial = SimPresentationAdapter.VesselInertialPosition(world, vessel);
+            if (world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPos))
+            {
+                var sep = (inertial - bodyPos).Magnitude * WorldScale.Factor;
+                if (sep > 0 && (distance > sep || distance < sep * 0.02f))
+                    distance = Mathf.Clamp((float)sep * 0.35f, 0.05f, 2f);
+            }
+        }
+
+        /// <summary>Drop craft/body focus. Origin stays on the last body (not the vessel).</summary>
+        public void ClearFocus()
+        {
+            focusVesselIndex = -1;
+            focusBodyId = -1;
         }
 
         private void UpdateOrigin()
         {
             var world = _host.Session.World;
 
-            if (focusBodyId >= 0 && world.BodyPositions.TryGetValue(focusBodyId, out var bodyPos))
+            // Prefer the interpolated snapshot Host.Update just built. Using the
+            // post-step vessel while bodies are mixed (or last-frame origin while
+            // the craft is current) is the 1× craft-jitter: camera looks at 0,
+            // craft is drawn one step ahead.
+            if (DisplayScale.InterpolatedOrigin.HasValue)
+            {
+                CameraOriginInertial = DisplayScale.InterpolatedOrigin.Value;
+                if (focusVesselIndex >= 0 && focusVesselIndex < world.Vessels.Count)
+                    LodFocusBodyId = world.Vessels[focusVesselIndex].Vessel.DominantBodyId;
+                else
+                {
+                    var id = focusBodyId >= 0 ? focusBodyId : _lastBodyId;
+                    LodFocusBodyId = id;
+                    if (focusBodyId >= 0)
+                        _lastBodyId = focusBodyId;
+                }
+                return;
+            }
+
+            if (focusVesselIndex >= 0 && focusVesselIndex < world.Vessels.Count)
+            {
+                var vessel = world.Vessels[focusVesselIndex].Vessel;
+                CameraOriginInertial = SimPresentationAdapter.VesselInertialPosition(world, vessel);
+                LodFocusBodyId = vessel.DominantBodyId;
+                return;
+            }
+
+            var bodyId = focusBodyId >= 0 ? focusBodyId : _lastBodyId;
+            if (bodyId >= 0 && world.BodyPositions.TryGetValue(bodyId, out var bodyPos))
             {
                 CameraOriginInertial = bodyPos;
+                LodFocusBodyId = bodyId;
+                if (focusBodyId >= 0)
+                    _lastBodyId = focusBodyId;
+                return;
             }
-            else
-            {
-                // Follow primary vessel (default).
-                CameraOriginInertial = SimPresentationAdapter.ResolvePrimaryVesselOrigin(world);
-            }
+
+            CameraOriginInertial = Vec3.Zero;
+            LodFocusBodyId = bodyId;
         }
 
         private void ApplyTransform()
@@ -293,9 +400,21 @@ namespace Periapsis.UnityIntegration
 
             _camera.transform.position = offset;
             _camera.transform.LookAt(Vector3.zero);
+            _camera.farClipPlane = cameraFarClipPlane;
 
-            // Scale near clip with distance so close-up views don't clip the surface.
-            _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
+            // Body/system view keeps a 0.001 floor (1 km at Factor 1e-6). That floor
+            // is also the craft MinDistance, so the vessel sat on the near plane and
+            // vanished inside ~1000 m. Craft focus: near clip in metres, always
+            // well inside the camera-to-origin gap.
+            if (HasCraftFocus)
+            {
+                var near = Mathf.Max(distance * 0.05f, CraftNearClipMetres * WorldScale.Factor);
+                _camera.nearClipPlane = Mathf.Min(near, distance * 0.25f);
+            }
+            else
+            {
+                _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
+            }
         }
     }
 }

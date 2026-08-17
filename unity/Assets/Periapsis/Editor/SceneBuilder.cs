@@ -28,8 +28,25 @@ namespace Periapsis.Editor
             BuildPartsViewerScene();
             BuildFreePlayScene();
             UpdateBuildSettings();
+            OpenDefaultEditorScene();
 
             Debug.Log("[Periapsis] Scenes built successfully. See Assets/Periapsis/Scenes/");
+        }
+
+        internal const string DefaultEditorScenePath = "Assets/Periapsis/Scenes/LoadingScene.unity";
+
+        /// <summary>
+        /// Build Scenes ends on whichever NewScene ran last (FreePlay). Always leave
+        /// the Editor on LoadingScene so a compile / domain reload does not drop you
+        /// back into FreePlay. Play Mode is pinned to the same scene via
+        /// <see cref="EditorStartScene"/>.
+        /// </summary>
+        static void OpenDefaultEditorScene()
+        {
+            if (!File.Exists(DefaultEditorScenePath))
+                return;
+            EditorSceneManager.OpenScene(DefaultEditorScenePath, OpenSceneMode.Single);
+            EditorStartScene.Apply();
         }
 
         private static void BuildPathPickerScene()
@@ -104,12 +121,8 @@ namespace Periapsis.Editor
             host.bodyId = 2; // Earth
             host.altitudeMetres = 200_000;
             host.simDt = 1;
-            // Sim-time is real-time × timeScale (Update() does Session.Step(Time.deltaTime *
-            // timeScale) — simDt/maxStepsPerFrame above are unused by that path). At 1:1 real
-            // time, Earth's ~115-sim-day orbit and Moon's ~8.6-sim-day orbit are imperceptibly
-            // slow over a normal play session. 15120 matches solar-system.cfg's documented
-            // "~15,120 sim-sec per real-sec" figure: Earth orbit ~11 min real, Moon ~70 sec real.
-            host.timeScale = 15120f;
+            // Default is real-time. Physics warp is 1–5×; 10–1000× is on-rails Kepler.
+            host.timeScale = 1f;
             host.maxStepsPerFrame = 10;
             simHostGo.AddComponent<BodyRenderer>();
             simHostGo.AddComponent<OrbitLineRenderer>();
@@ -191,7 +204,7 @@ namespace Periapsis.Editor
             Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → FreePlay → PartsViewer");
         }
 
-        private static void EnsureEventSystem()
+        static void EnsureEventSystem()
         {
             if (Object.FindFirstObjectByType<EventSystem>() == null)
             {
@@ -199,6 +212,27 @@ namespace Periapsis.Editor
                 esGo.AddComponent<EventSystem>();
                 esGo.AddComponent<InputSystemUIInputModule>();
             }
+        }
+    }
+
+    /// <summary>
+    /// After every domain reload, Play starts in LoadingScene even if another scene
+    /// is open (otherwise a script compile while FreePlay is focused keeps you there).
+    /// </summary>
+    [InitializeOnLoad]
+    static class EditorStartScene
+    {
+        static EditorStartScene()
+        {
+            Apply();
+        }
+
+        public static void Apply()
+        {
+            var scene = AssetDatabase.LoadAssetAtPath<SceneAsset>(
+                SceneBuilder.DefaultEditorScenePath);
+            if (scene != null)
+                EditorSceneManager.playModeStartScene = scene;
         }
     }
 }

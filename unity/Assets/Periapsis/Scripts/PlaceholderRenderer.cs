@@ -6,7 +6,7 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Reads the latest <see cref="RenderFrameSnapshot"/> from <see cref="DemoFreePlayHost"/>
-    /// and creates/updates placeholder cubes for vessels.
+    /// and creates/updates placeholder cylinders for vessels (nose = craft forward).
     /// Body rendering is handled by <see cref="BodyRenderer"/>.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
@@ -36,43 +36,51 @@ namespace Periapsis.UnityIntegration
             // Ensure we have enough vessel placeholders.
             while (_vesselObjects.Count < frame.Vessels.Count)
             {
-                var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                go.name = $"Vessel_{_vesselObjects.Count}";
-                go.transform.SetParent(transform, worldPositionStays: true);
-
-                var renderer = go.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.material.color = Color.cyan;
-
-                // Marks this cube double-click-focusable (SolarSystemCamera finds it by
-                // screen-space position, not a collider — see FocusTarget).
-                FocusTarget.EnsureOn(go, bodyId: -1);
-
-                go.transform.localScale = Vector3.one * 2f;
-                _vesselObjects.Add(go.transform);
+                _vesselObjects.Add(VesselDisplay.CreatePlaceholder(
+                    transform, _vesselObjects.Count));
             }
+
+            var cam = GetComponent<SolarSystemCamera>();
+            var bodyRenderer = GetComponent<BodyRenderer>();
+            var cameraDistance = cam != null ? cam.distance : float.MaxValue;
+            var bodyRadius = cam != null ? cam.FocusedBodyDisplayRadius : 0f;
+            var closeMul = bodyRenderer != null ? bodyRenderer.closeLodMultiplier : 15f;
+            var soiMul = bodyRenderer != null ? bodyRenderer.soiLodMultiplier : 100f;
+            var maxDist = bodyRenderer != null ? bodyRenderer.maxExaggerationDistance : 3000f;
+            var tier = BodyRenderer.ComputeTier(cameraDistance, bodyRadius, closeMul, soiMul);
+            var world = _host.Session?.World;
+            var origin = frame.CameraOriginInertial;
+            var posCache = new Dictionary<int, UnityEngine.Vector3>(frame.Vessels.Count);
 
             for (var i = 0; i < frame.Vessels.Count; i++)
             {
                 var v = frame.Vessels[i];
                 var t = _vesselObjects[i];
-                t.localPosition = SimToUnity(v.CameraLocalPosition);
+                t.localPosition = world != null
+                    ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
+                    : CameraLocalToDisplay(v.CameraLocalPosition);
                 t.localRotation = Quaternion.LookRotation(
                     SimToUnityDir(v.CameraLocalForward),
                     SimToUnityDir(v.CameraLocalUp));
+                var focused = cam != null && cam.focusVesselIndex == i;
+                var scale = VesselDisplay.DisplayScaleUniform(
+                    VesselDisplay.PlaceholderMetres, cameraDistance, focused, tier, maxDist);
+                t.gameObject.SetActive(scale > 0f);
+                if (scale > 0f)
+                    t.localScale = Vector3.one * scale;
             }
         }
 
         /// <summary>
-        /// Sim camera-local vectors are inertial-frame (translated, not rotated): the orbital
-        /// reference plane is X-Y and Z is the orbit normal (standard astrodynamics convention,
-        /// see TwoBody.RotatePerifocalToInertial). Unity is Y-up, so Y and Z swap here — without
-        /// this, a near-zero-inclination orbit that the sim keeps flat in its own X-Y plane
-        /// stands up on edge in Unity instead of lying in the horizontal plane.
+        /// Camera-local metres → display position: Y↔Z (sim Z-up → Unity Y-up) then Factor.
+        /// Same convention as <see cref="DisplayScale.GetBodyDisplayPosition"/> / orbit samples.
         /// </summary>
-        private static Vector3 SimToUnity(Periapsis.Sim.Math.Float3 f) =>
-            new Vector3(f.X, f.Z, f.Y);
+        private static Vector3 CameraLocalToDisplay(Periapsis.Sim.Math.Float3 f) =>
+            DisplayScale.SimToDisplay(new Vector3(f.X, f.Z, f.Y));
 
+        /// <summary>
+        /// Direction only: Y↔Z swap and normalize. Do not scale by Factor.
+        /// </summary>
         private static Vector3 SimToUnityDir(Periapsis.Sim.Math.Float3 f)
         {
             var v = new Vector3(f.X, f.Z, f.Y);

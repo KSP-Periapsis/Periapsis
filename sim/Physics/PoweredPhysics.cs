@@ -18,6 +18,9 @@ public static class PoweredPhysics
     /// <summary>
     /// One (or split) integration step. <paramref name="mu"/> may be 0 to disable gravity (vacuum free-space tests).
     /// When <paramref name="thruster"/> is null or <paramref name="firing"/> is false, pure coast (plus drag if aero set).
+    /// <paramref name="throttle"/> scales mass flow and thrust in [0, 1] while firing; ignored when not firing.
+    /// When <paramref name="thrustDirectionOverride"/> is set, it (normalized) replaces
+    /// <see cref="SimpleThruster.ThrustDirection"/>.
     /// Third tuple element is <c>a_thrust + a_drag</c> evaluated at the start of the last motion segment
     /// (for handoff / coast checks).
     /// </summary>
@@ -31,18 +34,23 @@ public static class PoweredPhysics
             bool firing = false,
             ExponentialAtmosphere? atmosphere = null,
             AeroProfile? aeroProfile = null,
-            ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
+            ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+            double throttle = 1.0,
+            Vec3? thrustDirectionOverride = null)
     {
         Guard.ThrowIfNull(inventory);
         if (mu < 0)
             throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        if (throttle < 0 || throttle > 1)
+            throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
         ValidateAeroPair(atmosphere, aeroProfile);
         if (deltaTime == 0)
             return (state, inventory, Vec3.Zero);
 
-        if (thruster is null || !firing)
+        var applied = firing ? throttle : 0.0;
+        if (thruster is null || applied == 0)
         {
             var mass = inventory.TotalMass;
             var aExtra = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
@@ -50,7 +58,9 @@ public static class PoweredPhysics
             return (coast, inventory, aExtra);
         }
 
-        return StepWithThruster(state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode);
+        return StepWithThruster(
+            state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode,
+            applied, thrustDirectionOverride);
     }
 
     /// <summary>
@@ -113,7 +123,9 @@ public static class PoweredPhysics
         SimpleThruster thruster,
         ExponentialAtmosphere? atmosphere,
         AeroProfile? aeroProfile,
-        ResourceFlowMode flowMode)
+        ResourceFlowMode flowMode,
+        double throttle,
+        Vec3? thrustDirectionOverride)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -135,13 +147,13 @@ public static class PoweredPhysics
             return (coast, inventory, aEmpty);
         }
 
-        var mDot = thruster.PropellantMassFlowKgPerSec;
+        var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
         var tFireMax = propMassAvailable / mDot;
         var tFire = System.Math.Min(deltaTime, tFireMax);
 
         var mass0 = inventory.TotalMass;
-        var direction = thruster.ThrustDirection(state.RelativeState);
-        var aThrust = direction * (thruster.ThrustForceNewtons / mass0);
+        var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
+        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
         var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile);
 
         // Burn segment

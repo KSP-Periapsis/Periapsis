@@ -10,6 +10,11 @@ file is rules and workflow, not setup.
 - Never modify anything under `Kerbal Space Program/` (the reference install). Read-only corpus.
 - Never redistribute game content — no texture, icon, or asset in any commit or release artifact.
 - `sim/` has **zero references to `UnityEngine`** (ADR-002). Presentation-only in `unity/`.
+- Unity scripts (`unity/Assets/**/*.cs`) compile as **C# 9**. Do not use C# 10+ syntax
+  there (`with` on structs, file-scoped namespaces, `global using`, raw string
+  literals, …). `sim/` and `data/` use `<LangVersion>latest</LangVersion>` and ship
+  into Unity as **netstandard2.1** plugins (`unity/sync-plugins.ps1`); that is an API
+  surface, not a language version — modern C# in those projects is fine.
 - No decompiled or reverse-engineered source anywhere in this repo, in any form.
 - No trademarks (game title, abbreviation, crew species, celestial body names) in project-authored
   text — prose, identifiers, UI strings, file names. Substitutes: `docs/06-terminology.md`. Exception:

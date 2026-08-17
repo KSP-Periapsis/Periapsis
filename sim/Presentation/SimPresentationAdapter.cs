@@ -13,11 +13,14 @@ public static class SimPresentationAdapter
     /// <summary>
     /// Build a camera-local frame. Default camera origin = primary vessel inertial position
     /// (flight near-vessel policy, docs/10 §1.1).
+    /// When <paramref name="primaryAttitude"/> is set, the primary vessel's camera-local
+    /// forward/up are that attitude's +Z / +Y axes; otherwise the prograde placeholder remains.
     /// </summary>
     public static RenderFrameSnapshot Capture(
         SimWorld world,
         Vec3? cameraOriginInertial = null,
-        int primaryVesselIndex = 0)
+        int primaryVesselIndex = 0,
+        Quat? primaryAttitude = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -41,10 +44,21 @@ public static class SimPresentationAdapter
             var inertial = VesselInertialPosition(world, entry.Vessel);
             var local = CameraProjection.ProjectToCameraLocal(inertial, origin);
 
-            // Attitude not yet authoritative on rails point-mass vessels: placeholder axes.
-            // Forward ≈ prograde in camera-local when velocity is available; else +Z.
-            var forward = PlaceholderForward(world, entry.Vessel, origin);
-            var up = new Float3(0f, 1f, 0f);
+            Float3 forward;
+            Float3 up;
+            if (primaryAttitude is Quat attitude && i == primaryVesselIndex)
+            {
+                forward = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitZ), origin);
+                up = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitY), origin);
+            }
+            else
+            {
+                // Attitude not yet authoritative on rails point-mass vessels: placeholder axes.
+                // Forward ≈ prograde in camera-local when velocity is available; else +Z.
+                forward = PlaceholderForward(world, entry.Vessel, origin);
+                up = new Float3(0f, 1f, 0f);
+            }
+
             vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames));
         }
 
@@ -89,9 +103,17 @@ public static class SimPresentationAdapter
         if (v.SqrMagnitude < 1e-12)
             return new Float3(0f, 0f, 1f);
 
-        // Project velocity tip relative to origin so direction is in camera-local space.
-        var tip = CameraProjection.ProjectToCameraLocal(st.Position + v.Normalized, origin);
-        var basePos = CameraProjection.ProjectToCameraLocal(st.Position, origin);
+        return CameraLocalDirection(st.Position, v, origin);
+    }
+
+    private static Float3 CameraLocalDirection(Vec3 worldPosition, Vec3 worldDirection, Vec3 origin)
+    {
+        if (worldDirection.SqrMagnitude < 1e-12)
+            return new Float3(0f, 0f, 1f);
+
+        // Project a unit tip relative to origin so the direction is in camera-local space.
+        var tip = CameraProjection.ProjectToCameraLocal(worldPosition + worldDirection.Normalized, origin);
+        var basePos = CameraProjection.ProjectToCameraLocal(worldPosition, origin);
         var d = tip - basePos;
         var mag = d.Magnitude;
         if (mag < 1e-8f)

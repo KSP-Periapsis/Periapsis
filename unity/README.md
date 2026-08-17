@@ -28,6 +28,24 @@ bash unity/sync-plugins.sh
 
 Output: `unity/Assets/Periapsis/Plugins/Periapsis.Data.dll` + `Periapsis.Sim.dll`.
 
+After any change under `sim/` or `data/`, re-run this before expecting the Editor to
+see new types. Unity compiles against the copied DLLs, not the `.cs` next door.
+
+## C# version (do not mix these up)
+
+| Code | Language | Target |
+|---|---|---|
+| `sim/`, `data/` | `<LangVersion>latest</LangVersion>` | `net8.0` + **netstandard2.1** (the plugin Unity loads) |
+| `unity/Assets/**/*.cs` | **C# 9 only** | Unity’s own compiler |
+
+netstandard2.1 is the *API* the plugins expose. It does not force C# 9 on `sim/`.
+It also does not lift Unity scripts to C# 10.
+
+**Illegal in `unity/Assets/` (common footguns):** `with` on structs, file-scoped
+namespaces, `global using`, raw string literals (`"""`), `required` members.
+Use a constructor or a local copy instead of `with`. Scripts already use
+block namespaces (`namespace Periapsis.UnityIntegration { }`) for this reason.
+
 ## Scenes are code-generated — do not hand-edit the `.unity` files
 
 `PathPicker.unity`, `FreePlay.unity`, and `PartsViewer.unity` are all produced by

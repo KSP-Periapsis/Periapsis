@@ -269,6 +269,39 @@ public sealed class FlightSession
         ExponentialAtmosphere? atmosphere = null,
         AeroProfile? aeroProfile = null,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
+        => AdvancePowered(
+            deltaTime,
+            maxStep,
+            bodies,
+            bodyPositionsInertial,
+            inventory,
+            thruster,
+            firing ? 1.0 : 0.0,
+            bodyVelocitiesInertial,
+            tryRailsHandoffWhenCoasting,
+            atmosphere,
+            aeroProfile,
+            flowMode);
+
+    /// <summary>
+    /// Physics advance with a throttle fraction in [0, 1]. <c>throttle == 0</c> is identical to
+    /// <c>firing: false</c>. Optional <paramref name="thrustDirectionOverride"/> replaces the
+    /// thruster's configured aim (prograde / radial-out / fixed-inertial) when set.
+    /// </summary>
+    public (FlightSession Session, ResourceInventory Inventory) AdvancePowered(
+        double deltaTime,
+        double maxStep,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
+        ResourceInventory inventory,
+        SimpleThruster thruster,
+        double throttle,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
+        bool tryRailsHandoffWhenCoasting = true,
+        ExponentialAtmosphere? atmosphere = null,
+        AeroProfile? aeroProfile = null,
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+        Vec3? thrustDirectionOverride = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(thruster);
@@ -278,8 +311,11 @@ public sealed class FlightSession
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         if (maxStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxStep));
+        if (throttle < 0 || throttle > 1)
+            throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
         PoweredPhysics.ValidateAeroPair(atmosphere, aeroProfile);
 
+        var firing = throttle > 0;
         var session = this;
         if (session.Mode == FlightMode.Rails)
         {
@@ -316,7 +352,8 @@ public sealed class FlightSession
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
             (phys, inv, lastAExtra) = PoweredPhysics.Step(
-                phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode);
+                phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode,
+                throttle, thrustDirectionOverride);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
             phys = phys with { Mass = inv.TotalMass };
 

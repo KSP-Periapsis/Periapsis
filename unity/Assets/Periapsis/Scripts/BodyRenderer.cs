@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -366,14 +367,26 @@ namespace Periapsis.UnityIntegration
 
             // LOD tier computation.
             var camera = GetComponent<SolarSystemCamera>();
-            var focusBodyId = camera != null ? camera.focusBodyId : -1;
+            var focusBodyId = camera != null ? camera.LodFocusBodyId : -1;
             var cameraDistance = camera != null ? camera.distance : float.MaxValue;
             var bodyDisplayRadius = camera != null ? camera.FocusedBodyDisplayRadius : 0f;
 
-            CurrentLodTier = BodyRenderer.ComputeTierWithHysteresis(
-                cameraDistance, bodyDisplayRadius,
-                closeLodMultiplier, soiLodMultiplier,
-                CurrentLodTier, _previousDistance, focusBodyId, _previousFocusBodyId);
+            // Craft-focused: do not slam the whole system to Close. That hid moons
+            // (true-scale Mun is a 1° speck, and Close hides moon orbit lines) and
+            // could leave the directional light on the "focus is the Sun" dummy.
+            // Keep SOI-style visibility; true-scale only the attractor in UpdateBody
+            // so a 200 km orbit is not swallowed by exaggeration.
+            if (camera != null && camera.HasCraftFocus)
+            {
+                CurrentLodTier = BodyLodTier.Soi;
+            }
+            else
+            {
+                CurrentLodTier = BodyRenderer.ComputeTierWithHysteresis(
+                    cameraDistance, bodyDisplayRadius,
+                    closeLodMultiplier, soiLodMultiplier,
+                    CurrentLodTier, _previousDistance, focusBodyId, _previousFocusBodyId);
+            }
 
             _previousDistance = cameraDistance;
             _previousFocusBodyId = focusBodyId;
@@ -648,10 +661,15 @@ namespace Periapsis.UnityIntegration
 
             go.transform.localPosition = displayPosition;
 
-            // Visibility per tier: moons hidden beyond ~120 units for clarity at system view.
+            // Visibility: hide distant moons in system view. While a craft is focused,
+            // always show moons of its attractor (camera.distance is to the craft, so
+            // the 120-unit test would hide Mun as soon as you zoom out a little).
             var isAnyMoon = IsMoon(body.Id);
+            var craftFocus = _camera != null && _camera.HasCraftFocus;
+            var attractorId = _camera != null ? _camera.LodFocusBodyId : -1;
+            var moonOfCraftAttractor = craftFocus && attractorId >= 0 && IsMoonOf(body.Id, attractorId, _host.Session.World);
             bool visible;
-            if (isAnyMoon && cameraDistance > 120f)
+            if (isAnyMoon && cameraDistance > 120f && !moonOfCraftAttractor)
                 visible = false;
             else
                 visible = true;
@@ -664,8 +682,14 @@ namespace Periapsis.UnityIntegration
             if (float.IsFinite(r) && r > 0)
             {
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
-                var effectiveFrac = GetEffectiveFraction(tier, isMoonOfFocused);
-                var effectiveMult = GetEffectiveMaxMultiplier(tier);
+                // Attractor of a focused craft: true linear scale only (orbit must
+                // sit outside the mesh). Moons still use SOI exaggeration so Mun reads.
+                var sizeTier = (_camera != null && _camera.HasCraftFocus &&
+                                body.Id == _camera.LodFocusBodyId)
+                    ? BodyLodTier.Close
+                    : tier;
+                var effectiveFrac = GetEffectiveFraction(sizeTier, isMoonOfFocused);
+                var effectiveMult = GetEffectiveMaxMultiplier(sizeTier);
                 var moonSizeFactor = IsMoon(body.Id) ? 0.5f : 1f;
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
@@ -711,7 +735,12 @@ namespace Periapsis.UnityIntegration
             if (!display.HasElevationBinding || display.MeshFilter == null || trueDisplayRadius <= 0f)
                 return;
 
-            var isFocused = _camera != null && _camera.focusBodyId == body.Id;
+            // Body Tab-focus, or the attractor of a focused craft (200 km LEO is
+            // Close-range — scaled-space textures look unlit next to a correctly
+            // shaded Mun). LodFocusBodyId is that attractor while HasCraftFocus.
+            var isFocused = _camera != null &&
+                (_camera.focusBodyId == body.Id ||
+                 (_camera.HasCraftFocus && _camera.LodFocusBodyId == body.Id));
             var wantQuadsphere = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
 
             // Regenerate if quadsphereSubdivisions/heightDisplacementExaggeration changed since
@@ -1007,30 +1036,49 @@ namespace Periapsis.UnityIntegration
             if (!displayPositions.TryGetValue(1, out var sunPos))
                 return;
 
-            // Get the focused body's display position.
-            Vector3 focusPos;
-            if (focusBodyId >= 0 && displayPositions.TryGetValue(focusBodyId, out var bodyPos))
+            // Always aim from inertial Sun → target (Y↔Z). Display-space sun can sit
+            // at 1e5 units or coincide with the focus and produced a dummy +Z light
+            // that looked fine on a distant Mun and wrong on close Kerbin.
+            if (!TryInertialSunDirection(out var sunToFocus))
             {
-                focusPos = bodyPos;
-            }
-            else
-            {
-                // Focus is vessel or unknown — use camera origin (0,0,0) as fallback.
-                focusPos = Vector3.zero;
-            }
-
-            // Compute direction from Sun to focus.
-            var sunToFocus = focusPos - sunPos;
-            if (sunToFocus.sqrMagnitude < 1e-6f)
-            {
-                // Sun and focus are at the same position (focus IS the Sun).
-                // Use a default direction (e.g., toward camera or along +Z).
-                _sunLight.transform.rotation = Quaternion.LookRotation(Vector3.forward);
-                return;
+                var focusPos = Vector3.zero;
+                if (_camera == null || !_camera.HasCraftFocus)
+                {
+                    if (focusBodyId >= 0 && displayPositions.TryGetValue(focusBodyId, out var bodyPos))
+                        focusPos = bodyPos;
+                }
+                sunToFocus = focusPos - sunPos;
+                if (sunToFocus.sqrMagnitude < 1e-6f)
+                {
+                    _sunLight.transform.rotation = Quaternion.LookRotation(Vector3.forward);
+                    return;
+                }
             }
 
-            // Point the directional light from Sun toward focus.
             _sunLight.transform.rotation = Quaternion.LookRotation(sunToFocus.normalized);
+        }
+
+        /// <summary>
+        /// Sun → craft/body in Unity axes from inertial positions (Y↔Z). Used when
+        /// display-space Sun and target coincide or the Sun mesh is missing.
+        /// </summary>
+        bool TryInertialSunDirection(out Vector3 sunToTargetUnity)
+        {
+            sunToTargetUnity = Vector3.zero;
+            var world = _host?.Session?.World;
+            if (world == null || !world.BodyPositions.TryGetValue(1, out var sun))
+                return false;
+
+            var target = _camera != null ? _camera.CameraOriginInertial : default;
+            if (_camera != null && !_camera.HasCraftFocus && _camera.LodFocusBodyId >= 0)
+                world.BodyPositions.TryGetValue(_camera.LodFocusBodyId, out target);
+
+            var d = target - sun;
+            if (d.SqrMagnitude < 1e-20)
+                return false;
+
+            sunToTargetUnity = new Vector3((float)d.X, (float)d.Z, (float)d.Y);
+            return sunToTargetUnity.sqrMagnitude > 1e-12f;
         }
 
         private void ApplyProceduralTexture(Material mat, int bodyId, bool isSun)

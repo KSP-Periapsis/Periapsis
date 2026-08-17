@@ -78,6 +78,16 @@ public sealed class World
         _vessels[index] = entry with { Vessel = vessel };
     }
 
+    /// <summary>Replace the inventory at <paramref name="index"/> (vessel / metadata retained).</summary>
+    public void ReplaceInventory(int index, ResourceInventory inventory)
+    {
+        Guard.ThrowIfNull(inventory);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { Inventory = inventory };
+    }
+
     /// <summary>
     /// Set shared mission clock (e.g. after multi-burn rails execute that advances vessel UT).
     /// Does not re-propagate vessels.
@@ -94,7 +104,22 @@ public sealed class World
     /// When bodies have ephemerides, their positions (and velocities) are recomputed from
     /// Keplerian propagation each tick. Each vessel UT is set to the shared UT.
     /// </summary>
-    public void AdvanceRails(double deltaTime, double maxStep)
+    public void AdvanceRails(double deltaTime, double maxStep) =>
+        AdvanceRailsCore(deltaTime, maxStep, skipVesselIndex: null);
+
+    /// <summary>
+    /// Same as <see cref="AdvanceRails"/> but leaves vessel <paramref name="skipVesselIndex"/>
+    /// unchanged (caller is integrating that vessel in physics). Still advances the shared clock
+    /// and body ephemerides.
+    /// </summary>
+    public void AdvanceRailsExcept(int skipVesselIndex, double deltaTime, double maxStep)
+    {
+        if (skipVesselIndex < 0 || skipVesselIndex >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(skipVesselIndex));
+        AdvanceRailsCore(deltaTime, maxStep, skipVesselIndex);
+    }
+
+    private void AdvanceRailsCore(double deltaTime, double maxStep, int? skipVesselIndex)
     {
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
@@ -110,6 +135,9 @@ public sealed class World
 
         for (var i = 0; i < _vessels.Count; i++)
         {
+            if (skipVesselIndex is int skip && i == skip)
+                continue;
+
             var entry = _vessels[i];
             var advanced = RailsPropagator.Propagate(
                 entry.Vessel,

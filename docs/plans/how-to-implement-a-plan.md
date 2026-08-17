@@ -9,6 +9,7 @@ This document describes the end-to-end workflow for going from an idea to a merg
 - **You write the plan, not the code.** Plans describe *what* needs to happen — files, methods, dependencies, acceptance criteria. No inline code snippets unless absolutely necessary (e.g., a math formula or API signature). This keeps the plan cheap to produce.
 - **Lesser models do the grunt work.** Once a plan exists, hand it off to a cheaper model that focuses on producing correct, idiomatic code against existing conventions. The plan tells them exactly where and what to touch.
 - **Stop points are sacred.** You stop after creating the plan. The lesser model stops before committing. Merging only happens on explicit command. This gives you full control at every stage and prevents accidental changes to the repository.
+- **Unity scripts are C# 9.** Anything under `unity/Assets/` must compile as C# 9 (`with` on structs, file-scoped namespaces, `global using`, raw strings are illegal). `sim/`/`data/` may use modern C#; they reach Unity only as netstandard2.1 plugin DLLs. See `unity/README.md` and `CLAUDE.md`.
 
 ---
 

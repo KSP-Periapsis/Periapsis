@@ -33,7 +33,7 @@ namespace Periapsis.UnityIntegration
         private readonly HashSet<string> _failedParts = new HashSet<string>();
 
         /// <summary>
-        /// Fallback placeholder cubes used when PartRegistry is unavailable or a part
+        /// Fallback placeholders used when PartRegistry is unavailable or a part
         /// cannot be loaded.  We own these and destroy them when vessels disappear.
         /// </summary>
         private readonly List<Transform> _fallbackVessels = new List<Transform>();
@@ -98,11 +98,8 @@ namespace Periapsis.UnityIntegration
                 // Check if we already have a part loaded for this vessel
                 if (_vesselParts.TryGetValue(i, out var existingPart) && existingPart != null)
                 {
-                    // Just reposition the existing part
-                    existingPart.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
-                    existingPart.transform.localRotation = Quaternion.LookRotation(
-                        SimToUnityDir(vessel.CameraLocalForward),
-                        SimToUnityDir(vessel.CameraLocalUp));
+                    // Just reposition the existing part (same Factor + Y↔Z as bodies).
+                    PosePart(existingPart.transform, vessel, meshMetres: 1f, vesselIndex: i);
                     continue;
                 }
 
@@ -155,12 +152,9 @@ namespace Periapsis.UnityIntegration
 
                         // Marks the loaded part double-click-focusable (SolarSystemCamera
                         // finds it by screen-space position, not a collider — see FocusTarget).
-                        FocusTarget.EnsureOn(go, bodyId: -1);
+                        FocusTarget.EnsureOn(go, bodyId: -1, vesselIndex: i);
 
-                        go.transform.localPosition = SimToUnity(vessel.CameraLocalPosition);
-                        go.transform.localRotation = Quaternion.LookRotation(
-                            SimToUnityDir(vessel.CameraLocalForward),
-                            SimToUnityDir(vessel.CameraLocalUp));
+                        PosePart(go.transform, vessel, meshMetres: 1f, vesselIndex: i);
                         continue;
                     }
                     else
@@ -196,7 +190,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Ensures a fallback cyan cube exists at index <paramref name="i"/> and
+        /// Ensures a fallback cylinder exists at index <paramref name="i"/> and
         /// positions it according to the vessel snapshot.
         /// </summary>
         private void EnsureFallback(int i, RenderVesselSnapshot vessel)
@@ -208,28 +202,12 @@ namespace Periapsis.UnityIntegration
             var t = _fallbackVessels[i];
             if (t == null)
             {
-                var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                go.name = $"Vessel_{i}_fallback";
-                go.transform.SetParent(transform, worldPositionStays: true);
-
-                var renderer = go.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.material.color = Color.cyan;
-
-                // Marks this fallback cube double-click-focusable (SolarSystemCamera finds it
-                // by screen-space position, not a collider — see FocusTarget).
-                FocusTarget.EnsureOn(go, bodyId: -1);
-
-                go.transform.localScale = Vector3.one * 2f;
-
-                t = go.transform;
+                t = VesselDisplay.CreatePlaceholder(
+                    transform, i, "Vessel_" + i + "_fallback");
                 _fallbackVessels[i] = t;
             }
 
-            t.localPosition = SimToUnity(vessel.CameraLocalPosition);
-            t.localRotation = Quaternion.LookRotation(
-                SimToUnityDir(vessel.CameraLocalForward),
-                SimToUnityDir(vessel.CameraLocalUp));
+            PosePart(t, vessel, meshMetres: VesselDisplay.PlaceholderMetres, vesselIndex: i);
         }
 
         /// <summary>
@@ -268,7 +246,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Destroys fallback cubes for vessel indices no longer present.
+        /// Destroys fallback placeholders for vessel indices no longer present.
         /// </summary>
         private void RemoveStaleFallbacks(HashSet<int> seen)
         {
@@ -283,19 +261,55 @@ namespace Periapsis.UnityIntegration
         }
 
         // ------------------------------------------------------------------
-        // Coordinate conversion (same as PlaceholderRenderer)
+        // Pose / scale (same DisplayScale as bodies — Factor + Y↔Z)
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// Sim camera-local vectors are inertial-frame (translated, not rotated): the orbital
-        /// reference plane is X-Y and Z is the orbit normal (standard astrodynamics convention,
-        /// see TwoBody.RotatePerifocalToInertial). Unity is Y-up, so Y and Z swap here — without
-        /// this, a near-zero-inclination orbit that the sim keeps flat in its own X-Y plane
-        /// stands up on edge in Unity instead of lying in the horizontal plane.
+        /// Apply camera-local pose and mesh scale for a vessel.
+        /// Position: Y↔Z then <see cref="DisplayScale.SimToDisplay"/> (× Factor).
+        /// Rotation: Y↔Z directions only (no Factor).
+        /// Scale: mesh extent in metres × Factor so a 1 m mesh is Factor display units.
         /// </summary>
-        private static Vector3 SimToUnity(Periapsis.Sim.Math.Float3 f) =>
-            new Vector3(f.X, f.Z, f.Y);
+        private void PosePart(Transform t, RenderVesselSnapshot vessel, float meshMetres, int vesselIndex)
+        {
+            var world = _host != null ? _host.Session?.World : null;
+            var origin = _host != null && _host.LastFrame != null
+                ? _host.LastFrame.CameraOriginInertial
+                : default;
+            var cache = new Dictionary<int, UnityEngine.Vector3>(1);
+            t.localPosition = world != null
+                ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
+                : CameraLocalToDisplay(vessel.CameraLocalPosition);
+            t.localRotation = Quaternion.LookRotation(
+                SimToUnityDir(vessel.CameraLocalForward),
+                SimToUnityDir(vessel.CameraLocalUp));
 
+            var cam = GetComponent<SolarSystemCamera>();
+            var bodyRenderer = GetComponent<BodyRenderer>();
+            var cameraDistance = cam != null ? cam.distance : float.MaxValue;
+            var bodyRadius = cam != null ? cam.FocusedBodyDisplayRadius : 0f;
+            var closeMul = bodyRenderer != null ? bodyRenderer.closeLodMultiplier : 15f;
+            var soiMul = bodyRenderer != null ? bodyRenderer.soiLodMultiplier : 100f;
+            var maxDist = bodyRenderer != null ? bodyRenderer.maxExaggerationDistance : 3000f;
+            var tier = BodyRenderer.ComputeTier(cameraDistance, bodyRadius, closeMul, soiMul);
+            var focused = cam != null && cam.focusVesselIndex == vesselIndex;
+            var scale = VesselDisplay.DisplayScaleUniform(
+                meshMetres, cameraDistance, focused, tier, maxDist);
+            t.gameObject.SetActive(scale > 0f);
+            if (scale > 0f)
+                t.localScale = Vector3.one * scale;
+        }
+
+        /// <summary>
+        /// Camera-local metres → display position: Y↔Z (sim Z-up → Unity Y-up) then Factor.
+        /// Same convention as <see cref="DisplayScale.GetBodyDisplayPosition"/> / orbit samples.
+        /// </summary>
+        private static Vector3 CameraLocalToDisplay(Periapsis.Sim.Math.Float3 f) =>
+            DisplayScale.SimToDisplay(new Vector3(f.X, f.Z, f.Y));
+
+        /// <summary>
+        /// Direction only: Y↔Z swap and normalize. Do not scale by Factor.
+        /// </summary>
         private static Vector3 SimToUnityDir(Periapsis.Sim.Math.Float3 f)
         {
             var v = new Vector3(f.X, f.Z, f.Y);

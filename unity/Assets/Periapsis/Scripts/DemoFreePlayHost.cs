@@ -3,7 +3,10 @@
 #pragma warning disable CS8632
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Time;
 using Periapsis.Data.Scene;
 
 namespace Periapsis.UnityIntegration
@@ -30,8 +33,14 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Max sim steps per frame (prevents spiral of death).")]
         public int maxStepsPerFrame = 10;
 
-        [Tooltip("Time scale multiplier (1 = real-time, >1 accelerates sim).")]
+        [Tooltip("1 = real-time. 1–5× may run physics; 10–1000× is on-rails Kepler only.")]
         public float timeScale = 1f;
+
+        [Tooltip("Throttle ramp per second (Shift / Ctrl).")]
+        public float throttleRampPerSecond = 1f;
+
+        [Tooltip("Pitch / yaw / roll rate while a key is held, degrees per second.")]
+        public float attitudeRateDegrees = 45f;
 
         [Header("Demo")]
         [Tooltip("Body id for the primary orbit (default 5 = the home body in stock, 2 = demo planet).")]
@@ -115,6 +124,7 @@ namespace Periapsis.UnityIntegration
                 altitudeAboveSurface: altitudeMetres,
                 bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName,
                 bodiesConfigText: stockConfigText);
+            Session.UnlimitedPropellant = true;
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
         }
@@ -234,50 +244,152 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null) return;
 
-            // Capture pre-step UT + body positions for interpolation.
+            // Capture pre-step UT + body/vessel inertial positions for interpolation.
+            // Doubles, not float32: solar-system metres (~1e10) lose kilometres in a float.
             var prevUt = Session.UniversalTime;
-            var prevPosData = new float[Session.World.Bodies.Count * 3];
-            var idx = 0;
-            foreach (var kv in Session.World.BodyPositions)
-            {
-                prevPosData[idx++] = (float)kv.Value.X;
-                prevPosData[idx++] = (float)kv.Value.Y;
-                prevPosData[idx++] = (float)kv.Value.Z;
-            }
+            var prevBodies = SnapshotBodyPositions(Session);
+            var prevVessels = SnapshotVesselInertial(Session);
+
+            var solarCam = GetComponent<SolarSystemCamera>();
+            HandleWarpKeys();
+            ApplyFlightInput(solarCam);
 
             // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
-            Session.Step(Time.deltaTime * timeScale);
+            Session.Step(Time.deltaTime * timeScale, timeScale);
             var stepDt = Session.UniversalTime - prevUt;
 
-            // Use SolarSystemCamera origin if available, else default (primary vessel).
-            // COMPUTED AFTER STEP so it matches the time of the interpolated positions.
-            var solarCam = GetComponent<SolarSystemCamera>();
-            var origin = solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null;
-            LastFrame = Session.CaptureFrame(origin);
+            var currVessels = SnapshotVesselInertial(Session);
 
-            // Build previous-frame position dictionary using float precision.
-            var prevDict = new Dictionary<int, Periapsis.Sim.Math.Vec3>(Session.World.Bodies.Count);
-            idx = 0;
-            var bodies = Session.World.Bodies;
-            for (var i = 0; i < bodies.Count; i++)
+            // Pin InterpolatedOrigin to the focused entity from the SAME mixed snapshot.
+            // Craft focus must not use LodFocusBodyId (that stacked the craft on Kerbin).
+            // It also must not fall back to last LateUpdate's CameraOriginInertial — that
+            // is one step behind, so the craft sat at (current − previous) while the
+            // camera looked at Unity 0. Zoomed in, that is a visible jump even at 1×.
+            var interpBodyId = (solarCam != null && !solarCam.HasCraftFocus)
+                ? solarCam.LodFocusBodyId
+                : -1;
+            var interpVessel = (solarCam != null && solarCam.HasCraftFocus)
+                ? solarCam.focusVesselIndex
+                : -1;
+            DisplayScale.InitInterpolation(prevUt, Session.UniversalTime, stepDt,
+                prevBodies,
+                Session.World.BodyPositions,
+                interpBodyId,
+                prevVessels,
+                currVessels,
+                interpVessel);
+
+            // Capture after interpolation so LastFrame shares InterpolatedOrigin.
+            var origin = DisplayScale.InterpolatedOrigin
+                ?? (solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null);
+            LastFrame = Session.CaptureFrame(origin);
+        }
+
+        static Dictionary<int, Periapsis.Sim.Math.Vec3> SnapshotBodyPositions(DemoFreePlaySession session)
+        {
+            var src = session.World.BodyPositions;
+            var copy = new Dictionary<int, Periapsis.Sim.Math.Vec3>(src.Count);
+            foreach (var kv in src)
+                copy[kv.Key] = kv.Value;
+            return copy;
+        }
+
+        static Dictionary<int, Periapsis.Sim.Math.Vec3> SnapshotVesselInertial(DemoFreePlaySession session)
+        {
+            var world = session.World;
+            var copy = new Dictionary<int, Periapsis.Sim.Math.Vec3>(world.Vessels.Count);
+            for (var i = 0; i < world.Vessels.Count; i++)
             {
-                var id = bodies[i].Id;
-                if (prevPosData.Length > idx && id >= 0)
-                    prevDict[id] = new Periapsis.Sim.Math.Vec3(
-                        prevPosData[idx],
-                        prevPosData[idx + 1],
-                        prevPosData[idx + 2]);
-                idx += 3;
+                copy[i] = SimPresentationAdapter.VesselInertialPosition(
+                    world, world.Vessels[i].Vessel);
+            }
+            return copy;
+        }
+
+        /// <summary>
+        /// Plan 010 S7: original-game default flight keys, only while a craft is focused.
+        /// Session primary is vessel 0 — burns apply only when that craft is focused.
+        /// </summary>
+        private void ApplyFlightInput(SolarSystemCamera solarCam)
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null || Session == null) return;
+
+            var canBurn = solarCam != null && solarCam.focusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
+            var prev = Session.CurrentControls;
+            if (!canBurn)
+            {
+                Session.SetControls(new FlightControls(0, prev.Attitude));
+                return;
             }
 
-            // Initialize interpolation for smooth motion between steps.
-            // Pass focusBodyId so DisplayScale can resolve InterpolatedOrigin
-            // from the same interpolated snapshot, preventing origin/body drift.
-            var focusBodyId = solarCam != null ? solarCam.focusBodyId : -1;
-            DisplayScale.InitInterpolation(prevUt, Session.UniversalTime, stepDt,
-                prevDict,
-                Session.World.BodyPositions,
-                focusBodyId);
+            var throttle = prev.Throttle;
+            var dt = Time.deltaTime;
+            if (keyboard.leftShiftKey.isPressed)
+                throttle += throttleRampPerSecond * dt;
+            if (keyboard.leftCtrlKey.isPressed)
+                throttle -= throttleRampPerSecond * dt;
+            if (keyboard.zKey.wasPressedThisFrame)
+                throttle = 1;
+            if (keyboard.xKey.wasPressedThisFrame)
+                throttle = 0;
+            if (throttle < 0) throttle = 0;
+            if (throttle > 1) throttle = 1;
+
+            var rate = attitudeRateDegrees * Mathf.Deg2Rad;
+            // W = nose down (positive pitch about +right), S = nose up.
+            var pitch = 0.0;
+            if (keyboard.wKey.isPressed) pitch += rate;
+            if (keyboard.sKey.isPressed) pitch -= rate;
+            var yaw = 0.0;
+            if (keyboard.dKey.isPressed) yaw += rate;
+            if (keyboard.aKey.isPressed) yaw -= rate;
+            var roll = 0.0;
+            if (keyboard.eKey.isPressed) roll += rate;
+            if (keyboard.qKey.isPressed) roll -= rate;
+
+            Session.SetControls(new FlightControls(
+                throttle,
+                prev.Attitude,
+                pitch,
+                yaw,
+                roll,
+                StageRequested: keyboard.spaceKey.wasPressedThisFrame));
+        }
+
+        /// <summary>
+        /// Original-game warp keys: . faster, , slower, / reset.
+        /// Ladder is <see cref="TimeWarp.Steps"/> (1–5 physics, 10–1000 rails).
+        /// Independent of craft focus.
+        /// </summary>
+        private void HandleWarpKeys()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+
+            var up = Pressed(keyboard, Key.Period) || Pressed(keyboard, Key.NumpadPeriod);
+            var down = Pressed(keyboard, Key.Comma);
+            var reset = Pressed(keyboard, Key.Slash) || Pressed(keyboard, Key.NumpadDivide);
+            if (!up && !down && !reset) return;
+
+            if (reset)
+            {
+                timeScale = 1f;
+                return;
+            }
+
+            var i = TimeWarp.StepIndex(timeScale);
+            if (up)
+                i = Mathf.Min(TimeWarp.Steps.Length - 1, i + 1);
+            if (down)
+                i = Mathf.Max(0, i - 1);
+            timeScale = (float)TimeWarp.Steps[i];
+        }
+
+        static bool Pressed(Keyboard keyboard, Key key)
+        {
+            var control = keyboard[key];
+            return control != null && control.wasPressedThisFrame;
         }
     }
 }

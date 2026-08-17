@@ -5,22 +5,21 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Marks a GameObject as double-click-focusable by SolarSystemCamera. Found via a
     /// screen-space nearest search (see SolarSystemCamera.TryFocusAt), not a 3D physics
-    /// raycast — a small or distant object (the Moon, from the default zoomed-out view, is
-    /// only a handful of pixels across) is impractical to hit precisely against its true
-    /// collider size, whereas comparing screen-projected positions scales correctly
-    /// regardless of an object's real size or distance. No collider needed.
-    /// <see cref="bodyId"/> matches SolarSystemCamera.focusBodyId's convention: &gt;= 0
-    /// focuses that body, -1 focuses the primary vessel.
+    /// raycast. No collider needed.
+    /// bodyId >= 0 focuses that body. vesselIndex >= 0 focuses that craft (takes precedence).
     /// </summary>
     public class FocusTarget : MonoBehaviour
     {
         public int bodyId = -1;
+        public int vesselIndex = -1;
 
         /// <summary>Adds a FocusTarget if not already present. Safe to call every frame.</summary>
-        public static void EnsureOn(GameObject go, int bodyId)
+        public static void EnsureOn(GameObject go, int bodyId, int vesselIndex = -1)
         {
             if (go.GetComponent<FocusTarget>() != null) return;
-            go.AddComponent<FocusTarget>().bodyId = bodyId;
+            var t = go.AddComponent<FocusTarget>();
+            t.bodyId = bodyId;
+            t.vesselIndex = vesselIndex;
         }
     }
 }

@@ -25,6 +25,53 @@ public class TimeWarpTests
     }
 
     [Fact]
+    public void Physics_warp_rate_1_and_5_ok()
+    {
+        TimeWarp.ValidatePhysicsRate(1.0);
+        TimeWarp.ValidatePhysicsRate(5.0);
+        Assert.Equal(1.0, TimeWarp.EffectiveDeltaTimePhysics(1.0, 1.0), precision: 12);
+        Assert.Equal(5.0, TimeWarp.EffectiveDeltaTimePhysics(1.0, 5.0), precision: 12);
+        Assert.Equal(2.5, TimeWarp.EffectiveDeltaTimePhysics(0.5, 5.0), precision: 12);
+    }
+
+    [Fact]
+    public void Physics_warp_rate_6_throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidatePhysicsRate(6.0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.EffectiveDeltaTimePhysics(1.0, 6.0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidatePhysicsRate(0.5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.EffectiveDeltaTimePhysics(0, 1.0));
+    }
+
+    [Fact]
+    public void Steps_ladder_physics_then_rails()
+    {
+        Assert.Equal(new[] { 1.0, 2.0, 3.0, 4.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0 },
+            TimeWarp.Steps);
+        Assert.True(TimeWarp.AllowsPhysics(1));
+        Assert.True(TimeWarp.AllowsPhysics(5));
+        Assert.False(TimeWarp.AllowsPhysics(10));
+        Assert.False(TimeWarp.AllowsPhysics(1000));
+        Assert.False(TimeWarp.AllowsPhysics(0.5));
+        Assert.Equal(0, TimeWarp.StepIndex(1));
+        Assert.Equal(4, TimeWarp.StepIndex(5));
+        Assert.Equal(5, TimeWarp.StepIndex(10));
+        Assert.Equal(TimeWarp.Steps.Length - 1, TimeWarp.StepIndex(1000));
+    }
+
+    [Fact]
+    public void Rails_MaxRate_still_accepts_large_values()
+    {
+        TimeWarp.ValidateRate(10.0);
+        TimeWarp.ValidateRate(60.0);
+        TimeWarp.ValidateRate(TimeWarp.MaxRate);
+        Assert.Equal(60.0, TimeWarp.EffectiveDeltaTime(1.0, 60.0), precision: 12);
+        Assert.Equal(1e6, TimeWarp.EffectiveDeltaTime(1.0, TimeWarp.MaxRate), precision: 6);
+        // Large rails rates remain invalid for physics.
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimeWarp.ValidatePhysicsRate(10.0));
+    }
+
+    [Fact]
     public void Headless_warp_advances_ut_by_dt_times_rate()
     {
         var w1 = HeadlessSession.Create(preferDemoCraft: true, warpRate: 1);
