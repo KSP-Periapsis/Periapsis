@@ -499,7 +499,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
 | [x] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials. **Confirmed in the product repo**: `.mu`/config/craft parsing is corpus-validated (this workshop); a real stock part renders with real geometry, texture, and material in `PartsViewer`/`FreePlay` (`PartLoader`→`MeshConverter`→`TextureLoader`/`MaterialBuilder`), 515 tests passing |
 | [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**: `.craft` document parsing, dry/wet-mass estimate, and attachment-node data exist (`data/Craft`, `data/Parts`), but there is no editor UI to assemble a craft interactively, and Unity's `PartVesselRenderer` currently renders only a vessel's root part, not a multi-part assembly |
-| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **The sim itself already does this end-to-end, headlessly** — `tools/Headless` supports surface/pad spawn, staged ascent under atmosphere/drag, orbit insertion, time-warp, multi-body SOI transitions, docking, and save/load, all via CLI flags. **An interactive, Unity-rendered version has now landed** (`docs/plans/010-interactive-flight.md`, squash-merged 2026-08-17): a focused craft can be flown with the keyboard (throttle, attitude, stage, physics warp ≤5×) against real sim physics, `Tab`/`[`/`]` cycle focus across bodies and crafts with no burn unless a craft is focused, the craft sits on the same `DisplayScale` Factor as bodies with a screen-size floor so it's findable near a planet, and the orbit line is a thin pixel-width stroke that reshapes live off a burn and clips at the first SOI crossing instead of a full-period Keplerian loop (sections S1–S5, S7, S9 of the plan; 530 tests green). **Still open**: S6 — raising `Factor` for a genuinely readable close-up part mesh (currently a placeholder/exaggerated-only mesh goes to near-zero scale up close, which visibly shades black — a real-model verification is pending anyway) — and S8, lifting off from a landed standstill (optional in the plan, not attempted) |
+| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **The sim itself already does this end-to-end, headlessly** — `tools/Headless` supports surface/pad spawn, staged ascent under atmosphere/drag, orbit insertion, time-warp, multi-body SOI transitions, docking, and save/load, all via CLI flags. **What's missing is an interactive, Unity-rendered version of the same thing**: no flight scene connects a real rendered part to real physics/thrust under player control yet — bridging the existing sim and the existing single-part rendering is the natural next step (see `10` §1.3's terrain note and the walking-character precedent in `docs/plans/007`) |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
 | [ ] **M6** | Modding | Published API, working example mod, config patching |
@@ -620,3 +620,38 @@ The legitimate channel for everything the data files don't state. Runs continuou
 - [x] 22. **Implement harness v0** — `cfg`+`craft`+`mu` against `--root` (`13`). **Done and then some** —
       `tools/Validate` (confirmed in the product repo) covers `cfg`/`craft`/`sfs`/`loadmeta`/`tex-ref`/`mu`/
       `mu-mesh`/`mu-obj` against `--root`, with preset mode groups including an explicit `m1-gate`.
+- [x] 23. **Ground facilities and the launch spawn transform** — **new `17-ksc-facility-data.md`**. The chain
+      from a celestial body to a concrete launch-pad spawn transform is closed and every link evidenced.
+      Two distinct placement mechanisms decoded: a `float32` **surface direction vector** at offset
+      `customLen − 256` in the static-surface-object component (present on **44 of 45** instances corpus-wide;
+      vector magnitude within ±1.2 % of the owning body's independently-derived radius (`15` §4) on **26 of 29**
+      non-template instances and **exactly equal** on 4 — 600,000 / 500,000 / 210,000 / 138,000); and
+      **(latitude, longitude, altitude) as three `float64`s** in the launch-site component (**22 of 24**
+      instances, both exclusions individually explained, and cross-file duplicate records agreeing on lat/lon
+      for **4 of 4** sites). The `float64` triple is confirmed by an oracle needing no external input: one site
+      also carries a Unity `Transform` position, and the two mechanisms agree to **1.0 mm** in altitude and to
+      **7 decimal places** in longitude (`17` §4.2) — which simultaneously fixes the body-fixed axis convention
+      (`y` polar, longitude `atan2(z, x)`, altitude from the datum radius). Facility structure is exhaustively
+      closed: **33 of 33** upgrade-tier building prefabs, reached two independent ways (name pattern, and the
+      reference graph 9 facilities × 3 + `FlagPole` 3 + `Crawlerway` 3) with **zero** prefabs on either side the
+      other misses; facility nodes at fixed metre positions with **10 of 11** on one `y = 24.8` plateau; spawn
+      markers on **6 of 33** tier prefabs, being exactly the 3 pad tiers and the 3 runway tiers, corroborated
+      independently by those being the only two facilities sharing a component type in the `level5` scene.
+      **The headline consequence is a negative result and it changes work estimates: ground-facility geometry is
+      scene-baked Unity `Mesh` data, not the `.mu` container of `02`.** `702 of 702` `.mu` files partitioned by
+      directory, **0** facility models; **0 of 337** distinct facility `Mesh` names match any `.mu` basename;
+      geometry is **578** in-file `Mesh` references (+37 external, +1 null = 616 `MeshFilter`s, fully accounted)
+      totalling 22.3 MB. Per-building data is real, not decorative-only: **76** destructible-structure
+      components paired **76 : 76** with wreck spawners, and 425 `MeshCollider` / 173 `BoxCollider` /
+      73 `CapsuleCollider` across the 33 prefabs.
+- [ ] 24. **Unity `Mesh` (`classId 43`) on-disk layout** — **now the top data-layer blocker for rendering the
+      ground facilities**, promoted by item 23's negative result: the `.mu` reader does not reach them. Known
+      shape rather than a research gamble (public type-tree for `2019.4.18f1`, the same source `14` §7.5/§7.9
+      used), but a large class — channel-packed vertex data, submesh table, `StreamingInfo` like `Texture2D`'s.
+      Probably its own document rather than an addition to `14`. `17` §10 item 1.
+- [ ] 25. **Two coordinate readings settle the space-centre frame's compass orientation** (`17` §7.3, §10
+      item 2). The launch-pad geodetic position is `[P]` only because "local `+x` is east" is assumed; the
+      composed value (−0.096910°, −74.557605°) agrees with the reference implementation's own readout to about a
+      metre in longitude, but that is a community-aggregated figure, not a measurement this project has taken.
+      Belongs in `observations/QUEUE.md` alongside `14` §8 item 12's texel-to-metres question — both are
+      "fly there and read the instrument" tasks, not further scanning.

@@ -77,6 +77,13 @@ static class Types
         {28,"Texture2D"},{33,"MeshFilter"},{43,"Mesh"},{48,"Shader"},{83,"AudioClip"},
         {114,"MonoBehaviour"},{115,"MonoScript"},{128,"Font"},{142,"AssetBundle"},
         {156,"TerrainData"},{213,"Sprite"},{224,"RectTransform"},
+        // Added for doc 17: the collider/animation/renderer classes that actually occur in the
+        // ground-facility subtrees. Same provenance as the rows above -- Unity's public Class ID
+        // Reference, not this corpus, hence [P] in the document until independently corroborated.
+        {20,"Camera"},{49,"TextAsset"},{54,"Rigidbody"},{64,"MeshCollider"},{65,"BoxCollider"},
+        {74,"AnimationClip"},{81,"AudioListener"},{82,"AudioSource"},{95,"Animator"},{108,"Light"},
+        {111,"Animation"},{120,"LineRenderer"},{135,"SphereCollider"},{136,"CapsuleCollider"},
+        {137,"SkinnedMeshRenderer"},{198,"ParticleSystem"},{199,"ParticleSystemRenderer"},
     };
 }
 
@@ -90,6 +97,12 @@ static class Program
             Console.Error.WriteLine("  modes: header (default)  typeraw  objects  strings <needle>");
             Environment.Exit(2);
         }
+        // Every number this tool prints is evidence quoted in a specification, so formatting must not depend
+        // on the operator's machine locale -- on a Norwegian-locale host "-593738.2" printed as "-593738,2",
+        // which is indistinguishable from a two-component tuple in the tree output.
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+
         string target = args[0];
         string mode = args.Length > 1 ? args[1] : "header";
 
@@ -165,6 +178,17 @@ static class Program
             TransformMode.WalkChildren(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 3);
             return;
         }
+        if (mode == "latlonscan") { KscProbe.LatLonScan(files, args[2], args.Length > 3 ? double.Parse(args[3]) : 90, args.Length > 4 ? double.Parse(args[4]) : 180); return; }
+        if (mode == "sitecoords") { KscProbe.SiteCoords(files, args[2]); return; }
+        if (mode == "facilitymap") { KscProbe.FacilityMap(files, args[2]); return; }
+        if (mode == "radialscan") { KscProbe.RadialScan(files, args[2], args.Length > 3 ? double.Parse(args[3]) : 1e4, args.Length > 4 ? double.Parse(args[4]) : 1e7); return; }
+        if (mode == "facilitytally") { KscProbe.FacilityTally(files, args[2], args[3], !(args.Length > 4 && args[4] == "all")); return; }
+        if (mode == "numrange") { KscProbe.NumRange(files, double.Parse(args[2]), double.Parse(args[3]), args.Length > 4 && args[4] == "f32"); return; }
+        if (mode == "findgo") { KscProbe.FindGo(files, args[2], args.Length > 3 && args[3] == "exact"); return; }
+        if (mode == "subtree") { KscProbe.Subtree(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 16); return; }
+        if (mode == "worldpos") { KscProbe.WorldPos(files, args[2], long.Parse(args[3])); return; }
+        if (mode == "meshsizes") { KscProbe.MeshSizes(files, args[2], args.Length > 3 ? args[3] : ""); return; }
+        if (mode == "subtreembs") { KscProbe.SubtreeMbs(files, args[2], long.Parse(args[3])); return; }
         if (mode == "scanpptrpath")
         {
             int cid = int.Parse(args[2]);

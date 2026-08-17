@@ -6,6 +6,12 @@ class TransformInfo
     public ComponentRef GameObject = new();
     public List<ComponentRef> Children = new();
     public ComponentRef Father = new();
+    // m_LocalRotation (x,y,z,w) / m_LocalPosition (x,y,z) / m_LocalScale (x,y,z). Skipped by the hierarchy
+    // walkers that only need parent/child links, but required by doc 17's launch-site placement work, which
+    // has to compose a full TRS chain rather than just traverse it.
+    public float[] Rot = new float[4];
+    public float[] Pos = new float[3];
+    public float[] Scale = new float[3];
     public long ParseEnd = -1;
     public string? Error;
 }
@@ -21,9 +27,9 @@ static class TransformParser
             if (!r.Can(12)) { t.Error = "gameObject"; return t; }
             t.GameObject = new ComponentRef { FileId = r.I32(), PathId = r.I64() };
             if (!r.Can(16 + 12 + 12)) { t.Error = "rotation/position/scale"; return t; }
-            r.P += 16;   // m_LocalRotation (quaternion, 4 floats) -- not needed for hierarchy walking
-            r.P += 12;   // m_LocalPosition
-            r.P += 12;   // m_LocalScale
+            for (int i = 0; i < 4; i++) { t.Rot[i] = BitConverter.ToSingle(b, r.P); r.P += 4; }
+            for (int i = 0; i < 3; i++) { t.Pos[i] = BitConverter.ToSingle(b, r.P); r.P += 4; }
+            for (int i = 0; i < 3; i++) { t.Scale[i] = BitConverter.ToSingle(b, r.P); r.P += 4; }
             if (!r.Can(4)) { t.Error = "childrenCount"; return t; }
             int count = r.I32();
             if (count < 0 || count > 4096) { t.Error = "childrenCount-implausible"; return t; }
