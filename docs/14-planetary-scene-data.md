@@ -1398,6 +1398,16 @@ it immediately rather than re-deriving it.
     only.
 17. **The `+12` `flags` bitfield shared by every PQS sub-component** (§7.14.1) — seven observed values built
     from bits {2, 32, 64, 512}. Which bit means what is not derivable from the distribution alone.
+18. **Whether the scaled-space (distant-view) world compression is linear** — unstarted, but answerable from
+    data already in hand rather than from behaviour. §7.12 located every body's `m_Layer == 10` scaled-space
+    `GameObject`, `MeshRenderer`, `Material`, and textures; `15-celestial-body-data.md` §4 independently
+    decoded every body's real physical radius from a completely different component. Neither document has
+    yet read the scaled-space `GameObject`'s own `Transform.m_LocalScale` (`14` §7.9's layout) and divided it
+    by that body's real radius. If the ratio is the same constant across all 16 bodies, the compression is a
+    flat linear divisor; if it varies with body size or distance from the reference body, it is not. This is
+    a pure structural cross-check — the same oracle method §3.1/§4.2 of `17-ksc-facility-data.md` used for
+    the launch-site coordinates — and needs no behavioural observation, no community/modding knowledge, and
+    no code of any kind, only the two datasets this project has already independently produced.
 
 ---
 
