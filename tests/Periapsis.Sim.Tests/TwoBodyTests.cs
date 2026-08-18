@@ -145,6 +145,34 @@ public class TwoBodyTests
         AssertRelativeClose(expected.Velocity, atQuarter.Velocity, 1e-9);
     }
 
+    [Fact]
+    public void True_anomaly_sample_matches_elements_at_epoch_periapsis()
+    {
+        const double a = 13_599_840_256.0;
+        var el = new OrbitalElements(a, 0, 0, 0, 0, 0, 0, 1);
+        var fromNu = TwoBody.StateFromTrueAnomaly(Mu, el, 0);
+        var fromT = TwoBody.StateFromElements(Mu, el, 0);
+        AssertRelativeClose(fromT.Position, fromNu.Position, 1e-9);
+    }
+
+    [Fact]
+    public void Home_body_year_polyline_sagitta_is_below_a_body_radius_at_2048_samples()
+    {
+        // 128 equal-time samples on a ≈ 13.6e9 m leave a ~4100 km chord
+        // (several home-body diameters). 2048 must sit well inside R = 600 km.
+        const double a = 13_599_840_256.0;
+        const double muSun = 1.1723328e18;
+        var el = new OrbitalElements(a, 0, 0, 0, 0, 0, 0, 1);
+        const int n = 2048;
+        var p0 = TwoBody.StateFromTrueAnomaly(muSun, el, 0).Position;
+        var p1 = TwoBody.StateFromTrueAnomaly(muSun, el, 2 * System.Math.PI / n).Position;
+        var midNu = System.Math.PI / n;
+        var onEllipse = TwoBody.StateFromTrueAnomaly(muSun, el, midNu).Position;
+        var midChord = (p0 + p1) * 0.5;
+        var sagitta = (onEllipse - midChord).Magnitude;
+        Assert.True(sagitta < 80_000, $"sagitta {sagitta} m should be << 600 km");
+    }
+
     private static void AssertRelativeClose(Vec3 expected, Vec3 actual, double relTol)
     {
         var scale = System.Math.Max(expected.Magnitude, 1.0);

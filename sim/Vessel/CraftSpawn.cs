@@ -2,6 +2,7 @@ using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
@@ -145,8 +146,9 @@ public static class CraftSpawn
     public const double DefaultPadClearanceMetres = 2.0;
 
     /// <summary>
-    /// Free-play surface / pad spawn: place at <c>R + clearance</c> on +X in the body-centred frame,
-    /// velocity ≈ 0 (static pad). Rails elements are re-elementised from that state for bookkeeping;
+    /// Free-play surface / pad spawn: place at <paramref name="bodyFixedPosition"/>, or at
+    /// <c>R + clearance</c> on +X when that is omitted. Velocity ≈ 0 (static pad).
+    /// Rails elements are a circular-orbit bookkeeping set through that point;
     /// physics free-play should prefer continuous (r,v) over Kepler coast on the pad.
     /// </summary>
     public static CraftSpawnResult ToSurface(
@@ -158,7 +160,8 @@ public static class CraftSpawn
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        int currentStage = 0)
+        int currentStage = 0,
+        Vec3? bodyFixedPosition = null)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -190,21 +193,29 @@ public static class CraftSpawn
         var inventory = built.Inventory;
         var dryMass = built.DryMass;
 
-        // Toy pad: fixed point on +X, non-rotating body frame.
-        // Rails bookkeeping uses circular elements at pad radius (Kepler coast is not the pad model).
-        // Free-play physics uses SurfacePhysicsState (r = R+clearance, v = 0).
-        var radius = R + padClearanceMetres;
-        var elements = new OrbitalElements(
-            SemiMajorAxis: radius,
-            Eccentricity: 0,
-            Inclination: 0,
-            ArgumentOfPeriapsis: 0,
-            LongitudeOfAscendingNode: 0,
-            MeanAnomaly: 0,
-            Epoch: universalTime,
-            BodyRefId: body.Id);
+        // Default toy pad: fixed point on +X, non-rotating body frame. Explicit position
+        // uses the same circular bookkeeping fiction through that point instead.
+        // Free-play physics uses SurfacePhysicsState (v = 0).
+        RailsVessel vessel;
+        if (bodyFixedPosition is { } padPos)
+        {
+            vessel = CircularBookkeepingAt(body, padPos, universalTime, craft.Ship);
+        }
+        else
+        {
+            var radius = R + padClearanceMetres;
+            var elements = new OrbitalElements(
+                SemiMajorAxis: radius,
+                Eccentricity: 0,
+                Inclination: 0,
+                ArgumentOfPeriapsis: 0,
+                LongitudeOfAscendingNode: 0,
+                MeanAnomaly: 0,
+                Epoch: universalTime,
+                BodyRefId: body.Id);
+            vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
+        }
 
-        var vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
         return new CraftSpawnResult(
             vessel, inventory, dryMass, craft.Parts.Count, assembly, com, built.Warnings);
     }
@@ -219,22 +230,29 @@ public static class CraftSpawn
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        int currentStage = 0)
+        int currentStage = 0,
+        Vec3? bodyFixedPosition = null)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToSurface(
             craft, partCatalogue.ByName, body, universalTime, padClearanceMetres,
-            allowMissingParts, useAssemblyCom, resourceDensities, currentStage);
+            allowMissingParts, useAssemblyCom, resourceDensities, currentStage,
+            bodyFixedPosition);
     }
 
     /// <summary>
-    /// Continuous body-relative pad state (r = R+clearance on +X, v = 0) for physics free-play.
+    /// Continuous body-relative pad state for physics free-play.
+    /// Velocity is the surface velocity of a rotating body (<c>ω × r</c>), or
+    /// zero when the body has no rotation period. Default position is
+    /// <c>R + clearance</c> on +X; an explicit <paramref name="bodyFixedPosition"/>
+    /// wins when supplied.
     /// </summary>
     public static PhysicsState SurfacePhysicsState(
         BodyRecord body,
         double universalTime,
         double mass,
-        double padClearanceMetres = DefaultPadClearanceMetres)
+        double padClearanceMetres = DefaultPadClearanceMetres,
+        Vec3? bodyFixedPosition = null)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -245,12 +263,55 @@ public static class CraftSpawn
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
 
-        var radius = R + padClearanceMetres;
+        Vec3 position;
+        if (bodyFixedPosition is { } padPos)
+        {
+            if (padPos.SqrMagnitude == 0)
+                throw new ArgumentException("Pad position must be non-zero.", nameof(bodyFixedPosition));
+            position = padPos;
+        }
+        else
+        {
+            position = new Vec3(R + padClearanceMetres, 0, 0);
+        }
+
         return new PhysicsState(
             body.Id,
-            new Vec3(radius, 0, 0),
-            Vec3.Zero,
+            position,
+            BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod),
             universalTime,
             mass);
+    }
+
+    /// <summary>
+    /// Circular-orbit rails bookkeeping through <paramref name="bodyFixedPosition"/>.
+    /// Kepler coast is not the pad model — this exists so a World vessel has a valid
+    /// element set at that point when the true physics velocity is zero or radial
+    /// (which <see cref="TwoBody.ElementsFromState"/> rejects as h = 0).
+    /// </summary>
+    public static RailsVessel CircularBookkeepingAt(
+        BodyRecord body,
+        Vec3 bodyFixedPosition,
+        double universalTime,
+        string? name = null)
+    {
+        if (body.Mu <= 0)
+            throw new ArgumentException("Body μ must be > 0.", nameof(body));
+        var rMag = bodyFixedPosition.Magnitude;
+        if (rMag <= 0)
+            throw new ArgumentException("Pad position must be non-zero.", nameof(bodyFixedPosition));
+
+        // Prefer +Z as the orbit pole so a +X position recovers equatorial
+        // (inc = 0, LAN = 0, MA = 0) bookkeeping, matching ToSurface's default.
+        var pole = System.Math.Abs(Vec3.Dot(bodyFixedPosition / rMag, Vec3.UnitZ)) > 0.99
+            ? Vec3.UnitX
+            : Vec3.UnitZ;
+        var vDir = Vec3.Cross(pole, bodyFixedPosition);
+        if (vDir.SqrMagnitude == 0)
+            vDir = Vec3.UnitY;
+        var vCirc = System.Math.Sqrt(body.Mu / rMag);
+        var state = new StateVector(bodyFixedPosition, vDir.Normalized * vCirc);
+        var elements = TwoBody.ElementsFromState(body.Mu, state, universalTime, body.Id);
+        return new RailsVessel(body.Id, elements, universalTime, name);
     }
 }

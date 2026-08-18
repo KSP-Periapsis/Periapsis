@@ -124,6 +124,7 @@ namespace Periapsis.Editor
             // Default is real-time. Physics warp is 1–5×; 10–1000× is on-rails Kepler.
             host.timeScale = 1f;
             host.maxStepsPerFrame = 10;
+            host.spawnOnPad = true;
             simHostGo.AddComponent<BodyRenderer>();
             simHostGo.AddComponent<OrbitLineRenderer>();
 
@@ -146,6 +147,7 @@ namespace Periapsis.Editor
             // and SolarSystemCamera above are already handled — the runtime check is a no-op once this
             // scene has been rebuilt, and covers a scene that has not been.
             simHostGo.AddComponent<SurfaceModeController>();
+            simHostGo.AddComponent<LaunchPad>();
 
             simHostGo.AddComponent<DebugOverlay>();
 

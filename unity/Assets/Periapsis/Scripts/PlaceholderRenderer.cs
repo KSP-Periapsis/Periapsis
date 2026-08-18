@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -10,6 +11,7 @@ namespace Periapsis.UnityIntegration
     /// Body rendering is handled by <see cref="BodyRenderer"/>.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
+    [DefaultExecutionOrder(10)]
     public class PlaceholderRenderer : MonoBehaviour
     {
         private DemoFreePlayHost _host;
@@ -52,13 +54,21 @@ namespace Periapsis.UnityIntegration
             var origin = frame.CameraOriginInertial;
             var posCache = new Dictionary<int, UnityEngine.Vector3>(frame.Vessels.Count);
 
+            var session = _host.Session;
             for (var i = 0; i < frame.Vessels.Count; i++)
             {
                 var v = frame.Vessels[i];
                 var t = _vesselObjects[i];
-                t.localPosition = world != null
-                    ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
-                    : CameraLocalToDisplay(v.CameraLocalPosition);
+                var landed = session != null
+                    && i == DemoFreePlaySession.PrimaryVesselIndex
+                    && (session.IsLanded || session.IsCrashed)
+                    && TryAttachLanded(session, bodyRenderer, t);
+                if (!landed)
+                {
+                    t.localPosition = world != null
+                        ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
+                        : CameraLocalToDisplay(v.CameraLocalPosition);
+                }
                 t.localRotation = Quaternion.LookRotation(
                     SimToUnityDir(v.CameraLocalForward),
                     SimToUnityDir(v.CameraLocalUp));
@@ -69,6 +79,21 @@ namespace Periapsis.UnityIntegration
                 if (scale > 0f)
                     t.localScale = Vector3.one * scale;
             }
+        }
+
+        static bool TryAttachLanded(DemoFreePlaySession session, BodyRenderer bodyRenderer, Transform target)
+        {
+            if (bodyRenderer == null)
+                return false;
+            if (session.IsRestingOnPad)
+                return bodyRenderer.TryPlaceOnSessionPad(session, target, orientToSurface: false);
+            if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
+                return false;
+            if (body.EquatorialRadius is not double R || R <= 0)
+                return false;
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var bodyFixed = BodyFixedFrame.FromInertial(rel.Position, theta);
+            return bodyRenderer.TryPlaceOnBody(body.Id, bodyFixed, R, target, orientToSurface: false);
         }
 
         /// <summary>

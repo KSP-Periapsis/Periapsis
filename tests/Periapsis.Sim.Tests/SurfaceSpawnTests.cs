@@ -44,6 +44,36 @@ public class SurfaceSpawnTests
         var phys = CraftSpawn.SurfacePhysicsState(body, 0, spawn.WetMass);
         Assert.Equal(0, phys.Velocity.Magnitude, precision: 12);
         Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, phys.Position.Magnitude, precision: 12);
+        Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, phys.Position.X, precision: 12);
+        Assert.Equal(0, phys.Position.Y, precision: 12);
+        Assert.Equal(0, phys.Position.Z, precision: 12);
+    }
+
+    [Fact]
+    public void ToSurface_explicit_position_is_not_plus_x()
+    {
+        var bodies = BodyCatalogueConfig.Parse(File.ReadAllText(FindContent("demo-bodies.cfg")));
+        var body = bodies[2] with { ParentId = null };
+        var craft = CraftDocument.Parse(File.ReadAllText(FindContent("demo-craft.craft")));
+        var parts = PartCatalogue.FromText(File.ReadAllText(FindContent("demo-parts.cfg")));
+        var dens = CraftResourceBuilder.DensityMap(
+            ResourceDefinitionConfig.ParseAll(File.ReadAllText(FindContent("demo-resources.cfg"))));
+
+        var pad = new Periapsis.Sim.Math.Vec3(100_000, 200_000, 300_000);
+        var spawn = CraftSpawn.ToSurface(
+            craft, parts, body, universalTime: 0, resourceDensities: dens, bodyFixedPosition: pad);
+        var st = spawn.Vessel.RelativeState(body.Mu);
+        Assert.True(
+            (st.Position - pad).Magnitude < 1.0,
+            $"rails position should be at the explicit pad, got {st.Position}");
+        Assert.True(st.Position.X < pad.Magnitude * 0.9, "must not collapse onto +X");
+
+        var phys = CraftSpawn.SurfacePhysicsState(
+            body, 0, spawn.WetMass, bodyFixedPosition: pad);
+        Assert.Equal(0, phys.Velocity.Magnitude, precision: 12);
+        Assert.Equal(pad.X, phys.Position.X, precision: 12);
+        Assert.Equal(pad.Y, phys.Position.Y, precision: 12);
+        Assert.Equal(pad.Z, phys.Position.Z, precision: 12);
     }
 
     [Fact]

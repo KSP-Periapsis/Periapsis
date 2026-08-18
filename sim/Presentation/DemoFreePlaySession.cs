@@ -1,9 +1,11 @@
 using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
@@ -27,6 +29,25 @@ public sealed class DemoFreePlaySession
     public const double PhysicsMaxStep = 0.05;
     public const int PrimaryVesselIndex = 0;
 
+    /// <summary>
+    /// <c>LaunchPadLevel1</c> geodetic pad. docs/17-ksc-facility-data.md §7.3 [P]:
+    /// longitude assumes the space-centre frame's +x axis points east.
+    /// </summary>
+    public const double StockPadLatitudeDegrees = -0.096910;
+
+    /// <summary>docs/17-ksc-facility-data.md §7.3 [P].</summary>
+    public const double StockPadLongitudeDegrees = -74.557674;
+
+    /// <summary>Pad deck height above the paved plateau (docs/17 §7.2).</summary>
+    public const double StockPadHeightAbovePlateauMetres = 24.835;
+
+    /// <summary>
+    /// Max surface-relative speed (m/s) that still counts as a landing.
+    /// Above this, contact is a crash. ~80 m/s is a short hop or a braked
+    /// deorbit; leftover orbital speed is far above.
+    /// </summary>
+    public const double LandSpeedThresholdMetresPerSecond = 80.0;
+
     private FlightControls _controls;
     private FlightSession? _flight;
     private readonly SimpleThruster _thruster;
@@ -37,7 +58,12 @@ public sealed class DemoFreePlaySession
         string bodiesSource,
         string? craftSource,
         SimpleThruster thruster,
-        FlightControls controls)
+        FlightControls controls,
+        FlightSession? flight,
+        Vec3 padBodyFixedPosition,
+        int padBodyId,
+        bool spawnedOnPad,
+        BodyElevationSampler? elevationSampler)
     {
         World = world;
         DemoRoot = demoRoot;
@@ -45,6 +71,12 @@ public sealed class DemoFreePlaySession
         CraftSource = craftSource;
         _thruster = thruster;
         _controls = controls;
+        _flight = flight;
+        PadBodyFixedPosition = padBodyFixedPosition;
+        PadBodyId = padBodyId;
+        SpawnedOnPad = spawnedOnPad;
+        ElevationSampler = elevationSampler;
+        IsLanded = spawnedOnPad;
     }
 
     public SimWorld World { get; }
@@ -73,9 +105,213 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public bool UnlimitedPropellant { get; set; }
 
+    /// <summary>Resolved body-fixed pad point (stock coordinate or demo +X fallback).</summary>
+    public Vec3 PadBodyFixedPosition { get; }
+
+    /// <summary>
+    /// Pad location in the body-centred inertial frame at the current UT
+    /// (body-fixed point spun by <see cref="BodyRecord.RotationAngleAt"/>).
+    /// </summary>
+    public Vec3 CurrentPadInertialPosition
+    {
+        get
+        {
+            var body = FindBody(World, PadBodyId);
+            return BodyFixedFrame.ToInertial(
+                PadBodyFixedPosition, body.RotationAngleAt(UniversalTime));
+        }
+    }
+
+    /// <summary>Body the pad is attached to (the Create <c>bodyId</c>).</summary>
+    public int PadBodyId { get; }
+
+    /// <summary>True when this session's primary vessel was spawned on the pad.</summary>
+    public bool SpawnedOnPad { get; }
+
+    /// <summary>Home-body elevation reader when a stock catalogue supplied one; otherwise null.</summary>
+    public BodyElevationSampler? ElevationSampler { get; }
+
+    /// <summary>Parked on contact (pad or any surface) with <c>v = ω × r</c>.</summary>
+    public bool IsLanded { get; private set; }
+
+    /// <summary>Hit the surface faster than <see cref="LandSpeedThresholdMetresPerSecond"/>.</summary>
+    public bool IsCrashed { get; private set; }
+
+    /// <summary>
+    /// Player view / speed frame. Default <see cref="FlightViewMode.Auto"/> follows
+    /// periapsis vs the body's space line; <see cref="CycleViewMode"/> locks Surface,
+    /// Orbit, or Docking.
+    /// </summary>
+    public FlightViewMode ViewMode { get; private set; } = FlightViewMode.Auto;
+
+    /// <summary>
+    /// True while still on the launch pad (not a hop-land elsewhere).
+    /// Inertial velocity is the ground's spin (<c>ω × r</c>), not zero.
+    /// </summary>
+    public bool IsRestingOnPad =>
+        SpawnedOnPad
+        && IsLanded
+        && !IsCrashed
+        && _controls.Throttle == 0
+        && PrimaryPhysics is { } phys
+        && IsOnPadDeck(phys);
+
+    /// <summary>Configured vacuum thrust (N) at throttle 1. Independent of current throttle.</summary>
+    public double ThrustForceNewtons => _thruster.ThrustForceNewtons;
+
+    /// <summary>Live physics state of the primary vessel, or null when on rails.</summary>
+    public PhysicsState? PrimaryPhysics =>
+        _flight is { Mode: FlightMode.Physics, ActivePhysics: { } phys } ? phys : null;
+
+    /// <summary>
+    /// Body-relative (r, v) of the primary vessel: physics state when a physics session
+    /// is live (so a parked pad is v ≈ 0, not the fictional circular bookkeeping speed).
+    /// </summary>
+    public bool TryGetPrimaryRelativeState(out StateVector state, out BodyRecord body)
+    {
+        if (World.Vessels.Count > PrimaryVesselIndex)
+        {
+            if (PrimaryPhysics is { } phys)
+            {
+                body = FindBody(World, phys.DominantBodyId);
+                state = phys.RelativeState;
+                return true;
+            }
+
+            var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+            body = FindBody(World, vessel.DominantBodyId);
+            state = vessel.RelativeState(body.Mu);
+            return true;
+        }
+
+        state = default;
+        body = default;
+        return false;
+    }
+
+    /// <summary>
+    /// True while Auto would pick Surface: landed/crashed, or periapsis still at
+    /// or below this body's <see cref="SpaceBoundary"/>.
+    /// </summary>
+    public bool PrimaryUsesRadialCameraUp()
+    {
+        if (!TryGetPrimaryRelativeState(out var state, out var body))
+            return false;
+        return SpaceBoundary.UseRadialCameraUp(body, state, IsLanded || IsCrashed);
+    }
+
+    /// <summary>
+    /// Resolved view: Auto becomes Surface or Orbit; a locked mode is returned as-is.
+    /// Camera and (later) the navball should read this, not <see cref="ViewMode"/> raw.
+    /// </summary>
+    public FlightViewMode EffectiveViewMode
+    {
+        get
+        {
+            if (ViewMode != FlightViewMode.Auto)
+                return ViewMode;
+            return PrimaryUsesRadialCameraUp() ? FlightViewMode.Surface : FlightViewMode.Orbit;
+        }
+    }
+
+    /// <summary>Cycle Auto → Surface → Orbit → Docking (negative <paramref name="direction"/> reverses).</summary>
+    public void CycleViewMode(int direction = 1)
+    {
+        var next = ((int)ViewMode + direction) % 4;
+        if (next < 0)
+            next += 4;
+        ViewMode = (FlightViewMode)next;
+    }
+
+    /// <summary>Lock or return to Auto. Used by tests and a future UI control.</summary>
+    public void SetViewMode(FlightViewMode mode) => ViewMode = mode;
+
+    /// <summary>
+    /// Speed in the current view frame: surface-relative, orbital (inertial about
+    /// the attractor), or target-relative. Docking has no target yet, so it
+    /// reports orbital speed and <paramref name="hasTarget"/> is false — the
+    /// navball can swap this the moment a target exists.
+    /// </summary>
+    public bool TryGetPrimaryViewSpeed(out double speedMetresPerSecond, out bool hasTarget)
+    {
+        hasTarget = false;
+        speedMetresPerSecond = 0;
+        if (!TryGetPrimaryRelativeState(out var state, out var body))
+            return false;
+
+        switch (EffectiveViewMode)
+        {
+            case FlightViewMode.Surface:
+                var surface = BodyFixedFrame.SurfaceVelocity(state.Position, body.RotationPeriod);
+                speedMetresPerSecond = (state.Velocity - surface).Magnitude;
+                return true;
+            case FlightViewMode.Docking:
+                // No target vessel yet. Orbital speed is the honest fallback.
+                speedMetresPerSecond = state.Velocity.Magnitude;
+                return true;
+            default:
+                speedMetresPerSecond = state.Velocity.Magnitude;
+                return true;
+        }
+    }
+
+    /// <summary>
+    /// Sea-level altitude is <c>|r| − R</c> (the water plane / equatorial datum).
+    /// Radar altitude is <c>|r| − contact</c>, where contact is dry ground or sea
+    /// level, whichever is higher — so a pad on a coastal plateau does not read
+    /// as "140 m above ground" just because the ocean is next door.
+    /// </summary>
+    public bool TryGetPrimaryAltitudes(out double radarMetres, out double seaLevelMetres)
+    {
+        radarMetres = 0;
+        seaLevelMetres = 0;
+        if (!TryGetPrimaryRelativeState(out var state, out var body))
+            return false;
+        if (body.EquatorialRadius is not double R || R <= 0)
+        {
+            seaLevelMetres = state.Position.Magnitude;
+            radarMetres = seaLevelMetres;
+            return true;
+        }
+
+        seaLevelMetres = state.Position.Magnitude - R;
+        var bodyFixed = BodyFixedFrame.FromInertial(
+            state.Position, body.RotationAngleAt(UniversalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToSpherical(bodyFixed);
+        var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        radarMetres = state.Position.Magnitude - contact;
+        return true;
+    }
+
+    /// <summary>
+    /// Body-fixed pad position: stock <c>LaunchPadLevel1</c> coordinate when
+    /// <paramref name="stockCatalogue"/> is set, otherwise the toy +X point.
+    /// </summary>
+    public static Vec3 ResolvePadBodyFixedPosition(
+        BodyRecord body,
+        bool stockCatalogue,
+        BodyElevationSampler? elevationSampler = null)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new ArgumentException(
+                "ResolvePadBodyFixedPosition requires BodyRecord.EquatorialRadius > 0.",
+                nameof(body));
+
+        if (!stockCatalogue)
+            return new Vec3(R + CraftSpawn.DefaultPadClearanceMetres, 0, 0);
+
+        var lat = StockPadLatitudeDegrees * System.Math.PI / 180.0;
+        var lon = StockPadLongitudeDegrees * System.Math.PI / 180.0;
+        var ground = elevationSampler is null
+            ? R
+            : SurfaceQuery.GroundRadius(body, elevationSampler, lat, lon);
+        return BodyFixedFrame.ToCartesian(lat, lon, ground + StockPadHeightAbovePlateauMetres);
+    }
+
     /// <summary>
     /// Create a demo free-play world: circular orbit on <paramref name="bodyId"/> at
     /// <paramref name="altitudeAboveSurface"/> using demo craft when present, else a probe.
+    /// Pass <paramref name="spawnOnPad"/> to start parked at the resolved pad instead.
     /// </summary>
     public static DemoFreePlaySession Create(
         string? demoRoot = null,
@@ -84,7 +320,10 @@ public sealed class DemoFreePlaySession
         string? currentDirectory = null,
         string? assemblyBaseDirectory = null,
         string? bodiesFileName = null,
-        string? bodiesConfigText = null)
+        string? bodiesConfigText = null,
+        bool spawnOnPad = false,
+        bool stockCatalogue = false,
+        BodyElevationSampler? elevationSampler = null)
     {
         demoRoot ??= ContentRootResolver.ResolveDemoRoot(currentDirectory, assemblyBaseDirectory);
 
@@ -122,6 +361,7 @@ public sealed class DemoFreePlaySession
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue.");
 
         var body = bodies.First(b => b.Id == bodyId);
+        var padPosition = ResolvePadBodyFixedPosition(body, stockCatalogue, elevationSampler);
         var positions = HasAnyEphemeris(bodies)
             ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
             : BodyLayout.DemoLayout(bodies);
@@ -153,15 +393,25 @@ public sealed class DemoFreePlaySession
                 var assembly = CraftAssembly.Build(craft, parts);
                 var partNames = assembly.Parts.Select(p => p.PartName).ToList();
 
-                var spawn = CraftSpawn.ToCircularOrbit(
-                    craft,
-                    parts,
-                    body,
-                    altitudeAboveSurface,
-                    universalTime: 0,
-                    useAssemblyCom: true,
-                    resourceDensities: densities,
-                    currentStage: 1);
+                var spawn = spawnOnPad
+                    ? CraftSpawn.ToSurface(
+                        craft,
+                        parts,
+                        body,
+                        universalTime: 0,
+                        useAssemblyCom: true,
+                        resourceDensities: densities,
+                        currentStage: 1,
+                        bodyFixedPosition: padPosition)
+                    : CraftSpawn.ToCircularOrbit(
+                        craft,
+                        parts,
+                        body,
+                        altitudeAboveSurface,
+                        universalTime: 0,
+                        useAssemblyCom: true,
+                        resourceDensities: densities,
+                        currentStage: 1);
                 world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);
                 craftSource = craftPath;
 
@@ -173,18 +423,55 @@ public sealed class DemoFreePlaySession
         // Probe fallback when no craft files available
         if (world.Vessels.Count == 0)
         {
-            var R = body.EquatorialRadius ?? 600_000;
-            var radius = R + altitudeAboveSurface;
-            var elements = new OrbitalElements(radius, 0, 0, 0, 0, 0, 0, bodyId);
-            world.AddVessel(new RailsVessel(bodyId, elements, universalTime: 0, name: "DemoProbe"));
+            if (spawnOnPad)
+            {
+                var padRails = CraftSpawn.CircularBookkeepingAt(body, padPosition, 0, "DemoProbe");
+                world.AddVessel(padRails);
+            }
+            else
+            {
+                var R = body.EquatorialRadius ?? 600_000;
+                var radius = R + altitudeAboveSurface;
+                var elements = new Periapsis.Sim.Orbit.OrbitalElements(radius, 0, 0, 0, 0, 0, 0, bodyId);
+                world.AddVessel(new RailsVessel(bodyId, elements, universalTime: 0, name: "DemoProbe"));
+            }
         }
 
-        var controls = new FlightControls(0, SeedAttitude(world));
-        return new DemoFreePlaySession(world, demoRoot, bodiesSource, craftSource, thruster, controls);
+        FlightSession? flight = null;
+        if (spawnOnPad)
+        {
+            var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
+            var phys = CraftSpawn.SurfacePhysicsState(
+                body, universalTime: 0, mass, bodyFixedPosition: padPosition);
+            flight = FlightSession.FromPhysics(phys, name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
+        }
+
+        var controls = new FlightControls(0, SeedAttitude(world, flight?.ActivePhysics, spawnOnPad));
+        return new DemoFreePlaySession(
+            world, demoRoot, bodiesSource, craftSource, thruster, controls,
+            flight, padPosition, bodyId, spawnOnPad, elevationSampler);
     }
 
     /// <summary>Replace the commanded controls (consumed on the next <see cref="Step"/>).</summary>
-    public void SetControls(FlightControls controls) => _controls = controls;
+    public void SetControls(FlightControls controls)
+    {
+        if (IsCrashed)
+            _controls = controls with { Throttle = 0 };
+        else
+            _controls = controls;
+    }
+
+    /// <summary>Test/tool seam: replace the primary vessel's live physics state.</summary>
+    public void SetPrimaryPhysics(PhysicsState phys)
+    {
+        IsLanded = false;
+        IsCrashed = false;
+        var name = World.Vessels.Count > PrimaryVesselIndex
+            ? World.Vessels[PrimaryVesselIndex].Vessel.Name
+            : _flight?.Name;
+        _flight = FlightSession.FromPhysics(phys, _flight?.Policy, name);
+        CommitFlightToWorld();
+    }
 
     /// <summary>
     /// Advance by <paramref name="deltaTime"/> seconds (clamped ≥ 0).
@@ -214,18 +501,29 @@ public sealed class DemoFreePlaySession
             _controls = _controls with { StageRequested = false };
         }
 
+        if (IsCrashed)
+        {
+            HoldOnSurface(deltaTime);
+            return;
+        }
+
         if (railsOnly)
         {
-            DropPhysicsToRails();
-            World.AdvanceRails(deltaTime, RailsMaxStep);
+            if (IsLanded)
+            {
+                HoldOnSurface(deltaTime);
+                return;
+            }
+
+            AdvanceRailsCheckingContact(deltaTime);
             return;
         }
 
         var inPhysics = _flight is { Mode: FlightMode.Physics };
-        if (_controls.Throttle > 0 || inPhysics)
+        if (_controls.Throttle > 0 || inPhysics || IsLanded)
             StepPowered(deltaTime);
         else
-            World.AdvanceRails(deltaTime, RailsMaxStep);
+            AdvanceRailsCheckingContact(deltaTime);
     }
 
     /// <summary>
@@ -243,7 +541,7 @@ public sealed class DemoFreePlaySession
         if (World.Vessels.Count > PrimaryVesselIndex)
         {
             var body = FindBody(World, phys.DominantBodyId);
-            World.ReplaceVessel(PrimaryVesselIndex, phys.ToRails(body.Mu, _flight.Name));
+            World.ReplaceVessel(PrimaryVesselIndex, RailsFromPhysics(phys, body, _flight.Name));
         }
 
         _flight = null;
@@ -262,8 +560,25 @@ public sealed class DemoFreePlaySession
         }
 
         var entry = World.Vessels[PrimaryVesselIndex];
+        var utBefore = _flight?.ActivePhysics?.UniversalTime;
         if (entry.Inventory is not ResourceInventory inventory)
         {
+            if (_flight is { Mode: FlightMode.Physics })
+            {
+                var allowHandoff = CanHandoffFromSurface(_flight.ActivePhysics);
+                _flight = _flight.Advance(
+                    deltaTime,
+                    PhysicsMaxStep,
+                    World.Bodies,
+                    World.BodyPositions,
+                    extraAcceleration: Vec3.Zero,
+                    World.BodyVelocities,
+                    tryRailsHandoffWhenCoasting: allowHandoff);
+                ApplySurfaceHold(utBefore);
+                CommitFlightToWorld();
+                return;
+            }
+
             World.AdvanceRails(deltaTime, RailsMaxStep);
             return;
         }
@@ -272,6 +587,7 @@ public sealed class DemoFreePlaySession
             _flight = FlightSession.FromRails(entry.Vessel);
 
         var inventoryBefore = inventory;
+        var tryHandoff = CanHandoffFromSurface(_flight.ActivePhysics);
         (_flight, inventory) = _flight.AdvancePowered(
             deltaTime,
             PhysicsMaxStep,
@@ -281,11 +597,240 @@ public sealed class DemoFreePlaySession
             _thruster,
             _controls.Throttle,
             World.BodyVelocities,
-            tryRailsHandoffWhenCoasting: true,
+            tryRailsHandoffWhenCoasting: tryHandoff,
             atmosphere: null,
             thrustDirectionOverride: _controls.Forward);
 
         World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+
+        ApplySurfaceHold(utBefore);
+        CommitFlightToWorld();
+        World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+    }
+
+    private void HoldOnSurface(double deltaTime)
+    {
+        World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+        var utBefore = _flight?.ActivePhysics?.UniversalTime;
+        if (_flight?.ActivePhysics is { } parked)
+        {
+            _flight = FlightSession.FromPhysics(
+                parked with { UniversalTime = World.UniversalTime },
+                _flight.Policy,
+                _flight.Name);
+        }
+
+        ApplySurfaceHold(utBefore);
+        CommitFlightToWorld();
+    }
+
+    private void AdvanceRailsCheckingContact(double deltaTime)
+    {
+        if (_flight is { Mode: FlightMode.Physics })
+            DropPhysicsToRails();
+
+        var remaining = deltaTime;
+        while (remaining > 0 && !IsLanded && !IsCrashed)
+        {
+            var dt = remaining;
+            if (PrimaryWouldIntersectSurface())
+                dt = remaining < 1.0 ? remaining : 1.0;
+            var maxStep = dt < RailsMaxStep ? dt : RailsMaxStep;
+            if (maxStep <= 0)
+                break;
+            World.AdvanceRails(dt, maxStep);
+            remaining -= dt;
+            ApplySurfaceHold(previousUniversalTime: null);
+        }
+    }
+
+    private bool PrimaryWouldIntersectSurface()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return false;
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        var body = FindBody(World, vessel.DominantBodyId);
+        if (body.EquatorialRadius is not double R || R <= 0)
+            return false;
+        var el = vessel.Elements;
+        if (el.Eccentricity < 0)
+            return false;
+        var pe = TwoBody.PeriapsisRadius(el.SemiMajorAxis, el.Eccentricity);
+        return pe < R + 1_000;
+    }
+
+    /// <summary>
+    /// Clamp / land / crash against <see cref="SurfaceQuery.ContactRadius"/>.
+    /// The launch pad is a raised deck: while still on it, hold there instead of
+    /// the dirt 25 m below. Returns true if the vessel is now landed or crashed.
+    /// </summary>
+    private bool ApplySurfaceHold(double? previousUniversalTime)
+    {
+        if (IsCrashed)
+        {
+            if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
+                TryContactRadius(crashed, crashedBody, out var crashContact))
+                PinToRadius(crashed, crashedBody, crashContact, previousUniversalTime);
+            return true;
+        }
+
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return false;
+        if (!TryContactRadius(phys, body, out var contact))
+            return false;
+
+        var radius = phys.Position.Magnitude;
+        var onPadDeck = SpawnedOnPad && IsOnPadDeck(phys);
+
+        // Throttle must be allowed to leave a deck, but a powered descent that
+        // has already crossed contact is still a land / crash — otherwise the
+        // vessel tunnels through the body while the engine is open.
+        if (_controls.Throttle > 0 && radius >= contact)
+        {
+            var leaveRadius = onPadDeck ? PadBodyFixedPosition.Magnitude + 0.5 : contact + 0.5;
+            if (radius > leaveRadius)
+                IsLanded = false;
+            return IsLanded;
+        }
+
+        if (IsLanded)
+        {
+            if (onPadDeck)
+                PinToPad(phys, body, previousUniversalTime);
+            else
+                PinToRadius(phys, body, contact, previousUniversalTime);
+            return true;
+        }
+
+        if (radius > contact)
+            return false;
+
+        var vRel = SurfaceRelativeSpeed(phys, body);
+        if (vRel <= LandSpeedThresholdMetresPerSecond)
+        {
+            IsLanded = true;
+            PinToRadius(phys, body, contact, previousUniversalTime);
+        }
+        else
+        {
+            IsCrashed = true;
+            IsLanded = false;
+            PinToRadius(phys, body, contact, previousUniversalTime);
+        }
+
+        return true;
+    }
+
+    private bool TryPrimaryPhys(out PhysicsState phys, out BodyRecord body)
+    {
+        if (_flight is { Mode: FlightMode.Physics, ActivePhysics: { } live })
+        {
+            phys = live;
+            body = FindBody(World, live.DominantBodyId);
+            return true;
+        }
+
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+        {
+            phys = default;
+            body = default;
+            return false;
+        }
+
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        body = FindBody(World, vessel.DominantBodyId);
+        var rel = vessel.RelativeState(body.Mu);
+        var mass = PrimaryInventory?.TotalMass ?? 1.0;
+        phys = new PhysicsState(body.Id, rel.Position, rel.Velocity, vessel.UniversalTime, mass);
+        return true;
+    }
+
+    private bool TryContactRadius(PhysicsState phys, BodyRecord body, out double contactMetres)
+    {
+        contactMetres = 0;
+        if (body.EquatorialRadius is not double R || R <= 0)
+            return false;
+        var bodyFixed = BodyFixedFrame.FromInertial(
+            phys.Position, body.RotationAngleAt(phys.UniversalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToSpherical(bodyFixed);
+        contactMetres = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        return true;
+    }
+
+    private static double SurfaceRelativeSpeed(PhysicsState phys, BodyRecord body)
+    {
+        var surface = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+        return (phys.Velocity - surface).Magnitude;
+    }
+
+    private void PinToPad(PhysicsState phys, BodyRecord body, double? previousUniversalTime)
+    {
+        var thetaNow = body.RotationAngleAt(phys.UniversalTime);
+        var padNow = BodyFixedFrame.ToInertial(PadBodyFixedPosition, thetaNow);
+        if (padNow.SqrMagnitude == 0)
+            return;
+        CarryAttitude(body, thetaNow, previousUniversalTime);
+        var onPad = padNow.Normalized * PadBodyFixedPosition.Magnitude;
+        var resting = phys with
+        {
+            Position = onPad,
+            Velocity = BodyFixedFrame.SurfaceVelocity(onPad, body.RotationPeriod),
+            UniversalTime = phys.UniversalTime,
+        };
+        _flight = FlightSession.FromPhysics(resting, _flight?.Policy, _flight?.Name ?? phys.DominantBodyId.ToString());
+    }
+
+    private void PinToRadius(PhysicsState phys, BodyRecord body, double contact, double? previousUniversalTime)
+    {
+        if (phys.Position.SqrMagnitude == 0 || contact <= 0)
+            return;
+        var thetaNow = body.RotationAngleAt(phys.UniversalTime);
+        CarryAttitude(body, thetaNow, previousUniversalTime);
+        var pos = phys.Position.Normalized * contact;
+        var name = _flight?.Name;
+        if (name is null && World.Vessels.Count > PrimaryVesselIndex)
+            name = World.Vessels[PrimaryVesselIndex].Vessel.Name;
+        var pinned = phys with
+        {
+            Position = pos,
+            Velocity = BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
+        };
+        _flight = FlightSession.FromPhysics(pinned, _flight?.Policy, name);
+    }
+
+    private void CarryAttitude(BodyRecord body, double thetaNow, double? previousUniversalTime)
+    {
+        if (previousUniversalTime is not double ut0 || body.RotationPeriod is not > 0)
+            return;
+        var dTheta = thetaNow - body.RotationAngleAt(ut0);
+        if (dTheta == 0)
+            return;
+        var spin = Quat.FromAxisAngle(Vec3.UnitZ, -dTheta);
+        _controls = _controls with { Attitude = (spin * _controls.Attitude).Normalized };
+    }
+
+    private bool IsOnPadDeck(PhysicsState phys) =>
+        phys.DominantBodyId == PadBodyId
+        && System.Math.Abs(phys.Position.Magnitude - PadBodyFixedPosition.Magnitude) <= 0.5;
+
+    private bool CanHandoffFromSurface(PhysicsState? phys)
+    {
+        if (IsLanded || IsCrashed)
+            return false;
+        if (!CanFormRails(phys) || phys is not { } state)
+            return false;
+        if (IsOnPadDeck(state))
+            return false;
+        if (TryContactRadius(state, FindBody(World, state.DominantBodyId), out var contact) &&
+            state.Position.Magnitude <= contact + 0.5)
+            return false;
+        return true;
+    }
+
+    private void CommitFlightToWorld()
+    {
+        if (_flight is null || World.Vessels.Count <= PrimaryVesselIndex)
+            return;
 
         RailsVessel rails;
         if (_flight.Mode == FlightMode.Rails)
@@ -296,26 +841,76 @@ public sealed class DemoFreePlaySession
         else
         {
             var body = FindBody(World, _flight.DominantBodyId);
-            rails = _flight.ActivePhysics!.Value.ToRails(body.Mu, _flight.Name);
+            rails = RailsFromPhysics(_flight.ActivePhysics!.Value, body, _flight.Name);
         }
 
         World.ReplaceVessel(PrimaryVesselIndex, rails);
-        World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
     }
 
-    private static Quat SeedAttitude(SimWorld world)
+    /// <summary>
+    /// Re-elementise when (r, v) has angular momentum; otherwise write circular
+    /// bookkeeping at the current position so a parked / radial-ascent state
+    /// does not throw inside <see cref="TwoBody.ElementsFromState"/>.
+    /// </summary>
+    private static RailsVessel RailsFromPhysics(PhysicsState phys, BodyRecord body, string? name)
+    {
+        if (CanFormRails(phys))
+        {
+            try
+            {
+                return phys.ToRails(body.Mu, name);
+            }
+            catch (ArgumentException)
+            {
+                // Near-parabolic / inconsistent e from a nearly-radial loft.
+            }
+        }
+
+        return CraftSpawn.CircularBookkeepingAt(body, phys.Position, phys.UniversalTime, name);
+    }
+
+    private static bool CanFormRails(PhysicsState? phys)
+    {
+        if (phys is not { } state)
+            return false;
+        if (state.Velocity.SqrMagnitude == 0)
+            return false;
+        return Vec3.Cross(state.Position, state.Velocity).SqrMagnitude > 0;
+    }
+
+    private static Quat SeedAttitude(
+        SimWorld world, PhysicsState? physicsOverride = null, bool padSpawn = false)
     {
         if (world.Vessels.Count == 0)
             return Quat.Identity;
 
-        var vessel = world.Vessels[0].Vessel;
-        var body = FindBody(world, vessel.DominantBodyId);
-        var rel = vessel.RelativeState(body.Mu);
-        if (rel.Velocity.SqrMagnitude == 0)
-            return Quat.Identity;
+        Vec3 position;
+        Vec3 velocity;
+        if (physicsOverride is { } phys)
+        {
+            position = phys.Position;
+            velocity = phys.Velocity;
+        }
+        else
+        {
+            var vessel = world.Vessels[0].Vessel;
+            var body = FindBody(world, vessel.DominantBodyId);
+            var rel = vessel.RelativeState(body.Mu);
+            position = rel.Position;
+            velocity = rel.Velocity;
+        }
 
-        var upHint = rel.Position.SqrMagnitude > 0 ? rel.Position : Vec3.UnitY;
-        return FlightControls.LookRotation(rel.Velocity, upHint);
+        // Pad rest has a real ω×r, but the nose still points radial-out — not along
+        // the ground track that LookRotation(velocity) would pick.
+        if (padSpawn || velocity.SqrMagnitude == 0)
+        {
+            if (position.SqrMagnitude == 0)
+                return Quat.Identity;
+            return FlightControls.LookRotation(position, Vec3.UnitZ);
+        }
+
+        var upHint = position.SqrMagnitude > 0 ? position : Vec3.UnitY;
+        return FlightControls.LookRotation(velocity, upHint);
     }
 
     private static BodyRecord FindBody(SimWorld world, int id)

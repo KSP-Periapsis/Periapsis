@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -12,6 +13,7 @@ namespace Periapsis.UnityIntegration
     /// the registry is unavailable or a part cannot be loaded.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
+    [DefaultExecutionOrder(10)]
     public class PartVesselRenderer : MonoBehaviour
     {
         private DemoFreePlayHost _host;
@@ -277,15 +279,23 @@ namespace Periapsis.UnityIntegration
                 ? _host.LastFrame.CameraOriginInertial
                 : default;
             var cache = new Dictionary<int, UnityEngine.Vector3>(1);
-            t.localPosition = world != null
-                ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
-                : CameraLocalToDisplay(vessel.CameraLocalPosition);
+            var session = _host != null ? _host.Session : null;
+            var bodyRenderer = GetComponent<BodyRenderer>();
+            var landed = session != null
+                && vesselIndex == DemoFreePlaySession.PrimaryVesselIndex
+                && (session.IsLanded || session.IsCrashed)
+                && TryAttachLanded(session, bodyRenderer, t);
+            if (!landed)
+            {
+                t.localPosition = world != null
+                    ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
+                    : CameraLocalToDisplay(vessel.CameraLocalPosition);
+            }
             t.localRotation = Quaternion.LookRotation(
                 SimToUnityDir(vessel.CameraLocalForward),
                 SimToUnityDir(vessel.CameraLocalUp));
 
             var cam = GetComponent<SolarSystemCamera>();
-            var bodyRenderer = GetComponent<BodyRenderer>();
             var cameraDistance = cam != null ? cam.distance : float.MaxValue;
             var bodyRadius = cam != null ? cam.FocusedBodyDisplayRadius : 0f;
             var closeMul = bodyRenderer != null ? bodyRenderer.closeLodMultiplier : 15f;
@@ -298,6 +308,21 @@ namespace Periapsis.UnityIntegration
             t.gameObject.SetActive(scale > 0f);
             if (scale > 0f)
                 t.localScale = Vector3.one * scale;
+        }
+
+        static bool TryAttachLanded(DemoFreePlaySession session, BodyRenderer bodyRenderer, Transform target)
+        {
+            if (bodyRenderer == null)
+                return false;
+            if (session.IsRestingOnPad)
+                return bodyRenderer.TryPlaceOnSessionPad(session, target, false);
+            if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
+                return false;
+            if (body.EquatorialRadius is not double R || R <= 0)
+                return false;
+            var bodyFixed = BodyFixedFrame.FromInertial(
+                rel.Position, body.RotationAngleAt(session.UniversalTime));
+            return bodyRenderer.TryPlaceOnBody(body.Id, bodyFixed, R, target, false);
         }
 
         /// <summary>

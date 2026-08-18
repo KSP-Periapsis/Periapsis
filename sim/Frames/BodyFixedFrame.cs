@@ -60,4 +60,41 @@ public static class BodyFixedFrame
 
         return new Vec3(x, y, z);
     }
+
+    /// <summary>
+    /// Body-fixed Cartesian → inertial at rotation angle θ about the +Z pole.
+    /// Sign is <c>R_z(−θ)</c> so a body-fixed surface point stays under the same
+    /// texel as <c>BodyRenderer</c>'s Unity yaw <c>Euler(0, θ, 0)</c> after the
+    /// Y↔Z display swap.
+    /// </summary>
+    public static Vec3 ToInertial(Vec3 bodyFixed, double rotationAngleRadians)
+    {
+        var c = System.Math.Cos(rotationAngleRadians);
+        var s = System.Math.Sin(rotationAngleRadians);
+        return new Vec3(
+            bodyFixed.X * c + bodyFixed.Y * s,
+            -bodyFixed.X * s + bodyFixed.Y * c,
+            bodyFixed.Z);
+    }
+
+    /// <summary>Inertial → body-fixed. Inverse of <see cref="ToInertial"/>.</summary>
+    public static Vec3 FromInertial(Vec3 inertial, double rotationAngleRadians) =>
+        ToInertial(inertial, -rotationAngleRadians);
+
+    /// <summary>
+    /// Inertial velocity of a point fixed on the rotating body: <c>ω × r</c> with
+    /// <c>ω = (0, 0, −2π / T)</c>, matching <see cref="ToInertial"/>'s <c>R_z(−θ)</c>.
+    /// Zero when <paramref name="rotationPeriodSeconds"/> is null or not positive.
+    /// </summary>
+    public static Vec3 SurfaceVelocity(Vec3 inertialPosition, double? rotationPeriodSeconds)
+    {
+        if (rotationPeriodSeconds is not double period || period <= 0)
+            return Vec3.Zero;
+
+        var omegaZ = -2.0 * System.Math.PI / period;
+        return new Vec3(
+            -omegaZ * inertialPosition.Y,
+            omegaZ * inertialPosition.X,
+            0);
+    }
 }

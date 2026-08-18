@@ -115,7 +115,17 @@ public sealed class FlightSession
 
         var phys = ActivePhysics!.Value;
         var body = FindBody(bodies, phys.DominantBodyId);
-        var rails = phys.ToRails(body.Mu, Name);
+        RailsVessel rails;
+        try
+        {
+            rails = phys.ToRails(body.Mu, Name);
+        }
+        catch (ArgumentException)
+        {
+            // Radial / near-parabolic pad loft — stay in physics.
+            return this;
+        }
+
         return new FlightSession(
             FlightMode.Rails,
             rails,
@@ -152,6 +162,11 @@ public sealed class FlightSession
             return false;
 
         var phys = ActivePhysics.Value;
+        // v = 0 or purely radial: ElementsFromState rejects h = 0.
+        if (phys.Velocity.SqrMagnitude == 0 ||
+            Vec3.Cross(phys.Position, phys.Velocity).SqrMagnitude == 0)
+            return false;
+
         var body = FindBody(bodies, phys.DominantBodyId);
         return AltitudeOk(body, phys.Position);
     }

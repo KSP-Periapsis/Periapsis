@@ -44,6 +44,25 @@ public class BodyCatalogueConfigTests
     }
 
     [Fact]
+    public void AtmTop_alone_sets_space_altitude_without_a_full_atmosphere()
+    {
+        var cat = BodyCatalogueConfig.Parse("""
+            BODY
+            {
+            	id = 5
+            	name = Kerbin
+            	mu = 3.5316e12
+            	radius = 600000
+            	soi = 84159286
+            	parent = 1
+            	atmTop = 70000
+            }
+            """);
+        Assert.Equal(70_000, cat[5].AtmosphereTopAltitude);
+        Assert.False(cat.Atmospheres.ContainsKey(5));
+    }
+
+    [Fact]
     public void Atmosphere_round_trip_sample_at_sea_level()
     {
         var cat = BodyCatalogueConfig.Parse(TwoBodySnippet);

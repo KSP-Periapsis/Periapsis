@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -194,6 +196,9 @@ namespace Periapsis.UnityIntegration
                     ClearFocus();
                 if (keyboard.digit0Key.wasPressedThisFrame)
                     FocusVessel(0);
+                // V: Surface / Orbit / Docking (plan 010 reserved this key).
+                if (keyboard.vKey.wasPressedThisFrame && _host.Session != null)
+                    _host.Session.CycleViewMode(keyboard.shiftKey.isPressed ? -1 : +1);
 
                 // Look/zoom keys that collided with flight binds are gone (plan 010 S7).
                 // Right-drag still orbits; scroll still zooms. Page Up/Down remain zoom.
@@ -395,11 +400,24 @@ namespace Periapsis.UnityIntegration
             // line, all parented under SimHost) around a stationary camera, which looks
             // identical for foreground objects but leaves the skybox — which only ever
             // depends on the camera's own rotation — frozen in place.
-            var rot = Quaternion.Euler(pitch, yaw, 0f);
-            var offset = rot * new Vector3(0f, 0f, -distance);
+            Vector3 cameraUp;
+            Vector3 offset;
+            if (!TryDockingCameraOffset(out offset, out cameraUp))
+            {
+                cameraUp = Vector3.up;
+                if (TryRadialCameraUp(out var radialUp))
+                    cameraUp = radialUp;
+
+                // Default orbit is built around world +Y. Map that sphere onto the
+                // local radial so pad / suborbital views orbit "away from the ground"
+                // instead of around inertial north. Identity when cameraUp is +Y.
+                var basis = Quaternion.FromToRotation(Vector3.up, cameraUp);
+                var rot = basis * Quaternion.Euler(pitch, yaw, 0f);
+                offset = rot * new Vector3(0f, 0f, -distance);
+            }
 
             _camera.transform.position = offset;
-            _camera.transform.LookAt(Vector3.zero);
+            _camera.transform.LookAt(Vector3.zero, cameraUp);
             _camera.farClipPlane = cameraFarClipPlane;
 
             // Body/system view keeps a 0.001 floor (1 km at Factor 1e-6). That floor
@@ -415,6 +433,102 @@ namespace Periapsis.UnityIntegration
             {
                 _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
             }
+        }
+
+        /// <summary>
+        /// Radial-out from the attractor through the focused craft, in display
+        /// space (Y↔Z already applied). False when focus is a body, the view is
+        /// locked to Orbit/Docking, or Auto has already picked Orbit.
+        /// </summary>
+        bool TryRadialCameraUp(out Vector3 radialUp)
+        {
+            radialUp = Vector3.up;
+            if (!HasCraftFocus)
+                return false;
+
+            var session = _host.Session;
+            var world = session != null ? session.World : null;
+            if (session == null || world == null)
+                return false;
+            if (session.EffectiveViewMode != FlightViewMode.Surface)
+                return false;
+            if (focusVesselIndex < 0 || focusVesselIndex >= world.Vessels.Count)
+                return false;
+
+            StateVector rel;
+            BodyRecord body;
+            var landed = false;
+            if (focusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex)
+            {
+                if (!session.TryGetPrimaryRelativeState(out rel, out body))
+                    return false;
+                landed = session.IsLanded || session.IsCrashed;
+            }
+            else
+            {
+                var vessel = world.Vessels[focusVesselIndex].Vessel;
+                body = default;
+                var found = false;
+                foreach (var b in world.Bodies)
+                {
+                    if (b.Id != vessel.DominantBodyId) continue;
+                    body = b;
+                    found = true;
+                    break;
+                }
+                if (!found) return false;
+                rel = vessel.RelativeState(body.Mu);
+            }
+
+            // Locked Surface skips the Auto periapsis test; Auto already resolved
+            // to Surface via EffectiveViewMode.
+            if (session.ViewMode == FlightViewMode.Auto &&
+                !SpaceBoundary.UseRadialCameraUp(body, rel, landed))
+                return false;
+
+            var cache = new Dictionary<int, Vector3>(1);
+            var bodyDisp = DisplayScale.GetBodyDisplayPosition(
+                body.Id, world, CameraOriginInertial, cache);
+            var fromBody = -bodyDisp;
+            if (fromBody.sqrMagnitude < 1e-20f)
+                return false;
+            radialUp = fromBody.normalized;
+            return true;
+        }
+
+        /// <summary>
+        /// Docking view: sit behind the nose and look forward, craft-up as camera up.
+        /// Only the primary vessel has a live attitude today.
+        /// </summary>
+        bool TryDockingCameraOffset(out Vector3 offset, out Vector3 cameraUp)
+        {
+            offset = Vector3.zero;
+            cameraUp = Vector3.up;
+            if (!HasCraftFocus)
+                return false;
+            var session = _host.Session;
+            if (session == null || session.EffectiveViewMode != FlightViewMode.Docking)
+                return false;
+            if (focusVesselIndex != DemoFreePlaySession.PrimaryVesselIndex)
+                return false;
+
+            var forward = SimToUnityDir(session.CurrentControls.Forward);
+            var up = SimToUnityDir(session.CurrentControls.Up);
+            if (forward.sqrMagnitude < 1e-12f)
+                return false;
+            if (up.sqrMagnitude < 1e-12f)
+                up = Vector3.up;
+
+            var basis = Quaternion.LookRotation(forward, up);
+            offset = basis * Quaternion.Euler(pitch, yaw, 0f) * new Vector3(0f, 0f, -distance);
+            cameraUp = up;
+            return true;
+        }
+
+        static Vector3 SimToUnityDir(Vec3 v)
+        {
+            var u = new Vector3((float)v.X, (float)v.Z, (float)v.Y);
+            return u.sqrMagnitude > 1e-12f ? u.normalized : Vector3.zero;
         }
     }
 }

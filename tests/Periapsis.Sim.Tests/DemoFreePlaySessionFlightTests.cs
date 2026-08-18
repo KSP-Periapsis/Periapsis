@@ -1,10 +1,67 @@
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Vessel;
 
 namespace Periapsis.Sim.Tests;
 
 public class DemoFreePlaySessionFlightTests
 {
+    [Fact]
+    public void Pad_spawn_uses_radial_camera_up()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.PrimaryUsesRadialCameraUp());
+    }
+
+    [Fact]
+    public void Circular_orbit_spawn_does_not_use_radial_camera_up()
+    {
+        var session = DemoFreePlaySession.Create();
+        Assert.False(session.PrimaryUsesRadialCameraUp());
+    }
+
+    [Fact]
+    public void View_mode_defaults_to_auto_and_cycles()
+    {
+        var pad = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
+        Assert.Equal(FlightViewMode.Surface, pad.EffectiveViewMode);
+
+        pad.CycleViewMode();
+        Assert.Equal(FlightViewMode.Surface, pad.ViewMode);
+        pad.CycleViewMode();
+        Assert.Equal(FlightViewMode.Orbit, pad.ViewMode);
+        Assert.Equal(FlightViewMode.Orbit, pad.EffectiveViewMode);
+        pad.CycleViewMode();
+        Assert.Equal(FlightViewMode.Docking, pad.ViewMode);
+        Assert.Equal(FlightViewMode.Docking, pad.EffectiveViewMode);
+        pad.CycleViewMode();
+        Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
+
+        var orbit = DemoFreePlaySession.Create();
+        Assert.Equal(FlightViewMode.Orbit, orbit.EffectiveViewMode);
+        orbit.SetViewMode(FlightViewMode.Surface);
+        Assert.Equal(FlightViewMode.Surface, orbit.EffectiveViewMode);
+    }
+
+    [Fact]
+    public void View_speed_is_surface_relative_in_surface_frame()
+    {
+        var session = RotatingDemoPadSession();
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.True(st.Velocity.Magnitude > 100, "rotating pad has inertial spin");
+        session.SetViewMode(FlightViewMode.Surface);
+        Assert.True(session.TryGetPrimaryViewSpeed(out var srf, out _));
+        Assert.True(srf < 1e-3, $"surface frame on the pad should be ~0, got {srf}");
+        session.SetViewMode(FlightViewMode.Orbit);
+        Assert.True(session.TryGetPrimaryViewSpeed(out var obt, out _));
+        Assert.True(obt > 100, $"orbit frame should show ω×r, got {obt}");
+    }
+
     [Fact]
     public void Default_Step_is_rails_only()
     {
@@ -95,5 +152,387 @@ public class DemoFreePlaySessionFlightTests
         Assert.Equal(22.0, session.UniversalTime, precision: 6);
         Assert.Equal(smaBurn, session.World.Vessels[0].Vessel.Elements.SemiMajorAxis, precision: 3);
         Assert.Equal(massBurn, session.PrimaryInventory.TotalMass, precision: 9);
+    }
+
+    [Fact]
+    public void ResolvePad_demo_catalogue_is_plus_x()
+    {
+        const double R = 600_000;
+        var body = new BodyRecord(2, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
+
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: false);
+
+        Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, pad.X, precision: 12);
+        Assert.Equal(0, pad.Y, precision: 12);
+        Assert.Equal(0, pad.Z, precision: 12);
+    }
+
+    [Fact]
+    public void ResolvePad_stock_catalogue_uses_level1_coordinate()
+    {
+        const double R = 600_000;
+        var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
+
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true);
+
+        var lat = DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
+        var lon = DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0;
+        var expected = BodyFixedFrame.ToCartesian(
+            lat, lon, R + DemoFreePlaySession.StockPadHeightAbovePlateauMetres);
+
+        Assert.True((pad - expected).Magnitude < 1e-6, $"stock pad {pad} != {expected}");
+        Assert.True(System.Math.Abs(pad.Y) > 1_000, "stock pad must not sit on +X");
+    }
+
+    [Fact]
+    public void Pad_spawn_starts_stationary_in_physics()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.SpawnedOnPad);
+        Assert.Equal(FlightMode.Physics, session.FlightMode);
+        Assert.True(session.TryGetPrimaryRelativeState(out var state, out _));
+        Assert.Equal(0, state.Velocity.Magnitude, precision: 12);
+        Assert.True(state.Position.SqrMagnitude > 0);
+        Assert.Equal(
+            session.PadBodyFixedPosition.X, state.Position.X, precision: 6);
+        Assert.Equal(
+            session.PadBodyFixedPosition.Y, state.Position.Y, precision: 6);
+        Assert.Equal(
+            session.PadBodyFixedPosition.Z, state.Position.Z, precision: 6);
+        Assert.Equal(
+            Periapsis.Sim.Resources.SimpleThruster.StandardGravity * 250 * 0.059,
+            session.ThrustForceNewtons,
+            precision: 9);
+    }
+
+    [Fact]
+    public void Pad_spawn_zero_throttle_stays_near_pad()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
+
+        // Several physics frames, no throttle. Must not pick up the near-surface
+        // circular-orbit speed AdvanceRails would have applied to the bookkeeping elements,
+        // and — with no ground/collider model in sim/ at all — must not free-fall through
+        // its own spawn point either; the pad-rest floor holds it exactly at the pad radius.
+        for (var i = 0; i < 8; i++)
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+
+        Assert.Equal(FlightMode.Physics, session.FlightMode);
+        Assert.True(session.TryGetPrimaryRelativeState(out var after, out _));
+        var moved = (after.Position - before.Position).Magnitude;
+        Assert.True(moved < 0.01, $"pad rest should stay put, moved {moved} m");
+        Assert.Equal(0, after.Velocity.Magnitude, precision: 9);
+    }
+
+    [Fact]
+    public void Pad_spawn_rests_indefinitely_at_zero_throttle()
+    {
+        // Same floor, exercised for much longer (10 s of sim time) — this is the regression
+        // for "the craft visibly sinks into the ground before the player can react," which
+        // only shows up once free-fall has had enough real time to accumulate.
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
+
+        for (var i = 0; i < 200; i++)
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+
+        Assert.True(session.TryGetPrimaryRelativeState(out var after, out _));
+        var moved = (after.Position - before.Position).Magnitude;
+        Assert.True(moved < 0.01, $"pad rest should hold indefinitely at zero throttle, moved {moved} m");
+    }
+
+    [Fact]
+    public void Pad_spawn_burn_raises_altitude()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.TryGetPrimaryRelativeState(out var before, out var body));
+        var r0 = before.Position.Magnitude;
+        var alt0 = r0 - body.EquatorialRadius!.Value;
+
+        session.SetControls(session.CurrentControls with { Throttle = 1 });
+        session.Step(8.0);
+
+        Assert.True(session.TryGetPrimaryRelativeState(out var after, out _));
+        var alt1 = after.Position.Magnitude - body.EquatorialRadius!.Value;
+        Assert.True(alt1 > alt0, $"burn should raise altitude: {alt0} → {alt1}");
+        Assert.True(after.Velocity.Magnitude > before.Velocity.Magnitude);
+    }
+
+    [Fact]
+    public void SeedAttitude_on_pad_points_radial_out()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var forward = session.CurrentControls.Forward;
+        var radial = session.PadBodyFixedPosition.Normalized;
+        var alignment = Vec3.Dot(forward.Normalized, radial);
+        Assert.True(alignment > 0.99, $"forward should be radial-out, alignment={alignment}");
+    }
+
+    [Fact]
+    public void Rails_warp_on_pad_does_not_kepler_orbit()
+    {
+        const double day = 21600;
+        var cfg = """
+            BODY
+            {
+            	id = 2
+            	name = Earth
+            	mu = 3.5316e12
+            	radius = 600000
+            	soi = 84159286
+            	parent = 0
+            	rotPeriod = 21600
+            }
+            """;
+
+        var session = DemoFreePlaySession.Create(
+            spawnOnPad: true,
+            bodiesConfigText: cfg,
+            bodyId: 2);
+        Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
+        var r0 = before.Position.Magnitude;
+
+        // A quarter home-body day at rails warp. Kepler-propagating the pad's
+        // circular bookkeeping would travel several surface orbits (period ~27 min).
+        session.Step(day / 4.0, warpRate: 1000);
+
+        Assert.Equal(FlightMode.Physics, session.FlightMode);
+        Assert.True(session.IsRestingOnPad);
+        Assert.True(session.TryGetPrimaryRelativeState(out var after, out _));
+        var expectedV = BodyFixedFrame.SurfaceVelocity(after.Position, day);
+        Assert.True(
+            (after.Velocity - expectedV).Magnitude < 1e-3,
+            $"parked velocity should be ω×r, got {after.Velocity}, expected {expectedV}");
+        Assert.Equal(r0, after.Position.Magnitude, precision: 3);
+
+        var expected = BodyFixedFrame.ToInertial(session.PadBodyFixedPosition, System.Math.PI / 2);
+        Assert.True(
+            (after.Position - expected).Magnitude < 1.0,
+            $"pad should co-rotate a quarter turn, got {after.Position}, expected {expected}");
+
+        var expectedFwd = BodyFixedFrame.ToInertial(new Vec3(1, 0, 0), System.Math.PI / 2);
+        var alignment = Vec3.Dot(session.CurrentControls.Forward.Normalized, expectedFwd.Normalized);
+        Assert.True(alignment > 0.99, $"landed attitude should ride the spin, alignment={alignment}");
+    }
+
+    [Fact]
+    public void Pad_radar_altitude_is_deck_height_not_sea_level()
+    {
+        const double R = 600_000;
+        const double plateau = 115.0;
+        var payload = new byte[] { 255, 255, 255, 255 };
+        var binding = new Periapsis.Data.Scene.HeightBinding(
+            new Periapsis.Data.Scene.SceneMapAssetData(
+                "kerbin_height_new", "kerbin_height_new", 2, 2, 1, payload),
+            a: plateau,
+            b: 0);
+        var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+
+        var asl = pad.Magnitude - R;
+        var contact = SurfaceQuery.ContactRadius(
+            body, sampler,
+            DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
+            DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0);
+        var radar = pad.Magnitude - contact;
+
+        Assert.True(asl > 100, $"sea-level alt should include the plateau, got {asl}");
+        Assert.Equal(DemoFreePlaySession.StockPadHeightAbovePlateauMetres, radar, 1);
+    }
+
+    [Fact]
+    public void Vertical_launch_keeps_surface_rotational_velocity()
+    {
+        const double day = 21600;
+        var cfg = """
+            BODY
+            {
+            	id = 2
+            	name = Earth
+            	mu = 3.5316e12
+            	radius = 600000
+            	soi = 84159286
+            	parent = 0
+            	rotPeriod = 21600
+            }
+            """;
+
+        var session = DemoFreePlaySession.Create(
+            spawnOnPad: true,
+            bodiesConfigText: cfg,
+            bodyId: 2);
+        Assert.True(session.TryGetPrimaryRelativeState(out var parked, out _));
+        var vSpin = BodyFixedFrame.SurfaceVelocity(parked.Position, day);
+        Assert.True(vSpin.Magnitude > 100, "rotating pad should have a real surface speed");
+        Assert.True(
+            (parked.Velocity - vSpin).Magnitude < 1e-6,
+            $"pad spawn must start at ω×r, got {parked.Velocity}");
+
+        session.SetControls(session.CurrentControls with { Throttle = 1 });
+        session.Step(2.0);
+
+        Assert.True(session.TryGetPrimaryRelativeState(out var flying, out _));
+        Assert.True(flying.Position.Magnitude > parked.Position.Magnitude + 1.0, "should have left the deck");
+
+        var radial = flying.Position.Normalized;
+        var vTangential = flying.Velocity - radial * Vec3.Dot(flying.Velocity, radial);
+        Assert.True(
+            (vTangential - vSpin).Magnitude < 5.0,
+            $"straight-up launch should keep surface ω×r; tangential {vTangential} vs pad {vSpin}");
+    }
+
+    [Fact]
+    public void Soft_drop_parks_on_contact_with_surface_velocity()
+    {
+        const double day = 21600;
+        var session = RotatingDemoPadSession();
+        var body = session.World.Bodies[0];
+        var R = body.EquatorialRadius!.Value;
+        var pos = new Vec3(R + 40, 0, 0);
+        var v = BodyFixedFrame.SurfaceVelocity(pos, day) + (-pos.Normalized * 5);
+        session.SetPrimaryPhysics(new PhysicsState(body.Id, pos, v, 0, session.PrimaryInventory!.TotalMass));
+
+        for (var i = 0; i < 200; i++)
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+
+        Assert.True(session.IsLanded, "soft drop should land");
+        Assert.False(session.IsCrashed);
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        var expectV = BodyFixedFrame.SurfaceVelocity(st.Position, day);
+        Assert.True((st.Velocity - expectV).Magnitude < 1e-3, $"landed v {st.Velocity} vs {expectV}");
+    }
+
+    [Fact]
+    public void Ocean_drop_parks_at_sea_level_not_seabed()
+    {
+        const double R = 600_000;
+        var payload = new byte[] { 0, 0, 0, 0 };
+        var binding = new Periapsis.Data.Scene.HeightBinding(
+            new Periapsis.Data.Scene.SceneMapAssetData(
+                "kerbin_height_new", "kerbin_height_new", 2, 2, 1, payload),
+            a: 5000.0,
+            b: -1500.0);
+        var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var cfg = """
+            BODY
+            {
+            	id = 5
+            	name = Kerbin
+            	mu = 3.5316e12
+            	radius = 600000
+            	soi = 84159286
+            	parent = 0
+            }
+            """;
+        var session = DemoFreePlaySession.Create(
+            spawnOnPad: false,
+            bodyId: 5,
+            altitudeAboveSurface: 5_000,
+            bodiesConfigText: cfg,
+            stockCatalogue: true,
+            elevationSampler: sampler);
+        var pos = new Vec3(R + 40, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(5, pos, -pos.Normalized * 5, 0, session.PrimaryInventory!.TotalMass));
+
+        for (var i = 0; i < 200; i++)
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+
+        Assert.True(session.IsLanded);
+        Assert.False(session.IsCrashed);
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        Assert.True(st.Position.Magnitude > R - 100, "must not sink to the seabed");
+    }
+
+    [Fact]
+    public void Fast_impact_crashes_at_contact()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.TryGetPrimaryRelativeState(out var parked, out var body));
+        var R = body.EquatorialRadius!.Value;
+        var pos = new Vec3(R + 30, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(
+            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMass));
+
+        for (var i = 0; i < 20; i++)
+        {
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+            if (session.IsCrashed)
+                break;
+        }
+
+        Assert.True(session.IsCrashed);
+        Assert.False(session.IsLanded);
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        session.SetControls(session.CurrentControls with { Throttle = 1 });
+        session.Step(1.0);
+        Assert.True(session.IsCrashed);
+        Assert.Equal(0, session.CurrentControls.Throttle);
+    }
+
+    [Fact]
+    public void Powered_impact_still_crashes_at_contact()
+    {
+        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        Assert.True(session.TryGetPrimaryRelativeState(out _, out var body));
+        var R = body.EquatorialRadius!.Value;
+        var pos = new Vec3(R + 30, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(
+            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMass));
+        session.SetControls(session.CurrentControls with { Throttle = 1 });
+
+        for (var i = 0; i < 20; i++)
+        {
+            session.Step(DemoFreePlaySession.PhysicsMaxStep);
+            if (session.IsCrashed)
+                break;
+        }
+
+        Assert.True(session.IsCrashed, "throttle must not skip a contact that is already below the surface");
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+    }
+
+    [Fact]
+    public void Rails_warp_intercepts_suborbital_contact()
+    {
+        var session = DemoFreePlaySession.Create();
+        var body = session.World.Bodies.First(b => b.Id == DemoFreePlaySession.DefaultBodyId);
+        var R = body.EquatorialRadius!.Value;
+        var rAp = R + 200_000;
+        var rPe = R - 40_000;
+        var a = 0.5 * (rAp + rPe);
+        var e = (rAp - rPe) / (rAp + rPe);
+        var el = new OrbitalElements(a, e, 0, 0, 0, System.Math.PI, 0, body.Id);
+        session.World.ReplaceVessel(0, new RailsVessel(body.Id, el, 0, "Suborbital"));
+
+        session.Step(2_000, warpRate: 100);
+
+        Assert.True(session.IsLanded || session.IsCrashed, "suborbital warp must hit the surface");
+        Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
+        Assert.True(
+            System.Math.Abs(st.Position.Magnitude - R) < 2_000,
+            $"should be at contact, r={st.Position.Magnitude} R={R}");
+    }
+
+    private static DemoFreePlaySession RotatingDemoPadSession()
+    {
+        const string cfg = """
+            BODY
+            {
+            	id = 2
+            	name = Earth
+            	mu = 3.5316e12
+            	radius = 600000
+            	soi = 84159286
+            	parent = 0
+            	rotPeriod = 21600
+            }
+            """;
+        return DemoFreePlaySession.Create(spawnOnPad: true, bodiesConfigText: cfg, bodyId: 2);
     }
 }

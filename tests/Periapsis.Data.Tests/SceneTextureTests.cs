@@ -136,6 +136,9 @@ public class StockBodyConfigGeneratorTests
         // so test the generator indirectly via the ID mapping
         Assert.Equal(1, StockBodyConfigGenerator.GetBodyId("Sun"));
         Assert.Equal(5, StockBodyConfigGenerator.GetBodyId("Kerbin"));
+        Assert.Equal(6 * 3600, StockBodyConfigGenerator.HomeBodySiderealDaySeconds);
+        Assert.Equal(70_000, StockBodyConfigGenerator.AtmosphereTopMetresByName["Kerbin"]);
+        Assert.Equal(50_000, StockBodyConfigGenerator.AtmosphereTopMetresByName["Laythe"]);
     }
 
     [Fact]

@@ -49,4 +49,25 @@ public static class SurfaceQuery
 
         return R;
     }
+
+    /// <summary>
+    /// Radius of the first thing a descending craft hits: dry ground when elevation
+    /// is positive, otherwise the sea-level sphere (equatorial radius). The height
+    /// map goes well below sea level over the ocean; the water visual sits at
+    /// <c>R</c>, so radar altitude and landing must not use the seabed.
+    /// </summary>
+    public static double ContactRadius(BodyRecord body, BodyElevationSampler? sampler,
+        double latitudeRadians, double longitudeRadians)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new ArgumentException(
+                "ContactRadius requires BodyRecord.EquatorialRadius > 0.",
+                nameof(body));
+
+        if (sampler is null)
+            return R;
+
+        var ground = GroundRadius(body, sampler, latitudeRadians, longitudeRadians);
+        return ground > R ? ground : R;
+    }
 }

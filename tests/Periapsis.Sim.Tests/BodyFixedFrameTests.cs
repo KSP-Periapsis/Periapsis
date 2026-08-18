@@ -69,6 +69,59 @@ public class BodyFixedFrameTests
     }
 
     [Fact]
+    public void FromInertial_inverts_ToInertial()
+    {
+        var bodyFixed = new Vec3(100_000, -50_000, 20_000);
+        var theta = 0.73;
+        var inertial = BodyFixedFrame.ToInertial(bodyFixed, theta);
+        var recovered = BodyFixedFrame.FromInertial(inertial, theta);
+        Assert.True((recovered - bodyFixed).Magnitude < 1e-6, $"round-trip {recovered} vs {bodyFixed}");
+    }
+
+    [Fact]
+    public void ToInertial_at_zero_angle_is_identity()
+    {
+        var p = new Vec3(1.0, 2.0, 3.0);
+        var inertial = BodyFixedFrame.ToInertial(p, 0);
+        Assert.Equal(p.X, inertial.X, 12);
+        Assert.Equal(p.Y, inertial.Y, 12);
+        Assert.Equal(p.Z, inertial.Z, 12);
+    }
+
+    [Fact]
+    public void SurfaceVelocity_is_zero_without_a_period()
+    {
+        var v = BodyFixedFrame.SurfaceVelocity(new Vec3(100, 0, 0), null);
+        Assert.Equal(0, v.SqrMagnitude, 12);
+    }
+
+    [Fact]
+    public void SurfaceVelocity_matches_ToInertial_time_derivative()
+    {
+        const double R = 600_000;
+        const double period = 21600;
+        var bodyFixed = new Vec3(R, 0, 0);
+        const double t = 1234.0;
+        const double dt = 1e-4;
+        var theta = 2.0 * System.Math.PI * t / period;
+        var inertial = BodyFixedFrame.ToInertial(bodyFixed, theta);
+        var later = BodyFixedFrame.ToInertial(bodyFixed, theta + 2.0 * System.Math.PI * dt / period);
+        var numerical = (later - inertial) / dt;
+        var analytic = BodyFixedFrame.SurfaceVelocity(inertial, period);
+        Assert.True((numerical - analytic).Magnitude < 1e-3, $"ω×r {analytic} vs dToInertial/dt {numerical}");
+    }
+
+    [Fact]
+    public void ToInertial_quarter_turn_takes_plus_x_to_minus_y()
+    {
+        // R_z(−π/2): matches BodyRenderer Unity yaw +90° after Y↔Z.
+        var inertial = BodyFixedFrame.ToInertial(new Vec3(100.0, 0.0, 0.0), System.Math.PI / 2);
+        Assert.Equal(0.0, inertial.X, 9);
+        Assert.Equal(-100.0, inertial.Y, 9);
+        Assert.Equal(0.0, inertial.Z, 9);
+    }
+
+    [Fact]
     public void ToSpherical_at_body_centre_returns_zero_triple()
     {
         var (lat, lon, radius) = BodyFixedFrame.ToSpherical(Vec3.Zero);

@@ -36,6 +36,13 @@ public readonly record struct BodyRecord(
     public string? Name { get; init; }
 
     /// <summary>
+    /// Atmosphere outer altitude (m, sea-level), from catalogue <c>atmTop</c> when
+    /// the body has one. <see cref="SpaceBoundary"/> uses this as the "reached
+    /// space" / stable-orbit line; airless bodies leave it null and get the default.
+    /// </summary>
+    public double? AtmosphereTopAltitude { get; init; }
+
+    /// <summary>
     /// Rotation angle at the given universal time: θ(t) = θ₀ + 2π · t / T_rot.
     /// Returns 0 when rotation is not defined.
     /// </summary>

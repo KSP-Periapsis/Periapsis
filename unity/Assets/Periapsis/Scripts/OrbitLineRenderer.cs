@@ -4,6 +4,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Vessel;
 
 namespace Periapsis.UnityIntegration
@@ -23,8 +24,16 @@ namespace Periapsis.UnityIntegration
         private Camera _unityCamera;
 
         [Header("Orbit")]
-        [Tooltip("Number of sample points per orbit path.")]
-        public int samplesPerOrbit = 128;
+        [Tooltip("Number of sample points per orbit path. Body ellipses need " +
+                 "thousands: 128 chords on a home-body year sit ~3 body-diameters inside the real path.")]
+        public int samplesPerOrbit = 2048;
+
+        /// <summary>
+        /// Floor for celestial-body ellipses. A 128-gon on the home-body year has
+        /// sagitta ≈ 4100 km (the planet rides outside the polyline and "bounces"
+        /// off each vertex once per sample). Inspector values below this are raised.
+        /// </summary>
+        public const int MinBodyOrbitSamples = 2048;
 
         [Tooltip("Body orbit line width in screen pixels (converted to a world width from FOV and distance).")]
         public float bodyOrbitWidth = 2f;
@@ -60,10 +69,9 @@ namespace Periapsis.UnityIntegration
         private Vector3[] _projectBuffer = System.Array.Empty<Vector3>();
 
         /// <summary>
-        /// Cached Kepler polyline in parent-relative Unity axes: sim metres, Y↔Z
-        /// already swapped (X, Z, Y) to match <see cref="DisplayScale"/>, but NOT
-        /// multiplied by <see cref="WorldScale.Factor"/>. Each visible frame only
-        /// does centreDisplay + SimToDisplay(cached).
+        /// Cached Kepler polyline in parent-relative sim metres (Z-up, not yet
+        /// Y↔Z swapped). Each visible frame does
+        /// <see cref="DisplayScale.SimToDisplay"/>(parent + rel − origin).
         ///
         /// Invalidated when the shape-defining elements change (a, e, i, Ω, ω),
         /// the attractor id changes, or the sample count changes. Mean anomaly and
@@ -163,14 +171,20 @@ namespace Periapsis.UnityIntegration
                 : BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
 
             UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId, cameraDistance);
-            UpdateVesselOrbits(world, origin, displayCache, cameraDistance);
+
+            // Craft close-up: the predicted path is a huge arc through the camera
+            // and hides the vessel. Show it again once zoomed out past the body disc.
+            var hideVesselOrbit = _camera != null && _camera.HasCraftFocus
+                && bodyDisplayRadius > 0f
+                && cameraDistance < bodyDisplayRadius * 1.25f;
+            UpdateVesselOrbits(world, origin, displayCache, cameraDistance, hideVesselOrbit);
         }
 
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
             Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId, float cameraDistance)
         {
             var seen = new HashSet<int>();
-            var samples = Mathf.Max(3, samplesPerOrbit);
+            var samples = Mathf.Max(MinBodyOrbitSamples, samplesPerOrbit);
             var lineWidth = PixelConstantWorldWidth(bodyOrbitWidth, cameraDistance);
 
             foreach (var body in world.Bodies)
@@ -252,7 +266,7 @@ namespace Periapsis.UnityIntegration
             RemoveStale(_bodyLines, _bodyCache, seen);
         }
 
-        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance)
+        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance, bool hideForCloseCraft)
         {
             var seen = new HashSet<int>();
             var samples = Mathf.Max(3, samplesPerOrbit);
@@ -263,6 +277,22 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < world.Vessels.Count; i++)
             {
                 var vessel = world.Vessels[i].Vessel;
+
+                // A vessel resting on its pad has fake circular-bookkeeping elements (the only
+                // way to give a zero-velocity state valid Kepler elements at all) — drawing a
+                // predicted path from them would show a full orbit around the body for
+                // something that is not moving. Plan 011.
+                if (hideForCloseCraft
+                    || (i == DemoFreePlaySession.PrimaryVesselIndex
+                        && (_host.Session.IsLanded || _host.Session.IsCrashed)))
+                {
+                    seen.Add(i);
+                    if (_vesselLines.TryGetValue(i, out var restingLine))
+                        restingLine.gameObject.SetActive(false);
+                    if (_vesselPatchLines.TryGetValue(i, out var restingPatch))
+                        restingPatch.gameObject.SetActive(false);
+                    continue;
+                }
 
                 var isSunOrbit = vessel.DominantBodyId == 1;
                 var visible = isSunOrbit || cameraDistance <= 120f;
@@ -461,11 +491,12 @@ namespace Periapsis.UnityIntegration
             {
                 if (a > 0.0 && e < 1.0)
                 {
-                    var period = TwoBody.Period(mu, a);
+                    // Equal true anomaly, not equal time: equal-UT clusters at
+                    // apoapsis and leaves periapsis as a long chord.
                     for (var i = 0; i < samples; i++)
                     {
-                        var t = elements.Epoch + period * (double)i / samples;
-                        var state = TwoBody.StateFromElements(mu, elements, t);
+                        var nu = System.Math.PI * 2.0 * i / samples;
+                        var state = TwoBody.StateFromTrueAnomaly(mu, elements, nu);
                         if (!IsFinite(state.Position))
                             return false;
                         dest[i] = state.Position;
@@ -596,13 +627,20 @@ namespace Periapsis.UnityIntegration
             && !double.IsNaN(v.Y) && !double.IsInfinity(v.Y)
             && !double.IsNaN(v.Z) && !double.IsInfinity(v.Z);
 
-        private static LineRenderer GetOrCreateLine(Dictionary<int, LineRenderer> dict,
+        LineRenderer GetOrCreateLine(Dictionary<int, LineRenderer> dict,
             int key, float width, Color color)
         {
             if (dict.TryGetValue(key, out var existing) && existing != null)
                 return existing;
 
             var go = new GameObject($"OrbitLine_{key}");
+            // Same parent as the body spheres (SimHost). Unparented lines live in
+            // scene-root space; a non-identity host would slide planets off their
+            // ellipses. Local identity, camera-relative display coords.
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
             var lr = go.AddComponent<LineRenderer>();
             lr.startWidth = width;
             lr.endWidth = width;

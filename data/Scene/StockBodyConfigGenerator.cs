@@ -39,6 +39,28 @@ public static class StockBodyConfigGenerator
     };
 
     /// <summary>
+    /// Sidereal day of the home body (data literal <c>Kerbin</c>), in seconds.
+    /// Six hours — not decoded from the install (CelestialBody rotation is not
+    /// in the current field set); this is the period the interactive scene uses.
+    /// </summary>
+    public const double HomeBodySiderealDaySeconds = 6.0 * 3600.0;
+
+    /// <summary>
+    /// Atmosphere outer altitude (m, sea-level) from docs/16 §3.3. Written as
+    /// <c>atmTop</c> so the space / camera line uses the real depth. Keys are
+    /// data literals the loader must byte-match. Not a full aero model (no ρ0 / H).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, double> AtmosphereTopMetresByName =
+        new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            { "Kerbin", 70_000 },
+            { "Eve", 90_000 },
+            { "Duna", 50_000 },
+            { "Jool", 200_000 },
+            { "Laythe", 50_000 },
+        };
+
+    /// <summary>
     /// Generate BODY config text from a body catalogue.
     /// </summary>
     public static string Generate(BodyCatalogue catalog)
@@ -115,6 +137,13 @@ public static class StockBodyConfigGenerator
         var soi = body.SphereOfInfluence;
         sb.AppendLine($"	soi = {FormatDouble(soi ?? 1e18)}"); // fallback for Sun
         sb.AppendLine($"	parent = {parentId}");
+
+        // Home body only — other bodies stay non-rotating until their periods are decoded.
+        if (string.Equals(body.Name, "Kerbin", StringComparison.Ordinal))
+            sb.AppendLine($"	rotPeriod = {FormatDouble(HomeBodySiderealDaySeconds)}");
+
+        if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))
+            sb.AppendLine($"	atmTop = {FormatDouble(atmTop)}");
 
         if (orbit != null)
         {

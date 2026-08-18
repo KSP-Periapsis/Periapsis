@@ -58,6 +58,9 @@ namespace Periapsis.UnityIntegration
                  "real part loading in this scene is deferred, not removed.")]
         public bool loadRealParts = false;
 
+        [Tooltip("Start parked on the launch pad instead of in a circular orbit.")]
+        public bool spawnOnPad = true;
+
         /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
         public static int DefaultBodyId => 5;
 
@@ -119,11 +122,17 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
+            if (contentService?.Roots?.InstallRoot != null)
+                BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
                 bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName,
-                bodiesConfigText: stockConfigText);
+                bodiesConfigText: stockConfigText,
+                spawnOnPad: spawnOnPad,
+                stockCatalogue: stockConfigText != null,
+                elevationSampler: BodyHeightMapLoader.GetElevationSampler());
             Session.UnlimitedPropellant = true;
             Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
@@ -229,6 +238,12 @@ namespace Periapsis.UnityIntegration
             {
                 gameObject.AddComponent<SurfaceModeController>();
                 Debug.Log("[Periapsis] Added SurfaceModeController");
+            }
+
+            if (GetComponent<LaunchPad>() == null)
+            {
+                gameObject.AddComponent<LaunchPad>();
+                Debug.Log("[Periapsis] Added LaunchPad");
             }
 
             // Disable old CameraFollow if present (replaced by SolarSystemCamera).

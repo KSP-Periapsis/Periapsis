@@ -108,4 +108,43 @@ public class SurfaceQueryTests
 
         Assert.Throws<ArgumentException>(() => SurfaceQuery.GroundRadius(body, sampler, 0, 0));
     }
+
+    [Fact]
+    public void ContactRadius_uses_ground_when_elevation_is_positive()
+    {
+        const double R = 600_000.0;
+        var payload = new byte[] { 200, 200, 200, 200 };
+        var binding = MakeKerbinBinding(payload, 2, 2, a: 1000.0, b: 0.0);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: R);
+
+        var contact = SurfaceQuery.ContactRadius(body, sampler, 0, 0);
+        var ground = SurfaceQuery.GroundRadius(body, sampler, 0, 0);
+        Assert.True(ground > R);
+        Assert.Equal(ground, contact, 6);
+    }
+
+    [Fact]
+    public void ContactRadius_uses_sea_level_when_elevation_is_negative()
+    {
+        const double R = 600_000.0;
+        // texel 0, B = -1500 → elevation -1500 (seabed). Contact must be R, not R-1500.
+        var payload = new byte[] { 0, 0, 0, 0 };
+        var binding = MakeKerbinBinding(payload, 2, 2, a: 5000.0, b: -1500.0);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: R);
+
+        var ground = SurfaceQuery.GroundRadius(body, sampler, 0, 0);
+        var contact = SurfaceQuery.ContactRadius(body, sampler, 0, 0);
+        Assert.True(ground < R);
+        Assert.Equal(R, contact, 6);
+    }
+
+    [Fact]
+    public void ContactRadius_without_sampler_is_equatorial_radius()
+    {
+        const double R = 600_000.0;
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: R);
+        Assert.Equal(R, SurfaceQuery.ContactRadius(body, null, 0, 0), 6);
+    }
 }

@@ -31,6 +31,7 @@ namespace Periapsis.UnityIntegration
     /// <see cref="BodyLOD"/> shader to avoid stretched-texture artefacts.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
+    [DefaultExecutionOrder(-10)]
     public class BodyRenderer : MonoBehaviour
     {
         private DemoFreePlayHost _host;
@@ -98,6 +99,78 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
+
+        /// <summary>Live body GameObject, if this renderer has created one for <paramref name="bodyId"/>.</summary>
+        public bool TryGetBodyTransform(int bodyId, out Transform bodyTransform)
+        {
+            bodyTransform = null;
+            if (!_bodies.TryGetValue(bodyId, out var display) || display == null || display.GameObject == null)
+                return false;
+            // Landed objects ride the spinning mesh, not the Kepler anchor.
+            bodyTransform = display.Spin != null ? display.Spin : display.GameObject.transform;
+            return true;
+        }
+
+        /// <summary>
+        /// Body-fixed sim metres → local point on the body's mesh (unit sphere of radius 0.5,
+        /// then scaled by the body's display scale). A child at this local point rides the
+        /// mesh rotation, so landed objects stay on the same texel.
+        /// </summary>
+        public static Vector3 BodyFixedToMeshLocal(Vec3 bodyFixed, double equatorialRadiusMetres)
+        {
+            var unity = new Vector3((float)bodyFixed.X, (float)bodyFixed.Z, (float)bodyFixed.Y);
+            if (equatorialRadiusMetres <= 0 || unity.sqrMagnitude < 1e-20f)
+                return Vector3.zero;
+            return unity.normalized * 0.5f * (float)(bodyFixed.Magnitude / equatorialRadiusMetres);
+        }
+
+        /// <summary>
+        /// Place <paramref name="target"/> on the body's mesh at a body-fixed point.
+        /// Position and "up" come from the body transform so landed objects co-rotate
+        /// with the terrain. Returns false if that body is not being rendered yet.
+        /// </summary>
+        public bool TryPlaceOnBody(int bodyId, Vec3 bodyFixed, double equatorialRadiusMetres,
+            Transform target, bool orientToSurface)
+        {
+            if (target == null || !TryGetBodyTransform(bodyId, out var bodyT))
+                return false;
+            var local = BodyFixedToMeshLocal(bodyFixed, equatorialRadiusMetres);
+            var world = bodyT.TransformPoint(local);
+            if (target.parent != null)
+                target.localPosition = target.parent.InverseTransformPoint(world);
+            else
+                target.position = world;
+
+            if (!orientToSurface)
+                return true;
+
+            var radial = local.sqrMagnitude > 1e-12f
+                ? bodyT.TransformDirection(local.normalized)
+                : bodyT.up;
+            var tangent = Vector3.Cross(radial, bodyT.right);
+            if (tangent.sqrMagnitude < 1e-8f)
+                tangent = Vector3.Cross(radial, bodyT.forward);
+            target.rotation = Quaternion.LookRotation(tangent.normalized, radial);
+            return true;
+        }
+
+        /// <summary>Attach a transform to this session's launch pad on the rendered body.</summary>
+        public bool TryPlaceOnSessionPad(DemoFreePlaySession session, Transform target, bool orientToSurface)
+        {
+            if (session == null || session.World == null)
+                return false;
+            double radius = 0;
+            foreach (var b in session.World.Bodies)
+            {
+                if (b.Id != session.PadBodyId) continue;
+                radius = b.EquatorialRadius ?? 0;
+                break;
+            }
+            if (radius <= 0)
+                return false;
+            return TryPlaceOnBody(
+                session.PadBodyId, session.PadBodyFixedPosition, radius, target, orientToSurface);
+        }
 
         private float _previousDistance = -1f;
         private int _previousFocusBodyId = -2;
@@ -460,14 +533,19 @@ namespace Periapsis.UnityIntegration
             // body within heightmapDistanceMultiplier (see UpdateBody) — not built here at
             // creation time. That's deliberate: building all ten elevation-bearing bodies' meshes
             // simultaneously at scene start was a known cost of the eager approach this replaces.
-            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            var bodyName = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
+            var anchor = new GameObject(bodyName);
+            anchor.transform.SetParent(transform, false);
 
-            go.name = !string.IsNullOrEmpty(body.Name) ? body.Name : $"Body_{body.Id}" + (isRoot ? "_Sun" : "");
-            go.transform.SetParent(transform, worldPositionStays: true);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Spin";
+            go.transform.SetParent(anchor.transform, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
 
             // Marks this sphere double-click-focusable (SolarSystemCamera finds it by
             // screen-space position, not a collider — see FocusTarget).
-            FocusTarget.EnsureOn(go, body.Id);
+            FocusTarget.EnsureOn(anchor, body.Id);
 
             // Material: Sun uses unlit shader to stay fully bright; planets use BodyLOD shader.
             Material mat;
@@ -505,7 +583,7 @@ namespace Periapsis.UnityIntegration
             var hasElevationBinding = !isRoot &&
                 Periapsis.Data.Scene.BodyElevationSampler.BodyMapNames.ContainsKey(body.Id);
 
-            return new BodyDisplay(go, mat, meshFilter, primitiveMesh, hasElevationBinding);
+            return new BodyDisplay(anchor, go.transform, mat, meshFilter, primitiveMesh, hasElevationBinding);
         }
 
         /// <summary>
@@ -660,6 +738,9 @@ namespace Periapsis.UnityIntegration
             if (go == null) return;
 
             go.transform.localPosition = displayPosition;
+            // Kepler anchor stays unrotated so the sphere centre cannot walk off
+            // the orbit line. Sidereal spin lives on the child (display.Spin).
+            go.transform.localRotation = Quaternion.identity;
 
             // Visibility: hide distant moons in system view. While a craft is focused,
             // always show moons of its attractor (camera.distance is to the craft, so
@@ -699,7 +780,9 @@ namespace Periapsis.UnityIntegration
                 if (moonSizeFactor < 1f)
                     exaggeratedRadius *= moonSizeFactor;
 
-                go.transform.localScale = Vector3.one * exaggeratedRadius * 2f;
+                var visual = display.Spin != null ? display.Spin : go.transform;
+                visual.localScale = Vector3.one * exaggeratedRadius * 2f;
+                visual.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
 
                 // Set _LodBlend: 0 = fully textured, 1 = fully flat.
                 // Blend starts at trueRadius and completes at 2 × trueRadius.
@@ -711,9 +794,6 @@ namespace Periapsis.UnityIntegration
                 // Collect per-body stats for DebugOverlay.
                 if (stats != null)
                     stats[body.Id] = (body.Name ?? $"#{body.Id}", trueDisplayRadius, exaggeratedRadius, lodBlend);
-
-                // Rotation: spin around Y axis from sim rotation angle (sim time = real time).
-                go.transform.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
 
                 UpdateQuadsphereMesh(display, body, trueDisplayRadius, cameraDistance);
             }
@@ -803,7 +883,8 @@ namespace Periapsis.UnityIntegration
                         {
                             var waterSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                             waterSphere.name = $"{body.Name ?? $"Body_{body.Id}"}_Water";
-                            waterSphere.transform.SetParent(display.GameObject.transform, worldPositionStays: false);
+                            var waterParent = display.Spin != null ? display.Spin : display.GameObject.transform;
+                            waterSphere.transform.SetParent(waterParent, worldPositionStays: false);
                             waterSphere.transform.localPosition = Vector3.zero;
                             // A tiny uniform inward bias — NOT a sea-depth value, just enough to
                             // keep the now topology-matched water mesh from exactly coinciding with
@@ -1178,10 +1259,11 @@ namespace Periapsis.UnityIntegration
 
         private sealed class BodyDisplay
         {
-            public BodyDisplay(GameObject gameObject, Material material, MeshFilter meshFilter,
+            public BodyDisplay(GameObject gameObject, Transform spin, Material material, MeshFilter meshFilter,
                 Mesh primitiveMesh, bool hasElevationBinding)
             {
                 GameObject = gameObject;
+                Spin = spin;
                 Material = material;
                 MeshFilter = meshFilter;
                 PrimitiveMesh = primitiveMesh;
@@ -1189,6 +1271,10 @@ namespace Periapsis.UnityIntegration
             }
 
             public GameObject GameObject { get; }
+
+            /// <summary>Sidereal-spin child. The Kepler anchor (<see cref="GameObject"/>) stays unrotated.</summary>
+            public Transform Spin { get; }
+
             public Material Material { get; }
 
             /// <summary>The GameObject's MeshFilter, cached at creation so UpdateQuadsphereMesh

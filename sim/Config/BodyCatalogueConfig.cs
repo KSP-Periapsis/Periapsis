@@ -131,22 +131,42 @@ public static class BodyCatalogueConfig
         if (TryGetDouble(node, "rotPhase", out var rph))
             rotPhase = rph;
 
-        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase) { Name = name };
-
         ExponentialAtmosphere? atm = null;
+        double? atmosphereTop = null;
         var hasRho = TryGetDouble(node, "atmRho0", out var rho0);
         var hasH = TryGetDouble(node, "atmScaleHeight", out var hScale);
         var hasTop = TryGetDouble(node, "atmTop", out var top);
         if (hasRho || hasH || hasTop)
         {
-            if (!(hasRho && hasH && hasTop))
+            // Full aero model needs all three. atmTop alone is the space / camera
+            // line (stock catalogue has depths from docs/16 but not ρ0 / H yet).
+            if (hasRho && hasH && hasTop)
+            {
+                if (radius is not double R)
+                    throw new InvalidOperationException(
+                        $"BODY id={id}: atmosphere requires radius for ExponentialAtmosphere.");
+                atm = ExponentialAtmosphere.Create(rho0, hScale, top, R);
+                atmosphereTop = atm.Value.TopAltitude;
+            }
+            else if (hasTop && !hasRho && !hasH)
+            {
+                if (top < 0)
+                    throw new InvalidOperationException($"BODY id={id}: atmTop must be ≥ 0.");
+                atmosphereTop = top;
+            }
+            else
+            {
                 throw new InvalidOperationException(
-                    $"BODY id={id}: atmosphere requires atmRho0, atmScaleHeight, and atmTop together.");
-            if (radius is not double R)
-                throw new InvalidOperationException(
-                    $"BODY id={id}: atmosphere requires radius for ExponentialAtmosphere.");
-            atm = ExponentialAtmosphere.Create(rho0, hScale, top, R);
+                    $"BODY id={id}: atmosphere requires atmRho0, atmScaleHeight, and atmTop together " +
+                    "(or atmTop alone for the space-altitude line).");
+            }
         }
+
+        var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase)
+        {
+            Name = name,
+            AtmosphereTopAltitude = atmosphereTop,
+        };
 
         return (record, atm);
     }

@@ -232,6 +232,30 @@ public static class TwoBody
         return StateFromHyperbolicAnomaly(mu, elements, F);
     }
 
+    /// <summary>
+    /// Inertial state at a given true anomaly (ellipse only). Used to sample
+    /// orbit polylines uniformly in angle so a 128-gon does not cut chords
+    /// several body-radii inside the real ellipse.
+    /// </summary>
+    public static StateVector StateFromTrueAnomaly(
+        double mu, OrbitalElements elements, double trueAnomalyRadians)
+    {
+        ValidateConic(mu, elements);
+        if (elements.Eccentricity >= 1.0 - OrbitalMath.DegenerateEpsilon)
+            throw new ArgumentException("StateFromTrueAnomaly requires a bound ellipse.", nameof(elements));
+
+        var e = elements.Eccentricity;
+        var c = System.Math.Cos(trueAnomalyRadians);
+        var s = System.Math.Sin(trueAnomalyRadians);
+        var denom = 1.0 + e * c;
+        if (System.Math.Abs(denom) < 1e-15)
+            denom = 1e-15;
+        var cosE = (e + c) / denom;
+        var sinE = System.Math.Sqrt(System.Math.Max(0.0, 1.0 - e * e)) * s / denom;
+        var E = System.Math.Atan2(sinE, cosE);
+        return StateFromEllipticAnomaly(mu, elements, E);
+    }
+
     /// <summary>State at the elements' epoch (no propagation).</summary>
     public static StateVector StateAtEpoch(double mu, OrbitalElements elements) =>
         StateFromElements(mu, elements, elements.Epoch);
