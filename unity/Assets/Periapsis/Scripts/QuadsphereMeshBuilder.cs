@@ -23,11 +23,22 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static Mesh Build(Quadsphere.MeshData data)
         {
-            var positions = data.Positions;
-            var sourceUvs = data.Uvs;
-            var triangles = data.Triangles;
-            var elevationsMetres = data.ElevationsMetres;
+            if (data.Positions == null || data.Uvs == null || data.Triangles == null || data.Positions.Length == 0)
+                return null;
+            return Build(data.Positions, data.Uvs, data.Triangles, data.ElevationsMetres, "Quadsphere");
+        }
 
+        /// <summary>Upload a shared-vert surface patch (plan 014). Same channels as the globe.</summary>
+        public static Mesh Build(SurfacePatch.MeshData data)
+        {
+            if (data.Positions == null || data.Uvs == null || data.Triangles == null || data.Positions.Length == 0)
+                return null;
+            return Build(data.Positions, data.Uvs, data.Triangles, data.ElevationsMetres, "SurfacePatch");
+        }
+
+        private static Mesh Build(Vec3d[] positions, (double U, double V)[] sourceUvs, int[] triangles,
+            double[] elevationsMetres, string meshName)
+        {
             if (positions == null || sourceUvs == null || triangles == null || positions.Length == 0)
                 return null;
 
@@ -70,7 +81,7 @@ namespace Periapsis.UnityIntegration
             for (int i = 0; i < vertices.Length; i++)
                 normals[i] = vertices[i].normalized;
 
-            var mesh = new Mesh { name = "Quadsphere" };
+            var mesh = new Mesh { name = meshName };
 
             // Must be set BEFORE assigning vertices. Quadsphere's fully-unshared vertices put the
             // count at 6 × subdivisions² × 2 × 3: 36,864 at subdivisions=32, 147,456 at 64. Unity's

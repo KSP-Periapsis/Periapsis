@@ -1,25 +1,37 @@
 # 014 — Close-range terrain — Task
 
+**Status: implemented.** Do not re-run these blocks. As shipped, the close globe stays
+at mid N (64); rings provide near-field dirt below ~10 km. Next: sketches 015–017 when
+wanted.
+
 Read [`docs/plans/014-close-range-terrain.md`](014-close-range-terrain.md) first.
+That document is the revised architecture (128-sub globe floor, altitude-driven
+rings). Do not implement the first-draft "keep 32, two fixed rings" shape.
 
 **Standing rules.** Zero `UnityEngine` in `sim/` and `data/`. Unity scripts are
-C# 9. Stop before commit. `dotnet test Periapsis.sln` after `data/`/`sim/`;
+C# 9. Stop before committing. `dotnet test Periapsis.sln` after `data/`/`sim/`;
 `unity/sync-plugins.ps1` before Play. No trademarks in new prose or identifiers
 (`docs/06-terminology.md`); quote data literals (`ksc_decal_heightMap`,
 `kerbin_height_new`) as data.
 
-**Do not.** Raise `quadsphereSubdivisions`. Change the Mitchell–Netravali
-B=1 / C=0 kernel. Touch Surface mode. Add a second camera or scene. Build
-planet-wide PQS / 006 Milestone 3. Invent a second height reader in Unity.
-Cite a decal texel→metres rule as decoded. Decompile anything.
+**Do not.** Ship 32 or 64 as a visible solar-system-camera globe LOD. Morph
+globe N with zoom. Change the Mitchell–Netravali B=1 / C=0 kernel. Touch
+Surface mode behaviour (96 stays; tooltip may mention 128 if it still says 32).
+Add a second camera or scene. Build planet-wide PQS / 006 Milestone 3. Invent
+a second height reader in Unity. Cite a decal texel→metres rule as decoded.
+Decompile anything. Drive ring density from `BodyLodTier` alone — altitude in
+sim metres is the driver inside Close.
 
 **Read first.** The plan; `docs/14-planetary-scene-data.md` §7.13–§7.14.6;
 `docs/17-ksc-facility-data.md` §3.3; `data/Geometry/Quadsphere.cs` (do **not**
 copy unique-vert emission); `data/Scene/BodyElevationSampler.cs`,
 `BodyHeightMapCatalog.cs`, `SceneMapAsset.cs`; `sim/Frames/BodyFixedFrame.cs`
 (`ToElevationSpherical`); `sim/Bodies/SurfaceQuery.cs`;
-`unity/…/BodyRenderer.cs` (`TryGenerateQuadsphereMesh`, `TryPlaceOnBody`);
-`unity/…/QuadsphereMeshBuilder.cs`; `unity/…/BodyHeightMapLoader.cs`.
+`unity/…/BodyRenderer.cs` (`TryGenerateQuadsphereMesh`, `UpdateQuadsphereMesh`,
+`TryPlaceOnBody`, `quadsphereSubdivisions`, `heightmapDistanceMultiplier`);
+`unity/…/QuadsphereMeshBuilder.cs`; `unity/…/BodyHeightMapLoader.cs`;
+`unity/…/SolarSystemCamera.cs` (distance is display units; Factor is
+`WorldScale.Factor`).
 
 ---
 
@@ -55,7 +67,31 @@ centre must match `extent / quads`. Do **not** unique-vert every triangle.
 
 ---
 
-## Block 2 — Regional ring on the focused body
+## Block 2 — Globe floor 128
+
+**Files:** `unity/Assets/Periapsis/Scripts/BodyRenderer.cs` (default
+`quadsphereSubdivisions`), `unity/Assets/Periapsis/Scenes/FreePlay.unity`,
+tooltip on `SurfaceModeController` only if it still claims BodyRenderer is 32.
+
+### Build
+
+Default and scene value **128**. Tooltip on `quadsphereSubdivisions` must stop
+advertising 32 as the tuned distant LOD. Water mesh already follows N; do not
+break that. Do not regenerate at other N as the camera moves.
+`heightmapDistanceMultiplier` stays 5 unless this block's Play pass shows 128
+faceting from that distance (it should not — ask before changing the
+multiplier).
+
+### Accept
+
+Editor: from ~80 km on the home body, the focused globe is visibly rounder
+than today's 32-sub, *before* any ring exists. `M` / far zoom still swaps to
+the textured primitive. Surface mode still 96. `dotnet test` green. Sync
+plugins.
+
+---
+
+## Block 3 — Regional ring, extent from camera altitude
 
 **Files:** `unity/Assets/Periapsis/Scripts/BodyRenderer.cs`,
 mesh upload helper (reuse `QuadsphereMeshBuilder` only if it can take a
@@ -63,26 +99,33 @@ shared-vert mesh; otherwise a small sibling builder — Unity C# 9)
 
 ### Build
 
-When the focused body is at Close tier, build one regional `SurfacePatch`
-(~40–80 km half-extent, spacing ≤ 1 km) centred on the focused craft's
-elevation lat/lon (pad when landed). Parent to the body's **spin** transform.
-Sample via `BodyElevationSampler.TryGetElevationMetres` using elevation
-longitude (`ToElevationSpherical`).
+When the focused body is at Close **and** camera altitude (sim metres above
+ellipsoid) is below the regional cutoff (~400 km, Inspector), build one
+regional `SurfacePatch`:
 
-Hide or undislodge the 32-sub globe under that disc so it cannot poke
-through. Do not regenerate every frame: quantise the centre to a cell and
-rebuild only when the cell changes (or on first Close).
+- Centre = focused craft's elevation lat/lon (pad when landed).
+- Half-extent = `clamp(k × altitude, 40 km, 200 km)`, k ≈ 2.5, Inspector.
+- Quad count fixed (256). Spacing therefore coarsens as you climb.
+- Parent to the body's **spin** transform.
+- Sample via `BodyElevationSampler.TryGetElevationMetres` using elevation
+  longitude (`ToElevationSpherical`).
 
-Hide the ring at Soi / System.
+Hide or undislodge the globe under that disc so it cannot poke through. Do
+not regenerate every frame: quantise the centre to a cell **and** altitude to
+a geometric step (~1.4×); rebuild only when those change (or on first Close).
+
+Hide the ring at Soi / System, and when altitude is above the cutoff (128-sub
+globe only).
 
 ### Accept
 
-Editor (user): from the pad, the nearby coastline is no longer 30 km chords.
-Orbit / `M`: ring gone. `dotnet test` still green. Sync plugins.
+Editor: from the pad, nearby coastline is no longer 30 km chords. From
+~80 km, a coarser, larger skirt covers the near ground. Orbit / `M`: ring
+gone. `dotnet test` still green. Sync plugins.
 
 ---
 
-## Block 3 — Launch-site decal catalog + 16-bit sample
+## Block 4 — Launch-site decal catalog + 16-bit sample
 
 **Files:** `data/Scene/LaunchSiteDecalCatalog.cs` (new),
 `data/Scene/BodyElevationSampler.cs`,
@@ -114,12 +157,12 @@ Do not name it as a decoded formula.
 
 `dotnet test` green. Editor: with only this block (regional ring still on the
 8-bit map plus a now-live decal sample) the pad bench should start to flatten
-once Block 4 exists; if you Play after this block alone, the *globe* will not
+once Block 5 exists; if you Play after this block alone, the *globe* will not
 show it — that is expected.
 
 ---
 
-## Block 4 — Decal ring + pad height
+## Block 5 — Detail ring + decal ring + pad height
 
 **Files:** `unity/…/BodyRenderer.cs`,
 `sim/Presentation/DemoFreePlaySession.cs` only if pad resolve needs to keep
@@ -127,9 +170,12 @@ using the (now richer) sampler — it already should.
 
 ### Build
 
-Second `SurfacePatch` over the decal disc, spacing ≤ 100 m, same sampler.
-Show only when the centre is inside a decal (or within a small margin).
-Punch or raise so it does not z-fight the regional ring.
+**Detail ring.** Close and altitude below ~25 km. Half-extent ~8–25 km, 256
+quads, same sampler. Punch or raise so it does not z-fight the regional ring.
+
+**Decal ring.** Close, altitude below ~8 km, and centre inside a decal disc
+(or a small margin). Cover the disc, 256–384 quads (~40–60 m), same sampler.
+Show only then. Punch or raise versus the rings below it.
 
 Pad / radar / contact stay on `BodyElevationSampler` + 24.835 m deck. After
 the decal, `ResolvePadBodyFixedPosition` should sit on the bench without a
@@ -144,32 +190,36 @@ new formula.
 
 ### Accept
 
-Editor: pad on a **bench**, deck ~25 m up; radar `alt` ≈ 25. `dotnet test`
+Editor: pad on a **bench**, deck ~25 m up; radar `alt` ≈ 25. Climb to 30 km:
+decal ring gone, detail/regional remain as the bands say. `dotnet test`
 green. Sync plugins.
 
 ---
 
-## Block 5 — Show/hide and rebuild budget
+## Block 6 — Show/hide, altitude hysteresis, rebuild budget
 
 **File:** `unity/…/BodyRenderer.cs`
 
 ### Build
 
-Close: rings on. Soi / System: rings off, globe as today. Rebuild only on
-cell step or Inspector change. Overlay may show a one-line "patch on/off"
-if `DebugOverlay` already has a spare slot — optional, do not invent a HUD.
+Close + altitude bands: rings as specified. Soi / System: rings off, globe as
+Block 2. Rebuild only on cell step, altitude step, or Inspector change.
+Overlay may show a one-line "patch on/off" (and maybe N / altitude) if
+`DebugOverlay` already has a spare slot — optional, do not invent a HUD.
 
 ### Accept
 
 `M` / zoom out: no high-res island left in space. Zoom back to the pad:
-rings return, no hitch every frame. No new per-frame `Generate` in a
-profiler glance (user).
+rings return, no hitch every frame. Climbing through LKO does not flash
+32-sub geometry. No new per-frame `Generate` in a profiler glance (user).
 
 ---
 
 ## Implementation notes
 
 - Elevation lon is `ToElevationSpherical`, not `ToSpherical`.
+- Camera altitude is sim metres, not display units. Factor cancels only if
+  you convert correctly (`distance / Factor − radius`).
 - Home-body space centre first; other `bpp = 2` sites share the catalog type
   but are not required for accept.
 - If LE relief is inverted in Play, flip to BE in the unpacker and record
@@ -179,13 +229,16 @@ profiler glance (user).
 - Unity C# 9: no file-scoped namespaces, no `with` on structs, no raw strings.
 - Prefer extending `BodyRenderer` over a new scene component unless parenting
   becomes unreadable.
+- Extent / cutoff / quad-count seeds are Inspector fields. Changing a seed
+  in Play may rebuild once; that is intended.
 
 ## Acceptance (plan-level)
 
-- [ ] Pad ground is a coastal bench, not a ramp to the mountain.
-- [ ] Nearby coastline matches the painted bays at ~km scale.
-- [ ] Rings hide at Soi / System / `M`.
-- [ ] Pad still stock lat/lon; deck ~25 m; radar agrees.
-- [ ] `dotnet test Periapsis.sln` green.
-- [ ] Surface mode, 013 Factor, globe subdivision: untouched.
-- [ ] Stop before commit.
+- [x] Pad ground is a coastal bench, not a ramp to the mountain.
+- [x] Nearby coastline matches the painted bays at ~km scale.
+- [x] From LKO the focused globe is not a 32-sub polyhedron (64-sub mid band).
+- [x] Ring density / extent follow altitude; rings hide at Soi / System / `M`.
+- [x] Pad still stock lat/lon; deck ~25 m; radar agrees (unit-tested).
+- [x] `dotnet test Periapsis.sln` green.
+- [x] Surface mode, 013 Factor: untouched.
+- [x] Stop before commit.

@@ -1,5 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using Periapsis.Data.Geometry;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 
@@ -82,12 +86,13 @@ namespace Periapsis.UnityIntegration
                  "tune _HeightGradientScale on the material directly to iterate at runtime.")]
         public float heightGradientExaggeration = 1f;
 
-        [Tooltip("Quads per cube-face edge on the generated quadsphere, for bodies that have an " +
-                 "elevation map. Quadsphere shares no vertices, so the count is 6 × N² × 2 × 3 — " +
-                 "36,864 at the default, 147,456 at 64. Higher looks better up close and costs " +
-                 "more both to generate (once, per body) and to render (every frame). A tuning " +
-                 "choice of this project's own, not a decoded value.")]
-        public int quadsphereSubdivisions = 32;
+        [Tooltip("Unused while rings provide close-up dirt. The globe silhouette stays at " +
+                 "midQuadsphereSubdivisions so a horizon pan does not transform 590k unique verts.")]
+        public int quadsphereSubdivisions = 128;
+
+        [Tooltip("Displaced globe for ~10–100 km and as the horizon backdrop under the rings. " +
+                 "64 is ~147k unique verts / ~15 km edges on the home body.")]
+        public int midQuadsphereSubdivisions = 64;
 
         [Tooltip("Exaggeration on real vertex displacement of the generated quadsphere — the " +
                  "geometric counterpart of heightGradientExaggeration above. 1 = plan 006 §4's " +
@@ -96,20 +101,65 @@ namespace Periapsis.UnityIntegration
                  "choice of this project's own, not a decoded value.")]
         public float heightDisplacementExaggeration = 1f;
 
-        [Tooltip("Camera distance, as a multiplier of the body's TRUE (non-exaggerated) display " +
-                 "radius — same convention as closeLodMultiplier above — below which the focused " +
-                 "body swaps from Unity's primitive sphere to the generated, vertex-displaced " +
-                 "quadsphere (plan 006 Milestone 2). Only ever applies to the currently-focused " +
-                 "body: cameraDistance is only meaningful relative to whatever the camera orbits, " +
-                 "so a non-focused body — however close it happens to be — stays a primitive " +
-                 "sphere. The quadsphere mesh is generated lazily on first approach, not at body " +
-                 "creation, specifically so ten elevation-bearing bodies don't all pay the " +
-                 "generation cost simultaneously at scene start.")]
-        public float heightmapDistanceMultiplier = 5f;
+        [Tooltip("Camera distance, as a multiplier of the body's TRUE display radius, below which " +
+                 "the focused body leaves the textured primitive for the mid displaced globe. " +
+                 "1.17 ≈ 100 km altitude on the home body. Close 128-sub + rings use " +
+                 "regionalMaxAltitudeMetres (10 km), not this.")]
+        public float heightmapDistanceMultiplier = 1.17f;
 
         [Tooltip("Hide non-attractor bodies whose display offset exceeds this (plan 013). " +
                  "The focused body's attractor is never culled.")]
         public float spanCullDisplayUnits = 400000f;
+
+        [Header("Close-range terrain")]
+        [Tooltip("Hide the regional ring above this camera altitude (sim metres). 10 km keeps " +
+                 "the 256-quad rings for low flight / landing, not a 100 km orbital pass.")]
+        public float regionalMaxAltitudeMetres = 10000f;
+
+        [Tooltip("Regional ring half-extent floor (metres).")]
+        public float regionalMinHalfExtentMetres = 40000f;
+
+        [Tooltip("Regional ring half-extent ceiling (metres).")]
+        public float regionalMaxHalfExtentMetres = 200000f;
+
+        [Tooltip("Regional half-extent ≈ this × camera altitude, then clamped.")]
+        public float regionalExtentAltitudeScale = 2.5f;
+
+        [Tooltip("Quads per side on the regional ring (shared-vert).")]
+        public int regionalQuads = 256;
+
+        [Tooltip("Hide the detail ring above this camera altitude (sim metres).")]
+        public float detailMaxAltitudeMetres = 3000f;
+
+        [Tooltip("Detail ring half-extent floor (metres).")]
+        public float detailMinHalfExtentMetres = 8000f;
+
+        [Tooltip("Detail ring half-extent ceiling (metres).")]
+        public float detailMaxHalfExtentMetres = 25000f;
+
+        [Tooltip("Detail half-extent as a fraction of the current regional half-extent.")]
+        public float detailExtentFraction = 0.4f;
+
+        [Tooltip("Quads per side on the detail ring.")]
+        public int detailQuads = 256;
+
+        [Tooltip("Hide the launch-site decal ring above this camera altitude (sim metres).")]
+        public float decalMaxAltitudeMetres = 8000f;
+
+        [Tooltip("Quads per side on the decal disc.")]
+        public int decalQuads = 320;
+
+        [Tooltip("0 = use the stored +48 seed for the 16-bit metres knob. Non-zero replaces it " +
+                 "at runtime so you can tune the pad bench in Play. Pad spawn height is computed " +
+                 "at session start — restart Play after a large change to re-sit the craft.")]
+        public float decalMetresKnobOverride = 0f;
+
+        [Tooltip("Unsigned 16-bit unpack. On if little-endian (container default). Untick if " +
+                 "Editor relief looks inverted (craters as hills). Rebuilds the rings next cell.")]
+        public bool decalLittleEndian = true;
+
+        [Tooltip("Geometric step for altitude quantisation (rebuild only when the step changes).")]
+        public float patchRebuildAltitudeLog = 1.4f;
 
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
@@ -426,6 +476,9 @@ namespace Periapsis.UnityIntegration
             {
                 _sunLight.type = LightType.Directional;
                 _sunLight.intensity = 1.0f;
+                // Planet-scale meshes self-shadow as crawling sky-shadow blotches
+                // (cascade acne on 7 km facets). Lighting stays Lambert in BodyLOD.
+                _sunLight.shadows = LightShadows.None;
             }
             _camera = GetComponent<SolarSystemCamera>();
         }
@@ -609,7 +662,10 @@ namespace Periapsis.UnityIntegration
 
             var renderer = go.GetComponent<Renderer>();
             if (renderer != null)
+            {
                 renderer.material = mat;
+                DisablePlanetShadows(renderer);
+            }
 
             var meshFilter = go.GetComponent<MeshFilter>();
             var primitiveMesh = meshFilter != null ? meshFilter.sharedMesh : null;
@@ -645,11 +701,9 @@ namespace Periapsis.UnityIntegration
         /// mesh generation off the main thread") and belongs there, alongside the camera-driven LOD
         /// that makes it necessary rather than merely tidy.
         /// </summary>
-        private Mesh TryGenerateQuadsphereMesh(RenderBodySnapshot body)
+        private Mesh TryGenerateQuadsphereMesh(RenderBodySnapshot body, int subdivisions)
         {
-            // Quadsphere.Generate throws below 1. This is an inspector-editable field, so guard
-            // rather than let a stray 0 turn into an exception.
-            if (quadsphereSubdivisions < 1)
+            if (subdivisions < 1)
                 return null;
 
             var sampler = BodyHeightMapLoader.GetElevationSampler();
@@ -657,7 +711,7 @@ namespace Periapsis.UnityIntegration
                 return null;
 
             var meshData = Periapsis.Data.Geometry.Quadsphere.Generate(
-                quadsphereSubdivisions,
+                subdivisions,
                 baseRadius: 0.5,
                 elevationMetresSampler: (lat, lon) =>
                     sampler.TryGetElevationMetres(body.Id, lat, lon, out var elevation) ? elevation : 0.0,
@@ -665,6 +719,93 @@ namespace Periapsis.UnityIntegration
                 displacementScale: heightDisplacementExaggeration);
 
             return QuadsphereMeshBuilder.Build(meshData);
+        }
+
+        private void EnsureGlobeLod(BodyDisplay display, RenderBodySnapshot body, int subdivisions, bool closeSlot)
+        {
+            if (closeSlot)
+            {
+                bool stale = display.CloseQuadsphereMesh != null &&
+                    display.CloseGeneratedSubdivisions != subdivisions;
+                if (stale)
+                    display.CloseGenerationAttempted = false;
+                if ((display.CloseQuadsphereMesh == null && !display.CloseGenerationAttempted) || stale)
+                {
+                    display.CloseQuadsphereMesh = TryGenerateQuadsphereMesh(body, subdivisions);
+                    display.CloseGenerationAttempted = true;
+                    display.CloseGeneratedSubdivisions = subdivisions;
+                }
+            }
+            else
+            {
+                bool stale = display.MidQuadsphereMesh != null &&
+                    display.MidGeneratedSubdivisions != subdivisions;
+                if (stale)
+                    display.MidGenerationAttempted = false;
+                if ((display.MidQuadsphereMesh == null && !display.MidGenerationAttempted) || stale)
+                {
+                    display.MidQuadsphereMesh = TryGenerateQuadsphereMesh(body, subdivisions);
+                    display.MidGenerationAttempted = true;
+                    display.MidGeneratedSubdivisions = subdivisions;
+                }
+            }
+        }
+
+        private static Mesh EnsureWaterLod(BodyDisplay display, int subdivisions, bool closeSlot)
+        {
+            if (subdivisions < 1)
+                return null;
+            if (closeSlot)
+            {
+                if (display.CloseWaterMesh == null || display.CloseGeneratedSubdivisions != subdivisions)
+                {
+                    var data = Periapsis.Data.Geometry.Quadsphere.Generate(subdivisions, baseRadius: 0.5);
+                    display.CloseWaterMesh = QuadsphereMeshBuilder.Build(data);
+                }
+                return display.CloseWaterMesh;
+            }
+            if (display.MidWaterMesh == null || display.MidGeneratedSubdivisions != subdivisions)
+            {
+                var data = Periapsis.Data.Geometry.Quadsphere.Generate(subdivisions, baseRadius: 0.5);
+                display.MidWaterMesh = QuadsphereMeshBuilder.Build(data);
+            }
+            return display.MidWaterMesh;
+        }
+
+        private void EnsureWaterSphereObject(BodyDisplay display, RenderBodySnapshot body)
+        {
+            if (display.WaterSphere != null)
+                return;
+
+            var waterSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            waterSphere.name = $"{body.Name ?? $"Body_{body.Id}"}_Water";
+            var waterParent = display.Spin != null ? display.Spin : display.GameObject.transform;
+            waterSphere.transform.SetParent(waterParent, worldPositionStays: false);
+            waterSphere.transform.localPosition = Vector3.zero;
+            waterSphere.transform.localScale = Vector3.one * 0.9999f;
+
+            var collider = waterSphere.GetComponent<Collider>();
+            if (collider != null)
+                Destroy(collider);
+
+            var waterMat = new Material(Shader.Find("Periapsis/Water"));
+            waterMat.SetColor("_ShallowColor", new Color(0.06f, 0.28f, 0.45f, 1f));
+            waterMat.SetColor("_FresnelColor", new Color(0.45f, 0.68f, 0.82f, 1f));
+            waterMat.SetFloat("_WaterAlpha", 0.65f);
+            waterMat.SetFloat("_FresnelPower", 3.0f);
+            waterMat.SetFloat("_RippleAmplitude", 0.06f);
+            waterMat.SetFloat("_RippleFrequency", 12.0f);
+            waterMat.SetFloat("_RippleSpeed", 0.6f);
+            waterMat.SetFloat("_PatchClipHalf", 0f);
+
+            var renderer = waterSphere.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.material = waterMat;
+                DisablePlanetShadows(renderer);
+            }
+
+            display.WaterSphere = waterSphere;
         }
 
         /// <summary>
@@ -774,7 +915,6 @@ namespace Periapsis.UnityIntegration
             var go = display.GameObject;
             if (go == null) return;
 
-            go.transform.localPosition = displayPosition;
             // Kepler anchor stays unrotated so the sphere centre cannot walk off
             // the orbit line. Sidereal spin lives on the child (display.Spin).
             go.transform.localRotation = Quaternion.identity;
@@ -783,6 +923,7 @@ namespace Periapsis.UnityIntegration
             // always show moons of its attractor (camera.distance is to the craft, so
             // the 120-unit test would hide Mun as soon as you zoom out a little).
             var isAnyMoon = IsMoon(body.Id);
+            var isStar = body.Id == 1 || IsRootBody(body.Id);
             var craftFocus = _camera != null && _camera.HasCraftFocus;
             var attractorId = _camera != null ? _camera.LodFocusBodyId : -1;
             var moonOfCraftAttractor = craftFocus && attractorId >= 0 && IsMoonOf(body.Id, attractorId, _host.Session.World);
@@ -791,7 +932,9 @@ namespace Periapsis.UnityIntegration
                 ? _camera.UnityCamera.farClipPlane
                 : spanCullDisplayUnits;
             var spanBudget = Mathf.Max(spanCullDisplayUnits, farClip);
-            var beyondSpan = !isAttractor
+            // Factor 1/6000 puts the star ~2e6 display units from the home body —
+            // past spanCull (4e5) and the default far clip (5e5). Never span-cull it.
+            var beyondSpan = !isAttractor && !isStar
                 && spanBudget > 0f
                 && displayPosition.magnitude > spanBudget;
             var moonHideDistance = DisplayScale.ScaleLegacyDisplay(120f);
@@ -806,6 +949,22 @@ namespace Periapsis.UnityIntegration
 
             go.SetActive(visible);
             if (!visible) return;
+
+            // Star is past the far clip from the home body at 1/6000 (and at Factor 1
+            // it is billions of units away). Pull it onto the far plane and shrink it
+            // so angular size is unchanged — a one-camera stand-in for scaled space.
+            float skyPull = 1f;
+            if (isStar)
+            {
+                var dist = displayPosition.magnitude;
+                var limit = farClip * 0.85f;
+                if (float.IsFinite(dist) && dist > limit && limit > 1f)
+                {
+                    skyPull = limit / dist;
+                    displayPosition *= skyPull;
+                }
+            }
+            go.transform.localPosition = displayPosition;
 
             // Scale: compute exaggerated radius based on tier parameters.
             var r = body.RadiusMetres;
@@ -832,6 +991,9 @@ namespace Periapsis.UnityIntegration
                 if (moonSizeFactor < 1f)
                     exaggeratedRadius *= moonSizeFactor;
 
+                if (skyPull < 1f)
+                    exaggeratedRadius *= skyPull;
+
                 var visual = display.Spin != null ? display.Spin : go.transform;
                 visual.localScale = Vector3.one * exaggeratedRadius * 2f;
                 visual.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
@@ -848,6 +1010,7 @@ namespace Periapsis.UnityIntegration
                     stats[body.Id] = (body.Name ?? $"#{body.Id}", trueDisplayRadius, exaggeratedRadius, lodBlend);
 
                 UpdateQuadsphereMesh(display, body, trueDisplayRadius, cameraDistance);
+                UpdateSurfacePatches(display, body, tier);
             }
         }
 
@@ -873,32 +1036,41 @@ namespace Periapsis.UnityIntegration
             var isFocused = _camera != null &&
                 (_camera.focusBodyId == body.Id ||
                  (_camera.HasCraftFocus && _camera.LodFocusBodyId == body.Id));
-            var wantQuadsphere = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
-
-            // Regenerate if quadsphereSubdivisions/heightDisplacementExaggeration changed since
-            // the last (successful) generation — these are exactly the values worth live-tuning
-            // while zoomed in on a body (e.g. cranking exaggeration to see whether real
-            // displacement is visible at all, given plan 006 §4's known undershoot), and without
-            // this they'd only take effect on the body's next re-creation (a Play-mode restart).
-            var parametersChanged = display.QuadsphereMesh != null &&
-                (display.QuadsphereGeneratedSubdivisions != quadsphereSubdivisions ||
-                 display.QuadsphereGeneratedExaggeration != heightDisplacementExaggeration);
-
-            // Single-attempt otherwise: a failed generation (or one attempted before the
-            // elevation catalog had loaded) does not retry every frame the camera stays in range
-            // with the SAME parameters — the same try-once-and-accept-the-result approach this
-            // file already takes for the catalogue load itself (see LateUpdate's
-            // _catalogInitialized guard). A parameter change is what re-opens that gate.
-            if (wantQuadsphere && (parametersChanged ||
-                (display.QuadsphereMesh == null && !display.QuadsphereGenerationAttempted)))
+            var wantAnyGlobe = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
+            int wantN = 0;
+            if (wantAnyGlobe)
             {
-                display.QuadsphereMesh = TryGenerateQuadsphereMesh(body);
-                display.QuadsphereGenerationAttempted = true;
-                display.QuadsphereGeneratedSubdivisions = quadsphereSubdivisions;
+                // Near-field detail is the rings, not a denser unique-vert globe.
+                // Swapping to 128 under 10 km made horizon pans transform 590k verts
+                // (and discard most of them). Mid N stays the silhouette at all
+                // displaced altitudes.
+                wantN = Mathf.Max(1, midQuadsphereSubdivisions);
+            }
+
+            if (display.QuadsphereGeneratedExaggeration != null &&
+                display.QuadsphereGeneratedExaggeration.Value != heightDisplacementExaggeration)
+            {
+                display.MidQuadsphereMesh = null;
+                display.CloseQuadsphereMesh = null;
+                display.MidWaterMesh = null;
+                display.CloseWaterMesh = null;
+                display.MidGeneratedSubdivisions = null;
+                display.CloseGeneratedSubdivisions = null;
+                display.MidGenerationAttempted = false;
+                display.CloseGenerationAttempted = false;
+            }
+
+            if (wantN > 0)
+            {
+                EnsureGlobeLod(display, body, wantN, closeSlot: false);
+                display.QuadsphereMesh = display.MidQuadsphereMesh;
+                display.QuadsphereGeneratedSubdivisions = wantN;
                 display.QuadsphereGeneratedExaggeration = heightDisplacementExaggeration;
             }
 
-            var showQuadsphere = wantQuadsphere && display.QuadsphereMesh != null;
+            var showQuadsphere = wantN > 0 && display.QuadsphereMesh != null;
+            var parametersChanged = showQuadsphere &&
+                display.MeshFilter.sharedMesh != display.QuadsphereMesh;
 
             // Lazily create (and, on a live subdivision-count change, regenerate) the water sphere
             // for bodies in OceanBodies (plan 009 Solution B — corrected).
@@ -920,149 +1092,669 @@ namespace Periapsis.UnityIntegration
             // meshes share identical triangulation instead of being two unrelated approximations.
             if (OceanBodies.Contains(body.Id) && showQuadsphere)
             {
-                var waterNeedsMesh = display.WaterSphere == null ||
-                    display.WaterMeshGeneratedSubdivisions != quadsphereSubdivisions;
-
-                if (waterNeedsMesh)
+                EnsureWaterSphereObject(display, body);
+                var waterMesh = EnsureWaterLod(display, wantN, closeSlot: false);
+                if (waterMesh != null && display.WaterSphere != null)
                 {
-                    var waterMeshData = Periapsis.Data.Geometry.Quadsphere.Generate(
-                        quadsphereSubdivisions, baseRadius: 0.5);
-                    var waterMesh = QuadsphereMeshBuilder.Build(waterMeshData);
-
-                    if (waterMesh != null)
-                    {
-                        if (display.WaterSphere == null)
-                        {
-                            var waterSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                            waterSphere.name = $"{body.Name ?? $"Body_{body.Id}"}_Water";
-                            var waterParent = display.Spin != null ? display.Spin : display.GameObject.transform;
-                            waterSphere.transform.SetParent(waterParent, worldPositionStays: false);
-                            waterSphere.transform.localPosition = Vector3.zero;
-                            // A tiny uniform inward bias — NOT a sea-depth value, just enough to
-                            // keep the now topology-matched water mesh from exactly coinciding with
-                            // terrain vertices at elevation == 0 and z-fighting there. Much smaller
-                            // than the old 0.998 (which, against real elevation variation of only a
-                            // few tenths of a percent of body radius, was large enough to sink the
-                            // whole ocean below nearly all terrain) — now that topology matches,
-                            // the only real z-fighting risk is the razor's-edge elevation==0 case,
-                            // which needs only a small bias, not one comparable to actual sea depth.
-                            waterSphere.transform.localScale = Vector3.one * 0.9999f;
-
-                            // Remove the collider CreatePrimitive adds — water shouldn't be a
-                            // physical obstacle.
-                            var collider = waterSphere.GetComponent<Collider>();
-                            if (collider != null)
-                                Destroy(collider);
-
-                            // Assign the water material with all shader properties at their
-                            // starting values (plan 009 Solution B). Reasonable first-pass values;
-                            // the shader's own defaults (Water.shader Properties block) are the
-                            // fallback.
-                            var waterMat = new Material(Shader.Find("Periapsis/Water"));
-                            waterMat.SetColor("_ShallowColor", new Color(0.06f, 0.28f, 0.45f, 1f));
-                            waterMat.SetColor("_FresnelColor", new Color(0.45f, 0.68f, 0.82f, 1f));
-                            waterMat.SetFloat("_WaterAlpha", 0.65f);
-                            waterMat.SetFloat("_FresnelPower", 3.0f);
-                            waterMat.SetFloat("_RippleAmplitude", 0.06f);
-                            waterMat.SetFloat("_RippleFrequency", 12.0f);
-                            waterMat.SetFloat("_RippleSpeed", 0.6f);
-
-                            var renderer = waterSphere.GetComponent<Renderer>();
-                            if (renderer != null)
-                                renderer.material = waterMat;
-
-                            display.WaterSphere = waterSphere;
-                        }
-
-                        var waterMeshFilter = display.WaterSphere.GetComponent<MeshFilter>();
-                        if (waterMeshFilter != null)
-                            waterMeshFilter.sharedMesh = waterMesh;
-
-                        display.WaterMeshGeneratedSubdivisions = quadsphereSubdivisions;
-                    }
+                    var waterMeshFilter = display.WaterSphere.GetComponent<MeshFilter>();
+                    if (waterMeshFilter != null)
+                        waterMeshFilter.sharedMesh = waterMesh;
+                    display.WaterMeshGeneratedSubdivisions = wantN;
                 }
             }
 
-            // A regeneration (parametersChanged) needs the MeshFilter to point at the NEW mesh
-            // object even when showQuadsphere's own true/false value hasn't changed — e.g. the
-            // body was already showing its quadsphere, you tweak heightDisplacementExaggeration,
-            // and it's still "showing the quadsphere" throughout, just a different mesh instance.
-            // Checking only the show/hide *value* here would silently keep displaying the stale
-            // mesh forever after a live parameter change.
-            if (showQuadsphere == display.IsShowingQuadsphere && !parametersChanged)
-                return;
-
-            display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
-
-            // Material-mode (flat-grey vs textured) only needs redoing on an actual show/hide
-            // transition, not on every regeneration — skip it when only parametersChanged fired.
-            if (showQuadsphere == display.IsShowingQuadsphere)
-                return;
+            if (showQuadsphere != display.IsShowingQuadsphere || parametersChanged)
+                display.MeshFilter.sharedMesh = showQuadsphere ? display.QuadsphereMesh : display.PrimitiveMesh;
 
             display.IsShowingQuadsphere = showQuadsphere;
 
-            // Elevation-coloured terrain or interim flat-grey albedo while the quadsphere shows,
-            // depending on whether this body is in TerrainColorBodies (plan 009 Solution A).
-            // Bodies in that set show a per-vertex elevation ramp (shore/lowland/highland/snow);
-            // bodies not in it keep the existing interim flat light-grey behaviour indefinitely.
-            // The ramp reads per-vertex elevation from the mesh's second UV channel (populated by
-            // QuadsphereMeshBuilder from the raw metres sampled during mesh generation) and blends
-            // between ramp colours at metre-valued thresholds independent of heightDisplacementExaggeration,
-            // so tuning exaggeration and ramp thresholds are decoupled.
-            var isTerrainColorBody = TerrainColorBodies.Contains(body.Id);
-            if (showQuadsphere)
+            // Any displaced globe is too close for the scaled-space map (it reads as
+            // stretched texels). Use the elevation ramp for mid and close alike.
+            bool wantRamp = showQuadsphere && TerrainColorBodies.Contains(body.Id);
+            ApplyGlobeAlbedo(display, body, showQuadsphere, wantRamp);
+
+            if (display.WaterSphere != null)
+                display.WaterSphere.SetActive(showQuadsphere);
+        }
+
+        private void ApplyGlobeAlbedo(BodyDisplay display, RenderBodySnapshot body, bool showQuadsphere, bool wantRamp)
+        {
+            if (!showQuadsphere)
             {
-                if (isTerrainColorBody)
-                {
-                    // Elevation ramp path (plan 009 Solution A). Enable the TERRAIN_COLOR keyword
-                    // instead of the interim flat-grey keyword, and set the ramp's four band tints
-                    // and three band thresholds to reasonable starting values (tuned against the
-                    // elevation range plan 006 §4 established for the home body: roughly -1,500 m
-                    // to +3,500 m). These values are tunable from C# code at runtime without a
-                    // shader edit, and they inherit the shader's own defaults as fallback.
-                    display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
-                    display.Material.EnableKeyword("TERRAIN_COLOR");
-                    display.Material.SetColor("_ShoreColor", new Color(0.72f, 0.66f, 0.52f, 1f));
-                    display.Material.SetColor("_LowlandColor", new Color(0.28f, 0.44f, 0.22f, 1f));
-                    display.Material.SetColor("_HighlandColor", new Color(0.44f, 0.40f, 0.34f, 1f));
-                    display.Material.SetColor("_SnowColor", new Color(0.94f, 0.95f, 0.96f, 1f));
-                    display.Material.SetFloat("_LowlandHeight", 50f);
-                    display.Material.SetFloat("_HighlandHeight", 800f);
-                    display.Material.SetFloat("_SnowHeight", 2000f);
-                }
-                else
-                {
-                    // Interim flat-grey path for non-ramp bodies. Reuses the existing
-                    // UNITY_PASS_BODYLOD_FLAT keyword/_ShowFlat toggle — deliberately, since that
-                    // keyword only overrides the final albedo-output branch and leaves _LodBlend
-                    // (hence normalInfluence, hence the height-gradient shading this is meant to
-                    // show off) completely untouched. Forcing _LodBlend itself to 1 instead would
-                    // have silently killed that shading along with the texture. This is explicitly
-                    // a placeholder (matching the original comment that follows).
-                    display.Material.DisableKeyword("TERRAIN_COLOR");
-                    display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
-                    display.Material.SetFloat("_ShowFlat", 1f);
-                    display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
-                }
-            }
-            else
-            {
-                // Hide: always disable both the terrain-colour and interim-flat keywords, then
-                // restore the flat body colour for the regular textured/flat-blended path. Unconditionally
-                // disabling TERRAIN_COLOR here is safe even for bodies that never had it enabled
-                // (harmless no-op).
                 display.Material.DisableKeyword("TERRAIN_COLOR");
                 display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
                 display.Material.SetFloat("_ShowFlat", 0f);
                 display.Material.SetColor("_FlatColor", GetBodyColor(body.Id));
+                return;
             }
 
-            // Water sphere visibility (plan 009 Solution B). Shown/hidden in lockstep with the
-            // quadsphere itself (only at Close tier, where real terrain exists). Never destroyed/
-            // recreated on toggle — only SetActive state changes. Bodies not in OceanBodies
-            // never created a water sphere, so this is a harmless no-op for them.
+            if (wantRamp)
+            {
+                display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.EnableKeyword("TERRAIN_COLOR");
+                display.Material.SetColor("_ShoreColor", new Color(0.72f, 0.66f, 0.52f, 1f));
+                display.Material.SetColor("_LowlandColor", new Color(0.28f, 0.44f, 0.22f, 1f));
+                display.Material.SetColor("_HighlandColor", new Color(0.44f, 0.40f, 0.34f, 1f));
+                display.Material.SetColor("_SnowColor", new Color(0.94f, 0.95f, 0.96f, 1f));
+                display.Material.SetFloat("_LowlandHeight", 50f);
+                display.Material.SetFloat("_HighlandHeight", 800f);
+                display.Material.SetFloat("_SnowHeight", 2000f);
+                return;
+            }
+
+            if (TerrainColorBodies.Contains(body.Id))
+            {
+                display.Material.DisableKeyword("TERRAIN_COLOR");
+                display.Material.DisableKeyword("UNITY_PASS_BODYLOD_FLAT");
+                display.Material.SetFloat("_ShowFlat", 0f);
+                return;
+            }
+
+            display.Material.DisableKeyword("TERRAIN_COLOR");
+            display.Material.EnableKeyword("UNITY_PASS_BODYLOD_FLAT");
+            display.Material.SetFloat("_ShowFlat", 1f);
+            display.Material.SetColor("_FlatColor", QuadsphereInterimColor);
+        }
+
+        /// <summary>
+        /// Altitude-driven close-range rings (plan 014). Shown at Close while camera altitude
+        /// is below each ring's cutoff. Rebuilt only when the centre cell or altitude step
+        /// changes — not every LateUpdate.
+        /// </summary>
+        private void UpdateSurfacePatches(BodyDisplay display, RenderBodySnapshot body, BodyLodTier tier)
+        {
+            var isFocused = _camera != null &&
+                (_camera.focusBodyId == body.Id ||
+                 (_camera.HasCraftFocus && _camera.LodFocusBodyId == body.Id));
+            var want = display.HasElevationBinding && isFocused && tier == BodyLodTier.Close;
+            if (!want)
+            {
+                HidePatches(display);
+                SetPatchDebugLine("");
+                return;
+            }
+
+            double radius = body.RadiusMetres;
+            if (radius <= 0)
+            {
+                HidePatches(display);
+                return;
+            }
+
+            // Craft/surface altitude, not camera-to-centre. Orbiting the pad from
+            // "look down" to "horizon" must not toggle rings or rebuild meshes.
+            double altitude = LodAltitudeMetres(display, body);
+            if (altitude < 0)
+                altitude = 0;
+
+            if (!TryPatchCentre(display, body, out var lat, out var lon))
+            {
+                HidePatches(display);
+                return;
+            }
+
+            bool regionalOn = AltitudeBandOn(altitude, regionalMaxAltitudeMetres, display.RegionalWasOn);
+            bool detailOn = regionalOn && AltitudeBandOn(altitude, detailMaxAltitudeMetres, display.DetailWasOn);
+            bool decalOn = detailOn && AltitudeBandOn(altitude, decalMaxAltitudeMetres, display.DecalWasOn);
+
+            display.RegionalWasOn = regionalOn;
+            display.DetailWasOn = detailOn;
+            display.DecalWasOn = decalOn;
+
+            var sampler = BodyHeightMapLoader.GetElevationSampler();
+            if (sampler != null)
+            {
+                foreach (var d in sampler.Decals)
+                {
+                    if (decalMetresKnobOverride > 0f)
+                        d.MetresKnob = decalMetresKnobOverride;
+                    d.LittleEndian = decalLittleEndian;
+                }
+            }
+            LaunchSiteDecalBinding covering = null;
+            if (decalOn && sampler != null)
+                covering = FindCoveringDecal(sampler, body.Id, lat, lon);
+            if (covering == null)
+                decalOn = false;
+
+            var parent = display.Spin != null ? display.Spin : display.GameObject.transform;
+            double regionalHalf = regionalOn
+                ? ClampRange(regionalExtentAltitudeScale * altitude, regionalMinHalfExtentMetres, regionalMaxHalfExtentMetres)
+                : 0;
+            double detailHalf = detailOn
+                ? ClampRange(detailExtentFraction * regionalHalf, detailMinHalfExtentMetres, detailMaxHalfExtentMetres)
+                : 0;
+            double decalHalf = covering != null ? covering.DiscRadiusMetres : 0;
+
+            regionalHalf = QuantizeExtentMetres(regionalHalf);
+            if (detailOn)
+                detailHalf = QuantizeExtentMetres(detailHalf);
+
+            // At most one ring generate per frame so first approach to the pad is three
+            // short hitches instead of one long one. Stale rings stay visible until replaced.
+            int rebuilt = 0;
+            const int rebuildBudget = 1;
+
+            if (regionalOn)
+            {
+                if (rebuilt < rebuildBudget &&
+                    EnsurePatch(display, PatchKind.Regional, parent, "RegionalPatch",
+                        body, sampler, lat, lon, regionalHalf, Mathf.Max(1, regionalQuads), radius, 1.5))
+                    rebuilt++;
+                SetPatchActive(display.RegionalPatch, true);
+            }
+            else
+            {
+                SetPatchActive(display.RegionalPatch, false);
+            }
+
+            if (detailOn)
+            {
+                if (rebuilt < rebuildBudget &&
+                    EnsurePatch(display, PatchKind.Detail, parent, "DetailPatch",
+                        body, sampler, lat, lon, detailHalf, Mathf.Max(1, detailQuads), radius, 3.0))
+                    rebuilt++;
+                SetPatchActive(display.DetailPatch, true);
+            }
+            else
+            {
+                SetPatchActive(display.DetailPatch, false);
+            }
+
+            if (decalOn)
+            {
+                if (rebuilt < rebuildBudget &&
+                    EnsurePatch(display, PatchKind.Decal, parent, "DecalPatch",
+                        body, sampler, lat, lon, decalHalf, Mathf.Max(1, decalQuads), radius, 5.0))
+                    rebuilt++;
+                SetPatchActive(display.DecalPatch, true);
+            }
+            else
+            {
+                SetPatchActive(display.DecalPatch, false);
+            }
+
+            SetGlobeAndRingClips(display, body, regionalOn, detailOn, decalOn,
+                lat, lon, regionalHalf, detailHalf, decalHalf, radius);
+
+            SetPatchDebugLine(string.Format(
+                "patch alt {0:F0} m  R{1} D{2} K{3} globe N={4}",
+                altitude, regionalOn ? 1 : 0, detailOn ? 1 : 0, decalOn ? 1 : 0,
+                display.QuadsphereGeneratedSubdivisions ?? 0));
+        }
+
+        private enum PatchKind
+        {
+            Regional,
+            Detail,
+            Decal
+        }
+
+        private bool EnsurePatch(
+            BodyDisplay display,
+            PatchKind kind,
+            Transform parent,
+            string name,
+            RenderBodySnapshot body,
+            BodyElevationSampler sampler,
+            double lat,
+            double lon,
+            double halfExtent,
+            int quads,
+            double radius,
+            double biasMetres)
+        {
+            if (sampler == null || halfExtent <= 0 || quads < 1)
+                return false;
+
+            double spacing = 2.0 * halfExtent / quads;
+            double cell = System.Math.Max(spacing, 1.0);
+            int latCell = (int)System.Math.Floor(lat * radius / cell);
+            int lonCell = (int)System.Math.Floor(lon * radius / cell);
+            int extentMetres = (int)System.Math.Round(halfExtent);
+            int samplerTune = (decalLittleEndian ? 1 : 0) * 1000003 + (int)(decalMetresKnobOverride * 10f);
+            int key = PatchKey(latCell, lonCell, 0, quads, extentMetres,
+                (int)(heightDisplacementExaggeration * 1000f) ^ samplerTune);
+
+            var go = GetPatchObject(display, kind);
+            int bakedKey = GetPatchKey(display, kind);
+            if (go != null && bakedKey == key)
+                return false;
+
+            var data = SurfacePatch.Generate(
+                lat, lon, halfExtent, quads, radius,
+                (la, lo) => sampler.TryGetElevationMetres(body.Id, la, lo, out var e) ? e : 0.0,
+                baseRadius: 0.5,
+                displacementScale: heightDisplacementExaggeration,
+                outwardBiasMetres: biasMetres);
+
+            var mesh = QuadsphereMeshBuilder.Build(data);
+            if (mesh == null)
+                return false;
+
+            if (go == null)
+            {
+                go = new GameObject(name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localRotation = Quaternion.identity;
+                go.transform.localScale = Vector3.one;
+                go.AddComponent<MeshFilter>();
+                var rend = go.AddComponent<MeshRenderer>();
+                rend.sharedMaterial = display.Material;
+                DisablePlanetShadows(rend);
+                SetPatchObject(display, kind, go);
+            }
+
+            var filter = go.GetComponent<MeshFilter>();
+            if (filter.sharedMesh != null && filter.sharedMesh != display.QuadsphereMesh
+                && filter.sharedMesh != display.PrimitiveMesh)
+            {
+                Destroy(filter.sharedMesh);
+            }
+            filter.sharedMesh = mesh;
+            SetPatchKey(display, kind, key);
+
+            // Matching sea-level water on the same lat/lon grid (plan 009 topology
+            // rule, applied to 014 rings). Only the regional ring: it covers the
+            // disc, and a second transparent water mesh would z-fight it.
+            if (kind == PatchKind.Regional && OceanBodies.Contains(body.Id))
+                EnsurePatchWater(go, lat, lon, halfExtent, quads, radius, display);
+
+            return true;
+        }
+
+        private static void EnsurePatchWater(
+            GameObject terrainPatch,
+            double lat,
+            double lon,
+            double halfExtent,
+            int quads,
+            double radius,
+            BodyDisplay display)
+        {
+            Transform waterT = terrainPatch.transform.Find("Water");
+            GameObject waterGo;
+            if (waterT == null)
+            {
+                waterGo = new GameObject("Water");
+                waterGo.transform.SetParent(terrainPatch.transform, false);
+                waterGo.transform.localPosition = Vector3.zero;
+                waterGo.transform.localRotation = Quaternion.identity;
+                waterGo.transform.localScale = Vector3.one;
+                waterGo.AddComponent<MeshFilter>();
+                var wr = waterGo.AddComponent<MeshRenderer>();
+                wr.sharedMaterial = GetOrCreatePatchWaterMaterial(display);
+                DisablePlanetShadows(wr);
+            }
+            else
+            {
+                waterGo = waterT.gameObject;
+            }
+
+            // Sea level, slightly inward of the land ring's +1.5 m bias so elev=0
+            // dirt stays in front of the transparent water.
+            var waterData = SurfacePatch.Generate(
+                lat, lon, halfExtent, quads, radius,
+                elevationMetresSampler: null,
+                baseRadius: 0.5,
+                displacementScale: 1.0,
+                outwardBiasMetres: -1.0);
+            var waterMesh = QuadsphereMeshBuilder.Build(waterData);
+            if (waterMesh == null)
+                return;
+
+            var wf = waterGo.GetComponent<MeshFilter>();
+            if (wf.sharedMesh != null)
+                Object.Destroy(wf.sharedMesh);
+            wf.sharedMesh = waterMesh;
+        }
+
+        private static Material GetOrCreatePatchWaterMaterial(BodyDisplay display)
+        {
+            if (display.PatchWaterMaterial != null)
+                return display.PatchWaterMaterial;
+
+            Material src = null;
             if (display.WaterSphere != null)
-                display.WaterSphere.SetActive(showQuadsphere);
+            {
+                var r = display.WaterSphere.GetComponent<Renderer>();
+                if (r != null)
+                    src = r.sharedMaterial;
+            }
+
+            Material mat;
+            if (src != null)
+            {
+                mat = new Material(src);
+            }
+            else
+            {
+                mat = new Material(Shader.Find("Periapsis/Water"));
+                mat.SetColor("_ShallowColor", new Color(0.06f, 0.28f, 0.45f, 1f));
+                mat.SetColor("_FresnelColor", new Color(0.45f, 0.68f, 0.82f, 1f));
+                mat.SetFloat("_WaterAlpha", 0.65f);
+                mat.SetFloat("_FresnelPower", 3.0f);
+                mat.SetFloat("_RippleAmplitude", 0.06f);
+                mat.SetFloat("_RippleFrequency", 12.0f);
+                mat.SetFloat("_RippleSpeed", 0.6f);
+            }
+            // Local water must not inherit the globe's disc clip.
+            mat.SetFloat("_PatchClipHalf", 0f);
+            display.PatchWaterMaterial = mat;
+            return mat;
+        }
+
+        private static void SetGlobeAndRingClips(
+            BodyDisplay display,
+            RenderBodySnapshot body,
+            bool regionalOn,
+            bool detailOn,
+            bool decalOn,
+            double lat,
+            double lon,
+            double regionalHalf,
+            double detailHalf,
+            double decalHalf,
+            double radius)
+        {
+            Vector3 dir;
+            bool haveDir = TryPatchClipDir(lat, lon, out dir);
+
+            // Globe land: square hole matching the regional grid. Equal size — the
+            // ring sits 1.5 m out so it wins on the edge; a circular hole was larger
+            // than the square mesh and left a ring-shaped gap.
+            var globeRend = display.MeshFilter != null ? display.MeshFilter.GetComponent<Renderer>() : null;
+            if (regionalOn && haveDir && regionalHalf > 0 && radius > 0)
+                SetRendererSquareClip(globeRend, true, dir, PatchClipHalf(regionalHalf, radius));
+            else
+                SetRendererSquareClip(globeRend, false, Vector3.up, 0f);
+
+            if (display.WaterSphere != null && OceanBodies.Contains(body.Id))
+            {
+                var waterRend = display.WaterSphere.GetComponent<Renderer>();
+                if (waterRend != null && waterRend.sharedMaterial != null)
+                {
+                    if (regionalOn && haveDir && regionalHalf > 0 && radius > 0)
+                    {
+                        waterRend.sharedMaterial.SetVector("_PatchClipDir", dir);
+                        waterRend.sharedMaterial.SetFloat("_PatchClipHalf", PatchClipHalf(regionalHalf, radius));
+                    }
+                    else
+                    {
+                        waterRend.sharedMaterial.SetFloat("_PatchClipHalf", 0f);
+                    }
+                }
+            }
+
+            // Coarser rings: square hole slightly smaller than the inner ring so the
+            // finer mesh overlaps instead of leaving a frame of missing dirt.
+            if (display.RegionalPatch != null)
+            {
+                var rr = display.RegionalPatch.GetComponent<Renderer>();
+                if (detailOn && haveDir && detailHalf > 0 && radius > 0)
+                    SetRendererSquareClip(rr, true, dir, PatchClipHalf(detailHalf * 0.92, radius));
+                else
+                    SetRendererSquareClip(rr, false, Vector3.up, 0f);
+            }
+            if (display.DetailPatch != null)
+            {
+                var dr = display.DetailPatch.GetComponent<Renderer>();
+                if (decalOn && haveDir && decalHalf > 0 && radius > 0)
+                    SetRendererSquareClip(dr, true, dir, PatchClipHalf(decalHalf * 0.92, radius));
+                else
+                    SetRendererSquareClip(dr, false, Vector3.up, 0f);
+            }
+        }
+
+        private static bool TryPatchClipDir(double lat, double lon, out Vector3 dir)
+        {
+            double cosLat = System.Math.Cos(lat);
+            dir = new Vector3(
+                (float)(cosLat * System.Math.Sin(lon)),
+                (float)System.Math.Sin(lat),
+                (float)(cosLat * System.Math.Cos(lon)));
+            if (dir.sqrMagnitude < 1e-8f)
+                return false;
+            dir.Normalize();
+            return true;
+        }
+
+        private static float PatchClipHalf(double halfExtentMetres, double radius)
+        {
+            if (radius <= 0)
+                return 0f;
+            return (float)(halfExtentMetres / radius);
+        }
+
+        private static void SetRendererSquareClip(Renderer rend, bool enable, Vector3 dir, float half)
+        {
+            if (rend == null)
+                return;
+            var block = new MaterialPropertyBlock();
+            rend.GetPropertyBlock(block);
+            if (enable)
+            {
+                block.SetVector("_PatchClipDir", dir);
+                block.SetFloat("_PatchClipHalf", half);
+            }
+            else
+            {
+                block.SetFloat("_PatchClipHalf", 0f);
+            }
+            rend.SetPropertyBlock(block);
+        }
+
+        private static void DisablePlanetShadows(Renderer rend)
+        {
+            if (rend == null)
+                return;
+            rend.shadowCastingMode = ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
+
+        private static GameObject GetPatchObject(BodyDisplay display, PatchKind kind)
+        {
+            switch (kind)
+            {
+                case PatchKind.Detail: return display.DetailPatch;
+                case PatchKind.Decal: return display.DecalPatch;
+                default: return display.RegionalPatch;
+            }
+        }
+
+        private static void SetPatchObject(BodyDisplay display, PatchKind kind, GameObject go)
+        {
+            switch (kind)
+            {
+                case PatchKind.Detail: display.DetailPatch = go; break;
+                case PatchKind.Decal: display.DecalPatch = go; break;
+                default: display.RegionalPatch = go; break;
+            }
+        }
+
+        private static int GetPatchKey(BodyDisplay display, PatchKind kind)
+        {
+            switch (kind)
+            {
+                case PatchKind.Detail: return display.DetailKey;
+                case PatchKind.Decal: return display.DecalKey;
+                default: return display.RegionalKey;
+            }
+        }
+
+        private static void SetPatchKey(BodyDisplay display, PatchKind kind, int key)
+        {
+            switch (kind)
+            {
+                case PatchKind.Detail: display.DetailKey = key; break;
+                case PatchKind.Decal: display.DecalKey = key; break;
+                default: display.RegionalKey = key; break;
+            }
+        }
+
+        private static void HidePatches(BodyDisplay display)
+        {
+            SetPatchActive(display.RegionalPatch, false);
+            SetPatchActive(display.DetailPatch, false);
+            SetPatchActive(display.DecalPatch, false);
+            display.RegionalWasOn = false;
+            display.DetailWasOn = false;
+            display.DecalWasOn = false;
+
+            if (display.WaterSphere != null)
+            {
+                var rend = display.WaterSphere.GetComponent<Renderer>();
+                if (rend != null && rend.sharedMaterial != null)
+                    rend.sharedMaterial.SetFloat("_PatchClipHalf", 0f);
+            }
+            var globeRend = display.MeshFilter != null ? display.MeshFilter.GetComponent<Renderer>() : null;
+            SetRendererSquareClip(globeRend, false, Vector3.up, 0f);
+        }
+
+        private static void SetPatchActive(GameObject go, bool on)
+        {
+            if (go != null && go.activeSelf != on)
+                go.SetActive(on);
+        }
+
+        private double CameraAltitudeMetres(BodyDisplay display, double radiusMetres)
+        {
+            var cam = _camera != null ? _camera.UnityCamera : null;
+            if (cam == null || display.GameObject == null || WorldScale.Factor <= 0)
+                return double.PositiveInfinity;
+            float distDisplay = Vector3.Distance(cam.transform.position, display.GameObject.transform.position);
+            return distDisplay / WorldScale.Factor - radiusMetres;
+        }
+
+        /// <summary>
+        /// Altitude that drives ring show/hide and extent. Uses the focused craft's
+        /// height above the ellipsoid when we have one, so orbiting the camera around
+        /// a parked ship does not rebuild terrain.
+        /// </summary>
+        private double LodAltitudeMetres(BodyDisplay display, RenderBodySnapshot body)
+        {
+            var world = _host != null && _host.Session != null ? _host.Session.World : null;
+            if (world != null && _camera != null && _camera.HasCraftFocus
+                && _camera.focusVesselIndex >= 0 && _camera.focusVesselIndex < world.Vessels.Count
+                && world.BodyPositions.TryGetValue(body.Id, out var bodyInertial))
+            {
+                var vessel = world.Vessels[_camera.focusVesselIndex].Vessel;
+                if (vessel.DominantBodyId == body.Id)
+                {
+                    var poi = SimPresentationAdapter.VesselInertialPosition(world, vessel);
+                    double dist = (poi - bodyInertial).Magnitude;
+                    return dist - body.RadiusMetres;
+                }
+            }
+            return CameraAltitudeMetres(display, body.RadiusMetres);
+        }
+
+        private static double QuantizeExtentMetres(double metres)
+        {
+            if (metres <= 0)
+                return 0;
+            const double step = 5000.0;
+            return System.Math.Max(step, System.Math.Round(metres / step) * step);
+        }
+
+        private bool TryPatchCentre(BodyDisplay display, RenderBodySnapshot body, out double lat, out double lon)
+        {
+            lat = 0;
+            lon = 0;
+            var world = _host != null && _host.Session != null ? _host.Session.World : null;
+            if (world == null || _camera == null)
+                return false;
+
+            if (_camera.HasCraftFocus && _camera.focusVesselIndex >= 0
+                && _camera.focusVesselIndex < world.Vessels.Count
+                && world.BodyPositions.TryGetValue(body.Id, out var bodyInertial))
+            {
+                var poi = SimPresentationAdapter.VesselInertialPosition(
+                    world, world.Vessels[_camera.focusVesselIndex].Vessel);
+                var rel = poi - bodyInertial;
+                var bodyFixed = BodyFixedFrame.FromInertial(rel, body.RotationAngle);
+                var sph = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+                lat = sph.LatitudeRadians;
+                lon = sph.LongitudeRadians;
+                return bodyFixed.Magnitude > 1.0;
+            }
+
+            var spin = display.Spin != null ? display.Spin : display.GameObject.transform;
+            var cam = _camera.UnityCamera;
+            if (cam == null || spin == null)
+                return false;
+            var worldDir = cam.transform.position - spin.position;
+            if (worldDir.sqrMagnitude < 1e-12f)
+                return false;
+            var local = spin.InverseTransformDirection(worldDir).normalized;
+            lat = System.Math.Asin(Mathf.Clamp(local.y, -1f, 1f));
+            lon = System.Math.Atan2(local.x, local.z);
+            return true;
+        }
+
+        private static LaunchSiteDecalBinding FindCoveringDecal(
+            BodyElevationSampler sampler, int bodyId, double lat, double lon)
+        {
+            LaunchSiteDecalBinding best = null;
+            double bestDist = double.PositiveInfinity;
+            foreach (var d in sampler.Decals)
+            {
+                if (d.BodyId != bodyId)
+                    continue;
+                double dist = d.SurfaceDistanceMetres(lat, lon);
+                if (dist <= d.DiscRadiusMetres + 2000.0 && dist < bestDist)
+                {
+                    best = d;
+                    bestDist = dist;
+                }
+            }
+            return best;
+        }
+
+        private static bool AltitudeBandOn(double altitude, float threshold, bool wasOn)
+        {
+            if (threshold <= 0)
+                return false;
+            if (wasOn)
+                return altitude <= threshold * 1.15f;
+            return altitude <= threshold * 0.85f;
+        }
+
+        private int AltitudeStep(double altitude)
+        {
+            double b = patchRebuildAltitudeLog;
+            if (b <= 1.01)
+                b = 1.4;
+            return (int)System.Math.Floor(System.Math.Log(System.Math.Max(altitude, 1.0)) / System.Math.Log(b));
+        }
+
+        private static double ClampRange(double value, double min, double max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        private static int PatchKey(int latCell, int lonCell, int altStep, int quads, int extentMetres, int exaggerationMilli)
+        {
+            unchecked
+            {
+                int h = latCell;
+                h = h * 397 ^ lonCell;
+                h = h * 397 ^ altStep;
+                h = h * 397 ^ quads;
+                h = h * 397 ^ extentMetres;
+                h = h * 397 ^ exaggerationMilli;
+                return h;
+            }
+        }
+
+        private void SetPatchDebugLine(string line)
+        {
+            var overlay = GetComponent<DebugOverlay>();
+            if (overlay != null)
+                overlay.TerrainPatchLine = line;
         }
 
         /// <summary>Get effective fraction parameter for the current tier with smooth interpolation.</summary>
@@ -1377,6 +2069,30 @@ namespace Periapsis.UnityIntegration
             /// an unrelated sphere approximation. Null until first generated; tracked the same way
             /// QuadsphereGeneratedSubdivisions is, so a live subdivision change regenerates both.</summary>
             public int? WaterMeshGeneratedSubdivisions { get; set; }
+
+            public GameObject RegionalPatch { get; set; }
+            public GameObject DetailPatch { get; set; }
+            public GameObject DecalPatch { get; set; }
+            public int RegionalKey { get; set; }
+            public int DetailKey { get; set; }
+            public int DecalKey { get; set; }
+            public bool RegionalWasOn { get; set; }
+            public bool DetailWasOn { get; set; }
+            public bool DecalWasOn { get; set; }
+            public bool CloseGlobeWasOn { get; set; }
+
+            public Mesh MidQuadsphereMesh { get; set; }
+            public Mesh CloseQuadsphereMesh { get; set; }
+            public Mesh MidWaterMesh { get; set; }
+            public Mesh CloseWaterMesh { get; set; }
+            public int? MidGeneratedSubdivisions { get; set; }
+            public int? CloseGeneratedSubdivisions { get; set; }
+            public bool MidGenerationAttempted { get; set; }
+            public bool CloseGenerationAttempted { get; set; }
+
+            /// <summary>Water material for the regional ring. Separate instance from the
+            /// globe water so the disc-clip uniforms do not punch a hole in the local mesh.</summary>
+            public Material PatchWaterMaterial { get; set; }
         }
     }
 }

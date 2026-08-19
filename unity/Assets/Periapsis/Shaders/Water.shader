@@ -25,6 +25,9 @@ Shader "Periapsis/Water"
         // scale; expect this to need retuning if the scene's unit scale ever changes.
         _RippleFrequency ("Ripple Frequency", Float) = 12.0
         _RippleSpeed ("Ripple Speed", Float) = 0.6
+        // Square hole matching SurfacePatch. 0 disables.
+        _PatchClipHalf ("Patch Clip Half", Float) = 0
+        _PatchClipDir ("Patch Clip Dir", Vector) = (0, 1, 0, 0)
     }
 
     SubShader
@@ -57,6 +60,7 @@ Shader "Periapsis/Water"
             {
                 float3 worldNormal : TEXCOORD0;
                 float3 worldPos : TEXCOORD1;
+                float3 objPos : TEXCOORD2;
                 float4 vertex : SV_POSITION;
             };
 
@@ -67,6 +71,7 @@ Shader "Periapsis/Water"
             float _RippleAmplitude;
             float _RippleFrequency;
             float _RippleSpeed;
+            #include "PatchClip.cginc"
 
             v2f vert(appdata v)
             {
@@ -74,11 +79,14 @@ Shader "Periapsis/Water"
                 o.vertex = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.objPos = v.vertex.xyz;
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
+                ApplyPatchSquareClip(i.objPos);
+
                 float3 geomNormal = normalize(i.worldNormal);
 
                 // Three overlapping sine terms on different axes, at incommensurate

@@ -41,7 +41,7 @@ namespace Periapsis.UnityIntegration
                 : string.Format("Cam {0:F2} m", camM);
             var scaleTag = cam != null && cam.IsMapView ? "map" : "flight";
 
-            GUILayout.BeginArea(new Rect(10, 10, 480, 250));
+            GUILayout.BeginArea(new Rect(10, 10, 480, 280));
             GUILayout.Label($"UT {frame.UniversalTime:F1}s   focus {GetFocusLabel()}");
             GUILayout.Label(camLine);
 
@@ -80,8 +80,13 @@ namespace Periapsis.UnityIntegration
                 GUILayout.Label(session.IsRestingOnPad ? "landed (pad)" : "landed");
             if (TryFocusedSpaceAltitude(session, cam, out var spaceAlt) && aslM >= spaceAlt)
                 GUILayout.Label("reached space");
+            if (!string.IsNullOrEmpty(TerrainPatchLine))
+                GUILayout.Label(TerrainPatchLine);
             GUILayout.EndArea();
         }
+
+        /// <summary>Optional one-line close-range terrain status from BodyRenderer (plan 014).</summary>
+        public string TerrainPatchLine;
 
         internal void UpdateBodyLodStats(IReadOnlyDictionary<int, (string name, float trueR, float extR, float lodBlend)> stats)
         {

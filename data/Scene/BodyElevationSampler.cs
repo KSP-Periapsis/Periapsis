@@ -35,17 +35,24 @@ public sealed class BodyElevationSampler
     };
 
     private readonly Dictionary<string, HeightBinding> _bindingsByMapName;
+    private readonly IReadOnlyList<LaunchSiteDecalBinding> _decals;
 
-    private BodyElevationSampler(Dictionary<string, HeightBinding> bindingsByMapName)
+    private BodyElevationSampler(
+        Dictionary<string, HeightBinding> bindingsByMapName,
+        IReadOnlyList<LaunchSiteDecalBinding> decals)
     {
         _bindingsByMapName = bindingsByMapName;
+        _decals = decals;
     }
 
-    /// <summary>Build from every `_Height` binding in a SerializedFile (docs/14 §7.14.5).</summary>
+    /// <summary>Launch-site bpp=2 bindings, if any. Empty when none resolved.</summary>
+    public IReadOnlyList<LaunchSiteDecalBinding> Decals => _decals;
+
+    /// <summary>Build from every `_Height` binding (and any launch-site decals) in a SerializedFile.</summary>
     public static BodyElevationSampler Build(SerializedFile sf)
     {
         Guard.ThrowIfNull(sf);
-        return BuildFromBindings(BodyHeightMapCatalog.ReadAll(sf));
+        return BuildFromBindings(BodyHeightMapCatalog.ReadAll(sf), LaunchSiteDecalCatalog.ReadAll(sf));
     }
 
     /// <summary>
@@ -53,7 +60,9 @@ public sealed class BodyElevationSampler
     /// The seam this class's own tests target; also useful to a caller that already has bindings
     /// from elsewhere (e.g. one that also needs them for something else).
     /// </summary>
-    public static BodyElevationSampler BuildFromBindings(IReadOnlyList<HeightBinding> bindings)
+    public static BodyElevationSampler BuildFromBindings(
+        IReadOnlyList<HeightBinding> bindings,
+        IReadOnlyList<LaunchSiteDecalBinding>? decals = null)
     {
         Guard.ThrowIfNull(bindings);
 
@@ -61,7 +70,7 @@ public sealed class BodyElevationSampler
         foreach (var binding in bindings)
             byName[binding.Map.Name] = binding;
 
-        return new BodyElevationSampler(byName);
+        return new BodyElevationSampler(byName, decals ?? Array.Empty<LaunchSiteDecalBinding>());
     }
 
     /// <summary>
@@ -101,6 +110,16 @@ public sealed class BodyElevationSampler
 
         if (!any)
             return false;
+
+        foreach (var decal in _decals)
+        {
+            if (decal.BodyId != bodyId)
+                continue;
+            var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
+            if (weight <= 0)
+                continue;
+            total += SampleDecal(decal, latitudeRadians, longitudeRadians) * weight;
+        }
 
         elevationMetres = total;
         return true;
@@ -177,5 +196,55 @@ public sealed class BodyElevationSampler
         }
 
         return weightedSum / 255.0 * binding.A + binding.B;
+    }
+
+    /// <summary>
+    /// Bicubic sample of a bpp=2 unsigned 16-bit map. Little-endian first; see
+    /// <see cref="LaunchSiteDecalBinding.LittleEndian"/>. Combine rule is
+    /// <c>texel/65535 * MetresKnob</c> — independent design, not decoded.
+    /// </summary>
+    private static double SampleDecal(LaunchSiteDecalBinding decal, double latitudeRadians, double longitudeRadians)
+    {
+        var map = decal.Map;
+        if (map.BytesPerTexel != 2 || map.Width <= 0 || map.Height <= 0)
+            return 0;
+
+        double u = longitudeRadians / (2.0 * Math.PI) + 0.5;
+        u -= Math.Floor(u);
+        double v = Math.Clamp(0.5 + latitudeRadians / Math.PI, 0.0, 1.0);
+
+        double fx = u * map.Width - 0.5;
+        double fy = v * map.Height - 0.5;
+
+        var (xOffsets, xWeights) = MitchellNetravaliFilter.GetAxisTaps(fx);
+        var (yOffsets, yWeights) = MitchellNetravaliFilter.GetAxisTaps(fy);
+
+        double weightedSum = 0;
+        for (int j = 0; j < 4; j++)
+        {
+            int tapY = Math.Clamp(yOffsets[j], 0, map.Height - 1);
+            for (int i = 0; i < 4; i++)
+            {
+                int tapX = ((xOffsets[i] % map.Width) + map.Width) % map.Width;
+                int index = (tapY * map.Width + tapX) * 2;
+                ushort texel = UnpackU16(map.Payload, index, decal.LittleEndian);
+                weightedSum += texel * xWeights[i] * yWeights[j];
+            }
+        }
+
+        return weightedSum / 65535.0 * decal.MetresKnob;
+    }
+
+    /// <summary>
+    /// Unsigned 16-bit. LE first (container is little-endian). Flip
+    /// <paramref name="littleEndian"/> if Editor relief is inverted.
+    /// </summary>
+    internal static ushort UnpackU16(byte[] payload, int index, bool littleEndian)
+    {
+        byte lo = payload[index];
+        byte hi = payload[index + 1];
+        return littleEndian
+            ? (ushort)(lo | (hi << 8))
+            : (ushort)((lo << 8) | hi);
     }
 }

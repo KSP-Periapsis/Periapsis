@@ -54,7 +54,7 @@ namespace Periapsis.UnityIntegration
 
         [Header("Ground mesh")]
         [Tooltip("Quads per cube-face edge for the Surface-mode ground mesh. Deliberately higher than " +
-                 "BodyRenderer.quadsphereSubdivisions (32), which is tuned for a distant, size-" +
+                 "BodyRenderer.quadsphereSubdivisions (128), which is tuned for a distant, size-" +
                  "exaggerated orbital view rather than nose-to-ground. This is a Milestone-1 tuning " +
                  "constant of this project's own, not a decoded value: even at 96 a quad spans several " +
                  "kilometres on a 600 km body, so the terrain WILL look faceted up close. Real " +

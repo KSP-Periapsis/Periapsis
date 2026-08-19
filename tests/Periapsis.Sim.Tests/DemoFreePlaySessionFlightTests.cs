@@ -384,6 +384,46 @@ public class DemoFreePlaySessionFlightTests
     }
 
     [Fact]
+    public void ResolvePad_stock_follows_decal_ground_plus_deck()
+    {
+        const double R = 600_000;
+        const double knob = 180.0;
+        var globalPayload = new byte[] { 0, 0, 0, 0 };
+        var global = new Periapsis.Data.Scene.HeightBinding(
+            new Periapsis.Data.Scene.SceneMapAssetData(
+                "kerbin_height_new", "kerbin_height_new", 2, 2, 1, globalPayload),
+            a: 0, b: 0);
+
+        var decalPayload = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        var centre = BodyFixedFrame.ToCartesian(
+            DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
+            DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0,
+            R);
+        var decal = new Periapsis.Data.Scene.LaunchSiteDecalBinding(
+            Periapsis.Data.Scene.LaunchSiteDecalCatalog.HomeBodyId,
+            new Periapsis.Data.Scene.SceneMapAssetData(
+                "ksc_decal_heightMap", "ksc_decal_heightMap", 2, 2, 2, decalPayload),
+            discRadiusMetres: 20_000,
+            (float)centre.X, (float)centre.Y, (float)centre.Z,
+            scaleCandidate48: (float)knob, 0, 0, knob,
+            littleEndian: true, softEdgeMetres: 0);
+
+        var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(
+            new[] { global }, new[] { decal });
+        var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+
+        var dir = BodyFixedFrame.ToCartesian(
+            DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
+            DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0,
+            1.0);
+        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
+        Assert.True(sampler.TryGetElevationMetres(5, elat, elon, out var groundElev));
+        Assert.Equal(knob, groundElev, 1);
+        Assert.Equal(R + groundElev + DemoFreePlaySession.StockPadHeightAbovePlateauMetres, pad.Magnitude, 1);
+    }
+
+    [Fact]
     public void Vertical_launch_keeps_surface_rotational_velocity()
     {
         const double day = 21600;

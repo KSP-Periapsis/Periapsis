@@ -17,6 +17,7 @@ namespace Periapsis.UnityIntegration
     public static class BodyHeightMapLoader
     {
         private static IReadOnlyList<HeightBinding> _bindings;
+        private static IReadOnlyList<LaunchSiteDecalBinding> _decals;
         private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
         private static BodyElevationSampler _elevationSampler;
 
@@ -42,11 +43,13 @@ namespace Periapsis.UnityIntegration
                 var sf = SerializedFile.Parse(data);
                 var bindings = BodyHeightMapCatalog.ReadAll(sf);
                 _bindings = bindings;
+                _decals = LaunchSiteDecalCatalog.ReadAll(sf);
 
                 // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
                 // against that denominator rather than assume it silently (CLAUDE.md working
                 // agreements — numbers need a denominator).
                 Debug.Log($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
+                Debug.Log($"[Periapsis] Launch-site decal bindings: {_decals.Count} resolved");
             }
             catch (System.Exception ex)
             {
@@ -113,7 +116,7 @@ namespace Periapsis.UnityIntegration
         public static BodyElevationSampler GetElevationSampler()
         {
             if (_elevationSampler == null && _bindings != null)
-                _elevationSampler = BodyElevationSampler.BuildFromBindings(_bindings);
+                _elevationSampler = BodyElevationSampler.BuildFromBindings(_bindings, _decals);
             return _elevationSampler;
         }
 
@@ -127,6 +130,7 @@ namespace Periapsis.UnityIntegration
             }
             _cache.Clear();
             _bindings = null;
+            _decals = null;
             _elevationSampler = null;
         }
 

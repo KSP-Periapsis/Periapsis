@@ -32,6 +32,10 @@ Shader "Periapsis/BodyLOD"
 
         [Toggle(UNITY_PASS_BODYLOD_FLAT)] _ShowFlat("Show Flat (hold V)", Float) = 0
         [Toggle(HEIGHT_DEBUG)] _HeightDebug("Height Debug (greyscale)", Float) = 0
+        // Square hole matching SurfacePatch. Half-extent in radians (metres/radius);
+        // 0 disables. Per-renderer property block so rings (no block) are uncut.
+        _PatchClipHalf ("Patch Clip Half", Float) = 0
+        _PatchClipDir ("Patch Clip Dir", Vector) = (0, 1, 0, 0)
     }
 
     SubShader
@@ -73,6 +77,7 @@ Shader "Periapsis/BodyLOD"
                 float3 worldBitangent : TEXCOORD4;
                 // Interpolated per-vertex elevation in metres; consumed only under TERRAIN_COLOR.
                 float elevation : TEXCOORD5;
+                float3 objPos : TEXCOORD6;
                 float4 vertex : SV_POSITION;
             };
 
@@ -97,6 +102,7 @@ Shader "Periapsis/BodyLOD"
             float _LowlandHeight;
             float _HighlandHeight;
             float _SnowHeight;
+            #include "PatchClip.cginc"
 
             // Piecewise-linear elevation ramp, written as three sequential lerps rather than a
             // branch per band. Each lerp's parameter saturates to 1 once the elevation passes that
@@ -135,11 +141,13 @@ Shader "Periapsis/BodyLOD"
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
                 o.worldTangent = worldTangent;
                 o.worldBitangent = cross(o.worldNormal, worldTangent) * tangentSign;
+                o.objPos = v.vertex.xyz;
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
+                ApplyPatchSquareClip(i.objPos);
 #ifdef HEIGHT_DEBUG
                 // Raw elevation map as unlit greyscale. This exists to settle row order and
                 // longitude origin against the already-working diffuse texture (plan 006,
@@ -204,7 +212,10 @@ Shader "Periapsis/BodyLOD"
                 // the diffuse and rim terms are applied exactly as flatLit does, and everything
                 // above (HEIGHT_DEBUG early-out, height-gradient normal, TBN) is untouched.
                 fixed3 rampAlbedo = TerrainRampAlbedo(i.elevation);
-                fixed3 rampLit = rampAlbedo * diffuse + rampAlbedo * rim;
+                // Close-range ramp is darker than the scaled-space albedo; lift the
+                // ambient floor so the switch at 10 km is not a cave.
+                float rampDiffuse = diff * 0.55 + 0.5;
+                fixed3 rampLit = rampAlbedo * rampDiffuse + rampAlbedo * rim;
                 return fixed4(rampLit, 1.0);
 #endif
 
@@ -259,6 +270,7 @@ Shader "Periapsis/BodyLOD"
                 float3 worldBitangent : TEXCOORD3;
                 float2 uv : TEXCOORD4;
                 float elevation : TEXCOORD5;
+                float3 objPos : TEXCOORD6;
                 float4 vertex : SV_POSITION;
             };
 
@@ -283,6 +295,7 @@ Shader "Periapsis/BodyLOD"
             float _LowlandHeight;
             float _HighlandHeight;
             float _SnowHeight;
+            #include "PatchClip.cginc"
 
             fixed3 TerrainRampAlbedo(float elevationMetres)
             {
@@ -310,11 +323,14 @@ Shader "Periapsis/BodyLOD"
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
                 o.worldTangent = worldTangent;
                 o.worldBitangent = cross(o.worldNormal, worldTangent) * tangentSign;
+                o.objPos = v.vertex.xyz;
                 return o;
             }
 
             fixed4 fragAdd(v2f i) : SV_Target
             {
+                ApplyPatchSquareClip(i.objPos);
+
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
                 float3 geomNormal = normalize(i.worldNormal);
 
