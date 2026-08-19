@@ -48,7 +48,6 @@ namespace Periapsis.UnityIntegration
             var bodyRadius = cam != null ? cam.FocusedBodyDisplayRadius : 0f;
             var closeMul = bodyRenderer != null ? bodyRenderer.closeLodMultiplier : 15f;
             var soiMul = bodyRenderer != null ? bodyRenderer.soiLodMultiplier : 100f;
-            var maxDist = bodyRenderer != null ? bodyRenderer.maxExaggerationDistance : 3000f;
             var tier = BodyRenderer.ComputeTier(cameraDistance, bodyRadius, closeMul, soiMul);
             var world = _host.Session?.World;
             var origin = frame.CameraOriginInertial;
@@ -73,11 +72,13 @@ namespace Periapsis.UnityIntegration
                     SimToUnityDir(v.CameraLocalForward),
                     SimToUnityDir(v.CameraLocalUp));
                 var focused = cam != null && cam.focusVesselIndex == i;
-                var scale = VesselDisplay.DisplayScaleUniform(
-                    VesselDisplay.PlaceholderMetres, cameraDistance, focused, tier, maxDist);
-                t.gameObject.SetActive(scale > 0f);
-                if (scale > 0f)
-                    t.localScale = Vector3.one * scale;
+                var inSolarOrbit = false;
+                if (world != null && i < world.Vessels.Count)
+                    inSolarOrbit = VesselDisplay.IsSolarOrbit(world.Vessels[i].Vessel.DominantBodyId);
+                var sceneCam = cam != null ? cam.UnityCamera : Camera.main;
+                VesselDisplay.ApplyVisual(
+                    t, VesselDisplay.PlaceholderMetres, cameraDistance, focused, tier,
+                    inSolarOrbit, sceneCam);
             }
         }
 

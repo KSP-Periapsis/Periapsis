@@ -11,23 +11,44 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Single global scale factor — applied uniformly to ALL celestial entities.
     /// Bodies use radius × Factor. Orbits use displacement × Factor. One multiplier, zero exceptions.
+    /// Per-frame: <see cref="SolarSystemCamera"/> is the only writer (plan 013).
+    /// Floor 1/6000 (distant / map), ceiling 1 (craft close-up).
     /// </summary>
     public static class WorldScale
     {
-        /// <summary>Global linear scale factor. Adjust in Inspector.</summary>
+        /// <summary>Global linear scale factor. Written once per frame by the solar-system camera.</summary>
         [Tooltip("Global scale — bodies, orbits, and positions all multiply their sim values by this value.")]
         public static float Factor = 1e-6f;
     }
 
     /// <summary>
     /// Shared rendering policy for solar-system display. Pure linear scaling — no clamping,
-    /// no compression, no tier overrides. Every length gets multiplied by WorldScale.Factor.
+    /// no compression, no tier overrides. Every length gets multiplied by WorldScale.Factor
+    /// (per-frame; still the only multiplier).
     /// </summary>
     public static class DisplayScale
     {
         /// <summary>Body display radius: pure linear scale, no clamping.</summary>
         public static float ComputeDisplayRadius(float radiusMetres) =>
             radiusMetres * WorldScale.Factor;
+
+        /// <summary>
+        /// Factor the display constants were authored against (plan 001 / 003).
+        /// </summary>
+        public const float LegacyFactor = 1e-6f;
+
+        /// <summary>
+        /// Rescale a display-unit constant written for <see cref="LegacyFactor"/>
+        /// so it covers the same sim metres at the current Factor. Moon-hide 120,
+        /// exaggeration cap 3000, orbit-width cap, etc. At Factor 1e-6 this is identity.
+        /// </summary>
+        public static float ScaleLegacyDisplay(float unitsAtLegacyFactor)
+        {
+            var f = WorldScale.Factor;
+            if (f <= 0f || unitsAtLegacyFactor <= 0f)
+                return unitsAtLegacyFactor;
+            return unitsAtLegacyFactor * (f / LegacyFactor);
+        }
 
         /// <summary>
         /// Unified coordinate transform: sim-space offset → display-space Vector3.

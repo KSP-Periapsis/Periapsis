@@ -277,7 +277,7 @@ public sealed class DemoFreePlaySession
         seaLevelMetres = state.Position.Magnitude - R;
         var bodyFixed = BodyFixedFrame.FromInertial(
             state.Position, body.RotationAngleAt(UniversalTime));
-        var (lat, lon, _) = BodyFixedFrame.ToSpherical(bodyFixed);
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
         var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
         radarMetres = state.Position.Magnitude - contact;
         return true;
@@ -302,9 +302,13 @@ public sealed class DemoFreePlaySession
 
         var lat = StockPadLatitudeDegrees * System.Math.PI / 180.0;
         var lon = StockPadLongitudeDegrees * System.Math.PI / 180.0;
+        // Place at stock geodetic (lat, lon). Sample height with the mesh/UV
+        // longitude so the deck sits on the painted plateau, not a texel 90° away.
+        var dir = BodyFixedFrame.ToCartesian(lat, lon, 1.0);
+        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
         var ground = elevationSampler is null
             ? R
-            : SurfaceQuery.GroundRadius(body, elevationSampler, lat, lon);
+            : SurfaceQuery.GroundRadius(body, elevationSampler, elat, elon);
         return BodyFixedFrame.ToCartesian(lat, lon, ground + StockPadHeightAbovePlateauMetres);
     }
 
@@ -752,7 +756,7 @@ public sealed class DemoFreePlaySession
             return false;
         var bodyFixed = BodyFixedFrame.FromInertial(
             phys.Position, body.RotationAngleAt(phys.UniversalTime));
-        var (lat, lon, _) = BodyFixedFrame.ToSpherical(bodyFixed);
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
         contactMetres = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
         return true;
     }

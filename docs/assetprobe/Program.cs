@@ -147,6 +147,7 @@ static class Program
         if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }
         if (mode == "materialdebug") { MaterialMode.Debug(files, args.Length > 2 ? int.Parse(args[2]) : 10); return; }
         if (mode == "scaledspacechain") { MaterialMode.ResolveScaledSpaceChain(files, args[2]); return; }
+        if (mode == "scaledspacescale") { ScaledSpaceScale.Run(files); return; }
         if (mode == "dxtpeek")
         {
             DxtPeek.PeekTexture(target, args[2], args[3], args.Length > 4 ? int.Parse(args[4]) : 8);

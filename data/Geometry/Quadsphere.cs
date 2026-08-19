@@ -281,14 +281,11 @@ public static class Quadsphere
     ///    *bottom* of a texture, not the top of a north-up equirectangular image) — the diffuse/
     ///    normal textures rendered upside-down on the quadsphere while correct on Unity's
     ///    primitive-sphere mesh for other bodies. Fixed by flipping V's sign.
-    /// 2. U was mirrored (east/west swapped — continents appeared as their mirror image, not just
-    ///    rotated to a different seam) even after the V fix. <paramref name="lon"/> is computed
-    ///    upstream via <c>atan2(sphereDir.X, sphereDir.Z)</c>, an implicitly right-handed
-    ///    convention; Unity is left-handed, and the same handedness mismatch already required a
-    ///    correction in this file once before (EmitTriangle's winding self-correction). Fixed here
-    ///    by negating <paramref name="lon"/> for the U computation specifically, rather than at
-    ///    its point of computation — this keeps <paramref name="lon"/> itself, as passed to a
-    ///    caller-supplied elevation sampler, unchanged (see point 3).
+    /// 2. U east/west. An earlier pass negated <paramref name="lon"/> for Unity
+    ///    left-handedness. In-editor (home body, real diffuse + height ramp) that
+    ///    negation is the mirror: continents are flipped, not just rotated. U now
+    ///    uses <paramref name="lon"/> as computed (<c>atan2(X, Z)</c>). Sampler
+    ///    <c>SampleOne</c> must stay in lockstep.
     ///
     /// 3. Even with 1 and 2 fixed, the texture sat on the wrong side of the body (~180° off)
     ///    compared to how the same body renders further out (Unity's primitive sphere). Sign and
@@ -315,11 +312,11 @@ public static class Quadsphere
     /// </summary>
     private static (double U, double V) EquirectUv(double lat, double lon)
     {
-        // +1.0 = half-turn (remark 3) plus a full wrap that keeps u in a convenient range.
-        // −0.25 = quarter-turn CCW so displacement / terrain colour line up with the
-        // scaled-space diffuse on Unity's primitive sphere (editor: heightmap was 90°
-        // clockwise of that texture). Keep in lockstep with BodyElevationSampler.SampleOne.
-        double u = -lon / (2.0 * Math.PI) + 1.0 - 0.25;
+        // +0.5 maps lon 0 to the texture centre meridian. The previous −0.25
+        // quarter-turn (meant to match Unity's primitive-sphere unwrap) left the
+        // space-centre pad ~90° CCW of the landmass it sits on. Sampler SampleOne
+        // must stay in lockstep.
+        double u = lon / (2.0 * Math.PI) + 0.5;
         double v = 0.5 + lat / Math.PI;
         return (u, v);
     }

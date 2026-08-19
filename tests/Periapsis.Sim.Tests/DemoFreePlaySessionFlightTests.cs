@@ -332,14 +332,55 @@ public class DemoFreePlaySessionFlightTests
         var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
 
         var asl = pad.Magnitude - R;
-        var contact = SurfaceQuery.ContactRadius(
-            body, sampler,
-            DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
-            DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0);
+        var stockLat = DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
+        var stockLon = DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0;
+        var dir = BodyFixedFrame.ToCartesian(stockLat, stockLon, 1.0);
+        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
+        var contact = SurfaceQuery.ContactRadius(body, sampler, elat, elon);
         var radar = pad.Magnitude - contact;
 
         Assert.True(asl > 100, $"sea-level alt should include the plateau, got {asl}");
         Assert.Equal(DemoFreePlaySession.StockPadHeightAbovePlateauMetres, radar, 1);
+    }
+
+    [Fact]
+    public void ResolvePad_stock_samples_height_at_mesh_longitude()
+    {
+        // A longitude gradient: geodetic stock lon and the quadsphere/UV lon
+        // under that same point are ~90° apart, so they must not share a height.
+        const double R = 600_000;
+        const int width = 32;
+        const int height = 4;
+        var payload = new byte[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+                payload[y * width + x] = (byte)(x * 255 / (width - 1));
+        }
+
+        var binding = new Periapsis.Data.Scene.HeightBinding(
+            new Periapsis.Data.Scene.SceneMapAssetData(
+                "kerbin_height_new", "kerbin_height_new", width, height, 1, payload),
+            a: 1000.0,
+            b: 0);
+        var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
+
+        var lat = DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
+        var lon = DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0;
+        var dir = BodyFixedFrame.ToCartesian(lat, lon, 1.0);
+        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
+        var groundMesh = SurfaceQuery.GroundRadius(body, sampler, elat, elon);
+        var groundGeodetic = SurfaceQuery.GroundRadius(body, sampler, lat, lon);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+        var (padLat, padLon, padR) = BodyFixedFrame.ToSpherical(pad);
+
+        Assert.True(
+            System.Math.Abs(groundMesh - groundGeodetic) > 50.0,
+            $"test map must separate mesh lon from geodetic lon: mesh={groundMesh} geodetic={groundGeodetic}");
+        Assert.Equal(groundMesh + DemoFreePlaySession.StockPadHeightAbovePlateauMetres, padR, 1);
+        Assert.Equal(lat, padLat, 6);
+        Assert.Equal(lon, padLon, 6);
     }
 
     [Fact]

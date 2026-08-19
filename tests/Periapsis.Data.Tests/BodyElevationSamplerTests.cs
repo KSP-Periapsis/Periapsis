@@ -18,16 +18,15 @@ public class BodyElevationSamplerTests
 
     /// <summary>
     /// Inverse of SampleOne's own fractional-coordinate conversion (fx = u*width - 0.5, v =
-    /// v*height - 0.5, where u = -lon/2pi + 1 and v = 0.5 + lat/pi — matching Quadsphere.EquirectUv
-    /// as of plan 009's row-order/longitude-origin correction, see SampleOne's own doc comment), so
-    /// a test can ask "what lat/lon lands exactly at this fractional texel position" instead of
-    /// reasoning about the forward direction by hand.
+    /// v*height - 0.5, where u = lon/2pi + 0.5 and v = 0.5 + lat/pi — matching
+    /// Quadsphere.EquirectUv / SampleOne), so a test can ask "what lat/lon lands
+    /// exactly at this fractional texel position".
     /// </summary>
     private static (double lat, double lon) LatLonFromTexelCoord(int width, int height, double fx, double fy)
     {
         double u = (fx + 0.5) / width;
         double v = (fy + 0.5) / height;
-        double lon = (1.0 - u) * 2.0 * Math.PI;
+        double lon = (u - 0.5) * 2.0 * Math.PI;
         double lat = (v - 0.5) * Math.PI;
         return (lat, lon);
     }

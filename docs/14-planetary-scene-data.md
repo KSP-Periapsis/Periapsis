@@ -1325,6 +1325,63 @@ it immediately rather than re-deriving it.
 
 ---
 
+## 7.16 Scaled-space size law — linear, divisor 6000 **[C]**
+
+Plan 013 Block 0 / standing-plan item 26. Instrument: `docs/assetprobe` mode `scaledspacescale`.
+
+Every non-star body §7.12 located, plus the star, has an `m_Layer == 10` GameObject that is a **scene
+root** (no parent scale). It carries a `SphereCollider`. Display radius in that layer is
+
+```
+displayR = SphereCollider.m_Radius × Transform.m_LocalScale.x
+```
+
+(`m_LocalScale` is uniform on all 17). Compared to `15` §4 `m_Radius`:
+
+| Body | `m_Radius` (m) | `localScale` | `colliderR` | `displayR` | `R / 6000` | ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| `Kerbin` | 600,000 | 0.1000 | 1000 | 100.00 | 100.00 | **1.000** |
+| `Tylo` | 600,000 | 0.1000 | 1000 | 100.00 | 100.00 | **1.000** |
+| `Jool` | 6,000,000 | 1.0000 | 1000 | 1000.00 | 1000.00 | **1.000** |
+| `Dres` | 138,000 | 0.0230 | 1000 | 23.00 | 23.00 | **1.000** |
+| `Pol` | 44,000 | 0.073333 | 100 | 7.333 | 7.333 | **1.000** |
+| `Vall` | 300,000 | 0.5000 | 100 | 50.00 | 50.00 | **1.000** |
+| `Duna` | 320,000 | 0.05335 | 1000 | 53.35 | 53.333 | 1.000 |
+| `Laythe` | 500,000 | 0.0833 | 1000 | 83.30 | 83.333 | 1.000 |
+| `Eve` | 700,000 | 0.1166 | 1000 | 116.60 | 116.667 | 0.999 |
+| `Mun` | 200,000 | 0.0333 | 1000 | 33.30 | 33.333 | 0.999 |
+| `Moho` | 250,000 | 0.04175 | 1000 | 41.75 | 41.667 | 1.002 |
+| `Ike` | 130,000 | 0.0217 | 1000 | 21.70 | 21.667 | 1.002 |
+| `Eeloo` | 210,000 | 0.0349 | 1000 | 34.90 | 35.00 | 0.997 |
+| `Minmus` | 60,000 | 0.0101 | 1000 | 10.10 | 10.00 | 1.010 |
+| `Bop` | 65,000 | 0.1118 | 100 | 11.18 | 10.833 | 1.032 |
+| `Gilly` | 13,000 | 0.0242 | 100 | 2.42 | 2.167 | 1.117 |
+| `Sun` | 261,600,000 | 40.00 | 1000 | 40,000 | 43,600 | 0.917 |
+
+**13 of 17 match `R / 6000` to three figures or better.** The four residuals are authored
+tweaks on a shared sphere (`Gilly` +12%, `Bop` +3%, `Minmus` +1%, the star −8% — that last
+one is exactly `scale = 40`, a round number, not 43.6). Not a second law.
+
+Four small bodies use `colliderR = 100` instead of 1000 and a 10× larger `localScale`; the
+*product* is still `R / 6000`. Naive `localScale / R` without the collider looks like two
+populations. It is one law plus two collider sizes.
+
+**Positions are not compressed orbits.** `Kerbin` sits at the origin; the others are at
+round layout coordinates (`Eve` 500, `Moho` 1000, `Jool` 2500, …). `Kerbin`'s SMA
+(`15` §7, 1.360×10¹⁰ m) over 6000 is 2.27×10⁶, not 0. Runtime must move these objects;
+the scene file is a diagram.
+
+**Close layer is metres.** The matching `m_Layer == 15` body objects (PQS) are
+`localScale = (1,1,1)`, `localPosition = 0`.
+
+**Two cameras, not one Factor.** `level9` / `GameManagement` has `Camera LocalSpace`
+(with `Camera 00` / `Camera 01` children) and `Camera ScaledSpace`, plus `GalaxyCamera`.
+That is the original's answer to “a 2 m craft and an outer planet cannot share one
+Unity scale.” The 6000 divisor is the distant camera's number; 1 is the local camera's
+number. Neither value appears as a named key in `Physics.cfg` or `GameData`.
+
+---
+
 ## 8. Not yet decoded
 
 0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's
@@ -1398,16 +1455,12 @@ it immediately rather than re-deriving it.
     only.
 17. **The `+12` `flags` bitfield shared by every PQS sub-component** (§7.14.1) — seven observed values built
     from bits {2, 32, 64, 512}. Which bit means what is not derivable from the distribution alone.
-18. **Whether the scaled-space (distant-view) world compression is linear** — unstarted, but answerable from
-    data already in hand rather than from behaviour. §7.12 located every body's `m_Layer == 10` scaled-space
-    `GameObject`, `MeshRenderer`, `Material`, and textures; `15-celestial-body-data.md` §4 independently
-    decoded every body's real physical radius from a completely different component. Neither document has
-    yet read the scaled-space `GameObject`'s own `Transform.m_LocalScale` (`14` §7.9's layout) and divided it
-    by that body's real radius. If the ratio is the same constant across all 16 bodies, the compression is a
-    flat linear divisor; if it varies with body size or distance from the reference body, it is not. This is
-    a pure structural cross-check — the same oracle method §3.1/§4.2 of `17-ksc-facility-data.md` used for
-    the launch-site coordinates — and needs no behavioural observation, no community/modding knowledge, and
-    no code of any kind, only the two datasets this project has already independently produced.
+18. ~~**Whether the scaled-space (distant-view) world compression is linear**~~ **Closed — linear, divisor 6000
+    (`§7.16`).** Display radius `colliderR × m_LocalScale` equals `m_Radius / 6000` on 13 of 17 bodies
+    to three figures, and on the other four to within 12%. Scene-file *positions* are an editor layout,
+    not SMA/6000. The 6000 constant is not a named key in `Physics.cfg` / `GameData`; it is encoded in
+    that product. A second camera (`Camera ScaledSpace` next to `Camera LocalSpace` on `level9`'s
+    `GameManagement`) is how they keep a 1:1 craft in the same session.
 
 ---
 

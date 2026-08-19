@@ -558,7 +558,8 @@ deleted so the reasoning stays visible, per the same "corrections in place" disc
 3. **Transform hierarchy reader in `data/Scene/`** (docs/14 §7.9), replacing every hardcoded per-body
    table in the Unity layer, not just this plan's.
 4. **16-bit launch-site elevation decals** (docs/14 §7.14.6) layered over the global map, once there is a
-   launch site. Byte order needs establishing first.
+   launch site. Byte order needs establishing first. **Now plan 014**, together with a local clipmap —
+   the 32-sub globe cannot show the decal.
 5. **`QuadRemoveMap` and ocean rendering** — docs/14 §7.14.6 reads it `[P]` as "is there land above sea
    level here, omit this ocean quad" for Kerbin, Eve and Laythe. Natural companion to Milestone 3.
 6. **Land classes and scatter** (docs/14 §7.15) — biome colours are decoded and per-biome scatter

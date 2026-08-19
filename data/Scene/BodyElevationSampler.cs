@@ -132,22 +132,16 @@ public sealed class BodyElevationSampler
     /// disagreed on where the same terrain feature was. `u`/`v` below now match `EquirectUv`
     /// exactly, so every consumer of the elevation payload — displacement, colour ramp, and
     /// shader-side gradient shading — reads the same texel for the same lat/lon. Whether that
-    /// shared convention is the *correct* real-world orientation (vs. mirrored/rotated relative to
-    /// actual Kerbin geography) is still open — `EquirectUv`'s convention was chosen because it was
-    /// checked against the diffuse texture's real coastlines, not against this elevation payload
-    /// specifically — but internal self-consistency (the actual bug here) is now guaranteed by
-    /// construction rather than by two unrelated guesses happening to agree.
+    /// shared convention is locked to <c>EquirectUv</c> (including the +0.5 meridian)
+    /// so displacement, colour ramp, and shader shading stay on the same texel.
     /// </summary>
     private static double SampleOne(HeightBinding binding, double latitudeRadians, double longitudeRadians)
     {
         var map = binding.Map;
 
-        // Matches Quadsphere.EquirectUv exactly (data/Geometry/Quadsphere.cs) — see the correction
-        // note above. Longitude is negated (handedness) with a whole-turn offset (meridian phase),
-        // and v runs opposite to the original guess (v=1 at the north pole, not v=0).
-        // Must match Quadsphere.EquirectUv (including the −0.25 quarter-turn that
-        // lines the elevation payload up with the scaled-space diffuse).
-        double u = -longitudeRadians / (2.0 * Math.PI) + 1.0 - 0.25;
+        // Matches Quadsphere.EquirectUv exactly. +lon (not negated); +0.5 so
+        // lon 0 is the texture centre meridian (pad on the right landmass).
+        double u = longitudeRadians / (2.0 * Math.PI) + 0.5;
         u -= Math.Floor(u); // wrap to [0, 1)
 
         double v = 0.5 + latitudeRadians / Math.PI;

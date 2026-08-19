@@ -11,10 +11,14 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Free-flying solar system camera with body focus selection.
     /// Orbits around a focused body, with adaptive speed based on distance.
+    /// Zoom lives in sim metres (<see cref="orbitMetres"/>); display
+    /// <see cref="distance"/> is derived after this camera writes
+    /// <see cref="WorldScale.Factor"/> (plan 013).
     /// Controls: right-click-drag to orbit, scroll to zoom.
     /// Tab / Shift+Tab cycle bodies then crafts then none (plan 010 S3).
     /// [ / ] cycle crafts only. Backspace clears focus (keeps last body as origin).
     /// 0 focuses the primary craft. Double-click a body or craft to focus it.
+    /// M lerps to map / orbit framing and back. V is camera-up (do not bind here).
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
@@ -25,7 +29,10 @@ namespace Periapsis.UnityIntegration
         private Camera _camera;
 
         [Header("Orbit")]
-        [Tooltip("Distance from focus body (in display units).")]
+        [Tooltip("Orbit distance from the focus in sim metres. Scroll and M multiply/lerp this.")]
+        public double orbitMetres;
+
+        [Tooltip("Derived display distance (orbitMetres × Factor). Other systems read this.")]
         public float distance = 28f;
 
         [Tooltip("Pitch angle (degrees).")]
@@ -44,6 +51,12 @@ namespace Periapsis.UnityIntegration
         /// <summary>True when the camera is focused on a craft (burns are allowed once S7 wires them).</summary>
         public bool HasCraftFocus => focusVesselIndex >= 0;
 
+        /// <summary>True when Factor is at the distant / map end of the slider.</summary>
+        public bool IsMapView => CloseUpFactor.IsMapScale(WorldScale.Factor);
+
+        /// <summary>Scene camera this rig drives. Body span-cull reads the far clip.</summary>
+        public Camera UnityCamera => _camera;
+
         /// <summary>Body used for LOD tiers when a craft is focused (its dominant attractor).</summary>
         public int LodFocusBodyId { get; private set; } = -1;
 
@@ -56,8 +69,11 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Keyboard look-around speed (degrees/sec) for arrow keys / WASD.")]
         public float moveSpeed = 60f;
 
-        [Tooltip("Keyboard zoom speed (fraction of current distance per second) for Page Up/Down or Q/E.")]
+        [Tooltip("Keyboard zoom speed (fraction of current orbit metres per second) for Page Up/Down.")]
         public float keyboardZoomSpeed = 2.5f;
+
+        [Tooltip("Seconds for the M map/flight orbit lerp.")]
+        public float mapLerpDuration = 0.6f;
 
         [Header("Double-click focus")]
         [Tooltip("Max seconds between clicks to count as a double-click.")]
@@ -72,21 +88,30 @@ namespace Periapsis.UnityIntegration
         [Header("Camera Settings")]
         [Tooltip("Far clip — must clear the sun (~1.5e5 display units from a Kerbin-local origin).")]
         public float cameraFarClipPlane = 500000f;
-    
+
         private float _lastLeftClickTime = -10f;
         private Vector2 _lastLeftClickPos;
 
         /// <summary>
-        /// Minimum zoom. On a body, stay outside the surface. On a craft, the attractor's
+        /// Minimum zoom in metres. On a body, stay outside the surface. On a craft, the attractor's
         /// radius must not be the floor — that sat above the 200 km orbit and blocked
         /// scroll-in (and the close-range scroll curve then made every notch a no-op).
         /// </summary>
         const float CraftMinZoomMetres = 5f;
         const float CraftNearClipMetres = 0.5f;
+        const double OrbitMaxMetres = 1e12;
 
-        float MinDistance => HasCraftFocus
-            ? Mathf.Max(CraftMinZoomMetres * WorldScale.Factor, 1e-8f)
-            : Mathf.Max(FocusedBodyDisplayRadius * 0.95f, 0.001f);
+        /// <summary>
+        /// Display-unit min zoom: metre floor × current Factor. Derived every read;
+        /// zoom itself clamps <see cref="orbitMetres"/>.
+        /// </summary>
+        float MinDistance => (float)(OrbitMinMetres(NearbyBodyRadiusMetres()) * WorldScale.Factor);
+
+        bool _mapLerpActive;
+        double _mapLerpFrom;
+        double _mapLerpTo;
+        float _mapLerpElapsed;
+        double? _savedOrbitMetres;
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -121,6 +146,20 @@ namespace Periapsis.UnityIntegration
             _camera = Camera.main;
             if (_camera != null)
                 _camera.farClipPlane = cameraFarClipPlane;
+
+            // Seed metres from the Inspector display default so the first frame
+            // matches today's 28-unit view at the static 1e-6 Factor.
+            if (WorldScale.Factor > 0f)
+                orbitMetres = distance / WorldScale.Factor;
+
+            // Factor must be written before BodyRenderer (−10). The look-at point
+            // must be the posed craft, which Placeholder/PartVessel write at +10.
+            // One DefaultExecutionOrder cannot be both, so a late rig applies the
+            // camera transform after vessels (plan 013 close-up jitter).
+            var rig = GetComponent<SolarSystemCameraLateRig>();
+            if (rig == null)
+                rig = gameObject.AddComponent<SolarSystemCameraLateRig>();
+            rig.Bind(this);
         }
 
         void LateUpdate()
@@ -128,57 +167,77 @@ namespace Periapsis.UnityIntegration
             if (_host?.Session?.World == null) return;
 
             HandleInput();
+
+            var nearbyRadiusMetres = NearbyBodyRadiusMetres();
+            TickMapLerp();
+            ClampOrbitMetres(nearbyRadiusMetres);
+
+            WorldScale.Factor = (float)CloseUpFactor.Compute(
+                orbitMetres, HasCraftFocus, nearbyRadiusMetres);
+            distance = (float)(orbitMetres * WorldScale.Factor);
+
             UpdateOrigin();
-            ApplyTransform();
+        }
+
+        /// <summary>
+        /// Called by <see cref="SolarSystemCameraLateRig"/> after vessel pose.
+        /// At Factor ≈ 1 a landed craft is <c>TransformPoint</c> on a planet-scale
+        /// mesh; looking at Unity 0 (sim origin) while the mesh swims in float32
+        /// is the close-up jitter. Orbit the posed craft instead.
+        /// </summary>
+        internal void ApplyRigLate()
+        {
+            if (_host?.Session?.World == null) return;
+            ApplyTransform(NearbyBodyRadiusMetres());
         }
 
         private void HandleInput()
         {
             var mouse = Mouse.current;
             var keyboard = Keyboard.current;
-            if (mouse == null) return;
 
-            // Right-click drag to orbit.
-            if (mouse.rightButton.isPressed)
+            if (mouse != null)
             {
-                yaw += mouse.delta.x.ReadValue() * 0.1f * rotateSpeed;
-                pitch -= mouse.delta.y.ReadValue() * 0.1f * rotateSpeed;
-                pitch = Mathf.Clamp(pitch, -85f, 85f);
-            }
-
-            // Scroll to zoom. Uses fractional step relative to distance so that
-            // fine-grained scrolling works down to millimetre-scale offsets.
-            var scroll = mouse.scroll.y.ReadValue();
-            if (Mathf.Abs(scroll) > 0.01f)
-            {
-                // Body/system view: ~2% per tick, scaled down when already very close
-                // (heightmap work). Craft focus sits at ~0.05–2 display units, where
-                // that curve is ~0.05%/tick — feels like scroll is dead. Use a flat
-                // fraction there.
-                var stepFrac = HasCraftFocus
-                    ? 0.12f
-                    : 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
-                // Sign only: Input System wheel ticks are often ±120, and
-                // scroll * Sign(scroll) is |scroll| — both directions zoomed in.
-                distance *= 1f - stepFrac * Mathf.Sign(scroll);
-                distance = Mathf.Clamp(distance, MinDistance, 1e6f);
-            }
-
-            // Double-click a body or the vessel to focus it directly.
-            if (mouse.leftButton.wasPressedThisFrame)
-            {
-                var pos = mouse.position.ReadValue();
-                var now = Time.time;
-                if (now - _lastLeftClickTime <= doubleClickMaxInterval &&
-                    (pos - _lastLeftClickPos).magnitude <= doubleClickMaxPixelDrift)
+                // Right-click drag to orbit.
+                if (mouse.rightButton.isPressed)
                 {
-                    TryFocusAt(pos);
-                    _lastLeftClickTime = -10f; // consumed — a third click starts a fresh pair
+                    yaw += mouse.delta.x.ReadValue() * 0.1f * rotateSpeed;
+                    pitch -= mouse.delta.y.ReadValue() * 0.1f * rotateSpeed;
+                    pitch = Mathf.Clamp(pitch, -85f, 85f);
                 }
-                else
+
+                // Scroll to zoom. Fractional step on orbit metres so a notch is
+                // the same in sim space regardless of this frame's Factor.
+                var scroll = mouse.scroll.y.ReadValue();
+                if (Mathf.Abs(scroll) > 0.01f)
                 {
-                    _lastLeftClickTime = now;
-                    _lastLeftClickPos = pos;
+                    // Body/system view: ~2% per tick, scaled down when already very close
+                    // (heightmap work). Craft focus uses a flat fraction so close-in
+                    // scroll does not die as display distance shrinks.
+                    var stepFrac = HasCraftFocus
+                        ? 0.12f
+                        : 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
+                    // Sign only: Input System wheel ticks are often ±120, and
+                    // scroll * Sign(scroll) is |scroll| — both directions zoomed in.
+                    ApplyZoomMultiplier(1.0 - stepFrac * Mathf.Sign(scroll));
+                }
+
+                // Double-click a body or the vessel to focus it directly.
+                if (mouse.leftButton.wasPressedThisFrame)
+                {
+                    var pos = mouse.position.ReadValue();
+                    var now = Time.time;
+                    if (now - _lastLeftClickTime <= doubleClickMaxInterval &&
+                        (pos - _lastLeftClickPos).magnitude <= doubleClickMaxPixelDrift)
+                    {
+                        TryFocusAt(pos);
+                        _lastLeftClickTime = -10f; // consumed — a third click starts a fresh pair
+                    }
+                    else
+                    {
+                        _lastLeftClickTime = now;
+                        _lastLeftClickPos = pos;
+                    }
                 }
             }
 
@@ -200,6 +259,10 @@ namespace Periapsis.UnityIntegration
                 if (keyboard.vKey.wasPressedThisFrame && _host.Session != null)
                     _host.Session.CycleViewMode(keyboard.shiftKey.isPressed ? -1 : +1);
 
+                // M: map / orbit framing lerp (plan 013). Do not touch V.
+                if (keyboard.mKey.wasPressedThisFrame)
+                    ToggleMapView();
+
                 // Look/zoom keys that collided with flight binds are gone (plan 010 S7).
                 // Right-drag still orbits; scroll still zooms. Page Up/Down remain zoom.
                 var zoomDir = 0f;
@@ -209,8 +272,7 @@ namespace Periapsis.UnityIntegration
                 {
                     var rate = HasCraftFocus ? 1f : Mathf.Min(distance / 5f, 1f);
                     var factor = 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * rate;
-                    distance *= factor;
-                    distance = Mathf.Clamp(distance, MinDistance, 1e6f);
+                    ApplyZoomMultiplier(factor);
                 }
             }
         }
@@ -310,6 +372,7 @@ namespace Periapsis.UnityIntegration
 
         private void FocusBody(int bodyId)
         {
+            CancelMapLerp();
             focusVesselIndex = -1;
             focusBodyId = bodyId;
             if (bodyId >= 0)
@@ -320,25 +383,33 @@ namespace Periapsis.UnityIntegration
         {
             var world = _host.Session?.World;
             if (world == null || index < 0 || index >= world.Vessels.Count) return;
+            CancelMapLerp();
             focusVesselIndex = index;
             focusBodyId = -1;
 
             // Spawn is circular orbit (R + altitude), not the planet centre. Pull the
-            // camera in so system-view distance (thousands of units) does not keep
-            // body-size exaggeration large enough to swallow the craft.
+            // camera in so system-view metres do not keep Factor (and S5) large enough
+            // to swallow the craft. Compare and clamp in inertial metres.
             var vessel = world.Vessels[index].Vessel;
             var inertial = SimPresentationAdapter.VesselInertialPosition(world, vessel);
-            if (world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPos))
-            {
-                var sep = (inertial - bodyPos).Magnitude * WorldScale.Factor;
-                if (sep > 0 && (distance > sep || distance < sep * 0.02f))
-                    distance = Mathf.Clamp((float)sep * 0.35f, 0.05f, 2f);
-            }
+            if (!world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPos))
+                return;
+
+            var sepMetres = (inertial - bodyPos).Magnitude;
+            if (sepMetres <= 0.0) return;
+            if (orbitMetres <= sepMetres && orbitMetres >= sepMetres * 0.02)
+                return;
+
+            var r = EquatorialRadiusMetres(world, vessel.DominantBodyId);
+            var lo = CloseUpFactor.NearMetresDefault;
+            var hi = r > 0.0 ? 2.0 * r : OrbitMaxMetres;
+            orbitMetres = ClampMetres(sepMetres * 0.35, lo, hi);
         }
 
         /// <summary>Drop craft/body focus. Origin stays on the last body (not the vessel).</summary>
         public void ClearFocus()
         {
+            CancelMapLerp();
             focusVesselIndex = -1;
             focusBodyId = -1;
         }
@@ -388,7 +459,7 @@ namespace Periapsis.UnityIntegration
             LodFocusBodyId = bodyId;
         }
 
-        private void ApplyTransform()
+        private void ApplyTransform(double nearbyRadiusMetres)
         {
             if (_camera == null) return;
 
@@ -416,14 +487,26 @@ namespace Periapsis.UnityIntegration
                 offset = rot * new Vector3(0f, 0f, -distance);
             }
 
-            _camera.transform.position = offset;
-            _camera.transform.LookAt(Vector3.zero, cameraUp);
-            _camera.farClipPlane = cameraFarClipPlane;
+            var look = FocusedCraftDisplayPosition();
+            _camera.transform.position = look + offset;
+            _camera.transform.LookAt(look, cameraUp);
+
+            var far = cameraFarClipPlane;
+            if (nearbyRadiusMetres > 0.0)
+            {
+                var grown = 2.2f * (float)nearbyRadiusMetres * WorldScale.Factor;
+                if (grown > far) far = grown;
+            }
+            // Zoom-out at Factor 1/6000 puts the camera tens of millions of
+            // display units away; keep the clip ahead of the frustum.
+            var zoomFar = 3f * distance;
+            if (zoomFar > far) far = zoomFar;
+            _camera.farClipPlane = far;
 
             // Body/system view keeps a 0.001 floor (1 km at Factor 1e-6). That floor
             // is also the craft MinDistance, so the vessel sat on the near plane and
             // vanished inside ~1000 m. Craft focus: near clip in metres, always
-            // well inside the camera-to-origin gap.
+            // well inside the camera-to-origin gap. Meaningful once Factor rises.
             if (HasCraftFocus)
             {
                 var near = Mathf.Max(distance * 0.05f, CraftNearClipMetres * WorldScale.Factor);
@@ -529,6 +612,137 @@ namespace Periapsis.UnityIntegration
         {
             var u = new Vector3((float)v.X, (float)v.Z, (float)v.Y);
             return u.sqrMagnitude > 1e-12f ? u.normalized : Vector3.zero;
+        }
+
+        int NearbyBodyId()
+        {
+            var world = _host?.Session?.World;
+            if (world != null && HasCraftFocus && focusVesselIndex < world.Vessels.Count)
+                return world.Vessels[focusVesselIndex].Vessel.DominantBodyId;
+            return focusBodyId >= 0 ? focusBodyId : _lastBodyId;
+        }
+
+        double NearbyBodyRadiusMetres()
+        {
+            var world = _host?.Session?.World;
+            if (world == null) return 0.0;
+            return EquatorialRadiusMetres(world, NearbyBodyId());
+        }
+
+        static double EquatorialRadiusMetres(Sim.World.World world, int bodyId)
+        {
+            if (world == null) return 0.0;
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id == bodyId)
+                    return b.EquatorialRadius ?? 0.0;
+            }
+            return 0.0;
+        }
+
+        double OrbitMinMetres(double nearbyRadiusMetres)
+        {
+            if (HasCraftFocus)
+                return CraftMinZoomMetres;
+            if (nearbyRadiusMetres > 0.0)
+                return System.Math.Max(nearbyRadiusMetres * 0.95, 1.0);
+            return 1.0;
+        }
+
+        void ClampOrbitMetres(double nearbyRadiusMetres)
+        {
+            var min = OrbitMinMetres(nearbyRadiusMetres);
+            if (double.IsNaN(orbitMetres) || double.IsInfinity(orbitMetres))
+                orbitMetres = min;
+            else
+                orbitMetres = ClampMetres(orbitMetres, min, OrbitMaxMetres);
+        }
+
+        void ApplyZoomMultiplier(double multiplier)
+        {
+            CancelMapLerp();
+            orbitMetres *= multiplier;
+        }
+
+        void ToggleMapView()
+        {
+            var r = NearbyBodyRadiusMetres();
+            if (CloseUpFactor.IsCraftScaleHalf(orbitMetres, r))
+            {
+                _savedOrbitMetres = orbitMetres;
+                StartMapLerp(CloseUpFactor.MapOrbitMetres(r));
+            }
+            else if (_savedOrbitMetres.HasValue)
+            {
+                StartMapLerp(_savedOrbitMetres.Value);
+            }
+            else if (HasCraftFocus)
+            {
+                StartMapLerp(CloseUpFactor.NearMetresDefault);
+            }
+        }
+
+        void StartMapLerp(double to)
+        {
+            var r = NearbyBodyRadiusMetres();
+            _mapLerpFrom = orbitMetres;
+            _mapLerpTo = ClampMetres(to, OrbitMinMetres(r), OrbitMaxMetres);
+            _mapLerpElapsed = 0f;
+            _mapLerpActive = true;
+        }
+
+        void TickMapLerp()
+        {
+            if (!_mapLerpActive) return;
+
+            var duration = mapLerpDuration > 0f ? mapLerpDuration : 0.6f;
+            _mapLerpElapsed += Time.deltaTime;
+            var t = _mapLerpElapsed / duration;
+            if (t >= 1f)
+            {
+                orbitMetres = _mapLerpTo;
+                _mapLerpActive = false;
+            }
+            else
+            {
+                orbitMetres = _mapLerpFrom + (_mapLerpTo - _mapLerpFrom) * t;
+            }
+        }
+
+        void CancelMapLerp()
+        {
+            _mapLerpActive = false;
+        }
+
+        static double ClampMetres(double value, double a, double b)
+        {
+            var lo = a <= b ? a : b;
+            var hi = a <= b ? b : a;
+            if (value < lo) return lo;
+            if (value > hi) return hi;
+            return value;
+        }
+
+        /// <summary>
+        /// World position of the focused craft after this frame's pose. Zero when
+        /// focus is a body, or the vessel has not been posed yet (first frame).
+        /// </summary>
+        Vector3 FocusedCraftDisplayPosition()
+        {
+            if (!HasCraftFocus)
+                return Vector3.zero;
+
+            var targets = FindObjectsByType<FocusTarget>(FindObjectsSortMode.None);
+            for (var i = 0; i < targets.Length; i++)
+            {
+                var t = targets[i];
+                if (t == null || t.vesselIndex != focusVesselIndex)
+                    continue;
+                if (!t.gameObject.activeInHierarchy)
+                    continue;
+                return t.transform.position;
+            }
+            return Vector3.zero;
         }
     }
 }

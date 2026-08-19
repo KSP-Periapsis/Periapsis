@@ -48,19 +48,29 @@ namespace Periapsis.UnityIntegration
 
         [Header("Size Exaggeration")]
         [Tooltip("Minimum screen fraction for bodies at System tier. Higher → larger minimum size.")]
-        public float systemFraction = 0.05f;
+        public float systemFraction = 0.09f;
 
         [Tooltip("Maximum exaggeration multiplier at System tier (capped, preserves small-body ratios).")]
-        public float systemMaxMultiplier = 300f;
+        public float systemMaxMultiplier = 450f;
 
-        [Tooltip("Camera distance beyond which body sizes stop growing (caps exaggeration). Higher → larger bodies at far range.")]
-        public float maxExaggerationDistance = 3000f;
+        [Tooltip("Camera orbit metres beyond which body world-size stops growing. " +
+                 "2e11 m is a bit past the outer system so full-system view sits on the plateau.")]
+        public double exaggerationStopOrbitMetres = 2e11;
+
+        [Tooltip("At the cap, screen fraction is this times the near fraction. " +
+                 "1 = constant size on screen until the stop; 0.4 = slowly shrinks while zooming out.")]
+        [Range(0.15f, 1f)]
+        public float exaggerationFarScreenScale = 0.4f;
+
+        /// <summary>Display-unit cap at the current Factor.</summary>
+        public float ExaggerationCapDisplay =>
+            (float)(exaggerationStopOrbitMetres * WorldScale.Factor);
 
         [Tooltip("Minimum screen fraction for bodies at SOI tier.")]
-        public float soiFraction = 0.02f;
+        public float soiFraction = 0.04f;
 
         [Tooltip("Maximum exaggeration multiplier at SOI tier.")]
-        public float soiMaxMultiplier = 80f;
+        public float soiMaxMultiplier = 140f;
 
         // Boundary blending zone (fraction of threshold range).
         [Tooltip("Blending margin near tier boundaries (as fraction of the boundary distance).")]
@@ -96,6 +106,10 @@ namespace Periapsis.UnityIntegration
                  "creation, specifically so ten elevation-bearing bodies don't all pay the " +
                  "generation cost simultaneously at scene start.")]
         public float heightmapDistanceMultiplier = 5f;
+
+        [Tooltip("Hide non-attractor bodies whose display offset exceeds this (plan 013). " +
+                 "The focused body's attractor is never culled.")]
+        public float spanCullDisplayUnits = 400000f;
 
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
@@ -240,8 +254,10 @@ namespace Periapsis.UnityIntegration
         /// trueDisplayRadius and targetMinRadius. Smaller bodies get relatively more
         /// exaggeration while larger bodies stay closer to true scale. This preserves
         /// planet-vs-moon ratios that a simple linear clamp would destroy.
-        /// At <paramref name="maxDistance"/> or beyond, body sizes are capped so they
-        /// never grow unbounded — planets remain proportional at system view.
+        /// At <paramref name="maxDistance"/> or beyond, body world-sizes are capped.
+        /// Screen fraction eases from <paramref name="fraction"/> down to
+        /// <paramref name="fraction"/> × <paramref name="farScreenScale"/> so discs
+        /// get a little smaller while zooming out, instead of holding then dropping.
         /// </summary>
         public static float ComputeExaggeratedRadius(
             float trueDisplayRadius,
@@ -249,16 +265,16 @@ namespace Periapsis.UnityIntegration
             float fraction,
             float maxPower,
             float maxDistance,
-            float extraSizeMultiplier = 1f)
+            float extraSizeMultiplier = 1f,
+            float farScreenScale = 0.4f)
         {
-            // Effective distance clamped at max for sizing purposes.
-            var effectiveDistance = Mathf.Min(cameraDistance, maxDistance);
+            var cap = maxDistance > 0f ? maxDistance : float.MaxValue;
+            var effectiveDistance = Mathf.Min(cameraDistance, cap);
 
-            var targetMinRadius = effectiveDistance * fraction;
-
-            // Apply per-body modifier to the base true radius so the power-law
-            // operates on the correct physical size (e.g., 0.5× for moons).
             var adjustedTrueR = trueDisplayRadius * extraSizeMultiplier;
+            var frac = TaperedScreenFraction(
+                fraction, farScreenScale, effectiveDistance, cap, adjustedTrueR);
+            var targetMinRadius = effectiveDistance * frac;
 
             if (targetMinRadius <= adjustedTrueR)
                 return adjustedTrueR;
@@ -272,6 +288,36 @@ namespace Periapsis.UnityIntegration
             var result = Mathf.Min(targetMinRadius, maxPower * invNorm);
 
             return Mathf.Max(result, adjustedTrueR);
+        }
+
+        /// <summary>
+        /// Log-lerp screen fraction from <paramref name="nearFraction"/> at the
+        /// true-scale crossover down to <paramref name="nearFraction"/> × farScale
+        /// at the world-size cap.
+        /// </summary>
+        static float TaperedScreenFraction(
+            float nearFraction,
+            float farScale,
+            float distance,
+            float cap,
+            float trueRadius)
+        {
+            if (nearFraction <= 0f || distance <= 0f)
+                return nearFraction;
+
+            var end = Mathf.Clamp(farScale, 0.15f, 1f);
+            if (end >= 0.999f || cap >= float.MaxValue * 0.5f)
+                return nearFraction;
+
+            var d0 = trueRadius / nearFraction;
+            if (d0 < 1e-8f)
+                d0 = 1e-8f;
+            if (cap <= d0 * 1.01f)
+                return nearFraction;
+
+            var t = Mathf.Log(Mathf.Max(distance, d0) / d0) / Mathf.Log(cap / d0);
+            t = Mathf.Clamp01(t);
+            return Mathf.Lerp(nearFraction, nearFraction * end, t);
         }
 
         /// <summary>
@@ -444,22 +490,13 @@ namespace Periapsis.UnityIntegration
             var cameraDistance = camera != null ? camera.distance : float.MaxValue;
             var bodyDisplayRadius = camera != null ? camera.FocusedBodyDisplayRadius : 0f;
 
-            // Craft-focused: do not slam the whole system to Close. That hid moons
-            // (true-scale Mun is a 1° speck, and Close hides moon orbit lines) and
-            // could leave the directional light on the "focus is the Sun" dummy.
-            // Keep SOI-style visibility; true-scale only the attractor in UpdateBody
-            // so a 200 km orbit is not swallowed by exaggeration.
-            if (camera != null && camera.HasCraftFocus)
-            {
-                CurrentLodTier = BodyLodTier.Soi;
-            }
-            else
-            {
-                CurrentLodTier = BodyRenderer.ComputeTierWithHysteresis(
-                    cameraDistance, bodyDisplayRadius,
-                    closeLodMultiplier, soiLodMultiplier,
-                    CurrentLodTier, _previousDistance, focusBodyId, _previousFocusBodyId);
-            }
+            // Craft focus no longer pins SOI: system zoom must be able to hide
+            // moons (and planet-orbiting crafts). Attractor still uses true
+            // scale in UpdateBody so a low orbit is not swallowed.
+            CurrentLodTier = BodyRenderer.ComputeTierWithHysteresis(
+                cameraDistance, bodyDisplayRadius,
+                closeLodMultiplier, soiLodMultiplier,
+                CurrentLodTier, _previousDistance, focusBodyId, _previousFocusBodyId);
 
             _previousDistance = cameraDistance;
             _previousFocusBodyId = focusBodyId;
@@ -749,8 +786,20 @@ namespace Periapsis.UnityIntegration
             var craftFocus = _camera != null && _camera.HasCraftFocus;
             var attractorId = _camera != null ? _camera.LodFocusBodyId : -1;
             var moonOfCraftAttractor = craftFocus && attractorId >= 0 && IsMoonOf(body.Id, attractorId, _host.Session.World);
+            var isAttractor = attractorId >= 0 && body.Id == attractorId;
+            var farClip = _camera != null && _camera.UnityCamera != null
+                ? _camera.UnityCamera.farClipPlane
+                : spanCullDisplayUnits;
+            var spanBudget = Mathf.Max(spanCullDisplayUnits, farClip);
+            var beyondSpan = !isAttractor
+                && spanBudget > 0f
+                && displayPosition.magnitude > spanBudget;
+            var moonHideDistance = DisplayScale.ScaleLegacyDisplay(120f);
             bool visible;
-            if (isAnyMoon && cameraDistance > 120f && !moonOfCraftAttractor)
+            if (beyondSpan)
+                visible = false;
+            else if (isAnyMoon && (tier == BodyLodTier.System
+                    || (cameraDistance > moonHideDistance && !moonOfCraftAttractor)))
                 visible = false;
             else
                 visible = true;
@@ -763,10 +812,12 @@ namespace Periapsis.UnityIntegration
             if (float.IsFinite(r) && r > 0)
             {
                 var trueDisplayRadius = DisplayScale.ComputeDisplayRadius(r);
-                // Attractor of a focused craft: true linear scale only (orbit must
-                // sit outside the mesh). Moons still use SOI exaggeration so Mun reads.
+                // True scale only while the camera is inside ~2 radii — otherwise a
+                // 200 km orbit sits inside the mesh. Once zoomed out, exaggerate
+                // the attractor like any other body so map/system view stays readable.
                 var sizeTier = (_camera != null && _camera.HasCraftFocus &&
-                                body.Id == _camera.LodFocusBodyId)
+                                body.Id == _camera.LodFocusBodyId &&
+                                cameraDistance < trueDisplayRadius * 2f)
                     ? BodyLodTier.Close
                     : tier;
                 var effectiveFrac = GetEffectiveFraction(sizeTier, isMoonOfFocused);
@@ -774,7 +825,8 @@ namespace Periapsis.UnityIntegration
                 var moonSizeFactor = IsMoon(body.Id) ? 0.5f : 1f;
                 var exaggeratedRadius = ComputeExaggeratedRadius(
                     trueDisplayRadius, cameraDistance,
-                    effectiveFrac, effectiveMult, maxExaggerationDistance, moonSizeFactor);
+                    effectiveFrac, effectiveMult, ExaggerationCapDisplay, moonSizeFactor,
+                    exaggerationFarScreenScale);
 
                 // Apply moon reduction AFTER power-law to guarantee moons stay half size.
                 if (moonSizeFactor < 1f)

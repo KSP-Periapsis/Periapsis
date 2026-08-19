@@ -65,7 +65,7 @@ namespace Periapsis.UnityIntegration
             var bodyRadius = cam != null ? cam.FocusedBodyDisplayRadius : 0f;
             var closeMul = bodyRenderer != null ? bodyRenderer.closeLodMultiplier : 15f;
             var soiMul = bodyRenderer != null ? bodyRenderer.soiLodMultiplier : 100f;
-            var maxDist = bodyRenderer != null ? bodyRenderer.maxExaggerationDistance : 3000f;
+            var maxDist = bodyRenderer != null ? bodyRenderer.ExaggerationCapDisplay : 2e6f;
             var tier = BodyRenderer.ComputeTier(cameraDistance, bodyRadius, closeMul, soiMul);
 
             var scale = DisplayScaleUniform(cameraDistance, tier, maxDist);

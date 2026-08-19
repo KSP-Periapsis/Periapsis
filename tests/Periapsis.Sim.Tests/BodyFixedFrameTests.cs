@@ -141,6 +141,25 @@ public class BodyFixedFrameTests
         Assert.Equal(0.0, lonSouth);
     }
 
+    [Fact]
+    public void ToElevationSpherical_longitude_is_quadsphere_atan2_X_Y()
+    {
+        // Unity (X, Z, Y) = sim (X, Y, Z). Quadsphere lon = atan2(unity.X, unity.Z).
+        var p = new Vec3(3, 4, 12);
+        var (lat, lon, radius) = BodyFixedFrame.ToElevationSpherical(p);
+        Assert.Equal(System.Math.Asin(12.0 / 13.0), lat, 12);
+        Assert.Equal(System.Math.Atan2(3.0, 4.0), lon, 12);
+        Assert.Equal(13.0, radius, 12);
+    }
+
+    [Fact]
+    public void ToElevationSpherical_plus_x_is_positive_ninety_degrees()
+    {
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(new Vec3(KerbinLikeRadius, 0, 0));
+        Assert.Equal(0.0, lat, 12);
+        Assert.Equal(System.Math.PI / 2, lon, 12);
+    }
+
     /// <summary>
     /// Convention agreement with <c>BodyElevationSampler.SampleOne</c> (data/Scene/BodyElevationSampler.cs).
     /// That method fixes <c>u = lon/(2*pi) + 0.5</c> wrapped to [0,1) and <c>v = 0.5 - lat/pi</c> clamped

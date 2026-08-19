@@ -35,13 +35,15 @@ namespace Periapsis.UnityIntegration
             if (frame == null || session == null) return;
 
             var cam = GetComponent<SolarSystemCamera>();
-            var camM = cam != null && WorldScale.Factor > 0f
-                ? cam.distance / WorldScale.Factor
-                : 0f;
+            var camM = cam != null ? cam.orbitMetres : 0.0;
+            var camLine = camM >= 10000.0
+                ? string.Format("Cam {0:F1} km", camM / 1000.0)
+                : string.Format("Cam {0:F2} m", camM);
+            var scaleTag = cam != null && cam.IsMapView ? "map" : "flight";
 
-            GUILayout.BeginArea(new Rect(10, 10, 480, 230));
+            GUILayout.BeginArea(new Rect(10, 10, 480, 250));
             GUILayout.Label($"UT {frame.UniversalTime:F1}s   focus {GetFocusLabel()}");
-            GUILayout.Label($"Cam {camM:F2} m");
+            GUILayout.Label(camLine);
 
             var c = session.CurrentControls;
             var inv = session.PrimaryInventory;
@@ -56,7 +58,7 @@ namespace Periapsis.UnityIntegration
                 (TimeWarp.AllowsPhysics(_host.timeScale) ? "" : " rails") +
                 " (, . /)  " +
                 altLine);
-            GUILayout.Label(ViewModeLabel(session) + "  (V)");
+            GUILayout.Label(ViewModeLabel(session) + "  (V)  " + scaleTag + "  (M)");
             if (inv != null)
             {
                 var thrust = session.ThrustForceNewtons * c.Throttle;

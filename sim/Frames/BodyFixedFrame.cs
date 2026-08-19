@@ -7,11 +7,13 @@ namespace Periapsis.Sim.Frames;
 /// (plan 007, Block S1). No <c>BodyRecord</c> dependency: radius is a plain parameter here, not looked
 /// up from a body, so this is reusable for any sphere.
 ///
-/// Longitude/latitude sign convention is fixed by <c>BodyElevationSampler.SampleOne</c>
-/// (<c>data/Scene/BodyElevationSampler.cs</c>), which this class must agree with bit-for-bit:
-/// <c>u = lon/(2π) + 0.5</c> wrapped to [0, 1), <c>v = 0.5 − lat/π</c> clamped to [0, 1]. That fixes
-/// latitude to +π/2 at the north pole, −π/2 at the south pole (not wrapping), and longitude to wrap at
-/// ±π. It does not fix which body-fixed Cartesian axis is "up" — that axis is this class's own choice.
+/// Geodetic longitude (<see cref="ToSpherical"/> / <see cref="ToCartesian"/>) is
+/// <c>atan2(Y, X)</c> with lon 0 on +X. Elevation maps and the quadsphere use a
+/// different longitude — <see cref="ToElevationSpherical"/> — because the mesh is
+/// Y-up after the display swap: <c>atan2(X, Y)</c>, matching
+/// <c>Quadsphere.EquirectUv</c> / <c>BodyElevationSampler.SampleOne</c>
+/// (<c>u = lon/(2π) + 0.5</c>). Sampling height with geodetic lon puts the pad
+/// under the right landmass at the wrong texel (ocean vs plateau).
 ///
 /// Axis choice (judgement call, not dictated by the sampler): the body's rotation/polar axis is
 /// <c>+Z</c>, with the equator in the X-Y plane and longitude 0 on <c>+X</c>. This matches the rest of
@@ -59,6 +61,28 @@ public static class BodyFixedFrame
         var z = radius * System.Math.Sin(latitudeRadians);
 
         return new Vec3(x, y, z);
+    }
+
+    /// <summary>
+    /// Lat/lon for elevation maps and quadsphere UVs at a body-fixed point.
+    /// Latitude matches <see cref="ToSpherical"/>. Longitude is
+    /// <c>atan2(X, Y)</c> — the Y-up mesh convention after the Z-up → Y-up
+    /// display swap (<c>atan2(X, Z)</c> in Unity). <see cref="ToSpherical"/>
+    /// uses <c>atan2(Y, X)</c>; sampling that at the pad hits a different
+    /// texel than the mesh paints, so the deck sits under the right landmass
+    /// but at the wrong height.
+    /// </summary>
+    public static (double LatitudeRadians, double LongitudeRadians, double Radius) ToElevationSpherical(
+        Vec3 bodyFixedPosition)
+    {
+        var radius = bodyFixedPosition.Magnitude;
+        if (radius == 0)
+            return (0.0, 0.0, 0.0);
+
+        var sinLat = System.Math.Clamp(bodyFixedPosition.Z / radius, -1.0, 1.0);
+        var latitude = System.Math.Asin(sinLat);
+        var longitude = System.Math.Atan2(bodyFixedPosition.X, bodyFixedPosition.Y);
+        return (latitude, longitude, radius);
     }
 
     /// <summary>

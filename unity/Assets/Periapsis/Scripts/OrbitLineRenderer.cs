@@ -166,9 +166,8 @@ namespace Periapsis.UnityIntegration
             var closeMultiplier = _bodyRenderer != null ? _bodyRenderer.closeLodMultiplier : 8f;
             var soiMultiplier = _bodyRenderer != null ? _bodyRenderer.soiLodMultiplier : 15f;
 
-            var tier = (_camera != null && _camera.HasCraftFocus)
-                ? BodyLodTier.Soi
-                : BodyRenderer.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
+            var tier = BodyRenderer.ComputeTier(
+                cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
 
             UpdateBodyOrbits(world, origin, displayCache, tier, focusBodyId, cameraDistance);
 
@@ -177,7 +176,7 @@ namespace Periapsis.UnityIntegration
             var hideVesselOrbit = _camera != null && _camera.HasCraftFocus
                 && bodyDisplayRadius > 0f
                 && cameraDistance < bodyDisplayRadius * 1.25f;
-            UpdateVesselOrbits(world, origin, displayCache, cameraDistance, hideVesselOrbit);
+            UpdateVesselOrbits(world, origin, displayCache, cameraDistance, hideVesselOrbit, tier);
         }
 
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
@@ -202,41 +201,37 @@ namespace Periapsis.UnityIntegration
                 // Check if this is a moon orbit (parent is NOT the Sun/body 1).
                 bool isMoonOrbit = parentId != 1;
 
-                // Visibility rules:
-                //   Moon orbits:     hidden beyond 120 units
-                //   Planet orbits:   hidden when very close, always visible otherwise
+                // Planet (solar) orbits only once moons are off — System LOD.
+                // Moon orbits: SOI / craft-near the parent; gone at System.
                 bool visible;
-                float alphaMultiplier = 1f;  // default for Close tier
+                float alphaMultiplier = 1f;
 
-                if (_camera != null && _camera.HasCraftFocus)
+                if (!isMoonOrbit)
                 {
-                    // Craft next to its planet: show that planet's moon orbits (Mun).
-                    // Close would hide every body line; the 120-unit test uses
-                    // distance-to-craft and would hide Mun as soon as you zoom out.
-                    visible = !isMoonOrbit || parentId == focusBodyId;
-                    alphaMultiplier = 1f;
+                    visible = tier == BodyLodTier.System;
                 }
-                else if (isMoonOrbit && cameraDistance > 120f)
+                else if (tier == BodyLodTier.System)
                 {
                     visible = false;
-                    alphaMultiplier = 1f;
+                }
+                else if (_camera != null && _camera.HasCraftFocus)
+                {
+                    visible = parentId == focusBodyId;
+                }
+                else if (cameraDistance > DisplayScale.ScaleLegacyDisplay(120f))
+                {
+                    visible = false;
                 }
                 else
                 {
                     switch (tier)
                     {
-                        case BodyLodTier.System:
-                            visible = true;
-                            alphaMultiplier = 1f;
-                            break;
                         case BodyLodTier.Soi:
-                            visible = !isMoonOfFocused || isFocusedBody;
+                            visible = isMoonOfFocused;
                             alphaMultiplier = isFocusedBody ? dimmedOrbitAlpha : 1f;
                             break;
-                        case BodyLodTier.Close:
                         default:
                             visible = false;
-                            alphaMultiplier = 1f;
                             break;
                     }
                 }
@@ -266,7 +261,7 @@ namespace Periapsis.UnityIntegration
             RemoveStale(_bodyLines, _bodyCache, seen);
         }
 
-        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance, bool hideForCloseCraft)
+        private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance, bool hideForCloseCraft, BodyLodTier tier)
         {
             var seen = new HashSet<int>();
             var samples = Mathf.Max(3, samplesPerOrbit);
@@ -294,8 +289,10 @@ namespace Periapsis.UnityIntegration
                     continue;
                 }
 
-                var isSunOrbit = vessel.DominantBodyId == 1;
-                var visible = isSunOrbit || cameraDistance <= 120f;
+                var isSunOrbit = VesselDisplay.IsSolarOrbit(vessel.DominantBodyId);
+                var visible = isSunOrbit
+                    || (tier != BodyLodTier.System
+                        && cameraDistance <= DisplayScale.ScaleLegacyDisplay(120f));
 
                 seen.Add(i);
                 var line = GetOrCreateLine(_vesselLines, i, vesselOrbitWidth, vesselOrbitColor);
@@ -381,7 +378,8 @@ namespace Periapsis.UnityIntegration
                 worldPerPixel = 2f * dist * Mathf.Tan(0.5f * fovDeg * Mathf.Deg2Rad) / pixelHeight;
             }
 
-            return Mathf.Min(pixelWidth * worldPerPixel, Mathf.Max(maxOrbitWorldWidth, 0f));
+            var widthCap = DisplayScale.ScaleLegacyDisplay(Mathf.Max(maxOrbitWorldWidth, 0f));
+            return Mathf.Min(pixelWidth * worldPerPixel, widthCap);
         }
 
         /// <summary>

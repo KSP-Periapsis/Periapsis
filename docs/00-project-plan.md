@@ -391,7 +391,7 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
       renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts
       positioned relative to root/parent) is not yet implemented.
-- [x] Planetary terrain: quadsphere LOD, heightmaps. **Implemented, not just data-available.** The premise
+- [x]/[ ] Planetary terrain: quadsphere + heightmaps. **Globe is implemented; close-range LOD is plan 014.** The premise
       was overturned by `14` draft 11 (see the correction retained below) and the product repo has since
       shipped the feature end-to-end: `data/Geometry/Quadsphere.cs` (mesh generator), `data/Scene/`
       (real per-body `Texture2D`/elevation-map extraction, Mitchell-Netravali bicubic resampling — `docs/
@@ -498,8 +498,8 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
 | [x] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials. **Confirmed in the product repo**: `.mu`/config/craft parsing is corpus-validated (this workshop); a real stock part renders with real geometry, texture, and material in `PartsViewer`/`FreePlay` (`PartLoader`→`MeshConverter`→`TextureLoader`/`MaterialBuilder`), 515 tests passing |
-| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**: `.craft` document parsing, dry/wet-mass estimate, and attachment-node data exist (`data/Craft`, `data/Parts`), but there is no editor UI to assemble a craft interactively, and Unity's `PartVesselRenderer` currently renders only a vessel's root part, not a multi-part assembly |
-| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **The sim itself already does this end-to-end, headlessly** — `tools/Headless` supports surface/pad spawn, staged ascent under atmosphere/drag, orbit insertion, time-warp, multi-body SOI transitions, docking, and save/load, all via CLI flags. **What's missing is an interactive, Unity-rendered version of the same thing**: no flight scene connects a real rendered part to real physics/thrust under player control yet — bridging the existing sim and the existing single-part rendering is the natural next step (see `10` §1.3's terrain note and the walking-character precedent in `docs/plans/007`) |
+| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**: `.craft` document parsing, dry/wet-mass estimate, and attachment-node data exist (`data/Craft`, `data/Parts`), but there is no editor UI to assemble a craft interactively, and Unity's `PartVesselRenderer` currently renders only a vessel's root part, not a multi-part assembly. **Split into sketches (not ready to implement):** `docs/plans/015-multipart-vessel.md` (draw every part), `016-editor-catalogue-and-attach.md` (pick/snap/symmetry), `017-editor-staging-and-craft-io.md` (staging + `.craft` write/reload). Do not start these while 014 is open |
+| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **Headless path already did this** (`tools/Headless`). **Interactive pad-to-orbit is now proven in FreePlay** (plan 011): parked on the real launch-site coordinate (or demo `+X` fallback), 6-hour home-body day, surface `ω × r` at liftoff, gravity turn with plan 010's controls, Ap/Pe overlay, time-warp. **Interactive landing is now proven in FreePlay** (plan 012): sim contact vs dry ground or sea level (no Unity collider), land vs crash from surface-relative speed, rails warp cannot tunnel, radar `alt` / sea-level `asl` overlay, landed craft co-rotate with the body. **Craft-focus camera uses radial-out up until periapsis is above that body's space line** (`atmTop` when present, otherwise 20 km when radius &lt; 400 km, 70 km for planet-scale bodies — not "has a parent", which would misfire on the home body), overridable with `V` through Auto / Surface / Orbit / Docking (navball can read the same frame later). **Close-up Factor is done (plan 013):** one camera, Factor log-lerps `1/6000`…`1` with zoom in metres, `M` express-lerps to orbit view; craft icons replace exaggeration; follow-ons (texture meridian, pad height vs mesh longitude) closed on the same branch. **Current plan:** `docs/plans/014-close-range-terrain.md` — local clipmap + space-centre 16-bit decal so the pad is a coastal bench, not a 30 km ramp. |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
 | [ ] **M6** | Modding | Published API, working example mod, config patching |
@@ -655,9 +655,21 @@ The legitimate channel for everything the data files don't state. Runs continuou
       metre in longitude, but that is a community-aggregated figure, not a measurement this project has taken.
       Belongs in `observations/QUEUE.md` alongside `14` §8 item 12's texel-to-metres question — both are
       "fly there and read the instrument" tasks, not further scanning.
-- [ ] 26. **Whether scaled-space world compression is linear** (`14` §8 item 18, raised but not started).
-      Unlike items 12/25, this one is a pure data cross-check, not a behavioural-observation task: divide
-      each of the 16 bodies' scaled-space `GameObject`'s `Transform.m_LocalScale` (§7.9's layout, §7.12's
-      located objects) by that body's real radius (`15` §4) and check whether the ratio is one constant
-      across the corpus. Needs no code, no community knowledge, no reference-install play session — just the
-      two datasets this project already has.
+- [x] 26. **Whether scaled-space world compression is linear** (`14` §7.16 / §8 item 18). **Closed:
+      linear, divisor 6000.** `displayR = colliderR × localScale = m_Radius / 6000` on 13/17 bodies
+      to 3 s.f. Positions in the scene file are a layout, not SMA/6000. They keep 1:1 and 1/6000
+      at once with two cameras (`Camera LocalSpace` + `Camera ScaledSpace`). 013 floor is
+      **`1/6000`**: sim is float64, Factor cancels out of metre-error, so their distant
+      number is safe as a presentation size. Close-up still raises Factor toward 1.
+- [x] 27. **Close-up Factor (plan 013)** — **done.** Dynamic Factor so a focused craft is a
+      readable mesh; zoom stored in sim metres; floor `1/6000`, ceiling 1; `M` express-lerps to
+      orbit view. Follow-ons on the same branch: craft icons (no craft exaggeration),
+      screen-fraction taper out to system range, planet orbits only at System, home-body
+      texture meridian + pad height sampled at mesh longitude. Tests: 195 data + 392 sim.
+      Do not start the M2 editor sketches (now 015–017) until 014 is done.
+- [ ] 28. **Close-range terrain (plan 014)** — **current product work.** The 32-subdivision
+      globe has ~29 km edges; the space centre sits on a ramp and the coast is faceted.
+      Not the filter and not a bad height map. Local two-ring clipmap (≤ 1 km regional,
+      ≤ 100 m inside the 16-bit launch-site decal) through `BodyElevationSampler`.
+      Full-planet LOD stays 006 Milestone 3. Do not start sketches 015–017 until this
+      is done.
