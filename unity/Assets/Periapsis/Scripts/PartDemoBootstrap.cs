@@ -12,8 +12,8 @@ namespace Periapsis.UnityIntegration
     public class PartDemoBootstrap : MonoBehaviour
     {
         [Header("Part")]
-        [Tooltip("Part name to load (e.g., 'probe-stack-point')")]
-        public string partName = "probe-stack-point";
+        [Tooltip("Part name to load (e.g., 'liquidEngine2_v2')")]
+        public string partName = "liquidEngine2_v2";
 
         [Header("Camera")]
         [Tooltip("Camera distance from part")]

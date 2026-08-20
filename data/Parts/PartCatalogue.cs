@@ -13,14 +13,20 @@ public sealed class PartCatalogue
         Parts = parts ?? throw new ArgumentNullException(nameof(parts));
         var map = new Dictionary<string, PartDefinition>(StringComparer.Ordinal);
         foreach (var p in parts)
-            map.TryAdd(p.Name, p);
+        {
+            // Normalize dots → underscores so that both stock KSP names
+            // (mk1pod_v2) and dot-style names (mk1pod.v2) resolve to the
+            // same key. CraftDocument.GetPartName also normalizes.
+            var key = p.Name.Replace('.', '_');
+            map.TryAdd(key, p);
+        }
         ByName = map;
     }
 
     public IReadOnlyList<PartDefinition> Parts { get; }
     public IReadOnlyDictionary<string, PartDefinition> ByName { get; }
 
-    public bool TryGet(string name, out PartDefinition? def) => ByName.TryGetValue(name, out def);
+    public bool TryGet(string name, out PartDefinition? def) => ByName.TryGetValue(name.Replace('.', '_'), out def);
 
     /// <summary>All named PART nodes in a config file (any depth), document order.</summary>
     public static PartCatalogue FromConfigFile(ConfigFile file)

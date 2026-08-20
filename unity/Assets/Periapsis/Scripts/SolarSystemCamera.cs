@@ -33,7 +33,7 @@ namespace Periapsis.UnityIntegration
         public double orbitMetres;
 
         [Tooltip("Derived display distance (orbitMetres × Factor). Other systems read this.")]
-        public float distance = 28f;
+        public float distance = 20f;
 
         [Tooltip("Pitch angle (degrees).")]
         public float pitch = 20f;
@@ -379,7 +379,7 @@ namespace Periapsis.UnityIntegration
                 _lastBodyId = bodyId;
         }
 
-        private void FocusVessel(int index)
+        public void FocusVessel(int index)
         {
             var world = _host.Session?.World;
             if (world == null || index < 0 || index >= world.Vessels.Count) return;

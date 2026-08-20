@@ -5,16 +5,6 @@ namespace Periapsis.Data.Tests;
 public class ContentRootTests
 {
     [Fact]
-    public void Demo_root_resolves_when_demo_bodies_findable()
-    {
-        var demo = ContentRootResolver.ResolveDemoRoot();
-        Assert.NotNull(demo);
-        Assert.True(Directory.Exists(demo));
-        Assert.True(File.Exists(Path.Combine(demo!, ContentRootResolver.DemoMarkerFileName)));
-        Assert.Equal("content", Path.GetFileName(demo), ignoreCase: true);
-    }
-
-    [Fact]
     public void Temp_dir_without_GameData_validation_fails_clearly()
     {
         var temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "periapsis-cr-" + Guid.NewGuid().ToString("N")));
@@ -62,7 +52,7 @@ public class ContentRootTests
         Assert.Equal(ContentRootMode.DemoOnly, roots.Mode);
         Assert.Null(roots.InstallRoot);
         Assert.Null(roots.InstallValidation);
-        Assert.True(roots.IsReady);
+        Assert.True(roots.IsReady is false);
 
         var emptyValidate = InstallValidator.Validate(null);
         Assert.Equal(InstallValidationCode.PathEmpty, emptyValidate.Code);
@@ -122,7 +112,7 @@ public class ContentRootTests
     }
 
     [Fact]
-    public void Resolve_with_valid_install_sets_install_and_demo_mode()
+    public void Resolve_with_valid_install_sets_install_mode()
     {
         var temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
@@ -132,7 +122,6 @@ public class ContentRootTests
             var roots = ContentRootResolver.Resolve(settings);
             Assert.Equal(ContentRootMode.InstallAndDemo, roots.Mode);
             Assert.True(roots.IsReady);
-            Assert.NotNull(roots.DemoRoot);
             Assert.True(roots.InstallValidation!.IsValid);
             Assert.Contains("content-roots:", roots.FormatSummary());
             Assert.Contains("read-only", roots.FormatSummary());

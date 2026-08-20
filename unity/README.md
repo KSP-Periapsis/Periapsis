@@ -202,9 +202,16 @@ textured model via `PartLoader`).
 `PartRegistry` (via `EnsureServices()` in `Start()`), so the FreePlay scene does
 not need manual GameObject setup for textured-part loading.
 
-**Limitation:** root part only — `PartVesselRenderer` reads `PartNames[0]` from
-the vessel snapshot. Multi-part assembly (positioning child parts relative to the
-root) is not yet implemented.
+**Multi-part vessels:** `PartVesselRenderer` draws every part from
+`RenderVesselSnapshot.Parts` as children of a vessel-root GameObject. Part poses
+are vessel-body-local (metres, +Z forward). `PartRegistry` caches inactive
+templates and instantiates clones per slot. Unloadable types get a per-part
+placeholder. The vessel-root handles Factor scale, landed attach, and icon display.
+
+**Player craft path:** `DemoFreePlayHost` has an Inspector `craftPath` field
+(relative to the install root). When set, FreePlay loads that `.craft` file and
+uses `PartCatalogue.FromDirectory(GameData)` for the part catalogue. Empty path
+→ demo craft (placeholders). `loadRealParts` defaults to true.
 
 **Fallback:** cyan cube (via `PlaceholderRenderer`-style box) when the part is not
 found in the registry or the registry is unavailable.

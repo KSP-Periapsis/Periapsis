@@ -494,7 +494,12 @@ public static class Program
         }
 
         var session = HeadlessSession.Create(
-            bodiesPath, bodyId, alt, craftPath, partsPath, resourcesPath,
+            bodiesPath: bodiesPath,
+            bodyId: bodyId,
+            altitudeAboveSurface: alt,
+            craftPath: craftPath,
+            partsPath: partsPath,
+            resourcesPath: resourcesPath,
             preferDemoCraft: !useProbe && loadPath is null,
             physicsMode: physics,
             burnSeconds: burnSeconds,
@@ -652,13 +657,13 @@ public static class Program
               --steps N         Advance steps (default 100)
               --dt S            Seconds per step (default 1)
               --every K         Print every K steps (default 1)
-              --bodies PATH     BODY catalogue cfg (default: content/demo-bodies.cfg)
+              --bodies PATH     BODY catalogue cfg (default: content/solar-system.cfg)
               --body ID         Dominant body id (default 2)
               --alt M           Altitude above surface, m (default 200000)
-              --craft PATH      .craft file (default: content/demo-craft.craft if present)
-              --parts PATH      PART catalogue cfg (default: content/demo-parts.cfg if present)
-              --resources PATH  RESOURCE_DEFINITION cfg (default: content/demo-resources.cfg)
-              --probe           Force hardcoded probe vessel (ignore demo craft)
+              --craft PATH      .craft file (optional)
+              --parts PATH      PART catalogue cfg (optional)
+              --resources PATH  RESOURCE_DEFINITION cfg (optional)
+              --probe           Force hardcoded probe vessel (no craft)
               --physics         Dual-mode: PoweredPhysics then rails handoff
               --burn-seconds N  Fire thruster for first N sim seconds (default 0)
               --no-handoff      Stay in physics for the whole run (no rails return)
@@ -940,6 +945,7 @@ public sealed class HeadlessSession
     public static HeadlessSession Create(
         string? bodiesPath = null,
         int bodyId = 2,
+        string? bodiesConfigText = null,
         double altitudeAboveSurface = 200_000,
         string? craftPath = null,
         string? partsPath = null,
@@ -1027,7 +1033,17 @@ public sealed class HeadlessSession
             throw new ArgumentOutOfRangeException(nameof(hohmannToAlt), "Target altitude must be ≥ 0.");
         if (targetAlt is double ta && ta < 0)
             throw new ArgumentOutOfRangeException(nameof(targetAlt), "Target altitude must be ≥ 0.");
-        var (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
+        string bodiesResolved;
+        string bodiesText;
+        if (!string.IsNullOrWhiteSpace(bodiesConfigText))
+        {
+            bodiesResolved = "<inline>";
+            bodiesText = bodiesConfigText;
+        }
+        else
+        {
+            (bodiesResolved, bodiesText) = LoadBodiesText(bodiesPath);
+        }
         var cat = BodyCatalogueConfig.Parse(bodiesText);
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue ({bodiesResolved}).");
@@ -1983,14 +1999,14 @@ public sealed class HeadlessSession
             return (full, File.ReadAllText(full));
         }
 
-        foreach (var c in EnumerateContentCandidates("demo-bodies.cfg"))
+        foreach (var c in EnumerateContentCandidates("solar-system.cfg"))
         {
             if (File.Exists(c))
                 return (c, File.ReadAllText(c));
         }
 
         throw new FileNotFoundException(
-            "content/demo-bodies.cfg not found. Pass --bodies <path> or run from repo root.");
+            "No bodies cfg found. Pass --bodies <path> or run from repo root.");
     }
 
     public static string? ResolveContentPath(string? explicitPath, string defaultFileName, bool searchDefault)
@@ -2014,11 +2030,26 @@ public sealed class HeadlessSession
     }
 
     public static IEnumerable<string> EnumerateBodiesCandidates() =>
-        EnumerateContentCandidates("demo-bodies.cfg");
+        EnumerateContentCandidates("solar-system.cfg");
 
     /// <summary>
-    /// Demo content file candidates (shared walk-up with <see cref="ContentRootResolver"/>).
+    /// Content file candidates — walk-up from cwd and assembly base directory.
     /// </summary>
-    public static IEnumerable<string> EnumerateContentCandidates(string fileName) =>
-        ContentRootResolver.EnumerateDemoContentCandidates(fileName);
+    public static IEnumerable<string> EnumerateContentCandidates(string fileName)
+    {
+        var cwd = Directory.GetCurrentDirectory();
+        var baseDir = AppContext.BaseDirectory;
+
+        yield return Path.Combine(cwd, "content", fileName);
+        yield return Path.GetFullPath(Path.Combine(baseDir, "content", fileName));
+        yield return Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "content", fileName));
+        yield return Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "content", fileName));
+
+        var dir = new DirectoryInfo(cwd);
+        while (dir is not null)
+        {
+            yield return Path.Combine(dir.FullName, "content", fileName);
+            dir = dir.Parent;
+        }
+    }
 }

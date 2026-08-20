@@ -37,6 +37,25 @@ public readonly struct RenderBodySnapshot
 }
 
 /// <summary>
+/// One part in a vessel-body-local render frame (vessel-body axes: +Z forward, +Y up).
+/// Position is in metres from the vessel origin (first part at local origin after rebase).
+/// Orientation is the part's own rotation in the vessel body frame.
+/// </summary>
+public readonly struct RenderPartSnapshot
+{
+    public RenderPartSnapshot(string partName, Vec3 vesselBodyLocalPosition, Quat vesselBodyLocalRotation)
+    {
+        PartName = partName;
+        VesselBodyLocalPosition = vesselBodyLocalPosition;
+        VesselBodyLocalRotation = vesselBodyLocalRotation;
+    }
+
+    public string PartName { get; }
+    public Vec3 VesselBodyLocalPosition { get; }
+    public Quat VesselBodyLocalRotation { get; }
+}
+
+/// <summary>
 /// One vessel in a camera-local presentation frame.
 /// Orientation is a presentation placeholder (identity in body-inertial when unknown).
 /// </summary>
@@ -48,7 +67,8 @@ public readonly struct RenderVesselSnapshot
         Float3 cameraLocalPosition,
         Float3 cameraLocalForward,
         Float3 cameraLocalUp,
-        IReadOnlyList<string>? partNames = null)
+        IReadOnlyList<string>? partNames = null,
+        IReadOnlyList<RenderPartSnapshot>? parts = null)
     {
         Index = index;
         Name = name;
@@ -56,6 +76,7 @@ public readonly struct RenderVesselSnapshot
         CameraLocalForward = cameraLocalForward;
         CameraLocalUp = cameraLocalUp;
         PartNames = partNames;
+        Parts = parts;
     }
 
     public int Index { get; }
@@ -70,6 +91,13 @@ public readonly struct RenderVesselSnapshot
 
     /// <summary>Part names for this vessel; null when unknown (e.g. probe fallback).</summary>
     public IReadOnlyList<string>? PartNames { get; }
+
+    /// <summary>
+    /// Per-part vessel-body-local poses (name + position + orientation).
+    /// Null when no assembly was supplied (probe fallback). Empty list is not used —
+    /// null means "no assembly data", a populated list means "draw these parts".
+    /// </summary>
+    public IReadOnlyList<RenderPartSnapshot>? Parts { get; }
 }
 
 /// <summary>

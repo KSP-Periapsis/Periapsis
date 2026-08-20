@@ -42,9 +42,10 @@ namespace Periapsis.UnityIntegration
 
             var partConfig = partConfigResult.Value.File;
             var configPath = partConfigResult.Value.Path;
+            var matchedName = partConfigResult.Value.MatchedName;
 
             // Extract model path from config
-            var modelPath = ExtractModelPath(partConfig, partName, gameDataPath, configPath);
+            var modelPath = ExtractModelPath(partConfig, matchedName, gameDataPath, configPath);
             if (modelPath == null || !System.IO.File.Exists(modelPath))
             {
                 Debug.LogWarning($"[Periapsis] Model file not found for part: {partName}, path: {modelPath ?? "(null)"}");
@@ -157,10 +158,14 @@ namespace Periapsis.UnityIntegration
         /// Searches recursively for *.cfg files containing a PART node with matching name.
         /// Returns both the parsed ConfigFile and the path to the config file.
         /// </summary>
-        private static (ConfigFile File, string Path)? FindPartConfig(string partName, string gameDataPath)
+        private static (ConfigFile File, string Path, string MatchedName)? FindPartConfig(string partName, string gameDataPath)
         {
             if (!System.IO.Directory.Exists(gameDataPath))
                 return null;
+
+            // Try the name as-is first, then with '.' → '_' substitution
+            // (craft files use '.' in the name token where the actual part uses '_')
+            var altName = partName.Replace('.', '_');
 
             foreach (var cfgPath in System.IO.Directory.EnumerateFiles(gameDataPath, "*.cfg", System.IO.SearchOption.AllDirectories))
             {
@@ -172,7 +177,10 @@ namespace Periapsis.UnityIntegration
 
                     var catalogue = PartCatalogue.FromConfigFile(result.File);
                     if (catalogue.TryGet(partName, out var def))
-                        return (result.File, cfgPath);
+                        return (result.File, cfgPath, partName);
+                    // Try alternate form
+                    if (altName != partName && catalogue.TryGet(altName, out def))
+                        return (result.File, cfgPath, altName);
                 }
                 catch
                 {

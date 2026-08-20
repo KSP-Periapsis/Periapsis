@@ -48,7 +48,6 @@ namespace Periapsis.UnityIntegration
             Roots = ContentRootResolver.Resolve(Settings);
             
             Debug.Log($"[Periapsis] Content roots loaded: mode={Roots.Mode}, " +
-                      $"demo={Roots.DemoRoot ?? "(not found)"}, " +
                       $"install={Roots.InstallRoot ?? "(none)"}");
 
             // Check if install path changed and invalidate cache if needed.

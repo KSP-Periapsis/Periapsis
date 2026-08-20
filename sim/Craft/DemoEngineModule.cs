@@ -105,4 +105,47 @@ public static class DemoEngineModule
         return vals.Count > 0
                && double.TryParse(vals[0], NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
+
+    /// <summary>
+    /// Read maxThrust from a stock ModuleEngines module. Returns 0 if not found.
+    /// Stock engines use MODULE { name = ModuleEngines { maxThrust = ... } }.
+    /// </summary>
+    public static double TryReadStockEngineThrust(PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = child.GetValues("name");
+            if (names.Count == 0)
+                continue;
+            var moduleName = names[0].Trim();
+            if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX")
+                continue;
+            if (TryGetDouble(child, "maxThrust", out var thrust) && thrust > 0)
+                return thrust;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Find the first stock engine thrust in a craft (walks parts in document order).
+    /// </summary>
+    public static double FindFirstStockEngineThrust(
+        CraftDocument craft,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(partCatalogue);
+        foreach (var craftPart in craft.Parts)
+        {
+            if (!partCatalogue.TryGetValue(craftPart.GetPartName(), out var def))
+                continue;
+            var thrust = TryReadStockEngineThrust(def);
+            if (thrust > 0)
+                return thrust;
+        }
+        return 0;
+    }
 }

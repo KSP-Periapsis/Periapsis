@@ -117,7 +117,6 @@ namespace Periapsis.Editor
 
             var simHostGo = new GameObject("SimHost");
             var host = simHostGo.AddComponent<DemoFreePlayHost>();
-            host.bodiesFileName = "solar-system.cfg";
             host.bodyId = 2; // Earth
             host.altitudeMetres = 200_000;
             host.simDt = 1;
@@ -136,10 +135,11 @@ namespace Periapsis.Editor
             // Earth to the origin and makes the Sun appear to swing around it instead. Focusing
             // the Sun anchors the one body that's actually fixed, so Earth and the Moon show
             // their real motion. distance widened to fit Earth's now-correctly-sized orbit
-            // (≈1735 compressed units from the Sun) plus room for the Moon's orbit beyond it.
+            // Start focused on the craft, not the sun
             var solarCam = simHostGo.AddComponent<SolarSystemCamera>();
-            solarCam.focusBodyId = 1;
-            solarCam.distance = 2500f;
+            solarCam.focusBodyId = -1;
+            solarCam.focusVesselIndex = 0; // Focus on primary vessel
+            solarCam.distance = 20f;
 
             // Surface mode (plan 007): press G to stand a walking character on the focused body's
             // terrain, G again to return. Declared here AND guarded in

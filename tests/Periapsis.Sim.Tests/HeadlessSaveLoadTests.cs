@@ -6,6 +6,38 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessSaveLoadTests
 {
+    private const string InlineBodies = """
+        BODY
+        {
+            id = 1
+            name = Sun
+            mu = 1.32712440018e20
+            radius = 261600000
+            soi = 1000000000000
+            parent = 0
+        }
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 1
+            rotPeriod = 21600
+        }
+        BODY
+        {
+            id = 3
+            name = Moon
+            mu = 4.9048695e12
+            radius = 200000
+            soi = 1300000
+            parent = 2
+            semiMajorAxis = 6000000
+        }
+        """;
+
     [Fact]
     public void Save_writes_flightstate_with_vessel()
     {
@@ -15,7 +47,10 @@ public class HeadlessSaveLoadTests
 
         try
         {
-            var session = HeadlessSession.Create(preferDemoCraft: true, altitudeAboveSurface: 200_000);
+            var session = HeadlessSession.Create(
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false,
+                altitudeAboveSurface: 200_000);
             session.Step(1.0);
             session.Step(1.0);
             var ut = session.CurrentUniversalTime;
@@ -56,7 +91,8 @@ public class HeadlessSaveLoadTests
         try
         {
             var session = HeadlessSession.Create(
-                preferDemoCraft: true,
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false,
                 altitudeAboveSurface: 200_000,
                 targetAlt: 200_000,
                 targetPhaseDeg: 20);
@@ -81,7 +117,8 @@ public class HeadlessSaveLoadTests
         try
         {
             var original = HeadlessSession.Create(
-                preferDemoCraft: true,
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false,
                 altitudeAboveSurface: 200_000,
                 targetAlt: 250_000,
                 targetPhaseDeg: 15);
@@ -90,7 +127,10 @@ public class HeadlessSaveLoadTests
             var a0 = original.CurrentElements!.Value.SemiMajorAxis;
             original.SaveFlightState(path);
 
-            var loaded = HeadlessSession.Create(loadPath: path, preferDemoCraft: false);
+            var loaded = HeadlessSession.Create(
+                bodiesConfigText: InlineBodies,
+                loadPath: path,
+                preferDemoCraft: false);
             Assert.Equal(n0, loaded.VesselCount);
             Assert.Equal(a0, loaded.CurrentElements!.Value.SemiMajorAxis, precision: 3);
             Assert.NotNull(loaded.LoadSource);
@@ -124,10 +164,16 @@ public class HeadlessSaveLoadTests
         var path = Path.Combine(dir, "x.cfg");
         try
         {
-            var s = HeadlessSession.Create(preferDemoCraft: true);
+            var s = HeadlessSession.Create(
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false);
             s.SaveFlightState(path);
             Assert.Throws<InvalidOperationException>(() =>
-                HeadlessSession.Create(loadPath: path, physicsMode: true, burnSeconds: 0));
+                HeadlessSession.Create(
+                    bodiesConfigText: InlineBodies,
+                    loadPath: path,
+                    physicsMode: true,
+                    burnSeconds: 0));
         }
         finally
         {
@@ -142,9 +188,14 @@ public class HeadlessSaveLoadTests
         var path = Path.Combine(dir, "x.cfg");
         try
         {
-            HeadlessSession.Create(preferDemoCraft: true).SaveFlightState(path);
+            HeadlessSession.Create(
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false).SaveFlightState(path);
             Assert.Throws<InvalidOperationException>(() =>
-                HeadlessSession.Create(loadPath: path, craftPath: "content/demo-craft.craft"));
+                HeadlessSession.Create(
+                    bodiesConfigText: InlineBodies,
+                    loadPath: path,
+                    craftPath: "some-craft.craft"));
         }
         finally
         {
@@ -160,7 +211,8 @@ public class HeadlessSaveLoadTests
         try
         {
             var session = HeadlessSession.Create(
-                preferDemoCraft: true,
+                bodiesConfigText: InlineBodies,
+                preferDemoCraft: false,
                 altitudeAboveSurface: 200_000,
                 targetAlt: 200_000,
                 targetPhaseDeg: 0,

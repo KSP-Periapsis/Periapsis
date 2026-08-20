@@ -1,4 +1,6 @@
 using UnityEngine;
+using System.Collections.Generic;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -120,6 +122,32 @@ namespace Periapsis.UnityIntegration
 
         public static float TrueMeshScale(float meshMetres) =>
             meshMetres * WorldScale.Factor;
+
+        /// <summary>
+        /// Compute the assembly extent (in metres) from part positions.
+        /// Returns twice the maximum distance from the origin among all parts,
+        /// with a floor of 1 m.  Used as <c>meshMetres</c> for LOD classification
+        /// of multi-part vessels.
+        /// </summary>
+        public static float ComputeAssemblyExtent(IReadOnlyList<RenderPartSnapshot> parts)
+        {
+            if (parts == null || parts.Count == 0)
+                return 1f;
+
+            var maxDist = 0f;
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var pos = parts[i].VesselBodyLocalPosition;
+                var px = (float)pos.X;
+                var py = (float)pos.Y;
+                var pz = (float)pos.Z;
+                var dist = Mathf.Sqrt(px * px + py * py + pz * pz);
+                if (dist > maxDist)
+                    maxDist = dist;
+            }
+
+            return Mathf.Max(2f * maxDist, 1f);
+        }
 
         public static bool IsSolarOrbit(int dominantBodyId) =>
             dominantBodyId == StarBodyId;

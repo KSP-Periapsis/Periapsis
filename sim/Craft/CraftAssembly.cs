@@ -107,6 +107,36 @@ public sealed class CraftAssembly
         return new Pose(pos, rot);
     }
 
+    // --- Assembly frame → vessel body frame mapping ---
+    // Assembly +Y (stack/nose) → body +Z (forward/nose).
+    // B is the fixed quaternion for this change of basis: 90° about +X.
+    // Positions: p' = B.Rotate(p).  Orientations: q' = B * q * B.Inverse (conjugation).
+    // See docs/09-simulation-core.md §1.1.1.
+
+    /// <summary>
+    /// Change-of-basis quaternion: assembly +Y → body +Z.
+    /// 90° about +X. Only assembly +Y is pinned by corpus evidence; the other
+    /// two axes follow from this single constraint (assembly +Z → body −Y, +X → +X).
+    /// </summary>
+    public static Quat AssemblyToBodyBasis { get; } =
+        Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0);
+
+    /// <summary>Map an assembly-frame position to vessel-body frame.</summary>
+    public static Vec3 AssemblyToBodyPosition(Vec3 assemblyPos) =>
+        AssemblyToBodyBasis.Rotate(assemblyPos);
+
+    /// <summary>
+    /// Map an assembly-frame orientation to vessel-body frame via conjugation
+    /// (<c>q' = B * q * B.Inverse</c>), not composition. Identity in → identity out.
+    /// </summary>
+    public static Quat AssemblyToBodyOrientation(Quat assemblyRot) =>
+        (AssemblyToBodyBasis * assemblyRot * AssemblyToBodyBasis.Inverse).Normalized;
+
+    /// <summary>Map a full assembly-frame pose to vessel-body frame.</summary>
+    public static Pose AssemblyToBodyPose(Pose assemblyPose) =>
+        new(AssemblyToBodyPosition(assemblyPose.Position),
+            AssemblyToBodyOrientation(assemblyPose.Rotation));
+
     private static Vec3 ComputeCom(IReadOnlyList<CraftAssemblyPart> parts)
     {
         if (parts.Count == 0)

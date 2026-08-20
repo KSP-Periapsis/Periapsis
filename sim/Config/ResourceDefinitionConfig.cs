@@ -65,6 +65,46 @@ public static class ResourceDefinitionConfig
         return all[0];
     }
 
+    /// <summary>
+    /// Walk <c>*.cfg</c> files under a directory, collect all <c>RESOURCE_DEFINITION</c>
+    /// nodes, and return a name→density map (first definition per name wins).
+    /// <paramref name="tonnesPerUnit"/> converts stock densities (tonnes/unit) to kg/unit.
+    /// Isolates per-file errors: a bad cfg does not abort the walk.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> DensitiesFromDirectory(
+        string directory,
+        double tonnesPerUnit = 1.0)
+    {
+        Guard.ThrowIfNull(directory);
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+
+        if (!Directory.Exists(directory))
+            return map;
+
+        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", SearchOption.AllDirectories)
+                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var result = ConfigParser.ParseFile(path);
+                if (!result.Success || result.File is null)
+                    continue;
+
+                foreach (var def in FromTree(result.File))
+                {
+                    if (!map.ContainsKey(def.Name))
+                        map[def.Name] = def.Density * tonnesPerUnit;
+                }
+            }
+            catch
+            {
+                // Isolate per-file errors
+            }
+        }
+
+        return map;
+    }
+
     private static void Collect(IEnumerable<ConfigNode> nodes, List<ResourceDefinition> list)
     {
         foreach (var n in nodes)

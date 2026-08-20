@@ -49,20 +49,23 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Altitude above surface in metres.")]
         public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
 
-        [Tooltip("Bodies config file name (e.g. demo-bodies.cfg or solar-system.cfg). " +
-                 "Ignored when stock bodies are loaded from install.")]
-        public string bodiesFileName = "demo-bodies.cfg";
-
         [Tooltip("Load real part models for the vessel (PartVesselRenderer) instead of a " +
-                 "plain placeholder cube (PlaceholderRenderer). Off for FreePlay for now — " +
-                 "real part loading in this scene is deferred, not removed.")]
-        public bool loadRealParts = false;
+                 "plain placeholder cube (PlaceholderRenderer).")]
+        public bool loadRealParts = true;
+
+        [Header("Craft")]
+        [Tooltip("Craft file path relative to install root (e.g. saves/default/Ships/VAB/MyRocket.craft). Empty = probe fallback.")]
+        [SerializeField]
+        private string craftPath = "saves/test/Ships/VAB/demo.craft";
 
         [Tooltip("Start parked on the launch pad instead of in a circular orbit.")]
         public bool spawnOnPad = true;
 
         /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
         public static int DefaultBodyId => 5;
+
+        /// <summary>Craft file path relative to install root. Empty = demo craft.</summary>
+        public string CraftPath => craftPath;
 
         public DemoFreePlaySession Session { get; private set; }
         public RenderFrameSnapshot LastFrame { get; private set; }
@@ -75,67 +78,137 @@ namespace Periapsis.UnityIntegration
             EnsureServices();
             EnsureRenderer();
 
-            // Try to build stock body catalogue from install
-            string? stockConfigText = null;
             var contentService = FindFirstObjectByType<ContentRootService>();
-            if (contentService?.Roots?.InstallRoot != null)
+            if (contentService?.Roots?.InstallRoot == null)
             {
-                try
+                Debug.LogError("[Periapsis] No KSP install root configured. " +
+                               "Set the install path in SettingsUI or PathPicker.");
+                return;
+            }
+
+            // Build stock body catalogue from install (required)
+            string stockConfigText;
+            try
+            {
+                var kspDataDir = System.IO.Path.Combine(contentService.Roots.InstallRoot, "KSP_x64_Data");
+                StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
+                stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
+                Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
+
+                int bodiesWithOrbits = 0;
+                foreach (var body in StockBodies.AllBodies)
                 {
-                    var kspDataDir = System.IO.Path.Combine(contentService.Roots.InstallRoot, "KSP_x64_Data");
-                    StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
-                    stockConfigText = StockBodyConfigGenerator.Generate(StockBodies);
-                    Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
-
-                    // Count how many orbit components were found
-                    int orbitCount = 0;
-                    foreach (var body in StockBodies.AllBodies)
+                    if (body.Orbit != null)
                     {
-                        if (body.Orbit != null)
-                            orbitCount++;
+                        bodiesWithOrbits++;
+                        Debug.Log($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
                     }
-                    Debug.Log($"[Periapsis] Orbit components found: {orbitCount}");
-
-                    // Log orbital distances to diagnose spacing issues
-                    int bodiesWithOrbits = 0;
-                    foreach (var body in StockBodies.AllBodies)
+                    else
                     {
-                        if (body.Orbit != null)
+                        Debug.Log($"[Periapsis] {body.Name}: NO ORBIT DATA");
+                    }
+                }
+                Debug.Log($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{StockBodies.Count}");
+
+                if (bodyId == 2)
+                    bodyId = DefaultBodyId;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[Periapsis] Failed to load stock bodies: {ex.Message}");
+                return;
+            }
+
+            BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+
+            // Resolve craft path from install
+            string? resolvedCraftPath = null;
+            Periapsis.Data.Parts.PartCatalogue? partCatalogue = null;
+
+            if (!string.IsNullOrEmpty(craftPath))
+            {
+                if (craftPath.EndsWith(".sfs", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    Debug.LogWarning($"[Periapsis] Craft path '{craftPath}' is a .sfs file, ignoring");
+                }
+                else
+                {
+                    var absoluteCraftPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, craftPath);
+                    if (System.IO.File.Exists(absoluteCraftPath))
+                    {
+                        resolvedCraftPath = absoluteCraftPath;
+
+                        var gameDataPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, "GameData");
+                        if (System.IO.Directory.Exists(gameDataPath))
                         {
-                            bodiesWithOrbits++;
-                            Debug.Log($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
+                            var (catalogue, errors) = Periapsis.Data.Parts.PartCatalogue.FromDirectory(gameDataPath);
+                            partCatalogue = catalogue;
+                            Debug.Log($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
+                            if (errors.Count > 0)
+                                Debug.LogWarning($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
                         }
                         else
                         {
-                            Debug.Log($"[Periapsis] {body.Name}: NO ORBIT DATA");
+                            Debug.LogWarning($"[Periapsis] GameData not found at {gameDataPath}");
+                            resolvedCraftPath = null;
                         }
                     }
-                    Debug.Log($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{StockBodies.Count}");
-
-                    // Adjust default bodyId for stock system if still at demo default
-                    if (bodyId == 2)
-                        bodyId = DefaultBodyId; // the home body
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogWarning($"[Periapsis] Failed to load stock bodies: {ex.Message}");
+                    else
+                    {
+                        Debug.LogWarning($"[Periapsis] Craft file not found: {absoluteCraftPath}");
+                    }
                 }
             }
 
-            if (contentService?.Roots?.InstallRoot != null)
-                BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
+            // Scan GameData for RESOURCE_DEFINITION nodes (stock densities in tonnes/unit,
+            // ×1000 → kg/unit for the sim).
+            IReadOnlyDictionary<string, double>? stockResourceDensities = null;
+            {
+                var gameDataPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, "GameData");
+                if (System.IO.Directory.Exists(gameDataPath))
+                {
+                    stockResourceDensities = Periapsis.Sim.Config.ResourceDefinitionConfig
+                        .DensitiesFromDirectory(gameDataPath, tonnesPerUnit: 1000.0);
+                    Debug.Log($"[Periapsis] Resource densities: {stockResourceDensities.Count} resources from GameData");
+                }
+            }
 
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
-                bodiesFileName: string.IsNullOrEmpty(bodiesFileName) ? null : bodiesFileName,
                 bodiesConfigText: stockConfigText,
                 spawnOnPad: spawnOnPad,
-                stockCatalogue: stockConfigText != null,
-                elevationSampler: BodyHeightMapLoader.GetElevationSampler());
+                elevationSampler: BodyHeightMapLoader.GetElevationSampler(),
+                externalCraftPath: resolvedCraftPath,
+                externalPartCatalogue: partCatalogue,
+                externalResourceDensities: stockResourceDensities);
             Session.UnlimitedPropellant = true;
-            Debug.Log($"[Periapsis] Demo session created: {Session.VesselCount} vessel(s), " +
+            Debug.Log($"[Periapsis] Session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
+
+            // Diagnostic: log craft mass/thrust/TWR to verify unit conversions
+            if (Session.VesselCount > 0)
+            {
+                var inv = Session.PrimaryInventory;
+                var thrust = Session.ThrustForceNewtons;
+                var twr = Session.InitialTWR;
+                var dryMass = inv?.DryMass ?? 0;
+                var totalMass = inv?.TotalMass ?? 0;
+                Debug.Log($"[Periapsis] Craft diag: dryMass={dryMass:F2}kg totalMass={totalMass:F2}kg " +
+                          $"thrust={thrust:F1}N TWR={twr:F4} tanks={inv?.Tanks?.Count ?? 0}");
+                if (inv != null)
+                {
+                    foreach (var tank in inv.Tanks)
+                        Debug.Log($"[Periapsis]   tank: {tank.Definition.Name} amount={tank.Amount:F1} " +
+                                  $"density={tank.Definition.Density:F4} mass={tank.ContentsMass:F2}kg");
+                }
+            }
+
+            // Auto-focus the primary vessel so the camera starts on the craft,
+            // not the Sun (SolarSystemCamera defaults to _lastBodyId = 1).
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam != null && Session.VesselCount > 0)
+                solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
         }
 
         /// <summary>

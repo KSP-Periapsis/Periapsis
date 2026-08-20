@@ -130,7 +130,10 @@ Thresholds are design constants, not stock.
 - `ToFlightStateTree` / `ToFlightSaveText` — **partial** `FLIGHTSTATE` write-back: `UT`, `VESSEL` { name, sit?, ORBIT (§12.5), PART names or placeholder }. Not full career `GAME`.
 - `TryDock(i,j,maxD,maxV)` — on success: merge inventories (sum dry mass, concat tanks), remove B, **keep A's orbit**.
 - `Undock(i, fractionMass, separationDistance)` — split inventory (dry + proportional tank amounts); B offset radially and re-elementised; A keeps state. Works without inventory.
+- `TailSplit(i, tailCount, separationDistance)` — FreePlay staging: drop the last N parts as a `-debris` vessel. Both sides rebased so their first remaining part sits at local origin.
 - `FindDockablePairs` — all `i<j` with `CanDock`.
+
+`WorldVessel` carries `AssemblyParts` (per-part instance id, type name, pose) alongside `PartNames`. Split/merge operations partition and rebase the assembly parts. The assembly→vessel-body mapping (+Y stack → +Z nose, conjugation for orientations) lives in `CraftAssembly` (see `docs/09-simulation-core.md` §1.1.1).
 
 Dock/undock are bookkeeping only (no soft ports / joint physics).
 

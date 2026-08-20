@@ -83,6 +83,25 @@ public readonly struct Quat : IEquatable<Quat>
         return v + t * W + Vec3.Cross(qv, t);
     }
 
+    /// <summary>
+    /// Conjugate (negate vector part). For unit quaternions this is also the inverse.
+    /// </summary>
+    public Quat Conjugate => new(-X, -Y, -Z, W);
+
+    /// <summary>
+    /// Inverse rotation. Assumes unit quaternion (returns conjugate).
+    /// </summary>
+    public Quat Inverse => Conjugate;
+
+    /// <summary>
+    /// Convert this sim-frame quaternion (right-handed, +Z up) to Unity-frame components
+    /// (left-handed, +Y up). The Y↔Z axis relabelling plus handedness flip means the X
+    /// component is negated and Y/Z are swapped: <c>(-x, z, y, w)</c>.
+    /// Returns a Quat whose X/Y/Z/W can be read directly into a Unity Quaternion constructor.
+    /// See docs/09-simulation-core.md §1.1.1.
+    /// </summary>
+    public Quat ToUnityHandedness() => new(-X, Z, Y, W);
+
     public bool Equals(Quat other) =>
         X.Equals(other.X) && Y.Equals(other.Y) && Z.Equals(other.Z) && W.Equals(other.W);
 

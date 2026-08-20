@@ -4,10 +4,23 @@ namespace Periapsis.Sim.Tests;
 
 public class SessionStatusTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void Orbit_status_contains_required_keys()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, altitudeAboveSurface: 200_000);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, altitudeAboveSurface: 200_000);
         var block = session.FormatStatusBlock();
         Assert.StartsWith("status:", block);
         Assert.Contains("ut=", block);
@@ -25,7 +38,7 @@ public class SessionStatusTests
     [Fact]
     public void After_decouple_status_shows_two_vessels()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, decoupleAt: 0);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, decoupleAt: 0);
         session.Step(1.0);
         Assert.True(session.DecoupleSucceeded);
         var block = session.FormatStatusBlock();
@@ -35,7 +48,7 @@ public class SessionStatusTests
     [Fact]
     public void Surface_status_shows_landed()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, surfaceSpawn: true);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, surfaceSpawn: true);
         var block = session.FormatStatusBlock();
         Assert.Contains("sit=Landed", block);
         Assert.Contains("ut=", block);
@@ -45,7 +58,7 @@ public class SessionStatusTests
     [Fact]
     public void Status_non_empty_after_steps()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true);
         session.Step(1.0);
         session.Step(1.0);
         var block = session.FormatStatusBlock();

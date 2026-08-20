@@ -57,23 +57,36 @@ public sealed class CraftDocument
     }
 
     /// <summary>
-    /// Part name without trailing <c>_&lt;digits&gt;</c> when present.
-    /// E.g. <c>mk1pod.v2_4292451412</c> → <c>mk1pod.v2</c>. If no match, returns the full token.
+    /// Part name without trailing <c>_&lt;digits&gt;</c> when present, with dots
+    /// normalized to underscores. E.g. <c>mk1pod.v2_4292451412</c> → <c>mk1pod_v2</c>.
+    /// Stock KSP craft files use dots in part names (<c>mk1pod.v2</c>) while the
+    /// PART catalogue uses underscores (<c>mk1pod_v2</c>); this normalization ensures
+    /// lookups succeed regardless of convention.
     /// </summary>
     public static string GetPartName(string partValue)
     {
         Guard.ThrowIfNull(partValue);
         var i = partValue.LastIndexOf('_');
+        string stripped;
         if (i <= 0 || i == partValue.Length - 1)
-            return partValue;
-
-        for (var c = i + 1; c < partValue.Length; c++)
         {
-            if (!char.IsDigit(partValue[c]))
-                return partValue;
+            stripped = partValue;
+        }
+        else
+        {
+            var allDigits = true;
+            for (var c = i + 1; c < partValue.Length; c++)
+            {
+                if (!char.IsDigit(partValue[c]))
+                {
+                    allDigits = false;
+                    break;
+                }
+            }
+            stripped = allDigits ? partValue[..i] : partValue;
         }
 
-        return partValue[..i];
+        return stripped.Replace('.', '_');
     }
 
     /// <summary>

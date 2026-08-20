@@ -10,11 +10,44 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessUndockSoiTests
 {
+    private const string InlineBodies = """
+        BODY
+        {
+            id = 1
+            name = Sun
+            mu = 1.32712440018e20
+            radius = 261600000
+            soi = 1000000000000
+            parent = 0
+        }
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 1
+            rotPeriod = 21600
+        }
+        BODY
+        {
+            id = 3
+            name = Moon
+            mu = 4.9048695e12
+            radius = 200000
+            soi = 1300000
+            parent = 2
+            semiMajorAxis = 6000000
+        }
+        """;
+
     [Fact]
     public void Dock_then_undock_restores_two_vessels()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             altitudeAboveSurface: 200_000,
             targetAlt: 200_000,
             targetPhaseDeg: 0,
@@ -41,7 +74,8 @@ public class HeadlessUndockSoiTests
     public void Undock_without_prior_dock_skips_no_crash()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             tryUndock: true,
             undockAt: 0);
         Assert.Equal(1, session.VesselCount);
@@ -54,7 +88,8 @@ public class HeadlessUndockSoiTests
     public void Circular_leo_no_soi_body_change()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             altitudeAboveSurface: 200_000);
         Assert.Equal(2, session.PrimaryBodyId);
         for (var i = 0; i < 10; i++)
@@ -75,7 +110,7 @@ public class HeadlessUndockSoiTests
     public void ReportSoi_detects_dominant_body_change()
     {
         // Multi-body world: re-select SOI when vessel is moved into moon domain.
-        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(FindDemoBodies()));
+        var cat = BodyCatalogueConfig.Parse(InlineBodies);
         var bodies = cat.ToList();
         var planet = cat[2];
         var moon = cat[3];
@@ -113,18 +148,9 @@ public class HeadlessUndockSoiTests
     [Fact]
     public void Format_line_includes_body_id()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true);
+        var session = HeadlessSession.Create(
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false);
         Assert.Contains("body=2", session.FormatLine());
-    }
-
-    private static string FindDemoBodies()
-    {
-        foreach (var c in HeadlessSession.EnumerateContentCandidates("demo-bodies.cfg"))
-        {
-            if (File.Exists(c))
-                return c;
-        }
-
-        throw new FileNotFoundException("demo-bodies.cfg not found");
     }
 }

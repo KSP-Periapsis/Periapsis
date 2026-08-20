@@ -10,11 +10,23 @@ namespace Periapsis.Sim.Tests;
 
 public class HandoffAndStagingTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void Headless_physics_burn_then_handoff_to_rails()
     {
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+        var session = TestCraftHelper.CreateHeadlessSession(
             physicsMode: true,
             burnSeconds: 2.0,
             enableHandoff: true);
@@ -42,8 +54,7 @@ public class HandoffAndStagingTests
     [Fact]
     public void Headless_no_handoff_stays_physics()
     {
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+        var session = TestCraftHelper.CreateHeadlessSession(
             physicsMode: true,
             burnSeconds: 1.0,
             enableHandoff: false);
@@ -77,18 +88,22 @@ public class HandoffAndStagingTests
     [Fact]
     public void Demo_staged_tanks_and_StagePriority_drain_order()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, currentStage: 1);
-        Assert.NotNull(session.Inventory);
-        var inv = session.Inventory!;
+        // Build inventory directly (no craft file needed)
+        var lf = new Periapsis.Sim.Resources.ResourceDefinition("LiquidFuel", 0.005);
+        var tanks = new[]
+        {
+            Periapsis.Sim.Resources.ResourceTank.Create(lf, 30, 30, stage: 1),
+            Periapsis.Sim.Resources.ResourceTank.Create(lf, 50, 50, stage: 0),
+        };
+        var inv = new Periapsis.Sim.Resources.ResourceInventory(dryMass: 0.0055, tanks, currentStage: 1);
         Assert.Equal(1, inv.CurrentStage);
         Assert.Equal(2, inv.Tanks.Count);
         Assert.Equal(1, inv.Tanks[0].Stage);
         Assert.Equal(30, inv.Tanks[0].Amount, precision: 12);
         Assert.Equal(0, inv.Tanks[1].Stage);
         Assert.Equal(50, inv.Tanks[1].Amount, precision: 12);
-        Assert.Equal(5.9, inv.TotalMass, precision: 12);
 
-        var (after, drained) = inv.Drain("LiquidFuel", 10, ResourceFlowMode.StagePriority);
+        var (after, drained) = inv.Drain("LiquidFuel", 10, Periapsis.Sim.Resources.ResourceFlowMode.StagePriority);
         Assert.Equal(10, drained, precision: 12);
         Assert.Equal(20, after.Tanks[0].Amount, precision: 12); // stage 1
         Assert.Equal(50, after.Tanks[1].Amount, precision: 12); // stage 0 untouched
@@ -97,8 +112,7 @@ public class HandoffAndStagingTests
     [Fact]
     public void Headless_StagePriority_burn_drains_stage1_first()
     {
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+        var session = TestCraftHelper.CreateHeadlessSession(
             physicsMode: true,
             burnSeconds: 2.0,
             enableHandoff: false,

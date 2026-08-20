@@ -7,21 +7,42 @@ namespace Periapsis.Sim.Tests;
 
 public class MultiBodyFreeFlightTests
 {
-    private static string FindDemoBodies()
-    {
-        foreach (var c in HeadlessSession.EnumerateContentCandidates("demo-bodies.cfg"))
+    private const string InlineBodies = """
+        BODY
         {
-            if (File.Exists(c))
-                return c;
+            id = 1
+            name = Sun
+            mu = 1.32712440018e20
+            radius = 261600000
+            soi = 1000000000000
+            parent = 0
         }
-
-        throw new FileNotFoundException("demo-bodies.cfg");
-    }
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 1
+            rotPeriod = 21600
+        }
+        BODY
+        {
+            id = 3
+            name = Moon
+            mu = 4.9048695e12
+            radius = 200000
+            soi = 1300000
+            parent = 2
+            semiMajorAxis = 6000000
+        }
+        """;
 
     [Fact]
     public void Demo_layout_planet_moon_geometry()
     {
-        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(FindDemoBodies()));
+        var cat = BodyCatalogueConfig.Parse(InlineBodies);
         var bodies = cat.ToList();
         var pos = BodyLayout.DemoLayout(bodies);
 
@@ -40,7 +61,7 @@ public class MultiBodyFreeFlightTests
     [Fact]
     public void SelectDominant_near_moon_is_3()
     {
-        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(FindDemoBodies()));
+        var cat = BodyCatalogueConfig.Parse(InlineBodies);
         var bodies = cat.ToList();
         var pos = BodyLayout.DemoLayout(bodies);
         var nearMoon = pos[3] + new Vec3(50_000, 0, 0);
@@ -50,7 +71,7 @@ public class MultiBodyFreeFlightTests
     [Fact]
     public void SelectDominant_planet_leo_is_2()
     {
-        var cat = BodyCatalogueConfig.Parse(File.ReadAllText(FindDemoBodies()));
+        var cat = BodyCatalogueConfig.Parse(InlineBodies);
         var bodies = cat.ToList();
         var pos = BodyLayout.DemoLayout(bodies);
         var R = cat[2].EquatorialRadius!.Value;
@@ -62,7 +83,8 @@ public class MultiBodyFreeFlightTests
     public void Headless_body_3_circular_spawn()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             bodyId: 3,
             altitudeAboveSurface: 50_000);
         Assert.Equal(3, session.PrimaryBodyId);
@@ -76,7 +98,8 @@ public class MultiBodyFreeFlightTests
     public void Headless_body_2_leo_no_soi_flip_short_coast()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             bodyId: 2,
             altitudeAboveSurface: 200_000);
         Assert.Equal(2, session.PrimaryBodyId);
@@ -89,7 +112,8 @@ public class MultiBodyFreeFlightTests
     public void Near_body_3_changes_dominant_from_2()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             bodyId: 2,
             altitudeAboveSurface: 200_000);
         Assert.Equal(2, session.PrimaryBodyId);
@@ -104,7 +128,8 @@ public class MultiBodyFreeFlightTests
     public void Near_body_via_create_flag()
     {
         var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+            bodiesConfigText: InlineBodies,
+            preferDemoCraft: false,
             bodyId: 2,
             altitudeAboveSurface: 200_000,
             nearBodyId: 3);

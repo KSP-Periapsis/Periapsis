@@ -134,7 +134,7 @@ public class CraftDocumentTests
     [Fact]
     public void GetPartName_heuristic()
     {
-        Assert.Equal("mk1pod.v2", CraftDocument.GetPartName("mk1pod.v2_4292451412"));
+        Assert.Equal("mk1pod_v2", CraftDocument.GetPartName("mk1pod.v2_4292451412"));
         Assert.Equal("foo", CraftDocument.GetPartName("foo_1"));
         Assert.Equal("no_id_here", CraftDocument.GetPartName("no_id_here")); // last _ not all digits after
         Assert.Equal("plain", CraftDocument.GetPartName("plain"));

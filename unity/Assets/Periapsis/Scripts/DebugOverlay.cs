@@ -64,9 +64,10 @@ namespace Periapsis.UnityIntegration
                 var thrust = session.ThrustForceNewtons * c.Throttle;
                 var weight = inv.TotalMass * localG;
                 var twr = weight > 0 ? thrust / weight : 0;
+                var initialTWR = session.InitialTWR;
                 GUILayout.Label(
                     (session.UnlimitedPropellant ? "fuel inf  " : "") +
-                    $"wet {inv.TotalMass:F1} kg  stage {inv.CurrentStage}  TWR {twr:F2}");
+                    $"wet {inv.TotalMass:F1} kg  stage {inv.CurrentStage}  TWR {twr:F2}  (init {initialTWR:F2})");
             }
             if (TryApsides(session, cam, out var peAlt, out var apAlt, out var escaping))
             {

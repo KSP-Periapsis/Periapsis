@@ -1,3 +1,4 @@
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Vessel;
@@ -59,7 +60,8 @@ public static class SimPresentationAdapter
                 up = new Float3(0f, 1f, 0f);
             }
 
-            vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames));
+            var renderParts = BuildRenderParts(entry.AssemblyParts);
+            vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames, renderParts));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -88,6 +90,27 @@ public static class SimPresentationAdapter
             world.BodyVelocities.TryGetValue(vessel.DominantBodyId, out bodyVel);
 
         return vessel.InertialState(body.Mu, centre, bodyVel).Position;
+    }
+
+    /// <summary>
+    /// Map assembly parts to vessel-body-frame render DTOs.
+    /// Null assembly → null (probe fallback). Parts are already in assembly frame;
+    /// the mapping applies the assembly→body change of basis (Block 1).
+    /// </summary>
+    private static IReadOnlyList<RenderPartSnapshot>? BuildRenderParts(
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts)
+    {
+        if (assemblyParts is null || assemblyParts.Count == 0)
+            return null;
+
+        var render = new List<RenderPartSnapshot>(assemblyParts.Count);
+        for (var i = 0; i < assemblyParts.Count; i++)
+        {
+            var p = assemblyParts[i];
+            var bodyPose = CraftAssembly.AssemblyToBodyPose(p.LocalPose);
+            render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation));
+        }
+        return render;
     }
 
     private static Float3 PlaceholderForward(SimWorld world, RailsVessel vessel, Vec3 origin)

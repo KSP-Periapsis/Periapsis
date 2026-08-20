@@ -13,21 +13,21 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Pad_spawn_uses_radial_camera_up()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.PrimaryUsesRadialCameraUp());
     }
 
     [Fact]
     public void Circular_orbit_spawn_does_not_use_radial_camera_up()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         Assert.False(session.PrimaryUsesRadialCameraUp());
     }
 
     [Fact]
     public void View_mode_defaults_to_auto_and_cycles()
     {
-        var pad = DemoFreePlaySession.Create(spawnOnPad: true);
+        var pad = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
         Assert.Equal(FlightViewMode.Surface, pad.EffectiveViewMode);
 
@@ -42,7 +42,7 @@ public class DemoFreePlaySessionFlightTests
         pad.CycleViewMode();
         Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
 
-        var orbit = DemoFreePlaySession.Create();
+        var orbit = TestCraftHelper.CreateSession(bodyId: 2);
         Assert.Equal(FlightViewMode.Orbit, orbit.EffectiveViewMode);
         orbit.SetViewMode(FlightViewMode.Surface);
         Assert.Equal(FlightViewMode.Surface, orbit.EffectiveViewMode);
@@ -65,7 +65,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Default_Step_is_rails_only()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         Assert.Equal(FlightMode.Rails, session.FlightMode);
 
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
@@ -82,7 +82,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Throttle_one_prograde_raises_sma_and_drains()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
         var mass0 = session.PrimaryInventory!.TotalMass;
         Assert.True(mass0 > 0);
@@ -102,8 +102,8 @@ public class DemoFreePlaySessionFlightTests
     public void Half_throttle_burns_less_propellant_than_full()
     {
         const double dt = 4.0;
-        var full = DemoFreePlaySession.Create();
-        var half = DemoFreePlaySession.Create();
+        var full = TestCraftHelper.CreateSession(bodyId: 2);
+        var half = TestCraftHelper.CreateSession(bodyId: 2);
         var mass0 = full.PrimaryInventory!.TotalMass;
 
         full.SetControls(full.CurrentControls with { Throttle = 1 });
@@ -122,7 +122,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Rails_warp_does_not_run_the_engine()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
         var mass0 = session.PrimaryInventory!.TotalMass;
 
@@ -139,7 +139,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Physics_then_rails_warp_drops_engine_and_coasts()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         session.SetControls(session.CurrentControls with { Throttle = 1 });
         session.Step(2.0, warpRate: 1);
         Assert.Equal(FlightMode.Physics, session.FlightMode);
@@ -155,25 +155,12 @@ public class DemoFreePlaySessionFlightTests
     }
 
     [Fact]
-    public void ResolvePad_demo_catalogue_is_plus_x()
-    {
-        const double R = 600_000;
-        var body = new BodyRecord(2, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
-
-        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: false);
-
-        Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, pad.X, precision: 12);
-        Assert.Equal(0, pad.Y, precision: 12);
-        Assert.Equal(0, pad.Z, precision: 12);
-    }
-
-    [Fact]
-    public void ResolvePad_stock_catalogue_uses_level1_coordinate()
+    public void ResolvePad_uses_stock_level1_coordinate()
     {
         const double R = 600_000;
         var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
 
-        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body);
 
         var lat = DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
         var lon = DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0;
@@ -187,7 +174,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Pad_spawn_starts_stationary_in_physics()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.SpawnedOnPad);
         Assert.Equal(FlightMode.Physics, session.FlightMode);
         Assert.True(session.TryGetPrimaryRelativeState(out var state, out _));
@@ -208,7 +195,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Pad_spawn_zero_throttle_stays_near_pad()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
 
         // Several physics frames, no throttle. Must not pick up the near-surface
@@ -231,7 +218,7 @@ public class DemoFreePlaySessionFlightTests
         // Same floor, exercised for much longer (10 s of sim time) — this is the regression
         // for "the craft visibly sinks into the ground before the player can react," which
         // only shows up once free-fall has had enough real time to accumulate.
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
 
         for (var i = 0; i < 200; i++)
@@ -245,7 +232,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Pad_spawn_burn_raises_altitude()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.TryGetPrimaryRelativeState(out var before, out var body));
         var r0 = before.Position.Magnitude;
         var alt0 = r0 - body.EquatorialRadius!.Value;
@@ -262,7 +249,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void SeedAttitude_on_pad_points_radial_out()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         var forward = session.CurrentControls.Forward;
         var radial = session.PadBodyFixedPosition.Normalized;
         var alignment = Vec3.Dot(forward.Normalized, radial);
@@ -286,7 +273,7 @@ public class DemoFreePlaySessionFlightTests
             }
             """;
 
-        var session = DemoFreePlaySession.Create(
+        var session = TestCraftHelper.CreateSession(
             spawnOnPad: true,
             bodiesConfigText: cfg,
             bodyId: 2);
@@ -311,7 +298,8 @@ public class DemoFreePlaySessionFlightTests
             (after.Position - expected).Magnitude < 1.0,
             $"pad should co-rotate a quarter turn, got {after.Position}, expected {expected}");
 
-        var expectedFwd = BodyFixedFrame.ToInertial(new Vec3(1, 0, 0), System.Math.PI / 2);
+        // The expected forward is the pad body-fixed direction rotated to inertial
+        var expectedFwd = BodyFixedFrame.ToInertial(session.PadBodyFixedPosition.Normalized, System.Math.PI / 2);
         var alignment = Vec3.Dot(session.CurrentControls.Forward.Normalized, expectedFwd.Normalized);
         Assert.True(alignment > 0.99, $"landed attitude should ride the spin, alignment={alignment}");
     }
@@ -329,7 +317,7 @@ public class DemoFreePlaySessionFlightTests
             b: 0);
         var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(new[] { binding });
         var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
-        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, sampler);
 
         var asl = pad.Magnitude - R;
         var stockLat = DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
@@ -372,7 +360,7 @@ public class DemoFreePlaySessionFlightTests
         var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
         var groundMesh = SurfaceQuery.GroundRadius(body, sampler, elat, elon);
         var groundGeodetic = SurfaceQuery.GroundRadius(body, sampler, lat, lon);
-        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, sampler);
         var (padLat, padLon, padR) = BodyFixedFrame.ToSpherical(pad);
 
         Assert.True(
@@ -411,7 +399,7 @@ public class DemoFreePlaySessionFlightTests
         var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(
             new[] { global }, new[] { decal });
         var body = new BodyRecord(5, 3.5316e12, 8.4e7, null, EquatorialRadius: R);
-        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, stockCatalogue: true, sampler);
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body, sampler);
 
         var dir = BodyFixedFrame.ToCartesian(
             DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
@@ -440,7 +428,7 @@ public class DemoFreePlaySessionFlightTests
             }
             """;
 
-        var session = DemoFreePlaySession.Create(
+        var session = TestCraftHelper.CreateSession(
             spawnOnPad: true,
             bodiesConfigText: cfg,
             bodyId: 2);
@@ -508,12 +496,11 @@ public class DemoFreePlaySessionFlightTests
             	parent = 0
             }
             """;
-        var session = DemoFreePlaySession.Create(
+        var session = TestCraftHelper.CreateSession(
             spawnOnPad: false,
             bodyId: 5,
             altitudeAboveSurface: 5_000,
             bodiesConfigText: cfg,
-            stockCatalogue: true,
             elevationSampler: sampler);
         var pos = new Vec3(R + 40, 0, 0);
         session.SetPrimaryPhysics(new PhysicsState(5, pos, -pos.Normalized * 5, 0, session.PrimaryInventory!.TotalMass));
@@ -531,7 +518,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Fast_impact_crashes_at_contact()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.TryGetPrimaryRelativeState(out var parked, out var body));
         var R = body.EquatorialRadius!.Value;
         var pos = new Vec3(R + 30, 0, 0);
@@ -558,7 +545,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Powered_impact_still_crashes_at_contact()
     {
-        var session = DemoFreePlaySession.Create(spawnOnPad: true);
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         Assert.True(session.TryGetPrimaryRelativeState(out _, out var body));
         var R = body.EquatorialRadius!.Value;
         var pos = new Vec3(R + 30, 0, 0);
@@ -581,7 +568,7 @@ public class DemoFreePlaySessionFlightTests
     [Fact]
     public void Rails_warp_intercepts_suborbital_contact()
     {
-        var session = DemoFreePlaySession.Create();
+        var session = TestCraftHelper.CreateSession(bodyId: 2);
         var body = session.World.Bodies.First(b => b.Id == DemoFreePlaySession.DefaultBodyId);
         var R = body.EquatorialRadius!.Value;
         var rAp = R + 200_000;
@@ -614,6 +601,6 @@ public class DemoFreePlaySessionFlightTests
             	rotPeriod = 21600
             }
             """;
-        return DemoFreePlaySession.Create(spawnOnPad: true, bodiesConfigText: cfg, bodyId: 2);
+        return TestCraftHelper.CreateSession(spawnOnPad: true, bodiesConfigText: cfg, bodyId: 2);
     }
 }

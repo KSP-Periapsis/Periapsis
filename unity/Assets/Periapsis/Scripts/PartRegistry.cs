@@ -6,18 +6,25 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// MonoBehaviour that manages loaded parts.
-    /// Caches PartInstances by name, handles loading/unloading.
+    /// Caches an inactive template per part type name.
+    /// Use <see cref="LoadForSlot"/> to instantiate clones for vessel slots,
+    /// and <see cref="ReleaseClone"/> to destroy them without touching the template.
     /// </summary>
     public class PartRegistry : MonoBehaviour
     {
         public static PartRegistry Instance { get; private set; }
 
-        private Dictionary<string, PartInstance> _cache = new Dictionary<string, PartInstance>();
+        /// <summary>
+        /// Template cache: part name → loaded PartInstance (template, kept inactive).
+        /// Templates are never handed out directly; use <see cref="LoadForSlot"/> to
+        /// instantiate clones.
+        /// </summary>
+        private Dictionary<string, PartInstance> _templates = new Dictionary<string, PartInstance>();
         private string _gameDataPath;
         private List<string> _availableParts;
 
         /// <summary>
-        /// Set the GameData path for loading parts.
+        /// Set the GameData paths for loading parts.
         /// </summary>
         public void SetGameDataPath(string gameDataPath)
         {
@@ -46,7 +53,9 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Load a part by name. Returns cached instance if already loaded.
+        /// Ensure the template for <paramref name="partName"/> is loaded and return
+        /// the <see cref="PartInstance"/>.  The template GameObject is kept inactive.
+        /// Returns null when the part cannot be loaded.
         /// </summary>
         public PartInstance LoadPart(string partName)
         {
@@ -56,8 +65,8 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
 
-            // Check cache
-            if (_cache.TryGetValue(partName, out var cached))
+            // Return cached template (reload if destroyed externally)
+            if (_templates.TryGetValue(partName, out var cached) && cached?.GameObject != null)
             {
                 return cached;
             }
@@ -70,48 +79,93 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
 
-            _cache[partName] = instance;
+            // Keep the template inactive — clones are instantiated from it on demand.
+            instance.GameObject.SetActive(false);
+            _templates[partName] = instance;
             return instance;
         }
 
         /// <summary>
-        /// Unload a specific part by name.
+        /// Instantiate a new clone from the template for <paramref name="partName"/>.
+        /// The clone is active and parented to nothing (caller should reparent).
+        /// Returns null when the part type is unknown or failed to load.
+        /// Each call returns a distinct GameObject — the same GameObject is never
+        /// handed to two slots.
+        /// </summary>
+        public GameObject LoadForSlot(string partName)
+        {
+            if (string.IsNullOrEmpty(_gameDataPath))
+                return null;
+
+            // Ensure template exists (reload if destroyed externally)
+            if (!_templates.TryGetValue(partName, out var template) || template?.GameObject == null)
+            {
+                var loaded = PartLoader.LoadPart(partName, _gameDataPath);
+                if (loaded?.GameObject == null)
+                {
+                    Debug.LogWarning($"[PartRegistry] PartLoader.LoadPart returned null for '{partName}'");
+                    return null;
+                }
+                loaded.GameObject.SetActive(false);
+                _templates[partName] = loaded;
+                template = loaded;
+                Debug.Log($"[PartRegistry] Loaded template for '{partName}'");
+            }
+
+            var clone = Instantiate(template.GameObject);
+            clone.SetActive(true);
+            return clone;
+        }
+
+        /// <summary>
+        /// Destroy a clone previously created by <see cref="LoadForSlot"/>.
+        /// Does NOT destroy the template.
+        /// </summary>
+        public void ReleaseClone(GameObject clone)
+        {
+            if (clone != null)
+                Destroy(clone);
+        }
+
+        /// <summary>
+        /// Unload a specific part template by name.  Destroys the template GameObject.
+        /// Existing clones are NOT affected (they are independent Instantiates).
         /// </summary>
         public void UnloadPart(string partName)
         {
-            if (_cache.TryGetValue(partName, out var instance))
+            if (_templates.TryGetValue(partName, out var instance))
             {
                 instance.Destroy();
-                _cache.Remove(partName);
+                _templates.Remove(partName);
             }
         }
 
         /// <summary>
-        /// Unload all cached parts.
+        /// Unload all cached part templates.
         /// </summary>
         public void UnloadAll()
         {
-            foreach (var kvp in _cache)
+            foreach (var kvp in _templates)
             {
                 kvp.Value.Destroy();
             }
-            _cache.Clear();
+            _templates.Clear();
         }
 
         /// <summary>
-        /// Check if a part is loaded.
+        /// Check if a part template is loaded.
         /// </summary>
         public bool IsLoaded(string partName)
         {
-            return _cache.ContainsKey(partName);
+            return _templates.ContainsKey(partName);
         }
 
         /// <summary>
-        /// Get all loaded part names.
+        /// Get all loaded part template names.
         /// </summary>
         public IEnumerable<string> GetLoadedParts()
         {
-            return _cache.Keys;
+            return _templates.Keys;
         }
 
         /// <summary>

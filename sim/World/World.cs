@@ -1,6 +1,7 @@
 using Periapsis.Data.Config;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
@@ -62,10 +63,11 @@ public sealed class World
         RailsVessel vessel,
         ResourceInventory? inventory = null,
         IReadOnlyList<string>? partNames = null,
-        string? sit = null)
+        string? sit = null,
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
     {
         Guard.ThrowIfNull(vessel);
-        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit));
+        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts));
     }
 
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
@@ -274,7 +276,8 @@ public sealed class World
 
         var merged = MergeInventories(a.Inventory, b.Inventory);
         var partNames = MergePartNames(a.PartNames, b.PartNames);
-        var survivor = new WorldVessel(aAligned, merged, partNames, a.Sit ?? b.Sit);
+        var asmParts = MergeAssemblyParts(a.AssemblyParts, b.AssemblyParts);
+        var survivor = new WorldVessel(aAligned, merged, partNames, a.Sit ?? b.Sit, asmParts);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -357,9 +360,76 @@ public sealed class World
         // Split part name lists roughly in half if present
         var (partsA, partsB) = SplitPartNames(parent.PartNames, fractionMass);
 
-        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit);
-        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit));
+        // Split and rebase assembly parts the same way
+        var (asmA, asmB) = SplitAssemblyParts(parent.AssemblyParts, fractionMass);
+
+        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit, asmA);
+        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB));
         return UndockResult.Ok(_vessels.Count - 1);
+    }
+
+    /// <summary>
+    /// FreePlay staging tail-split: move the last <paramref name="tailCount"/> parts
+    /// off vessel <paramref name="vesselIndex"/> as a new debris vessel.
+    /// Must leave at least 1 part on the primary. Poses rebased so each vessel's
+    /// first remaining part sits at local origin.
+    /// </summary>
+    public UndockResult TailSplit(int vesselIndex, int tailCount = 1, double separationDistance = 5.0)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return UndockResult.Fail("vesselIndex out of range");
+        if (tailCount < 1)
+            return UndockResult.Fail("tailCount must be ≥ 1");
+
+        var parent = _vessels[vesselIndex];
+        var partCount = parent.AssemblyParts?.Count ?? parent.PartNames?.Count ?? 0;
+        if (partCount - tailCount < 1)
+            return UndockResult.Fail("must leave at least 1 part on primary");
+
+        var vesselA = AlignToUt(parent.Vessel, UniversalTime);
+        var mu = FindMu(vesselA.DominantBodyId);
+        var stateA = vesselA.RelativeState(mu);
+
+        // Offset debris radially
+        var radial = stateA.Position.Magnitude > 1e-9
+            ? stateA.Position.Normalized
+            : Vec3.UnitX;
+        var posB = stateA.Position + radial * separationDistance;
+        var stateB = new StateVector(posB, stateA.Velocity);
+        var elB = TwoBody.ElementsFromState(mu, stateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var nameB = (vesselA.Name ?? "Vessel") + "-debris";
+        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
+
+        // Split names
+        var allNames = parent.PartNames;
+        IReadOnlyList<string>? namesA = null;
+        IReadOnlyList<string>? namesB = null;
+        if (allNames is { Count: > 0 })
+        {
+            var countA = allNames.Count - tailCount;
+            namesA = allNames.Take(countA).ToList();
+            namesB = allNames.Skip(countA).ToList();
+        }
+
+        // Split and rebase assembly parts
+        var (asmA, asmB) = SplitTailAssemblyParts(parent.AssemblyParts, tailCount);
+
+        // Split inventory: debris gets no inventory (stage jettison, not mass-fraction)
+        _vessels[vesselIndex] = new WorldVessel(vesselA, parent.Inventory, namesA, parent.Sit, asmA);
+        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB));
+        return UndockResult.Ok(_vessels.Count - 1);
+    }
+
+    private static (IReadOnlyList<CraftAssemblyPart>? A, IReadOnlyList<CraftAssemblyPart>? B) SplitTailAssemblyParts(
+        IReadOnlyList<CraftAssemblyPart>? parts, int tailCount)
+    {
+        if (parts is null || parts.Count == 0)
+            return (null, null);
+
+        var countA = parts.Count - tailCount;
+        var listA = RebaseParts(parts.Take(countA).ToList());
+        var listB = RebaseParts(parts.Skip(countA).ToList());
+        return (listA, listB);
     }
 
     /// <summary>All unordered pairs (i,j) with i &lt; j that currently <c>CanDock</c>.</summary>
@@ -505,6 +575,23 @@ public sealed class World
         return list;
     }
 
+    /// <summary>
+    /// Merge assembly parts: A then B appended (no frame alignment — dock concat is dumb).
+    /// </summary>
+    private static IReadOnlyList<CraftAssemblyPart>? MergeAssemblyParts(
+        IReadOnlyList<CraftAssemblyPart>? a,
+        IReadOnlyList<CraftAssemblyPart>? b)
+    {
+        if (a is null || a.Count == 0)
+            return b;
+        if (b is null || b.Count == 0)
+            return a;
+        var list = new List<CraftAssemblyPart>(a.Count + b.Count);
+        list.AddRange(a);
+        list.AddRange(b);
+        return list;
+    }
+
     private static (IReadOnlyList<string>? A, IReadOnlyList<string>? B) SplitPartNames(
         IReadOnlyList<string>? names,
         double fractionToB)
@@ -521,6 +608,58 @@ public sealed class World
         return (a, b);
     }
 
+    /// <summary>
+    /// Split assembly parts the same way as <see cref="SplitPartNames"/>, then rebase
+    /// each subset so its first remaining part sits at local origin in vessel-body frame.
+    /// </summary>
+    private static (IReadOnlyList<CraftAssemblyPart>? A, IReadOnlyList<CraftAssemblyPart>? B) SplitAssemblyParts(
+        IReadOnlyList<CraftAssemblyPart>? parts,
+        double fractionToB)
+    {
+        if (parts is null || parts.Count == 0)
+            return (null, null);
+        if (parts.Count == 1)
+            return (parts, parts);
+
+        var nB = System.Math.Max(1, (int)System.Math.Round(parts.Count * fractionToB));
+        nB = System.Math.Min(nB, parts.Count - 1);
+        var countA = parts.Count - nB;
+
+        var listA = RebaseParts(parts.Take(countA).ToList());
+        var listB = RebaseParts(parts.Skip(countA).ToList());
+        return (listA, listB);
+    }
+
+    /// <summary>
+    /// Rebase a part list so its first part sits at local origin in vessel-body frame.
+    /// Subtracts the first part's assembly-frame pose (mapped to body frame) from all parts.
+    /// </summary>
+    private static IReadOnlyList<CraftAssemblyPart> RebaseParts(List<CraftAssemblyPart> parts)
+    {
+        if (parts.Count == 0)
+            return parts;
+
+        var origin = CraftAssembly.AssemblyToBodyPose(parts[0].LocalPose);
+        var originInverse = new Pose(
+            origin.Rotation.Inverse.Rotate(-origin.Position),
+            origin.Rotation.Inverse);
+
+        var rebased = new List<CraftAssemblyPart>(parts.Count);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var bodyPose = CraftAssembly.AssemblyToBodyPose(parts[i].LocalPose);
+            // Subtract origin: local = originInverse * bodyPose
+            var localPos = originInverse.Rotation.Rotate(bodyPose.Position) + originInverse.Position;
+            var localRot = (originInverse.Rotation * bodyPose.Rotation).Normalized;
+            rebased.Add(new CraftAssemblyPart(
+                parts[i].PartInstanceId,
+                parts[i].PartName,
+                new Pose(localPos, localRot),
+                parts[i].Mass));
+        }
+        return rebased;
+    }
+
     private static Dictionary<int, Vec3> BuildDefaultPositions(IReadOnlyList<BodyRecord> bodies)
     {
         var map = new Dictionary<int, Vec3>();
@@ -535,7 +674,8 @@ public readonly record struct WorldVessel(
     RailsVessel Vessel,
     ResourceInventory? Inventory,
     IReadOnlyList<string>? PartNames = null,
-    string? Sit = null);
+    string? Sit = null,
+    IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

@@ -5,10 +5,24 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessImpulsiveDvTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void Dv_prograde_increases_semi_major_axis()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             physicsMode: false,
             dvPrograde: 50,
@@ -29,6 +43,7 @@ public class HeadlessImpulsiveDvTests
     public void Dv_at_defers_until_threshold()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             physicsMode: false,
             dvPrograde: 40,
@@ -51,7 +66,7 @@ public class HeadlessImpulsiveDvTests
     [Fact]
     public void Zero_dv_does_not_change_elements()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, physicsMode: false);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, physicsMode: false);
         var a0 = session.CurrentElements!.Value.SemiMajorAxis;
         var e0 = session.CurrentElements.Value.Eccentricity;
 
@@ -70,6 +85,7 @@ public class HeadlessImpulsiveDvTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: true,
                 burnSeconds: 0,
@@ -80,6 +96,7 @@ public class HeadlessImpulsiveDvTests
     public void After_dv_further_steps_stay_on_rails_ellipse()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             dvPrograde: 80,
             dvAt: 0);

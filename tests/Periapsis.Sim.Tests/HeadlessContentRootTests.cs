@@ -48,8 +48,6 @@ public class HeadlessContentRootTests
             Assert.Contains("content-roots:", err);
             Assert.Contains("mode=DemoOnly", err);
             Assert.Contains("install=(none)", err);
-            Assert.Contains("demo=", err);
-            Assert.DoesNotContain("demo=(not found)", err);
         }
         finally
         {

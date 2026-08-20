@@ -795,6 +795,10 @@ rot, missionFlag, vesselType
 - `type` is `VAB` or `SPH` for stock ships folders.
 - Each `PART` starts with `part = <partName>_<persistentId>` and includes repeatable `link` / `attN`
   pairs — **order of `link` lines is the connectivity list** (§3.4).
+- The persistent id is delimited by `_`, so a catalogue type that itself contains `_` is written
+  with `.` in this token (`mk1pod_v2` → `mk1pod.v2_4294…`). Loaders must try the craft name and
+  the `'.' → '_'` form against the PART `name` table. Names that already use `.` as a namespace
+  (demo types) keep the dotted form as the first candidate.
 
 Empty values appear (e.g. `stateString = `, `moduleID = `) — emit when the in-memory model has empty
 string.

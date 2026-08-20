@@ -1,4 +1,3 @@
-using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
@@ -54,7 +53,6 @@ public sealed class DemoFreePlaySession
 
     private DemoFreePlaySession(
         SimWorld world,
-        string? demoRoot,
         string bodiesSource,
         string? craftSource,
         SimpleThruster thruster,
@@ -66,7 +64,6 @@ public sealed class DemoFreePlaySession
         BodyElevationSampler? elevationSampler)
     {
         World = world;
-        DemoRoot = demoRoot;
         BodiesSource = bodiesSource;
         CraftSource = craftSource;
         _thruster = thruster;
@@ -80,7 +77,6 @@ public sealed class DemoFreePlaySession
     }
 
     public SimWorld World { get; }
-    public string? DemoRoot { get; }
     public string BodiesSource { get; }
     public string? CraftSource { get; }
     public double UniversalTime => World.UniversalTime;
@@ -158,6 +154,26 @@ public sealed class DemoFreePlaySession
 
     /// <summary>Configured vacuum thrust (N) at throttle 1. Independent of current throttle.</summary>
     public double ThrustForceNewtons => _thruster.ThrustForceNewtons;
+
+    /// <summary>
+    /// Thrust-to-weight ratio at full throttle on the primary body's surface.
+    /// TWR = thrust / (mass * g). Returns 0 if mass or gravity is unknown.
+    /// </summary>
+    public double InitialTWR
+    {
+        get
+        {
+            if (World.Vessels.Count == 0)
+                return 0;
+            var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+            var body = FindBody(World, vessel.DominantBodyId);
+            var mass = PrimaryInventory?.TotalMass ?? 0;
+            if (mass <= 0 || body.EquatorialRadius is not double R || R <= 0)
+                return 0;
+            var g = body.Mu / (R * R);
+            return ThrustForceNewtons / (mass * g);
+        }
+    }
 
     /// <summary>Live physics state of the primary vessel, or null when on rails.</summary>
     public PhysicsState? PrimaryPhysics =>
@@ -284,21 +300,16 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Body-fixed pad position: stock <c>LaunchPadLevel1</c> coordinate when
-    /// <paramref name="stockCatalogue"/> is set, otherwise the toy +X point.
+    /// Body-fixed pad position at stock <c>LaunchPadLevel1</c> coordinate.
     /// </summary>
     public static Vec3 ResolvePadBodyFixedPosition(
         BodyRecord body,
-        bool stockCatalogue,
         BodyElevationSampler? elevationSampler = null)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
                 "ResolvePadBodyFixedPosition requires BodyRecord.EquatorialRadius > 0.",
                 nameof(body));
-
-        if (!stockCatalogue)
-            return new Vec3(R + CraftSpawn.DefaultPadClearanceMetres, 0, 0);
 
         var lat = StockPadLatitudeDegrees * System.Math.PI / 180.0;
         var lon = StockPadLongitudeDegrees * System.Math.PI / 180.0;
@@ -313,59 +324,35 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Create a demo free-play world: circular orbit on <paramref name="bodyId"/> at
-    /// <paramref name="altitudeAboveSurface"/> using demo craft when present, else a probe.
+    /// Create a free-play session: circular orbit on <paramref name="bodyId"/> at
+    /// <paramref name="altitudeAboveSurface"/> using the provided craft, else a probe.
     /// Pass <paramref name="spawnOnPad"/> to start parked at the resolved pad instead.
+    /// Bodies must come from <paramref name="bodiesConfigText"/> (stock extraction).
     /// </summary>
     public static DemoFreePlaySession Create(
-        string? demoRoot = null,
         int bodyId = DefaultBodyId,
         double altitudeAboveSurface = DefaultAltitudeMetres,
-        string? currentDirectory = null,
-        string? assemblyBaseDirectory = null,
-        string? bodiesFileName = null,
         string? bodiesConfigText = null,
         bool spawnOnPad = false,
-        bool stockCatalogue = false,
-        BodyElevationSampler? elevationSampler = null)
+        BodyElevationSampler? elevationSampler = null,
+        string? externalCraftPath = null,
+        PartCatalogue? externalPartCatalogue = null,
+        IReadOnlyDictionary<string, double>? externalResourceDensities = null)
     {
-        demoRoot ??= ContentRootResolver.ResolveDemoRoot(currentDirectory, assemblyBaseDirectory);
+        if (string.IsNullOrEmpty(bodiesConfigText))
+            throw new ArgumentException(
+                "bodiesConfigText is required (generate from stock via StockBodyConfigGenerator).",
+                nameof(bodiesConfigText));
 
-        // If config text is provided directly (e.g. from stock body extraction), use it.
-        // Otherwise load from file.
-        IReadOnlyList<BodyRecord> bodies;
-        string bodiesSource;
-
-        if (!string.IsNullOrEmpty(bodiesConfigText))
-        {
-            var cat = BodyCatalogueConfig.Parse(bodiesConfigText);
-            bodies = cat.ToList();
-            bodiesSource = "<generated>";
-        }
-        else
-        {
-            if (demoRoot is null || !Directory.Exists(demoRoot))
-            {
-                throw new DirectoryNotFoundException(
-                    "Demo content root not found (expected content/ with demo-bodies.cfg). " +
-                    "Run from repo root or pass demoRoot.");
-            }
-
-            var bodiesFile = bodiesFileName ?? ContentRootResolver.DemoMarkerFileName;
-            var bodiesPath = Path.Combine(demoRoot, bodiesFile);
-            if (!File.Exists(bodiesPath))
-                throw new FileNotFoundException($"{bodiesFile} missing under demo root.", bodiesPath);
-
-            var cat = BodyCatalogueConfig.Parse(File.ReadAllText(bodiesPath));
-            bodies = cat.ToList();
-            bodiesSource = bodiesPath;
-        }
+        var cat = BodyCatalogueConfig.Parse(bodiesConfigText);
+        var bodies = cat.ToList();
+        string bodiesSource = "<generated>";
 
         if (!bodies.Any(b => b.Id == bodyId))
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue.");
 
         var body = bodies.First(b => b.Id == bodyId);
-        var padPosition = ResolvePadBodyFixedPosition(body, stockCatalogue, elevationSampler);
+        var padPosition = ResolvePadBodyFixedPosition(body, elevationSampler);
         var positions = HasAnyEphemeris(bodies)
             ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
             : BodyLayout.DemoLayout(bodies);
@@ -376,51 +363,78 @@ public sealed class DemoFreePlaySession
 
         string? craftSource = null;
         var thruster = DemoEngineModule.CreateFallbackThruster();
-        // Craft loading only works when demoRoot is available (not for generated configs)
-        if (demoRoot != null)
+
+        // Try external craft path (player craft from install)
+        if (!string.IsNullOrEmpty(externalCraftPath) && File.Exists(externalCraftPath))
         {
-            var craftPath = Path.Combine(demoRoot, "demo-craft.craft");
-            var partsPath = Path.Combine(demoRoot, "demo-parts.cfg");
-            var resourcesPath = Path.Combine(demoRoot, "demo-resources.cfg");
-
-            if (File.Exists(craftPath) && File.Exists(partsPath))
+            var parts = externalPartCatalogue;
+            if (parts != null)
             {
-                var craft = CraftDocument.Parse(File.ReadAllText(craftPath));
-                var parts = PartCatalogue.FromText(File.ReadAllText(partsPath));
-                IReadOnlyDictionary<string, double>? densities = null;
-                if (File.Exists(resourcesPath))
-                {
-                    var defs = ResourceDefinitionConfig.ParseAll(File.ReadAllText(resourcesPath));
-                    densities = CraftResourceBuilder.DensityMap(defs);
-                }
+                var craft = CraftDocument.Parse(File.ReadAllText(externalCraftPath));
 
-                var assembly = CraftAssembly.Build(craft, parts);
+                // Stock KSP units → SI: part mass is tonnes (×1000 → kg),
+                // maxThrust is kN (×1000 → N).
+                var effectiveParts = ConvertStockPartMassesToSi(parts);
+
+                var densities = externalResourceDensities;
+
+                var assembly = CraftAssembly.Build(craft, effectiveParts);
                 var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+                var assemblyParts = assembly.Parts;
 
                 var spawn = spawnOnPad
                     ? CraftSpawn.ToSurface(
                         craft,
-                        parts,
+                        effectiveParts,
                         body,
                         universalTime: 0,
+                        allowMissingParts: true,
                         useAssemblyCom: true,
                         resourceDensities: densities,
                         currentStage: 1,
                         bodyFixedPosition: padPosition)
                     : CraftSpawn.ToCircularOrbit(
                         craft,
-                        parts,
+                        effectiveParts,
                         body,
                         altitudeAboveSurface,
                         universalTime: 0,
+                        allowMissingParts: true,
                         useAssemblyCom: true,
                         resourceDensities: densities,
                         currentStage: 1);
-                world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null);
-                craftSource = craftPath;
+                world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
+                craftSource = externalCraftPath;
 
-                if (DemoEngineModule.TryFindFirst(craft, parts, out var spec))
+                // Try demo engine first (on the converted catalogue), then stock engine
+                if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
                     thruster = DemoEngineModule.ToThruster(spec);
+                else
+                {
+                    // Stock engine: read maxThrust (kN) and convert to N
+                    var stockThrust = DemoEngineModule.FindFirstStockEngineThrust(craft, parts.ByName);
+                    if (stockThrust > 0)
+                    {
+                        var thrustN = stockThrust * 1000.0;
+                        var isp = DemoEngineModule.DefaultIspSeconds;
+                        var g0 = 9.80665;
+                        var massFlow = thrustN / (isp * g0);
+                        thruster = new SimpleThruster(DemoEngineModule.DefaultResource, isp, massFlow);
+                    }
+                }
+
+                // Diagnostic: log mass/thrust/TWR so unit issues are visible
+                if (spawn.Inventory != null)
+                {
+                    var dbgMass = spawn.Inventory.TotalMass;
+                    var dbgThrust = thruster.ThrustForceNewtons;
+                    var dbgR = body.EquatorialRadius ?? 1.0;
+                    var dbgG = body.Mu / (dbgR * dbgR);
+                    var dbgTwr = dbgMass > 0 ? dbgThrust / (dbgMass * dbgG) : 0;
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[Periapsis] Craft: mass={dbgMass:F1}kg thrust={dbgThrust:F1}N " +
+                        $"g={dbgG:F3}m/s² TWR={dbgTwr:F3}");
+                }
             }
         }
 
@@ -452,7 +466,7 @@ public sealed class DemoFreePlaySession
 
         var controls = new FlightControls(0, SeedAttitude(world, flight?.ActivePhysics, spawnOnPad));
         return new DemoFreePlaySession(
-            world, demoRoot, bodiesSource, craftSource, thruster, controls,
+            world, bodiesSource, craftSource, thruster, controls,
             flight, padPosition, bodyId, spawnOnPad, elevationSampler);
     }
 
@@ -502,6 +516,17 @@ public sealed class DemoFreePlaySession
         {
             if (PrimaryInventory is ResourceInventory staged)
                 World.ReplaceInventory(PrimaryVesselIndex, Staging.ActivateStage(staged));
+
+            // Tail-split: if the primary has more than one assembly part, drop the last
+            // part as debris (FreePlay visual staging, not a decoupler graph).
+            if (World.Vessels.Count > PrimaryVesselIndex)
+            {
+                var primary = World.Vessels[PrimaryVesselIndex];
+                var asmCount = primary.AssemblyParts?.Count ?? 0;
+                if (asmCount > 1)
+                    World.TailSplit(PrimaryVesselIndex, tailCount: 1);
+            }
+
             _controls = _controls with { StageRequested = false };
         }
 
@@ -936,5 +961,21 @@ public sealed class DemoFreePlaySession
                 return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Stock KSP PART <c>mass</c> is in tonnes; the sim uses kg throughout.
+    /// Returns a new catalogue with <c>mass × 1000</c> on every definition.
+    /// SourceNode is preserved so MODULE / RESOURCE / attachment lookups still work.
+    /// </summary>
+    private static PartCatalogue ConvertStockPartMassesToSi(PartCatalogue stock)
+    {
+        var converted = new List<PartDefinition>(stock.Parts.Count);
+        foreach (var p in stock.Parts)
+        {
+            var siMass = p.Mass.HasValue ? (double?)(p.Mass.Value * 1000.0) : null;
+            converted.Add(new PartDefinition(p.Name, siMass, p.Title, p.Category, p.SourceNode));
+        }
+        return new PartCatalogue(converted);
     }
 }

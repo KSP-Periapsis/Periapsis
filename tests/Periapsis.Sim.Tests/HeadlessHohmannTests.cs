@@ -5,6 +5,19 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessHohmannTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void Hohmann_200km_to_400km_near_circular()
     {
@@ -13,9 +26,7 @@ public class HeadlessHohmannTests
         const double targetAlt = 400_000;
         const double r2 = R + targetAlt;
 
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
-            physicsMode: false,
+        var session = TestCraftHelper.CreateHeadlessSession(
             altitudeAboveSurface: 200_000,
             hohmannToAlt: targetAlt);
 
@@ -41,6 +52,7 @@ public class HeadlessHohmannTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: true,
                 burnSeconds: 0,
@@ -52,6 +64,7 @@ public class HeadlessHohmannTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: false,
                 dvPrograde: 1,
@@ -63,6 +76,7 @@ public class HeadlessHohmannTests
     {
         // body 2 SOI ~ 84e6; R+alt huge
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             altitudeAboveSurface: 200_000,
             hohmannToAlt: 1e12);

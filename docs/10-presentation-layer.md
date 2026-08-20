@@ -62,7 +62,7 @@ Presentation is a **consumer** of `sim/` and `data/`. It never owns authoritativ
 
 | Channel | Content |
 |---|---|
-| Camera-local transforms | float32 position = \(\mathrm{f32}(r_{\mathrm{world}} - o_{\mathrm{camera}})\), orientation projected |
+| Camera-local transforms | float32 position = \(\mathrm{f32}(r_{\mathrm{world}} - o_{\mathrm{camera}})\), orientation projected — see `09` §1.1.1 for what "orientation projected" actually requires: a named sim-`Quat` → Unity-`Quaternion` conversion that no renderer has needed until a vessel has more than one independently-oriented part, and (separately) the assembly→body change of basis a multi-part vessel's own local part poses need before they reach this seam at all |
 | Material property overrides | `_Opacity`, `_TemperatureColor`, `_BurnColor`, `_UnderwaterFogFactor`, … |
 | Audio one-shots / loops | by logical effect id (data-driven later) |
 | UI view-models | pure data: altitudes, resources, stage list, map nodes |

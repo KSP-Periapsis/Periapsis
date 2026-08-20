@@ -108,6 +108,70 @@ tests, not recovered from original code) **[H until test suite exists]:**
 
 Exact numeric bounds are test constants, recorded when the precision suite lands.
 
+#### 1.1.1 Vessel body frame vs. assembly frame — and why they must not be conflated
+
+Three distinct axis mappings exist in this project once a vessel has more than one part. Prose
+that calls all of them "the Y↔Z swap" is how implementations drift — each has its own name below,
+and only one of the three ("the world axis swap") is settled and tested today.
+
+**The world axis swap** [C, implemented] — `unity/…/DisplayScale.cs`. Sim world state (bodies,
+orbits, camera origin) is right-handed, `+Z` up. Unity is left-handed, `+Y` up. Position and
+direction *vectors* convert by swapping components with no sign flip:
+`Unity(x, z, y) = Sim(x, y, z)`. A bare component swap is enough here because swapping two axes of
+a right-handed system is exactly a left-handed system with the same numbers — there is nothing
+else to get right for a pure vector. This mapping has nothing to do with vessel parts; it is
+listed here only so it stops getting confused with the next two.
+
+**The vessel body frame** [C, implemented] — `sim/Physics/FlightControls.cs`. Right-handed:
+`forward` (thrust axis) = `+Z`, `up` = `+Y`, `right` = `+X` = `up × forward`. This is the frame
+`FlightControls.Attitude` rotates and the frame plan 010's flight model already depends on.
+
+**The assembly frame** [C for the one axis corpus evidence actually covers; the other two are
+open — see below] — the coordinate system a `.craft` file's own `pos` / `rot` values are written
+in, read as-is by `CraftAssembly.ReadPose` with no conversion applied. `01-config-container-format.md`
+§7.1 gives the corpus evidence for the one axis that is pinned: `node_stack_top`'s direction is
+`0, 1, 0` and `node_stack_bottom`'s is `0, -1, 0` — the stack runs along assembly `+Y`, and by
+convention `+Y` points toward the nose (`node_stack_top`). **What assembly `+X` and `+Z` mean
+physically (which is "right," which is the reference roll/forward-facing direction in the
+original editor) is not independently established anywhere in these specs.** Do not assume an
+answer by picking whichever rotation "looks reasonable" — a rotation that only pins one axis
+correspondence is one of an entire one-parameter family of rotations satisfying that constraint,
+and different choices are visibly different for any asymmetric craft. Settle the other two axes
+against corpus evidence (a second attach-node pair, or a known part's modelled orientation) before
+writing the mapping below, and record the finding here, in this subsection, once done.
+
+**The assembly→body change of basis** [decision needed before implementation; not yet settled] —
+the mapping a multi-part renderer needs between the two frames above. This is a **passive change
+of basis** (relabelling which stored axis means what), **not an active rotation of the craft**,
+and the distinction is load-bearing, not stylistic:
+
+- A position vector transforms as `p' = B.Rotate(p)` for the fixed quaternion `B` established
+  above.
+- A part's own orientation must be **conjugated**, `q' = B * q * B.Inverse` — never composed as
+  `q' = B * q`.
+
+The reason composition is wrong here: composing a non-identity `B` onto an identity orientation
+returns `B`, not identity — a part with no local rotation in the craft file would come out rotated
+in the vessel body frame, which is physically nonsensical (a part that "points the same way as its
+parent" in one frame must still "point the same way as its parent" in any other frame the whole
+assembly is re-expressed in). Conjugation is the operation with that property for *any* `B`,
+because `B * I * B.Inverse = I` always. Any test asserting "identity rotation in → identity
+rotation out" is, precisely, a test that the implementation conjugates rather than composes — a
+green result on a composed implementation means the test was not actually independent of the
+formula it was meant to check.
+
+**The render orientation conversion** [not yet implemented anywhere] — the `render_orientation`
+output named in the projection boundary above has never needed a concrete formula until now,
+because every current renderer sidesteps it: single-part vessels build their Unity `Quaternion`
+from `Quaternion.LookRotation(forward, up)` using converted direction vectors (the world axis
+swap, applied to two vectors), never by converting a sim `Quat` object directly. A multi-part
+renderer that positions siblings by their own local rotation needs an actual
+sim-`Quat` → Unity-`Quaternion` conversion function, which must account for the same
+right-handed → left-handed flip the world axis swap absorbs for vectors "for free" — a quaternion
+does not convert between opposite-handedness systems by swapping components the way a vector does.
+This conversion has no implementation and no test anywhere in the codebase yet; write and test it
+as its own named function rather than inlining it at each call site.
+
 ---
 
 ### 1.2 Celestial body parameter contract

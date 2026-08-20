@@ -10,6 +10,19 @@ namespace Periapsis.Sim.Tests;
 
 public class DecoupleTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void World_Decouple_single_vessel_no_prior_dock()
     {
@@ -47,6 +60,7 @@ public class DecoupleTests
     public void Headless_decouple_at_without_dock()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             decoupleAt: 0,
             decoupleFraction: 0.4,
@@ -71,6 +85,7 @@ public class DecoupleTests
     public void Try_undock_without_dock_still_skips()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             tryUndock: true,
             undockAt: 0);
@@ -84,6 +99,7 @@ public class DecoupleTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: true,
                 burnSeconds: 0,
@@ -94,7 +110,7 @@ public class DecoupleTests
     [Fact]
     public void Decouple_fires_once_only()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, decoupleAt: 1.0);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, decoupleAt: 1.0);
         session.Step(1.0);
         Assert.True(session.DecoupleSucceeded);
         Assert.Equal(2, session.VesselCount);

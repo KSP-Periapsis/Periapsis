@@ -5,24 +5,40 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessThermalTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+            atmRho0 = 1.225
+            atmScaleHeight = 5000
+            atmTop = 70000
+        }
+        """;
+
     [Fact]
     public void Thermal_without_physics_throws()
     {
         Assert.Throws<InvalidOperationException>(() =>
-            HeadlessSession.Create(preferDemoCraft: true, useThermal: true, physicsMode: false));
+            HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, useThermal: true, physicsMode: false));
     }
 
     [Fact]
     public void Physics_thermal_short_run_finite_temp()
     {
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+        var session = TestCraftHelper.CreateHeadlessSession(
             physicsMode: true,
             burnSeconds: 0,
             enableHandoff: false,
             useAtmosphere: true,
             altitudeAboveSurface: 15_000,
-            useThermal: true);
+            useThermal: true,
+            bodiesConfigText: TestBodies);
 
         Assert.True(session.ThermalEnabled);
         Assert.NotNull(session.Thermal);
@@ -41,11 +57,11 @@ public class HeadlessThermalTests
     [Fact]
     public void Without_thermal_flag_no_temp_state()
     {
-        var session = HeadlessSession.Create(
-            preferDemoCraft: true,
+        var session = TestCraftHelper.CreateHeadlessSession(
             physicsMode: true,
             burnSeconds: 0,
-            enableHandoff: false);
+            enableHandoff: false,
+            bodiesConfigText: TestBodies);
         Assert.False(session.ThermalEnabled);
         Assert.Null(session.Thermal);
         session.Step(1.0);

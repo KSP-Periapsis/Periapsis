@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
 
@@ -8,9 +7,10 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Reads the latest <see cref="RenderFrameSnapshot"/> from <see cref="DemoFreePlayHost"/>
-    /// and displays textured parts loaded via <see cref="PartRegistry"/> instead of placeholder
-    /// primitives.  Falls back to cyan cubes (same as <see cref="PlaceholderRenderer"/>) when
-    /// the registry is unavailable or a part cannot be loaded.
+    /// and renders multi-part vessels.  Each vessel gets one root (posed at the vessel
+    /// camera-local position) with one child per <see cref="RenderPartSnapshot"/> from
+    /// the sim.  Falls back to per-part placeholder cubes for unloadable types, and to
+    /// the legacy single-placeholder root when neither parts nor names are available.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     [DefaultExecutionOrder(10)]
@@ -19,26 +19,33 @@ namespace Periapsis.UnityIntegration
         private DemoFreePlayHost _host;
 
         /// <summary>
-        /// Vessel index → loaded part GameObject.  The PartRegistry owns the lifecycle;
-        /// we only reposition the transform each frame.
+        /// Vessel index → root GameObject.
+        /// Non-placeholder: empty GO with MapIcon + FocusTarget.
+        /// Placeholder: cylinder + nose from <see cref="VesselDisplay.CreatePlaceholder"/>.
         /// </summary>
-        private readonly Dictionary<int, GameObject> _vesselParts = new Dictionary<int, GameObject>();
+        private readonly Dictionary<int, GameObject> _vesselRoots = new Dictionary<int, GameObject>();
 
         /// <summary>
-        /// Vessel index → resolved part name (cached so we don't pick a different random part each frame).
+        /// Vessel index → child GameObjects (clones from registry or per-part placeholders).
+        /// Only populated for non-placeholder roots.
         /// </summary>
-        private readonly Dictionary<int, string> _resolvedPartNames = new Dictionary<int, string>();
+        private readonly Dictionary<int, List<GameObject>> _vesselChildren = new Dictionary<int, List<GameObject>>();
+
+        /// <summary>
+        /// Vessel index → part-layout signature (joined part names).
+        /// When the signature changes, children are rebuilt.
+        /// </summary>
+        private readonly Dictionary<int, string> _vesselSignatures = new Dictionary<int, string>();
+
+        /// <summary>
+        /// Vessel indices that currently use a placeholder root (no parts, no names).
+        /// </summary>
+        private readonly HashSet<int> _placeholderVessels = new HashSet<int>();
 
         /// <summary>
         /// Part names that failed to load (don't retry every frame).
         /// </summary>
         private readonly HashSet<string> _failedParts = new HashSet<string>();
-
-        /// <summary>
-        /// Fallback placeholders used when PartRegistry is unavailable or a part
-        /// cannot be loaded.  We own these and destroy them when vessels disappear.
-        /// </summary>
-        private readonly List<Transform> _fallbackVessels = new List<Transform>();
 
         void Awake()
         {
@@ -58,31 +65,7 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
-            // Hotkey: press N to cycle to a new random part
-            if (Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame)
-            {
-                CycleToNextPart();
-            }
-
             UpdateVessels(frame);
-        }
-
-        /// <summary>
-        /// Clear cached part selections so the next frame picks new random parts.
-        /// Hides the old parts before clearing.
-        /// </summary>
-        private void CycleToNextPart()
-        {
-            // Hide old parts
-            foreach (var kvp in _vesselParts)
-            {
-                if (kvp.Value != null)
-                    kvp.Value.SetActive(false);
-            }
-
-            _resolvedPartNames.Clear();
-            _vesselParts.Clear();
-            Debug.Log("[Periapsis] Cycling to next random part...");
         }
 
         private void UpdateVessels(RenderFrameSnapshot frame)
@@ -97,168 +80,307 @@ namespace Periapsis.UnityIntegration
                 var vessel = frame.Vessels[i];
                 seen.Add(i);
 
-                // Check if we already have a part loaded for this vessel
-                if (_vesselParts.TryGetValue(i, out var existingPart) && existingPart != null)
+                var hasParts = vessel.Parts != null && vessel.Parts.Count > 0;
+                var hasNames = !hasParts && vessel.PartNames != null && vessel.PartNames.Count > 0;
+                var isPlaceholder = !hasParts && !hasNames;
+
+                if (isPlaceholder)
                 {
-                    // Just reposition the existing part (same Factor + Y↔Z as bodies).
-                    PosePart(existingPart.transform, vessel, meshMetres: 1f, vesselIndex: i);
+                    // Probe fallback: no parts, no names → single placeholder root
+                    EnsurePlaceholderRoot(i, vessel);
                     continue;
                 }
 
-                // Need to load a part for this vessel
-                if (registry == null)
+                // Non-placeholder: ensure we have an empty root (not a placeholder)
+                EnsurePartRoot(i, vessel);
+
+                // Compute signature and rebuild children if layout changed
+                var signature = hasParts
+                    ? ComputePartsSignature(vessel.Parts)
+                    : ComputeNamesSignature(vessel.PartNames);
+
+                if (!_vesselSignatures.TryGetValue(i, out var prevSig) || prevSig != signature)
                 {
-                    EnsureFallback(i, vessel);
-                    continue;
+                    RebuildChildren(i, vessel, registry, hasParts);
+                    _vesselSignatures[i] = signature;
                 }
 
-                // Check if we have a cached resolved part name for this vessel
-                if (!_resolvedPartNames.TryGetValue(i, out var partName))
+                // Repose children every frame (positions/rotations from sim)
+                if (hasParts)
                 {
-                    // First time resolving — try root part name, then random
-                    var rootPartName = GetRootPartName(vessel);
-
-                    if (!string.IsNullOrEmpty(rootPartName) &&
-                        !rootPartName.StartsWith("demo.", System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Try the requested part first
-                        var testInstance = registry.LoadPart(rootPartName);
-                        if (testInstance?.GameObject != null)
-                        {
-                            partName = rootPartName;
-                        }
-                    }
-
-                    // If root part didn't work, pick a random part and cache it
-                    if (partName == null)
-                    {
-                        partName = registry.GetRandomPartName();
-                    }
-
-                    if (partName != null)
-                    {
-                        _resolvedPartNames[i] = partName;
-                    }
+                    ReposeChildren(i, vessel);
                 }
 
-                // Try to load the resolved part name
-                if (partName != null && !_failedParts.Contains(partName))
-                {
-                    var partInstance = registry.LoadPart(partName);
-                    if (partInstance?.GameObject != null)
-                    {
-                        var go = partInstance.GameObject;
-                        go.SetActive(true);
-                        _vesselParts[i] = go;
-                        RemoveFallback(i);
-
-                        // Marks the loaded part double-click-focusable (SolarSystemCamera
-                        // finds it by screen-space position, not a collider — see FocusTarget).
-                        FocusTarget.EnsureOn(go, bodyId: -1, vesselIndex: i);
-
-                        PosePart(go.transform, vessel, meshMetres: 1f, vesselIndex: i);
-                        continue;
-                    }
-                    else
-                    {
-                        // Part failed to load, mark it as failed so we don't retry
-                        _failedParts.Add(partName);
-                        _resolvedPartNames.Remove(i);
-                    }
-                }
-
-                // Couldn't load any part — use fallback cube
-                EnsureFallback(i, vessel);
+                // Pose root and apply visuals
+                var assemblyExtent = hasParts
+                    ? VesselDisplay.ComputeAssemblyExtent(vessel.Parts)
+                    : 1f;
+                PoseRoot(i, vessel, assemblyExtent, isNonPlaceholder: true);
             }
 
-            // Remove stale entries (vessels no longer in the frame).
-            RemoveStaleParts(seen);
-            RemoveStaleFallbacks(seen);
+            // Remove stale vessels
+            RemoveStaleVessels(seen);
         }
 
         // ------------------------------------------------------------------
-        // Helpers
+        // Root management
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// Returns the root part name for a vessel (first element of PartNames),
-        /// or null when unavailable.
+        /// Ensures a non-placeholder root exists for vessel <paramref name="i"/>.
+        /// If the current root is a placeholder, it is destroyed and replaced.
         /// </summary>
-        private static string GetRootPartName(RenderVesselSnapshot vessel)
+        private void EnsurePartRoot(int i, RenderVesselSnapshot vessel)
         {
-            var parts = vessel.PartNames;
-            if (parts == null || parts.Count == 0) return null;
-            return parts[0];
-        }
-
-        /// <summary>
-        /// Ensures a fallback cylinder exists at index <paramref name="i"/> and
-        /// positions it according to the vessel snapshot.
-        /// </summary>
-        private void EnsureFallback(int i, RenderVesselSnapshot vessel)
-        {
-            // Grow the fallback list if needed.
-            while (_fallbackVessels.Count <= i)
-                _fallbackVessels.Add(null);
-
-            var t = _fallbackVessels[i];
-            if (t == null)
+            if (_vesselRoots.TryGetValue(i, out var existing) && existing != null
+                && !_placeholderVessels.Contains(i))
             {
-                t = VesselDisplay.CreatePlaceholder(
-                    transform, i, "Vessel_" + i + "_fallback");
-                _fallbackVessels[i] = t;
+                return; // Already a non-placeholder root
             }
 
-            PosePart(t, vessel, meshMetres: VesselDisplay.PlaceholderMetres, vesselIndex: i);
+            // Destroy old root if it exists (might be a placeholder or stale)
+            DestroyVesselRoot(i);
+
+            var root = new GameObject("Vessel_" + i);
+            root.transform.SetParent(transform, true);
+            VesselDisplay.EnsureMapIcon(root.transform);
+            FocusTarget.EnsureOn(root, bodyId: -1, vesselIndex: i);
+
+            _vesselRoots[i] = root;
+            _placeholderVessels.Remove(i);
         }
 
         /// <summary>
-        /// Removes the fallback cube at index <paramref name="i"/> if one exists.
+        /// Ensures a placeholder root exists for vessel <paramref name="i"/>.
+        /// If the current root is a non-placeholder, it is destroyed and replaced.
         /// </summary>
-        private void RemoveFallback(int i)
+        private void EnsurePlaceholderRoot(int i, RenderVesselSnapshot vessel)
         {
-            if (i >= _fallbackVessels.Count) return;
-            var t = _fallbackVessels[i];
-            if (t == null) return;
+            if (_vesselRoots.TryGetValue(i, out var existing) && existing != null
+                && _placeholderVessels.Contains(i))
+            {
+                // Already a placeholder root — just repose it
+                PoseRoot(i, vessel, VesselDisplay.PlaceholderMetres, isNonPlaceholder: false);
+                return;
+            }
 
-            Destroy(t.gameObject);
-            _fallbackVessels[i] = null;
+            // Destroy old root if it exists
+            DestroyVesselRoot(i);
+
+            var t = VesselDisplay.CreatePlaceholder(
+                transform, i, "Vessel_" + i + "_fallback");
+            _vesselRoots[i] = t.gameObject;
+            _placeholderVessels.Add(i);
+
+            PoseRoot(i, vessel, VesselDisplay.PlaceholderMetres, isNonPlaceholder: false);
         }
 
         /// <summary>
-        /// Destroys part GameObjects and clears dictionary entries for vessel
-        /// indices no longer present in the frame.  Note: we do NOT destroy the
-        /// part's GameObject because PartRegistry manages its lifecycle — we only
-        /// remove our tracking reference.
+        /// Destroys the root and all children for vessel <paramref name="i"/>.
         /// </summary>
-        private void RemoveStaleParts(HashSet<int> seen)
+        private void DestroyVesselRoot(int i)
+        {
+            // Destroy children first (clones from registry)
+            if (_vesselChildren.TryGetValue(i, out var children))
+            {
+                for (var c = 0; c < children.Count; c++)
+                {
+                    if (children[c] != null)
+                        Destroy(children[c]);
+                }
+                _vesselChildren.Remove(i);
+            }
+
+            // Destroy root (Unity destroys children too, but we already cleaned up
+            // our tracking list)
+            if (_vesselRoots.TryGetValue(i, out var root) && root != null)
+            {
+                Destroy(root);
+            }
+            _vesselRoots.Remove(i);
+            _vesselSignatures.Remove(i);
+            _placeholderVessels.Remove(i);
+        }
+
+        // ------------------------------------------------------------------
+        // Children management
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Destroy old children and create new ones from the vessel's parts or names.
+        /// </summary>
+        private void RebuildChildren(int i, RenderVesselSnapshot vessel, PartRegistry registry, bool hasParts)
+        {
+            // Destroy old children
+            if (_vesselChildren.TryGetValue(i, out var oldChildren))
+            {
+                for (var c = 0; c < oldChildren.Count; c++)
+                {
+                    if (oldChildren[c] != null)
+                        Destroy(oldChildren[c]);
+                }
+                oldChildren.Clear();
+            }
+            else
+            {
+                oldChildren = new List<GameObject>();
+                _vesselChildren[i] = oldChildren;
+            }
+
+            var root = _vesselRoots.TryGetValue(i, out var r) ? r.transform : null;
+
+            if (hasParts && vessel.Parts != null)
+            {
+                for (var p = 0; p < vessel.Parts.Count; p++)
+                {
+                    var partName = vessel.Parts[p].PartName;
+                    var clone = TryLoadPartClone(partName, registry);
+                    if (clone == null)
+                        clone = CreatePartPlaceholder(p);
+                    clone.transform.SetParent(root, worldPositionStays: false);
+                    oldChildren.Add(clone);
+                }
+            }
+            else if (vessel.PartNames != null)
+            {
+                // Degrade path: names but no positions — children at origin
+                for (var p = 0; p < vessel.PartNames.Count; p++)
+                {
+                    var partName = vessel.PartNames[p];
+                    var clone = TryLoadPartClone(partName, registry);
+                    if (clone == null)
+                        clone = CreatePartPlaceholder(p);
+                    clone.transform.SetParent(root, worldPositionStays: false);
+                    clone.transform.localPosition = Vector3.zero;
+                    clone.transform.localRotation = Quaternion.identity;
+                    oldChildren.Add(clone);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Update children localPosition and localRotation from the sim part snapshots.
+        /// Vessel-body-local positions are +Z forward, +Y up (same as Unity), so we
+        /// just cast double → float.  Rotations go through
+        /// <c>ToUnityHandedness()</c> to convert from the sim frame.
+        /// </summary>
+        private void ReposeChildren(int i, RenderVesselSnapshot vessel)
+        {
+            if (!_vesselChildren.TryGetValue(i, out var children))
+                return;
+            if (vessel.Parts == null)
+                return;
+
+            var count = children.Count < vessel.Parts.Count
+                ? children.Count
+                : vessel.Parts.Count;
+
+            for (var p = 0; p < count; p++)
+            {
+                var child = children[p];
+                if (child == null) continue;
+
+                var part = vessel.Parts[p];
+                var pos = part.VesselBodyLocalPosition;
+                child.transform.localPosition = new Vector3(
+                    (float)pos.X,
+                    (float)pos.Y,
+                    (float)pos.Z);
+
+                var uh = part.VesselBodyLocalRotation.ToUnityHandedness();
+                child.transform.localRotation = new Quaternion(
+                    (float)uh.X,
+                    (float)uh.Y,
+                    (float)uh.Z,
+                    (float)uh.W);
+            }
+        }
+
+        /// <summary>
+        /// Try to load a clone from the registry.  Returns null if the part name is
+        /// empty, unknown, or previously failed.
+        /// </summary>
+        private GameObject TryLoadPartClone(string partName, PartRegistry registry)
+        {
+            if (string.IsNullOrEmpty(partName))
+                return null;
+            if (_failedParts.Contains(partName))
+                return null;
+            if (registry == null)
+                return null;
+
+            var clone = registry.LoadForSlot(partName);
+            if (clone == null)
+            {
+                Debug.LogWarning($"[PartVesselRenderer] Failed to load part: '{partName}'");
+                _failedParts.Add(partName);
+                return null;
+            }
+            Debug.Log($"[PartVesselRenderer] Loaded part: '{partName}'");
+            return clone;
+        }
+
+        /// <summary>
+        /// Create a small magenta cube placeholder for a part that could not be loaded.
+        /// </summary>
+        private static GameObject CreatePartPlaceholder(int index)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "PartPlaceholder_" + index;
+            go.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
+            var r = go.GetComponent<Renderer>();
+            if (r != null)
+                r.material.color = new Color(0.95f, 0.2f, 0.95f);
+            var c = go.GetComponent<Collider>();
+            if (c != null)
+                Destroy(c);
+            return go;
+        }
+
+        // ------------------------------------------------------------------
+        // Signature computation
+        // ------------------------------------------------------------------
+
+        private static string ComputePartsSignature(IReadOnlyList<RenderPartSnapshot> parts)
+        {
+            if (parts == null || parts.Count == 0)
+                return string.Empty;
+
+            var names = new string[parts.Count];
+            for (var i = 0; i < parts.Count; i++)
+                names[i] = parts[i].PartName ?? "";
+            return string.Join("|", names);
+        }
+
+        private static string ComputeNamesSignature(IReadOnlyList<string> names)
+        {
+            if (names == null || names.Count == 0)
+                return string.Empty;
+
+            var safe = new string[names.Count];
+            for (var i = 0; i < names.Count; i++)
+                safe[i] = names[i] ?? "";
+            return string.Join("|", safe);
+        }
+
+        // ------------------------------------------------------------------
+        // Stale vessel cleanup
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Destroy roots and children for vessel indices no longer present in the frame.
+        /// </summary>
+        private void RemoveStaleVessels(HashSet<int> seen)
         {
             var stale = new List<int>();
-            foreach (var kv in _vesselParts)
+            foreach (var kv in _vesselRoots)
             {
                 if (!seen.Contains(kv.Key))
                     stale.Add(kv.Key);
             }
             foreach (var idx in stale)
             {
-                // PartRegistry owns the GameObject; just drop our reference.
-                _vesselParts.Remove(idx);
-                _resolvedPartNames.Remove(idx);
-            }
-        }
-
-        /// <summary>
-        /// Destroys fallback placeholders for vessel indices no longer present.
-        /// </summary>
-        private void RemoveStaleFallbacks(HashSet<int> seen)
-        {
-            for (var i = _fallbackVessels.Count - 1; i >= 0; i--)
-            {
-                if (seen.Contains(i)) continue;
-                var t = _fallbackVessels[i];
-                if (t != null)
-                    Destroy(t.gameObject);
-                _fallbackVessels.RemoveAt(i);
+                DestroyVesselRoot(idx);
             }
         }
 
@@ -267,13 +389,19 @@ namespace Periapsis.UnityIntegration
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// Apply camera-local pose and mesh scale for a vessel.
+        /// Apply camera-local pose and mesh scale for a vessel root.
         /// Position: Y↔Z then <see cref="DisplayScale.SimToDisplay"/> (× Factor).
         /// Rotation: Y↔Z directions only (no Factor).
-        /// Scale: mesh extent in metres × Factor so a 1 m mesh is Factor display units.
+        /// For non-placeholder roots the scale is overridden to <c>Factor</c> after
+        /// <see cref="VesselDisplay.ApplyVisual"/> so that children (positioned in
+        /// vessel-body-local metres) are correctly converted to display units.
         /// </summary>
-        private void PosePart(Transform t, RenderVesselSnapshot vessel, float meshMetres, int vesselIndex)
+        private void PoseRoot(int vesselIndex, RenderVesselSnapshot vessel, float meshMetres, bool isNonPlaceholder)
         {
+            if (!_vesselRoots.TryGetValue(vesselIndex, out var root) || root == null)
+                return;
+
+            var t = root.transform;
             var world = _host != null ? _host.Session?.World : null;
             var origin = _host != null && _host.LastFrame != null
                 ? _host.LastFrame.CameraOriginInertial
@@ -308,6 +436,20 @@ namespace Periapsis.UnityIntegration
             var sceneCam = cam != null ? cam.UnityCamera : Camera.main;
             VesselDisplay.ApplyVisual(
                 t, meshMetres, cameraDistance, focused, tier, inSolarOrbit, sceneCam);
+
+            // For non-placeholder roots, children are positioned in vessel-body-local
+            // metres.  Override the root scale to Factor so that child positions are
+            // correctly converted from metres to display units.  ApplyVisual uses
+            // meshMetres * Factor which would over-scale when meshMetres > 1.
+            if (isNonPlaceholder && t.gameObject.activeSelf)
+            {
+                var mapIcon = t.Find("MapIcon");
+                var iconVisible = mapIcon != null && mapIcon.gameObject.activeSelf;
+                if (!iconVisible)
+                {
+                    t.localScale = Vector3.one * WorldScale.Factor;
+                }
+            }
         }
 
         static bool TryAttachLanded(DemoFreePlaySession session, BodyRenderer bodyRenderer, Transform target)

@@ -5,6 +5,19 @@ namespace Periapsis.Sim.Tests;
 
 public class TimeWarpTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void EffectiveDeltaTime_scales_dt()
     {
@@ -74,8 +87,8 @@ public class TimeWarpTests
     [Fact]
     public void Headless_warp_advances_ut_by_dt_times_rate()
     {
-        var w1 = HeadlessSession.Create(preferDemoCraft: true, warpRate: 1);
-        var w10 = HeadlessSession.Create(preferDemoCraft: true, warpRate: 10);
+        var w1 = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, warpRate: 1);
+        var w10 = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, warpRate: 10);
         Assert.Equal(0, w1.CurrentUniversalTime, precision: 12);
         Assert.Equal(0, w10.CurrentUniversalTime, precision: 12);
 
@@ -93,7 +106,7 @@ public class TimeWarpTests
     [Fact]
     public void Headless_ten_steps_warp_60_ut_about_600()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true, warpRate: 60);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true, warpRate: 60);
         for (var i = 0; i < 10; i++)
             session.Step(1.0);
         Assert.Equal(600.0, session.CurrentUniversalTime, precision: 6);
@@ -105,6 +118,7 @@ public class TimeWarpTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: true,
                 burnSeconds: 0,
@@ -115,7 +129,7 @@ public class TimeWarpTests
     [Fact]
     public void Default_warp_one_no_tag_on_line()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true);
         Assert.Equal(1.0, session.WarpRate, precision: 12);
         session.Step(1.0);
         Assert.Equal(1.0, session.CurrentUniversalTime, precision: 9);
@@ -126,6 +140,7 @@ public class TimeWarpTests
     public void Multi_vessel_shared_ut_under_warp()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             targetAlt: 200_000,
             targetPhaseDeg: 30,

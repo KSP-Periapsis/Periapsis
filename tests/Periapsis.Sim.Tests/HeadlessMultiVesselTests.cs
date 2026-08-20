@@ -4,10 +4,24 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessMultiVesselTests
 {
+    const string TestBodies = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
     [Fact]
     public void Target_alt_spawns_two_vessels()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             altitudeAboveSurface: 200_000,
             targetAlt: 400_000,
@@ -19,7 +33,7 @@ public class HeadlessMultiVesselTests
     [Fact]
     public void No_target_alt_single_vessel()
     {
-        var session = HeadlessSession.Create(preferDemoCraft: true);
+        var session = HeadlessSession.Create(bodiesConfigText: TestBodies, preferDemoCraft: true);
         Assert.Equal(1, session.VesselCount);
     }
 
@@ -27,11 +41,13 @@ public class HeadlessMultiVesselTests
     public void Phase_offset_same_alt_gives_nonzero_distance()
     {
         var zero = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             altitudeAboveSurface: 200_000,
             targetAlt: 200_000,
             targetPhaseDeg: 0);
         var offset = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             altitudeAboveSurface: 200_000,
             targetAlt: 200_000,
@@ -48,6 +64,7 @@ public class HeadlessMultiVesselTests
     public void Format_line_includes_range_when_target_present()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             targetAlt: 200_000,
             targetPhaseDeg: 30);
@@ -61,6 +78,7 @@ public class HeadlessMultiVesselTests
     public void Try_dock_colocated_succeeds()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             altitudeAboveSurface: 200_000,
             targetAlt: 200_000,
@@ -82,6 +100,7 @@ public class HeadlessMultiVesselTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             HeadlessSession.Create(
+                bodiesConfigText: TestBodies,
                 preferDemoCraft: true,
                 physicsMode: true,
                 burnSeconds: 0,
@@ -92,6 +111,7 @@ public class HeadlessMultiVesselTests
     public void Relative_metrics_finite_non_negative()
     {
         var session = HeadlessSession.Create(
+            bodiesConfigText: TestBodies,
             preferDemoCraft: true,
             targetAlt: 300_000,
             targetPhaseDeg: 10);
