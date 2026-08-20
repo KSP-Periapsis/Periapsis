@@ -4,7 +4,7 @@
 `BodyElevationSampler`, shared-vert rings below ~10 km, 64-sub displaced globe from
 ~100 km, square punch so globe/rings do not z-fight, star pulled onto the far clip at
 Factor `1/6000`. Full-planet LOD remains 006 Milestone 3. Next product work is the
-M2 sketches (015–017) when wanted.
+M2 sketches (015–018) when wanted.
 
 **Revision.** First draft kept the 32-subdivision globe as the distant mesh and added two
 fixed-density rings at Close. That still leaves a polyhedron on screen for the whole
@@ -86,7 +86,7 @@ readable, and what made this failure obvious. 013 Future Enhancements 2–3
 already named "terrain LOD" and "16-bit launch-site decals." Those are no
 longer optional polish — they are the next thing you look at when you Play.
 
-The M2 editor sketches (now 015–017) do not need this, but **M3 flight does**:
+The M2 editor sketches (now 015–018) do not need this, but **M3 flight does**:
 you cannot judge a gravity turn or a landing against a 30 km ramp, and you
 cannot judge that turn against a polyhedron planet either.
 
@@ -362,6 +362,6 @@ offset above *that* ground.
 - Changing 013 Factor policy or adding a second camera.
 - Surface mode (`G`) behaviour.
 - Multi-part craft (sketch 015).
-- Editor (sketches 016–017).
+- Editor (sketches 017–018).
 - Stock shaders, land-class / `8KIndex`, scatter rocks.
 - Reconstructing PQS, noise functions, or any compiled terrain algorithm.

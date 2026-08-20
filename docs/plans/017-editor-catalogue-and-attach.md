@@ -1,4 +1,4 @@
-# 016-editor-catalogue-and-attach.md — Pick a part, snap it on
+# 017-editor-catalogue-and-attach.md — Pick a part, snap it on
 
 **Status: SKETCH.** Not a ready-to-implement plan. No task doc. Do not start this
 while 014 is open. Assumes 015 (you can already see a multi-part craft).
@@ -14,7 +14,7 @@ otherwise it splits again. Function, not a reproduction of the original editor.
 
 M2 in `docs/00-project-plan.md` is “assemble a multi-part craft, save and reload
 it, read/write `.craft`.” That is three jobs. This one is the interactive
-assemble loop: catalogue + placement + snap. Save/reload is 017. Rendering the
+assemble loop: catalogue + placement + snap. Save/reload is 018. Rendering the
 result is 015.
 
 ## Likely contains
@@ -42,7 +42,7 @@ result is 015.
 - New scene vs a mode inside FreePlay.
 - Surface-attach vs stack-only for v1.
 - How much of `attachRules` / size-class we guess vs observe.
-- Whether symmetry is this plan or a 016b.
+- Whether symmetry is this plan or a 017b.
 
 ## Out of scope here
 

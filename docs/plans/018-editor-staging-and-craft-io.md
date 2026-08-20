@@ -1,11 +1,11 @@
-# 017-editor-staging-and-craft-io.md — Stage it, save it, fly what you saved
+# 018-editor-staging-and-craft-io.md — Stage it, save it, fly what you saved
 
 **Status: SKETCH.** Not a ready-to-implement plan. No task doc. Do not start this
-while 014 is open. Assumes 015 and 016.
+while 014 is open. Assumes 015, 016, and 017.
 
 ## Goal
 
-The craft you assembled in 016 can be staged (reorder, add/remove stage groups),
+The craft you assembled in 017 can be staged (reorder, add/remove stage groups),
 written to a `.craft` file, and reloaded into the editor or into FreePlay as the
 session vessel. Round-trip is semantic, not byte-identical with stock files
 (`01` §12 already says that).
@@ -15,7 +15,7 @@ session vessel. Round-trip is semantic, not byte-identical with stock files
 `data/Craft` already parses `.craft`. There is no writer wired to an assembled
 tree, and no editor staging UI. Headless staging is a different object (a live
 vessel inventory). Closing M2 needs the write path and a way to hand the file
-to flight. That is enough work to ruin 016 if it lives in the same plan.
+to flight. That is enough work to ruin 017 if it lives in the same plan.
 
 ## Likely contains
 
@@ -29,7 +29,7 @@ to flight. That is enough work to ruin 016 if it lives in the same plan.
 
 ## Depends on
 
-- 016 (there is a craft to stage and save).
+- 017 (there is a craft to stage and save).
 - `01` §12 (write spec). Implementation of the writer may start in `data/`
   before the UI exists.
 

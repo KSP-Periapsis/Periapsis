@@ -391,7 +391,7 @@ No change to Surface mode, `VesselDisplay` (S5), part loading, or sim physics.
 3. 16-bit launch-site decals (`14` §7.14.6) — **now plan 014** (same plan as 2).
 4. Ground-facility Unity meshes (standing-plan item 24) — the reason a readable
    pad view is worth having.
-5. Editor close-up will want the same Factor policy (sketch 016); do not invent a
+5. Editor close-up will want the same Factor policy (sketch 017); do not invent a
    third scale.
 
 ## Out of scope

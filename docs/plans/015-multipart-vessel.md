@@ -1,7 +1,7 @@
 # 015-multipart-vessel.md — Draw every part, not just the root
 
 **Status: implementing.** 014 is closed. This replaces the M2 sketch of the
-same name. No editor, no symmetry, no `.craft` writer — those stay 016 / 017.
+same name. No editor, no symmetry, no `.craft` writer — those stay 017 / 018.
 
 ## Goal
 
@@ -44,7 +44,7 @@ fails to load — there is no per-part fallback.
 ### Why this is its own plan, and why it is next
 
 M2 is "assemble a multi-part craft, save and reload it." That is three jobs.
-016 cannot snap a part onto another part you cannot see. 017 cannot stage a
+017 cannot snap a part onto another part you cannot see. 018 cannot stage a
 tree you cannot draw. This plan is the FreePlay / flight problem: **the
 assembly the sim already parsed must survive to the frame, and Unity must
 instance every part.**
@@ -58,7 +58,7 @@ instance every part.**
    nodes.** `CraftAssembly` already reads craft `pos`/`rot` as a rigid
    snapshot in one assembly frame (absolute, not parent-relative). Stack and
    surface-attached parts both have those poses. Walking `node_stack_*` /
-   `attN` to snap children is 016. This plan copies the snapshot onto the
+   `attN` to snap children is 017. This plan copies the snapshot onto the
    vessel and draws it.
 
 2. **World carries the parts, not just the names.** `WorldVessel` keeps the
@@ -137,7 +137,7 @@ instance every part.**
    each vessel's remaining first part sits at its local origin. This is a
    FreePlay visual, not a decoupler graph. Headless `--activate-stage-at`
    stays inventory-only; Headless `--decouple-at` keeps the mass-fraction
-   split but must take the pose list with it. 017 replaces both with real
+   split but must take the pose list with it. 018 replaces both with real
    staging.
 
 9. **Split rebases each subset.** After a split, do not leave the debris
@@ -317,7 +317,7 @@ renderer. Demo-only does not require the player file.
 | `PartRegistry` clones leak or share a mesh unsafely | Medium | Templates stay; clones are per slot; destroy clones with the vessel root, not the template |
 | Space-as-tail-split surprises Headless / inventory tests | Low | Only `DemoFreePlaySession` calls tail-split; Headless stage unchanged |
 | GameData catalogue walk is slow at FreePlay start | Medium | Same walk `PartRegistry.ScanAvailableParts` already does; fail soft to demo craft + log if the path is missing |
-| Stock engine has no `demo.engine` | Low / accepted | Fallback thruster; 017 can wire real engines |
+| Stock engine has no `demo.engine` | Low / accepted | Fallback thruster; 016 can wire real engines |
 | Player points at an `.sfs` | Low | Reject / log: this field is `.craft` only |
 | Docked pair looks like two overlapping stacks | Low / accepted | Frame-aligned dock is out of scope |
 | `.mu` mesh +Y vs vessel +Z (part model itself sideways) | Medium, pre-existing | Single-part FreePlay already parents the mesh with identity in a LookRotation'd GO. Do not "fix" mesh axes in 015 unless Play shows children right and the root mesh lying on its side worse than today. |
@@ -325,12 +325,12 @@ renderer. Demo-only does not require the player file.
 
 ## Future Enhancements
 
-1. 016 — catalogue, snap to `node_stack_*` / `node_attach`, symmetry.
-2. 017 — staging UI, `.craft` write, in-engine craft picker (this plan is
+1. 016 — engine shrouds, gimbal, real thrust, exhaust effects.
+2. 017 — catalogue, snap to `node_stack_*` / `node_attach`, symmetry.
+3. 018 — staging UI, `.craft` write, in-engine craft picker (this plan is
    one Inspector path, not a browser).
-3. Load a flight `.sfs` vessel (save PART `position` / `parent`) instead
+4. Load a flight `.sfs` vessel (save PART `position` / `parent`) instead
    of a `.craft`.
-4. Real decoupler graph (drop everything aft of the staged decoupler),
+5. Real decoupler graph (drop everything aft of the staged decoupler),
    replacing tail-split.
-5. Per-part world pose if a joint solver ever moves children.
-6. Stock engine modules instead of the fallback thruster.
+6. Per-part world pose if a joint solver ever moves children.

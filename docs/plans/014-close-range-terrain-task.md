@@ -1,7 +1,7 @@
 # 014 — Close-range terrain — Task
 
 **Status: implemented.** Do not re-run these blocks. As shipped, the close globe stays
-at mid N (64); rings provide near-field dirt below ~10 km. Next: sketches 015–017 when
+at mid N (64); rings provide near-field dirt below ~10 km. Next: sketches 015–018 when
 wanted.
 
 Read [`docs/plans/014-close-range-terrain.md`](014-close-range-terrain.md) first.

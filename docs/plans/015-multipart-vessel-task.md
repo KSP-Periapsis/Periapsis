@@ -10,7 +10,7 @@ prose or identifiers (`docs/06-terminology.md`); quote data literals
 (`demo.probeCore`, `demo.fuelTank`) as data.
 
 **Do not.** Build an editor, catalogue UI, snap-to-node, symmetry, or
-`.craft` writer (016 / 017). Parse a flight `.sfs` (save PART `position` /
+`.craft` writer (017 / 018). Parse a flight `.sfs` (save PART `position` /
 `parent`). Reconstruct poses from `node_stack_*` / `attN`. Change Headless
 `--activate-stage-at` into a vessel split. Touch Surface mode. Invent a
 second Factor or a second camera. Put `UnityEngine` in `sim/`. Keep the
