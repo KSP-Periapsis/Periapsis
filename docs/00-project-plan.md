@@ -671,3 +671,16 @@ The legitimate channel for everything the data files don't state. Runs continuou
       64-sub displaced globe from ~100 km, 16-bit launch-site decal in
       `BodyElevationSampler`. 32-sub globe retired for the flight camera. Full-planet
       LOD stays 006 Milestone 3. Tests: 207 data + 393 sim.
+- [x] 29. **Engine part data: mounting topology, shroud/jettison, gimbal** — **new `18-engine-part-data.md`**.
+      Corrects the scope of an implementer research note (`Periapsis/docs/plans/research-engine-shroud-
+      gimbal.md`, produced from a message sent there by accident) that reached compatible conclusions on
+      every specific claim it made but searched only `Squad/Parts/Engine/*/` (38 files) — the corpus-wide
+      text search finds **58** engine parts (every deprecated Squad engine, every Making History expansion
+      engine, and 2 engines outside any `Engine/` directory). Recomputed every count over the corrected
+      corpus, and found a mechanism the narrower sample didn't surface: on the 6 engines whose shroud spans
+      more than one mesh, `ModulePartVariants` selects which shroud is active **and can relocate the part's
+      own attach node per size variant** — a materially different finding from "jettison hides a mesh," not
+      just a bigger sample of the same one. Open: which side of a jettison's occupancy check shows the
+      shroud (`[H]`, needs behavioural observation), and whether the named gimbal/shroud transforms exist in
+      the corresponding `.mu` mesh — blocked on no tool in this project currently keeping `.mu` object-name
+      strings (`18` §6), a small addition, not new reverse-engineering.
