@@ -1,9 +1,13 @@
 # Configuration Container Format
 
-**Status:** draft 4 — lexical and structural layers complete, vocabulary census complete, semantics partial;
+**Status:** draft 5 — lexical and structural layers complete, vocabulary census complete, semantics partial;
 **read path validated** across `.cfg` / `.craft` / `.sfs` / `.loadmeta`; **write path specified** in §12;
 reader tolerances for authored mistakes expanded in §10.2–§10.3 after a clean-room implementer trial
 (`clean-room-implement/GAPS.md` G1–G5). Consumer-level completeness of every `SCENARIO` subtree is not claimed.
+**Draft 5** narrows §9 item 2 (`attachRules`) from "not inferable from the values alone" to a structural
+correlation across all 544 five-value parts — three of the five positions correlate cleanly with attach-node
+presence, two do not — recorded at `[P]`, since correlation with a structural fact is not behavioural
+confirmation of what a position *gates*.
 **Derived from:** the shipped data files only — `GameData/**/*.cfg` (753 files), `**/*.craft` (220),
 `saves/**/*.sfs` (75), `.loadmeta` files under the install, plus stock `Ships/**/*.craft` and
 `saves/scenarios/*.sfs` formatting censuses for §12. Steam build 03190. Draft 4 also incorporates
@@ -457,10 +461,39 @@ items live in `observations/QUEUE.md` (ids `Q-01-01` … `Q-01-09`); method in `
 1. **Attachment node size classes.** The seventh field of `node_stack_*` correlates with diameter class,
    but the compatibility rule — whether mismatched classes are forbidden, merely visually mismatched, or
    ignored entirely — is behavioural. Observable by attempting mismatched attachments in the editor.
-2. **`attachRules` field semantics.** A 5-element boolean vector on 550 parts. Values are strongly
-   clustered (`1,1,1,1,1`, `1,0,1,0,0`, `1,0,1,1,0`), which suggests each position gates a distinct
-   attachment capability, but which position gates what is not inferable from the values alone. Observable
-   by comparing parts that differ in exactly one position.
+2. **`attachRules` field semantics.** **Narrowed (draft 5), not closed — three of five positions correlate
+   cleanly with a structural fact, two do not, and correlation is not behavioural confirmation.** 550 parts
+   carry the field; 544 as a 5-tuple, 6 (all `Wheel/LandingGear` parts) as an 8-tuple not analysed here.
+   Corpus-wide correlation against attach-node presence (`node_stack_*`, `node_attach`, §7.1), all 544
+   five-value parts:
+
+   | Position | Correlates with | When `1` | When `0` |
+   |---|---|---|---|
+   | 0 | has any `node_stack_*` | 389/391 (99.5%) | 1/153 (0.7%) |
+   | 1 | has `node_attach` | 330/343 (96.2%) | 5/201 (2.5%) |
+   | 2 | has any `node_stack_*` | 356/358 (99.4%) | 34/186 (18.3%) |
+   | 3 | no clean single-fact correlation | — | — |
+   | 4 | no clean single-fact correlation | — | — |
+
+   Positions 0 and 1 are independent of each other (present together on 206 parts, 0-only on 185, 1-only on
+   137, neither on 16 — not the fixed pairing a single combined flag would produce), consistent with gating
+   two different capabilities rather than one. Positions 0 and 2 mostly agree (357 both-`1`, 152 both-`0`)
+   but diverge on 35 of 544 parts (34 with `0`=`1`,`2`=`0`; 1 the reverse) — a real minority, not smoothed
+   into the majority reading, and not examined further here. Position 3 is `1` on the large majority of
+   almost every `category` value tried (structural, aero, fuel tank, pods, coupling, engine, propulsion,
+   payload, robotics) with no category standing out as the `0` case; position 4 shows a similar lack of a
+   clean split. Neither 3 nor 4 has a structural-correlation lead worth reporting as more than "no fact this
+   project has already decoded discriminates it."
+
+   **What this narrows, and what it doesn't.** A part's *presence of a stack or surface-attach node* is a
+   structural fact already fully decoded (§7.1); a strong one-sided correlation between that fact and one
+   `attachRules` position is evidence about what the position plausibly gates, at `[P]`. It is not proof:
+   correlation with "this part has the right kind of node to support capability X" is consistent with the
+   position *meaning* "supports X," but also with both being independent downstream consequences of the
+   part's design intent, with no causal or gating relationship between them at all. Settling which is true —
+   and positions 3 and 4 in any form — is exactly `05`'s behavioural-observation channel: compare parts that
+   differ in exactly one position and attempt the corresponding attachment in the editor. Still queued as
+   `Q-01-02`, not run.
 3. **`NODE` versus `node_stack_*`.** Whether these are alternative spellings of one concept, and which
    wins if both are present on one part.
 4. **Duplicate-key precedence.** For keys that are semantically single-valued yet appear twice — which
@@ -592,6 +625,11 @@ Reproducible against a stock install by the census script accompanying this docu
 | Key/value pairs at file root | 56 |
 | Values containing embedded tabs | 61 |
 | Empty values | 8 |
+| Parts carrying `attachRules` | 550 (544 five-value, 6 eight-value on `Wheel/LandingGear` parts) |
+| `attachRules` position 0 vs any `node_stack_*` present, agreement | 541 of 544 (99.4%) |
+| `attachRules` position 1 vs `node_attach` present, agreement | 526 of 544 (96.7%) |
+
+Reproduce the `attachRules` rows with `python3 format-docs/attachrulescorr.py <GameData-path>`.
 
 The zero-anomaly result (under a strict reading of ideal grammar) was the main correctness claim of early
 drafts: the rules in §2 and §3 are sufficient to parse the shipped corpus **once** §10.2–§10.3 reader
@@ -608,6 +646,12 @@ constructs.
 | §10.3 | New | Stock quirks beyond surplus `}` were unlisted; “zero anomalies” under-claimed warn-and-continue cases |
 | §10 / `.loadmeta` | Explicit depth-0 pairs | Table mentioned it; prose did not |
 | §12.2 empty values | Recommend `key = ` with one space | “Trailing spaces optional” left writers without a preferred form |
+
+### 11.2 Corrections (draft 5)
+
+| From | Change | Why earlier text failed |
+|---|---|---|
+| §9 item 2 | `attachRules` narrowed from "not inferable from the values alone" to a corpus-wide structural correlation, three of five positions | The earlier text checked whether the *values themselves* fixed the meaning (they don't) but never checked them against a structural fact this project had already separately decoded (attach-node presence, §7.1) — a correlation the data can supply even though full semantic confirmation still can't. |
 
 ---
 
@@ -795,10 +839,6 @@ rot, missionFlag, vesselType
 - `type` is `VAB` or `SPH` for stock ships folders.
 - Each `PART` starts with `part = <partName>_<persistentId>` and includes repeatable `link` / `attN`
   pairs — **order of `link` lines is the connectivity list** (§3.4).
-- The persistent id is delimited by `_`, so a catalogue type that itself contains `_` is written
-  with `.` in this token (`mk1pod_v2` → `mk1pod.v2_4294…`). Loaders must try the craft name and
-  the `'.' → '_'` form against the PART `name` table. Names that already use `.` as a namespace
-  (demo types) keep the dotted form as the first candidate.
 
 Empty values appear (e.g. `stateString = `, `moduleID = `) — emit when the in-memory model has empty
 string.

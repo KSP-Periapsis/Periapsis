@@ -504,8 +504,8 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
 | [x] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials. **Confirmed in the product repo**: `.mu`/config/craft parsing is corpus-validated (this workshop); a real stock part renders with real geometry, texture, and material in `PartsViewer`/`FreePlay` (`PartLoader`→`MeshConverter`→`TextureLoader`/`MaterialBuilder`), 515 tests passing |
-| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**. 015 (draw every part) is done. 016 (engine shrouds, gimbal, real thrust, exhaust) is a sketch. 017 (catalogue/attach) and 018 (staging + `.craft` write) remain sketches. |
-| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **Headless path already did this** (`tools/Headless`). **Interactive pad-to-orbit is now proven in FreePlay** (plan 011): parked on the real launch-site coordinate (or demo `+X` fallback), 6-hour home-body day, surface `ω × r` at liftoff, gravity turn with plan 010's controls, Ap/Pe overlay, time-warp. **Interactive landing is now proven in FreePlay** (plan 012): sim contact vs dry ground or sea level (no Unity collider), land vs crash from surface-relative speed, rails warp cannot tunnel, radar `alt` / sea-level `asl` overlay, landed craft co-rotate with the body. **Craft-focus camera uses radial-out up until periapsis is above that body's space line** (`atmTop` when present, otherwise 20 km when radius &lt; 400 km, 70 km for planet-scale bodies — not "has a parent", which would misfire on the home body), overridable with `V` through Auto / Surface / Orbit / Docking (navball can read the same frame later). **Close-up Factor is done (plan 013):** one camera, Factor log-lerps `1/6000`…`1` with zoom in metres, `M` express-lerps to orbit view; craft icons replace exaggeration; follow-ons (texture meridian, pad height vs mesh longitude) closed on the same branch. **Close-range terrain is done (plan 014):** local clipmap + space-centre 16-bit decal; 64-sub globe from ~100 km, rings below ~10 km. Full-planet LOD remains 006 Milestone 3. Next product work: M2 sketches 016–018 when wanted. |
+| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **not yet**: `.craft` document parsing, dry/wet-mass estimate, and attachment-node data exist (`data/Craft`, `data/Parts`), but there is no editor UI to assemble a craft interactively, and Unity's `PartVesselRenderer` currently renders only a vessel's root part, not a multi-part assembly. **Split into sketches (not ready to implement):** `docs/plans/015-multipart-vessel.md` (draw every part), `016-editor-catalogue-and-attach.md` (pick/snap/symmetry), `017-editor-staging-and-craft-io.md` (staging + `.craft` write/reload). 014 is done — these sketches are unblocked |
+| [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **Headless path already did this** (`tools/Headless`). **Interactive pad-to-orbit is now proven in FreePlay** (plan 011): parked on the real launch-site coordinate (or demo `+X` fallback), 6-hour home-body day, surface `ω × r` at liftoff, gravity turn with plan 010's controls, Ap/Pe overlay, time-warp. **Interactive landing is now proven in FreePlay** (plan 012): sim contact vs dry ground or sea level (no Unity collider), land vs crash from surface-relative speed, rails warp cannot tunnel, radar `alt` / sea-level `asl` overlay, landed craft co-rotate with the body. **Craft-focus camera uses radial-out up until periapsis is above that body's space line** (`atmTop` when present, otherwise 20 km when radius &lt; 400 km, 70 km for planet-scale bodies — not "has a parent", which would misfire on the home body), overridable with `V` through Auto / Surface / Orbit / Docking (navball can read the same frame later). **Close-up Factor is done (plan 013):** one camera, Factor log-lerps `1/6000`…`1` with zoom in metres, `M` express-lerps to orbit view; craft icons replace exaggeration; follow-ons (texture meridian, pad height vs mesh longitude) closed on the same branch. **Close-range terrain is done (plan 014):** local clipmap + space-centre 16-bit decal; 64-sub globe from ~100 km, rings below ~10 km. Full-planet LOD remains 006 Milestone 3. Next product work: M2 sketches 015–017 when wanted. |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
 | [ ] **M6** | Modding | Published API, working example mod, config patching |
@@ -672,7 +672,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
       orbit view. Follow-ons on the same branch: craft icons (no craft exaggeration),
       screen-fraction taper out to system range, planet orbits only at System, home-body
       texture meridian + pad height sampled at mesh longitude. Tests: 195 data + 392 sim.
-      **014 is done** — M2 sketches 015–018 are unblocked.
+      **014 is done** — M2 sketches 015–017 are unblocked.
 - [x] 28. **Close-range terrain (plan 014)** — **done.** Shared-vert rings below ~10 km,
       64-sub displaced globe from ~100 km, 16-bit launch-site decal in
       `BodyElevationSampler`. 32-sub globe retired for the flight camera. Full-planet
@@ -690,20 +690,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
       shroud (`[H]`, needs behavioural observation), and whether the named gimbal/shroud transforms exist in
       the corresponding `.mu` mesh — blocked on no tool in this project currently keeping `.mu` object-name
       strings (`18` §6), a small addition, not new reverse-engineering.
-- [x] 30. **Multipart vessel rendering (plan 015)** — **done.** Every part of a craft renders as a real
-      mesh in FreePlay, not just the root. Assembly→body frame mapping (+Y→+Z position, conjugation for
-      orientation) tested sim-side. `WorldVessel` carries per-part poses; staging tail-splits the assembly
-      and rebases each subset. `PartRegistry` clones per slot; `PartVesselRenderer` draws one child per
-      part. Player craft path via Inspector field (relative to install root).
-- [ ] 31. **Engine part rendering (plan 016)** — **sketch.** Shroud visibility (hide `ModuleJettison` meshes
-      when bottom node is occupied), gimbal animation (rotate `gimbalTransformName` within `gimbalRange`
-      cone), real engine thrust (replace 61.3 N fallback with stock `maxThrust` / `atmosphereCurve`), and
-      exhaust visual effect. Prerequisite: preserve `.mu` object names in the reader (currently discarded).
-      Informed by `18-engine-part-data.md`. **That prerequisite is now met on the research side** — item 32
-      closes the exact tooling gap this item names (`muprobe`'s new `xforms` mode keeps object names and
-      transforms) and item 32's §10.9 gives the orientation rule this plan needs: skip any per-part
-      correction and take thrust direction as the fixed part-local `(0,−1,0)`, not something to compute.
-- [x] 32. **Engine orientation from data alone** — `18` **§10** (draft 2), and the tooling gap item 29 left
+- [x] 30. **Engine orientation from data alone** — `18` **§10** (draft 2), and the tooling gap item 29 left
       open is closed. New `muprobe` mode `xforms` (`format-docs/muprobe/Xform.cs`) keeps per-object **names and
       transforms** while walking, plus `format-docs/enginethrustaxis.py` to join the `.cfg` and `.mu` sides.
       **Closed:** every `.cfg`-named thrust transform exists in the model (**56 of 56** resolvable engines;
@@ -772,3 +759,19 @@ The legitimate channel for everything the data files don't state. Runs continuou
       raw local-space vertices. `18` §10.9 item 7's "do not build anything on a composed rotation" is
       superseded; the trap it leaves behind is that **byte-exactness does not certify the tree**, so a reader
       that is 701/702 exact and still greedy will look right and be wrong.
+- [x]/[ ] 32. **`attachRules` narrowed by structural correlation, not closed** (`01` §9 item 2, draft 5;
+      relevant to `docs/plans/017-editor-catalogue-and-attach.md`'s own flagged blocker, `Q-01-02`). Across
+      all 544 five-value parts (550 total; 6 more are an 8-value form on `Wheel/LandingGear` parts, not
+      analysed), three of the five boolean positions correlate cleanly with attach-node presence already
+      fully decoded elsewhere (`01` §7.1): position 0 with having any `node_stack_*` (541/544, 99.4%
+      agreement), position 1 with having `node_attach` (526/544, 96.7%), position 2 also with `node_stack_*`
+      but less cleanly (508/544, 93.4%, and diverges from position 0 on 35 of 544 parts — a real minority,
+      not smoothed over). Positions 0 and 1 are independent of each other (co-occur on only 206 of 544),
+      consistent with gating two different capabilities. Positions 3 and 4 have **no** clean single-fact
+      correlation against anything checked, including `category`. **This is `[P]`, not `[C]`** — correlation
+      with a structural fact a part happens to also have is not behavioural proof of what a position *gates*;
+      settling that, and positions 3–4 in any form, still needs `Q-01-02`'s queued observation (`01` §9 item
+      2, `11-behavioural-observation.md`). What this changes practically: a temporary explicit rule for 017
+      can now cite three data-backed positions instead of guessing all five, per that plan's own "document a
+      temporary explicit rule" fallback. New `format-docs/attachrulescorr.py`, reproducible, no install path
+      hardcoded.
