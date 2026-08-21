@@ -775,3 +775,19 @@ The legitimate channel for everything the data files don't state. Runs continuou
       can now cite three data-backed positions instead of guessing all five, per that plan's own "document a
       temporary explicit rule" fallback. New `format-docs/attachrulescorr.py`, reproducible, no install path
       hardcoded.
+- [x] 33. **Symmetry has a real stored representation after all** (`01` **§12.6.1**, draft 5). Corrects an
+      assumption already checked into a Periapsis plan sketch ("symmetry is an editor-authoring concept, not
+      a stored data format") — checked directly against the 59 stock `Ships/**/*.craft` files (2,578 `PART`
+      blocks) and it's only half right. Final part poses genuinely need no symmetry-aware decode (position/
+      rotation are independent per-part values, §3.4), but **group membership is persisted, and the original
+      game re-derives it from the file rather than re-detecting geometric symmetry**: `sym = <partName>_<id>`
+      lines form a fully-connected reference set naming every *other* member of the group (1,834 of 2,578
+      parts carry at least one; line counts are always `N−1` for a plausible symmetry count — 1478 pairs,
+      280 groups of 4, 48 of 3, 16 of 8, 12 of 6). `symMethod` (`Mirror`/`Radial`) is on every part, grouped
+      or not (744 ungrouped parts still carry one) — it's the last-used tool setting, not proof of an active
+      group, a distinction worth stating because it's easy to read backwards. `mir` (7 of 2,578 non-default)
+      is recorded but held at `[H]` — it doesn't track `symMethod == Mirror`, so it isn't simply "this is a
+      mirror instance." Practical consequence for 017b: a symmetry feature that only writes final poses will
+      render correctly once but silently lose group editability on any craft loaded from — or intended to
+      remain compatible with — the stock format; §12.6.1 spells out what a writer needs to preserve. New
+      `format-docs/craftsymmetrycensus.py`, reproducible, no install path hardcoded.

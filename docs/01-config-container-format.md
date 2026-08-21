@@ -7,7 +7,9 @@ reader tolerances for authored mistakes expanded in §10.2–§10.3 after a clea
 **Draft 5** narrows §9 item 2 (`attachRules`) from "not inferable from the values alone" to a structural
 correlation across all 544 five-value parts — three of the five positions correlate cleanly with attach-node
 presence, two do not — recorded at `[P]`, since correlation with a structural fact is not behavioural
-confirmation of what a position *gates*.
+confirmation of what a position *gates*. **Draft 5 also adds §12.6.1**: `.craft`-only symmetry keys
+(`symMethod`, `sym`, `mir`) are real, corpus-validated, and were previously undocumented — corrects an
+assumption made elsewhere (a Periapsis plan sketch) that symmetry has no stored representation at all.
 **Derived from:** the shipped data files only — `GameData/**/*.cfg` (753 files), `**/*.craft` (220),
 `saves/**/*.sfs` (75), `.loadmeta` files under the install, plus stock `Ships/**/*.craft` and
 `saves/scenarios/*.sfs` formatting censuses for §12. Steam build 03190. Draft 4 also incorporates
@@ -843,6 +845,59 @@ rot, missionFlag, vesselType
 Empty values appear (e.g. `stateString = `, `moduleID = `) — emit when the in-memory model has empty
 string.
 
+#### 12.6.1 Symmetry keys **[C for structure and cardinality; `[H]` for `mir`]**
+
+Three `.craft`-only `PART` keys record symmetry, corpus-wide across the 59 stock `Ships/**/*.craft` files
+(2,578 `PART` blocks) — none of the three appears in a `GameData` `.cfg` `PART` definition, since symmetry
+is editor session state, not a part's own catalogue data:
+
+```
+symMethod = Mirror | Radial     -- present on every PART, 2,578 of 2,578, no other value observed
+sym       = <partName>_<id>     -- zero or more per PART; each line names one OTHER part in the same group
+mir       = 1,1,1 | 1,1,-1      -- present on every PART; 2,571 of 2,578 are 1,1,1
+```
+
+**`symMethod` is not proof of group membership — it is closer to "last symmetry tool selected."** 744 of
+2,578 parts carry **zero** `sym` lines (not in any group by the test below) yet still carry a `symMethod`
+value (421 `Radial`, 323 `Mirror`) — confirming the field persists per-part regardless of whether that part
+currently has any symmetric siblings.
+
+**`sym` is the actual group-membership signal, and it is a fully-connected reference set, not a
+leader/follower pointer.** A part with `sym` lines names every *other* member of its own symmetry group,
+one line each — not a single "root" part. Confirmed directly: in `Ships/SPH/Aeris 3A.craft`, part
+`R8winglet_4294820038` carries `sym = R8winglet_4294820000` and that named part carries `sym =
+R8winglet_4294820038` back; every mirror pair checked is symmetric this way. Corpus-wide line-count
+distribution on the 1,834 of 2,578 parts that carry at least one `sym` line:
+
+| `sym` lines on a part | Count | Implied group size (member + N others) |
+|---|---|---|
+| 1 | 1,478 | 2 (a mirror pair) |
+| 2 | 48 | 3 |
+| 3 | 280 | 4 |
+| 5 | 12 | 6 |
+| 7 | 16 | 8 |
+
+Every count is `N − 1` for a plausible stock symmetry count `N` (2, 3, 4, 6, 8), and no count falls outside
+that pattern — consistent with "list every other member," not a chain or a count field. Largest instance
+found: an 8-way radially-symmetric part (`solarPanels5_4294459998` in `Ships/SPH/Crater Crawler.craft`, 7
+`sym` lines). `symMethod` on grouped parts is 1,152 `Mirror` / 682 `Radial` — both mechanisms are genuinely
+represented, not just declared.
+
+**`mir` is observed, not decoded — `[H]`.** Only 7 of 2,578 parts carry `1,1,-1` rather than `1,1,1`, which
+does not track `symMethod == Mirror` (1,475 parts) at all, so it is not "this part is a mirror instance."
+Plausibly a per-axis authored mirror flag independent of the symmetry-tool bookkeeping above (e.g. a
+part deliberately flipped once, unrelated to whether it currently has symmetric siblings), but that is a
+hypothesis about *meaning*, not a structural claim, and nothing here forces a reader to interpret it before
+round-tripping the literal value.
+
+**Practical consequence for an editor/writer**, since this is exactly what motivated the check: a symmetry
+tool that reads a stock craft and drops `sym`/`symMethod` on the floor will still render every part in its
+saved pose (position/rotation are independent, baked-in values per §3.4's node data, not derived from
+symmetry at load time) but will lose the *editability* of the group — the original game re-derives "these N
+parts move together" from `sym`, not from re-detecting geometric symmetry after the fact. A writer that
+wants stock craft to remain editable as symmetry groups after a Periapsis round-trip needs to preserve
+`sym`'s fully-connected reference set exactly as read, not merely reproduce final part poses.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |
@@ -854,6 +909,7 @@ string.
 | W5 | Duplicate keys survive | N `link` / `attN` / `key` lines remain N in order |
 | W6 | Depth | writer accepts depth ≥ 9 without truncation |
 | W7 | Malformed stock tolerance is **reader-only** | writer must emit balanced braces; do not emit surplus `}` |
+| W8 | Symmetry keys survive (§12.6.1) | every `sym` line on every part in a group present after round-trip, not just final poses |
 
 **Optional interoperability test (behavioural, not pure format):** reference install loads a minimal
 Periapsis-written quicksave — procedure belongs in an observation record (§6 of the project plan).
