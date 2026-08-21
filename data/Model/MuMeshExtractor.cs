@@ -30,17 +30,30 @@ public static class MuMeshExtractor
         var meshes = new List<MeshData>();
         var materials = new List<MaterialData>();
         var textures = new List<string>();
+        float[]? rootScale = null;
+        float[]? rootRotation = null;
+        ObjectNode? rootObject = null;
 
         // Root object
-        if (!TryReadObject(r, version, meshes, depth: 0, out var err))
+        if (!TryReadObjectNode(r, version, meshes, depth: 0, out rootObject, out var err))
             throw new InvalidDataException(err ?? "root object failed");
+
+        // Extract root scale and rotation from the root object for backward compatibility
+        if (rootObject != null)
+        {
+            rootScale = rootObject.Scale;
+            rootRotation = rootObject.Rotation;
+        }
 
         while (!r.Eof)
         {
+            // §8.9: recognise naked (un-prefixed) valid object headers at the file level too.
             if (LooksLikeObjectHeader(r))
             {
-                if (!TryReadObject(r, version, meshes, depth: 1, out err))
+                if (!TryReadObjectNode(r, version, meshes, depth: 1, out var siblingObject, out err))
                     throw new InvalidDataException(err ?? "object failed");
+                // Note: sibling objects at file level are not added to rootObject.Children
+                // They are separate top-level objects (rare in practice)
                 continue;
             }
 
@@ -50,8 +63,9 @@ public static class MuMeshExtractor
             if (tag == 0)
             {
                 r.ReadUInt32();
-                if (!TryReadObject(r, version, meshes, depth: 1, out err))
+                if (!TryReadObjectNode(r, version, meshes, depth: 1, out var tag0Object, out err))
                     throw new InvalidDataException(err ?? "tag-0 object failed");
+                // Note: tag-0 objects at file level are not added to rootObject.Children
                 continue;
             }
 
@@ -75,7 +89,7 @@ public static class MuMeshExtractor
             break;
         }
 
-        return new ModelExtract(modelName, version, meshes, materials, textures);
+        return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject);
     }
 
     /// <summary>
@@ -84,7 +98,7 @@ public static class MuMeshExtractor
     /// </summary>
     public static MeshData ParseMeshPayload(MuBinaryReader r)
     {
-        if (!TryReadMeshPayload(r, out var mesh, out var error) || mesh is null)
+        if (!TryReadMeshPayload(r, null, out var mesh, out var error) || mesh is null)
             throw new InvalidDataException(error ?? "mesh payload failed");
         return mesh;
     }
@@ -126,14 +140,16 @@ public static class MuMeshExtractor
         return ms.ToArray();
     }
 
-    private static bool TryReadObject(
+    private static bool TryReadObjectNode(
         MuBinaryReader r,
         uint version,
-        List<MeshData> meshes,
+        List<MeshData> allMeshes,
         int depth,
+        out ObjectNode? node,
         out string? error)
     {
         error = null;
+        node = null;
         if (depth > 256)
         {
             error = "object nesting depth exceeded";
@@ -142,33 +158,55 @@ public static class MuMeshExtractor
 
         try
         {
-            _ = r.ReadString();
-            if (!TrySkipTransform(r, out error))
+            var objectName = r.ReadString();
+            if (!TryReadTransform(r, out var position, out var rotation, out var scale, out error))
                 return false;
+
+            var objectMeshes = new List<MeshData>();
+            var children = new List<ObjectNode>();
 
             uint lastVc = 0;
             var haveMesh = false;
 
             while (!r.Eof)
             {
+                // §8.9: recognise naked (un-prefixed) valid object headers as well as tag-0 children.
                 if (LooksLikeObjectHeader(r))
                 {
-                    if (!TryReadObject(r, version, meshes, depth + 1, out error))
+                    if (!TryReadObjectNode(r, version, allMeshes, depth + 1, out var childNode, out error))
                         return false;
+                    if (childNode != null)
+                        children.Add(childNode);
                     continue;
                 }
 
                 if (!r.TryPeekUInt32(out var tag))
                     break;
+
+                // §8.9.1: tag 1 is the object close marker
+                if (tag == 1)
+                {
+                    r.ReadUInt32();
+                    break;
+                }
+
                 if (tag is 10 or 12)
-                    return true;
+                    break;
 
                 if (!IsKnownObjectChunkTag(tag))
-                    return true;
+                    break;
 
-                if (!TryReadChunk(r, tag, version, meshes, ref lastVc, ref haveMesh, depth, out error))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, ref lastVc, ref haveMesh, depth, objectName, children, out error))
                     return false;
             }
+
+            node = new ObjectNode(
+                objectName ?? "",
+                position ?? new float[3],
+                rotation ?? new float[4],
+                scale ?? new float[] { 1, 1, 1 },
+                objectMeshes,
+                children);
 
             return true;
         }
@@ -182,14 +220,21 @@ public static class MuMeshExtractor
     private static bool IsKnownObjectChunkTag(uint tag) =>
         tag is 0 or 1 or 2 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
 
-    private static bool TryReadChunk(
+    /// <summary>
+    /// Read a chunk and add meshes to the object-specific list, children to the children list.
+    /// Also adds meshes to the global list for backward compatibility.
+    /// </summary>
+    private static bool TryReadChunkForNode(
         MuBinaryReader r,
         uint tag,
         uint version,
-        List<MeshData> meshes,
+        List<MeshData> allMeshes,
+        List<MeshData> objectMeshes,
         ref uint lastVc,
         ref bool haveMesh,
         int depth,
+        string objectName,
+        List<ObjectNode> children,
         out string? error)
     {
         error = null;
@@ -197,7 +242,11 @@ public static class MuMeshExtractor
         {
             case 0:
                 r.ReadUInt32();
-                return TryReadObject(r, version, meshes, depth + 1, out error);
+                if (!TryReadObjectNode(r, version, allMeshes, depth + 1, out var childNode, out error))
+                    return false;
+                if (childNode != null)
+                    children.Add(childNode);
+                return true;
             case 1:
             case 22:
                 r.ReadUInt32();
@@ -237,9 +286,10 @@ public static class MuMeshExtractor
                 return true;
             case 7:
                 r.ReadUInt32();
-                if (!TryReadMeshPayload(r, out var m7, out error) || m7 is null)
+                if (!TryReadMeshPayload(r, objectName, out var m7, out error) || m7 is null)
                     return false;
-                meshes.Add(m7);
+                allMeshes.Add(m7);
+                objectMeshes.Add(m7);
                 lastVc = (uint)m7.VertexCount;
                 haveMesh = true;
                 return true;
@@ -252,9 +302,10 @@ public static class MuMeshExtractor
                 }
                 r.ReadByte();
                 r.ReadByte();
-                if (!TryReadMeshPayload(r, out var m25, out error) || m25 is null)
+                if (!TryReadMeshPayload(r, objectName, out var m25, out error) || m25 is null)
                     return false;
-                meshes.Add(m25);
+                allMeshes.Add(m25);
+                objectMeshes.Add(m25);
                 lastVc = (uint)m25.VertexCount;
                 haveMesh = true;
                 return true;
@@ -272,8 +323,11 @@ public static class MuMeshExtractor
                 return true;
             case 9:
                 r.ReadUInt32();
-                if (!TryReadSkinnedMesh(r, meshes, out var vc9, out error))
+                if (!TryReadSkinnedMesh(r, allMeshes, objectName, out var vc9, out error))
                     return false;
+                // Also add to objectMeshes (TryReadSkinnedMesh adds to allMeshes)
+                if (allMeshes.Count > 0)
+                    objectMeshes.Add(allMeshes[allMeshes.Count - 1]);
                 lastVc = vc9;
                 haveMesh = true;
                 return true;
@@ -283,7 +337,7 @@ public static class MuMeshExtractor
         }
     }
 
-    private static bool TryReadMeshPayload(MuBinaryReader r, out MeshData? mesh, out string? error)
+    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, out MeshData? mesh, out string? error)
     {
         error = null;
         mesh = null;
@@ -395,7 +449,7 @@ public static class MuMeshExtractor
             submeshes.Add(new SubmeshData(indices));
         }
 
-        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1);
+        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName);
         return true;
     }
 
@@ -410,6 +464,7 @@ public static class MuMeshExtractor
     private static bool TryReadSkinnedMesh(
         MuBinaryReader r,
         List<MeshData> meshes,
+        string? objectName,
         out uint vertexCount,
         out string? error)
     {
@@ -425,7 +480,7 @@ public static class MuMeshExtractor
                 _ = r.ReadString();
 
             // After bone names: same mesh stream as tag 7 (starts with 13)
-            if (!TryReadMeshPayload(r, out var mesh, out error) || mesh is null)
+            if (!TryReadMeshPayload(r, objectName, out var mesh, out error) || mesh is null)
                 return false;
             // Skinned mesh may have already consumed bone weight sub-tag 20 inside payload
             meshes.Add(mesh);
@@ -598,17 +653,27 @@ public static class MuMeshExtractor
         return true;
     }
 
-    private static bool TrySkipTransform(MuBinaryReader r, out string? error)
+    private static bool TryReadTransform(MuBinaryReader r, out float[]? position, out float[]? rotation, out float[]? scale, out string? error)
     {
         error = null;
+        position = null;
+        rotation = null;
+        scale = null;
         if (r.Remaining < 40)
         {
             error = "transform truncated";
             return false;
         }
 
+        // Transform is 10 floats: position (3) + rotation (4) + scale (3)
+        var floats = new float[10];
         for (var i = 0; i < 10; i++)
-            r.ReadSingle();
+            floats[i] = r.ReadSingle();
+
+        // Capture position (floats 0-2), rotation (floats 3-6, quaternion xyzw), and scale (floats 7-9)
+        position = new[] { floats[0], floats[1], floats[2] };
+        rotation = new[] { floats[3], floats[4], floats[5], floats[6] };
+        scale = new[] { floats[7], floats[8], floats[9] };
 
         var after10 = r.Position;
         var score10 = ScoreContinuation(r, after10);

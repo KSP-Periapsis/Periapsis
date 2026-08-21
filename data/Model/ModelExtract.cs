@@ -20,7 +20,9 @@ public sealed class MeshData
         float[]? normals = null,
         float[]? tangents = null,
         float[]? uv0 = null,
-        float[]? uv1 = null)
+        float[]? uv1 = null,
+        string? name = null,
+        int[]? materialIndices = null)
     {
         Positions = positions ?? throw new ArgumentNullException(nameof(positions));
         Submeshes = submeshes ?? throw new ArgumentNullException(nameof(submeshes));
@@ -28,6 +30,8 @@ public sealed class MeshData
         Tangents = tangents;
         Uv0 = uv0;
         Uv1 = uv1;
+        Name = name;
+        MaterialIndices = materialIndices;
     }
 
     /// <summary>Interleaved xyz (length = vertexCount × 3).</summary>
@@ -39,8 +43,59 @@ public sealed class MeshData
     public float[]? Uv1 { get; }
     public IReadOnlyList<SubmeshData> Submeshes { get; }
 
+    /// <summary>Name of the .mu object that contains this mesh (docs/02 §4).</summary>
+    public string? Name { get; }
+
+    /// <summary>
+    /// Material indices from tag 8 (renderer) that this mesh uses (docs/02 §8.8).
+    /// Null when not captured. Used to assign correct materials to each mesh in the hierarchy.
+    /// </summary>
+    public int[]? MaterialIndices { get; }
+
     public int VertexCount => Positions.Length / 3;
     public int IndexCount => Submeshes.Sum(s => s.Indices.Length);
+}
+
+/// <summary>
+/// Represents an object in the .mu hierarchy with its local transform and meshes.
+/// Docs 02 §4, §8.9: each object has a name, transform (position, rotation, scale),
+/// and zero or more mesh chunks.
+/// </summary>
+public sealed class ObjectNode
+{
+    public ObjectNode(
+        string name,
+        float[] position,
+        float[] rotation,
+        float[] scale,
+        IReadOnlyList<MeshData> meshes,
+        IReadOnlyList<ObjectNode> children)
+    {
+        Name = name ?? throw new ArgumentNullException(nameof(name));
+        Position = position ?? throw new ArgumentNullException(nameof(position));
+        Rotation = rotation ?? throw new ArgumentNullException(nameof(rotation));
+        Scale = scale ?? throw new ArgumentNullException(nameof(scale));
+        Meshes = meshes ?? Array.Empty<MeshData>();
+        Children = children ?? Array.Empty<ObjectNode>();
+    }
+
+    /// <summary>Object name from the .mu file.</summary>
+    public string Name { get; }
+
+    /// <summary>Local position (xyz, 3 floats).</summary>
+    public float[] Position { get; }
+
+    /// <summary>Local rotation (quaternion xyzw, 4 floats).</summary>
+    public float[] Rotation { get; }
+
+    /// <summary>Local scale (xyz, 3 floats).</summary>
+    public float[] Scale { get; }
+
+    /// <summary>Mesh chunks belonging to this object.</summary>
+    public IReadOnlyList<MeshData> Meshes { get; }
+
+    /// <summary>Child objects in the hierarchy.</summary>
+    public IReadOnlyList<ObjectNode> Children { get; }
 }
 
 /// <summary>Material property kinds from docs/02 §7.1 type tags.</summary>
@@ -109,7 +164,7 @@ public sealed class MaterialData
     }
 }
 
-/// <summary>Extracted model: meshes, materials, texture table strings.</summary>
+/// <summary>Extracted model: meshes, materials, texture table strings, and object hierarchy.</summary>
 public sealed class ModelExtract
 {
     public ModelExtract(
@@ -117,13 +172,19 @@ public sealed class ModelExtract
         uint version,
         IReadOnlyList<MeshData> meshes,
         IReadOnlyList<MaterialData> materials,
-        IReadOnlyList<string> textureRefs)
+        IReadOnlyList<string> textureRefs,
+        float[]? rootScale = null,
+        float[]? rootRotation = null,
+        ObjectNode? rootObject = null)
     {
         ModelName = modelName;
         Version = version;
         Meshes = meshes ?? Array.Empty<MeshData>();
         Materials = materials ?? Array.Empty<MaterialData>();
         TextureRefs = textureRefs ?? Array.Empty<string>();
+        RootScale = rootScale;
+        RootRotation = rootRotation;
+        RootObject = rootObject;
     }
 
     public string? ModelName { get; }
@@ -132,6 +193,24 @@ public sealed class ModelExtract
     public IReadOnlyList<MaterialData> Materials { get; }
     /// <summary>Raw texture table filenames (order = index).</summary>
     public IReadOnlyList<string> TextureRefs { get; }
+
+    /// <summary>
+    /// Root object's local scale from the .mu transform (xyz, 3 floats).
+    /// Null when not captured (legacy extracts). Most parts have (1,1,1).
+    /// </summary>
+    public float[]? RootScale { get; }
+
+    /// <summary>
+    /// Root object's local rotation from the .mu transform (quaternion xyzw, 4 floats).
+    /// Null when not captured (legacy extracts). Aligns mesh with part coordinate system.
+    /// </summary>
+    public float[]? RootRotation { get; }
+
+    /// <summary>
+    /// Root object node in the hierarchy, with per-object transforms and child objects.
+    /// Null for legacy extracts. Use this to build the proper Unity hierarchy with per-object transforms.
+    /// </summary>
+    public ObjectNode? RootObject { get; }
 
     public int TotalVertices => Meshes.Sum(m => m.VertexCount);
     public int TotalIndices => Meshes.Sum(m => m.IndexCount);

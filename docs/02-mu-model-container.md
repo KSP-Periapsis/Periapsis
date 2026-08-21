@@ -1,12 +1,18 @@
 # The `.mu` Model Container Format
 
-**Status:** draft 9 — every chunk type in the corpus is decoded; object chunk-list termination (§8.9) plus
-mesh-layout corrections from a clean-room reimplementation (§8.2, §8.5, G10–G12) yield **701 of 702 files
-(99.9%) byte-exact** under that reader (was 690/702 under the earlier muprobe residual set). Container
+**Status:** draft 10 — every chunk type in the corpus is decoded, and the **object hierarchy's shape is now
+established, not just its byte extent**: tag 1 is the object close marker (§8.9.1), which settles the
+parent/child attachment rule §8.9 could only guess at. Byte-exactness is unchanged at **701 of 702 files
+(99.9%)** — the close-marker rule consumes identical bytes, which is exactly why settling it required
+oracles outside byte consumption. Two byte-neutral chunk-sizing errors were corrected on the way (tag-2
+trailer §8.10, zero-material tag 8 §8.8.1), and with them the "naked object header" construct earlier drafts
+described **does not exist**: all 6,296 objects in the corpus are introduced by a tag-0 marker. Container
 framing, header, materials, textures, meshes, animation, skinning and per-vertex arrays all confirmed; tag 8
-is variable-length (§8.8.1). File-level **tag 12 is optional** (§5.4). Outstanding: **one** residual file
-(`decouplerRadialHDM.mu`, 28-byte gap — §8.9); true parent/child depth for naked continuations still
-spot-checked not proven; 13 old shader indices unmapped; tag 8 flag semantics and mesh-header `13` unknown.
+is variable-length (§8.8.1); file-level **tag 12 is optional** (§5.4). Outstanding: **one** residual file
+(`decouplerRadialHDM.mu`, 28-byte gap — §8.9); 62 animation paths in 6 files (5 of them skinned) still
+disagree with the hierarchy at immediate-child strictness; the 11th transform float's meaning, which leaves a
+scale-axis ambiguity on 182 objects (§10 item 5); 13 old shader indices unmapped; tag 8 flag semantics and
+mesh-header `13` unknown.
 **Derived from:** the shipped binary model files only (`GameData/**/*.mu`, 702 files, Steam build 03190).
 Draft 9 mesh corrections (multi-submesh index markers, mesh sub-tag 20 = bone-weight payload, zero-vertex
 sub-tag 20) were independently rediscovered by a clean-room implementer using only prior drafts of this
@@ -220,8 +226,8 @@ The tag vocabulary visible in *this* position is a single set: **0, 1, 2, 7, 9, 
 **⚠ That is a lower bound, not an enumeration.** This scan only samples the tag immediately following a
 tag-24 chunk. Tags **8**, **22** and **32** exist and were missed by it entirely, because they only ever
 appear *after another chunk* — tag 22 follows a mesh in 2097 objects, and tag 8 (the renderer) follows tag 22. Any tag reachable only mid-object is
-invisible to a scan anchored on one position, so the complete enumeration will come from the exhaustive
-loader (§10 item 2), not from this table.
+invisible to a scan anchored on one position, so the complete enumeration comes from the exhaustive
+recursive walk of §8.9 / §8.9.1, not from this table.
 
 **What the version field actually selects is payload layout, not tag identity.** The one confirmed instance
 is the material record (§7): versions 0–3 encode the shader as an integer index, versions 4–5 as a name
@@ -566,7 +572,7 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | Tag | Size | Content |
 |---|---|---|
 | 0 | 4 | child-object marker; an object record follows |
-| 1 | 4 | payload-less marker |
+| 1 | 4 | **object close marker** — ends the current object's chunk list (§8.9.1); no payload |
 | 22 | 4 | payload-less marker |
 | 8 | variable | **renderer** — see §8.8.1, corrects an earlier draft's fixed-14-byte claim |
 | 24 | variable | tag string + layer `uint32` (§5.1) |
@@ -611,8 +617,33 @@ built from the dominant case only and silently mis-sizes two real, rare variants
   byte  N         material-index count
   byte, byte      two more flag/padding bytes, always seen as (0,0) so far
   case N >= 1:  N x uint32   material indices — chunk size = 10 + 4N
-  case N == 0:  6 bytes, constant "00 00 01 00 00 00" so far — chunk size = 16, not 10
+  case N == 0:  2 bytes                     — chunk size = 12   (see the correction below)
 ```
+
+**Correction to the `N == 0` row, and the "constant 6-byte tail" that motivated it [C].** This section
+originally read the `N == 0` variant as **16 bytes**, on the evidence of a "constant 6-byte tail
+`00 00 01 00 00 00`" measured as the distance to the independently-located next object header. **The tail is
+not constant and it is not six bytes.** It is **two** bytes, and the four after them are the *next chunk
+tag word*:
+
+| Observed 6-byte tail | Correct reading |
+|---|---|
+| `00 00` `01 00 00 00` | 2-byte tail, then tag **1** — an object close marker (§8.9.1) |
+| `00 00` `00 00 00 00` | 2-byte tail, then tag **0** — a child-object marker |
+
+The second form is what falsifies the old reading: `Squad/Parts/Utility/ladderTelescopic/model.mu` (format
+version 0) has `08 00 00 00 | 01 00 00 | 00 00 00 | 00 00 00 00 | 0B "Cylinder001"` at byte 22999 — six
+zero bytes, not `00 00 01 00 00 00`. Under the 12-byte reading the word at +12 is `0` and the object record
+`Cylinder001` follows it as an ordinary tag-0 child; under the 16-byte reading that marker is swallowed and
+the object appears "naked" (§8.9 point 2).
+
+**Total bytes consumed are identical either way**, which is exactly why the error survived: the measurement
+that produced "16" was a distance to the next header, and a distance cannot tell a chunk's own tail from a
+marker that follows it. The failure mode generalises and it bit twice — see the same correction applied to
+the tag-2 trailer in §8.10. **Falsification test actually run:** applying `size = 12` when `N == 0`
+across all 702 files leaves whole-file byte-exactness at **701 of 702** (no regression) and takes the count
+of un-prefixed "naked" object headers corpus-wide from **8 to 0** (`parenting` mode; the other 149 were the
+tag-2 trailer).
 
 **N is overwhelmingly 1** — 2435 of 2436 renderer chunks reachable by the simple per-object-span scan used
 for the rest of this table. **Exactly one is N=2** (`Squad/Parts/CompoundParts/strutConnector/model.mu`),
@@ -653,12 +684,47 @@ the older validation loop never needed to look past a single renderer chunk in i
       uint32  keyCount
       keyCount × 5 floats                  time, value, inSlope, outSlope, tangentMode
   string  default clip name                MAY BE EMPTY
-  uint32
-  byte
+  byte                                     one byte — see the correction below
 ```
+
+**Correction: the trailer is one byte, not `uint32` + `byte` [C — corrects this section].** Earlier drafts
+read the trailer as `string; uint32; byte` (5 bytes after the string). Measured directly on every tag-2 chunk
+the walk reaches (`t2trail` mode, 161 chunks): the value in that "uint32" position is not a field at all —
+it is the **next chunk tag word**, and the real trailer is a single byte.
+
+| Reading | What the next 4-byte token reads as, over 161 chunks |
+|---|---|
+| `string; uint32; byte` (old) | "naked" object header ×149, tag 1 ×7, tag 0 ×5 |
+| `string; byte` (new) | **tag 0 ×149, tag 1 ×12 — a valid chunk tag in 161 of 161** |
+
+The two readings consume the same total bytes whenever a 4-byte tag word follows, which is why the old one
+survived corpus-wide byte-exactness testing. The arithmetic also cross-checks: the old "uint32" took the
+values 1 (×80), 0 (×69), 256 (×11), 257 (×1), and those are exactly
+`trailerByte + 256 × nextTagWord` for `trailerByte ∈ {0,1}` and `nextTagWord ∈ {0,1}` — a misalignment
+signature, in the same family as the one §8.7 records for tag 25. **This is where 149 of the 157 "naked"
+object headers of §8.9 came from**; the other 8 came from the tag-8 `N == 0` mis-sizing corrected in §8.8.1.
+With both fixed, the naked-header construct does not occur anywhere in the corpus.
 
 **140 of 144 chunks parse exactly** under this layout, with zero landing in the wrong place. The 4 failures
 are unexamined structural outliers.
+
+**Correction: the 4 failures were not structural outliers — they were an unstated constraint in the reader.
+`keyCount` may legitimately be 0.** `muprobe`'s shared tag-2 parser rejects a curve whose `keyCount` reads
+zero (`if (keys == 0) return -1`), on the unexamined assumption that an animation curve always has at least
+one keyframe. Accepting a zero-key curve — and consuming nothing for it — makes those 4 chunks parse, and the
+falsification test is at whole-file level rather than chunk level: three stock files that were previously not
+byte-exact (`Squad/Parts/Engine/jetEngines/turboJet.mu`,
+`Squad/Parts/Engine/rapierEngine/rapier.mu`, `Squad/zDeprecated/Parts/Engine/liquidEngineLV-909_v1/model.mu`,
+plus `Squad/Parts/Aero/circularIntake/ConeIntake.mu`) consume **exactly** to the object-tree end once the
+constraint is dropped, and no previously-exact file regresses. The failure mode is the one §8.2.1 already
+warns about in a different guise: a plausibility check invented by the reader, not read off the data, that
+silently rejects valid input. The `xforms` mode (`18-engine-part-data.md` §10.1) implements the relaxed
+form; `walk` still carries the original, so the two disagree by exactly these four chunks.
+
+One further observation from the same files, recorded because it contradicts a claim above: the seven-`uint32`
+clip metadata block is **not** zero throughout the corpus. In `rapier.mu` the last of the seven reads `1`.
+Nothing depends on the value — it is skipped — but "zero throughout the corpus" was an over-claim from a
+narrower sample.
 
 Keyframes are the classic five-field Unity form — `tangentMode` as a trailing int alongside the two slopes.
 Clip names read unambiguously as animation clips (`IntakeCircularHeat`, `InflatableHS`, `Deploy`,
@@ -689,6 +755,18 @@ it was not a header at all, just the start of a uniform `-1` array.
 
 Note the size depends on state from a *sibling* chunk, so a parser must carry the current object's vertex
 count forward. That is the only cross-chunk dependency found in the format.
+
+**Corollary that both muprobe and an earlier reading missed: when the sibling mesh has `vertexCount = 0`, a
+tag-32 chunk is the tag word alone (4 bytes) — not a parse failure.** `walk`'s table treats
+`LastVertexCount == 0` as "no mesh seen, cannot size this chunk" and stops. That is right when no mesh
+preceded, and wrong for the zero-vertex stub meshes §8.2.2 already documents. Falsification test, again at
+whole-file level: applying `size = 4 + 4 × vertexCount` unconditionally takes
+`Squad/Parts/Utility/mk3CargoBay/ramp.mu`,
+`SquadExpansion/Serenity/Parts/Science/RobotArmScanner/Assets/ROCArm_02.mu` and
+`Squad/Spaces/mk2CockpitStandardInternal/model.mu` from non-exact to byte-exact, with no regressions —
+raising the walker used by the `xforms` mode to **701 of 702**, the same figure and the same single residual
+(`decouplerRadialHDM/model.mu`) as the independent clean-room reader of draft 9. Two readers converging on the
+same count and the same residual from different code is the strongest available check on §8's chunk table.
 
 Note this reassigns a guess from earlier drafts: **tag 2 is the animation carrier, not tag 9.**
 
@@ -773,23 +851,39 @@ non-root objects, not just before the very first (root) object as the "1851" fig
 **The actual mechanism, established by direct byte inspection and confirmed corpus-wide:**
 
 1. **Tag 0 introduces a nested child**, exactly as before — its payload is a complete object record.
-2. **An object can also begin with no marker at all.** A valid object header (name string, then a
-   transform whose floats are all finite and whose quaternion components lie in [-1.01, 1.01], then chunk
-   `24`) can appear directly in the byte stream wherever a chunk tag was expected, with **no preceding tag-0
-   word**. Confirmed directly: the object named `Base` in `mediumDishAntenna.mu` (real header located
-   independently at byte 32526) begins immediately after the tail of an unrelated animation (tag-2) chunk,
-   with zero tag-0 words anywhere before it. The object named `capsule` in `GenericSpace3/model.mu` is a
-   second, independent confirmation of the same pattern.
-3. **Some object records carry one extra trailing `float` before their tag-24 chunk** — an 11th value after
-   the normal 10-float transform, always seen so far as exactly `1.0`, whose purpose is not yet identified.
-   This is not exclusive to the root object. A parser must check adaptively: if the bytes 40 past the name
-   don't read as literal `24`, check 44 past instead.
+2. ~~**An object can also begin with no marker at all.**~~ **Retracted [C].** Earlier drafts of this
+   section reported an "un-prefixed (naked) object header" construct: a valid object header appearing where
+   a chunk tag was expected, with no preceding tag-0 word, on the evidence of `Base` in
+   `mediumDishAntenna.mu` and `capsule` in `GenericSpace3/model.mu`. **There is no such construct.** All 157
+   instances were the reader swallowing the tag-0 word that introduces the object, because two chunk sizes
+   were measured as *distances to the next object header* rather than derived from the chunk's own layout:
+   the tag-2 animation trailer (149 instances — §8.10) and the tag-8 zero-material renderer variant (8
+   instances — §8.8.1). With both corrected, **every object in all 702 files is introduced by a tag-0
+   marker, 0 naked headers corpus-wide**, and whole-file byte-exactness is unchanged at 701 of 702.
+   *Why the earlier reasoning failed:* a chunk sized by "how far is it to the next thing I can locate
+   independently" is guaranteed to be right about the distance and can be wrong about the boundary, and the
+   error is invisible to every byte-consumption test. The naked-header rule was a real fix to a real
+   symptom, applied one level too late — the symptom's cause was upstream, in the sizing.
+   A reader that keeps the tolerant header test as a *fallback* loses nothing; a reader that relies on it is
+   hiding a sizing bug.
+3. **Some object records carry one extra `float` between the transform and the following chunk** — an 11th
+   value after the normal 10-float transform. Earlier drafts described it as "always seen so far as exactly
+   `1.0`". **That was a small-sample artefact.** Measured over all 702 files (`parenting` mode): **680
+   objects carry it**, of which only 442 are bit-exact `1.0`. In **680 of 680** the value is bit-exactly
+   equal to the **8th float of the transform block** — the first scale component under the §4 reading —
+   including **182 objects whose scale is non-uniform**, so it is neither a constant nor a uniform-scale
+   factor, and it is definitively **not a count of anything** (values include `1.0012`, `0.4048`, `0.5057`,
+   `2.0933`). A parser must still check adaptively: if the bytes 40 past the name don't read as literal `24`,
+   check 44 past instead. What the field *is* remains open, and it carries a live risk for a mesh importer —
+   see §10 item 5.
 
-**The termination rule, given both of the above:** an object's own chunk-reading loop consumes known chunk
-tags (recursing into tag-0 children as before) until it hits a token that is *neither* a known chunk tag
-*nor* the start of a valid object header. At that point it stops and returns control to its caller, exactly
-as the earlier "stop on unknown tag" rule did — the fix is entirely in **also recognising a bare, unmarked
-header as a reason to continue** (by descending into it), rather than only recognising `tag == 0`.
+**The termination rule as this section originally stated it:** an object's own chunk-reading loop consumes
+known chunk tags (recursing into tag-0 children as before) until it hits a token that is *neither* a known
+chunk tag *nor* the start of a valid object header. At that point it stops and returns control to its caller.
+That rule reproduces the byte-consumption figures in the table below and is the rule the corpus-wide
+validation was run under. **It is superseded for structural purposes by §8.9.1**, which identifies the real
+terminator; the two are indistinguishable by byte consumption, and §8.9.1's is the one that yields the
+correct tree.
 
 **Corpus-wide validation**, full recursive descent requiring the root object to consume exactly
 `[rootStart, objectTreeEnd)`:
@@ -797,11 +891,12 @@ header as a reason to continue** (by descending into it), rather than only recog
 | Rule | Files consumed byte-exact | Notes |
 |---|---|---|
 | Stop on first unknown tag (previous draft's best rule) | 467 of 702 (66.5%) | baseline |
-| + recognise naked (un-prefixed) valid headers | 589 of 702 (83.9%) | |
+| + recognise naked (un-prefixed) valid headers | 589 of 702 (83.9%) | **superseded** — the construct does not exist (§8.9 point 2); this row measures a workaround for the two sizing errors of §8.8.1 / §8.10, not a property of the format |
 | + adaptive tolerance for the extra trailing float | 684 of 702 (97.4%) | |
 | + smarter offset scoring (prefer whichever of +40/+44 bytes lands on *any* recognisable continuation, not just literal tag 24 — needed because tag 24 can be entirely absent, see below) | 685 of 702 (97.6%) | |
 | + tag 8's real variable-length structure (§8.8.1) | **690 of 702 (98.3%)** | muprobe era |
 | + multi-submesh `[19]` repeat, mesh sub-tag 20 bone-weight block, `vc=0` empty tag 20 (§8.2, §8.5) | **701 of 702 (99.9%)** | clean-room reader Round 3 |
+| + tag-2 trailer = 1 byte (§8.10) and zero-material tag 8 = 12 bytes (§8.8.1), with tag 1 read as the object close marker (§8.9.1) | **701 of 702 (99.9%)** | draft 10 — unchanged, as predicted: these three corrections are byte-neutral. They change the *tree*, not the byte count |
 
 **A further finding while closing this out: tag 24 is not always present at all.** §5.1 states it "appears
 exactly once per object, immediately after the transform, in every version examined" — true for every
@@ -837,53 +932,19 @@ bytes. Tag 23's shape (`uint32, six floats, 0xFFFFFFFF, float`, §8.8) was check
 see `format-docs/muprobe/hexat` mode (`hexat decouplerRadialHDM 11725 11850`) to reproduce the exact bytes
 without re-deriving the offsets.
 
-**True parent/child depth — now spot-checked, not fully proven.** The rule above always attaches the next
-object (whether tag-0-prefixed or naked) as a child of whichever object currently holds the parse cursor —
-sufficient to explain the byte-consumption numbers above, but as the previous draft of this section
-correctly warned, exact byte consumption is necessary but not sufficient for structural correctness.
-
-Cross-checked against the natural independent oracle: the animation target-path strings decoded in §8.10
-are hierarchy-relative (e.g. `AntennaHolster/AntennaBridge`), so for every byte-exact file, each `/`-separated
-path was checked against the actual (name, depth) sequence the parser produced, requiring each successive
-path segment to name a **descendant** (strictly greater depth, later in visiting order) of the previous one.
-
-| | Count |
-|---|---|
-| Byte-exact files checked (at time of path study; now 701 under draft 9 mesh rules) | 690 |
-| Slash-containing target paths examined | 10,531 |
-| Consistent with the parsed tree (a valid descendant chain exists) | **10,485 (99.6%)** |
-| No matching descendant chain found at all | 46 |
-| Chain found, but depth ordering contradicts it | **0** |
-
-**Zero contradictions is the important number.** Every time a same-named descendant chain existed, its
-depth ordering agreed with the tree the parser built — no case where the tree put a path's later segment at
-a *shallower* or equal depth. The first version of this check required each segment to sit at *exactly*
-`depth + 1` (an immediate child, matching Unity's usual `Transform.Find`-style path semantics) and found the
-opposite result — only 1,560 of 10,531 (14.8%) consistent, e.g. `HeatShield.mu`'s `Shield` (depth 3) and
-`Joint02` (depth 5) are two levels apart, not one, for a two-segment path. Loosening the requirement to "any
-descendant" rather than "immediate child" is what produced the 99.6% figure. This means either (a) some
-object records sit at tree depths not reflected in the animation path strings — plausible if a purely
-structural pivot with no animated property of its own is genuinely skipped by the exporter when writing
-target paths, or (b) the parser inserts extra depth somewhere that doesn't correspond to a real Unity
-GameObject level. Not yet distinguished between the two; a next step would be checking whether the "extra"
-depth levels found this way always coincide with a specific chunk type (tag 25's embedded collider mesh is
-one candidate, since §8.7 already flags it as a wrapper, not confirmed either way).
-
-The 46 unmatched paths are a small, specific residue, not spread evenly across the corpus — e.g.
-`Magnetometer.mu`'s `COL/instrument/COL1`, `.../model.mu`'s `thrustTransform/obj_gimbal`, and `GoExOb.mu`'s
-`Base/Display_002` recur multiple times each (once per animation curve using them). Unexamined beyond that.
-
-None of this affects the byte-consumption numbers above — it bears only on whether a renderer relying on the
-parsed hierarchy (attachment points, animated child lookups) would resolve objects to the right transform.
-
 Four things remain ruled out from the earlier investigation, unchanged by this resolution:
 
 - **A chunk count after the transform.** Refuted outright: 702 of 702 files fail immediately.
 - **A trailing child count.** Objects last in document order are necessarily leaves, so a trailing count would
   read 0 for all 246 of them; it reads 1 in 205 and 0 in 41. That field belongs to the renderer, not to an
   object footer.
-- **Tag 1 or tag 22 as a general terminator.** Neither improves on stopping at an unknown tag; tag 22 is
-  markedly worse.
+- ~~**Tag 1 or tag 22 as a general terminator.**~~ **Half of this is overturned — see §8.9.1.** Tag 22 as a
+  terminator is still refuted. **Tag 1 is the terminator**, and the reason the test recorded here missed it
+  is instructive rather than merely embarrassing: it scored candidates by *byte-exactness*, and byte
+  consumption is provably invariant under this choice, so "neither improves on stopping at an unknown tag"
+  was a true measurement of a quantity that cannot answer the question. The lesson generalises to any
+  structural hypothesis about nesting — score it on something that changes with the tree, not on where the
+  cursor ends up.
 - **A mesh as an object's last chunk** — no mesh chunk ever ends at an object boundary.
 
 **Method note.** The naked-header pattern was found by classifying, not just counting, the 234 non-exact
@@ -896,6 +957,143 @@ name sitting where a chunk tag was expected. Reusing the independently-derived o
 parser fix. This is the same "locate a structure independently, use it as an oracle" method noted in §10.1,
 applied one level up: from validating individual chunk spans to validating a live recursive parse against
 ground-truth header positions.
+
+**Addendum: the pattern this method note describes was real, its interpretation was not.** Every one of those
+un-prefixed headers turned out to be a swallowed tag-0 marker (§8.9 point 2, §8.8.1, §8.10). The method
+worked exactly as described — it found the stop points and decoded them correctly — and then stopped one
+question short of asking *why* a marker was missing. Recorded because the lesson is about the method, not the
+format: when an oracle tells you a token is missing, the cheapest hypothesis is that something before it
+consumed the token, not that the format permits its absence.
+
+---
+
+### 8.9.1 Object close markers — the real terminator, and the parent of every object **[C — supersedes §8.9's "greedy" attachment rule and the doubt recorded against it]**
+
+§8.9 established byte consumption and then said, correctly, that byte consumption is necessary but not
+sufficient: the rule it published attaches every newly-read object as a child of whichever object holds the
+parse cursor, and the section flagged that as unproven. **It was wrong, and the mechanism it was looking for
+was already in the chunk table, mis-labelled.**
+
+```
+tag 1  =  end of this object's chunk list.
+```
+
+A reader consumes it and returns to its caller. **Tag 0 keeps its meaning unchanged** (a child object record
+follows). A run of N consecutive tag-1 words therefore pops N levels with no special case — each caller sees
+the next one in its own loop. Nothing else in the format changes, and §8.9's byte-consumption results carry
+over untouched. With the two sizing corrections of §8.8.1 and §8.10 in place, the tolerant object-header test
+§8.9 introduced is never needed on this corpus — every object arrives behind a tag-0 marker — so a reader may
+keep it purely as a diagnostic that fires when a chunk has been mis-sized.
+
+**Byte consumption is identical under either rule**, because a child that returns early leaves the cursor
+exactly where a child that kept reading would have left it. That is precisely why the earlier draft could not
+settle this, and why an earlier test recorded in this section — "tag 1 or tag 22 as a general terminator:
+neither improves on stopping at an unknown tag" — was not the refutation it looked like. **It scored the
+candidate on the one measurement that cannot discriminate.** Byte-exactness is 701 of 702 under both rules.
+
+#### The self-check the rule makes, which the greedy rule does not **[C]**
+
+Every non-root object must be closed by exactly one tag-1 marker, except objects still open when the object
+tree ends — the writer simply stops rather than unwinding. So
+
+```
+tag1Count  ==  objects − 1 − endDepth
+```
+
+where `endDepth` is the depth of the deepest object still open when the tree region runs out. This is a
+falsifiable arithmetic prediction about counts the parse produces independently, and it holds in **701 of
+702 files**. The single exception is `decouplerRadialHDM/model.mu` — the one file that does not parse at all
+(§8.9, §10 item 1) — so there is **no file in the corpus that parses and fails the marker account**. Marker
+counts alone are never *more* than the account allows: the signed residual is zero in 701 files and −1 in
+that one. `tag1Count == objects − 1` exactly (i.e. `endDepth == 0`, the writer unwound completely) in 644 of
+702; the other 58 are all explained by a non-zero `endDepth`, not by missing markers.
+
+#### Scored against every external oracle available **[C]**
+
+Byte consumption cannot choose, so the rule was scored against four independent checks, corpus-wide, all 702
+files. Rule A is §8.9's greedy rule; rule P is the close-marker rule above. Both runs use the §8.8.1 and
+§8.10 sizing corrections, so the only difference is attachment.
+
+| Oracle | Rule A (greedy) | **Rule P (close markers)** |
+|---|---|---|
+| Animation target paths consistent at **immediate-child** strictness, anchored at the animated object | 1,070 / 11,219 (9.5%) | **11,063 / 11,219 (98.6%)** |
+| — same, excluding 94 paths naming an object absent from the file | 1,070 / 11,125 (9.6%) | **11,063 / 11,125 (99.4%)** |
+| — same, unanchored (the published 14.8% figure's methodology) | 1,612 / 11,219 (14.4%) | **11,072 / 11,219 (98.7%)** |
+| Animation target paths consistent at **any-descendant** strictness | 11,113 / 11,219 (99.1%) | 11,099 / 11,219 (98.9%) |
+| Numbered-name series (`Col1`, `Col2`, …): member *k* is a **sibling** of member *k−1* | **0** / 1,623 (0.0%) | **962 / 1,623 (59.3%)** |
+| — member *k* is a **child** of member *k−1* (the implausible reading) | 1,043 / 1,623 (64.3%) | 220 / 1,623 (13.6%) |
+| Collider-bearing objects that are given children | 1,378 / 1,704 (80.9%) | **188 / 1,704 (11.0%)** |
+| — objects carrying *only* collider chunks (no mesh, renderer, skin or animation) | 398 / 495 (80.4%) | **53 / 495 (10.7%)** |
+| `18` §10.6's oracle: composed `+Z` of a `.cfg`-named thrust transform vs the invariant bottom-node direction | 19 / 40 | **38 / 40** |
+| — composed `+Z` exactly `(0,−1,0)` | 26 / 56 | **52 / 56** |
+| — composed thrust axis not axis-aligned at all | 13 / 56 | **3 / 56** |
+
+The animation-path oracle is the sharp one, because it is the one the earlier draft already ran and reported
+as damning: *ordering always right, spacing almost always too large* (99.6% any-descendant against 14.8%
+immediate-child) is the signature of inserted levels, and under rule P the two figures collapse onto each
+other, which is what "no inserted levels" looks like. The numbered-series and collider checks are
+independent of animation data entirely and move by the same order of magnitude in the same direction. The
+`18` §10.6 oracle is independent of the `.mu` file's own contents on one side — the target value is fixed by
+the part's `.cfg` — and it was published as a refuted hypothesis (19 of 40); it is not refuted, it was
+measured over the wrong tree.
+
+**The reference case, reproduced.** `Squad/Parts/Engine/liquidEngineLV-T30_v2/Reliant_v2.mu` parsed as a
+12-deep single chain `Shroud → Col1 → Truss → Col2 → Engine → Col3 → … → Col7 → thrustTransform → fairing`
+under the greedy rule. Its close markers say:
+
+```
+Reliant_v2
+  Shroud                (mesh, renderer)
+    Col1                (collider mesh + mesh)      1 1  -> close Col1, close Shroud
+  Truss                 (mesh, renderer)
+    Col2                                            1 1  -> close Col2, close Truss
+  Engine                (mesh, renderer, animation)
+    Col3 Col4 Col5 Col6 Col7                        each: 1 -> close, then 0 -> next sibling
+    thrustTransform                                 1 1  -> close it, close Engine
+  fairing               (mesh, renderer)            1    -> close fairing; tree ends at the root
+```
+
+Twelve markers for twelve non-root objects, `endDepth = 0`, byte-exact. Four children on the root, one
+collider under each of the two shrouded meshes, five colliders and the thrust transform under `Engine`. The
+thrust transform's composed rotation is +90° about X and its composed `+Z` is `(0,−1,0)` — the part's own
+bottom-node direction, which is what `18` §10.6 said the node geometry requires and could not obtain.
+Reproduce with `ptree Reliant_v2.mu` (and `ptree Reliant_v2.mu A` for the old shape).
+
+#### What is still not established **[P]**
+
+- **62 animation paths in 6 files** disagree with the tree at immediate-child strictness while naming objects
+  that do exist: `ROCArm_03.mu` (18), `TriBitDrill.mu` (14), `WeatherStation.mu` (10), `Size2LFB_v2.mu` (9),
+  `MiniDrill.mu` (8), and one `thrustTransform/obj_gimbal` path (3). Five of the six are skinned,
+  bone-driven models (tag 9), which is a specific enough residue to be a lead rather than noise: something
+  about how an armature's objects are emitted may differ, or those particular paths may be stale. Not
+  examined further.
+- **A further 94 paths name a segment no object in the file carries** and are unresolvable under any
+  parenting rule — the same residue §8.9 recorded as "46 unmatched paths" on a narrower count. `capsule/hatch`
+  in `GenericSpace3/model.mu` is the clearest case: `hatch` does not exist anywhere in that file.
+- **Whether the writer's model is "close the object" or "close the child list"** is not distinguishable here.
+  Both produce this tree; the phrasing above was chosen because it needs no second concept.
+- **Layer/tag agreement (§5.1) does not discriminate** and is recorded as a negative result: parent→child
+  edges agree on Unity layer in 95.8% (5,359/5,592) of cases and sibling pairs in 96.3% (13,116/13,618).
+  Those are indistinguishable, under either rule, so a layer-based heuristic would have been worthless. Worth
+  stating because it looked promising a priori.
+
+#### Tooling
+
+```
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> parenting both
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> t2trail
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> chunkseq <file>
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> ptree <file> [A]
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xformsp "*" > xformsP.tsv
+python3 format-docs/enginethrustaxis.py <GameData-path> xformsP.tsv     # re-runs 18 SS10.6 unchanged
+```
+
+Four new small modes, no existing mode altered (`Xform.cs`'s chunk sizing was made callable, not changed):
+`parenting` scores the rules against all four oracles with denominators; `t2trail` is the tag-2 trailer
+measurement of §8.10; `chunkseq` prints an object's own chunk-tag sequence, which is what made the close
+marker visible at all; `ptree` prints the resulting tree with composed transforms; `xformsp` emits the
+`xforms` schema under rule P so `18`'s existing cross-check can be re-run against the new tree with no
+change to its scoring code.
 
 ---
 
@@ -971,17 +1169,53 @@ Ordered by how much they block an implementation.
 1. **`decouplerRadialHDM/model.mu` only** — unexplained **28-byte** span after child `base` transform before
    the mesh chunk (§8.9). Not an unknown chunk type. The sole remaining whole-file residual under draft 9
    mesh rules (**701/702**).
-2. **True parent/child depth for un-prefixed ("naked") object continuations** (§8.9). Spot-checked against
-   animation target paths: 99.6% (10,485/10,531) of hierarchy-relative paths are consistent with the parsed
-   tree's depth ordering, with zero outright contradictions — strong but not conclusive. 46 unmatched paths
-   and the exact-vs-loose depth discrepancy noted in §8.9 are unexplained.
+2. ~~**True parent/child depth**~~ — **closed in draft 10; see §8.9.1.** The mechanism this item asked for
+   ("what terminates an object's chunk list") is **tag 1**, which §8.8 had recorded as a payload-less marker
+   of unknown purpose. A reader that treats it as "end of this object's chunk list, return to caller" and
+   otherwise changes nothing produces a tree that satisfies every external oracle available, at the same
+   701/702 byte-exactness:
+
+   | | greedy rule | close-marker rule |
+   |---|---|---|
+   | animation paths at immediate-child strictness | 9.5% (1,070/11,219) | **98.6% (11,063/11,219)** |
+   | numbered-name series read as siblings | 0.0% (0/1,623) | **59.3% (962/1,623)** |
+   | collider objects wrongly given children | 80.9% (1,378/1,704) | **11.0% (188/1,704)** |
+   | `18` §10.6: composed thrust axis vs node direction | 19/40 | **38/40** |
+
+   The rule also makes an arithmetic prediction the greedy rule does not — `tag1Count == objects − 1 −
+   endDepth` — which holds in **701 of 702 files**, the exception being the one file that does not parse at
+   all (item 1). Residual: 62 animation paths in 6 files (5 of them skinned/armature models) still disagree
+   at immediate-child strictness; a further 94 paths name objects absent from their file and are
+   unresolvable under any rule. Two byte-neutral chunk-sizing errors were found and corrected in the course
+   of this and are the reason the "naked object header" construct of §8.9 no longer exists (§8.8.1, §8.10).
 3. **Shader index → shader name** for 13 of the 14 old-format indices (§7.2). Index 15 is mapped
    (`KSP/Particles/Additive`); the correlation method is established but not carried out for the rest.
 4. **Remaining unidentified fields:**
    - Tag 8's two leading flag bytes (§8.8.1) — distribution known; meaning still unknown.
-   - The constant 6-byte suffix when tag 8 has zero materials (§8.8.1).
+   - The **2**-byte suffix when tag 8 has zero materials (§8.8.1; was recorded as a 6-byte constant, which
+     was wrong — the last four bytes are the following chunk tag).
    - **The constant `13`** in the mesh header — invariant; purpose unknown.
    - Constant `21` before bind poses in bone-weight blocks (§8.2.2 / §8.12) — value known, purpose unknown.
+5. **The 11th transform float, and the scale-axis ambiguity it creates** (§8.9 point 3). 680 objects carry an
+   extra `float` between the 10-float transform and the following chunk, and in **680 of 680** it is
+   bit-exactly equal to the 8th float of that block. Two readings fit every byte: `scale(3)` followed by a
+   redundant copy of `scale.x`, or an unknown float followed by `scale(3)`. They agree for the 498 objects
+   whose scale is uniform and **disagree by a cyclic permutation of the scale axes for the other 182**, so a
+   mesh importer can silently scale 182 objects along the wrong axes. What would settle it: an oracle that
+   fixes an expected scale independently. The obvious candidate — comparing which axis carries the odd value
+   against the unambiguous 10-float records as a control — **does not discriminate**: the control
+   distribution is nearly flat (odd axis X 278, Y 217, Z 279, all-three-different 245), so it cannot
+   distinguish reading A's (25, 12, 76, 69) from reading B's (12, 76, 25, 69). A behavioural observation, or
+   a file that animates a scale channel on such an object, would.
+
+**Resolved in draft 10, previously listed as open:**
+- ~~True parent/child depth~~ — tag 1 is the object close marker (§8.9.1); item 2 above.
+- ~~The tag-2 trailer's `uint32`~~ — it was the following chunk tag; the trailer is one byte (§8.10).
+- ~~The "constant 6-byte tail" of a zero-material tag 8~~ — 2 bytes plus the following chunk tag (§8.8.1).
+- ~~"Naked" un-prefixed object headers~~ — the construct does not exist; 157 instances were the two sizing
+  errors above swallowing tag-0 markers (§8.9 point 2).
+- ~~The 11th transform float is "always exactly 1.0"~~ — it is not; it equals the 8th transform float in
+  680 of 680 (§8.9 point 3). What the field *means* is still open, promoted to item 5.
 
 **Resolved in draft 9 (clean-room Round 3 / G10–G12), previously listed as open:**
 - ~~Multi-submesh index layout~~ — each submesh prefixed by `[19]` (§8.5).
@@ -1034,7 +1268,20 @@ called `.mbm` critical on the strength of its reference count; that was wrong.
 | Mesh chunks parsing exactly under the §8 model (pre–G10/G11 census) | 2121 of 2131 (99.5%); residual mesh cases closed by §8.2.2 / §8.5 |
 | Tag-25 chunks parsing under the §8.7 model | 1005 of 1006 (99.9%) |
 | Object spans consumed exactly by the §8.8 chunk table | 5593 of 5613 (99.6%) |
-| Whole files byte-exact (termination + mesh corrections, draft 9) | **701 of 702 (99.9%)** |
+| Whole files byte-exact (termination + mesh corrections, draft 9; unchanged by draft 10) | **701 of 702 (99.9%)** |
+| Files where `tag1Count == objects − 1 − endDepth` (the close-marker account, §8.9.1) | **701 of 702**; the exception is the one file that does not parse |
+| Objects walked corpus-wide | 6,296 |
+| Un-prefixed ("naked") object headers, after the §8.8.1 / §8.10 sizing corrections | **0** (was 157) |
+| Animation target paths containing `/`, over byte-exact files | 11,219 |
+| — consistent at immediate-child strictness, close-marker rule / greedy rule | **11,063 (98.6%)** / 1,070 (9.5%) |
+| — naming a segment absent from their own file (unresolvable under any rule) | 94 |
+| — residual disagreements, non-dangling | 62, in 6 files (5 skinned) |
+| Numbered-name series pairs read as siblings, close-marker / greedy | **962 of 1,623 (59.3%)** / 0 (0.0%) |
+| Collider-bearing objects given children, close-marker / greedy | **188 of 1,704 (11.0%)** / 1,378 (80.9%) |
+| Unity-layer agreement, parent→child vs sibling pairs (non-discriminating) | 95.8% (5,359/5,592) vs 96.3% (13,116/13,618) |
+| Objects carrying the 11th transform float | 680; equal to the 8th transform float in **680 of 680** |
+| — of those, scale uniform / non-uniform | 498 / 182 |
+| Tag-2 chunks whose trailer reading lands on a valid chunk tag (§8.10) | **161 of 161** under `string; byte`; 12 of 161 under `string; uint32; byte` |
 | Whole files byte-exact (muprobe termination only, draft 7–8) | 690 of 702 (98.3%) |
 | Distinct chunk types with known extents | 18 |
 | Tag-2 (animation) chunks parsing exactly | 140 of 144 |

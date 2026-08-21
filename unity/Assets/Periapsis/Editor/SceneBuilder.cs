@@ -67,8 +67,8 @@ namespace Periapsis.Editor
         }
 
         /// <summary>
-        /// PartsViewer: loads a single stock part from the install and holds it
-        /// still at the origin for inspection. No simulation, no orbit stepping.
+        /// PartsViewer: loads all engine parts from the install side by side for
+        /// visual inspection. No simulation, no orbit stepping.
         /// </summary>
         private static void BuildPartsViewerScene()
         {
@@ -83,9 +83,10 @@ namespace Periapsis.Editor
             var registryGo = new GameObject("PartRegistry");
             registryGo.AddComponent<PartRegistry>();
 
-            var bootstrapGo = new GameObject("PartDemoBootstrap");
-            var bootstrap = bootstrapGo.AddComponent<PartDemoBootstrap>();
-            bootstrap.cameraDistance = 5f;
+            var viewerGo = new GameObject("EnginePartsViewer");
+            var viewer = viewerGo.AddComponent<EnginePartsViewer>();
+            viewer.spacing = 3f;
+            viewer.cameraDistance = 10f;
 
             var settingsGo = new GameObject("SettingsUI");
             settingsGo.AddComponent<SettingsUI>();
@@ -93,8 +94,8 @@ namespace Periapsis.Editor
             var cam = Camera.main;
             if (cam != null)
             {
-                var follow = cam.gameObject.AddComponent<CameraFollow>();
-                follow.distance = bootstrap.cameraDistance;
+                cam.farClipPlane = 1000f;
+                cam.gameObject.AddComponent<FreeCameraController>();
             }
 
             EditorSceneManager.SaveScene(scene, path);
@@ -218,8 +219,9 @@ namespace Periapsis.Editor
     }
 
     /// <summary>
-    /// After every domain reload, Play starts in LoadingScene even if another scene
-    /// is open (otherwise a script compile while FreePlay is focused keeps you there).
+    /// After every domain reload, Play starts in LoadingScene when FreePlay is the
+    /// active scene (otherwise a script compile while FreePlay is focused keeps you
+    /// there). Other scenes (PartsViewer, etc.) play directly.
     /// </summary>
     [InitializeOnLoad]
     static class EditorStartScene
@@ -231,6 +233,17 @@ namespace Periapsis.Editor
 
         public static void Apply()
         {
+            var activeScene = EditorSceneManager.GetActiveScene();
+            var activeSceneName = System.IO.Path.GetFileNameWithoutExtension(activeScene.path);
+
+            // Only force LoadingScene when FreePlay is active — let other scenes
+            // (like PartsViewer) play directly.
+            if (activeSceneName != "FreePlay")
+            {
+                EditorSceneManager.playModeStartScene = null;
+                return;
+            }
+
             var scene = AssetDatabase.LoadAssetAtPath<SceneAsset>(
                 SceneBuilder.DefaultEditorScenePath);
             if (scene != null)

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
 
@@ -46,6 +47,32 @@ namespace Periapsis.UnityIntegration
         /// Part names that failed to load (don't retry every frame).
         /// </summary>
         private readonly HashSet<string> _failedParts = new HashSet<string>();
+
+        /// <summary>
+        /// Vessel index → part index → PartDefinition for engine/shroud/gimbal lookups.
+        /// Populated during RebuildChildren, used during ReposeChildren.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, PartDefinition>> _vesselPartDefs =
+            new Dictionary<int, Dictionary<int, PartDefinition>>();
+
+        /// <summary>
+        /// Vessel index → part index → smoothed gimbal angles (pitch, yaw) in degrees.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, Vector2>> _gimbalState =
+            new Dictionary<int, Dictionary<int, Vector2>>();
+
+        /// <summary>
+        /// Vessel index → part index → exhaust effect component.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
+            new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
+
+        /// <summary>
+        /// Vessel index → vertical offset (metres) to sit craft on pad surface.
+        /// Computed once in RebuildChildren from mesh bounds, applied every frame in ReposeChildren.
+        /// </summary>
+        private readonly Dictionary<int, float> _verticalOffsets =
+            new Dictionary<int, float>();
 
         void Awake()
         {
@@ -200,6 +227,12 @@ namespace Periapsis.UnityIntegration
             _vesselRoots.Remove(i);
             _vesselSignatures.Remove(i);
             _placeholderVessels.Remove(i);
+
+            // Clean up Block 6/7/8 tracking state
+            _vesselPartDefs.Remove(i);
+            _gimbalState.Remove(i);
+            _exhaustEffects.Remove(i);
+            _verticalOffsets.Remove(i);
         }
 
         // ------------------------------------------------------------------
@@ -227,7 +260,18 @@ namespace Periapsis.UnityIntegration
                 _vesselChildren[i] = oldChildren;
             }
 
+            // Clear per-vessel tracking state (Block 6/7/8)
+            _vesselPartDefs.Remove(i);
+            _gimbalState.Remove(i);
+            _exhaustEffects.Remove(i);
+            _verticalOffsets.Remove(i);
+
             var root = _vesselRoots.TryGetValue(i, out var r) ? r.transform : null;
+
+            // Tracking dictionaries for this vessel's parts
+            var partDefs = new Dictionary<int, PartDefinition>();
+            var gimbalAngles = new Dictionary<int, Vector2>();
+            var exhaustMap = new Dictionary<int, EngineExhaustEffect>();
 
             if (hasParts && vessel.Parts != null)
             {
@@ -239,6 +283,31 @@ namespace Periapsis.UnityIntegration
                         clone = CreatePartPlaceholder(p);
                     clone.transform.SetParent(root, worldPositionStays: false);
                     oldChildren.Add(clone);
+
+                    // Resolve PartDefinition for engine feature setup
+                    var partDef = GetPartDefinitionForName(partName, registry);
+                    if (partDef != null)
+                        partDefs[p] = partDef;
+
+                    // Block 6: shroud visibility
+                    if (partDef != null)
+                        ApplyShroudVisibility(clone, partDef, p, vessel.Parts);
+
+                    // Block 7: initialise gimbal state
+                    gimbalAngles[p] = Vector2.zero;
+
+                    // Block 8: exhaust effect
+                    if (partDef != null && HasEngineModule(partDef))
+                    {
+                        var thrustT = FindThrustTransform(clone, partDef);
+                        if (thrustT != null)
+                        {
+                            var color = EngineExhaustEffect.GetExhaustColor(partDef);
+                            var effect = EngineExhaustEffect.Create(thrustT, color);
+                            if (effect != null)
+                                exhaustMap[p] = effect;
+                        }
+                    }
                 }
             }
             else if (vessel.PartNames != null)
@@ -254,8 +323,71 @@ namespace Periapsis.UnityIntegration
                     clone.transform.localPosition = Vector3.zero;
                     clone.transform.localRotation = Quaternion.identity;
                     oldChildren.Add(clone);
+
+                    var partDef = GetPartDefinitionForName(partName, registry);
+                    if (partDef != null)
+                        partDefs[p] = partDef;
+                    gimbalAngles[p] = Vector2.zero;
                 }
             }
+
+            // Compute vertical offset from mesh bounds ONCE (not every frame).
+            // This lifts the craft so its lowest mesh point sits at the root (pad surface).
+            {
+                Bounds combined = default;
+                bool hasBounds = false;
+                for (var p = 0; p < oldChildren.Count; p++)
+                {
+                    var child = oldChildren[p];
+                    if (child == null) continue;
+                    var mr = child.GetComponent<MeshRenderer>();
+                    if (mr == null) continue;
+                    var localBounds = TransformBoundsToLocal(mr.bounds, root.transform);
+                    if (!hasBounds) { combined = localBounds; hasBounds = true; }
+                    else combined.Encapsulate(localBounds);
+                }
+                var vOffset = hasBounds ? -combined.min.y : 0f;
+                _verticalOffsets[i] = vOffset;
+            }
+
+            // Create FocusTarget child at approximate centre of mass (average of part positions)
+            // so the camera focuses on the craft centre rather than the root (pad surface).
+            // The vertical offset (to sit on pad) is applied each frame in ReposeChildren.
+            if (hasParts && vessel.Parts != null && vessel.Parts.Count > 0 && root != null)
+            {
+                var comLocal = Vector3.zero;
+                for (var p = 0; p < vessel.Parts.Count; p++)
+                {
+                    comLocal += new Vector3(
+                        (float)vessel.Parts[p].VesselBodyLocalPosition.X,
+                        (float)vessel.Parts[p].VesselBodyLocalPosition.Y,
+                        (float)vessel.Parts[p].VesselBodyLocalPosition.Z);
+                }
+                comLocal /= vessel.Parts.Count;
+
+                // Remove FocusTarget from root (EnsurePartRoot placed one there) so
+                // GetComponentInChildren finds the child CoM target instead.
+                var rootFT = root.GetComponent<FocusTarget>();
+                if (rootFT != null)
+                    Destroy(rootFT);
+
+                // Create or update FocusTarget child at CoM
+                var focusTarget = root.GetComponentInChildren<FocusTarget>();
+                if (focusTarget == null)
+                {
+                    var focusGo = new GameObject("FocusTarget");
+                    focusGo.transform.SetParent(root, false);
+                    focusTarget = focusGo.AddComponent<FocusTarget>();
+                }
+                focusTarget.vesselIndex = i;
+                focusTarget.bodyId = -1;
+                focusTarget.transform.localPosition = comLocal;
+            }
+
+            // Store tracking state
+            if (partDefs.Count > 0) _vesselPartDefs[i] = partDefs;
+            if (gimbalAngles.Count > 0) _gimbalState[i] = gimbalAngles;
+            if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
         }
 
         /// <summary>
@@ -270,10 +402,35 @@ namespace Periapsis.UnityIntegration
                 return;
             if (vessel.Parts == null)
                 return;
+            if (!_vesselRoots.TryGetValue(i, out var root) || root == null)
+                return;
 
             var count = children.Count < vessel.Parts.Count
                 ? children.Count
                 : vessel.Parts.Count;
+
+            // Read throttle and steering from the session (Blocks 7/8)
+            var throttle = 0f;
+            var pitchRate = 0.0;
+            var yawRate = 0.0;
+            if (_host != null && _host.Session != null)
+            {
+                var controls = _host.Session.CurrentControls;
+                throttle = (float)controls.Throttle;
+                pitchRate = controls.PitchRate;
+                yawRate = controls.YawRate;
+            }
+
+            _vesselPartDefs.TryGetValue(i, out var partDefs);
+            _gimbalState.TryGetValue(i, out var gimbalAngles);
+            _exhaustEffects.TryGetValue(i, out var exhaustMap);
+
+            // Use pre-computed vertical offset (computed once in RebuildChildren).
+            // Currently disabled — bounds include fairing mesh which extends below nozzle,
+            // causing the craft to float too high. Re-enable when hierarchy is restored
+            // with per-object mesh separation.
+            // _verticalOffsets.TryGetValue(i, out var verticalOffset);
+            const float verticalOffset = 0f;
 
             for (var p = 0; p < count; p++)
             {
@@ -284,7 +441,7 @@ namespace Periapsis.UnityIntegration
                 var pos = part.VesselBodyLocalPosition;
                 child.transform.localPosition = new Vector3(
                     (float)pos.X,
-                    (float)pos.Y,
+                    (float)pos.Y + verticalOffset,
                     (float)pos.Z);
 
                 var uh = part.VesselBodyLocalRotation.ToUnityHandedness();
@@ -293,6 +450,19 @@ namespace Periapsis.UnityIntegration
                     (float)uh.Y,
                     (float)uh.Z,
                     (float)uh.W);
+
+                // Block 7: gimbal animation (always called so gimbals return to neutral when throttle = 0)
+                if (partDefs != null && gimbalAngles != null
+                    && partDefs.TryGetValue(p, out var gimbalDef))
+                {
+                    ApplyGimbalAnimation(child, gimbalDef, p, throttle, pitchRate, yawRate, gimbalAngles);
+                }
+
+                // Block 8: exhaust effect update
+                if (exhaustMap != null && exhaustMap.TryGetValue(p, out var exhaust))
+                {
+                    exhaust.UpdateEffect(throttle, throttle > 0.001f);
+                }
             }
         }
 
@@ -335,6 +505,258 @@ namespace Periapsis.UnityIntegration
             if (c != null)
                 Destroy(c);
             return go;
+        }
+
+        // ------------------------------------------------------------------
+        // Block 6: Shroud visibility
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Check whether the part has a jettison/shroud module and hide the shroud
+        /// meshes when the bottom node is occupied by another part.
+        /// The vessel body frame has +Z as the stack/nose direction (assembly +Y → body +Z).
+        /// "Below" means lower Z.
+        /// </summary>
+        private static void ApplyShroudVisibility(GameObject clone, PartDefinition partDef,
+            int partIndex, IReadOnlyList<RenderPartSnapshot> allParts)
+        {
+            if (!EnginePartData.TryParseJettison(partDef, out var jettisons))
+                return;
+
+            // Determine if the bottom node is occupied: any other part below this one (lower Z)
+            var thisZ = (float)allParts[partIndex].VesselBodyLocalPosition.Z;
+            bool bottomOccupied = false;
+            for (var j = 0; j < allParts.Count; j++)
+            {
+                if (j == partIndex) continue;
+                var otherZ = (float)allParts[j].VesselBodyLocalPosition.Z;
+                if (otherZ < thisZ)
+                {
+                    bottomOccupied = true;
+                    break;
+                }
+            }
+
+            // Toggle shroud meshes based on bottom node occupancy
+            // For now, just use the first jettison's first name (some parts have multiple fairings)
+            if (jettisons.Count > 0 && jettisons[0].JettisonNames.Length > 0)
+            {
+                var jettisonName = jettisons[0].JettisonNames[0];
+                var shroudTransform = FindChildInHierarchy(clone.transform, jettisonName);
+                if (shroudTransform != null)
+                {
+                    shroudTransform.gameObject.SetActive(!bottomOccupied);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Block 7: Gimbal animation
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Apply gimbal rotation to the engine's gimbal transform.
+        /// Tilts toward the steering direction, clamped to the gimbal range cone.
+        /// Uses exponential smoothing for natural-looking motion.
+        /// </summary>
+        private static void ApplyGimbalAnimation(GameObject clone, PartDefinition partDef,
+            int partIndex, float throttle, double pitchRate, double yawRate,
+            Dictionary<int, Vector2> gimbalAngles)
+        {
+            if (!EnginePartData.TryParseGimbal(partDef, out var gimbals))
+                return;
+
+            // Reference max rate for normalising steering input to [-1, 1]
+            const double ReferenceMaxRate = 0.15;
+
+            foreach (var gimbal in gimbals)
+            {
+                if (string.IsNullOrEmpty(gimbal.GimbalTransformName))
+                    continue;
+
+                var gimbalTransform = FindChildInHierarchy(clone.transform, gimbal.GimbalTransformName);
+                if (gimbalTransform == null)
+                    continue;
+
+                var range = (float)gimbal.GimbalRangeDegrees;
+
+                float targetPitch, targetYaw;
+                if (throttle > 0.001f)
+                {
+                    // Normalise steering input to [-1, 1] and clamp
+                    var normPitch = (float)System.Math.Max(-1.0, System.Math.Min(1.0, pitchRate / ReferenceMaxRate));
+                    var normYaw = (float)System.Math.Max(-1.0, System.Math.Min(1.0, yawRate / ReferenceMaxRate));
+                    targetPitch = normPitch * range;
+                    targetYaw = normYaw * range;
+                }
+                else
+                {
+                    // No throttle: return to neutral
+                    targetPitch = 0f;
+                    targetYaw = 0f;
+                }
+
+                // Smooth toward target
+                var current = gimbalAngles.ContainsKey(partIndex) ? gimbalAngles[partIndex] : Vector2.zero;
+                var smoothing = 8f; // Higher = snappier response
+                var smoothedPitch = Mathf.Lerp(current.x, targetPitch, smoothing * Time.deltaTime);
+                var smoothedYaw = Mathf.Lerp(current.y, targetYaw, smoothing * Time.deltaTime);
+                gimbalAngles[partIndex] = new Vector2(smoothedPitch, smoothedYaw);
+
+                // Apply local rotation: pitch about X, yaw about Y
+                gimbalTransform.localRotation = Quaternion.Euler(smoothedPitch, smoothedYaw, 0f);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Block 8: Exhaust helpers
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Find the thrust transform for exhaust effect placement.
+        /// Cascade: StockEngineSpec.ThrustVectorTransformName → gimbal transform → bottom-most child → part origin.
+        /// </summary>
+        private static Transform FindThrustTransform(GameObject clone, PartDefinition partDef)
+        {
+            // 1. Try thrustVectorTransformName from engine module
+            var thrustName = GetThrustVectorTransformName(partDef);
+            if (!string.IsNullOrEmpty(thrustName))
+            {
+                var t = FindChildInHierarchy(clone.transform, thrustName);
+                if (t != null) return t;
+            }
+
+            // 2. Fall back to gimbal transform name
+            if (EnginePartData.TryParseGimbal(partDef, out var gimbals) && gimbals.Count > 0)
+            {
+                var gimbalName = gimbals[0].GimbalTransformName;
+                if (!string.IsNullOrEmpty(gimbalName))
+                {
+                    var t = FindChildInHierarchy(clone.transform, gimbalName);
+                    if (t != null) return t;
+                }
+            }
+
+            // 3. Fall back to bottom-most named child
+            Transform lowest = null;
+            float lowestY = float.MaxValue;
+            for (var i = 0; i < clone.transform.childCount; i++)
+            {
+                var child = clone.transform.GetChild(i);
+                if (child.localPosition.y < lowestY)
+                {
+                    lowestY = child.localPosition.y;
+                    lowest = child;
+                }
+            }
+            if (lowest != null)
+                return lowest;
+
+            // 4. Fall back to part origin
+            return clone.transform;
+        }
+
+        /// <summary>
+        /// Check whether a part definition has a ModuleEngines or ModuleEnginesFX block.
+        /// </summary>
+        private static bool HasEngineModule(PartDefinition partDef)
+        {
+            if (partDef?.SourceNode == null) return false;
+            foreach (var child in partDef.SourceNode.Nodes)
+            {
+                if (child.Name != "MODULE") continue;
+                var names = child.GetValues("name");
+                if (names.Count == 0) continue;
+                var moduleName = names[0].Trim();
+                if (moduleName == "ModuleEngines" || moduleName == "ModuleEnginesFX")
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Parse thrustVectorTransformName from the first engine module in the part definition.
+        /// </summary>
+        private static string GetThrustVectorTransformName(PartDefinition partDef)
+        {
+            if (partDef?.SourceNode == null) return null;
+            foreach (var child in partDef.SourceNode.Nodes)
+            {
+                if (child.Name != "MODULE") continue;
+                var names = child.GetValues("name");
+                if (names.Count == 0) continue;
+                var moduleName = names[0].Trim();
+                if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX") continue;
+
+                var vals = child.GetValues("thrustVectorTransformName");
+                if (vals.Count > 0 && !string.IsNullOrEmpty(vals[0]))
+                    return vals[0].Trim();
+                return null;
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------
+        // Shared helpers
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Get the PartDefinition for a part name from the registry's cached template.
+        /// </summary>
+        private static PartDefinition GetPartDefinitionForName(string partName, PartRegistry registry)
+        {
+            if (string.IsNullOrEmpty(partName) || registry == null)
+                return null;
+            var template = registry.LoadPart(partName);
+            return template?.GetPartDefinition();
+        }
+
+        /// <summary>
+        /// Search for a child transform by name in the clone hierarchy.
+        /// Direct child lookup first, then recursive.
+        /// </summary>
+        private static Transform FindChildInHierarchy(Transform root, string name)
+        {
+            if (root == null || string.IsNullOrEmpty(name))
+                return null;
+
+            // Direct child (fast path)
+            var direct = root.Find(name);
+            if (direct != null)
+                return direct;
+
+            // Recursive search
+            return FindChildRecursiveStatic(root, name);
+        }
+
+        private static Transform FindChildRecursiveStatic(Transform parent, string name)
+        {
+            for (var i = 0; i < parent.childCount; i++)
+            {
+                var child = parent.GetChild(i);
+                if (child.name == name)
+                    return child;
+                var found = FindChildRecursiveStatic(child, name);
+                if (found != null)
+                    return found;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Convert world-space bounds to root-local space.
+        /// </summary>
+        private static Bounds TransformBoundsToLocal(Bounds worldBounds, Transform root)
+        {
+            if (root == null) return worldBounds;
+            var localMin = root.InverseTransformPoint(worldBounds.min);
+            var localMax = root.InverseTransformPoint(worldBounds.max);
+            // InverseTransformPoint may flip min/max if scale is negative or rotation is unusual
+            var trueMin = Vector3.Min(localMin, localMax);
+            var trueMax = Vector3.Max(localMin, localMax);
+            var b = new Bounds();
+            b.SetMinMax(trueMin, trueMax);
+            return b;
         }
 
         // ------------------------------------------------------------------

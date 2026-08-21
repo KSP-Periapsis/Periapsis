@@ -86,6 +86,8 @@ static class Prog
             Console.Error.WriteLine("  termination probes: recurse stop sibtest zerorun poprun popdiag stopreason nakedhead nakeddiag nakedstop");
             Console.Error.WriteLine("  tag-8 / depth probes: tag8 hexat <file> <start> <end>  depthcheck  namedump <file> [name,name,...]");
             Console.Error.WriteLine("  unidentified-field probes: unident  (tag9 8-byte gap, texture trailer, material prop types, mesh const 13)");
+            Console.Error.WriteLine("  object transforms: xforms <file|pathSuffix|*|--selftest> [nameSubstr,nameSubstr,...]");
+            Console.Error.WriteLine("  parent/child attachment: parenting [A|P|both]   chunkseq <file>   ptree <file> [A]   xformsp <sel> [names]   t2trail");
             Environment.Exit(2);
         }
         string root = args[0];
@@ -145,6 +147,12 @@ static class Prog
         if (mode == "depthcheck") { DepthCheck.Run(files); return; }
         if (mode == "namedump") { NameDump.Run(files, args[2], args.Length > 3 ? args[3].Split(',') : Array.Empty<string>()); return; }
         if (mode == "unident") { Unident.Run(files); return; }
+        if (mode == "xformsp") { XformP.Run(files, root, args.Length > 2 ? args[2] : "*", args.Length > 3 ? args[3] : ""); return; }
+        if (mode == "ptree") { PTree.Run(files, args[2], args.Length > 3 && args[3] == "A"); return; }
+        if (mode == "parenting") { Parenting.Run(files, args.Length > 2 ? args[2] : "both"); return; }
+        if (mode == "t2trail") { T2Trail.Run(files); return; }
+        if (mode == "chunkseq") { ChunkSeq.Run(files, args[2]); return; }
+        if (mode == "xforms") { Xform.Run(files, root, args.Length > 2 ? args[2] : "*", args.Length > 3 ? args[3] : ""); return; }
 
         if (mode == "matidx")
         {

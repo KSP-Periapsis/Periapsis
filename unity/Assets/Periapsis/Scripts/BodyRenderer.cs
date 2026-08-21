@@ -197,7 +197,10 @@ namespace Periapsis.UnityIntegration
             Transform target, bool orientToSurface)
         {
             if (target == null || !TryGetBodyTransform(bodyId, out var bodyT))
+            {
+                Debug.LogWarning($"[Periapsis] TryPlaceOnBody FAILED: target={(target != null ? "present" : "NULL")}, bodyId={bodyId}, bodyTransformFound={TryGetBodyTransform(bodyId, out _)}");
                 return false;
+            }
             var local = BodyFixedToMeshLocal(bodyFixed, equatorialRadiusMetres);
             var world = bodyT.TransformPoint(local);
             if (target.parent != null)

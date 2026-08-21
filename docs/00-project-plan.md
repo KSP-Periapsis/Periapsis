@@ -165,7 +165,13 @@ intent and not licence.
       position after a tag-24 chunk. Tag 22 is the renderer, following the mesh in 2097 of 2121 objects.
       The `02` §6 vocabulary is a lower bound, not an enumeration.
 - [x] **Child-object framing settled** — a tag-0 chunk immediately precedes every child object, 1851 of 1851
-      occurrences. `02` §8.9.
+      occurrences. `02` §8.9. **Overturned in draft 7, then reinstated in draft 10 and now `[C]` on the whole
+      corpus:** the "naked" un-prefixed headers that overturned it were two chunk-sizing errors swallowing the
+      tag-0 word (`02` §8.8.1, §8.10). All **6,296** objects in all 702 files are tag-0-introduced. The
+      original claim was right; its evidence (a scan, not a walk) was too weak to defend it, which is why it
+      lost a round it should not have.
+- [x] **Object chunk lists have a terminator, and it is tag 1** — `02` §8.9.1, draft 10. This closes the
+      hierarchy's *shape*, which byte-exactness had left undetermined. See §10 item 31 for the oracle scores.
 - [x] **Tag 22 extent and shape decoded** — size is exactly `18 + 4k`; constant prefix, six invariant flag
       bytes, then a run of `1` values whose semantics are unexplained. `02` §8.8.
 - [x] **Termination dependency corrected.** It cannot be validated before every chunk extent is known, because
@@ -693,4 +699,76 @@ The legitimate channel for everything the data files don't state. Runs continuou
       when bottom node is occupied), gimbal animation (rotate `gimbalTransformName` within `gimbalRange`
       cone), real engine thrust (replace 61.3 N fallback with stock `maxThrust` / `atmosphereCurve`), and
       exhaust visual effect. Prerequisite: preserve `.mu` object names in the reader (currently discarded).
-      Informed by `18-engine-part-data.md`.
+      Informed by `18-engine-part-data.md`. **That prerequisite is now met on the research side** — item 32
+      closes the exact tooling gap this item names (`muprobe`'s new `xforms` mode keeps object names and
+      transforms) and item 32's §10.9 gives the orientation rule this plan needs: skip any per-part
+      correction and take thrust direction as the fixed part-local `(0,−1,0)`, not something to compute.
+- [x] 32. **Engine orientation from data alone** — `18` **§10** (draft 2), and the tooling gap item 29 left
+      open is closed. New `muprobe` mode `xforms` (`format-docs/muprobe/Xform.cs`) keeps per-object **names and
+      transforms** while walking, plus `format-docs/enginethrustaxis.py` to join the `.cfg` and `.mu` sides.
+      **Closed:** every `.cfg`-named thrust transform exists in the model (**56 of 56** resolvable engines;
+      gimbal **34 of 34**) and is never the model root (**0 of 56** at depth 0) — `18` §6's `[H]` discharged;
+      `.cfg`→`.mu` resolution **56 of 58**, the 2 failures being deprecated parts naming models that no longer
+      ship, and the `mesh =` key sometimes omitting the `.mu` extension (2 of 2 engines using that form);
+      **the part-local frame is invariant** — `node_stack_bottom` direction `(0,−1,0)` in **41 of 41**,
+      `node_stack_top` `(0,+1,0)` in **47 of 47**, independently corroborated by legacy `fx_*` exhaust anchors
+      dominant on −Y in **102 of 108** — so an orientation heuristic keyed to node fields is reading a
+      constant; **model root position is authoring-scene junk** (non-zero in **57 of 70**, up to ~30 units) and
+      must be discarded, while root rotation must be applied (identity in 67 of 70, the 3 exceptions yaw-only)
+      and root scale is `(1,1,1)` in **70 of 70**. Also **corrects `18` §5.2**: thrust and gimbal name the same
+      transform on only **7 of 35** engines, not "frequently" (exhaust FX, by contrast, **39 of 42**).
+      **Negative result, and it is the headline:** there is **no** corpus-wide rule linking the thrust
+      transform's authored rotation to the node direction — best single composed axis (+Z) agrees on **19 of
+      40**, local-only on 17 of 40, and 13 of 56 composed axes are not axis-aligned at all. Cause identified
+      and quantified rather than guessed: composed rotations are unreliable because `02` §8.9's greedy
+      parenting over-nests, which §10.6 demonstrates from the bytes (`Reliant_v2.mu` parses as a 12-deep chain
+      of seven mutually-nested colliders) and separates cleanly from position (composed *positions* implausible
+      in **0 of 40** once the root offset is removed). That promotes `02` §10 item 2 from a caveat to the
+      blocking item for any composed-rotation consumer, and gives it a second scoring oracle. En route, two
+      constraints invented by muprobe's reader rather than read off the data were removed (tag-2
+      `keyCount == 0` is legal; tag 32 with `vertexCount == 0` is the tag word alone), taking the walker to
+      **701 of 702** byte-exact with the same single residual as the independent clean-room reader — recorded in
+      place in `02` §8.10 / §8.11.
+- [x] 31. **`.mu` parent/child attachment closed — tag 1 is the object close marker** (`02` **§8.9.1**, draft 10;
+      `02` §10 item 2 was the largest open item in the format and is now shut). The mechanism `02` §8.9 was
+      hunting for was already in its own chunk table, mis-labelled as a "payload-less marker of unknown
+      purpose": **a tag-1 chunk ends the current object's chunk list and returns the reader to its caller.**
+      Tag 0 keeps its meaning; a run of N tag-1 words pops N levels with no special case. **Byte consumption
+      is provably invariant under the choice**, which is why the earlier draft's own test ("tag 1 or tag 22 as
+      a general terminator — neither improves on stopping at an unknown tag") was a true measurement of a
+      quantity that cannot answer the question — the single most useful lesson from this pass, recorded in
+      place in `02` §8.9. Scored instead against four oracles outside byte consumption, all 702 files:
+      animation target paths at **immediate-child** strictness go from **1,070/11,219 (9.5%)** to
+      **11,063/11,219 (98.6%)** — 99.4% excluding 94 paths that name objects absent from their own file, and
+      the published 14.8%/99.6% "ordering right, spacing too large" signature collapses onto itself, which is
+      what "no inserted levels" looks like; numbered-name series (`Col1`, `Col2`, …) read as **siblings** in
+      **962/1,623 (59.3%)** versus **0/1,623** under the greedy rule; collider-bearing objects wrongly given
+      children fall from **1,378/1,704 (80.9%)** to **188/1,704 (11.0%)**; and `18` §10.6's independent
+      engine oracle — composed thrust axis versus the invariant bottom-node direction — goes from **19 of 40**
+      to **38 of 40**, with composed `+Z` exactly `(0,−1,0)` on **52 of 56** engines and only 3 of 56 not
+      axis-aligned (all three small, plausibly authored cants). The rule also makes an arithmetic prediction
+      the greedy rule cannot: `tag1Count == objects − 1 − endDepth`, which holds in **701 of 702 files**, the
+      exception being the one file that does not parse at all. **Two byte-neutral chunk-sizing errors were
+      found and corrected en route, and both had been hiding a marker**: the tag-2 animation trailer is
+      `string; byte`, not `string; uint32; byte` (`02` §8.10 — the "uint32" was the next chunk tag; 161 of 161
+      chunks now land on a valid tag versus 12 of 161), and a zero-material tag 8 is 12 bytes with a 2-byte
+      tail, not 16 with a "constant 6-byte tail `00 00 01 00 00 00`" (`02` §8.8.1 — the tail is not constant;
+      `ladderTelescopic/model.mu` has six zero bytes there, i.e. a tag-**0**). Consequence:
+      **the "naked object header" construct earlier drafts documented does not exist** — all 157 instances
+      were those two sizings swallowing a tag-0 word, and all 6,296 objects in the corpus are tag-0-introduced
+      (`02` §8.9 point 2, retracted in place). Also corrected: the 11th transform float is **not** "always
+      exactly 1.0" — 680 objects carry it, only 442 are `1.0`, and in **680 of 680** it equals the 8th
+      transform float bit-exactly, which rules out any count reading but leaves a **scale-axis ambiguity on
+      the 182 non-uniform-scale objects** now tracked as `02` §10 item 5 (the obvious control-group
+      discriminator was tried and does not separate the readings — a well-evidenced negative). Negative result
+      worth keeping: **Unity layer/tag agreement does not discriminate** (parent→child 95.8%, sibling pairs
+      96.3%). Residual: 62 animation paths in 6 files, 5 of them skinned/armature models, still disagree at
+      immediate-child strictness. Tooling: four new small `muprobe` modes, no existing mode altered —
+      `parenting` (the scoring harness), `t2trail`, `chunkseq` (an object's own chunk-tag sequence, which is
+      what made the close marker visible at all), `ptree`, and `xformsp` (the `xforms` schema under the
+      corrected rule, so `enginethrustaxis.py` re-runs `18` §10.6 with zero change to its scoring code).
+      **Practical effect, and it is the reason this mattered**: a `.mu` mesh importer can now compose
+      per-object transforms up to the root and get the authored geometry, corpus-wide, instead of concatenating
+      raw local-space vertices. `18` §10.9 item 7's "do not build anything on a composed rotation" is
+      superseded; the trap it leaves behind is that **byte-exactness does not certify the tree**, so a reader
+      that is 701/702 exact and still greedy will look right and be wrong.

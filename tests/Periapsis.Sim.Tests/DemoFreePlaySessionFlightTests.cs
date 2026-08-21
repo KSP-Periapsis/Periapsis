@@ -1,9 +1,15 @@
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
 using Periapsis.Sim.Vessel;
 
 namespace Periapsis.Sim.Tests;
@@ -585,6 +591,120 @@ public class DemoFreePlaySessionFlightTests
         Assert.True(
             System.Math.Abs(st.Position.Magnitude - R) < 2_000,
             $"should be at contact, r={st.Position.Magnitude} R={R}");
+    }
+
+    [Fact]
+    public void Stock_engine_part_uses_real_thrust_not_fallback()
+    {
+        // Parts: a stock engine (ModuleEngines with maxThrust + atmosphereCurve) and a fuel tank.
+        // Catalogue names use dots (stock.engine) which normalize to underscores (stock_engine).
+        // Craft part values use trailing _N instance ids which GetPartName strips.
+        const string partsCfg = """
+            PART
+            {
+                name = stock.engine
+                title = Test Stock Engine
+                category = Engine
+                mass = 0.001
+                MODULE
+                {
+                    name = ModuleEngines
+                    maxThrust = 215
+                    engineType = LiquidFuel
+                    atmosphereCurve
+                    {
+                        key = 0 345
+                        key = 1 310
+                    }
+                    PROPELLANT
+                    {
+                        name = LiquidFuel
+                        ratio = 0.9
+                    }
+                    PROPELLANT
+                    {
+                        name = Oxidizer
+                        ratio = 1.1
+                    }
+                }
+            }
+
+            PART
+            {
+                name = stock.tank
+                title = Test Fuel Tank
+                category = FuelTank
+                mass = 0.004
+                RESOURCE
+                {
+                    name = LiquidFuel
+                    amount = 30
+                    maxAmount = 30
+                    flowMode = ALL_VESSEL
+                    stage = 1
+                }
+                RESOURCE
+                {
+                    name = Oxidizer
+                    amount = 50
+                    maxAmount = 50
+                    flowMode = ALL_VESSEL
+                    stage = 0
+                }
+            }
+            """;
+
+        const string craftText = """
+            ship = Stock Engine Test
+            version = periapsis-demo
+            type = VAB
+
+            PART
+            {
+                part = stock.engine_1
+                pos = 0,0,0
+                rot = 0,0,0,1
+                link = stock.tank_1
+            }
+
+            PART
+            {
+                part = stock.tank_1
+                pos = 0,2,0
+                rot = 0,0,0,1
+                link = stock.engine_1
+            }
+            """;
+
+        // The craft references parts by short name (after the last dot).
+        // Build a catalogue from the parts cfg and verify the craft can resolve them.
+        var catalogue = PartCatalogue.FromText(partsCfg);
+        var densities = CraftResourceBuilder.DensityMap(
+            ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-stock-eng-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "stock-engine-test.craft");
+        File.WriteAllText(craftPath, craftText);
+
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2,
+            bodiesConfigText: TestCraftHelper.TestBodiesText,
+            externalCraftPath: craftPath,
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: densities);
+
+        // Expected: mdot = 215000 / (345 * 9.80665) ≈ 63.548 kg/s
+        // ThrustForceNewtons = 345 * 9.80665 * mdot = 215000 N
+        var expectedThrust = 215_000.0;
+        Assert.Equal(expectedThrust, session.ThrustForceNewtons, precision: 0);
+
+        // Must NOT be the fallback (~61.3 N)
+        var fallbackThrust = SimpleThruster.StandardGravity
+            * DemoEngineModule.DefaultIspSeconds
+            * DemoEngineModule.DefaultMassFlowKgPerSec;
+        Assert.True(session.ThrustForceNewtons > fallbackThrust * 100,
+            $"stock engine thrust {session.ThrustForceNewtons} should far exceed fallback {fallbackThrust}");
     }
 
     private static DemoFreePlaySession RotatingDemoPadSession()

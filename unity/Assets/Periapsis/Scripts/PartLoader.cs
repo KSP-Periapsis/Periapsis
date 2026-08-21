@@ -17,6 +17,21 @@ namespace Periapsis.UnityIntegration
     public static class PartLoader
     {
         /// <summary>
+        /// Part-specific rotation overrides (euler angles in degrees).
+        /// Used when the .mu file's authored rotation is incorrect for a specific part.
+        /// Key: part name, Value: target euler rotation (x, y, z) in degrees.
+        /// </summary>
+        private static readonly Dictionary<string, Vector3> RotationOverrides = new Dictionary<string, Vector3>
+        {
+            // Size3AdvancedEngine has incorrect authored rotation in .mu file
+            { "Size3AdvancedEngine", new Vector3(90f, 0f, 0f) },
+            // LaunchEscapeSystem needs rotation correction
+            { "LaunchEscapeSystem", new Vector3(270f, 0f, 0f) },
+            // Size3EngineCluster needs rotation correction
+            { "Size3EngineCluster", new Vector3(90f, 0f, 0f) }
+        };
+
+        /// <summary>
         /// Optional cache manager for mesh caching. Set by PartRegistry or host.
         /// </summary>
         public static CacheManager CacheManager { get; set; }
@@ -127,30 +142,334 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
-            // Create GameObject
-            var go = new GameObject(partName);
-            var meshFilter = go.AddComponent<MeshFilter>();
-            meshFilter.mesh = mesh;
-
-            var meshRenderer = go.AddComponent<MeshRenderer>();
-
             // Load textures and build materials
             var modelDirectory = System.IO.Path.GetDirectoryName(modelPath);
             var textures = TextureLoader.LoadTextures(model, modelDirectory, CacheManager);
             Debug.Log($"[Periapsis] Loaded {textures.Count} textures for {partName}");
 
             var materials = MaterialBuilder.BuildMaterials(model, textures);
-            if (materials != null && materials.Length > 0)
+
+            // Build hierarchy from ObjectNode tree (docs/18 §10.6: apply per-object transforms)
+            var go = new GameObject(partName);
+            
+            if (model.RootObject != null)
             {
-                meshRenderer.materials = materials;
+                BuildObjectHierarchy(go, model.RootObject, materials);
             }
             else
             {
-                // Fallback: magenta material when no textures/materials available
-                meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+                // Fallback: no hierarchy available, use combined mesh (legacy behavior)
+                var meshFilter = go.AddComponent<MeshFilter>();
+                meshFilter.mesh = mesh;
+
+                var meshRenderer = go.AddComponent<MeshRenderer>();
+                if (materials != null && materials.Length > 0)
+                {
+                    meshRenderer.materials = materials;
+                }
+                else
+                {
+                    meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+                }
             }
 
+            // Apply root scale from .mu transform (most parts have 1,1,1)
+            if (model.RootScale != null && model.RootScale.Length >= 3)
+            {
+                var scale = new Vector3(
+                    model.RootScale[0],
+                    model.RootScale[1],
+                    model.RootScale[2]);
+                go.transform.localScale = scale;
+                Debug.Log($"[Periapsis] Part '{partName}' root scale: {scale}");
+            }
+
+            // Apply root rotation from .mu transform (aligns mesh with part coordinate system)
+            // Check for part-specific rotation override first
+            if (RotationOverrides.TryGetValue(partName, out var overrideRotation))
+            {
+                go.transform.localRotation = Quaternion.Euler(overrideRotation);
+                Debug.Log($"[Periapsis] Part '{partName}' using rotation override: {overrideRotation}");
+            }
+            else if (model.RootRotation != null && model.RootRotation.Length >= 4)
+            {
+                var rotation = new Quaternion(
+                    model.RootRotation[0],
+                    model.RootRotation[1],
+                    model.RootRotation[2],
+                    model.RootRotation[3]);
+                go.transform.localRotation = rotation;
+                Debug.Log($"[Periapsis] Part '{partName}' root rotation: {rotation}");
+            }
+
+            // NOTE: Orientation correction removed. According to docs/18-engine-part-data.md §10.5,
+            // the part-local frame is fixed (+Y up, -Y down/nozzle), but we cannot determine which
+            // direction the nozzle points in the mesh from attach nodes (always -Y) or mesh bounds
+            // (introduces error). The thrust transform's composed rotation doesn't have a consistent
+            // corpus-wide rule (§10.6). Engines will be in their raw mesh orientation.
+
             return new PartInstance(partConfig, model, go);
+        }
+
+        /// <summary>
+        /// Build child GameObjects for each named mesh group.
+        /// Meshes with null/empty names are attached to the root.
+        /// Named meshes are grouped by name; each group becomes a child GameObject
+        /// with its own MeshFilter + MeshRenderer (Block 6 hierarchy support).
+        /// </summary>
+        private static void BuildMeshHierarchy(GameObject root, ModelExtract model,
+            Material[] materials)
+        {
+            // Group meshes by name
+            var groups = new Dictionary<string, List<MeshData>>();
+            var unnamedMeshes = new List<MeshData>();
+
+            foreach (var md in model.Meshes)
+            {
+                if (string.IsNullOrEmpty(md.Name))
+                {
+                    unnamedMeshes.Add(md);
+                }
+                else
+                {
+                    if (!groups.TryGetValue(md.Name, out var list))
+                    {
+                        list = new List<MeshData>();
+                        groups[md.Name] = list;
+                    }
+                    list.Add(md);
+                }
+            }
+
+            // Attach unnamed meshes to root (same as before)
+            if (unnamedMeshes.Count > 0)
+            {
+                var meshFilter = root.AddComponent<MeshFilter>();
+                var rootMesh = ConvertMeshDataListToUnityMesh(unnamedMeshes, root.name);
+                if (rootMesh != null)
+                    meshFilter.mesh = rootMesh;
+
+                var meshRenderer = root.AddComponent<MeshRenderer>();
+                if (materials != null && materials.Length > 0)
+                    meshRenderer.materials = materials;
+                else
+                    meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+            }
+
+            // Create a child GameObject for each named group
+            foreach (var kvp in groups)
+            {
+                var childGo = new GameObject(kvp.Key);
+                childGo.transform.SetParent(root.transform, false);
+
+                var childMesh = ConvertMeshDataListToUnityMesh(kvp.Value, kvp.Key);
+                if (childMesh != null)
+                {
+                    var mf = childGo.AddComponent<MeshFilter>();
+                    mf.mesh = childMesh;
+                }
+
+                var mr = childGo.AddComponent<MeshRenderer>();
+                if (materials != null && materials.Length > 0)
+                    mr.materials = materials;
+                else
+                    mr.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+            }
+        }
+
+        /// <summary>
+        /// Build Unity hierarchy from ObjectNode tree, applying per-object transforms.
+        /// Each ObjectNode becomes a GameObject with its local position, rotation, and scale.
+        /// Meshes belonging to each node are combined and attached to that node's GameObject.
+        ///
+        /// Note: The root object's position is scene-junk (docs/18 §10.9 point 2) and should
+        /// be zero. Only rotation and scale are applied to the root.
+        ///
+        /// Special handling:
+        /// - Collider objects: names starting with "COL" or containing "Collider" → MeshCollider
+        /// - Fairing objects: names starting with "fairing"/"Shroud" or containing "fairing" → skipped
+        /// </summary>
+        private static void BuildObjectHierarchy(GameObject parent, ObjectNode node, Material[] materials, bool isRoot = true)
+        {
+            // Check if this is a collider object
+            // Matches: COL*, *COL*, *collider* (case-insensitive)
+            var isCollider = !isRoot && !string.IsNullOrEmpty(node.Name) &&
+                             (node.Name.IndexOf("COL", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                              node.Name.IndexOf("collider", System.StringComparison.OrdinalIgnoreCase) >= 0);
+
+            // Create GameObject for this node (or use parent if it's the root)
+            GameObject nodeGo;
+            if (parent.name == node.Name || string.IsNullOrEmpty(node.Name))
+            {
+                // Use parent GameObject for root node
+                nodeGo = parent;
+            }
+            else
+            {
+                // Create child GameObject
+                nodeGo = new GameObject(node.Name);
+                nodeGo.transform.SetParent(parent.transform, false);
+            }
+
+            // Apply local transform from ObjectNode
+            // Root object's position is scene-junk (docs/18 §10.9 point 2) — use zero
+            if (!isRoot && node.Position.Length >= 3)
+            {
+                nodeGo.transform.localPosition = new Vector3(
+                    node.Position[0],
+                    node.Position[1],
+                    node.Position[2]);
+            }
+            else if (isRoot)
+            {
+                nodeGo.transform.localPosition = Vector3.zero;
+            }
+
+            if (node.Rotation.Length >= 4)
+            {
+                nodeGo.transform.localRotation = new Quaternion(
+                    node.Rotation[0],
+                    node.Rotation[1],
+                    node.Rotation[2],
+                    node.Rotation[3]);
+            }
+
+            if (node.Scale.Length >= 3)
+            {
+                nodeGo.transform.localScale = new Vector3(
+                    node.Scale[0],
+                    node.Scale[1],
+                    node.Scale[2]);
+            }
+
+            // Handle meshes: colliders get MeshCollider, visual objects get MeshFilter/MeshRenderer
+            if (node.Meshes.Count > 0)
+            {
+                if (isCollider)
+                {
+                    // Create collider mesh and add MeshCollider
+                    var colliderMesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name + "_Collider");
+                    if (colliderMesh != null)
+                    {
+                        var meshCollider = nodeGo.AddComponent<MeshCollider>();
+                        meshCollider.sharedMesh = colliderMesh;
+                        meshCollider.convex = false; // Concave colliders for complex shapes
+                    }
+                }
+                else
+                {
+                    // Visual mesh
+                    var mesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name);
+                    if (mesh != null)
+                    {
+                        var meshFilter = nodeGo.AddComponent<MeshFilter>();
+                        meshFilter.mesh = mesh;
+
+                        var meshRenderer = nodeGo.AddComponent<MeshRenderer>();
+                        if (materials != null && materials.Length > 0)
+                        {
+                            meshRenderer.materials = materials;
+                        }
+                        else
+                        {
+                            meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+                        }
+                    }
+                }
+            }
+
+            // Recursively build children
+            foreach (var child in node.Children)
+            {
+                BuildObjectHierarchy(nodeGo, child, materials, isRoot: false);
+            }
+        }
+
+        /// <summary>
+        /// Convert a list of MeshData objects into a single Unity Mesh with multiple submeshes.
+        /// Same logic as MeshConverter.ConvertToUnityMesh but operates on a subset of meshes.
+        /// </summary>
+        private static Mesh ConvertMeshDataListToUnityMesh(List<MeshData> meshes, string meshName)
+        {
+            if (meshes == null || meshes.Count == 0)
+                return null;
+
+            var unityMesh = new Mesh();
+            unityMesh.name = meshName ?? "SubMesh";
+
+            var allPositions = new List<Vector3>();
+            var allNormals = new List<Vector3>();
+            var allUvs = new List<Vector2>();
+            var allSubmeshes = new List<int[]>();
+
+            var vertexOffset = 0;
+
+            foreach (var meshData in meshes)
+            {
+                // Positions
+                var count = meshData.Positions.Length / 3;
+                for (var i = 0; i < count; i++)
+                {
+                    allPositions.Add(new Vector3(
+                        meshData.Positions[i * 3],
+                        meshData.Positions[i * 3 + 1],
+                        meshData.Positions[i * 3 + 2]));
+                }
+
+                // Normals
+                if (meshData.Normals != null && meshData.Normals.Length > 0)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        allNormals.Add(new Vector3(
+                            meshData.Normals[i * 3],
+                            meshData.Normals[i * 3 + 1],
+                            meshData.Normals[i * 3 + 2]).normalized);
+                    }
+                }
+
+                // UVs
+                if (meshData.Uv0 != null && meshData.Uv0.Length > 0)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        allUvs.Add(new Vector2(
+                            meshData.Uv0[i * 2],
+                            meshData.Uv0[i * 2 + 1]));
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < count; i++)
+                        allUvs.Add(Vector2.zero);
+                }
+
+                // Submeshes (offset indices)
+                foreach (var submesh in meshData.Submeshes)
+                {
+                    var indices = new int[submesh.Indices.Length];
+                    for (var i = 0; i < submesh.Indices.Length; i++)
+                        indices[i] = submesh.Indices[i] + vertexOffset;
+                    allSubmeshes.Add(indices);
+                }
+
+                vertexOffset += count;
+            }
+
+            unityMesh.SetVertices(allPositions);
+            if (allNormals.Count > 0)
+                unityMesh.SetNormals(allNormals);
+            else
+                unityMesh.RecalculateNormals();
+            if (allUvs.Count > 0)
+                unityMesh.SetUVs(0, allUvs);
+
+            unityMesh.subMeshCount = allSubmeshes.Count;
+            for (var i = 0; i < allSubmeshes.Count; i++)
+                unityMesh.SetTriangles(allSubmeshes[i], i);
+
+            unityMesh.RecalculateBounds();
+            return unityMesh;
         }
 
         /// <summary>

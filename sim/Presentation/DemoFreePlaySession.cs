@@ -406,22 +406,11 @@ public sealed class DemoFreePlaySession
                 world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
                 craftSource = externalCraftPath;
 
-                // Try demo engine first (on the converted catalogue), then stock engine
+                // Thruster cascade: demo.engine → stock ModuleEngines → fallback
                 if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
                     thruster = DemoEngineModule.ToThruster(spec);
-                else
-                {
-                    // Stock engine: read maxThrust (kN) and convert to N
-                    var stockThrust = DemoEngineModule.FindFirstStockEngineThrust(craft, parts.ByName);
-                    if (stockThrust > 0)
-                    {
-                        var thrustN = stockThrust * 1000.0;
-                        var isp = DemoEngineModule.DefaultIspSeconds;
-                        var g0 = 9.80665;
-                        var massFlow = thrustN / (isp * g0);
-                        thruster = new SimpleThruster(DemoEngineModule.DefaultResource, isp, massFlow);
-                    }
-                }
+                else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stockThruster))
+                    thruster = stockThruster;
 
                 // Diagnostic: log mass/thrust/TWR so unit issues are visible
                 if (spawn.Inventory != null)

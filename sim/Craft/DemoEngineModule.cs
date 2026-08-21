@@ -148,4 +148,138 @@ public static class DemoEngineModule
         }
         return 0;
     }
+
+    /// <summary>
+    /// Parse a stock ModuleEngines / ModuleEnginesFX block from a part definition.
+    /// Returns false when no active engine module is found.
+    /// </summary>
+    public static bool TryParseStockEngine(PartDefinition definition, out StockEngineSpec? spec)
+    {
+        Guard.ThrowIfNull(definition);
+        spec = null;
+
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+
+            var names = child.GetValues("name");
+            if (names.Count == 0)
+                continue;
+            var moduleName = names[0].Trim();
+            if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX")
+                continue;
+
+            // maxThrust
+            if (!TryGetDouble(child, "maxThrust", out var maxThrust) || maxThrust <= 0)
+                maxThrust = 0;
+
+            // atmosphereCurve: key = 0 <vacIsp>, key = 1 <seaLevelIsp>
+            var vacIsp = 0.0;
+            var seaLevelIsp = 0.0;
+            foreach (var subNode in child.Nodes)
+            {
+                if (!string.Equals(subNode.Name, "atmosphereCurve", StringComparison.Ordinal))
+                    continue;
+                foreach (var keyVal in subNode.GetValues("key"))
+                {
+                    var parts = keyVal.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 2)
+                        continue;
+                    if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var isp))
+                        continue;
+                    if (parts[0] == "0")
+                        vacIsp = isp;
+                    else if (parts[0] == "1")
+                        seaLevelIsp = isp;
+                }
+                break; // only one atmosphereCurve
+            }
+
+            // If sea-level ISP absent, default to vacuum
+            if (seaLevelIsp <= 0)
+                seaLevelIsp = vacIsp;
+
+            // thrustVectorTransformName
+            var tvtn = FirstOrNull(child, "thrustVectorTransformName");
+
+            // engineType
+            var engineType = FirstOrNull(child, "engineType") ?? "LiquidFuel";
+
+            // PROPELLANT sub-nodes
+            var propellants = new List<PropellantEntry>();
+            foreach (var subNode in child.Nodes)
+            {
+                if (!string.Equals(subNode.Name, "PROPELLANT", StringComparison.Ordinal))
+                    continue;
+                var pName = FirstOrNull(subNode, "name");
+                if (pName is null)
+                    continue;
+                var ratio = 0.0;
+                TryGetDouble(subNode, "ratio", out ratio);
+                propellants.Add(new PropellantEntry(pName.Trim(), ratio));
+            }
+
+            spec = new StockEngineSpec(maxThrust, vacIsp, seaLevelIsp, tvtn, propellants, engineType.Trim());
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Try to create a <see cref="SimpleThruster"/> from the first stock engine
+    /// (ModuleEngines / ModuleEnginesFX) found walking craft parts in document order.
+    /// Uses vacuum ISP and the propellant with the highest ratio from the spec.
+    /// </summary>
+    public static bool TryCreateStockThruster(
+        CraftDocument craft,
+        PartCatalogue catalogue,
+        out SimpleThruster thruster)
+    {
+        Guard.ThrowIfNull(craft);
+        Guard.ThrowIfNull(catalogue);
+        thruster = null!;
+
+        foreach (var craftPart in craft.Parts)
+        {
+            if (!catalogue.ByName.TryGetValue(craftPart.GetPartName(), out var def))
+                continue;
+            if (!TryParseStockEngine(def, out var stockSpec) || stockSpec is null)
+                continue;
+
+            var spec = stockSpec;
+            if (spec.VacuumIspSeconds <= 0)
+                continue;
+
+            // Propellant: highest ratio entry
+            string? propellantName = null;
+            var bestRatio = -1.0;
+            foreach (var p in spec.Propellants)
+            {
+                if (p.Ratio > bestRatio)
+                {
+                    bestRatio = p.Ratio;
+                    propellantName = p.Name;
+                }
+            }
+            if (string.IsNullOrEmpty(propellantName))
+                propellantName = DefaultResource;
+
+            var mdot = spec.MaxThrustNewtons / (spec.VacuumIspSeconds * SimpleThruster.StandardGravity);
+            if (mdot <= 0)
+                continue;
+
+            thruster = new SimpleThruster(propellantName, spec.VacuumIspSeconds, mdot);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string? FirstOrNull(ConfigNode node, string key)
+    {
+        var v = node.GetValues(key);
+        return v.Count > 0 ? v[0] : null;
+    }
 }

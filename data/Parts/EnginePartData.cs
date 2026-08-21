@@ -1,0 +1,129 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+
+namespace Periapsis.Data.Parts;
+
+/// <summary>
+/// Parsed ModuleJettison block (docs/18 §3). A part can carry multiple jettison modules
+/// (e.g. the nuclear engine has two lateral panels).
+/// </summary>
+public sealed record JettisonSpec(
+    string[] JettisonNames,
+    string BottomNodeName,
+    bool IsFairing);
+
+/// <summary>
+/// Parsed ModuleGimbal block (docs/18 §5). A part can carry multiple gimbal modules
+/// (e.g. the twin-nozzle engine has one per nozzle).
+/// </summary>
+public sealed record GimbalSpec(
+    string GimbalTransformName,
+    double GimbalRangeDegrees,
+    double? GimbalResponseSpeed,
+    bool UseGimbalResponseSpeed);
+
+/// <summary>
+/// Parse engine sub-module data (jettison/shroud and gimbal) from PART definitions.
+/// </summary>
+public static class EnginePartData
+{
+    /// <summary>
+    /// Parse all active ModuleJettison blocks from a part definition.
+    /// Returns an empty list when no jettison modules are found.
+    /// </summary>
+    public static bool TryParseJettison(PartDefinition definition, out IReadOnlyList<JettisonSpec> specs)
+    {
+        Guard.ThrowIfNull(definition);
+        var list = new List<JettisonSpec>();
+
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+
+            var names = child.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), "ModuleJettison", StringComparison.Ordinal))
+                continue;
+
+            // jettisonName: comma-separated mesh object names
+            var jettisonNameRaw = FirstOrNull(child, "jettisonName") ?? "";
+            var jettisonNames = jettisonNameRaw
+                .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Trim())
+                .ToArray();
+
+            // bottomNodeName
+            var bottomNodeName = FirstOrNull(child, "bottomNodeName") ?? "";
+
+            // isFairing: default true if absent
+            var isFairing = true;
+            var isFairingRaw = FirstOrNull(child, "isFairing");
+            if (isFairingRaw is not null)
+                isFairing = !string.Equals(isFairingRaw.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
+            list.Add(new JettisonSpec(jettisonNames, bottomNodeName.Trim(), isFairing));
+        }
+
+        specs = list;
+        return list.Count > 0;
+    }
+
+    /// <summary>
+    /// Parse all active ModuleGimbal blocks from a part definition.
+    /// Returns an empty list when no gimbal modules are found.
+    /// The config parser strips commented-out lines, so commented-out MODULE blocks
+    /// do not appear in SourceNode.Nodes (docs/18 §5.3).
+    /// </summary>
+    public static bool TryParseGimbal(PartDefinition definition, out IReadOnlyList<GimbalSpec> specs)
+    {
+        Guard.ThrowIfNull(definition);
+        var list = new List<GimbalSpec>();
+
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+
+            var names = child.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), "ModuleGimbal", StringComparison.Ordinal))
+                continue;
+
+            // gimbalTransformName
+            var transformName = FirstOrNull(child, "gimbalTransformName") ?? "";
+
+            // gimbalRange (uniform cone half-angle in degrees)
+            if (!TryGetDouble(child, "gimbalRange", out var range))
+                range = 0;
+
+            // gimbalResponseSpeed (newer parts only)
+            double? responseSpeed = null;
+            if (TryGetDouble(child, "gimbalResponseSpeed", out var rs))
+                responseSpeed = rs;
+
+            // useGimbalResponseSpeed
+            var useResponseSpeed = false;
+            var useRaw = FirstOrNull(child, "useGimbalResponseSpeed");
+            if (useRaw is not null)
+                useResponseSpeed = string.Equals(useRaw.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+            list.Add(new GimbalSpec(transformName.Trim(), range, responseSpeed, useResponseSpeed));
+        }
+
+        specs = list;
+        return list.Count > 0;
+    }
+
+    private static string? FirstOrNull(ConfigNode node, string key)
+    {
+        var v = node.GetValues(key);
+        return v.Count > 0 ? v[0] : null;
+    }
+
+    private static bool TryGetDouble(ConfigNode node, string key, out double value)
+    {
+        value = 0;
+        var vals = node.GetValues(key);
+        return vals.Count > 0
+               && double.TryParse(vals[0], NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+}

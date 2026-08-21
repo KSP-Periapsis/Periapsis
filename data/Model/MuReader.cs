@@ -224,7 +224,7 @@ public static class MuReader
 
         try
         {
-            _ = r.ReadString(); // name (may be empty in theory; corpus uses non-empty)
+            var objectName = r.ReadString(); // name (may be empty in theory; corpus uses non-empty)
             if (!TrySkipTransform(r, out error))
                 return false;
 
