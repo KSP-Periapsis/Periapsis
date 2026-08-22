@@ -1,6 +1,6 @@
 # Configuration Container Format
 
-**Status:** draft 5 — lexical and structural layers complete, vocabulary census complete, semantics partial;
+**Status:** draft 6 — lexical and structural layers complete, vocabulary census complete, semantics partial;
 **read path validated** across `.cfg` / `.craft` / `.sfs` / `.loadmeta`; **write path specified** in §12;
 reader tolerances for authored mistakes expanded in §10.2–§10.3 after a clean-room implementer trial
 (`clean-room-implement/GAPS.md` G1–G5). Consumer-level completeness of every `SCENARIO` subtree is not claimed.
@@ -10,6 +10,13 @@ presence, two do not — recorded at `[P]`, since correlation with a structural 
 confirmation of what a position *gates*. **Draft 5 also adds §12.6.1**: `.craft`-only symmetry keys
 (`symMethod`, `sym`, `mir`) are real, corpus-validated, and were previously undocumented — corrects an
 assumption made elsewhere (a Periapsis plan sketch) that symmetry has no stored representation at all.
+**Draft 6 adds §12.6.2**: the six per-part staging fields (`istg`, `dstg`, `sidx`, `sqor`, `sepI`, `attm`)
+present on every `PART` block, previously undocumented. Four are decoded as caches over the part tree, one
+(`attm`) turns out not to be a staging field at all, and `istg` is the only primary value among them. The
+subsection is scored against **all 220** `.craft` files rather than §12.6.1's stock 59, because several
+rules fit the stock subset exactly and the wider corpus only to 92–99% — a gap §12.6.2.8 attributes to
+authored staleness, with a controlled near-duplicate as evidence. Draft 6 also **corrects §12.4** in place
+(§12.6.2.2): save and craft `PART` schemas are not disjoint, they share this seven-key run.
 **Derived from:** the shipped data files only — `GameData/**/*.cfg` (753 files), `**/*.craft` (220),
 `saves/**/*.sfs` (75), `.loadmeta` files under the install, plus stock `Ships/**/*.craft` and
 `saves/scenarios/*.sfs` formatting censuses for §12. Steam build 03190. Draft 4 also incorporates
@@ -633,6 +640,37 @@ Reproducible against a stock install by the census script accompanying this docu
 
 Reproduce the `attachRules` rows with `python3 format-docs/attachrulescorr.py <GameData-path>`.
 
+Per-part staging fields (§12.6.2), over **all 220** `.craft` files / **9,474** `PART` blocks, with the
+stock `Ships/VAB` + `Ships/SPH` subset (59 files / 2,578 blocks) shown where it differs materially:
+
+| Measurement | All 220 | Stock 59 |
+|---|---|---|
+| `PART` blocks carrying all six of `istg` `dstg` `sidx` `sqor` `sepI` `attm` | 9,474 of 9,474 | 2,578 of 2,578 |
+| Blocks emitting the run `istg resPri dstg sidx sqor sepI attm` verbatim | 9,471 of 9,474 | 2,578 of 2,578 |
+| `GameData` `.cfg` files carrying any of the six | 0 of 753 | — |
+| Save `PART` occurrences per key (`.sfs`, 75 files) | 16,885; `sepI` 16,850 | — |
+| Files whose inverted `link` graph has exactly one parentless part | 220 of 220 | 59 of 59 |
+| Files whose `link` + `srfN` graph is connected | 220 of 220 | 59 of 59 |
+| `attm` vs mode of the edge to the `link` parent (decidable edges) | 3,042 of 3,044 | 1,901 of 1,902 |
+| Parts carrying both an `srfN` and an `attN` line (where `attm` is the tiebreaker) | 927 | 189 |
+| `dstg` differential rule (per edge) | 9,193 of 9,254 | 2,515 of 2,519 |
+| `dstg` absolute value, rooted at the first `PART` (per part) | 8,715 of 9,474 | 2,574 of 2,578 |
+| `sepI` propagation rule (per edge) | 8,475 of 8,574 | 2,386 of 2,386 |
+| `sepI` absolute value from the tree (per part) | 9,029 of 9,474 | 2,578 of 2,578 |
+| `sepI` constant within a separation group | 960 of 981 | 221 of 221 |
+| `sepI(anchor) == istg(anchor)` | 644 of 688 | 29 of 29 files, offset 0 |
+| Files whose `sepI − istg` anchor offset is a single constant | 111 of 120 | 29 of 29 |
+| `sqor == istg` on stage-action parts, `-1` elsewhere | 9,219 of 9,474 | 2,518 of 2,578 |
+| `sqor >= 0` implies `sidx >= 0` | 1,829 of 1,829 | 427 of 427 |
+| `sidx` contiguous `0..k` per `(file, istg)` over `sqor >= 0` parts | 618 of 622 | 160 of 161 |
+| `sidx` constant per symmetry group / distinct between groups | 618 of 622 / 613 of 618 | 129 of 132 shared |
+| `istg` non-negative values contiguous `0..max` | 160 of 161 | 57 of 57 |
+| Engine `istg` >= nearest ancestor decoupler `istg` (direction argument) | 730 of 732 | 124 of 124 |
+| Launch clamp `istg` at `max` / at `max − 1` / lower | 144 / 48 / 0 | 26 / 10 / 0 |
+
+Reproduce every row with `python3 format-docs/craftstagingfields.py <install-root> all`, and the stock
+column with `... <install-root> subtree=program/Ships all`.
+
 The zero-anomaly result (under a strict reading of ideal grammar) was the main correctness claim of early
 drafts: the rules in §2 and §3 are sufficient to parse the shipped corpus **once** §10.2–§10.3 reader
 tolerances are applied. With those tolerances, a clean-room parser reports **zero failures** across the
@@ -654,6 +692,15 @@ constructs.
 | From | Change | Why earlier text failed |
 |---|---|---|
 | §9 item 2 | `attachRules` narrowed from "not inferable from the values alone" to a corpus-wide structural correlation, three of five positions | The earlier text checked whether the *values themselves* fixed the meaning (they don't) but never checked them against a structural fact this project had already separately decoded (attach-node presence, §7.1) — a correlation the data can supply even though full semantic confirmation still can't. |
+
+### 11.3 Corrections (draft 6)
+
+| From | Change | Why earlier text failed |
+|---|---|---|
+| §12.4 "`PART` inside saves vs `.craft`" | Corrected in place at §12.6.2.2: the two schemas share a seven-key run (`istg resPri dstg sidx sqor sepI attm`) rather than being wholly disjoint | The earlier text established "different schemas" by listing the *leading* keys of each and observing they differed. It never scanned for keys present in both, so a shared block occurring on 16,885 save `PART` nodes was invisible. Listing the head of two vocabularies does not test disjointness. |
+| §12.6 `.craft` schema | Six per-part fields that appear on every `PART` block were previously undocumented; now §12.6.2 | They were structurally invisible: five of the six are *caches* over the part tree, so each looks like uncorrelated noise when read as a standalone value. Nothing was wrong, but the section read as complete while omitting a quarter of every `PART` block's scalar keys. |
+| §12.6.2 (during derivation) | The "has a stage entry" marker is `sqor >= 0`, **not** `sidx >= 0` | An intermediate reading of this subsection took `sidx >= 0` as the marker, because on `Ships/VAB/Kerbal X.craft` the two coincide exactly. `Ships/SPH/Aeris 3A.craft` refutes it: five parts there carry `sidx` values `0, 5, 7, 8, 9` with `sqor == -1`. The failure mode is the one §5 of `05-reverse-engineering-method.md` names — a rule read off one closely-inspected file, generalised before the corpus was scanned. |
+| §11 measurements | `.craft` denominator for §12.6.2 is 220 files / 9,474 `PART` blocks, not the 59 / 2,578 used by §12.6.1 | §12.6.1 quietly scoped itself to `Ships/**` and several §12.6.2 rules that fit the stock 59 exactly fit only 92–99% of all 220. Reporting only the stock subset would have published the rules as `[C]`. |
 
 ---
 
@@ -898,6 +945,379 @@ parts move together" from `sym`, not from re-detecting geometric symmetry after 
 wants stock craft to remain editable as symmetry groups after a Periapsis round-trip needs to preserve
 `sym`'s fully-connected reference set exactly as read, not merely reproduce final part poses.
 
+#### 12.6.2 Per-part staging fields — `istg`, `dstg`, `sidx`, `sqor`, `sepI`, `attm`
+
+Six integer keys appear on **every** `PART` block in the corpus and are all staging-adjacent by name.
+None had been examined before this subsection. They are treated together because five of them turn out to
+be **derived caches** over the same two inputs — the part tree and the per-part stage assignment — and
+reading any one of them in isolation invites the wrong conclusion.
+
+**Corpus for this subsection:** all **220** `.craft` files in the reference install, **9,474 `PART`
+blocks** — deliberately not just the 59 stock `Ships/VAB` + `Ships/SPH` files that §12.6.1 used, because
+the wider set is where the interesting failures live:
+
+| Corpus area | Files |
+|---|---|
+| stock `Ships/VAB` + `Ships/SPH` | 59 |
+| `saves/*/Ships/**` (includes modded saves) | 61 |
+| `GameData/Squad/Contracts/PrebuiltCraft/**` | 48 |
+| `GameData/**/Missions/**/Ships/**` | 34 |
+| `GameData/SquadExpansion/*/Ships/**` | 13 |
+| `saves/*/Subassemblies` | 4 |
+| `GameData/Squad/Tutorials` | 1 |
+
+Several rules below hold **exactly** on the 59 stock files and **only approximately** on all 220. That gap
+is the single most useful finding here, and §12.6.2.8 argues it is authored staleness rather than an
+incomplete rule.
+
+Reproduce every number with:
+
+```
+python3 format-docs/craftstagingfields.py <install-root> all
+python3 format-docs/craftstagingfields.py <install-root> subtree=program/Ships all   # stock subset
+```
+
+##### 12.6.2.1 Field layout and emission order **[C]**
+
+```
+istg   = <int>       -- -1, or 0..N
+resPri = <int>       -- NOT part of this family (resource priority); always emitted between istg and dstg
+dstg   = <int>       -- >= 0
+sidx   = <int>       -- -1, or 0..N
+sqor   = <int>       -- -1, or equal to istg
+sepI   = <int>       -- -1, or 0..N
+attm   = 0 | 1
+```
+
+All six present on **9,474 of 9,474** `PART` blocks. The contiguous run `istg resPri dstg sidx sqor sepI
+attm` occurs verbatim on **9,471 of 9,474**; the remaining **3** omit `resPri` and are otherwise identical
+in order. No other ordering occurs. Falsification test: scan every `PART` body for the ordered
+subsequence — zero blocks deviate beyond the three `resPri` omissions.
+
+##### 12.6.2.2 Correction to §12.4 — these keys are *not* `.craft`-only **[C]**
+
+§12.4's "`PART` inside saves vs `.craft`" says the two are "different schemas under the same container"
+and instructs a writer not to mix key vocabularies. **That remains right about `part`/`pos`/`rot`/`link`
+versus `name`/`uid`/`parent`/`position`, and wrong about this family.** The earlier text was written by
+listing the *first few* keys of a save `PART` and a craft `PART` and noting they differed; it never
+scanned for keys common to both, so a shared block of seven consecutive keys went unnoticed. All six
+appear in save `PART` nodes at two distinct node paths, across the 75-file `.sfs` corpus:
+
+| Node path | Occurrences per key |
+|---|---|
+| `GAME/FLIGHTSTATE/VESSEL/PART` | 12,846 |
+| `GAME/ROSTER/KERBAL/INVENTORY/STOREDPARTS/STOREDPART/PART` | 3,700 |
+
+**Total 16,885 per key — except `sepI`, at 16,850.** The 35-key shortfall is not noise: `sepI` is absent
+from **all 34** `PART` nodes of `saves/training/G_Docking.sfs`, and from exactly one `PART` of
+`saves/training/I_Asteroid1.sfs` (68 `attm`, 67 `sepI`). **`sepI` is therefore an optional key on save
+`PART` nodes and a reader must supply a default** — see §12.6.2.9 for which default.
+
+Like the symmetry keys, none of the six occurs in a `GameData` `.cfg` `PART` definition (**0 of 753**
+`.cfg` files carry any of them), confirming they are per-instance editor/flight state rather than a part's
+catalogue data.
+
+##### 12.6.2.3 The oracle: an independent part tree **[C]**
+
+Every claim below is scored against a tree built *without* reference to the six fields, using only
+connectivity already specified in §3.4 / §7.1 / §12.6:
+
+- `link` is **directional** — a part lists its children, never its parent. Inverting it leaves exactly
+  **one** parentless part in **220 of 220** files. A file with a cycle, a forest, or a re-used child
+  reference would not produce exactly one; this is the same shape of check §12.6.1 used on `sym`
+  reciprocity.
+- Adding the undirected edges implied by `srfN` makes the graph **connected in 220 of 220** files, so no
+  part is unreachable and the tree spans the whole craft.
+- Rooting that tree at the **first `PART` node in the file** matters. The first `PART` is the `link`-tree
+  root in **58 of 59** stock files; the exception, `Ships/SPH/Prospector Rover.craft`, has a decoupler as
+  its `link` root and only makes sense rooted at the first `PART`. Corpus-wide, the first `PART` satisfies
+  the root condition of §12.6.2.6 in **209 of 220** files. **`.craft` does not record the root part
+  explicitly** (unlike `.sfs`'s `VESSEL/root`), and "first `PART`" is the best available proxy — see
+  §12.6.2.10.
+
+##### 12.6.2.4 `attm` — attach mode. Not a staging field at all **[C]**
+
+`attm` is binary (**1** on 6,007 parts, **0** on 3,467) and records **how the part is attached to its
+parent**: `0` = by an attach node (an `attN` line, §7.1's `node_stack_*` mechanism), `1` = surface
+attachment (an `srfN` line, `node_attach`). It has no relationship to staging and belongs with §7.1, not
+with the other five.
+
+Three independent framings, strongest last:
+
+| Test | Result |
+|---|---|
+| (a) `attm == 1` iff the part carries *any* `srfN` line | 9,409 of 9,474 |
+| (b) restricted to parts carrying exactly one of `srfN` / `attN` (unambiguous) | 8,518 of 8,547 |
+| (c) `attm` vs the mode of the edge to the **`link` parent** specifically | **3,042 of 3,044** |
+
+Test (c) is the falsification test and it is decisive: where the child names its own `link` parent in an
+`srfN` line, `attm == 1` in **2,862 of 2,864**; where it names it in an `attN` line, `attm == 0` in **180
+of 180**; and the root part has `attm == 0` in **220 of 220**. The two exceptions are both instances of
+`Space Station Core.craft` (the file occurs twice in the corpus), i.e. one authored craft.
+
+Test (a) is weaker *because* of the case that makes `attm` load-bearing: **927 parts carry both an `srfN`
+line and an `attN` line** (891 with `attm = 1`, 36 with `attm = 0`). Such a part touches two neighbours by
+two different mechanisms and the file alone does not say which one is the parent link — `attm` is the
+tiebreaker. `Ships/SPH/Gull.craft`'s `miniFuselage_4293542344` is the clean example: it carries
+`srfN = srfAttach,Mk1FuselageStructural_4293569732` *and* `attN = bottom,miniFuselage_4293553784`, with
+`attm = 0` selecting the node attachment as the parent. A reader that infers the parent geometrically, or
+by preferring `srfN`, gets this part's parent wrong. **`attm` is the field that disambiguates it.**
+
+The remaining 617 parts fall in neither bucket of test (c): their edge to the `link` parent is recorded on
+neither endpoint, so `link` is the only evidence of the connection and the test is silent. This is a
+property of `attN`/`srfN` being written on one side only, not a failure of the rule.
+
+##### 12.6.2.5 `istg` — the stage a part is assigned to **[C structure / P direction]**
+
+`istg` is the **stage index**, user-assigned, and it is the only one of the six that is genuinely primary
+input: nothing in the file derives it.
+
+- `-1` means **not assigned to any stage** (4,288 of 9,474 parts). Non-negative values run `0..11` in this
+  corpus.
+- **The non-negative values form a contiguous `0..max` with no gaps in 160 of 161** files that have any
+  staged part. The single exception, `saves/LunaMultiplayer/Subassemblies/x to orbit.craft`, uses
+  `{3, 4, 5}` — and it is a **subassembly**, which is the systematic carve-out described below. **[C]**
+- **Every stage `0..max` contains at least one part with `sqor >= 0`** (§12.6.2.7, "does something when
+  the stage fires") in **155 of 161** files. Four of the six exceptions are subassembly files; the other
+  two (`Rover 1.craft`, `Hopper.craft`) are player craft with a stage of purely passive parts. This is a
+  strong tendency, not a rule — do not rely on it. **[P]**
+- **Subassembly `.craft` files keep the stage indices the parts had in the craft they were cut from; they
+  are not renumbered to start at 0.** All 4 `saves/*/Subassemblies` files show this, and it accounts for
+  every contiguity and coverage exception above. A loader that assumes `0..max` will mis-render a
+  subassembly. **[P — 4 of 4 files, small denominator]**
+
+**Direction: higher `istg` activates earlier; stage 0 activates last. [P]** This cannot be read off a
+single field, but the tree settles it. For **730 of 732** engines that sit anywhere below a decoupler,
+`istg(engine) >= istg(nearest ancestor decoupler)`. Under the opposite convention every one of those 730
+engines would be jettisoned by its decoupler *before* its own ignition stage was ever reached — 730
+non-functional stock craft. The two exceptions are the same authored craft twice (`Apollo 11.craft` /
+`Acapello.craft`, `liquidEngine3.v2_4293169344` at `istg` 4 under a decoupler at 6). Corroborating: launch
+clamps, which must release at the first activation, sit at `max` in **144 of 192** cases and at `max − 1`
+in the other **48** — never lower.
+
+This is held at `[P]` and not `[C]` because it rests on stock craft being *functional*, which is a
+behavioural premise, not a byte fact. Promoting it to `[C]` needs the observation queued as
+`Q-01-stage-order`.
+
+##### 12.6.2.6 `dstg` — the ordinal of the part's decoupler-delimited segment **[P]**
+
+Cut the root→part path at every **decoupler**, treating each decoupler as a segment of its own. `dstg` is
+the index of the segment the part lands in. Equivalently:
+
+```
+dstg(part) = 2 * (decouplers on the root->part path, inclusive) - (1 if the part is itself a decoupler)
+```
+
+The consequence visible in the raw census is the parity split: **`dstg` is odd on decouplers and even on
+everything else** — 507 decouplers odd vs 24 even, 8,663 non-decouplers even vs 280 odd.
+
+**The differential form is the real claim, because it is root-independent:**
+
+```
+dstg(child) - dstg(parent) = [parent is a decoupler] + [child is a decoupler]
+```
+
+| Edge class | Expected delta | Count |
+|---|---|---|
+| neither endpoint a decoupler | 0 | 7,896 of 7,916 |
+| child only | +1 | 469 of 476 |
+| parent only | +1 | 783 of 815 |
+| both | +2 | 45 of 47 |
+
+**9,193 of 9,254 edges (99.34%)**; on the stock subset, **2,515 of 2,519**. The base case is
+`dstg(root) = [root is a decoupler]`, which the first `PART` satisfies in **59 of 59** stock files and
+**209 of 220** corpus-wide; rooting there gives the absolute value on **8,715 of 9,474** parts
+corpus-wide and **2,574 of 2,578** on the stock subset.
+
+The absolute score is much worse than the edge score for a structural reason worth stating plainly: **one
+stale edge shifts every descendant.** `Apollo 11.craft`'s 157 absolute failures come from **5** bad edges;
+a single wrong value near the root of a 160-part craft fails the whole subtree. When measuring a cached
+tree-derived field, **count edges, not parts** — a part-level score double-counts the same defect once per
+descendant.
+
+**The decoupler set was derived, not assumed.** Starting from the parity observation, the modules that
+occur *only* on odd-`dstg` parts across the whole corpus are exactly:
+
+```
+ModuleDecouple  ModuleAnchoredDecoupler  ModuleProceduralFairing  ModuleServiceModule
+```
+
+(plus `ModuleStructuralNode` / `ModuleStructuralNodeToggle`, which never occur except alongside
+`ModuleProceduralFairing`, and `ModuleRestockModifyFairingMaterials`, a mod module from one modded save).
+Enlarging the set further or dropping any member lowers the edge score. Note the two shroud-like entries:
+a procedural fairing and a service-module bay **do** open a new segment for `dstg`, even though
+§12.6.2.7's separation logic treats them differently — which is exactly why the two fields are not
+redundant.
+
+The four stock-subset residuals are one construct twice over: `parachuteLarge` node-attached to the top of
+a radial booster in `Ships/VAB/M2X Stork.craft` and `Ships/VAB/M3X Transtar.craft` (a symmetry pair in
+each). Each parachute carries the `dstg` of the *decoupler* rather than of the booster it is attached to,
+i.e. one less than its parent — see §12.6.2.8.
+
+##### 12.6.2.7 `sqor` and `sidx` — the stage's action list **[P]**
+
+These two are the staging **UI/ordering** pair, and they are not interchangeable.
+
+**`sqor` carries one bit of information and duplicates `istg` for the rest.** It is `-1` on 7,645 parts
+and, where non-negative, equal to `istg`. The bit is *"this part does something when its stage fires"*:
+
+```
+sqor = istg   if istg >= 0 and the part carries a stage-action module
+sqor = -1     otherwise
+```
+
+**9,219 of 9,474** corpus-wide; **2,518 of 2,578** on the stock subset. The stage-action module set is
+derived the same way as §12.6.2.6's — modules that occur only on parts with `sqor >= 0`, never on a staged
+part without it:
+
+```
+ModuleEngines  ModuleEnginesFX  MultiModeEngine      -- 471 / 447 / 19 occurrences, 0 counter-examples
+ModuleDecouple  ModuleAnchoredDecoupler              -- 252 vs 6 / 215 vs 0
+LaunchClamp                                          -- 192 vs 0
+ModuleParachute                                      -- 152 vs 1
+ModuleProceduralFairing  ModuleServiceModule         -- 29 vs 0 / 6 vs 0
+```
+
+Engine satellites (`ModuleGimbal`, `ModuleAlternator`, `ModuleSurfaceFX`, `FXModuleAnimateThrottle`) also
+show zero counter-examples but only because they never occur off an engine; they are not independent
+evidence. Modules that look staging-related but are **not** discriminating, given as
+(parts with `sqor >= 0`) vs (staged parts with `sqor == -1`): `ModuleGenerator` 212 vs 4,
+`ModuleAnimateGeneric` 46 vs 48, `ModuleRCSFX` 20 vs 164, `ModuleLiftingSurface` 13 vs 251,
+`ModuleReactionWheel` 1 vs 63, `ModuleDeployableSolarPanel` **0 vs 118**.
+**Reaction wheels, solar panels, antennas, lights, and science experiments do not earn a stage entry**,
+even though every one of them carries `stagingEnabled = True` in its `MODULE` block. Whatever
+`stagingEnabled` gates, it is not this.
+
+**`sidx` is a per-stage index over the symmetry groups that act in that stage.** Restricted to the parts
+that actually have a stage entry (`sqor >= 0`):
+
+- the `sidx` values within one `(file, istg)` group form a **contiguous `0..k`** in **618 of 622** groups;
+- `sidx` is **constant across a symmetry group** in **618 of 622** groups, and **distinct between groups**
+  in **613 of 618** — i.e. a mirror pair or a 6-way radial set gets **one** entry, not six. In
+  `Ships/VAB/Kerbal X.craft` stage 7 the ten acting parts carry `sidx` `0,0,1,1,2,2,3,3,3,4`: three
+  symmetric booster-engine pairs, a three-clamp radial set, and the central engine — five entries.
+
+**`sqor >= 0` implies `sidx >= 0`, in 1,829 of 1,829 parts, with zero counter-examples.** The converse
+fails: **101 parts** carry `sidx >= 0` with `sqor == -1`, and they are concentrated in **6 files**
+(`Super-Heavy Lander.craft` 52, `Ravenspear Mk1.craft` 22, `Ravenspear Mk3.craft` 17, `Aeris 3A.craft` 7,
+`Albatross 3.craft` 2, `Hopper.craft` 1). In `Ships/SPH/Aeris 3A.craft` the cockpit and four wing parts
+carry `sidx` values `0, 5, 7, 8, 9` while `sqor == -1` on all of them — values with no live stage entry to
+index. **This is the trap in this field family**: reading `sidx` alone suggests it is not an index at all,
+and the pattern only resolves once `sqor` is used as the gate. An earlier pass at this subsection took
+`sidx >= 0` as the "has a stage entry" marker and had to be corrected; the marker is `sqor`.
+
+**What determines the *order* of `sidx` within a stage is not established.** It is not file order (in
+`Kerbal X` stage 7 the first-listed acting part has `sidx = 4`), and it is not `sepI` order — the
+hypothesis "`sidx` indexes the separation groups acting in this stage" is **refuted**: `sidx` is a
+function of `sepI` within the stage in only **489 of 622** groups. Since `sidx` is a display ordering,
+a writer is free to choose one (§12.6.2.9).
+
+##### 12.6.2.8 `sepI` — which piece of the craft the part leaves with **[C structure / P value]**
+
+`sepI` is the field that pays for the whole exercise, and it splits cleanly into a structural claim that
+holds and a value claim that does not.
+
+**Structure — one value per separation group, and this is exact. [C]** Walk the tree from the root:
+
+```
+sepI(root)             = istg(root)
+sepI(decoupler|clamp)  = istg(that part)              -- resets: a new piece starts here
+sepI(docking node)     = sepI(parent) + 1             -- also a new piece, but not a staged one
+sepI(anything else)    = sepI(parent)                 -- inherited unchanged
+```
+
+On the stock subset this reproduces `sepI` on **2,578 of 2,578** parts — every part of every file, no
+exceptions — and the per-edge form holds on **2,386 of 2,386** edges. Corpus-wide the per-edge form holds
+on **8,475 of 8,574**. Supporting measurements:
+
+- `sepI` is **constant within every separation group**, in **221 of 221** groups on the stock subset (960
+  of 981 corpus-wide).
+- `sepI(docking node) − sepI(parent) == +1` in **79 of 81** cases corpus-wide, **29 of 29** on the stock
+  subset. The docking increment is not decoration: `Ships/SPH/Aeris 4A.craft` has no decoupler at all, yet
+  splits `0` / `1` exactly at `dockingPortLateral_4294811182`, and `Ships/SPH/Crater Crawler.craft`'s four
+  docked sub-assemblies come out `0, 0, 1, 0` — the `1` being the one docked *behind another* docking
+  port.
+- The anchor set for `sepI` is **narrower than `dstg`'s**: `ModuleProceduralFairing` counts as a segment
+  boundary for `dstg` but **not** as a separation anchor here. Falsification, run: adding fairings to the
+  anchor set drops the stock-subset fit from **2,578/2,578 to 2,537/2,578**.
+  `Ships/VAB/ComSat Lx.craft` shows it directly — `fairingSize1_4291772426` has `istg = 2` and
+  `dstg = 3`, but its `sepI` is `1`, inherited from the decoupler above it. **A fairing shrouds a
+  sub-assembly; it does not separate one.**
+- `ModuleServiceModule`, the other `dstg` boundary module, is **undetermined for `sepI`** and is left out
+  of the anchor set above. It occurs on only 6 parts, none of them in the stock 59-file subset (so the
+  stock fit is 2,578/2,578 either way), and on the full corpus the two scores disagree in sign: including
+  it raises the part fit (9,029 → 9,077 of 9,474) and lowers the edge fit (8,475/8,574 → 8,471/8,568).
+  With a denominator of 6 that is not evidence for either reading. **[H]**
+- Launch clamps anchor on **themselves only** (they have no sub-assembly below them). In `Kerbal X` the
+  clamps carry `sepI = 7`, their own `istg`, while the tank they hang off carries `sepI = 3`.
+
+**Value — `sepI` is a cached copy of the anchor's `istg`, and it goes stale. [P]** The reset value
+`sepI(anchor) == istg(anchor)` holds on **644 of 688** anchor parts. The residual is not scattered: per
+file, the offset `sepI(anchor) − istg(anchor)` is a **single constant in 111 of the 120 files** that have
+any anchor at all, and that constant is `0` in **106** of them, `−1` in 3 and `+1` in 2. Only **9** files
+mix offsets.
+
+A whole-file constant offset is the signature of a cached value that was correct when written and was not
+recomputed after the stage numbering shifted. **The corpus contains a controlled near-duplicate that
+demonstrates exactly this**, which is much stronger evidence than the aggregate:
+`saves/LunaMultiplayer/Ships/VAB/Orbit+.craft` and
+`saves/LunaMultiplayer/Subassemblies/1000kg 6000dV.craft` share **the same parts with the same
+`persistentId` values** — the subassembly was cut from the craft. For `Decoupler.1_4294533238`:
+
+| File | `istg` | `sepI` | offset |
+|---|---|---|---|
+| `Orbit+.craft` | 1 | 2 | `+1` |
+| `1000kg 6000dV.craft` | 1 | 0 | `−1` |
+
+Same part, same tree beneath it, `sepI` off by `+1` in one file and `−1` in the other — and in the
+subassembly the offset is explained by §12.6.2.5's finding that a subassembly keeps its parent craft's
+stage numbers. **`sepI` is not recomputed on save.** The same explanation covers §12.6.2.6's four
+`parachuteLarge` residuals and §12.6.2.7's six `sidx`-without-`sqor` files: all five of the derived fields
+are written once and can be left behind by a later edit. This is the same class of finding as §10.3 —
+authored data contains mistakes, and the format is defined by what must load.
+
+##### 12.6.2.9 What this means for a writer
+
+| Field | Writer rule |
+|---|---|
+| `istg` | **Authoritative — store it.** `-1` for unstaged parts, otherwise a contiguous `0..max`. Stage `max` activates first, stage `0` last. |
+| `attm` | **Authoritative — store it.** `1` if the part's parent attachment is a surface attachment, `0` if it is a node attachment. Needed to round-trip parts with both (§12.6.2.4). |
+| `dstg` | **Derive on write** from the tree and the decoupler module set; do not store. |
+| `sepI` | **Derive on write** by §12.6.2.8's walk; do not store. |
+| `sqor` | **Derive on write**: `istg` if the part carries a stage-action module and `istg >= 0`, else `-1`. |
+| `sidx` | **Derive on write**: number the symmetry groups acting in each stage `0..k`. Any consistent order is acceptable — the corpus does not fix one, and the value is a display ordering. |
+
+On read, prefer recomputing `dstg` / `sepI` / `sqor` / `sidx` over trusting the stored values, and treat a
+mismatch as a diagnostic about the source file rather than an error: **on the wider corpus the stored
+values are wrong on 3–8% of parts** and the recomputed ones are self-consistent. Where a save `PART`
+omits `sepI` entirely (§12.6.2.2), recompute it; there is no need for a literal default.
+
+An engine whose own staging model is a single integer per part — which is what
+`Periapsis/sim/Resources/Staging.cs` implements — maps onto `istg` directly and can treat the other five as
+projections. Nothing here requires the sim model to grow. What *does* need to grow is the editor's part
+tree: `dstg`, `sepI`, `sqor`, and `sidx` are all functions of the tree plus module inventory, so a staging
+UI cannot be built from a flat part list.
+
+##### 12.6.2.10 What this still does not establish
+
+1. **Which part is the root.** `.craft` records no equivalent of `.sfs`'s `VESSEL/root`. "First `PART` in
+   the file" satisfies the `dstg` root condition in 209 of 220 files but is a proxy, not a stated rule,
+   and `dstg`/`sepI` both depend on it. Settling it needs behavioural observation (queued as
+   `Q-01-craft-root`) or a construct in the file nobody has spotted.
+2. **The ordering of `sidx` within a stage.** Refuted candidates: file order, `sepI` order. Free choice
+   for a writer; matters only for byte-comparison against the reference install.
+3. **What `stagingEnabled` in a `MODULE` block does.** It is `True` on modules that demonstrably do not
+   earn a stage entry (§12.6.2.7), so it is not the gate for `sqor`. Needs observation.
+4. **Whether the docking `+1` in `sepI` is meaningful or an artefact** of one counter serving both a stage
+   index and a piece counter. The rule is exhaustively fitted; the *semantics* of mixing an `istg` with a
+   `parent + 1` in one field is not explained by the data.
+5. **Whether a reader is required to honour these fields at all**, or whether the original recomputes them
+   on load and the stored values are advisory. §12.6.2.8's staleness makes "recomputed on load" plausible,
+   and if it is true a writer may emit anything self-consistent. Distinguishing them requires loading a
+   deliberately-inconsistent craft in the reference install — queued as `Q-01-staging-cache`.
+6. **`resPri`** (resource priority), which sits inside the run but was not investigated. It is `0` on the
+   overwhelming majority of parts and is a resource-flow field, not a staging one.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |
@@ -910,6 +1330,9 @@ wants stock craft to remain editable as symmetry groups after a Periapsis round-
 | W6 | Depth | writer accepts depth ≥ 9 without truncation |
 | W7 | Malformed stock tolerance is **reader-only** | writer must emit balanced braces; do not emit surplus `}` |
 | W8 | Symmetry keys survive (§12.6.1) | every `sym` line on every part in a group present after round-trip, not just final poses |
+| W9 | Stage assignment survives (§12.6.2) | `istg` and `attm` identical per part after round-trip; the derived four (`dstg`, `sepI`, `sqor`, `sidx`) recomputed and self-consistent, not necessarily byte-equal to the source |
+| W10 | Derived staging fields are recomputable (§12.6.2) | for any stock craft, the writer's computed `dstg` / `sepI` reproduce the stored values on the whole stock `Ships/**` subset (2,574 of 2,578 and 2,578 of 2,578 respectively — the four `dstg` residuals are the known `parachuteLarge` construct and are expected to differ) |
+| W11 | Subassembly stage numbering preserved (§12.6.2.5) | a craft whose `istg` values do not start at 0 round-trips unrenumbered |
 
 **Optional interoperability test (behavioural, not pure format):** reference install loads a minimal
 Periapsis-written quicksave — procedure belongs in an observation record (§6 of the project plan).
@@ -926,6 +1349,14 @@ Periapsis-written quicksave — procedure belongs in an observation record (§6 
 5. ~~Whitespace after `=` on empty values~~ — **closed for writers:** always emit one space after `=`
    (§12.2). Whether any consumer treats that space as significant remains unobservable from the corpus
    alone and does not change the emission rule.
+6. **Which part `.craft` treats as the vessel root** (§12.6.2.10 item 1). `.sfs` records `VESSEL/root`;
+   `.craft` records nothing equivalent, and both `dstg` and `sepI` are defined relative to it. "First
+   `PART` in the file" fits 209 of 220 files. Queued as `Q-01-craft-root`.
+7. **Whether the derived staging caches are honoured or recomputed on load** (§12.6.2.10 item 5). If the
+   reference install recomputes them, a writer may emit anything self-consistent and W10 can be relaxed.
+   Queued as `Q-01-staging-cache`.
+8. **What `stagingEnabled` in a `MODULE` block gates.** It is `True` on modules that demonstrably earn no
+   stage entry (§12.6.2.7), so it is not the `sqor` predicate. Queued as `Q-01-staging-enabled`.
 
 ### 12.9 Implementation notes (non-normative)
 

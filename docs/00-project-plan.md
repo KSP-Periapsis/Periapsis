@@ -791,3 +791,27 @@ The legitimate channel for everything the data files don't state. Runs continuou
       render correctly once but silently lose group editability on any craft loaded from — or intended to
       remain compatible with — the stock format; §12.6.1 spells out what a writer needs to preserve. New
       `format-docs/craftsymmetrycensus.py`, reproducible, no install path hardcoded.
+- [x] 34. **The six per-part `.craft` staging fields decoded** (`01` **§12.6.2**, draft 6; relevant to
+      `docs/plans/018-editor-staging-and-craft-io.md`). `istg`, `dstg`, `sidx`, `sqor`, `sepI`, `attm` are
+      present on every `PART` block (9,474 of 9,474, corpus widened from the 59 stock files to all 220
+      `.craft` files including saves/missions/contracts, because the wider set is where the interesting
+      failures live) and were previously unexamined — **also corrects `01` §12.4's claim that save and
+      craft `PART` schemas share no keys** (all six occur in `.sfs` `PART` nodes too, 16,885 occurrences).
+      `attm` turns out not to be a staging field at all — it's the attach-mode tiebreaker for parts with
+      both a stack and a surface attachment to their parent (§7.1), decisive on 3,042 of 3,044 decidable
+      edges. Of the real five: **`istg`** is the only primary input (user-assigned stage, `-1` = unstaged);
+      **`dstg`**, **`sepI`**, and **`sqor`**/**`sidx`** are all *derived caches* over the part tree plus
+      module inventory, scored against an independent oracle tree built from `link`/`srfN`/`sym` reciprocity
+      (exactly one root per file, 220 of 220) rather than trusted directly — `dstg`'s edge-differential rule
+      holds on 9,193 of 9,254 edges, `sepI`'s structural walk on 8,475 of 8,574 (**2,578 of 2,578 exact** on
+      the 59-file stock subset), `sqor`'s "does this stage do something" bit on 9,219 of 9,474. **The
+      residual is explained, not just measured**: a controlled near-duplicate (a subassembly cut from a
+      craft, same `persistentId`s) shows the same part's `sepI` at `+1` in one file and `−1` in the other —
+      these are caches that go stale after a stage renumbering and are never recomputed on save. Writer
+      guidance follows directly: store `istg`/`attm`, derive the other four from the tree on write, and on
+      read prefer recomputing over trusting stored values (3–8% of parts have a stale one corpus-wide).
+      Genuinely still open: which part is the `.craft` root (no explicit field, "first `PART`" is a proxy
+      that holds on 209 of 220 files — `Q-01-craft-root`); whether the original reader honours these fields
+      at all or recomputes them unconditionally on load (`Q-01-staging-cache`); what `stagingEnabled` gates,
+      since it's `True` on several modules that demonstrably don't earn a stage entry. New
+      `format-docs/craftstagingfields.py`, reproducible, no install path hardcoded.
