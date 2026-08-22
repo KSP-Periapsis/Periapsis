@@ -815,3 +815,49 @@ The legitimate channel for everything the data files don't state. Runs continuou
       at all or recomputes them unconditionally on load (`Q-01-staging-cache`); what `stagingEnabled` gates,
       since it's `True` on several modules that demonstrably don't earn a stage entry. New
       `format-docs/craftstagingfields.py`, reproducible, no install path hardcoded.
+- [x]/[ ] 35. **Drag-cube 24-field layout tested against real mesh geometry — mostly confirmed, one part of it
+      refuted** (`09` **§1.5.1**, rev.3; closes `09` Q5, opens Q5a/Q5b/Q5c). The `[P]` layout published in
+      rev.2 (six faces × `(area, Cd, depth)`, then centre, then size) had never been checked against anything
+      outside the `cube =` line itself — it read one line, saw six plausible triples and two plausible
+      vectors, and stopped, which is `05` §6's "sampling a handful invites confident error" exactly. The
+      oracle was already in hand: item 31's corrected `.mu` parenting makes composed mesh vertices
+      trustworthy, so the part's own bounding box can be derived from the bytes with no reference to the cube.
+      **Confirmed [C]:** fields 18–20 are the bounds **centre** and 21–23 the bounds **extent**, on an
+      unpermuted axis map — **145 of 155** clean single-variant parts agree within 1%, and the figure is flat
+      from a 10% bar (147) down to a 0.1% bar (142), i.e. matches are structural rather than approximate. The
+      falsification test is the permutation control: all six assignments of the three measured extents to the
+      three size slots were scored, and on the **96** parts whose extents are pairwise distinct by >2% the
+      identity fits **90 of 96** while **every other permutation fits 0 of 96**. Fields 0–17 are six triples
+      with faces in **opposite pairs** (the shared-area prediction holds on **432 of 435** pairs in the
+      verified cohort, **740 of 787** lines corpus-wide, and all 47 whole-line exceptions are flag/decal parts
+      where one member is exactly `0` — a single-sided surface, which no non-paired reading explains), ordered
+      **±X, ±Y, ±Z** on the same axis map (silhouette area within the other-two-extents bound on **830 of 870**
+      face records, versus 566 and 584 under the two rotations), and within a triple the second slot is
+      **dimensionless** and the third a **length** — the p90/p10 spread of the second worsens 1.75→25.24 when
+      divided by the axis extent while the third's improves 15.95→8.82, and the second is bounded to `(0,1]`
+      on **870 of 870** verified face records. **Refuted [C as a negative]:** the third slot is *not* a depth
+      in any sense bounded by the axis it belongs to — that holds on only **710 of 870** (81.6%, p95 up to
+      1.40 of the extent, max 2.27), which per `05` §4 is a refutation, not a rule with exceptions. The
+      published `[P]` had attached a *name* to a correctly-located slot, which is the part of a layout claim
+      least likely to get checked. **Still open:** which member of each face pair is the `+` face — the only
+      handle the vertex data offers (centroid skew) reaches **63 of 98**, 64.3%, so the probe is recorded as
+      inconclusive rather than rounded up (Q5a); and why **9 of 155** clean entries are off by a *single
+      uniform factor on all six centre/size fields* (0.600 … 2.150), none derivable from any `.cfg` scale key
+      — stale generated-cache hypothesis at `[H]` (Q5c). That uniform-factor signature is itself corroborating
+      evidence for the centre/size reading, since a mis-parsed field trio would not produce one common factor
+      across six fields. **A second corroboration worth recording because the two instruments share no
+      mechanism:** the single genuine *shape* mismatch in the clean cohort is `decouplerRadialHDM/model.mu` —
+      the same and only file that item 31's byte-level walk fails to consume exactly (`02` §8.9). Geometric
+      residual is therefore **1 of 155**, not 10. Two secondary rules fell out and both are needed just to get
+      from mesh to cube frame, both `[P]` on small but unanimous denominators: an **absent `rescaleFactor` key
+      means `1.25`** (4 of 4 clean parts fit at 1.25, 0 of 4 at 1.0), and **the cube frame excludes the model
+      root object's own rotation/scale** (2 of 2 parts with a non-identity root fit only when it is treated as
+      identity; `strutCubicOcto/model.mu`'s −90° X root otherwise swaps the Y and Z extents). The latter does
+      not contradict `18` §10.8 — that section is about *placing* a model for rendering — but it does mean a
+      loader must not reuse one composed chain for both purposes. Also confirmed the variant-count trap: cubes
+      per part run 1 (341), 2 (70), 3 (61), 4 (10), 5 (13), 9 (2) over **497** parts, with **36** distinct
+      labels and one part listing `Default` twice, so assuming one cube per part silently drops 156 parts'
+      worth of states. New `muprobe` mode `bbox` (`format-docs/muprobe/BBox.cs`, no existing mode altered;
+      reproduces `xformsp`'s **701 of 702** byte-exact figure, which is what certifies the walk), plus
+      `format-docs/dragcubecensus.py` (text-only stage) and `format-docs/dragcubegeom.py` (the
+      cross-reference), both reproducible with no install path hardcoded.

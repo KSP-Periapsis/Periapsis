@@ -88,6 +88,7 @@ static class Prog
             Console.Error.WriteLine("  unidentified-field probes: unident  (tag9 8-byte gap, texture trailer, material prop types, mesh const 13)");
             Console.Error.WriteLine("  object transforms: xforms <file|pathSuffix|*|--selftest> [nameSubstr,nameSubstr,...]");
             Console.Error.WriteLine("  parent/child attachment: parenting [A|P|both]   chunkseq <file>   ptree <file> [A]   xformsp <sel> [names]   t2trail");
+            Console.Error.WriteLine("  composed mesh bounds: bbox [<file|pathSuffix|*>]");
             Environment.Exit(2);
         }
         string root = args[0];
@@ -153,6 +154,7 @@ static class Prog
         if (mode == "t2trail") { T2Trail.Run(files); return; }
         if (mode == "chunkseq") { ChunkSeq.Run(files, args[2]); return; }
         if (mode == "xforms") { Xform.Run(files, root, args.Length > 2 ? args[2] : "*", args.Length > 3 ? args[3] : ""); return; }
+        if (mode == "bbox") { BBox.Run(files, root, args.Length > 2 ? args[2] : "*"); return; }
 
         if (mode == "matidx")
         {

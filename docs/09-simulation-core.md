@@ -1,8 +1,11 @@
 # Simulation Core — Requirements and Contracts (Phase 2)
 
-**Status:** requirements skeleton for Phase 2 (§3 of `00-project-plan.md`), revised once.
+**Status:** requirements skeleton for Phase 2 (§3 of `00-project-plan.md`), revised twice.
 §3.1–§3.2 contracts include confirmed save-orbit angle units and a closed search for the stock
-body catalogue location. §3.3–§3.5 remain data-contract level. **No simulation code is present.**
+body catalogue location. §3.3–§3.5 remain data-contract level, with one exception: the
+drag-cube payload layout is now corpus-validated against independent mesh geometry (§1.5.1),
+which closes most of Q5 and refutes part of what revision 2 asserted about it.
+**No simulation code is present.**
 Implementation belongs in `sim/` during the implementation phase, written against this document
 and published physics — not against any original-game program text.
 
@@ -107,70 +110,6 @@ tests, not recovered from original code) **[H until test suite exists]:**
 | Outer-gas-giant distance | order \(10^{10}\,\mathrm{m}\) from star | relative vessel–vessel error still centimetre-class inside one SOI |
 
 Exact numeric bounds are test constants, recorded when the precision suite lands.
-
-#### 1.1.1 Vessel body frame vs. assembly frame — and why they must not be conflated
-
-Three distinct axis mappings exist in this project once a vessel has more than one part. Prose
-that calls all of them "the Y↔Z swap" is how implementations drift — each has its own name below,
-and only one of the three ("the world axis swap") is settled and tested today.
-
-**The world axis swap** [C, implemented] — `unity/…/DisplayScale.cs`. Sim world state (bodies,
-orbits, camera origin) is right-handed, `+Z` up. Unity is left-handed, `+Y` up. Position and
-direction *vectors* convert by swapping components with no sign flip:
-`Unity(x, z, y) = Sim(x, y, z)`. A bare component swap is enough here because swapping two axes of
-a right-handed system is exactly a left-handed system with the same numbers — there is nothing
-else to get right for a pure vector. This mapping has nothing to do with vessel parts; it is
-listed here only so it stops getting confused with the next two.
-
-**The vessel body frame** [C, implemented] — `sim/Physics/FlightControls.cs`. Right-handed:
-`forward` (thrust axis) = `+Z`, `up` = `+Y`, `right` = `+X` = `up × forward`. This is the frame
-`FlightControls.Attitude` rotates and the frame plan 010's flight model already depends on.
-
-**The assembly frame** [C for the one axis corpus evidence actually covers; the other two are
-open — see below] — the coordinate system a `.craft` file's own `pos` / `rot` values are written
-in, read as-is by `CraftAssembly.ReadPose` with no conversion applied. `01-config-container-format.md`
-§7.1 gives the corpus evidence for the one axis that is pinned: `node_stack_top`'s direction is
-`0, 1, 0` and `node_stack_bottom`'s is `0, -1, 0` — the stack runs along assembly `+Y`, and by
-convention `+Y` points toward the nose (`node_stack_top`). **What assembly `+X` and `+Z` mean
-physically (which is "right," which is the reference roll/forward-facing direction in the
-original editor) is not independently established anywhere in these specs.** Do not assume an
-answer by picking whichever rotation "looks reasonable" — a rotation that only pins one axis
-correspondence is one of an entire one-parameter family of rotations satisfying that constraint,
-and different choices are visibly different for any asymmetric craft. Settle the other two axes
-against corpus evidence (a second attach-node pair, or a known part's modelled orientation) before
-writing the mapping below, and record the finding here, in this subsection, once done.
-
-**The assembly→body change of basis** [decision needed before implementation; not yet settled] —
-the mapping a multi-part renderer needs between the two frames above. This is a **passive change
-of basis** (relabelling which stored axis means what), **not an active rotation of the craft**,
-and the distinction is load-bearing, not stylistic:
-
-- A position vector transforms as `p' = B.Rotate(p)` for the fixed quaternion `B` established
-  above.
-- A part's own orientation must be **conjugated**, `q' = B * q * B.Inverse` — never composed as
-  `q' = B * q`.
-
-The reason composition is wrong here: composing a non-identity `B` onto an identity orientation
-returns `B`, not identity — a part with no local rotation in the craft file would come out rotated
-in the vessel body frame, which is physically nonsensical (a part that "points the same way as its
-parent" in one frame must still "point the same way as its parent" in any other frame the whole
-assembly is re-expressed in). Conjugation is the operation with that property for *any* `B`,
-because `B * I * B.Inverse = I` always. Any test asserting "identity rotation in → identity
-rotation out" is, precisely, a test that the implementation conjugates rather than composes — a
-green result on a composed implementation means the test was not actually independent of the
-formula it was meant to check.
-
-**The render orientation conversion** [not yet implemented anywhere] — the `render_orientation`
-output named in the projection boundary above has never needed a concrete formula until now,
-because every current renderer sidesteps it: single-part vessels build their Unity `Quaternion`
-from `Quaternion.LookRotation(forward, up)` using converted direction vectors (the world axis
-swap, applied to two vectors), never by converting a sim `Quat` object directly. A multi-part
-renderer that positions siblings by their own local rotation needs an actual
-sim-`Quat` → Unity-`Quaternion` conversion function, which must account for the same
-right-handed → left-handed flip the world axis swap absorbs for vectors "for free" — a quaternion
-does not convert between opposite-handedness systems by swapping components the way a vector does.
-This conversion has no implementation and no test anywhere in the codebase yet; write and test it
-as its own named function rather than inlining it at each call site.
 
 ---
 
@@ -440,7 +379,7 @@ From the config container (`01`) and `PartDatabase.cfg`:
 | Source | Fields consumed by sim | Notes |
 |---|---|---|
 | `PART` pairs | `mass`, `maxTemp`, `skinMaxTemp` (if present), `crashTolerance`, `breakingForce`, `breakingTorque`, thermal modifiers | mass in tonnes in stock content **[P — community convention; confirm via resource density·volume]** |
-| `PART/DRAG_CUBE` or `PartDatabase` | named cube variants, 24-float payloads | **787 / 787** `cube =` lines in `PartDatabase.cfg` have exactly **24** numerics after the variant label **[C]**. Layout **[P]:** six faces × `(area, Cd, depth)` = 18 values, then centre `(x,y,z)`, then size `(x,y,z)`. Face order and axis mapping still observation material. |
+| `PART/DRAG_CUBE` or `PartDatabase` | named cube variants, 24-float payloads | **787 / 787** `cube =` lines in `PartDatabase.cfg` have exactly **24** numerics after the variant label **[C]**. Layout: six faces × `(area, coefficient, length)` = 18 values, then centre `(x,y,z)`, then size `(x,y,z)` — **grouping, opposite-face pairing, axis mapping and the trailing six confirmed [C] in §1.5.1**; the "depth" reading of the third slot is **refuted**, and the sign ordering inside each face pair is **unresolved**. |
 | `MODULE` with `atmosphereCurve` | Isp or thrust multiplier vs atmosphere parameter | 2-field keys dominate (118 of engine-curve keys surveyed); evaluator per `01` §6 |
 | `MODULE/PROPELLANT` | resource name + `ratio` | mixture fractions |
 | `maxThrust`, `heatProduction` | engine output and waste heat | pairs on engine modules |
@@ -455,6 +394,236 @@ sample_lift(curve_set, aoa, mach, density, area) → {F_lift, F_induced_drag}
 
 Exact composition with the global multipliers in §1.4 is a formula to pin by observation once;
 the **inputs and dimensional roles** are fixed by data.
+
+---
+
+### 1.5.1 The 24-field drag-cube payload, tested against real part geometry
+
+**Correction to record first.** Revision 2 of this document published the 18 + 3 + 3 split at
+`[P]` with the note "face order and axis mapping still observation material." The axis mapping
+and most of the face order are settled here **from data alone, with no observation**; only the
+sign inside each face pair still needs one. One thing rev.2 *asserted* rather than deferred —
+that the third slot of a face triple is a *depth* — does not survive contact with the geometry.
+The earlier reasoning failed for a specific and instructive reason:
+it read a single `cube =` line, saw eighteen numerals fall into six plausible triples followed
+by two plausible vectors, and stopped. It never checked the split against anything outside the
+line. Every claim below is checked against a quantity derived independently of the cube payload.
+
+#### The oracle
+
+`PartDatabase.cfg` is a shipped *cache* of precomputed tables. Its trailing six fields make a
+claim about real geometry, and the geometry is available independently: `muprobe bbox` composes
+every mesh vertex of a `.mu` model into the part frame straight from the bytes — positions from
+mesh sub-tag 14 (`02` §8.2), hierarchy from the tag-1 close-marker rule (`02` §8.9.1), root
+translation discarded as authoring-scene junk (`18` §10.8) — and reports the axis-aligned
+bounds. The two sides share no code and no inputs, so agreement is a falsification test rather
+than a restatement.
+
+The walker is the same one `xformsp` uses and reproduces its published figure: **701 of 702**
+files byte-exact, the single residual being `decouplerRadialHDM/model.mu` (`02` §8.9).
+
+#### Resolution and cohorts
+
+| Step | Count |
+|---|---|
+| `cube =` lines in `PartDatabase.cfg`, all with exactly 24 numerics | **787** |
+| Distinct `PART` entries carrying at least one cube | **497** |
+| Resolved through their `.cfg` to a shipped `.mu` (`18` §10.2 method) | **450** |
+| — no part `.cfg` or no matching part node at the `url` path | 35 |
+| — model reference did not resolve | 12 |
+| Of the 450, referencing exactly one model | **432** |
+| **Clean cohort** — exactly one cube variant *and* no geometry-changing module | **155** |
+
+The cohort restriction is not a convenience. A part with several cube variants has a cube per
+*animation or variant state* while the shipped mesh is in one authored pose, and a part carrying
+`ModulePartVariants`, `ModuleProceduralFairing`, a `ModuleDeployable*`, `ModuleAnimateGeneric`,
+`ModuleLight` or an `FXModuleAnimate*` can add, remove or move whole models. Scoring those
+against a static mesh would measure the pose mismatch, not the layout. They are counted, not
+discarded: the whole-corpus figure with the best-fitting variant per part is given below too.
+
+#### Result 1 — fields 18–20 are the bounding-box centre, 21–23 the extent **[C]**
+
+Cohort of 155 clean parts, relative tolerance 1% (`PartDatabase.cfg` stores four significant
+figures, so a tighter bar tests the printer, not the layout):
+
+| Bar | size slots match | centre slots match | both |
+|---|---|---|---|
+| 10% | 149 / 155 | 148 / 155 | 147 / 155 |
+| 1% | 147 / 155 | 148 / 155 | **145 / 155** |
+| 0.1% | 144 / 155 | 145 / 155 | 142 / 155 |
+
+The flatness of that column from 10% down to 0.1% is the important part: matches are exact or
+they are structural, with almost nothing in between. Over all 450 resolved parts, taking the
+best-fitting variant per part, 372 of 441 match both within 1%.
+
+**Falsification test actually run — the axis-permutation control.** All six assignments of the
+three measured extents to size slots 21, 22, 23 were scored. Rotationally symmetric parts cannot
+tell an X↔Z swap from the identity, so the decisive denominator is the 96 clean parts whose three
+extents are pairwise distinct by more than 2%:
+
+| Assignment | Whole clean cohort | Axis-asymmetric subset |
+|---|---|---|
+| `(x,y,z)` — identity | 147 / 155 | **90 / 96** |
+| `(x,z,y)` | 6 / 155 | **0 / 96** |
+| `(y,x,z)` | 2 / 155 | **0 / 96** |
+| `(y,z,x)` | 2 / 155 | **0 / 96** |
+| `(z,x,y)` | 2 / 155 | **0 / 96** |
+| `(z,y,x)` | 49 / 155 | **0 / 96** |
+
+Zero for every alternative on the parts that can distinguish them. The `(z,y,x)` row scoring 49
+on the full cohort is exactly the rotationally symmetric population and is not a competing
+reading. The model-frame axes therefore map straight through: **X→X, Y→Y, Z→Z, no swap, no sign
+flip, no permutation.**
+
+**The residual is characterised, not waved away.** Of the 10 clean-cohort parts outside the 1%
+bar, **9** are off by a *single common factor on all three axes and all three centre
+components* — a correctly-shaped box of the wrong magnitude. That is itself further evidence for
+the reading: a mis-parsed field trio would not yield one factor across six fields. The factors
+are 0.600, 0.668, 0.800, 0.800, 0.978, 0.995, 1.000, 1.000 and 2.150, and none is derivable from
+any scale key present in the part's `.cfg` (`rescaleFactor` is `1` on all of them, no `MODEL`
+carries a `scale`). Best available reading **[H]:** `PartDatabase.cfg` is a generated cache and
+these entries are stale, computed against an earlier revision of the model — the same class of
+trap as `05` §6's "stored names may be fossils". Two of the nine have a factor of exactly 1.000
+and fail only on the centre, both landing-gear/rover-wheel parts whose suspension geometry moves.
+
+**The tenth residual is a genuine shape mismatch, and it is the file the byte-level walk already
+flags:** `decouplerRadialHDM/model.mu`, the one `.mu` in the corpus that does not consume
+exactly (`02` §8.9). Two independent instruments — byte consumption and geometric agreement —
+single out the same file with no shared mechanism. That is a corroboration worth stating, and it
+means the geometric residual across the clean cohort is **1 of 155**, not 10.
+
+#### Result 2 — fields 0–17 are six `(area, coefficient, length)` triples, faces in opposite pairs **[C]**
+
+Two properties of the *pairing* are checkable without any external geometry at all.
+
+**The area slot is equal between pair members.** Two opposite faces of one convex silhouette
+sweep the same projected area, so slots (0,3), (6,9) and (12,15) must agree. They do, within
+0.1%: **432 of 435** pairs in the verified cohort, and **740 of 787** lines across the whole
+file. Every one of the 47 whole-line exceptions is a flag or flag-decal part where one member of
+a pair is **exactly 0** while its partner is large — consistent with a single-sided surface
+being invisible from behind, and inconsistent with any reading in which those slots are not a
+matched pair. A competing `[6 areas][6 coefficients][6 lengths]` grouping predicts nothing of
+the kind, and is independently impossible: it would require slots 6–11 to be drag coefficients,
+and those exceed 2.0 on **322 of 787** lines.
+
+**The triples are ordered ±X, ±Y, ±Z, on the same axis mapping as the size vector.** A convex
+silhouette normal to axis *k* projects into the plane of the other two axes, so its area cannot
+exceed the product of those two extents, and for a boxy part the bound is tight. Testing the
+bound rather than equality assumes nothing about the part's shape:
+
+| Face-axis assignment | Area within the predicted bound |
+|---|---|
+| `(0,3)`→X, `(6,9)`→Y, `(12,15)`→Z | **830 / 870 (95.4%)** |
+| rotated one place | 566 / 870 (65.1%) |
+| rotated two places | 584 / 870 (67.1%) |
+
+Median fill ratios under the identity assignment are 0.89 (X), 0.78 (Y), 0.92 (Z) with a maximum
+of 1.03 — silhouettes that fill most of their box face, which is what real parts look like. The
+1–3% overshoots are within the combined slack of four-significant-figure storage and the
+renderer-mesh restriction.
+
+**Within a triple, the second field is dimensionless and the third is a length [C].** This is
+what separates `(area, Cd, depth)` from `(area, depth, Cd)`, and it is measurable: divide each
+field by its axis's extent and see whether the spread tightens (a length) or worsens (a
+dimensionless number). Over 870 face records in the verified cohort:
+
+| Slot | p90/p10 spread, raw | p90/p10 spread, divided by that axis's extent |
+|---|---|---|
+| second (coefficient) | **1.75** | 25.24 |
+| third (length) | 15.95 | **8.82** |
+
+The second slot is additionally bounded to `(0, 1]` on **870 of 870** face records in the
+verified cohort — minimum 0.0094, maximum exactly 1.0, median 0.82. Corpus-wide it exceeds 1.05
+on **26 of 787** lines, and all 26 are `DEPLOYED` parachute canopies or the asteroid/comet
+`TypeH` / `TypeI` variants, i.e. entries whose geometry is not the shipped mesh. Reading it as a
+normalised drag coefficient is therefore consistent with every line the geometry can vouch for.
+
+**Both trailing fields are per-face, not per-axis [C].** Within a pair they agree only 246 of 435
+times (second slot) and 280 of 435 times (third slot). Six faces are genuinely six.
+
+#### Result 3 — what is *not* established
+
+**The third slot is not the axis's own depth. Refuted [C as a negative].** The published `[P]`
+called it `depth`, which invites reading it as the extent along that axis or as a recession from
+that box face; either would bound it by the extent. It is not bounded:
+
+| Bucket, third slot ÷ that axis's extent | Count of 870 |
+|---|---|
+| ≤ 1.005 | 710 (81.6%) |
+| 1.005 – 1.5 | 137 |
+| 1.5 – 2 | 16 |
+| > 2 | 7 |
+
+Median 0.51–0.65 by axis, p95 1.18–1.40, maximum 2.27. Per `05` §4 an 81.6% fit is a refutation,
+not a rule with exceptions. What survives is only what Result 2 establishes: the field is a
+length that scales with the part, is direction-dependent, and is not the extent. Naming it
+`depth` in an implementation is a guess dressed as a finding; call it what it measurably is until
+an observation settles it.
+
+**Which member of each pair is the `+` face is unresolved.** Nothing in the payload carries a
+sign, and the strongest handle the vertex data offers is where the geometry bunches up along the
+axis — skew = (vertex centroid − box centre) ÷ extent. If the length field were any kind of
+"how far back does the surface sit from this face", the sparse side would carry the larger value
+consistently. Over the 98 informative axis-records (|skew| > 0.05) it does so **63 times, 64.3%**
+— comfortably below the bar, so the probe is inconclusive and the question stays open (Q5).
+Recorded as a negative result so the next attempt does not repeat it: the centroid is too blunt
+an instrument, because it is dominated by vertex *density* rather than by occupied volume.
+
+#### Two secondary rules the comparison forced out
+
+Both are needed to get from the mesh to the cube frame at all, and both have small but unanimous
+denominators, so both are `[P]`, not `[C]`.
+
+1. **An absent `rescaleFactor` key means `1.25`, not `1` [P].** 14 of the 450 resolved parts omit
+   the key; of the 4 in the clean cohort, **4 of 4** fit within 1% reading it as `1.25` and
+   **0 of 4** reading it as `1`. Aggregate scores agree in direction (277 vs 271 of 309
+   single-variant parts).
+2. **The cube frame excludes the model root object's own rotation and scale [P].** Only parts
+   whose `.mu` root carries a non-identity transform can distinguish this; there are 2 in the
+   clean cohort, and **2 of 2** fit only when the root transform is treated as identity, **0 of
+   2** when it is applied. The clearest single case is `strutCubicOcto/model.mu`, whose root
+   holds a −90° rotation about X: applying it swaps the Y and Z extents relative to the stored
+   cube, and dropping it makes them agree. This does **not** contradict `18` §10.8 — that
+   section is about placing a model in a part for rendering, and a table precomputed in the
+   root's local frame is a different question. A loader must therefore not reuse one composed
+   transform chain for both purposes.
+
+#### What a loader should do
+
+1. Parse a `cube =` line as `<label>` then exactly **24** comma-separated numbers; reject any
+   other arity rather than padding.
+2. Read fields 0–17 as six triples in the order **+X, −X, +Y, −Y, +Z, −Z** *up to the unresolved
+   sign within each pair* — i.e. treat the pair as `{X, X}` and do not depend on which member is
+   which until Q5a closes. Field 0 of a triple is a projected area in m², field 1 a coefficient in
+   `(0,1]`, field 2 a length in metres of unestablished meaning.
+3. Read fields 18–20 as the bounds centre and 21–23 as the bounds extent, in the part frame,
+   axes unpermuted.
+4. Expect several cubes per part, keyed by label: **341 of 497** parts ship exactly one, and the
+   distribution runs 1 (341), 2 (70), 3 (61), 4 (10), 5 (13), 9 (2). Assuming one cube per part
+   silently drops 156 parts' worth of states. **36** distinct labels appear; the vocabulary is
+   not a closed enum a loader may validate against — `Default` (343 occurrences) dominates, and
+   the rest are state names (`neutral` / `fullDeflectionPos` / `fullDeflectionNeg`,
+   `RETRACTED` / `EXTENDED_A` / `EXTENDED_B`, `PACKED` / `SEMIDEPLOYED` / `DEPLOYED`,
+   `Fairing` / `Clean`, `A` / `B`, `TypeA`…`TypeI`) and bare integers (`0`, `1`, `2`, `3`, `4`,
+   `50`, `100`) used as animation-state or variant keys. One part lists the label `Default`
+   twice. Keep them as strings.
+5. Do not treat the table as authoritative geometry. It is a generated cache and **at least 9 of
+   155** clean entries are demonstrably stale by a uniform scale factor. If the engine
+   recomputes cubes, these are a fixture set to compare against, not ground truth.
+
+#### Tooling
+
+```
+dotnet run -c Release --project format-docs/muprobe -- <GameData-path> bbox "*" > bbox.tsv
+python3 format-docs/dragcubecensus.py <install-root>
+python3 format-docs/dragcubegeom.py <install-root> bbox.tsv
+```
+
+`bbox` is a new single-purpose mode: composed mesh bounds per file, under three filters (all
+mesh chunks / renderer-owned meshes only / renderer-owned with the root transform treated as
+identity) plus the vertex centroid. `dragcubecensus.py` is the text-only stage — arity, label
+vocabulary, and the internal pair invariants. `dragcubegeom.py` is the cross-reference and
+produces every number in this section.
 
 ---
 
@@ -664,6 +833,12 @@ Exact \(C_D\) assembly from tip/surface/tail cubes and `DRAG_*` curves is a sing
 function to be pinned by fixture tests against recorded samples — **not** by reading original
 code. Until fixtures exist, treat §1.4–§1.5 as the complete input alphabet.
 
+What §1.5.1 now adds to that alphabet: per face the sampler has a projected **area** in m², a
+**dimensionless coefficient in `(0,1]`**, and a **length** whose meaning is open (Q5b). The
+tip / surface / tail distinction in `Physics.cfg` is therefore a function of the flow direction
+against the six faces, not of a fourth stored quantity — there is no unaccounted field left in
+the payload to carry it.
+
 ### 2.7 Thermal principles (data-documented)
 
 Shipped comments in `Physics.cfg` define the *shape* of the model the configuration expects:
@@ -800,7 +975,10 @@ Each item states what would settle it.
 | Q2 | Angle units for `INC`/`LPE`/`LAN` vs `MNA` | **Closed [C].** Degrees / degrees / degrees / radians (§1.3) | — | regression write/reload optional |
 | Q3 | Exact `REF` map for all stock bodies | **Partial [C]** for 0,1,2,3,6,8,13,16 via scenarios; remaining bodies unmapped | full patched-conic tree | Q1 dump or more scenario/ craft coverage |
 | Q4 | `flowMode` reachability algorithms | open | resource system | observation matrix; independent design allowed if bit-identity not required |
-| Q5 | Drag-cube face order / axis map inside the 24 floats | arity closed (24 **[C]**); layout **[P]** | aero implementation | fixtures from known parts + observation |
+| Q5 | Drag-cube face order / axis map inside the 24 floats | **Mostly closed [C], §1.5.1.** Arity 24; grouping into six `(area, coefficient, length)` triples; faces in opposite pairs; triples ordered ±X, ±Y, ±Z on an unpermuted axis map (every alternative permutation 0 of 96 on axis-asymmetric parts); fields 18–23 = bounds centre then extent (145 of 155, residual 1 of 155 once stale cache entries are separated out) | — | — |
+| Q5a | Which member of each face pair is the `+` face | open. The centroid-skew probe reaches 64.3% of 98 informative records — refuted as a rule (§1.5.1) | signed per-face aero sampling | a rasterised silhouette/first-hit probe per axis direction, **or** observation: apply flow along +X and −X to an axially asymmetric part and compare drag |
+| Q5b | What the third slot of a face triple measures | open. It is a length, scales with the part, is direction-dependent, and is **not** bounded by that axis's extent (710 of 870 — refuted, §1.5.1) | exact \(C_D\) assembly | observation with the `DRAG_TIP` / `DRAG_SURFACE` / `DRAG_TAIL` curves (§1.4.2) held fixed |
+| Q5c | Why 9 of 155 clean `PartDatabase.cfg` entries are off by a uniform scale factor | open. Stale-cache hypothesis **[H]**; no `.cfg` scale key accounts for the factors (0.600 … 2.150) | trust level of the shipped table | compare against a cube recomputed in-engine, or an older install's `PartDatabase.cfg` |
 | Q6 | Co-rotating vs inertial atmosphere velocity | open | reentry accuracy | observation |
 | Q7 | SOI boundary hysteresis | open | transition chatter | observation at moon flybys |
 | Q8 | Situation token ↔ `VesselRanges` name mapping | open (`ORBITING` vs `orbit`, etc.) | streaming | small mapping table + observation |
@@ -839,6 +1017,9 @@ Matches plan §3 and §10 velocity model: maths first, observation where data is
 | rev.2 | Q1 storage narrowed; GameData / plaintext-asset hypotheses refuted | Assumed body tables would look like part configs or embed field-name strings beside values |
 | rev.2 | `REF=0` promoted to star **[C]**; several body indices locked via SMA+scenario | Single-scenario table was incomplete; full scenario cross-plot settles the common indices |
 | rev.2 | Drag-cube arity 787/787 = 24 **[C]** | First draft only inspected one sample line |
+| rev.3 | Drag-cube layout promoted **[P]→[C]** for grouping, opposite-face pairing, axis mapping and fields 18–23 (§1.5.1) | The `[P]` was never tested against anything outside the `cube =` line itself. It read one line, saw six plausible triples and two plausible vectors, and stopped — the same "sampling a handful invites confident error" failure `05` §6 records. The mesh bounding box was available as an independent oracle the whole time |
+| rev.3 | Third slot of a face triple: `depth` reading **refuted** (§1.5.1) | The published `[P]` attached a *name* to a slot on the strength of the slot's position, not of a measurement. Once measured, it is not bounded by the axis extent (710 of 870), so no depth-like reading survives. The lesson is narrower than "we guessed": a plausible label inside an otherwise-correct structure is the part of a layout claim least likely to be checked |
+| rev.3 | Q5 split into Q5/Q5a/Q5b/Q5c | The single question conflated four independent unknowns of very different difficulty; three are now closed or sharply narrowed and lumping them together hid that |
 
 When a claim here is overturned, amend in place with the reason the earlier reasoning failed
 (`04` §5).
