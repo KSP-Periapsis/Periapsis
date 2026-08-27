@@ -1,0 +1,259 @@
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Tests;
+
+public class EditorSymmetryTests
+{
+    private static Pose ToBody(Pose assembly) => CraftAssembly.AssemblyToBodyPose(assembly);
+
+    [Fact]
+    public void Count_1_returns_primary_only()
+    {
+        var p = new Pose(new Vec3(1, 2, 3), Quat.Identity);
+        var images = EditorSymmetry.Images(p, EditorSymmetryMethod.Mirror, 1);
+        Assert.Single(images);
+        Assert.Equal(p, images[0]);
+    }
+
+    [Fact]
+    public void Off_returns_primary_only()
+    {
+        var p = new Pose(new Vec3(1, 2, 3), Quat.Identity);
+        var images = EditorSymmetry.Images(p, EditorSymmetryMethod.Off, 4);
+        Assert.Single(images);
+        Assert.Equal(p, images[0]);
+    }
+
+    [Fact]
+    public void Mirror_2_in_cylinder_frame_is_the_antipode_in_the_girth_plane()
+    {
+        var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
+        var copy = EditorSymmetry.Images(primary, EditorSymmetryMethod.Mirror, 2)[1];
+        Assert.Equal(-2, copy.Position.X, precision: 9);
+        Assert.Equal(0, copy.Position.Y, precision: 9);
+        Assert.Equal(-1, copy.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void ImagesAbout_mirror_2_is_the_other_side_of_the_visual_cylinder()
+    {
+        // Identity tank: mesh stack is body +Y. Assembly (2,0,1) is body (2,-1,0)
+        // (Rx+90: y'=-z) — to the right, a bit along the cylinder. Mirror 2 must
+        // land at body (-2,-1,0): other side, same station along the stack.
+        var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
+        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        var body = ToBody(copy);
+        Assert.Equal(-2, body.Position.X, precision: 9);
+        Assert.Equal(-1, body.Position.Y, precision: 9);
+        Assert.Equal(0, body.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void RadialOpposite_standing_tank_spreads_along_world_X()
+    {
+        var copy = EditorSymmetry.RadialOpposite(
+            Pose.Identity, new Pose(new Vec3(2, 1, 0.5), Quat.Identity));
+        Assert.Equal(-2, copy.Position.X, precision: 9);
+        Assert.Equal(1, copy.Position.Y, precision: 9);
+        Assert.Equal(0.5, copy.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void RadialOpposite_laying_tank_spreads_up_down()
+    {
+        var parent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
+        var copy = EditorSymmetry.RadialOpposite(
+            parent, new Pose(new Vec3(0.5, 2, 1), Quat.Identity));
+        Assert.Equal(0.5, copy.Position.X, precision: 9);
+        Assert.Equal(-2, copy.Position.Y, precision: 9);
+        Assert.Equal(1, copy.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void ImagesAbout_radial_2_flips_across_the_tank_midline_keeping_height_and_foreaft()
+    {
+        // Body (2,-1,1): right and forward of an identity tank. Radial keeps
+        // height and forward, flips left/right. Mirror 180 around the stack
+        // would also send it to the back.
+        var primary = new Pose(new Vec3(2, 1, 1), Quat.Identity);
+        var radial = ToBody(EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
+        var mirror = ToBody(EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
+        var primaryBody = ToBody(primary);
+
+        Assert.Equal(-primaryBody.Position.X, radial.Position.X, precision: 9);
+        Assert.Equal(primaryBody.Position.Y, radial.Position.Y, precision: 9);
+        Assert.Equal(primaryBody.Position.Z, radial.Position.Z, precision: 9);
+        Assert.True(System.Math.Abs(mirror.Position.Z - radial.Position.Z) > 1e-6,
+            "Radial must keep fore/aft; Mirror 2x around the stack flips it.");
+    }
+
+    [Fact]
+    public void ImagesAbout_radial_2_spacing_depends_on_how_far_off_the_midline_you_click()
+    {
+        var close = ToBody(EditorSymmetry.ImagesAbout(
+            new Pose(new Vec3(0.5, 1, 1), Quat.Identity),
+            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
+        var far = ToBody(EditorSymmetry.ImagesAbout(
+            new Pose(new Vec3(3, 1, 1), Quat.Identity),
+            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
+        Assert.True(System.Math.Abs(far.Position.X - close.Position.X) > 1.0,
+            "Radial spacing must change with the click, not stay a fixed 90° follow.");
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void Legal_mirror_counts_produce_n_evenly_spaced_poses_in_the_cylinder_frame(int n)
+    {
+        var primary = new Pose(new Vec3(3, 2, 0), Quat.Identity);
+        var images = EditorSymmetry.Images(primary, EditorSymmetryMethod.Mirror, n);
+        Assert.Equal(n, images.Count);
+        foreach (var pose in images)
+        {
+            Assert.Equal(2, pose.Position.Y, precision: 9);
+            var r = System.Math.Sqrt(pose.Position.X * pose.Position.X + pose.Position.Z * pose.Position.Z);
+            Assert.Equal(3, r, precision: 9);
+        }
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public void Radial_rejects_every_count_except_2(int n)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Radial, n));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(7)]
+    [InlineData(9)]
+    public void Illegal_mirror_counts_throw(int n)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Mirror, n));
+    }
+
+    [Fact]
+    public void ImagesAbout_mirror_3_rings_around_the_visual_cylinder()
+    {
+        var parent = new Pose(new Vec3(0, 5, 0), Quat.Identity);
+        var primary = new Pose(new Vec3(2, 5, 0), Quat.Identity);
+        var images = EditorSymmetry.ImagesAbout(primary, parent, EditorSymmetryMethod.Mirror, 3);
+        Assert.Equal(3, images.Count);
+        var parentBody = ToBody(parent);
+        var primaryBody = ToBody(primary);
+        foreach (var img in images)
+        {
+            var b = ToBody(img);
+            Assert.Equal(primaryBody.Position.Y, b.Position.Y, precision: 9);
+            var dx = b.Position.X - parentBody.Position.X;
+            var dz = b.Position.Z - parentBody.Position.Z;
+            Assert.Equal(2, System.Math.Sqrt(dx * dx + dz * dz), precision: 9);
+        }
+    }
+
+    [Fact]
+    public void ImagesAbout_follows_the_parents_own_orientation_not_a_fixed_world_axis()
+    {
+        var standingParent = Pose.Identity;
+        var lyingParent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
+        var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
+
+        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Mirror, 2)[1];
+        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Mirror, 2)[1];
+
+        Assert.False(
+            System.Math.Abs(standingCopy.Position.X - lyingCopy.Position.X) < 1e-6
+            && System.Math.Abs(standingCopy.Position.Y - lyingCopy.Position.Y) < 1e-6
+            && System.Math.Abs(standingCopy.Position.Z - lyingCopy.Position.Z) < 1e-6,
+            "The ring must rotate with the parent's own orientation, not a baked world axis.");
+    }
+
+    [Fact]
+    public void MapByParent_copies_a_child_onto_the_sibling_parent()
+    {
+        var parentA = new Pose(new Vec3(2, 0, 0), Quat.Identity);
+        var parentB = new Pose(new Vec3(-2, 0, 0), Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI));
+        var child = new Pose(new Vec3(3, 0, 0), Quat.Identity);
+        var mapped = EditorSymmetry.MapByParent(parentA, parentB, child);
+        var localA = parentA.Inverse.Compose(child);
+        var localB = parentB.Inverse.Compose(mapped);
+        Assert.Equal(localA.Position.X, localB.Position.X, precision: 9);
+        Assert.Equal(localA.Position.Y, localB.Position.Y, precision: 9);
+        Assert.Equal(localA.Position.Z, localB.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void MapByParent_keeps_child_offset_when_root_orbits()
+    {
+        var pivot = Pose.Identity;
+        var root = new Pose(new Vec3(2, 0, 0), Quat.Identity);
+        var child = new Pose(new Vec3(3, 0.5, 0), Quat.Identity);
+        var images = EditorSymmetry.ImagesAbout(root, pivot, EditorSymmetryMethod.Mirror, 2);
+        var mapped = EditorSymmetry.MapByParent(root, images[1], child);
+        var original = root.Inverse.Compose(child);
+        var copied = images[1].Inverse.Compose(mapped);
+        Assert.Equal(original.Position.X, copied.Position.X, precision: 9);
+        Assert.Equal(original.Position.Y, copied.Position.Y, precision: 9);
+        Assert.Equal(original.Position.Z, copied.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void MapByParent_sends_child_with_parent()
+    {
+        var parentA = new Pose(new Vec3(1, 0, 0), Quat.Identity);
+        var parentB = EditorSymmetry.RotateAboutAssemblyY(parentA, System.Math.PI);
+        var child = new Pose(new Vec3(2, 0, 0), Quat.Identity);
+        var mapped = EditorSymmetry.MapByParent(parentA, parentB, child);
+        Assert.Equal(-2, mapped.Position.X, precision: 9);
+        Assert.Equal(0, mapped.Position.Y, precision: 9);
+        Assert.Equal(0, mapped.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void SnapAroundCylinder_keeps_height_and_locks_to_45_deg()
+    {
+        var origin = Vec3.Zero;
+        var cyl = Vec3.UnitY;
+        var reference = Vec3.UnitX;
+        // ~20° from +X toward +Z → nearest meridian is +X (0°).
+        var angle = 20.0 * System.Math.PI / 180.0;
+        var hit = new Vec3(System.Math.Cos(angle), 2.5, System.Math.Sin(angle));
+        var snapped = EditorSymmetry.SnapAroundCylinder(hit, origin, cyl, reference, 8);
+        Assert.Equal(2.5, snapped.Position.Y, precision: 9);
+        Assert.Equal(1.0, snapped.Position.X, precision: 6);
+        Assert.Equal(0.0, snapped.Position.Z, precision: 6);
+    }
+
+    [Fact]
+    public void SnapAroundCylinder_half_step_goes_to_45()
+    {
+        var origin = Vec3.Zero;
+        var angle = 22.5 * System.Math.PI / 180.0;
+        var hit = new Vec3(System.Math.Cos(angle), 0, System.Math.Sin(angle));
+        var snapped = EditorSymmetry.SnapAroundCylinder(hit, origin, Vec3.UnitY, Vec3.UnitX, 8);
+        var expected = System.Math.PI / 4;
+        Assert.Equal(System.Math.Cos(expected), snapped.Position.X, precision: 6);
+        Assert.Equal(System.Math.Sin(expected), snapped.Position.Z, precision: 6);
+        Assert.Equal(0, snapped.Position.Y, precision: 9);
+    }
+
+    [Fact]
+    public void SnapAroundCylinder_on_axis_is_unchanged()
+    {
+        var hit = new Vec3(0, 3, 0);
+        var snapped = EditorSymmetry.SnapAroundCylinder(hit, Vec3.Zero, Vec3.UnitY, Vec3.UnitX, 8);
+        Assert.Equal(hit, snapped.Position);
+    }
+}

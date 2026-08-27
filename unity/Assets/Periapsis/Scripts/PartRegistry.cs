@@ -110,10 +110,42 @@ namespace Periapsis.UnityIntegration
                 _templates[partName] = loaded;
                 template = loaded;
                 Debug.Log($"[PartRegistry] Loaded template for '{partName}'");
+                
+                // Debug: check template meshes
+                var templateMeshFilters = template.GameObject.GetComponentsInChildren<MeshFilter>();
+                Debug.Log($"[PartRegistry] Template for '{partName}' has {templateMeshFilters.Length} mesh filters");
+                foreach (var mf in templateMeshFilters)
+                {
+                    if (mf.sharedMesh == null)
+                        Debug.LogWarning($"[PartRegistry] Template mesh filter has null mesh!");
+                    else
+                        Debug.Log($"[PartRegistry] Template mesh: '{mf.sharedMesh.name}', {mf.sharedMesh.vertexCount} vertices");
+                }
             }
 
             var clone = Instantiate(template.GameObject);
             clone.SetActive(true);
+            
+            // Debug: verify template wasn't modified
+            var templateMeshFiltersAfter = template.GameObject.GetComponentsInChildren<MeshFilter>();
+            Debug.Log($"[PartRegistry] Template for '{partName}' after clone: {templateMeshFiltersAfter.Length} mesh filters");
+            for (int i = 0; i < templateMeshFiltersAfter.Length; i++)
+            {
+                var mesh = templateMeshFiltersAfter[i].sharedMesh;
+                Debug.Log($"[PartRegistry] Template mesh {i}: '{mesh?.name ?? "null"}', {mesh?.vertexCount ?? 0} vertices, gameObject='{templateMeshFiltersAfter[i].gameObject.name}'");
+            }
+            
+            // Debug: check if clone has mesh
+            var cloneMeshFilters = clone.GetComponentsInChildren<MeshFilter>();
+            Debug.Log($"[PartRegistry] Clone created for '{partName}': {cloneMeshFilters.Length} mesh filters");
+            foreach (var mf in cloneMeshFilters)
+            {
+                if (mf.sharedMesh == null)
+                    Debug.LogWarning($"[PartRegistry] Clone mesh filter has null mesh!");
+                else
+                    Debug.Log($"[PartRegistry] Clone mesh: {mf.sharedMesh.name}, {mf.sharedMesh.vertexCount} vertices");
+            }
+            
             return clone;
         }
 
@@ -124,7 +156,10 @@ namespace Periapsis.UnityIntegration
         public void ReleaseClone(GameObject clone)
         {
             if (clone != null)
+            {
+                Debug.Log($"[PartRegistry] Releasing clone '{clone.name}' with {clone.GetComponentsInChildren<MeshFilter>().Length} mesh filters");
                 Destroy(clone);
+            }
         }
 
         /// <summary>
@@ -227,6 +262,12 @@ namespace Periapsis.UnityIntegration
 
             var index = Random.Range(0, _availableParts.Count);
             return _availableParts[index];
+        }
+
+        /// <summary>Tries to get a cached template by part name. Returns true if found.</summary>
+        public bool TryGetTemplate(string partName, out PartInstance? instance)
+        {
+            return _templates.TryGetValue(partName, out instance);
         }
     }
 }

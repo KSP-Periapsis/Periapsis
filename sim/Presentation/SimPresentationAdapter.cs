@@ -60,11 +60,68 @@ public static class SimPresentationAdapter
                 up = new Float3(0f, 1f, 0f);
             }
 
-            var renderParts = BuildRenderParts(entry.AssemblyParts);
-            vessels.Add(new RenderVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames, renderParts));
+            vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames, entry.AssemblyParts));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
+    }
+
+    /// <summary>
+    /// Build one vessel's render snapshot from a bare list of assembly parts — no
+    /// <see cref="SimWorld"/> required. Extracted from the <see cref="Capture"/> path
+    /// (docs/plans/017-editor-catalogue-and-attach.md Solution §6) so the same
+    /// <c>CraftAssemblyPart</c> → <c>RenderVesselSnapshot</c> mapping (assembly→body pose via
+    /// <see cref="CraftAssembly.AssemblyToBodyPose"/>) serves both the rails/physics
+    /// <see cref="Capture"/> path and a Unity-free editor preview path: <see cref="Capture"/>
+    /// itself now calls into this method, so the math lives in exactly one place.
+    /// </summary>
+    /// <param name="index">Vessel index within the frame.</param>
+    /// <param name="name">Vessel display name.</param>
+    /// <param name="cameraLocalPosition">
+    /// Camera-local position for this vessel. A caller with no camera (e.g. the vessel editor)
+    /// passes the default (origin) — there is nothing to project against.
+    /// </param>
+    /// <param name="cameraLocalForward">
+    /// Camera-local forward axis; defaults to the same +Z placeholder <see cref="Capture"/>
+    /// uses when attitude is not yet authoritative.
+    /// </param>
+    /// <param name="cameraLocalUp">
+    /// Camera-local up axis; defaults to the same +Y placeholder <see cref="Capture"/> uses.
+    /// </param>
+    /// <param name="partNames">
+    /// Part names for the vessel; when null and <paramref name="assemblyParts"/> is supplied,
+    /// derived from the assembly parts' own names.
+    /// </param>
+    /// <param name="assemblyParts">
+    /// Assembly-frame parts (e.g. <c>CraftAssembly.Parts</c> or an
+    /// <c>EditorAssemblyDraft.Snapshot()</c> result). Null → probe fallback (no per-part render
+    /// data), matching the existing <see cref="Capture"/> behaviour.
+    /// </param>
+    public static RenderVesselSnapshot BuildVesselSnapshot(
+        int index,
+        string? name,
+        Float3 cameraLocalPosition = default,
+        Float3? cameraLocalForward = null,
+        Float3? cameraLocalUp = null,
+        IReadOnlyList<string>? partNames = null,
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
+    {
+        var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
+        var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
+        var names = partNames ?? DerivePartNames(assemblyParts);
+        var renderParts = BuildRenderParts(assemblyParts);
+        return new RenderVesselSnapshot(index, name, cameraLocalPosition, forward, up, names, renderParts);
+    }
+
+    private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)
+    {
+        if (assemblyParts is null || assemblyParts.Count == 0)
+            return null;
+
+        var names = new List<string>(assemblyParts.Count);
+        foreach (var p in assemblyParts)
+            names.Add(p.PartName);
+        return names;
     }
 
     public static Vec3 ResolvePrimaryVesselOrigin(SimWorld world, int primaryVesselIndex = 0)

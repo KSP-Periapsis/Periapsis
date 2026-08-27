@@ -35,6 +35,21 @@ public class QuatPoseTests
     }
 
     [Fact]
+    public void Inverse_undoes_compose()
+    {
+        var q = Quat.FromAxisAngle(Vec3.UnitZ, System.Math.PI / 2);
+        var p = new Pose(new Vec3(3, -1, 4), q);
+        var ident = p.Compose(p.Inverse);
+        Assert.Equal(0, ident.Position.X, precision: 9);
+        Assert.Equal(0, ident.Position.Y, precision: 9);
+        Assert.Equal(0, ident.Position.Z, precision: 9);
+        Assert.Equal(0, ident.Rotation.X, precision: 9);
+        Assert.Equal(0, ident.Rotation.Y, precision: 9);
+        Assert.Equal(0, ident.Rotation.Z, precision: 9);
+        Assert.Equal(1, ident.Rotation.W, precision: 9);
+    }
+
+    [Fact]
     public void Parse_craft_identity_rot()
     {
         var q = Quat.TryParseCraft("0,0,0,1");

@@ -30,6 +30,17 @@ public class AttachmentNodeTests
     }
 
     [Fact]
+    public void Stack_vs_surface_key_classification()
+    {
+        Assert.True(AttachmentNode.IsStackKey("node_stack_top"));
+        Assert.False(AttachmentNode.IsSurfaceKey("node_stack_top"));
+        Assert.True(AttachmentNode.IsSurfaceKey("node_attach"));
+        Assert.False(AttachmentNode.IsStackKey("node_attach"));
+        Assert.True(AttachmentNode.IsAttachmentKey("node_attach"));
+        Assert.False(AttachmentNode.IsAttachmentKey("node_stack"));
+    }
+
+    [Fact]
     public void Six_field_form_without_size()
     {
         Assert.True(AttachmentNode.TryParse(

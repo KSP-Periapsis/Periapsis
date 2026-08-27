@@ -4,22 +4,33 @@ namespace Periapsis.Data.Parts;
 
 /// <summary>
 /// Catalogue of <see cref="PartDefinition"/> keyed by part <c>name</c> (type id).
-/// First definition wins on duplicate names (document order).
+/// First definition wins on duplicate names (document order) — <see cref="Parts"/>
+/// and <see cref="ByName"/> agree. A stock install ships current parts under
+/// <c>Squad/Parts</c> and superseded copies of the same type id under
+/// <c>Squad/zDeprecated</c> (old <c>mesh = model.mu</c> / <c>scale = 0.1</c>
+/// node coordinates). Listing both made the editor catalogue show two identical
+/// rows (e.g. <c>fuelTank_long</c>, <c>fuelTankSmall</c>) whose second copy
+/// never snapped, because placement uses that definition's nodes against the
+/// current mesh.
 /// </summary>
 public sealed class PartCatalogue
 {
     public PartCatalogue(IReadOnlyList<PartDefinition> parts)
     {
-        Parts = parts ?? throw new ArgumentNullException(nameof(parts));
+        Guard.ThrowIfNull(parts);
         var map = new Dictionary<string, PartDefinition>(StringComparer.Ordinal);
+        var unique = new List<PartDefinition>();
         foreach (var p in parts)
         {
-            // Normalize dots → underscores so that both stock KSP names
+            // Normalize dots → underscores so that both underscore-style names
             // (mk1pod_v2) and dot-style names (mk1pod.v2) resolve to the
             // same key. CraftDocument.GetPartName also normalizes.
             var key = p.Name.Replace('.', '_');
-            map.TryAdd(key, p);
+            if (map.TryAdd(key, p))
+                unique.Add(p);
         }
+
+        Parts = unique;
         ByName = map;
     }
 
@@ -65,6 +76,9 @@ public sealed class PartCatalogue
         foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", searchOption)
                      .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
+            if (IsDeprecatedCfgPath(path))
+                continue;
+
             try
             {
                 var result = ConfigParser.ParseFile(path);
@@ -86,6 +100,23 @@ public sealed class PartCatalogue
         }
 
         return (new PartCatalogue(parts), errors);
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> walks through a <c>zDeprecated</c> directory.
+    /// Those trees keep superseded part configs for old craft files; they must not
+    /// appear as placeable catalogue rows.
+    /// </summary>
+    private static bool IsDeprecatedCfgPath(string path)
+    {
+        var segments = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (var segment in segments)
+        {
+            if (string.Equals(segment, "zDeprecated", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list)

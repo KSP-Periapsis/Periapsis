@@ -963,7 +963,7 @@ public sealed class DemoFreePlaySession
         foreach (var p in stock.Parts)
         {
             var siMass = p.Mass.HasValue ? (double?)(p.Mass.Value * 1000.0) : null;
-            converted.Add(new PartDefinition(p.Name, siMass, p.Title, p.Category, p.SourceNode));
+            converted.Add(new PartDefinition(p.Name, siMass, p.Title, p.Category, p.AttachRules, p.SourceNode));
         }
         return new PartCatalogue(converted);
     }

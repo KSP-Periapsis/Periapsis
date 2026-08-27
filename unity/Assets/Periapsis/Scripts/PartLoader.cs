@@ -149,16 +149,67 @@ namespace Periapsis.UnityIntegration
 
             var materials = MaterialBuilder.BuildMaterials(model, textures);
 
+            // Resolve the exact part definition name so we can look up attachment nodes.
+            // FindPartConfig already did this; use its matched name if available, else fall back.
+            var configCatalogue = PartCatalogue.FromConfigFile(partConfig);
+            string lookupName = matchedName ?? partName;
+            var partDef = configCatalogue.TryGet(lookupName, out var def) ? def :
+                          configCatalogue.TryGet(partName, out def) ? def :
+                          configCatalogue.Parts.Count > 0 ? configCatalogue.Parts[0] : null;
+
+            if (partDef != null)
+            {
+                var nodes = partDef.GetAttachmentNodes();
+                if (nodes.Count > 0)
+                {
+                    var names = string.Join(", ", nodes.Select(n => n.Key));
+                    Debug.Log($"[Periapsis] Part '{partName}' has {nodes.Count} attachment node(s): {names}");
+                    foreach (var nd in nodes)
+                    {
+                        Debug.Log(
+                            $"[Periapsis]   {nd.Key}: pos=({nd.Position.X:F4}, {nd.Position.Y:F4}, {nd.Position.Z:F4}) " +
+                            $"dir=({nd.Direction.X:F4}, {nd.Direction.Y:F4}, {nd.Direction.Z:F4})" +
+                            $"{(nd.SizeClass.HasValue ? $" size={nd.SizeClass.Value}" : "")}");
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning($"[Periapsis] Part '{partName}' has zero attachment nodes.");
+                }
+            }
+            else
+            {
+                Debug.LogWarning($"[Periapsis] Could not resolve PartDefinition for '{partName}' to get attachment nodes.");
+            }
+
             // Build hierarchy from ObjectNode tree (docs/18 §10.6: apply per-object transforms)
             var go = new GameObject(partName);
-            
+
             if (model.RootObject != null)
             {
+                Debug.Log($"[Periapsis] Building hierarchy for '{partName}' with {model.Meshes.Count} total meshes");
+                Debug.Log($"[Periapsis] RootObject '{model.RootObject.Name}' has {model.RootObject.Meshes.Count} meshes, {model.RootObject.Children.Count} children");
+                
+                // Log all mesh names in the model
+                for (int i = 0; i < model.Meshes.Count; i++)
+                {
+                    Debug.Log($"[Periapsis] Model mesh {i}: '{model.Meshes[i].Name}' with {model.Meshes[i].VertexCount} vertices");
+                }
+                
                 BuildObjectHierarchy(go, model.RootObject, materials);
+                
+                // Debug: check what mesh filters were created
+                var meshFilters = go.GetComponentsInChildren<MeshFilter>();
+                Debug.Log($"[Periapsis] After BuildObjectHierarchy for '{partName}': {meshFilters.Length} mesh filters");
+                foreach (var mf in meshFilters)
+                {
+                    Debug.Log($"[Periapsis]   MeshFilter on '{mf.gameObject.name}': mesh='{mf.sharedMesh?.name ?? "null"}', {mf.sharedMesh?.vertexCount ?? 0} vertices");
+                }
             }
             else
             {
                 // Fallback: no hierarchy available, use combined mesh (legacy behavior)
+                Debug.Log($"[Periapsis] No RootObject for '{partName}', using fallback mesh");
                 var meshFilter = go.AddComponent<MeshFilter>();
                 meshFilter.mesh = mesh;
 
@@ -207,6 +258,23 @@ namespace Periapsis.UnityIntegration
             // direction the nozzle points in the mesh from attach nodes (always -Y) or mesh bounds
             // (introduces error). The thrust transform's composed rotation doesn't have a consistent
             // corpus-wide rule (§10.6). Engines will be in their raw mesh orientation.
+
+            // Attach node visualizer so nodes appear on every loaded clone.
+            if (partDef != null && go != null)
+            {
+                // Check if visualizer already exists to avoid duplicates on reload
+                var vis = go.GetComponent<AttachNodeVisualizer>();
+                if (vis == null)
+                {
+                    vis = go.AddComponent<AttachNodeVisualizer>();
+                    vis.Populate(partConfig);
+                    Debug.Log($"[Periapsis] AttachNodeVisualizer created for '{go.name}' ({vis.GetComponentsInChildren<Transform>().Length - 1} indicator(s)).");
+                }
+                else
+                {
+                    Debug.Log($"[Periapsis] AttachNodeVisualizer already exists for '{go.name}'");
+                }
+            }
 
             return new PartInstance(partConfig, model, go);
         }
@@ -291,23 +359,34 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static void BuildObjectHierarchy(GameObject parent, ObjectNode node, Material[] materials, bool isRoot = true)
         {
+            Debug.Log($"[Periapsis] BuildObjectHierarchy: processing node '{node.Name}' with {node.Meshes.Count} meshes, {node.Children.Count} children, isRoot={isRoot}");
+            
             // Check if this is a collider object
             // Matches: COL*, *COL*, *collider* (case-insensitive)
             var isCollider = !isRoot && !string.IsNullOrEmpty(node.Name) &&
                              (node.Name.IndexOf("COL", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                               node.Name.IndexOf("collider", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
-            // Create GameObject for this node (or use parent if it's the root)
-            GameObject nodeGo;
-            if (parent.name == node.Name || string.IsNullOrEmpty(node.Name))
+            if (isCollider)
             {
-                // Use parent GameObject for root node
+                Debug.Log($"[Periapsis] Skipping collider node '{node.Name}'");
+            }
+
+            // Create the GameObject for this node.
+            // The root node's meshes attach directly to the root GameObject (go);
+            // every non-root node gets its own fresh child GameObject so that each
+            // node owns its own components. (Previously this reused the parent
+            // GameObject whenever a node name happened to equal the parent's name,
+            // which let two .mu nodes share one GameObject and caused
+            // MissingComponentException / NRE when adding MeshFilter/MeshRenderer.)
+            GameObject nodeGo;
+            if (isRoot)
+            {
                 nodeGo = parent;
             }
             else
             {
-                // Create child GameObject
-                nodeGo = new GameObject(node.Name);
+                nodeGo = new GameObject(string.IsNullOrEmpty(node.Name) ? "object" : node.Name);
                 nodeGo.transform.SetParent(parent.transform, false);
             }
 
@@ -351,9 +430,18 @@ namespace Periapsis.UnityIntegration
                     var colliderMesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name + "_Collider");
                     if (colliderMesh != null)
                     {
-                        var meshCollider = nodeGo.AddComponent<MeshCollider>();
-                        meshCollider.sharedMesh = colliderMesh;
-                        meshCollider.convex = false; // Concave colliders for complex shapes
+                        // Get-or-add with an EXPLICIT null check. The null-coalescing
+                        // operator (??) performs a reference null test, which does NOT
+                        // detect Unity's "fake-null" objects, so we must use == null
+                        // (which uses Unity's overloaded equality operator) instead.
+                        MeshCollider meshCollider = nodeGo.GetComponent<MeshCollider>();
+                        if (meshCollider == null)
+                            meshCollider = nodeGo.AddComponent<MeshCollider>();
+                        if (meshCollider != null)
+                        {
+                            meshCollider.sharedMesh = colliderMesh;
+                            meshCollider.convex = false; // Concave colliders for complex shapes
+                        }
                     }
                 }
                 else
@@ -362,17 +450,28 @@ namespace Periapsis.UnityIntegration
                     var mesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name);
                     if (mesh != null)
                     {
-                        var meshFilter = nodeGo.AddComponent<MeshFilter>();
-                        meshFilter.mesh = mesh;
+                        // Get-or-add with an EXPLICIT == null check. The ?? operator
+                        // does a reference null test and cannot detect Unity's
+                        // "fake-null" objects, so use Unity's overloaded equality.
+                        MeshFilter meshFilter = nodeGo.GetComponent<MeshFilter>();
+                        if (meshFilter == null)
+                            meshFilter = nodeGo.AddComponent<MeshFilter>();
+                        if (meshFilter != null)
+                            meshFilter.mesh = mesh;
 
-                        var meshRenderer = nodeGo.AddComponent<MeshRenderer>();
-                        if (materials != null && materials.Length > 0)
+                        MeshRenderer meshRenderer = nodeGo.GetComponent<MeshRenderer>();
+                        if (meshRenderer == null)
+                            meshRenderer = nodeGo.AddComponent<MeshRenderer>();
+                        if (meshRenderer != null)
                         {
-                            meshRenderer.materials = materials;
-                        }
-                        else
-                        {
-                            meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+                            if (materials != null && materials.Length > 0)
+                            {
+                                meshRenderer.materials = materials;
+                            }
+                            else
+                            {
+                                meshRenderer.material = new Material(Shader.Find("Standard")) { color = Color.magenta };
+                            }
                         }
                     }
                 }

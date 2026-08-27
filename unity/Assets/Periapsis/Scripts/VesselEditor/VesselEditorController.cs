@@ -1,0 +1,295 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Scene lifecycle host for the vessel editor (docs/plans/017-editor-catalogue-and-attach.md
+    /// Solution §1/§7). On <see cref="Start"/>, pins <see cref="WorldScale.Factor"/> to 1 —
+    /// this scene is a plain 1:1-scale craft builder with no nearby body to blend towards, so
+    /// it needs plan 013's close-up *ceiling*, not its blend policy. <see cref="WorldScale.Factor"/>
+    /// is a shared <c>public static</c>, not scene-local, so it must be pinned explicitly every
+    /// time this scene is entered rather than relied on as a default: whatever FreePlay's
+    /// <c>SolarSystemCamera</c> last wrote (anywhere in <c>[1/6000, 1]</c>) is still sitting there
+    /// until this runs. No restore step is needed on the way back to FreePlay, because
+    /// <c>SolarSystemCamera</c> is the blend's sole writer and rewrites <c>Factor</c> from its own
+    /// <c>orbitMetres</c> unconditionally on every frame it is active (013 Locked decision 9).
+    ///
+    /// Owns the one <see cref="EditorAssemblyDraft"/> for this editing session and rebuilds a
+    /// single-vessel <see cref="RenderFrameSnapshot"/> from it (via
+    /// <see cref="SimPresentationAdapter.BuildVesselSnapshot"/>) whenever <see cref="RebuildPreview"/>
+    /// is called. Block 5 (catalogue UI) is not wired yet, so nothing calls <see cref="Draft"/>'s
+    /// mutators today — the draft stays empty and <see cref="CurrentFrame"/> holds an
+    /// empty-vessel frame; Block 6 (placement) calls <see cref="RebuildPreview"/> after every
+    /// attach/detach.
+    ///
+    /// <b>Known gap, now resolved (Block 4).</b> The plan's Solution §6 originally said
+    /// <c>PartVesselRenderer</c> "has no other dependency" beyond a <c>RenderFrameSnapshot</c>.
+    /// That was wrong: it carries <c>[RequireComponent(typeof(DemoFreePlayHost))]</c> and reads
+    /// <c>_host.Session.CurrentControls</c>/<c>_host.Session.World</c> directly for gimbal/
+    /// thrust/body-relative logic — a flight-vessel renderer, not a generic "vessel from
+    /// snapshot" component, and not something this planet-less, physics-less editor scene
+    /// should fake a session to satisfy. This controller still never instantiates
+    /// <c>PartVesselRenderer</c>/<c>DemoFreePlayHost</c>; instead <see cref="RebuildPreview"/>
+    /// drives a small, session-free <see cref="EditorPreviewRenderer"/> (lazily attached to this
+    /// same GameObject via <see cref="PreviewRenderer"/>) with <see cref="CurrentFrame"/>'s
+    /// single vessel.
+    /// </summary>
+    public class VesselEditorController : MonoBehaviour
+    {
+        /// <summary>The one draft assembly this editing session builds up.</summary>
+        public EditorAssemblyDraft Draft { get; } = new EditorAssemblyDraft();
+
+        /// <summary>
+        /// The most recent single-vessel frame built from <see cref="Draft"/>. Empty vessel list
+        /// until a root part exists. Rebuilt by <see cref="RebuildPreview"/>, never mutated
+        /// directly.
+        /// </summary>
+        public RenderFrameSnapshot CurrentFrame { get; private set; }
+
+        private EditorPreviewRenderer _previewRenderer;
+
+        /// <summary>
+        /// The <see cref="EditorPreviewRenderer"/> driven by <see cref="RebuildPreview"/>.
+        /// Lazily fetched/added rather than wired only from <see cref="Start"/>, so a call
+        /// arriving from another script's own <c>Start</c> (execution order across scene
+        /// objects is not guaranteed) still finds it rather than racing this component's own
+        /// <c>Start</c>.
+        /// </summary>
+        private EditorPreviewRenderer PreviewRenderer
+        {
+            get
+            {
+                if (_previewRenderer == null)
+                {
+                    _previewRenderer = GetComponent<EditorPreviewRenderer>();
+                    if (_previewRenderer == null)
+                        _previewRenderer = gameObject.AddComponent<EditorPreviewRenderer>();
+                }
+
+                return _previewRenderer;
+            }
+        }
+
+        void Awake()
+        {
+            if (GetComponent<EditorOffsetGizmo>() == null)
+                gameObject.AddComponent<EditorOffsetGizmo>();
+            if (GetComponent<EditorToolStrip>() == null)
+                gameObject.AddComponent<EditorToolStrip>();
+        }
+
+        void Start()
+        {
+            // Shared global static, not scene-local (see class doc) — pin explicitly every time
+            // this scene is entered rather than trusting whatever the previous scene left behind.
+            WorldScale.Factor = 1f;
+
+            // Tell PartRegistry where to find part configs/meshes so LoadForSlot works when
+            // PlacementController or EditorPreviewRenderer request clones.
+            var contentService = FindFirstObjectByType<ContentRootService>();
+            if (contentService != null)
+            {
+                if (contentService.Roots == null)
+                    contentService.Reload();
+                var installRoot = contentService.Roots?.InstallRoot;
+                if (!string.IsNullOrEmpty(installRoot))
+                {
+                    var registry = PartRegistry.Instance;
+                    if (registry != null)
+                    {
+                        var gameDataPath = System.IO.Path.Combine(installRoot, "GameData");
+                        registry.SetGameDataPath(gameDataPath);
+                    }
+                }
+            }
+
+            // Defensive light check, matching EnginePartsViewer's own pattern: DefaultGameObjects
+            // scene setup normally already includes one, but do not depend on that silently.
+            var light = FindFirstObjectByType<Light>();
+            if (light == null)
+            {
+                var lightGo = new GameObject("Directional Light");
+                light = lightGo.AddComponent<Light>();
+                light.type = LightType.Directional;
+                light.color = Color.white;
+                light.intensity = 1f;
+                lightGo.transform.rotation = Quaternion.Euler(50, -30, 0);
+            }
+
+            RebuildPreview();
+
+            // Auto-attach thrust/dV HUD (falls through if no catalogue/registry available).
+            gameObject.AddComponent<ThrustHUD>();
+            if (GetComponent<SymmetryToolbar>() == null)
+                gameObject.AddComponent<SymmetryToolbar>();
+        }
+
+        /// <summary>
+        /// Rebuild <see cref="CurrentFrame"/> from <see cref="Draft"/>'s current snapshot, then
+        /// drive <see cref="PreviewRenderer"/> from it (Block 4). Call this after every
+        /// attach/detach — Block 6 owns that call site; this block only defines the method and
+        /// calls it once at <see cref="Start"/> so an empty draft still produces a valid
+        /// (empty-vessel) frame rather than leaving <see cref="CurrentFrame"/> null.
+        /// </summary>
+        public void RebuildPreview()
+        {
+            var snapshot = Draft.Snapshot();
+
+            // Log all part poses for debugging
+            for (int i = 0; i < snapshot.Parts.Count; i++)
+            {
+                var part = snapshot.Parts[i];
+                Debug.Log($"[VesselEditorController] Part {i} '{part.PartName}': assembly pos={part.LocalPose.Position} rot={part.LocalPose.Rotation}");
+            }
+
+            var vessels = snapshot.Parts.Count == 0
+                ? Array.Empty<RenderVesselSnapshot>()
+                : new[]
+                {
+                    SimPresentationAdapter.BuildVesselSnapshot(
+                        index: 0,
+                        name: "Draft",
+                        assemblyParts: snapshot.Parts),
+                };
+
+            CurrentFrame = new RenderFrameSnapshot(
+                universalTime: 0.0,
+                cameraOriginInertial: Vec3.Zero,
+                bodies: Array.Empty<RenderBodySnapshot>(),
+                vessels: vessels);
+
+            PreviewRenderer.UpdateFromSnapshot(
+                CurrentFrame.Vessels.Count > 0 ? CurrentFrame.Vessels[0] : (RenderVesselSnapshot?)null,
+                Draft.Entries);
+
+            // Parts not connected to the root tree are "parked" on the canvas —
+            // render them with a cool tint and reduced brightness so the user can see they
+            // are inactive. Connected parts are left fully opaque and colour-accurate.
+            var instances = PreviewRenderer.Instances;
+            for (var i = 0; i < instances.Count && i < Draft.Entries.Count; i++)
+            {
+                if (instances[i] == null) continue;
+                var connected = Draft.IsConnectedToRoot(Draft.Entries[i].EntryId);
+                SetRendererColour(
+                    instances[i].transform,
+                    colour: connected ? Color.white : tintColor);
+            }
+        }
+
+        /// <summary>
+        /// Removes all parts from the draft and rebuilds the preview to an empty state.
+        /// Also clears any active gizmo selection.
+        /// </summary>
+        public void ClearDraft()
+        {
+            // Discard any active in-hand ghost before clearing the draft so the
+            // PlacementController does not restore a pick-up against a now-empty draft.
+            var placement = FindFirstObjectByType<PlacementController>();
+            if (placement != null)
+                placement.DiscardInHand();
+
+            Draft.Clear();
+
+            var gizmo = GetComponent<EditorOffsetGizmo>();
+            if (gizmo != null)
+                gizmo.ClearSelection();
+
+            RebuildPreview();
+            Debug.Log("[Periapsis] Draft cleared.");
+        }
+
+        private static readonly Color tintColor = new Color(0.4f, 0.55f, 0.75f, 0.95f);
+
+        /// <summary>
+        /// Colour every material of every renderer under <paramref name="root"/>.
+        /// Uses <c>renderer.materials</c> (per-instance) so changes only affect this clone.
+        /// Attach-node discs (<c>node_*</c>) keep their own blue and are left alone.
+        /// </summary>
+        private static void SetRendererColour(Transform root, Color colour)
+        {
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+            {
+                if (renderer.gameObject.name.StartsWith("node_"))
+                    continue;
+
+                var mats = renderer.materials;
+                for (var i = 0; i < mats.Length; i++)
+                {
+                    var mat = mats[i];
+                    if (mat == null) continue;
+
+                    mat.color = colour;
+                    var shouldBeTransparent = mat.HasProperty("_Mode") && colour.a < 0.999f;
+                    SetStandardFade(mat, shouldBeTransparent);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Set the alpha on every material of every renderer under <paramref name="root"/>.
+        /// Kept for backwards compatibility; use <see cref="SetRendererColour"/> instead.
+        /// </summary>
+        private static void SetRendererAlpha(Transform root, float alpha)
+        {
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+            {
+                var mats = renderer.materials;
+                for (var i = 0; i < mats.Length; i++)
+                {
+                    var mat = mats[i];
+                    if (mat == null)
+                        continue;
+                    SetMaterialAlpha(mat, alpha);
+                }
+            }
+        }
+
+        private static void SetMaterialAlpha(Material mat, float alpha)
+        {
+            if (mat.HasProperty("_Color"))
+            {
+                var c = mat.color;
+                c.a = alpha;
+                mat.color = c;
+            }
+
+            if (mat.HasProperty("_Mode"))
+                SetStandardFade(mat, alpha < 0.999f);
+        }
+
+        /// <summary>
+        /// Built-in Standard: Opaque (<c>_Mode</c> 0) vs Fade (<c>_Mode</c> 2). Fade keeps
+        /// the albedo tinted by <c>_Color.a</c>; Opaque discards alpha.
+        /// </summary>
+        private static void SetStandardFade(Material mat, bool fade)
+        {
+            if (fade)
+            {
+                mat.SetFloat("_Mode", 2f);
+                mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.renderQueue = 3000;
+            }
+            else
+            {
+                mat.SetFloat("_Mode", 0f);
+                mat.SetInt("_SrcBlend", (int)BlendMode.One);
+                mat.SetInt("_DstBlend", (int)BlendMode.Zero);
+                mat.SetInt("_ZWrite", 1);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.DisableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.renderQueue = -1;
+            }
+        }
+    }
+}

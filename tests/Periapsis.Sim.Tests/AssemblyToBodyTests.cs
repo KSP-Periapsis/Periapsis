@@ -85,6 +85,78 @@ public class AssemblyToBodyTests
         Assert.Equal(2, body.Position.Z, precision: 9);
         Assert.Equal(Quat.Identity, body.Rotation);
     }
+
+    // --- Body → assembly (inverse) mapping ---
+
+    [Fact]
+    public void BodyToAssemblyPose_is_the_inverse_of_AssemblyToBodyPose()
+    {
+        var assemblyPose = new Pose(
+            new Vec3(1, 2, 3),
+            Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 3.0));
+
+        var roundTripped = CraftAssembly.BodyToAssemblyPose(CraftAssembly.AssemblyToBodyPose(assemblyPose));
+
+        Assert.Equal(assemblyPose.Position.X, roundTripped.Position.X, precision: 9);
+        Assert.Equal(assemblyPose.Position.Y, roundTripped.Position.Y, precision: 9);
+        Assert.Equal(assemblyPose.Position.Z, roundTripped.Position.Z, precision: 9);
+        Assert.Equal(assemblyPose.Rotation.X, roundTripped.Rotation.X, precision: 9);
+        Assert.Equal(assemblyPose.Rotation.Y, roundTripped.Rotation.Y, precision: 9);
+        Assert.Equal(assemblyPose.Rotation.Z, roundTripped.Rotation.Z, precision: 9);
+        Assert.Equal(assemblyPose.Rotation.W, roundTripped.Rotation.W, precision: 9);
+    }
+
+    /// <summary>
+    /// Regression for the vessel-editor placement bug: mating two attach nodes' raw local
+    /// position/direction in assembly space (<see cref="EditorAssemblyDraft.ComputeChildPose"/>)
+    /// and then rendering the result via <see cref="CraftAssembly.AssemblyToBodyPose"/> does NOT
+    /// reproduce the same node-to-node "touching" position as mating directly against the
+    /// parent's already-rendered (body-space) transform — because a node's raw local vectors are
+    /// never themselves reinterpreted through the assembly↔body change of basis, so
+    /// <see cref="CraftAssembly.AssemblyToBodyOrientation"/>'s conjugation only preserves that
+    /// relationship when both sides start out in the same frame. Mating in body space and
+    /// converting the result back with <see cref="CraftAssembly.BodyToAssemblyPose"/> — what
+    /// <c>PlacementController.ComputeGhostPose</c>/<c>CommitPlacement</c> now do — must keep
+    /// producing a node that, once re-rendered, sits exactly on the parent's own rendered node.
+    /// </summary>
+    [Fact]
+    public void Mating_in_body_space_and_converting_back_keeps_nodes_touching_after_rerender()
+    {
+        var parentAssembly = Pose.Identity;
+        var parentBody = CraftAssembly.AssemblyToBodyPose(parentAssembly);
+
+        var parentNodeLocalPos = new Vec3(0, 1, 0);
+        var parentNodeLocalDir = new Vec3(0, 1, 0);
+        var childNodeLocalPos = new Vec3(0, -1, 0);
+        var childNodeLocalDir = new Vec3(0, -1, 0);
+
+        // Mate directly in body space, against the parent's rendered transform.
+        var parentNodeWorld = parentBody.TransformPoint(parentNodeLocalPos);
+        var parentDirWorld = parentBody.Rotation.Rotate(parentNodeLocalDir).Normalized;
+        var childRot = FromToRotation(childNodeLocalDir, -parentDirWorld);
+        var childBodyPos = parentNodeWorld - childRot.Rotate(childNodeLocalPos);
+        var childBody = new Pose(childBodyPos, childRot);
+
+        // Store for the draft, then render exactly as RebuildPreview would.
+        var childAssembly = CraftAssembly.BodyToAssemblyPose(childBody);
+        var childRenderedBody = CraftAssembly.AssemblyToBodyPose(childAssembly);
+
+        var parentNodeRendered = parentBody.TransformPoint(parentNodeLocalPos);
+        var childNodeRendered = childRenderedBody.TransformPoint(childNodeLocalPos);
+
+        Assert.Equal(parentNodeRendered.X, childNodeRendered.X, precision: 6);
+        Assert.Equal(parentNodeRendered.Y, childNodeRendered.Y, precision: 6);
+        Assert.Equal(parentNodeRendered.Z, childNodeRendered.Z, precision: 6);
+    }
+
+    private static Quat FromToRotation(Vec3 from, Vec3 to)
+    {
+        var dot = Vec3.Dot(from, to);
+        if (dot > 1.0 - 1e-9)
+            return Quat.Identity;
+        var cross = Vec3.Cross(from, to);
+        return new Quat(cross.X, cross.Y, cross.Z, 1.0 + dot).Normalized;
+    }
 }
 
 public class QuatUnityHandednessTests

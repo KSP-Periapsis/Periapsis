@@ -1,0 +1,847 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// One placement in a mutable <see cref="EditorAssemblyDraft"/>: a part, its computed pose
+/// in assembly space, and which parent entry/node it is attached to. <see cref="ParentEntryId"/>
+/// and <see cref="ParentNodeKey"/> are both null for the root entry.
+/// </summary>
+public readonly record struct EditorAssemblyDraftEntry(
+    string EntryId,
+    string PartName,
+    Pose AssemblyPose,
+    string? ParentEntryId,
+    string? ParentNodeKey,
+    string? ChildNodeKey,
+    double? Mass,
+    string? SymmetryGroupId = null,
+    Pose? NaturalAssemblyPose = null);
+
+/// <summary>
+/// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
+/// <see cref="CraftAssembly"/> exposes: a per-part pose list plus centre of mass.
+/// </summary>
+public readonly record struct EditorAssemblyDraftSnapshot(
+    IReadOnlyList<CraftAssemblyPart> Parts,
+    Vec3 CentreOfMass);
+
+/// <summary>
+/// Mutable write-side counterpart to the read-only <see cref="CraftAssembly"/>
+/// (docs/plans/017-editor-catalogue-and-attach.md Solution §7): a tree of part placements
+/// built up click by click in the vessel editor, rather than parsed from a <c>.craft</c> file.
+/// All poses are in assembly space (docs/09-simulation-core.md §1.1.1) — the same frame
+/// <c>CraftAssembly.Parts</c> already use — so <see cref="Snapshot"/> feeds
+/// <c>SimPresentationAdapter</c>'s existing assembly→body mapping without any conversion of
+/// its own. This type does not read or write <c>.craft</c> files; its shape is a forward
+/// reference to what plan 018 will serialize (<c>pos</c>/<c>rot</c>/<c>link</c>/<c>attN</c>,
+/// docs/01-config-container-format.md §12.6), not an implementation of that serialization.
+/// </summary>
+public sealed class EditorAssemblyDraft
+{
+    private readonly List<EditorAssemblyDraftEntry> _entries = new();
+    private int _nextEntryId;
+    private int _nextGroupId;
+
+    private EditorSymmetryMethod _toolMethod = EditorSymmetryMethod.Mirror;
+    private int _radialCount = 1;
+    private bool _surfaceSnap = true;
+    private EditorHangarTool _hangarTool = EditorHangarTool.Place;
+
+    /// <summary>
+    /// Playtest cap (metres) on translation away from the pose captured at attach
+    /// (docs/plans/017c-editor-offset-and-rotate.md). Hangar-tune, then lock.
+    /// </summary>
+    public const double OffsetLimitMetres = 1.0;
+
+    /// <summary>
+    /// Mirror (even split about the parent's cylinder, counts 1/2/3/4/6/8) or Radial
+    /// (a fixed-angle same-side pair, counts 1/2 only — docs/plans/017b-editor-symmetry.md).
+    /// Switching onto Radial clamps a count above 2 down to 2.
+    /// </summary>
+    public EditorSymmetryMethod ToolMethod
+    {
+        get => _toolMethod;
+        set
+        {
+            _toolMethod = value;
+            if (_toolMethod == EditorSymmetryMethod.Radial && _radialCount > 2)
+                _radialCount = 2;
+        }
+    }
+
+    /// <summary>
+    /// Copy count: 1, 2, 3, 4, 6, or 8 on Mirror; 1 or 2 on Radial. 1 = single part,
+    /// no extra copies. Setting above 2 while Radial is selected clamps to 2.
+    /// </summary>
+    public int RadialCount
+    {
+        get => _radialCount;
+        set => _radialCount = _toolMethod == EditorSymmetryMethod.Radial && value > 2 ? 2 : value;
+    }
+
+    /// <summary>
+    /// When true, hull attach snaps the in-hand part's azimuth around the parent
+    /// cylinder to 8 meridians (45°). Height along the tank stays free. Extra
+    /// Mirror/Radial copies still fan from that snapped pose as usual. Defaults
+    /// on; hold Alt in the hangar to bypass for one hover.
+    /// </summary>
+    public bool SurfaceSnap
+    {
+        get => _surfaceSnap;
+        set => _surfaceSnap = value;
+    }
+
+    /// <summary>
+    /// Place (pick-up), Move, or Rotate. Setting <see cref="EditorHangarTool.ReRoot"/>
+    /// is ignored — that button is not implemented.
+    /// </summary>
+    public EditorHangarTool HangarTool
+    {
+        get => _hangarTool;
+        set
+        {
+            if (value == EditorHangarTool.ReRoot)
+                return;
+            _hangarTool = value;
+        }
+    }
+
+    /// <summary>All current entries, in insertion (attach) order. Empty until a root is placed.</summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> Entries => _entries;
+
+    /// <summary>Entry id of the root part, or null if nothing has been placed yet.</summary>
+    public string? RootEntryId => _entries.Count > 0 ? _entries[0].EntryId : null;
+
+    public bool TryGetEntry(string entryId, out EditorAssemblyDraftEntry entry)
+    {
+        var i = IndexOf(entryId);
+        if (i < 0)
+        {
+            entry = default;
+            return false;
+        }
+
+        entry = _entries[i];
+        return true;
+    }
+
+    /// <summary>
+    /// Place the first part of the draft at the assembly-space origin with identity
+    /// orientation — the same fallback <c>CraftAssembly.ReadPose</c> uses for a missing
+    /// <c>pos</c>/<c>rot</c>. Throws if a root already exists; <see cref="Detach"/> it first.
+    /// </summary>
+    public string PlaceRoot(string partName, double? mass = null) =>
+        PlaceRoot(partName, Pose.Identity, mass);
+
+    /// <summary>
+    /// Place the first part of the draft at <paramref name="assemblyPose"/>. Throws if any
+    /// entry is already present; use <see cref="InsertRoot"/> to put a picked-up root back
+    /// in front of leftover parked parts.
+    /// </summary>
+    public string PlaceRoot(string partName, Pose assemblyPose, double? mass = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(partName);
+        if (_entries.Count > 0)
+            throw new InvalidOperationException(
+                "Draft already has a root entry; detach it before placing a new one.");
+
+        var id = NextEntryId();
+        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        return id;
+    }
+
+    /// <summary>
+    /// Insert a new root at index 0 at <paramref name="assemblyPose"/>, even when parked
+    /// leftover parts still occupy the list. Those leftovers stay unparented (parked). Used
+    /// when dropping a part that was picked up as the previous root.
+    /// </summary>
+    public string InsertRoot(string partName, Pose assemblyPose, double? mass = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(partName);
+        var id = NextEntryId();
+        _entries.Insert(0, new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        return id;
+    }
+
+    /// <summary>
+    /// Attach a new part to the entry <paramref name="parentEntryId"/>, mating
+    /// <paramref name="parentNode"/> (one of the parent's own attach nodes) with the new
+    /// part's own <paramref name="childNode"/>. The child's assembly-space pose is computed by
+    /// <see cref="ComputeChildPose"/> from the two nodes' decoded position/direction. Returns
+    /// the new entry's id.
+    /// </summary>
+    public string Attach(
+        string parentEntryId,
+        AttachmentNode parentNode,
+        string childPartName,
+        AttachmentNode childNode,
+        double? childMass = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(parentEntryId);
+        Guard.ThrowIfNullOrWhiteSpace(childPartName);
+
+        var parentIndex = IndexOf(parentEntryId);
+        if (parentIndex < 0)
+            throw new ArgumentException($"No entry with id '{parentEntryId}'.", nameof(parentEntryId));
+
+        var parent = _entries[parentIndex];
+        var childPose = ComputeChildPose(parent.AssemblyPose, parentNode, childNode);
+        return AttachAt(parentEntryId, parentNode, childPartName, childNode, childPose, childMass);
+    }
+
+    /// <summary>
+    /// Attach a new part at an already-computed assembly-space pose, bypassing
+    /// <see cref="ComputeChildPose"/>. The vessel editor's live hover preview needs this: it
+    /// mates nodes directly against the parent's <i>rendered</i> transform (matching whatever the
+    /// user actually saw snapped in the Unity scene), then converts that render-space pose back
+    /// to assembly space via <c>CraftAssembly.BodyToAssemblyPose</c> — mating in assembly space
+    /// via <see cref="ComputeChildPose"/> and converting forward does not reproduce the same
+    /// result (a node's local position/direction are not themselves reinterpreted through the
+    /// assembly↔body change of basis, so the two paths disagree once rendered; see
+    /// <c>CraftAssembly.BodyToAssemblyOrientation</c>'s own doc comment). <see cref="Attach"/>
+    /// itself now delegates here once it has computed a pose the ordinary way.
+    /// </summary>
+    public string AttachAt(
+        string parentEntryId,
+        AttachmentNode parentNode,
+        string childPartName,
+        AttachmentNode childNode,
+        Pose childAssemblyPose,
+        double? childMass = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(parentEntryId);
+        Guard.ThrowIfNullOrWhiteSpace(childPartName);
+
+        var parentIndex = IndexOf(parentEntryId);
+        if (parentIndex < 0)
+            throw new ArgumentException($"No entry with id '{parentEntryId}'.", nameof(parentEntryId));
+
+        if (IsNodeOccupied(parentEntryId, parentNode.Key))
+            throw new InvalidOperationException(
+                $"Node '{parentNode.Key}' on entry '{parentEntryId}' is already occupied.");
+
+        var id = NextEntryId();
+        _entries.Add(new EditorAssemblyDraftEntry(
+            id, childPartName, childAssemblyPose, parentEntryId, parentNode.Key, childNode.Key, childMass,
+            NaturalAssemblyPose: childAssemblyPose));
+        return id;
+    }
+
+    /// <summary>
+    /// True if <paramref name="nodeKey"/> on <paramref name="entryId"/> is already mated:
+    /// either this entry attached to its parent through that node
+    /// (<see cref="EditorAssemblyDraftEntry.ChildNodeKey"/>), or some other entry attached
+    /// to this one through that node (<see cref="EditorAssemblyDraftEntry.ParentNodeKey"/>).
+    /// Unknown entry ids are unoccupied. Stack nodes are exclusive (a second mate would
+    /// occupy the same point). <c>node_attach</c> is a surface-mount flag, not a snap
+    /// point — any number of parts may side-mount on the same parent.
+    /// </summary>
+    public bool IsNodeOccupied(string entryId, string nodeKey)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        Guard.ThrowIfNullOrWhiteSpace(nodeKey);
+
+        if (AttachmentNode.IsSurfaceKey(nodeKey))
+            return false;
+
+        foreach (var e in _entries)
+        {
+            if (string.Equals(e.EntryId, entryId, StringComparison.Ordinal)
+                && string.Equals(e.ChildNodeKey, nodeKey, StringComparison.Ordinal))
+                return true;
+
+            if (string.Equals(e.ParentEntryId, entryId, StringComparison.Ordinal)
+                && string.Equals(e.ParentNodeKey, nodeKey, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Place a part freely on the canvas — it has no parent and is not the root. It will
+    /// appear semi-transparent in the editor and is excluded from save/flight until it is
+    /// attached to the root tree. The root is always the first entry (index 0); this method
+    /// adds subsequent entries with <c>ParentEntryId == null</c>.
+    /// </summary>
+    public string PlaceFree(string partName, Pose assemblyPose, double? mass = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(partName);
+        var id = NextEntryId();
+        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        return id;
+    }
+
+    /// <summary>
+    /// True if <paramref name="entryId"/> is the root or can trace its parent chain back to
+    /// the root (index 0). Free-placed parts (ParentEntryId == null, not index 0) return false.
+    /// </summary>
+    public bool IsConnectedToRoot(string entryId)
+    {
+        var index = IndexOf(entryId);
+        if (index < 0) return false;
+        if (index == 0) return true;
+
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = _entries[index];
+        while (current.ParentEntryId is string parentId)
+        {
+            if (!visited.Add(parentId)) return false; // cycle guard
+            var parentIdx = IndexOf(parentId);
+            if (parentIdx < 0) return false;
+            if (parentIdx == 0) return true;
+            current = _entries[parentIdx];
+        }
+        return false; // ParentEntryId is null but not the root → free part
+    }
+
+    /// <summary>
+    /// Remove <paramref name="entryId"/> and every entry attached beneath it, directly or
+    /// transitively — the whole subtree, never just the one entry. Removing the root clears
+    /// the entire draft. A no-op if <paramref name="entryId"/> is not present.
+    /// </summary>
+    public void Detach(string entryId) => DetachTaking(entryId);
+
+    /// <summary>
+    /// Remove all entries from the draft and reset the hangar tool state (symmetry
+    /// method/count, surface snap, active tool) to its defaults. The draft becomes empty
+    /// (no root). Resetting the tool state matters as much as clearing entries: a leftover
+    /// <see cref="RadialCount"/> above 1 from earlier symmetry placements silently forces
+    /// every subsequent attach into surface-mount-only mode (see
+    /// <c>PlacementController.UpdateCandidateAndFollowCursor</c>'s <c>surfaceOnly</c> gate),
+    /// which fails for ordinary stack-mounted parts — a fresh draft should behave like a
+    /// fresh session, not carry that forward.
+    /// </summary>
+    public void Clear()
+    {
+        _entries.Clear();
+        _toolMethod = EditorSymmetryMethod.Mirror;
+        _radialCount = 1;
+        _surfaceSnap = true;
+        _hangarTool = EditorHangarTool.Place;
+    }
+
+    /// <summary>
+    /// Same as <see cref="Detach"/>, but returns the removed entries in their previous list
+    /// order so a cancelled pick-up can put them back via <see cref="RestoreEntries"/>.
+    /// Empty if <paramref name="entryId"/> is not present.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> DetachTaking(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var index = IndexOf(entryId);
+        if (index < 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        if (index == 0)
+        {
+            // Root: its "subtree" is everything, including free-placed parts.
+            var all = new List<EditorAssemblyDraftEntry>(_entries);
+            _entries.Clear();
+            return all;
+        }
+
+        // Free-placed or attached: take this entry and everything mounted beneath it
+        // (including radial/surface children). A free part with no children is just itself.
+        var toRemove = CollectDescendantIds(entryId);
+        var taken = new List<EditorAssemblyDraftEntry>();
+        foreach (var e in _entries)
+        {
+            if (toRemove.Contains(e.EntryId))
+                taken.Add(e);
+        }
+
+        _entries.RemoveAll(e => toRemove.Contains(e.EntryId));
+        DissolveSmallGroups();
+        return taken;
+    }
+
+    /// <summary>
+    /// Remove exactly these ids (no extra descendants). Placement pick-up
+    /// calls this after <see cref="RemoveSymmetrySiblings"/> plus
+    /// <see cref="GetSubtree"/> so only the clicked tree leaves the draft.
+    /// Taking the root does not also take unlisted parked parts —
+    /// <see cref="DetachTaking(string)"/> still clears the whole draft.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> DetachTakingIds(IReadOnlyList<string> ids)
+    {
+        if (ids is null)
+            throw new ArgumentNullException(nameof(ids));
+        if (ids.Count == 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        var set = new HashSet<string>(ids, StringComparer.Ordinal);
+        var taken = new List<EditorAssemblyDraftEntry>();
+        foreach (var e in _entries)
+        {
+            if (set.Contains(e.EntryId))
+                taken.Add(e);
+        }
+
+        _entries.RemoveAll(e => set.Contains(e.EntryId));
+        DissolveSmallGroups();
+        return taken;
+    }
+
+    /// <summary>
+    /// Assign a new group id to every listed entry. Throws if fewer than two ids
+    /// or any id is unknown. Returns the group id.
+    /// </summary>
+    public string FormGroup(IReadOnlyList<string> entryIds)
+    {
+        if (entryIds is null)
+            throw new ArgumentNullException(nameof(entryIds));
+        if (entryIds.Count < 2)
+            throw new ArgumentException("A symmetry group needs at least two members.", nameof(entryIds));
+
+        foreach (var id in entryIds)
+        {
+            if (IndexOf(id) < 0)
+                throw new ArgumentException($"No entry with id '{id}'.", nameof(entryIds));
+        }
+
+        var gid = NextGroupId();
+        var set = new HashSet<string>(entryIds, StringComparer.Ordinal);
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (set.Contains(_entries[i].EntryId))
+                _entries[i] = _entries[i] with { SymmetryGroupId = gid };
+        }
+
+        return gid;
+    }
+
+    /// <summary>
+    /// Every entry sharing this entry's group id, including itself. Ungrouped → just this entry.
+    /// Empty if the id is unknown.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetGroupMembers(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var index = IndexOf(entryId);
+        if (index < 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        var gid = _entries[index].SymmetryGroupId;
+        if (string.IsNullOrEmpty(gid))
+            return new[] { _entries[index] };
+
+        var result = new List<EditorAssemblyDraftEntry>();
+        foreach (var e in _entries)
+        {
+            if (string.Equals(e.SymmetryGroupId, gid, StringComparison.Ordinal))
+                result.Add(e);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Delete every other member of this entry's symmetry group (and those
+    /// members' subtrees). The clicked entry is ungrouped and left in place.
+    /// No-op if the entry is not in a group.
+    /// </summary>
+    public void RemoveSymmetrySiblings(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var members = GetGroupMembers(entryId);
+        if (members.Count < 2)
+            return;
+
+        var drop = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in members)
+        {
+            if (string.Equals(m.EntryId, entryId, StringComparison.Ordinal))
+                continue;
+            foreach (var e in GetSubtree(m.EntryId))
+                drop.Add(e.EntryId);
+        }
+
+        _entries.RemoveAll(e => drop.Contains(e.EntryId));
+        DissolveSmallGroups();
+    }
+
+    /// <summary>
+    /// Pick-up unit: this entry and everything attached under it (one tree branch).
+    /// Other members of its symmetry group (and <i>their</i> branches) are deleted,
+    /// not picked up. Returns the detached branch in subtree order.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> DetachBranchBreakingSymmetry(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var subtree = GetSubtree(entryId);
+        if (subtree.Count == 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        RemoveSymmetrySiblings(entryId);
+
+        var ids = new List<string>(subtree.Count);
+        foreach (var e in subtree)
+            ids.Add(e.EntryId);
+        return DetachTakingIds(ids);
+    }
+
+    /// <summary>
+    /// Group members plus each member's attachment subtree. Placement pick-up
+    /// no longer uses this: clicking one copy deletes the others
+    /// (<see cref="RemoveSymmetrySiblings"/>) and lifts only that subtree.
+    /// Does not walk the parent chain. Clicked entry first; remaining in list order.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetPickupSet(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var members = GetGroupMembers(entryId);
+        if (members.Count == 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<EditorAssemblyDraftEntry>();
+        foreach (var e in GetSubtree(entryId))
+        {
+            if (seen.Add(e.EntryId))
+                result.Add(e);
+        }
+
+        foreach (var member in members)
+        {
+            if (string.Equals(member.EntryId, entryId, StringComparison.Ordinal))
+                continue;
+            foreach (var e in GetSubtree(member.EntryId))
+            {
+                if (seen.Add(e.EntryId))
+                    result.Add(e);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>X: on Mirror, 1 → 2 → 3 → 4 → 6 → 8 → 1; on Radial, 1 ↔ 2.</summary>
+    public void CycleCount()
+    {
+        if (ToolMethod == EditorSymmetryMethod.Radial)
+        {
+            RadialCount = RadialCount == 2 ? 1 : 2;
+            return;
+        }
+
+        var counts = EditorSymmetry.CopyCounts;
+        var idx = 0;
+        for (var i = 0; i < counts.Length; i++)
+        {
+            if (counts[i] == RadialCount)
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        RadialCount = counts[(idx + 1) % counts.Length];
+    }
+
+    /// <summary>R: Mirror ↔ Radial. Switching onto Radial clamps a count above 2 down to 2.</summary>
+    public void ToggleMethod()
+    {
+        ToolMethod = ToolMethod == EditorSymmetryMethod.Radial
+            ? EditorSymmetryMethod.Mirror
+            : EditorSymmetryMethod.Radial;
+    }
+
+    /// <summary>C: hull-azimuth snap on/off (8 meridians around the parent cylinder).</summary>
+    public void ToggleSurfaceSnap() => SurfaceSnap = !SurfaceSnap;
+
+    /// <summary>
+    /// Apply a part-local delta (in this entry's assembly frame) to an attached
+    /// child and its subtree. Other symmetry-group members get the same local
+    /// delta in <i>their</i> frames. Parent/node keys and group ids are unchanged.
+    /// No-op (false) for unknown ids or parked parts. The root is allowed
+    /// (clamp is from its place-time pose).
+    /// When <paramref name="clampTranslation"/> is set, the selected part's
+    /// position stays within <see cref="OffsetLimitMetres"/> of its attach-time pose.
+    /// </summary>
+    public bool TryApplyLocalDelta(string entryId, Pose localDelta, bool clampTranslation)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (!TryGetEntry(entryId, out var pivot))
+            return false;
+        if (!IsConnectedToRoot(entryId))
+            return false;
+
+        var oldPivot = pivot.AssemblyPose;
+        var proposed = oldPivot.Compose(localDelta);
+        if (clampTranslation)
+            proposed = ClampTranslationToNatural(pivot, proposed);
+
+        var applied = oldPivot.Inverse.Compose(proposed);
+        ApplyRigidToSubtree(entryId, oldPivot, proposed);
+
+        var members = GetGroupMembers(entryId);
+        foreach (var m in members)
+        {
+            if (string.Equals(m.EntryId, entryId, StringComparison.Ordinal))
+                continue;
+            if (!TryGetEntry(m.EntryId, out var current))
+                continue;
+            var oldS = current.AssemblyPose;
+            ApplyRigidToSubtree(m.EntryId, oldS, oldS.Compose(applied));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Write assembly poses back from a snapshot (same entry ids). Used to
+    /// reset a gizmo drag to the mouse-down state. Does not add or remove entries.
+    /// </summary>
+    public void ResetAssemblyPoses(IReadOnlyList<EditorAssemblyDraftEntry> snapshot)
+    {
+        if (snapshot is null)
+            throw new ArgumentNullException(nameof(snapshot));
+        foreach (var s in snapshot)
+        {
+            var i = IndexOf(s.EntryId);
+            if (i < 0)
+                continue;
+            _entries[i] = _entries[i] with { AssemblyPose = s.AssemblyPose };
+        }
+    }
+
+    private static Pose ClampTranslationToNatural(EditorAssemblyDraftEntry entry, Pose proposed)
+    {
+        var natural = entry.NaturalAssemblyPose ?? entry.AssemblyPose;
+        var offset = proposed.Position - natural.Position;
+        var mag = offset.Magnitude;
+        if (mag <= OffsetLimitMetres || mag < 1e-16)
+            return proposed;
+        return new Pose(natural.Position + offset * (OffsetLimitMetres / mag), proposed.Rotation);
+    }
+
+    private void ApplyRigidToSubtree(string rootId, Pose oldRoot, Pose newRoot)
+    {
+        var subtree = GetSubtree(rootId);
+        foreach (var e in subtree)
+        {
+            var i = IndexOf(e.EntryId);
+            if (i < 0)
+                continue;
+            var next = string.Equals(e.EntryId, rootId, StringComparison.Ordinal)
+                ? newRoot
+                : newRoot.Compose(oldRoot.Inverse.Compose(_entries[i].AssemblyPose));
+            _entries[i] = _entries[i] with { AssemblyPose = next };
+        }
+    }
+
+    private void DissolveSmallGroups()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var e in _entries)
+        {
+            if (string.IsNullOrEmpty(e.SymmetryGroupId))
+                continue;
+            counts.TryGetValue(e.SymmetryGroupId, out var n);
+            counts[e.SymmetryGroupId] = n + 1;
+        }
+
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var gid = _entries[i].SymmetryGroupId;
+            if (string.IsNullOrEmpty(gid))
+                continue;
+            if (!counts.TryGetValue(gid, out var n) || n < 2)
+                _entries[i] = _entries[i] with { SymmetryGroupId = null };
+        }
+    }
+
+    private string NextGroupId() =>
+        "g" + (_nextGroupId++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The entry <paramref name="entryId"/> and every entry attached beneath it (children,
+    /// grandchildren, …) — down the tree, never the parent chain. The clicked entry is first;
+    /// remaining descendants follow in current list order. Empty if the id is unknown.
+    /// Free-placed parts that are not attached under this entry are not included, even when
+    /// <paramref name="entryId"/> is the root.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetSubtree(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var index = IndexOf(entryId);
+        if (index < 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        var ids = CollectDescendantIds(entryId);
+        var result = new List<EditorAssemblyDraftEntry>(ids.Count) { _entries[index] };
+        foreach (var e in _entries)
+        {
+            if (ids.Contains(e.EntryId)
+                && !string.Equals(e.EntryId, entryId, StringComparison.Ordinal))
+                result.Add(e);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// <paramref name="entryId"/> plus every entry that can trace its parent chain to it.
+    /// Does not treat the draft root as "everything" — free-placed parts are only included
+    /// if they actually attach under this id.
+    /// </summary>
+    private HashSet<string> CollectDescendantIds(string entryId)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal) { entryId };
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var e in _entries)
+            {
+                if (e.ParentEntryId is string parentId && ids.Contains(parentId) && ids.Add(e.EntryId))
+                    changed = true;
+            }
+        } while (changed);
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Re-insert entries previously removed by <see cref="DetachTaking"/>, keeping each
+    /// entry's id, pose, and parent/node keys. Used by the vessel editor to undo a pick-up
+    /// on cancel. Throws if any entry id is already present.
+    /// When <paramref name="asRoot"/> is set, the first restored entry is inserted at
+    /// index 0 so a picked-up root stays the draft root in front of leftover parked parts.
+    /// </summary>
+    public void RestoreEntries(IReadOnlyList<EditorAssemblyDraftEntry> entries, bool asRoot = false)
+    {
+        if (entries is null)
+            throw new ArgumentNullException(nameof(entries));
+        if (entries.Count == 0)
+            return;
+
+        foreach (var e in entries)
+        {
+            if (IndexOf(e.EntryId) >= 0)
+                throw new InvalidOperationException($"Entry '{e.EntryId}' is already in the draft.");
+        }
+
+        if (asRoot)
+        {
+            _entries.Insert(0, entries[0]);
+            for (var i = 1; i < entries.Count; i++)
+                _entries.Add(entries[i]);
+            return;
+        }
+
+        foreach (var e in entries)
+            _entries.Add(e);
+    }
+
+    /// <summary>
+    /// Snapshot the current draft into the shape <see cref="CraftAssembly"/> exposes: a
+    /// <see cref="CraftAssemblyPart"/> list (in entry order) plus centre of mass, computed by
+    /// the same rule as <see cref="CraftAssembly.ComputeCom"/> (shared, not duplicated — that
+    /// method was widened from <c>private</c> to <c>internal</c> for exactly this reuse).
+    /// </summary>
+    public EditorAssemblyDraftSnapshot Snapshot()
+    {
+        var parts = new List<CraftAssemblyPart>(_entries.Count);
+        foreach (var e in _entries)
+            parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, e.Mass));
+
+        var com = CraftAssembly.ComputeCom(parts);
+        return new EditorAssemblyDraftSnapshot(parts, com);
+    }
+
+    private int IndexOf(string entryId)
+    {
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (string.Equals(_entries[i].EntryId, entryId, StringComparison.Ordinal))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private string NextEntryId() =>
+        (_nextEntryId++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Compute the child part's assembly-space pose from a parent node and the child's own
+    /// mating node (docs/plans/017-editor-catalogue-and-attach.md Solution §7). Node
+    /// positions/directions are read in each part's own local (unrotated) model frame, matching
+    /// how <see cref="AttachmentNode"/> decodes them (docs/01-config-container-format.md §7.1).
+    ///
+    /// Every parsed node direction points <i>away from its own part</i> (docs/09-simulation-core.md
+    /// §1.1.1: <c>node_stack_top</c>'s direction is <c>0,1,0</c>, <c>node_stack_bottom</c>'s is
+    /// <c>0,-1,0</c>). A legal mating is therefore <i>anti-aligned</i> in the shared assembly
+    /// frame, not aligned: the child node's direction must end up pointing the opposite way
+    /// from the parent node's own outward direction. The rotation applied to the child is the
+    /// shortest-arc rotation taking the child node's local direction onto that target; two
+    /// direction vectors constrain only that one axis, so roll about the mating axis is
+    /// whatever the shortest-arc choice produces — no additional roll is authored here (the
+    /// same kind of one-axis-pinned limitation docs/09 §1.1.1 notes for the assembly frame's
+    /// own X/Z axes).
+    /// Widened from <c>private</c> to <c>public</c> (matching <see cref="CraftAssembly.ComputeCom"/>'s
+    /// own precedent for exactly this kind of reuse) so the vessel editor's own live hover
+    /// preview can compute a candidate attach pose with this exact function rather than a second,
+    /// independently-written approximation in Unity/render space — the two diverged in practice
+    /// (docs/plans/017-editor-catalogue-and-attach.md placement bug: the previous Unity-side
+    /// reimplementation applied raw node-local vectors directly against a part's *rendered*
+    /// transform, which is this method's result additionally passed through
+    /// <see cref="CraftAssembly.AssemblyToBodyPose"/> — a conjugation, not a plain rotation — so
+    /// the hover ghost snapped to a different pose than <see cref="Attach"/> actually committed).
+    /// </summary>
+    public static Pose ComputeChildPose(Pose parentAssemblyPose, AttachmentNode parentNode, AttachmentNode childNode)
+    {
+        var parentNodeLocalPos = new Vec3(parentNode.PosX, parentNode.PosY, parentNode.PosZ);
+        var parentNodeLocalDir = new Vec3(parentNode.DirX, parentNode.DirY, parentNode.DirZ);
+
+        var parentNodeWorldPos = parentAssemblyPose.TransformPoint(parentNodeLocalPos);
+        var parentNodeWorldDir = parentAssemblyPose.Rotation.Rotate(parentNodeLocalDir).Normalized;
+
+        var childNodeLocalPos = new Vec3(childNode.PosX, childNode.PosY, childNode.PosZ);
+        var childNodeLocalDir = new Vec3(childNode.DirX, childNode.DirY, childNode.DirZ).Normalized;
+
+        // The child node's direction must be anti-aligned with the parent node's direction
+        // (both point outward from their respective parts, so when connected they point
+        // away from each other). This requires a 180° rotation when the nodes are on
+        // opposite ends (e.g., parent bottom pointing down, child top pointing up).
+        var targetChildDirWorld = -parentNodeWorldDir;
+        var childRot = FromToRotation(childNodeLocalDir, targetChildDirWorld);
+
+        // childPose.TransformPoint(childNodeLocalPos) must equal parentNodeWorldPos:
+        //   childPos + childRot.Rotate(childNodeLocalPos) = parentNodeWorldPos
+        var childPos = parentNodeWorldPos - childRot.Rotate(childNodeLocalPos);
+        return new Pose(childPos, childRot);
+    }
+
+    /// <summary>
+    /// Shortest-arc unit quaternion rotating unit vector <paramref name="from"/> onto unit
+    /// vector <paramref name="to"/>. A local helper rather than a new <c>Quat</c> method: this
+    /// task's file scope is limited to <c>sim/Craft</c> and <c>sim/Presentation</c>
+    /// (docs/plans/017-editor-catalogue-and-attach-task.md Block 2), and <c>Quat</c>/<c>Vec3</c>
+    /// already expose everything this needs (<c>Cross</c>, <c>Dot</c>, <c>Normalized</c>,
+    /// <c>FromAxisAngle</c>) — no second math library, per the task's instruction.
+    /// </summary>
+    private static Quat FromToRotation(Vec3 from, Vec3 to)
+    {
+        var dot = Vec3.Dot(from, to);
+        if (dot > 1.0 - 1e-9)
+            return Quat.Identity;
+
+        if (dot < -1.0 + 1e-9)
+        {
+            // 180°: from/to are anti-parallel, so cross(from, to) is zero/undefined — pick any
+            // axis perpendicular to `from` instead.
+            var axis = Vec3.Cross(Vec3.UnitX, from);
+            if (axis.SqrMagnitude < 1e-12)
+                axis = Vec3.Cross(Vec3.UnitY, from);
+            return Quat.FromAxisAngle(axis, System.Math.PI);
+        }
+
+        var cross = Vec3.Cross(from, to);
+        return new Quat(cross.X, cross.Y, cross.Z, 1.0 + dot).Normalized;
+    }
+}

@@ -21,15 +21,19 @@ public readonly record struct AttachmentNode(
     public (double X, double Y, double Z) Position => (PosX, PosY, PosZ);
     public (double X, double Y, double Z) Direction => (DirX, DirY, DirZ);
 
+    /// <summary>True for a stack node key (<c>node_stack_*</c>).</summary>
+    public static bool IsStackKey(string key) =>
+        !string.IsNullOrEmpty(key) && key.StartsWith("node_stack_", StringComparison.Ordinal);
+
+    /// <summary>
+    /// True for the surface-mount key (<c>node_attach</c>). This is not a discrete snap
+    /// point — it marks that the part can be (and receive) side-mounts on the collider.
+    /// </summary>
+    public static bool IsSurfaceKey(string key) =>
+        string.Equals(key, "node_attach", StringComparison.Ordinal);
+
     /// <summary>True for keys <c>node_attach</c> or starting with <c>node_stack_</c>.</summary>
-    public static bool IsAttachmentKey(string key)
-    {
-        if (string.IsNullOrEmpty(key))
-            return false;
-        if (string.Equals(key, "node_attach", StringComparison.Ordinal))
-            return true;
-        return key.StartsWith("node_stack_", StringComparison.Ordinal);
-    }
+    public static bool IsAttachmentKey(string key) => IsStackKey(key) || IsSurfaceKey(key);
 
     /// <summary>
     /// Parse a raw value into an attachment node. Returns false if fewer than 6 numbers or non-numeric fields.

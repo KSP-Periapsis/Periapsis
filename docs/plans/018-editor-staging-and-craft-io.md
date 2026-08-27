@@ -26,17 +26,26 @@ to flight. That is enough work to ruin 017 if it lives in the same plan.
 - Load: editor opens a file; FreePlay can spawn from the same file instead of
   the demo craft.
 - Save location is user data, never the reference install.
+- Return to FreePlay from the editor (launch or load). Moved from 017:
+  there is no editor→flight path in 017, so the Factor-leak check lives
+  here. After FreePlay's camera is active, `WorldScale.Factor` must be
+  rewritten from `orbitMetres` (013 Locked decision 9) — nothing leaked
+  from the editor's pin of Factor = 1.
 
 ## Depends on
 
 - 017 (there is a craft to stage and save).
+- 017b (draft group membership is what W8 / `01` §12.6.1 `sym` lines
+  serialize; do not reinvent groups in the writer).
+- 017c is not a writer dependency: offset is just another `AssemblyPose`.
 - `01` §12 (write spec). Implementation of the writer may start in `data/`
   before the UI exists.
 
 ## Open questions (for the real plan)
 
 - Does FreePlay grow a “load craft” picker, or does the editor have a Launch
-  control that loads FreePlay with a path?
+  control that loads FreePlay with a path? Either way, verify Factor after
+  that transition (see Likely contains).
 - Partial saves (assembly only) vs full stock-shaped files.
 - Action groups — almost certainly a later plan.
 

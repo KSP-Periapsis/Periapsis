@@ -26,6 +26,19 @@ public readonly struct Pose : IEquatable<Pose>
             Position + Rotation.Rotate(local.Position),
             (Rotation * local.Rotation).Normalized);
 
+    /// <summary>
+    /// Inverse pose: maps parent-frame points back into this pose's local frame.
+    /// <c>p.Compose(p.Inverse)</c> and <c>p.Inverse.Compose(p)</c> are identity.
+    /// </summary>
+    public Pose Inverse
+    {
+        get
+        {
+            var invR = Rotation.Inverse;
+            return new Pose(-(invR.Rotate(Position)), invR);
+        }
+    }
+
     public bool Equals(Pose other) => Position.Equals(other.Position) && Rotation.Equals(other.Rotation);
     public override bool Equals(object? obj) => obj is Pose o && Equals(o);
     public override int GetHashCode() => HashCode.Combine(Position, Rotation);

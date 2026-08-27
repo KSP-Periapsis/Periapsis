@@ -15,6 +15,27 @@ namespace Periapsis.UnityIntegration
     public static class TextureLoader
     {
         /// <summary>
+        /// Shared pool of loaded texture files keyed by absolute file path. Prevents the same
+        /// physical texture (e.g. model.dds used across dozens of part models) from being decoded
+        /// into separate Texture2D instances — saving massive amounts of GPU/system RAM.
+        /// Key = fully-resolved absolute path; value = the single Texture2D instance.
+        /// Static so it survives across all template loads within a session.
+        /// </summary>
+        private static readonly Dictionary<string, Texture2D> _pool = new Dictionary<string, Texture2D>();
+
+        /// <summary>
+        /// Release every pooled texture. Call on scene teardown / PartPreviewRenderer.ClearCache()
+        /// so GPU memory is returned promptly rather than lingering until Unity restarts.
+        /// </summary>
+        public static void ClearPool()
+        {
+            foreach (var kv in _pool)
+            {
+                Object.DestroyImmediate(kv.Value);
+            }
+            _pool.Clear();
+        }
+        /// <summary>
         /// Load a single texture from disk. Supports PNG, TGA, DDS, and MBM.
         /// </summary>
         /// <param name="path">Absolute path to a texture file.</param>
@@ -198,7 +219,6 @@ namespace Periapsis.UnityIntegration
         public static Dictionary<int, Texture2D> LoadTextures(ModelExtract model, string modelDirectory, CacheManager cacheManager)
         {
             if (model == null) throw new System.ArgumentNullException(nameof(model));
-            if (cacheManager == null) throw new System.ArgumentNullException(nameof(cacheManager));
 
             var resolved = model.ResolveTextures(modelDirectory);
             var result = new Dictionary<int, Texture2D>(resolved.Count);
@@ -213,7 +233,8 @@ namespace Periapsis.UnityIntegration
 
                 Texture2D texture;
 
-                if (cacheManager.IsTextureCached(path, out var cachePath))
+                // Try cache lookup only when a cache manager is available
+                if (cacheManager != null && cacheManager.IsTextureCached(path, out var cachePath))
                 {
                     texture = TextureCache.LoadTexture(cachePath);
                     if (texture != null)
@@ -224,28 +245,44 @@ namespace Periapsis.UnityIntegration
                     }
                 }
 
-                // Cache miss — load from source
-                texture = LoadTexture(path);
-                if (texture == null)
+                // Cache miss (or no cache) — check shared pool first, then load from disk.
+                // Many parts share identical texture files (e.g. model.dds used across 50+ part models).
+                // The pool ensures each unique file path decodes into exactly ONE Texture2D instance.
+                if (_pool.TryGetValue(path, out texture))
                 {
-                    Debug.LogWarning($"[Periapsis] Failed to load texture at index {i}: {path}");
-                    continue;
+                    Debug.Log($"[Periapsis] Texture pool hit: {entry.Reference} ({texture.width}x{texture.height})");
                 }
-
-                Debug.Log($"[Periapsis] Texture cache miss: {entry.Reference} (index {i})");
-
-                // Skip caching for DDS and MBM files - they're already compressed/uncompressed
-                // and not readable for PNG conversion
-                var ext = Path.GetExtension(path).ToLowerInvariant();
-                if (ext != ".dds" && ext != ".mbm")
+                else
                 {
-                    var newCachePath = cacheManager.GetTextureCachePath(cacheManager.GenerateCacheKey(path));
-                    if (TextureCache.SaveTexture(newCachePath, texture))
-                        cacheManager.RegisterTexture(path, newCachePath);
+                    texture = LoadTexture(path);
+                    if (texture == null)
+                    {
+                        Debug.LogWarning($"[Periapsis] Failed to load texture at index {i}: {path}");
+                        continue;
+                    }
+
+                    // Store in shared pool so subsequent templates referencing the same file
+                    // get a reference to the SAME Texture2D instead of a duplicate copy.
+                    _pool[path] = texture;
+                    Debug.Log($"[Periapsis] Loaded & pooled texture at index {i}: {entry.Reference} ({texture.width}x{texture.height})");
+
+                    // Save to cache when a cache manager is available.
+                    // Skip caching for DDS and MBM files — they're already compressed/uncompressed
+                    // and not readable for PNG conversion.
+                    if (cacheManager != null)
+                    {
+                        var ext = Path.GetExtension(path).ToLowerInvariant();
+                        if (ext != ".dds" && ext != ".mbm")
+                        {
+                            var newCachePath = cacheManager.GetTextureCachePath(cacheManager.GenerateCacheKey(path));
+                            if (TextureCache.SaveTexture(newCachePath, texture))
+                                cacheManager.RegisterTexture(path, newCachePath);
+                        }
+                    }
                 }
 
                 result[i] = texture;
-                Debug.Log($"[Periapsis] Loaded texture at index {i}: {texture.name} ({texture.width}x{texture.height})");
+                Debug.Log($"[Periapsis] Pooled texture at index {i}: {texture.name} ({texture.width}x{texture.height})");
             }
 
             return result;

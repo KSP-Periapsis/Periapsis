@@ -17,6 +17,7 @@ public sealed class PartDefinition
         double? mass,
         string? title,
         string? category,
+        bool[]? attachRules,
         ConfigNode sourceNode)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -25,6 +26,7 @@ public sealed class PartDefinition
         Mass = mass;
         Title = title;
         Category = category;
+        AttachRules = attachRules ?? new bool[5];
         SourceNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
     }
 
@@ -39,6 +41,12 @@ public sealed class PartDefinition
 
     /// <summary>Optional <c>category</c> string.</summary>
     public string? Category { get; }
+
+    /// <summary>Attachment rules: 5-element bool array parsed from <c>attachRules</c> config key (docs/01 §9 item 2).
+    /// Positions 0–2 correlate with node-kind gating; positions 3–4 have no clear correlation yet.
+    /// Missing or malformed <c>attachRules</c> values are treated as <c>false</c> at that position.
+    /// </summary>
+    public bool[] AttachRules { get; }
 
     /// <summary>Full PART config node (opaque retention).</summary>
     public ConfigNode SourceNode { get; }
@@ -71,8 +79,9 @@ public sealed class PartDefinition
 
         var title = FirstOrNull(node, "title");
         var category = FirstOrNull(node, "category");
+        var attachRules = ParseAttachRules(FirstOrNull(node, "attachRules"));
 
-        definition = new PartDefinition(names[0], mass, title, category, node);
+        definition = new PartDefinition(names[0], mass, title, category, attachRules, node);
 
         return true;
     }
@@ -90,5 +99,26 @@ public sealed class PartDefinition
     {
         var v = node.GetValues(key);
         return v.Count > 0 ? v[0] : null;
+    }
+
+    private static bool[]? ParseAttachRules(string? rawValue)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue))
+            return null;
+
+        var parts = rawValue.Split(',');
+        var result = new bool[5];
+
+        for (int i = 0; i < Math.Min(parts.Length, 5); i++)
+        {
+            var part = parts[i].Trim();
+            if (part == "1" || string.Equals(part, "True", StringComparison.OrdinalIgnoreCase))
+                result[i] = true;
+            else if (part == "0" || string.Equals(part, "False", StringComparison.OrdinalIgnoreCase))
+                result[i] = false;
+            // else: leave as default false
+        }
+
+        return result;
     }
 }

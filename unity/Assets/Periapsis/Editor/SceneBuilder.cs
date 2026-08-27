@@ -10,8 +10,8 @@ using Periapsis.UnityIntegration;
 namespace Periapsis.Editor
 {
     /// <summary>
-    /// Auto-generates the PathPicker, PartsViewer, and FreePlay scenes with all required components.
-    /// Run via: Periapsis → Build Scenes
+    /// Auto-generates the PathPicker, PartsViewer, FreePlay, and VesselEditor scenes with all
+    /// required components. Run via: Periapsis → Build Scenes
     /// </summary>
     public static class SceneBuilder
     {
@@ -27,6 +27,7 @@ namespace Periapsis.Editor
             BuildLoadingScene();
             BuildPartsViewerScene();
             BuildFreePlayScene();
+            BuildVesselEditorScene();
             UpdateBuildSettings();
             OpenDefaultEditorScene();
 
@@ -171,6 +172,51 @@ namespace Periapsis.Editor
         }
 
         /// <summary>
+        /// VesselEditor: a craft-assembly scene — browse the part catalogue, place parts, and
+        /// attach them onto a growing draft assembly (docs/plans/017-editor-catalogue-and-attach.md).
+        /// No planet, no rails, no blend: <see cref="VesselEditorController"/> pins
+        /// <c>WorldScale.Factor</c> to the plan 013 close-up ceiling (1) on entry, and
+        /// <see cref="EditorOrbitCamera"/> orbits the design/craft-root origin independently of
+        /// <c>SolarSystemCamera</c>.
+        /// </summary>
+        private static void BuildVesselEditorScene()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            var path = Path.Combine(ScenesDir, "VesselEditor.unity");
+
+            EnsureEventSystem();
+
+            var serviceGo = new GameObject("ContentRootService");
+            serviceGo.AddComponent<ContentRootService>();
+
+            var registryGo = new GameObject("PartRegistry");
+            registryGo.AddComponent<PartRegistry>();
+
+            var controllerGo = new GameObject("VesselEditorController");
+            controllerGo.AddComponent<VesselEditorController>();
+            // PlacementController (Block 6) needs both VesselEditorController and
+            // PartCatalogueUI present in the scene at runtime (it finds them via
+            // FindFirstObjectByType) — colocating it on the same GameObject as the
+            // controller it drives, matching how VesselEditorController itself lazily
+            // attaches its own EditorPreviewRenderer.
+            controllerGo.AddComponent<PlacementController>();
+            controllerGo.AddComponent<SymmetryToolbar>();
+
+            var catalogueGo = new GameObject("PartCatalogueUI");
+            catalogueGo.AddComponent<PartCatalogueUI>();
+
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.farClipPlane = 1000f;
+                cam.gameObject.AddComponent<EditorOrbitCamera>();
+            }
+
+            EditorSceneManager.SaveScene(scene, path);
+            Debug.Log($"[Periapsis] Created VesselEditor scene: {path}");
+        }
+
+        /// <summary>
         /// Loading: pre-loads textures on background threads while showing a progress bar,
         /// then transitions to FreePlay with assets already available.
         /// </summary>
@@ -201,10 +247,11 @@ namespace Periapsis.Editor
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "LoadingScene.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "FreePlay.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditor.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → FreePlay → PartsViewer");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → FreePlay → PartsViewer → VesselEditor");
         }
 
         static void EnsureEventSystem()

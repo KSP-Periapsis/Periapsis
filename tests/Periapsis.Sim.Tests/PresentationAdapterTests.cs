@@ -1,3 +1,5 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
@@ -81,5 +83,60 @@ public class PresentationAdapterTests
         var frame = session.CaptureFrame();
         var planet = frame.Bodies.FirstOrDefault(b => b.Id == 2);
         Assert.True(planet.RadiusMetres > 0);
+    }
+
+    /// <summary>
+    /// End-to-end regression for the "symmetry copy renders upside down" bug
+    /// (docs/plans/017c-editor-offset-and-rotate.md): every <see cref="EditorAssemblyDraft"/>
+    /// entry is authored via Unity gizmo/ghost transforms (never parsed from a <c>.craft</c>
+    /// file — see that type's own doc comment), so its stored <c>AssemblyPose.Rotation</c> is in
+    /// the same "no handedness flip" convention throughout. This checks the full write→render
+    /// round trip: build a Mirror pair the way <c>PlacementController.CollectUnityOrbitCopies</c>
+    /// does, commit it through <c>CraftAssembly.BodyToAssemblyPose</c> (matching
+    /// <c>EditorOffsetGizmo</c>/<c>PlacementController</c>'s <c>UnityWorldToAssemblyPose</c>
+    /// family), and confirm <c>RenderPartSnapshot.VesselBodyLocalRotation</c> — read directly,
+    /// with NO <c>Quat.ToUnityHandedness()</c>, matching <c>EditorPreviewRenderer.Pose()</c> —
+    /// reconstructs each part's true Unity-space rotation for both the primary and its sibling.
+    /// </summary>
+    [Fact]
+    public void BuildVesselSnapshot_mirror_pair_render_rotation_matches_unity_rotation_for_both_parts()
+    {
+        var pivot = Vec3.Zero;
+        var cylinder = new Vec3(0, 1, 0); // Unity "up" — the stack/cylinder axis
+        var primaryUnityPos = new Vec3(0, 0, 3);
+        var primaryUnityRot = Quat.FromAxisAngle(new Vec3(0.3, 1, 0.1).Normalized, 0.8);
+
+        var q180 = Quat.FromAxisAngle(cylinder, System.Math.PI);
+        var siblingUnityPos = q180.Rotate(primaryUnityPos - pivot) + pivot;
+        var siblingUnityRot = q180 * primaryUnityRot;
+
+        Pose UnityToAssembly(Vec3 pos, Quat rot) =>
+            CraftAssembly.BodyToAssemblyPose(new Pose(pos, rot));
+
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        Assert.True(AttachmentNode.TryParse("node_attach", "1,0,0,1,0,0", out var attach));
+        var a = draft.AttachAt(root!, attach, "engine", attach, UnityToAssembly(primaryUnityPos, primaryUnityRot));
+        var b = draft.AttachAt(root!, attach, "engine", attach, UnityToAssembly(siblingUnityPos, siblingUnityRot));
+        draft.FormGroup(new[] { a, b });
+
+        var snapshot = draft.Snapshot();
+        var render = SimPresentationAdapter.BuildVesselSnapshot(0, "test", assemblyParts: snapshot.Parts);
+        Assert.NotNull(render.Parts);
+        Assert.Equal(3, render.Parts!.Count); // root + primary + sibling
+
+        // render.Parts is in entry order: root, a, b.
+        var aRender = render.Parts[1].VesselBodyLocalRotation; // no ToUnityHandedness — matches EditorPreviewRenderer.Pose()
+        var bRender = render.Parts[2].VesselBodyLocalRotation;
+
+        Assert.Equal(primaryUnityRot.X, aRender.X, precision: 6);
+        Assert.Equal(primaryUnityRot.Y, aRender.Y, precision: 6);
+        Assert.Equal(primaryUnityRot.Z, aRender.Z, precision: 6);
+        Assert.Equal(primaryUnityRot.W, aRender.W, precision: 6);
+
+        Assert.Equal(siblingUnityRot.X, bRender.X, precision: 6);
+        Assert.Equal(siblingUnityRot.Y, bRender.Y, precision: 6);
+        Assert.Equal(siblingUnityRot.Z, bRender.Z, precision: 6);
+        Assert.Equal(siblingUnityRot.W, bRender.W, precision: 6);
     }
 }

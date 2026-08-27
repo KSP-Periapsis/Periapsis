@@ -10,12 +10,15 @@ EditorBuildSettings:
     guid: b09c9ce15c757af4788f328e6b432a59
   - enabled: 1
     path: Assets/Periapsis/Scenes/LoadingScene.unity
-    guid: bdfc11a2f3eb66c49bef720abac5f155
+    guid: 5b2f0a38d945c57438f5da5d1317003e
   - enabled: 1
     path: Assets/Periapsis/Scenes/FreePlay.unity
     guid: c6c29f36c3cf74d418b7496c45f14bbd
   - enabled: 1
     path: Assets/Periapsis/Scenes/PartsViewer.unity
     guid: d2601bf7360e2cd4ab750ee5f2aed8d0
+  - enabled: 1
+    path: Assets/Periapsis/Scenes/VesselEditor.unity
+    guid: 139eafab1d480d346ac94f6a102ceb3f
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

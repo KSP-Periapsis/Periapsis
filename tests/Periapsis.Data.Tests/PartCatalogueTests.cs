@@ -75,6 +75,63 @@ public class PartCatalogueTests
     }
 
     [Fact]
+    public void Duplicate_names_first_definition_wins_in_Parts_and_ByName()
+    {
+        var cat = PartCatalogue.FromText("""
+            PART
+            {
+            	name = fuelTankSmall
+            	title = First
+            }
+            PART
+            {
+            	name = fuelTankSmall
+            	title = Second
+            }
+            """);
+
+        Assert.Single(cat.Parts);
+        Assert.Equal("First", cat.Parts[0].Title);
+        Assert.Equal("First", cat.ByName["fuelTankSmall"].Title);
+    }
+
+    [Fact]
+    public void FromDirectory_skips_zDeprecated_folder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "periapsis-cat-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var live = Path.Combine(root, "Parts");
+            var dead = Path.Combine(root, "zDeprecated", "Parts");
+            Directory.CreateDirectory(live);
+            Directory.CreateDirectory(dead);
+            File.WriteAllText(Path.Combine(live, "live.cfg"), """
+                PART
+                {
+                	name = liveTank
+                }
+                """);
+            File.WriteAllText(Path.Combine(dead, "dead.cfg"), """
+                PART
+                {
+                	name = deadTank
+                }
+                """);
+
+            var (cat, errors) = PartCatalogue.FromDirectory(root);
+            Assert.Empty(errors);
+            Assert.Single(cat.Parts);
+            Assert.Equal("liveTank", cat.Parts[0].Name);
+            Assert.False(cat.ByName.ContainsKey("deadTank"));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void Title_autoLOC_kept_raw()
     {
         var text = """

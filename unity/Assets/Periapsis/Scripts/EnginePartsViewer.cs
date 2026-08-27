@@ -26,7 +26,6 @@ namespace Periapsis.UnityIntegration
         private PartRegistry _registry;
         private readonly List<PartInstance> _loadedParts = new List<PartInstance>();
         private readonly Dictionary<PartInstance, List<Transform>> _fairingTransforms = new Dictionary<PartInstance, List<Transform>>();
-        private bool _servicesReady;
         private bool _fairingsVisible = true;
         private bool _shroudsVisible = true;
 
@@ -169,7 +168,6 @@ namespace Periapsis.UnityIntegration
             _registry.SetGameDataPath(gameDataPath);
             Debug.Log($"[Periapsis] EnginePartsViewer: GameData path = {gameDataPath}");
 
-            _servicesReady = true;
             LoadAllEngineParts();
         }
 

@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Renders a catalogue-sized 3D preview of a part model to a reusable texture
+    /// (docs/plans/017d-enhanced-part-catalogue.md §3). Unity-only — this is why it
+    /// lives under <c>unity/</c> and not in <c>sim/</c> (ADR-002: <c>sim/</c> has no
+    /// <c>UnityEngine</c>).
+    ///
+    /// For a given part name it:
+    /// <list type="number">
+    ///   <item>instantiates a clone via <see cref="PartRegistry.LoadForSlot"/> (the same
+    ///     template/clone API the rest of the editor uses);</item>
+    ///   <item>recentres the clone's combined bounds to the origin;</item>
+    ///   <item>poses a temporary orthographic <see cref="Camera"/> (a "catalogue" ~45°
+    ///     three-quarter view) and a <see cref="Light"/> to frame it;</item>
+    ///   <item>renders into a square <see cref="RenderTexture"/> and hands that back as the
+    ///     cell's <c>RawImage</c> texture; the temporary clone/camera/light are destroyed,
+    ///     the texture is kept.</item>
+    /// </list>
+    ///
+    /// Results are cached in a static <see cref="ConcurrentDictionary{TKey,TValue}"/> keyed
+    /// by part name (per-session, no disk cache — 017d §Scope-decisions #4), so re-opening
+    /// the catalogue is free. A part whose model fails to load returns <c>null</c>; the caller
+    /// should show a neutral placeholder (017d §Scope-decisions #5).
+    ///
+    /// C# 9 only (017d §Scope-decisions #2): block namespace, no <c>with</c> on structs, no
+    /// raw string literals.
+    /// </summary>
+    public static class PartPreviewRenderer
+    {
+        // Per-session cache: part name → rendered preview texture. Static so it survives the
+        // PartCatalogueUI being rebuilt/re-parented within the same Editor session.
+        private static readonly ConcurrentDictionary<string, Texture> _cache =
+            new ConcurrentDictionary<string, Texture>();
+
+        // The last Unity layer (31), reserved for isolating catalogue preview clones so the
+        // offscreen render cannot pick up the rest of the scene.
+        private const int PreviewLayer = 31;
+
+        /// <summary>
+        /// Get (or render) the catalogue preview for <paramref name="partName"/>.
+        /// Returns <c>null</c> when <see cref="PartRegistry"/> is missing, the part model
+        /// cannot be loaded, or it has no renderable geometry — the caller shows a placeholder.
+        /// </summary>
+        public static Texture? RenderPreview(string partName, int size = 128)
+        {
+            if (string.IsNullOrEmpty(partName))
+                return null;
+
+            if (_cache.TryGetValue(partName, out var cached) && cached != null)
+                return cached;
+
+            var registry = PartRegistry.Instance;
+            if (registry == null)
+            {
+                Debug.LogWarning("[PartPreviewRenderer] PartRegistry.Instance is null; cannot render '" + partName + "'");
+                return null;
+            }
+
+            var clone = registry.LoadForSlot(partName);
+            if (clone == null)
+            {
+                return null;
+            }
+
+            clone.transform.SetParent(null, false);
+            clone.transform.localRotation = Quaternion.identity;
+
+            // Catalogue previews show the bare part model, not its attach-node discs — hide
+            // them before gathering bounds so they neither inflate the framing nor render.
+            var nodeVis = clone.GetComponentInChildren<AttachNodeVisualizer>();
+            if (nodeVis != null)
+                nodeVis.SetNodesVisible(false);
+
+            // Gather renderable bounds (requires active renderers — the clone is active).
+            var renderers = clone.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0)
+            {
+                registry.ReleaseClone(clone);
+                return null;
+            }
+
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+            {
+                bounds.Encapsulate(renderers[i].bounds);
+            }
+
+            // Recentre the part's combined bounds to the origin so the camera framing is stable.
+            clone.transform.position = -bounds.center;
+
+            // Isolate the clone on a dedicated layer and cull the preview camera to only that
+            // layer, so the offscreen render cannot pick up anything else active in the scene
+            // (e.g. the vessel being built) without deactivating other objects.
+            SetLayerRecursive(clone.transform, PreviewLayer);
+
+            var lightGo = new GameObject("PreviewLight");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = new Color(1f, 0.97f, 0.92f);
+            light.intensity = 0.15f; // was 1.0 — parts were washing out white
+            light.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+
+            var camGo = new GameObject("PreviewCamera");
+            var cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.16f, 0.16f, 0.18f);
+            cam.cullingMask = 1 << PreviewLayer;
+            // Frame the part: ortho size = the largest extent with some padding.
+            // The clone was recentred to the origin above, so the camera must target the
+            // origin too — not the pre-recentre bounds.center, which is no longer where the
+            // geometry sits (that mismatch was cropping the part out of the lower half of
+            // the frame).
+            float maxExtent = Mathf.Max(bounds.extents.x, bounds.extents.y, bounds.extents.z);
+            cam.orthographicSize = maxExtent * 1.3f; // Moderate framing
+
+            // Three-quarter view: offset up and to the side, then look back at the origin.
+            // X/Z negated (a 180° turn around Y from the initial framing) — parts were
+            // showing their back face from the original +X+Z offset.
+            float distance = maxExtent * 3.5f;
+            cam.transform.position = new Vector3(-distance * 0.6f, distance * 0.5f, -distance);
+            cam.transform.LookAt(Vector3.zero);
+
+            // The directional light alone wasn't the whole story — RenderSettings.ambientLight
+            // (scene-wide ambient/skybox lighting) was flattening the shading on top of it.
+            // Dim it for this render only, then restore, since RenderSettings is global state
+            // shared with the rest of the editor scene.
+            var prevAmbientMode = RenderSettings.ambientMode;
+            var prevAmbientLight = RenderSettings.ambientLight;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.05f, 0.05f, 0.06f);
+
+            var rt = new RenderTexture(size, size, 16, RenderTextureFormat.ARGB32);
+            rt.filterMode = FilterMode.Bilinear;
+            cam.targetTexture = rt;
+            cam.Render();
+
+            RenderSettings.ambientMode = prevAmbientMode;
+            RenderSettings.ambientLight = prevAmbientLight;
+
+            Debug.Log($"[PartPreviewRenderer] Rendered preview for '{partName}': {rt.width}x{rt.height}, format={rt.format}, IsCreated={rt.IsCreated()}");
+
+            // Convert RenderTexture to Texture2D for better UI compatibility
+            var activeRT = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex2d = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex2d.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            tex2d.Apply();
+            RenderTexture.active = activeRT;
+            
+            // Clear camera target before releasing render texture
+            cam.targetTexture = null;
+            rt.Release();
+            Object.DestroyImmediate(rt);
+
+            // Save to disk for debugging
+            var saveDir = System.IO.Path.Combine(Application.dataPath, "..", "PreviewCache");
+            if (!System.IO.Directory.Exists(saveDir))
+                System.IO.Directory.CreateDirectory(saveDir);
+            
+            var savePath = System.IO.Path.Combine(saveDir, $"{partName}.png");
+            var pngData = tex2d.EncodeToPNG();
+            System.IO.File.WriteAllBytes(savePath, pngData);
+            Debug.Log($"[PartPreviewRenderer] Saved preview to: {savePath}");
+
+            Object.DestroyImmediate(camGo);
+            Object.DestroyImmediate(lightGo);
+            if (registry != null)
+            {
+                registry.ReleaseClone(clone);
+            }
+
+            _cache[partName] = tex2d;
+            return tex2d;
+        }
+
+        private static void SetLayerRecursive(Transform root, int layer)
+        {
+            root.gameObject.layer = layer;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                SetLayerRecursive(root.GetChild(i), layer);
+            }
+        }
+
+        /// <summary>
+        /// Release every cached preview texture. Call when tearing down the catalogue so the
+        /// GPU memory does not outlive the session. Also flushes the shared texture pool so
+        /// textures shared across templates are released back to the driver.
+        /// </summary>
+        public static void ClearCache()
+        {
+            foreach (var tex in _cache.Values)
+            {
+                if (tex is RenderTexture rtx)
+                {
+                    rtx.Release();
+                    Object.DestroyImmediate(rtx);
+                }
+            }
+            _cache.Clear();
+            TextureLoader.ClearPool();
+        }
+    }
+}

@@ -53,3 +53,7 @@ unity/Assets/Periapsis/Scenes/*.unity
 unity/Assets/Periapsis/Scenes/*.meta
 unity/Assets/Periapsis/Prefabs/**/*.prefab*
 unity/Assets/Periapsis/Materials/**/*
+.aider*
+
+# Debug preview cache — rendered game-content thumbnails, never redistribute
+unity/PreviewCache/
