@@ -86,10 +86,17 @@ namespace Periapsis.UnityIntegration
             var deck = GameObject.CreatePrimitive(PrimitiveType.Cube);
             deck.name = "Deck";
             deck.transform.SetParent(_root, false);
-            // Unity cube is 1 m; scale to deck × thickness × deck. Offset down so the
-            // top face sits at the pad point and the box sinks into the ground.
+            // Unity cube is 1 m; scale to deck × thickness × deck. Offset down by exactly
+            // half the thickness so the top face sits *at* the pad point and the box sinks
+            // into the ground. The pad point is DemoFreePlaySession.PadBodyFixedPosition —
+            // ground radius + StockPadHeightAbovePlateauMetres, i.e. the deck surface itself
+            // (docs/17 §7.2) — and BodyRenderer.TryPlaceOnSessionPad puts both this root and
+            // the vessel root there. So the deck surface, the vessel root, and the sim's
+            // contact radius are one plane, and PartVesselRenderer's ground offset sits the
+            // craft's lowest geometry on it. Do not reintroduce a standalone clearance here:
+            // it would only move the deck away from the plane the craft is resting on.
             deck.transform.localScale = new Vector3(DeckMetres, ThicknessMetres, DeckMetres);
-            deck.transform.localPosition = new Vector3(0f, -0.5f * ThicknessMetres + 2f, 0f);
+            deck.transform.localPosition = new Vector3(0f, -0.5f * ThicknessMetres, 0f);
             var renderer = deck.GetComponent<Renderer>();
             if (renderer != null)
                 renderer.material.color = new Color(0.55f, 0.55f, 0.58f);

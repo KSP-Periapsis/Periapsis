@@ -68,8 +68,11 @@ namespace Periapsis.UnityIntegration
             new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
 
         /// <summary>
-        /// Vessel index → vertical offset (metres) to sit craft on pad surface.
-        /// Computed once in RebuildChildren from mesh bounds, applied every frame in ReposeChildren.
+        /// Vessel index → ground offset (metres along the vessel-body stack axis, +Z) that
+        /// lifts the assembly so its lowest rendered geometry sits at the vessel root — the
+        /// point the sim places on the pad deck / contact radius.  Computed once per part
+        /// layout in <see cref="RebuildChildren"/>, applied every frame in
+        /// <see cref="ReposeChildren"/> and to the focus target.
         /// </summary>
         private readonly Dictionary<int, float> _verticalOffsets =
             new Dictionary<int, float>();
@@ -331,28 +334,19 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
-            // Compute vertical offset from mesh bounds ONCE (not every frame).
-            // This lifts the craft so its lowest mesh point sits at the root (pad surface).
-            {
-                Bounds combined = default;
-                bool hasBounds = false;
-                for (var p = 0; p < oldChildren.Count; p++)
-                {
-                    var child = oldChildren[p];
-                    if (child == null) continue;
-                    var mr = child.GetComponent<MeshRenderer>();
-                    if (mr == null) continue;
-                    var localBounds = TransformBoundsToLocal(mr.bounds, root.transform);
-                    if (!hasBounds) { combined = localBounds; hasBounds = true; }
-                    else combined.Encapsulate(localBounds);
-                }
-                var vOffset = hasBounds ? -combined.min.y : 0f;
-                _verticalOffsets[i] = vOffset;
-            }
+            // Compute the ground offset ONCE (not every frame).  This lifts the craft so
+            // its lowest rendered point sits at the root, which BodyRenderer.TryPlaceOnBody
+            // puts on the pad deck / contact radius.  Runs after the loop above so the
+            // shroud meshes ApplyShroudVisibility hid are already excluded.
+            var groundOffset = hasParts
+                ? ComputeGroundOffset(oldChildren, vessel.Parts)
+                : 0f;
+            _verticalOffsets[i] = groundOffset;
 
             // Create FocusTarget child at approximate centre of mass (average of part positions)
             // so the camera focuses on the craft centre rather than the root (pad surface).
-            // The vertical offset (to sit on pad) is applied each frame in ReposeChildren.
+            // Carries the same ground offset ReposeChildren applies to the parts, so the
+            // camera does not aim below the craft.
             if (hasParts && vessel.Parts != null && vessel.Parts.Count > 0 && root != null)
             {
                 var comLocal = Vector3.zero;
@@ -364,6 +358,7 @@ namespace Periapsis.UnityIntegration
                         (float)vessel.Parts[p].VesselBodyLocalPosition.Z);
                 }
                 comLocal /= vessel.Parts.Count;
+                comLocal.z += groundOffset;
 
                 // Remove FocusTarget from root (EnsurePartRoot placed one there) so
                 // GetComponentInChildren finds the child CoM target instead.
@@ -394,7 +389,8 @@ namespace Periapsis.UnityIntegration
         /// Update children localPosition and localRotation from the sim part snapshots.
         /// Vessel-body-local positions are +Z forward, +Y up (same as Unity), so we
         /// just cast double → float.  Rotations go through
-        /// <c>ToUnityHandedness()</c> to convert from the sim frame.
+        /// <see cref="ToUnityPartRotation"/>, which restores the model-frame composition
+        /// the body-frame conjugation drops (see that method's note).
         /// </summary>
         private void ReposeChildren(int i, RenderVesselSnapshot vessel)
         {
@@ -425,12 +421,14 @@ namespace Periapsis.UnityIntegration
             _gimbalState.TryGetValue(i, out var gimbalAngles);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
 
-            // Use pre-computed vertical offset (computed once in RebuildChildren).
-            // Currently disabled — bounds include fairing mesh which extends below nozzle,
-            // causing the craft to float too high. Re-enable when hierarchy is restored
-            // with per-object mesh separation.
-            // _verticalOffsets.TryGetValue(i, out var verticalOffset);
-            const float verticalOffset = 0f;
+            // Pre-computed ground offset (once per part layout, in RebuildChildren).
+            // Applied along +Z — the vessel-body stack axis (assembly +Y → body +Z, see
+            // CraftAssembly.AssemblyToBodyPosition), which PoseRoot aims radially outward.
+            // The earlier version of this offset was measured (and applied) along +Y and
+            // was therefore disabled as "the craft floats too high": +Y is a lateral axis
+            // here, so it never described the craft's height at all.
+            float groundOffset;
+            _verticalOffsets.TryGetValue(i, out groundOffset);
 
             for (var p = 0; p < count; p++)
             {
@@ -441,15 +439,10 @@ namespace Periapsis.UnityIntegration
                 var pos = part.VesselBodyLocalPosition;
                 child.transform.localPosition = new Vector3(
                     (float)pos.X,
-                    (float)pos.Y + verticalOffset,
-                    (float)pos.Z);
+                    (float)pos.Y,
+                    (float)pos.Z + groundOffset);
 
-                var uh = part.VesselBodyLocalRotation.ToUnityHandedness();
-                child.transform.localRotation = new Quaternion(
-                    (float)uh.X,
-                    (float)uh.Y,
-                    (float)uh.Z,
-                    (float)uh.W);
+                child.transform.localRotation = ToUnityPartRotation(part.VesselBodyLocalRotation);
 
                 // Block 7: gimbal animation (always called so gimbals return to neutral when throttle = 0)
                 if (partDefs != null && gimbalAngles != null
@@ -743,20 +736,107 @@ namespace Periapsis.UnityIntegration
             return null;
         }
 
+        // ------------------------------------------------------------------
+        // Ground offset (sit the assembly on the deck, whatever its root is)
+        // ------------------------------------------------------------------
+
         /// <summary>
-        /// Convert world-space bounds to root-local space.
+        /// Distance (metres) the assembly must be lifted along the vessel-body stack axis
+        /// (+Z) so that no rendered geometry is below the vessel root.  Derived from the
+        /// real meshes and the sim's own part poses, so it holds for any craft height and
+        /// for a root part anywhere in the stack (nose-rooted craft from the vessel editor
+        /// have the whole assembly at negative Z; a <c>.craft</c> file's absolute editor
+        /// coordinates put it well above).  Returns 0 only when no mesh was measurable.
         /// </summary>
-        private static Bounds TransformBoundsToLocal(Bounds worldBounds, Transform root)
+        private static float ComputeGroundOffset(
+            List<GameObject> children, IReadOnlyList<RenderPartSnapshot> parts)
         {
-            if (root == null) return worldBounds;
-            var localMin = root.InverseTransformPoint(worldBounds.min);
-            var localMax = root.InverseTransformPoint(worldBounds.max);
-            // InverseTransformPoint may flip min/max if scale is negative or rotation is unusual
-            var trueMin = Vector3.Min(localMin, localMax);
-            var trueMax = Vector3.Max(localMin, localMax);
-            var b = new Bounds();
-            b.SetMinMax(trueMin, trueMax);
-            return b;
+            if (children == null || parts == null)
+                return 0f;
+
+            var count = children.Count < parts.Count ? children.Count : parts.Count;
+            var lowest = float.MaxValue;
+
+            for (var p = 0; p < count; p++)
+            {
+                var child = children[p];
+                if (child == null) continue;
+
+                var pos = parts[p].VesselBodyLocalPosition;
+                var partPosition = new Vector3((float)pos.X, (float)pos.Y, (float)pos.Z);
+                var partRotation = ToUnityPartRotation(parts[p].VesselBodyLocalRotation);
+
+                // The clone root's own position/rotation are rewritten every frame by
+                // ReposeChildren, so only its scale belongs in the chain; the part pose
+                // from the sim replaces the rest.  Composing local TRS by hand (rather
+                // than reading world-space Renderer.bounds) keeps the measurement clear
+                // of the 1e-6 display scale on the vessel root.
+                var toRoot = Matrix4x4.TRS(partPosition, partRotation, Vector3.one)
+                    * Matrix4x4.Scale(child.transform.localScale);
+
+                var partLowest = float.MaxValue;
+                AccumulateLowestZ(child.transform, toRoot, ref partLowest);
+
+                // No mesh (placeholder cube aside, an unloadable part): the part origin is
+                // the only honest sample.
+                if (partLowest == float.MaxValue)
+                    partLowest = partPosition.z;
+
+                if (partLowest < lowest)
+                    lowest = partLowest;
+            }
+
+            // Signed both ways on purpose: a nose-rooted assembly hangs below the root and
+            // must come up, while a .craft file's absolute editor coordinates put the whole
+            // assembly metres above it and must come down.  Either way the lowest point
+            // lands on the deck.
+            if (lowest == float.MaxValue)
+                return 0f;
+            return -lowest;
+        }
+
+        /// <summary>
+        /// Walk the clone hierarchy accumulating the minimum Z of every enabled renderer's
+        /// mesh bounds, expressed in vessel-root space.  Inactive sub-objects are skipped,
+        /// which is what keeps a hidden engine shroud / fairing out of the measurement —
+        /// <see cref="ApplyShroudVisibility"/> has already run by this point.  Only visual
+        /// meshes carry a <see cref="MeshRenderer"/> (colliders get a MeshCollider), so
+        /// collision hulls do not contribute either.
+        /// </summary>
+        private static void AccumulateLowestZ(Transform node, Matrix4x4 nodeToRoot, ref float lowestZ)
+        {
+            var meshRenderer = node.GetComponent<MeshRenderer>();
+            if (meshRenderer != null && meshRenderer.enabled)
+            {
+                var filter = node.GetComponent<MeshFilter>();
+                var mesh = filter != null ? filter.sharedMesh : null;
+                if (mesh != null)
+                {
+                    var bounds = mesh.bounds;
+                    var c = bounds.center;
+                    var e = bounds.extents;
+                    for (var k = 0; k < 8; k++)
+                    {
+                        var corner = new Vector3(
+                            c.x + ((k & 1) == 0 ? -e.x : e.x),
+                            c.y + ((k & 2) == 0 ? -e.y : e.y),
+                            c.z + ((k & 4) == 0 ? -e.z : e.z));
+                        var z = nodeToRoot.MultiplyPoint3x4(corner).z;
+                        if (z < lowestZ)
+                            lowestZ = z;
+                    }
+                }
+            }
+
+            for (var i = 0; i < node.childCount; i++)
+            {
+                var child = node.GetChild(i);
+                if (!child.gameObject.activeSelf)
+                    continue;
+                var childToRoot = nodeToRoot * Matrix4x4.TRS(
+                    child.localPosition, child.localRotation, child.localScale);
+                AccumulateLowestZ(child, childToRoot, ref lowestZ);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -895,6 +975,39 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static Vector3 CameraLocalToDisplay(Periapsis.Sim.Math.Float3 f) =>
             DisplayScale.SimToDisplay(new Vector3(f.X, f.Z, f.Y));
+
+        /// <summary>
+        /// Vessel-body-frame part orientation → the child clone's Unity <c>localRotation</c>.
+        ///
+        /// <para>The vessel root's Unity local frame is the assembly (hangar) frame rotated by
+        /// <c>CraftAssembly.AssemblyToBodyBasis</c> (call it B, +90° about X): that is exactly
+        /// what the position path already does — assembly (x,y,z) → body (x,−z,y) applied
+        /// straight to <c>localPosition</c> — and it is why the stack (assembly +Y) comes out
+        /// along root-local +Z, which <see cref="PoseRoot"/> aims radially outward.</para>
+        ///
+        /// <para>A part <i>model</i> is authored in the same convention as the hangar: its own
+        /// +Y is the stack axis. So the rotation the clone needs is model→root-local, i.e. the
+        /// rigid rotation B composed with the part's assembly-frame rotation q:
+        /// <c>B ⊗ q</c>. The sim hands us <c>VesselBodyLocalRotation = B q B⁻¹</c> (a
+        /// conjugation — the correct <i>frame</i> change for a physical orientation, and
+        /// identity-in/identity-out), so the renderer recovers the composition by
+        /// right-multiplying: <c>(B q B⁻¹) ⊗ B = B ⊗ q</c>.</para>
+        ///
+        /// <para>CORRECTION (was <c>Quat.ToUnityHandedness()</c>): that call is conjugation by a
+        /// 180° rotation about (0,1,1)/√2, so the whole chain collapsed to conjugation by 90°
+        /// about +Z — a conjugation, hence identity-in/identity-out, hence every unrotated part
+        /// rendered with its model +Y along root-local +Y (a lateral axis) and lay on its side
+        /// while the stack itself stood correctly vertical. It also disagreed with the position
+        /// path, which uses no handedness flip at all. The stored <c>.craft</c> rotation is
+        /// Unity-authored data (a stock craft's upright stack parts are all <c>rot = 0,0,0,1</c>),
+        /// not a sim-frame value, so no handedness conversion belongs anywhere in this path;
+        /// what was missing was the model-frame composition with B.</para>
+        /// </summary>
+        private static Quaternion ToUnityPartRotation(Periapsis.Sim.Math.Quat bodyRotation)
+        {
+            var m = bodyRotation * Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyBasis;
+            return new Quaternion((float)m.X, (float)m.Y, (float)m.Z, (float)m.W);
+        }
 
         /// <summary>
         /// Direction only: Y↔Z swap and normalize. Do not scale by Factor.

@@ -63,6 +63,17 @@ public static class EditorAssemblyDraftCraftWriter
         var partSeed = new Random().Next();
 
         // Build header pairs in the order specified by §12.6.
+        // CORRECTION (this call once read .Rotation.ToUnityHandedness()): rotations are written
+        // RAW, exactly as PlacementController stored them from the hangar's Unity
+        // Transform.rotation. The assembly frame IS the hangar's Unity frame — a stock .craft
+        // stacks along assembly +Y with rot = 0,0,0,1 on every upright stack part, which is
+        // precisely what an unrotated Unity Transform in the hangar produces. So the write
+        // boundary needs no conversion at all, and any flip here makes editor-written files
+        // disagree with stock files, which the loader cannot distinguish.
+        // The earlier reasoning ("the render path flips on read, so flip once here") was wrong
+        // twice over: the render-side flip was itself the bug (PartVesselRenderer.ReposeChildren
+        // now composes with CraftAssembly.AssemblyToBodyBasis instead), and "fixing" it at the
+        // write boundary would have corrupted the file format rather than the renderer.
         var headerPairs = new List<ConfigPair>
         {
             new("ship", shipName),
@@ -135,6 +146,7 @@ public static class EditorAssemblyDraftCraftWriter
         // Core fields: part, pos, rot
         pairs.Add(new ConfigPair("part", partValue));
         pairs.Add(new ConfigPair("pos", Vector3ToString(entry.AssemblyPose.Position)));
+        // Raw, no handedness flip — see the note on the header "rot" pair in Write().
         pairs.Add(new ConfigPair("rot", QuaternionToString(entry.AssemblyPose.Rotation)));
 
         // link: child entries in order

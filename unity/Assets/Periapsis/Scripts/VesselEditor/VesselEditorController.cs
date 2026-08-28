@@ -133,6 +133,8 @@ namespace Periapsis.UnityIntegration
                 gameObject.AddComponent<EditorStagingUI>();
             if (GetComponent<EditorSaveUI>() == null)
                 gameObject.AddComponent<EditorSaveUI>();
+            if (GetComponent<EditorLaunchUI>() == null)
+                gameObject.AddComponent<EditorLaunchUI>();
         }
 
         /// <summary>

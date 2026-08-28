@@ -125,15 +125,19 @@ namespace Periapsis.UnityIntegration
             string? resolvedCraftPath = null;
             Periapsis.Data.Parts.PartCatalogue? partCatalogue = null;
 
-            if (!string.IsNullOrEmpty(craftPath))
+            // Consume any pending launch handoff from the editor
+            var pendingLaunchPath = EditorLaunchHandoff.ConsumePendingCraftPath();
+            var effectiveCraftPath = pendingLaunchPath ?? craftPath;
+
+            if (!string.IsNullOrEmpty(effectiveCraftPath))
             {
-                if (craftPath.EndsWith(".sfs", System.StringComparison.OrdinalIgnoreCase))
+                if (effectiveCraftPath.EndsWith(".sfs", System.StringComparison.OrdinalIgnoreCase))
                 {
-                    Debug.LogWarning($"[Periapsis] Craft path '{craftPath}' is a .sfs file, ignoring");
+                    Debug.LogWarning($"[Periapsis] Craft path '{effectiveCraftPath}' is a .sfs file, ignoring");
                 }
                 else
                 {
-                    var absoluteCraftPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, craftPath);
+                    var absoluteCraftPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, effectiveCraftPath);
                     if (System.IO.File.Exists(absoluteCraftPath))
                     {
                         resolvedCraftPath = absoluteCraftPath;
@@ -208,7 +212,10 @@ namespace Periapsis.UnityIntegration
             // not the Sun (SolarSystemCamera defaults to _lastBodyId = 1).
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam != null && Session.VesselCount > 0)
+            {
                 solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                Debug.Log($"[Periapsis] WorldScale.Factor = {WorldScale.Factor}");
+            }
         }
 
         /// <summary>

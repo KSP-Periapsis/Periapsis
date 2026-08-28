@@ -1484,33 +1484,49 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// The hangar's Unity world <b>is</b> the assembly (VAB) frame, so this is a straight
+        /// component copy in both directions.
+        /// <para>
+        /// CORRECTION (was <c>CraftAssembly.BodyToAssemblyPose</c>): part models load with their
+        /// native model axes (stack along +Y) and are placed here with identity rotation, which is
+        /// exactly how a stock <c>.craft</c>'s <c>pos</c>/<c>rot</c> are authored — a real stock
+        /// file stacks along assembly +Y (measured: every <c>pos</c> in
+        /// <c>Squad/Contracts/PrebuiltCraft/…</c> has the varying component in Y). Running the
+        /// Unity pose through <c>BodyToAssemblyPose</c> stored it pre-rotated by
+        /// <c>AssemblyToBodyBasis.Inverse</c>, i.e. stacking along assembly −Z. Every consumer
+        /// inside the editor undid that again (the draft's own body conversion is the exact
+        /// inverse), so the hangar looked right — but <c>EditorAssemblyDraftCraftWriter</c> emits
+        /// <c>AssemblyPose</c> verbatim, so the written file stacked along −Z. Reloaded for
+        /// flight, <c>CraftAssembly.AssemblyToBodyPose</c> then mapped that to vessel-body +Y
+        /// instead of the +Z nose axis the sim and <c>PartVesselRenderer.PoseRoot</c> assume,
+        /// and the craft rendered lying on its side on the pad (measured in a written
+        /// <c>launch.craft</c>: a tank one metre below the pod came out as
+        /// <c>pos = 0,2.2e-16,0.96</c> instead of <c>0,-0.96,0</c>).
+        /// </para>
+        /// <para>
         /// Deliberately does NOT call <c>Quat.ToUnityHandedness()</c> — that conversion exists
         /// for the <c>VesselBodyLocalRotation</c> → <c>Transform.localRotation</c> render step
         /// (<see cref="PartVesselRenderer.ReposeChildren"/>, <see cref="EditorPreviewRenderer"/>'s
-        /// own pose helper), a different context than this one. Here the round trip is
-        /// Unity WORLD Transform ↔ assembly <c>Pose</c>, and <c>CraftAssembly.BodyToAssemblyPose</c>
-        /// (a pure conjugation by <c>AssemblyToBodyBasis</c>) is already the correct, complete
-        /// conversion for both position and rotation together — adding the extra
-        /// ToUnityHandedness step here decouples the stored <c>Pose.Rotation</c> from what
-        /// <c>Pose.Position</c> actually means, which <c>Pose.Compose</c> silently tolerates for
-        /// a single part (it round-trips via cancellation) but corrupts any symmetry-group
-        /// broadcast that composes one part's delta against a *different* part's stored rotation
+        /// own pose helper), a different context than this one. Adding it here decouples the
+        /// stored <c>Pose.Rotation</c> from what <c>Pose.Position</c> means, which
+        /// <c>Pose.Compose</c> silently tolerates for a single part (it round-trips via
+        /// cancellation) but corrupts any symmetry-group broadcast that composes one part's delta
+        /// against a *different* part's stored rotation
         /// (docs/plans/017c-editor-offset-and-rotate.md's Mirror/Radial move-and-rotate bug).
+        /// </para>
         /// </summary>
         private static SimPose UnityTransformToAssemblyPose(Transform t)
         {
-            var bodyRotSim = new Quat(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w);
-            var bodyPose = new SimPose(new Vec3(t.position.x, t.position.y, t.position.z), bodyRotSim);
-            return CraftAssembly.BodyToAssemblyPose(bodyPose);
+            var rotSim = new Quat(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w);
+            return new SimPose(new Vec3(t.position.x, t.position.y, t.position.z), rotSim);
         }
 
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/> — same reasoning, reverse direction.</summary>
         private static void ApplyAssemblyPoseToTransform(SimPose assembly, Transform t)
         {
-            var body = CraftAssembly.AssemblyToBodyPose(assembly);
             t.SetPositionAndRotation(
-                new Vector3((float)body.Position.X, (float)body.Position.Y, (float)body.Position.Z),
-                new Quaternion((float)body.Rotation.X, (float)body.Rotation.Y, (float)body.Rotation.Z, (float)body.Rotation.W));
+                new Vector3((float)assembly.Position.X, (float)assembly.Position.Y, (float)assembly.Position.Z),
+                new Quaternion((float)assembly.Rotation.X, (float)assembly.Rotation.Y, (float)assembly.Rotation.Z, (float)assembly.Rotation.W));
         }
 
         /// <summary>
@@ -1576,13 +1592,23 @@ namespace Periapsis.UnityIntegration
 
             if (!draft.TryGetEntry(_candidateParentEntryId, out var parent))
                 return copies;
+            // EditorSymmetry.ImagesAbout is the one operation here that is NOT covariant under
+            // the assembly↔body change of basis: it rings copies about the pivot's *body*-local
+            // +Y (its own doc comment), a hardcoded axis, whereas every other pose operation on
+            // this path is pure Pose composition and therefore basis-independent. Now that the
+            // draft stores true assembly-frame poses (see UnityTransformToAssemblyPose's
+            // correction note), feed it the body-frame poses it still expects and map its results
+            // back, so its behaviour is bit-for-bit what it was before that correction.
             var images = EditorSymmetry.ImagesAbout(
-                primary, parent.AssemblyPose, draft.ToolMethod, draft.RadialCount);
+                CraftAssembly.BodyToAssemblyPose(primary),
+                CraftAssembly.BodyToAssemblyPose(parent.AssemblyPose),
+                draft.ToolMethod,
+                draft.RadialCount);
             for (var i = 1; i < images.Count; i++)
             {
                 copies.Add(new PendingSymmetryCopy
                 {
-                    Pose = images[i],
+                    Pose = CraftAssembly.AssemblyToBodyPose(images[i]),
                     DestParentId = _candidateParentEntryId
                 });
             }
@@ -1734,9 +1760,8 @@ namespace Periapsis.UnityIntegration
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/>'s doc comment.</summary>
         private static SimPose UnityWorldToAssemblyPose(Vector3 pos, Quaternion rot)
         {
-            var bodyRotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
-            var bodyPose = new SimPose(new Vec3(pos.x, pos.y, pos.z), bodyRotSim);
-            return CraftAssembly.BodyToAssemblyPose(bodyPose);
+            var rotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
+            return new SimPose(new Vec3(pos.x, pos.y, pos.z), rotSim);
         }
 
         private void EnsureSymmetryGhostCount(int count)

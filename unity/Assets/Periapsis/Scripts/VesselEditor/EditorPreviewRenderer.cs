@@ -214,10 +214,20 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static void Pose(GameObject go, RenderPartSnapshot part)
         {
-            var pos = part.VesselBodyLocalPosition;
+            // The snapshot carries VESSEL-BODY poses (+Z nose), because
+            // SimPresentationAdapter.BuildVesselSnapshot runs every part through
+            // CraftAssembly.AssemblyToBodyPose for the flight renderer. The hangar is not the
+            // flight frame: its Unity world is the ASSEMBLY (VAB) frame (+Y stack), which is what
+            // PlacementController/EditorOffsetGizmo now store and what the .craft writer emits.
+            // So undo the change of basis here rather than leaving it undone at the write
+            // boundary — see PlacementController.UnityTransformToAssemblyPose's correction note.
+            var assembly = CraftAssembly.BodyToAssemblyPose(
+                new Periapsis.Sim.Math.Pose(part.VesselBodyLocalPosition, part.VesselBodyLocalRotation));
+
+            var pos = assembly.Position;
             go.transform.localPosition = new Vector3((float)pos.X, (float)pos.Y, (float)pos.Z);
 
-            var rot = part.VesselBodyLocalRotation;
+            var rot = assembly.Rotation;
             go.transform.localRotation = new Quaternion((float)rot.X, (float)rot.Y, (float)rot.Z, (float)rot.W);
         }
 

@@ -532,24 +532,29 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// The hangar's Unity world <b>is</b> the assembly (VAB) frame, so this is a straight
+        /// component copy. See <c>PlacementController.UnityTransformToAssemblyPose</c>'s
+        /// correction note for why the previous <c>CraftAssembly.BodyToAssemblyPose</c> here
+        /// wrote <c>.craft</c> files that stacked along assembly −Z instead of +Y; the two
+        /// helpers must stay identical or a gizmo drag would store a part in a different frame
+        /// from the one that placed it.
+        /// <para>
         /// Deliberately does NOT call <c>Quat.ToUnityHandedness()</c> on the rotation. That
         /// conversion belongs to the <c>VesselBodyLocalRotation</c> → <c>Transform.localRotation</c>
         /// render step (<c>PartVesselRenderer.ReposeChildren</c>, <c>EditorPreviewRenderer</c>'s own
         /// pose helper) — a different context from this Unity-world-Transform ↔ assembly-Pose
-        /// round trip, where <see cref="CraftAssembly.BodyToAssemblyPose"/>'s conjugation by
-        /// <c>AssemblyToBodyBasis</c> is already the complete, correct conversion for both position
-        /// and rotation together. The extra handedness step decouples the stored rotation from
+        /// round trip. The extra handedness step decouples the stored rotation from
         /// what the stored position means: <c>Pose.Compose</c> tolerates that silently for a
         /// single part (it cancels out on its own inverse), but it broke every symmetry-group
         /// move/rotate, whose broadcast composes one part's delta against a *different* part's
         /// stored rotation (docs/plans/017c-editor-offset-and-rotate.md's mirrored-move bug —
         /// verified via <c>EditorAssemblyDraftTests</c> reproducing the exact reported case).
+        /// </para>
         /// </summary>
         private static SimPose UnityWorldToAssemblyPose(Vector3 pos, Quaternion rot)
         {
-            var bodyRotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
-            var bodyPose = new SimPose(new Vec3(pos.x, pos.y, pos.z), bodyRotSim);
-            return CraftAssembly.BodyToAssemblyPose(bodyPose);
+            var rotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
+            return new SimPose(new Vec3(pos.x, pos.y, pos.z), rotSim);
         }
     }
 }

@@ -440,4 +440,78 @@ PART
             Assert.Equal("-1", sqor);
         }
     }
+
+    /// <summary>
+    /// Rotations are written RAW — the writer performs no handedness or basis conversion.
+    ///
+    /// <para>The draft's <c>AssemblyPose.Rotation</c> is a straight copy of the hangar's Unity
+    /// <c>Transform.rotation</c>, and the assembly frame IS that hangar frame: a stock
+    /// <c>.craft</c> stacks along assembly +Y with <c>rot = 0,0,0,1</c> on every upright stack
+    /// part, exactly what an unrotated hangar Transform produces. A <c>Quat.ToUnityHandedness()</c>
+    /// once sat here and made editor-written files disagree with stock ones for any non-identity
+    /// rotation; the actual defect it was chasing was on the render side
+    /// (<c>PartVesselRenderer.ToUnityPartRotation</c>).</para>
+    /// </summary>
+    [Fact]
+    public void Write_emits_assembly_rotations_verbatim()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rotated = Quat.FromAxisAngle(new Vec3(0.3, 1, 0.1).Normalized, 0.8);
+        draft.PlaceRoot("structuralPart", new Pose(new Vec3(0, 10, 0), rotated), mass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "RotShip");
+
+        var written = doc.Parts[0].Rotation;
+        Assert.NotNull(written);
+        Assert.Equal(rotated.X, written![0], precision: 6);
+        Assert.Equal(rotated.Y, written[1], precision: 6);
+        Assert.Equal(rotated.Z, written[2], precision: 6);
+        Assert.Equal(rotated.W, written[3], precision: 6);
+    }
+
+    /// <summary>
+    /// The render rule, stated as algebra so it cannot drift again:
+    /// the Unity <c>localRotation</c> a part clone needs is <c>B ⊗ q</c> (a composition —
+    /// the part model's own +Y is the stack axis, so the model frame must be carried by the
+    /// assembly→body rotation B, not merely relabelled by it), and the renderer obtains it from
+    /// the sim's conjugated body rotation by right-multiplying with B:
+    /// <c>(B q B⁻¹) ⊗ B = B ⊗ q</c>.
+    ///
+    /// <para>Note the consequence that pins the bug: for <c>q = identity</c> the answer is B,
+    /// NOT identity. Any identity-in/identity-out mapping (every conjugation, including
+    /// <c>Quat.ToUnityHandedness()</c>) leaves an unrotated part with its model +Y along
+    /// root-local +Y — a lateral axis — so it renders lying on its side inside a stack that is
+    /// itself correctly vertical.</para>
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.8)]
+    [InlineData(2.5)]
+    public void Render_rotation_rule_is_composition_with_the_assembly_to_body_basis(double angle)
+    {
+        var b = CraftAssembly.AssemblyToBodyBasis;
+        var q = angle == 0.0
+            ? Quat.Identity
+            : Quat.FromAxisAngle(new Vec3(0.3, 1, 0.1).Normalized, angle);
+
+        var rendered = (CraftAssembly.AssemblyToBodyOrientation(q) * b).Normalized;
+        var expected = (b * q).Normalized;
+
+        Assert.Equal(expected.X, rendered.X, precision: 9);
+        Assert.Equal(expected.Y, rendered.Y, precision: 9);
+        Assert.Equal(expected.Z, rendered.Z, precision: 9);
+        Assert.Equal(expected.W, rendered.W, precision: 9);
+
+        // The model's +Y (stack axis in the hangar) must land on the body/root-local stack
+        // axis +Z for an unrotated part — the property the old conjugation-only path lost.
+        if (angle == 0.0)
+        {
+            var stack = rendered.Rotate(Vec3.UnitY);
+            Assert.Equal(0, stack.X, precision: 9);
+            Assert.Equal(0, stack.Y, precision: 9);
+            Assert.Equal(1, stack.Z, precision: 9);
+        }
+    }
 }
