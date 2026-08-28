@@ -23,9 +23,14 @@ namespace Periapsis.UnityIntegration
     /// </list>
     ///
     /// Results are cached in a static <see cref="ConcurrentDictionary{TKey,TValue}"/> keyed
-    /// by part name (per-session, no disk cache — 017d §Scope-decisions #4), so re-opening
-    /// the catalogue is free. A part whose model fails to load returns <c>null</c>; the caller
-    /// should show a neutral placeholder (017d §Scope-decisions #5).
+    /// by part name (in-memory, so re-opening the catalogue within the same Editor session is
+    /// free), and also on disk under <c>PreviewCache/&lt;partName&gt;.png</c> next to the Unity
+    /// project — that PNG write already existed (originally added "for debugging"), but nothing
+    /// read it back; a session restart re-rendered every part from its mesh from scratch every
+    /// time. <see cref="RenderPreview"/> now checks that file before doing any of the expensive
+    /// clone/camera/render work, so only a part's *first* render (ever, across sessions) pays the
+    /// full cost. A part whose model fails to load returns <c>null</c>; the caller should show a
+    /// neutral placeholder (017d §Scope-decisions #5).
     ///
     /// C# 9 only (017d §Scope-decisions #2): block namespace, no <c>with</c> on structs, no
     /// raw string literals.
@@ -53,6 +58,26 @@ namespace Periapsis.UnityIntegration
 
             if (_cache.TryGetValue(partName, out var cached) && cached != null)
                 return cached;
+
+            var saveDir = System.IO.Path.Combine(Application.dataPath, "..", "PreviewCache");
+            var savePath = System.IO.Path.Combine(saveDir, $"{partName}.png");
+
+            // File.Exists check up front, not just letting LoadTexture report the miss — a cold
+            // cache is the normal first-ever-render case for every part, not a warning-worthy one.
+            var fromDisk = System.IO.File.Exists(savePath) ? TextureLoader.LoadTexture(savePath) : null;
+            if (fromDisk != null)
+            {
+                if (fromDisk.width == size && fromDisk.height == size)
+                {
+                    _cache[partName] = fromDisk;
+                    return fromDisk;
+                }
+
+                // Stale size (e.g. the catalogue's requested preview size changed) — the disk
+                // cache entry doesn't match what the caller asked for; fall through and re-render,
+                // discarding this texture rather than caching or returning a mismatched size.
+                Object.DestroyImmediate(fromDisk);
+            }
 
             var registry = PartRegistry.Instance;
             if (registry == null)
@@ -158,12 +183,12 @@ namespace Periapsis.UnityIntegration
             rt.Release();
             Object.DestroyImmediate(rt);
 
-            // Save to disk for debugging
-            var saveDir = System.IO.Path.Combine(Application.dataPath, "..", "PreviewCache");
+            // Persist to the disk cache (saveDir/savePath computed up front, before the render,
+            // so the fast path above could check for this file) so the next session's first
+            // request for this part skips the render entirely.
             if (!System.IO.Directory.Exists(saveDir))
                 System.IO.Directory.CreateDirectory(saveDir);
-            
-            var savePath = System.IO.Path.Combine(saveDir, $"{partName}.png");
+
             var pngData = tex2d.EncodeToPNG();
             System.IO.File.WriteAllBytes(savePath, pngData);
             Debug.Log($"[PartPreviewRenderer] Saved preview to: {savePath}");

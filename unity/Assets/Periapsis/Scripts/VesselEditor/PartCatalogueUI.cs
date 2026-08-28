@@ -80,6 +80,16 @@ namespace Periapsis.UnityIntegration
         private ScrollRect _scrollView;
         private List<PartDefinition> _allParts = new List<PartDefinition>();
 
+        /// <summary>
+        /// The loaded catalogue (name → <see cref="PartDefinition"/> lookup), exposed so other
+        /// hangar panels can resolve a part's config without re-scanning GameData themselves —
+        /// <see cref="EditorStagingUI"/> uses this to decide which parts carry a stage-action
+        /// module (docs/plans/018-editor-staging.md). Null until <see cref="LoadCatalogue"/> has
+        /// successfully scanned an install (no ContentRootService, or no install path configured
+        /// yet); consumers must treat null as "unknown," not "no parts."
+        /// </summary>
+        public PartCatalogue Catalogue { get; private set; }
+
         // Localization dictionary for resolving part display names (017d §1). Loaded lazily
         // from the install's localisation.cfg; null is safe — PartNameResolver falls back to
         // the literal title / part name.
@@ -318,6 +328,7 @@ namespace Periapsis.UnityIntegration
             }
 
             var (catalogue, errors) = PartCatalogue.FromDirectory(gameDataPath);
+            Catalogue = catalogue;
 
             if (errors.Count > 0)
             {
@@ -812,6 +823,21 @@ namespace Periapsis.UnityIntegration
         private string GetDisplayName(PartDefinition part)
         {
             return PartNameResolver.ResolveDisplayName(part, _localization);
+        }
+
+        /// <summary>
+        /// Resolve <paramref name="partName"/> to its display name the same way the catalogue's
+        /// own cells do (<see cref="GetDisplayName"/>) — exposed so other hangar panels
+        /// (<see cref="EditorStagingUI"/>) that show a part name but don't have their own
+        /// catalogue/localization lookup can show the same name a player sees in the catalogue,
+        /// not the raw part id or an unresolved <c>#autoLOC_...</c> key. Falls back to
+        /// <paramref name="partName"/> itself when the catalogue can't resolve it.
+        /// </summary>
+        public string ResolveDisplayName(string partName)
+        {
+            if (Catalogue != null && Catalogue.TryGet(partName, out var def) && def != null)
+                return GetDisplayName(def);
+            return partName;
         }
 
         // UI helpers

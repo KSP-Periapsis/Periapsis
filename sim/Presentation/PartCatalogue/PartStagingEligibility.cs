@@ -1,0 +1,198 @@
+using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Whether a part belongs in the numbered staging list — the mechanism this class exists for —
+/// as opposed to action groups, a separate KSP mechanism Periapsis has not implemented yet
+/// (docs/plans/018-editor-staging.md). Deployable parts like solar panels, landing legs, and
+/// antennas are commonly bound to action groups in practice rather than given a stage; that is a
+/// different trigger mechanism, not a variant of staging, and <see cref="HasStageAction"/> does
+/// not model it or decide those parts are "stageable" on the strength of it —
+/// <see cref="IsActionGroupCandidate"/> tracks them separately, for display only, and only for a
+/// part that actually deploys — a fixed/static variant sharing the same module name (a static
+/// solar panel, a fixed landing gear) is deliberately excluded; see that method's own module sets
+/// for how each case is told apart. What follows in <see cref="HasStageAction"/> is only the set
+/// that belongs in the numbered stage list proper: engines, decouplers/clamps, parachutes,
+/// fairings — the parts a craft cannot fly without staging correctly.
+///
+/// docs/01-config-container-format.md §12.6.2.7's <c>sqor</c> census fitted this exact module set
+/// with zero counter-examples — always staged in the observed corpus, because for these modules
+/// there is no other way to trigger them. A <c>PART</c>'s own config has no explicit "is this
+/// stageable" flag, so module type is the only signal that actually discriminates cleanly.
+///
+/// Zero Unity types — pure data mapping over <see cref="PartDefinition"/>, so it is
+/// unit-testable headlessly (ADR-002: <c>sim/</c> has no <c>UnityEngine</c>) and reusable by
+/// plan 018b's <c>.craft</c> writer for deriving <c>sqor</c> on write, not just by the editor UI.
+/// </summary>
+public static class PartStagingEligibility
+{
+    /// <summary>
+    /// Module names the §12.6.2.7 census fitted with zero counter-examples:
+    /// <c>ModuleEngines</c>/<c>ModuleEnginesFX</c>/<c>MultiModeEngine</c> (471/447/19
+    /// occurrences), <c>ModuleDecouple</c>/<c>ModuleAnchoredDecoupler</c> (252 vs 6 / 215 vs 0),
+    /// <c>LaunchClamp</c> (192 vs 0), <c>ModuleParachute</c> (152 vs 1),
+    /// <c>ModuleProceduralFairing</c>/<c>ModuleServiceModule</c> (29 vs 0 / 6 vs 0). <b>[C]</b>
+    /// </summary>
+    private static readonly HashSet<string> StageActionModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleEngines",
+        "ModuleEnginesFX",
+        "MultiModeEngine",
+        "ModuleDecouple",
+        "ModuleAnchoredDecoupler",
+        "LaunchClamp",
+        "ModuleParachute",
+        "ModuleProceduralFairing",
+        "ModuleServiceModule",
+    };
+
+    /// <summary>
+    /// Modules for parts that physically deploy/retract and whose deployed state has real flight
+    /// consequences — solar panels (power), antennas (comms range) — commonly bound to an action
+    /// group in practice rather than given a stage. <b>[C]</b>, verified directly against the
+    /// reference install's stock <c>GameData</c> (not just corpus census inference, unlike the
+    /// earlier draft of this set): <c>ModuleDeployableSolarPanel</c> and
+    /// <c>ModuleDeployableAntenna</c> both carry an <c>animationName</c> key on every part that
+    /// actually deploys, and are missing it on parts that don't — see
+    /// <see cref="AnimationNameKey"/>'s doc comment for the evidence behind why presence of the
+    /// module name alone is not enough. Landing legs are a separate case; see
+    /// <see cref="UnconditionalDeployModuleNames"/>.
+    /// </summary>
+    private static readonly HashSet<string> AnimatedDeployModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleDeployableSolarPanel",
+        "ModuleDeployableAntenna",
+    };
+
+    /// <summary>
+    /// Modules from <see cref="AnimatedDeployModuleNames"/> that a static/fixed variant of the
+    /// same part type can also carry, with no <c>animationName</c> key, because there is nothing
+    /// to animate. Confirmed directly in the reference install: the OX-STAT solar panel
+    /// (<c>radialFlatSolarPanel.cfg</c>) carries <c>ModuleDeployableSolarPanel</c> and its own
+    /// description says "no sun-tracking or deployment mechanics" — its <c>MODULE</c> block has
+    /// no <c>animationName</c>, unlike every genuinely deployable panel checked (Gigantor,
+    /// 1x6SolarPanels, …). A whole-install scan of stock <c>GameData</c> found 11
+    /// <c>ModuleDeployableSolarPanel</c> parts total, 2 without <c>animationName</c> (the OX-STAT
+    /// family); all 6 <c>ModuleDeployableAntenna</c> parts had one, so antennas may never actually
+    /// hit this exclusion in stock data, but the check is applied uniformly since it is free and
+    /// the shape of the risk (a fixed variant reusing the deployable module) is the same for both.
+    /// </summary>
+    private const string AnimationNameKey = "animationName";
+
+    /// <summary>
+    /// The reference install's landing legs are not <c>ModuleLandingLeg</c> (that module does not
+    /// exist in this corpus — an earlier, unverified guess) but a composite of
+    /// <c>ModuleWheelBase</c>/<c>ModuleWheelSuspension</c>/etc.; the part of that composite that
+    /// exists only on a leg which actually retracts is <c>ModuleWheelDeployment</c>. Confirmed
+    /// directly: present on <c>landingLegLT-1/2/5</c>, absent from both static gear variants
+    /// checked (<c>GearFixed</c>, no deployment at all; <c>GearFree</c>, steerable but not
+    /// deployable). <b>[C]</b>. Unlike <see cref="AnimatedDeployModuleNames"/>, presence of this
+    /// module name alone is the whole signal — there is no shared "sometimes has no animation"
+    /// module to gate further.
+    /// </summary>
+    private static readonly HashSet<string> UnconditionalDeployModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleWheelDeployment",
+    };
+
+    /// <summary>
+    /// The engine subset of <see cref="StageActionModuleNames"/> — used by
+    /// <see cref="IsEngine"/> to pair an engine with a directly node-connected decoupler/clamp
+    /// (docs/plans/018-editor-staging.md: they separate and ignite at the same moment, so the
+    /// editor's auto-stager puts them in one stage rather than two).
+    /// </summary>
+    private static readonly HashSet<string> EngineModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleEngines",
+        "ModuleEnginesFX",
+        "MultiModeEngine",
+    };
+
+    /// <summary>The decoupler/clamp subset of <see cref="StageActionModuleNames"/> — see <see cref="IsEngine"/>.</summary>
+    private static readonly HashSet<string> DecouplerModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleDecouple",
+        "ModuleAnchoredDecoupler",
+        "LaunchClamp",
+    };
+
+    /// <summary>
+    /// The parachute subset of <see cref="StageActionModuleNames"/> — used by the editor's
+    /// auto-stager to give parachutes their own dedicated stage at the very bottom of the raw
+    /// sequence (fires last) rather than whatever stage an engine/decoupler is currently claiming
+    /// (docs/plans/018-editor-staging.md: chutes deploy at the end of the flight, not alongside
+    /// liftoff/separation events).
+    /// </summary>
+    private static readonly HashSet<string> ParachuteModuleNames = new(StringComparer.Ordinal)
+    {
+        "ModuleParachute",
+    };
+
+    /// <summary>True if <paramref name="part"/> carries an engine module (see <see cref="EngineModuleNames"/>).</summary>
+    public static bool IsEngine(PartDefinition part) => AnyStageActionModuleIn(part, EngineModuleNames);
+
+    /// <summary>True if <paramref name="part"/> carries a decoupler/clamp module (see <see cref="DecouplerModuleNames"/>).</summary>
+    public static bool IsDecouplerOrClamp(PartDefinition part) => AnyStageActionModuleIn(part, DecouplerModuleNames);
+
+    /// <summary>True if <paramref name="part"/> carries a parachute module (see <see cref="ParachuteModuleNames"/>).</summary>
+    public static bool IsParachute(PartDefinition part) => AnyStageActionModuleIn(part, ParachuteModuleNames);
+
+    private static bool AnyStageActionModuleIn(PartDefinition part, HashSet<string> names)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (names.Contains(GetModuleName(node)))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True if <paramref name="part"/> carries at least one <c>MODULE</c> node whose <c>name</c>
+    /// is in <see cref="StageActionModuleNames"/>. Scans <see cref="PartDefinition.SourceNode"/>
+    /// directly (the same generic-tree-access pattern <c>CraftPart</c> uses) rather than adding a
+    /// typed module list to <see cref="PartDefinition"/> — this is the only consumer today.
+    /// </summary>
+    public static bool HasStageAction(PartDefinition part) => AnyStageActionModuleIn(part, StageActionModuleNames);
+
+    /// <summary>
+    /// True if <paramref name="part"/> carries a module that actually deploys — a candidate for a
+    /// future action-group feature, not for the numbered staging list. A module in
+    /// <see cref="AnimatedDeployModuleNames"/> only counts when its own <c>MODULE</c> block also
+    /// has an <c>animationName</c> key (see that set's doc comment for why); a module in
+    /// <see cref="UnconditionalDeployModuleNames"/> counts on presence alone.
+    /// </summary>
+    public static bool IsActionGroupCandidate(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            var name = GetModuleName(node);
+            if (UnconditionalDeployModuleNames.Contains(name))
+                return true;
+            if (AnimatedDeployModuleNames.Contains(name) && node.GetValues(AnimationNameKey).Count > 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<ConfigNode> StageActionModules(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                yield return node;
+        }
+    }
+
+    private static string GetModuleName(ConfigNode moduleNode)
+    {
+        var names = moduleNode.GetValues("name");
+        return names.Count > 0 ? names[0] : string.Empty;
+    }
+}

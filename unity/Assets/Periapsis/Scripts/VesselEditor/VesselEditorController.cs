@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Periapsis.Sim.Craft;
@@ -127,6 +129,8 @@ namespace Periapsis.UnityIntegration
             gameObject.AddComponent<ThrustHUD>();
             if (GetComponent<SymmetryToolbar>() == null)
                 gameObject.AddComponent<SymmetryToolbar>();
+            if (GetComponent<EditorStagingUI>() == null)
+                gameObject.AddComponent<EditorStagingUI>();
         }
 
         /// <summary>
@@ -178,6 +182,45 @@ namespace Periapsis.UnityIntegration
                 SetRendererColour(
                     instances[i].transform,
                     colour: connected ? Color.white : tintColor);
+            }
+        }
+
+        private static readonly Color HighlightColor = new Color(1f, 0.75f, 0.15f, 1f);
+
+        /// <summary>
+        /// Tint (or un-tint) the rendered instances for a set of draft entries — used by
+        /// <c>EditorStagingUI</c>'s hover (docs/plans/018-editor-staging.md: distinguishing
+        /// stages that share the same kind of engines/decouplers needs a way to see which
+        /// physical parts a stage or a single part chip actually refers to). Looks up each
+        /// entry's rendered instance the same index-parallel way <see cref="RebuildPreview"/>
+        /// itself does (<c>PreviewRenderer.Instances[i]</c> ↔ <c>Draft.Entries[i]</c>) — there is
+        /// no separate id→instance map to keep in sync. Turning a highlight off restores the
+        /// part's normal colour (white if connected to root, <see cref="tintColor"/> if parked),
+        /// not a hardcoded white, so un-hovering a parked part doesn't wrongly brighten it.
+        /// </summary>
+        public void SetHighlight(IReadOnlyCollection<string> entryIds, bool highlighted)
+        {
+            if (entryIds == null || entryIds.Count == 0)
+                return;
+
+            var instances = PreviewRenderer.Instances;
+            for (var i = 0; i < instances.Count && i < Draft.Entries.Count; i++)
+            {
+                if (instances[i] == null)
+                    continue;
+                var entry = Draft.Entries[i];
+                if (!entryIds.Contains(entry.EntryId))
+                    continue;
+
+                if (highlighted)
+                {
+                    SetRendererColour(instances[i].transform, HighlightColor);
+                }
+                else
+                {
+                    var connected = Draft.IsConnectedToRoot(entry.EntryId);
+                    SetRendererColour(instances[i].transform, connected ? Color.white : tintColor);
+                }
             }
         }
 

@@ -1006,4 +1006,429 @@ public class EditorAssemblyDraftTests
         Assert.Equal(spin.W, spun.AssemblyPose.Rotation.W, precision: 6);
         Assert.Equal(root, spun.ParentEntryId);
     }
+
+    // --- Staging (docs/plans/018-editor-staging.md) ---
+
+    [Fact]
+    public void New_entries_start_unstaged()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        Assert.Null(draft.Entries.Single(e => e.EntryId == root).Stage);
+    }
+
+    [Fact]
+    public void AddStage_grows_count_and_produces_an_empty_row()
+    {
+        var draft = new EditorAssemblyDraft();
+        Assert.Equal(0, draft.StageCount);
+
+        var s0 = draft.AddStage();
+        var s1 = draft.AddStage();
+
+        Assert.Equal(0, s0);
+        Assert.Equal(1, s1);
+        Assert.Equal(2, draft.StageCount);
+
+        var rows = draft.GetStages();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(1, rows[0].Index); // highest first
+        Assert.Empty(rows[0].Members);
+        Assert.Equal(0, rows[1].Index);
+        Assert.Empty(rows[1].Members);
+    }
+
+    [Fact]
+    public void AssignStage_moves_entry_out_of_unstaged_and_into_its_row()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        draft.AddStage();
+        draft.AddStage();
+
+        Assert.Contains(draft.GetUnstagedEntries(), e => e.EntryId == root);
+
+        draft.AssignStage(root!, 1);
+
+        Assert.DoesNotContain(draft.GetUnstagedEntries(), e => e.EntryId == root);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == root).Stage);
+        var row = draft.GetStages().Single(r => r.Index == 1);
+        Assert.Contains(row.Members, e => e.EntryId == root);
+    }
+
+    [Fact]
+    public void AssignStage_out_of_range_throws()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        draft.AddStage();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.AssignStage(root!, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.AssignStage(root!, -1));
+    }
+
+    [Fact]
+    public void AssignStage_unknown_entry_throws()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.AddStage();
+        Assert.Throws<ArgumentException>(() => draft.AssignStage("missing", 0));
+    }
+
+    [Fact]
+    public void ClearStage_returns_entry_to_unstaged()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        draft.AddStage();
+        draft.AssignStage(root!, 0);
+
+        draft.ClearStage(root!);
+
+        Assert.Null(draft.Entries.Single(e => e.EntryId == root).Stage);
+        Assert.Contains(draft.GetUnstagedEntries(), e => e.EntryId == root);
+    }
+
+    [Fact]
+    public void AssignStage_moves_the_whole_symmetry_group()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var a = draft.PlaceFree("w", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var b = draft.PlaceFree("w", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+        draft.FormGroup(new[] { a, b });
+        draft.AddStage();
+
+        draft.AssignStage(a, 0);
+
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == b).Stage);
+        var row = draft.GetStages().Single(r => r.Index == 0);
+        Assert.Equal(2, row.Members.Count);
+    }
+
+    [Fact]
+    public void ClearStage_clears_the_whole_symmetry_group()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var a = draft.PlaceFree("w", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var b = draft.PlaceFree("w", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+        draft.FormGroup(new[] { a, b });
+        draft.AddStage();
+        draft.AssignStage(a, 0);
+
+        draft.ClearStage(b);
+
+        Assert.Null(draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Null(draft.Entries.Single(e => e.EntryId == b).Stage);
+    }
+
+    [Fact]
+    public void RemoveStage_middle_shifts_higher_stages_down_and_merges_into_the_gap()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var mid = draft.Attach(root!, top, "tank", bottom);
+        var upper = draft.Attach(mid, top, "engine", bottom);
+
+        draft.AddStage(); // 0
+        draft.AddStage(); // 1
+        draft.AddStage(); // 2
+        draft.AssignStage(root!, 0);
+        draft.AssignStage(mid, 1);
+        draft.AssignStage(upper, 2);
+
+        draft.RemoveStage(1);
+
+        Assert.Equal(2, draft.StageCount);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == root).Stage);
+        // mid merges down into the stage below the removed one (0), same as root.
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == mid).Stage);
+        // upper shifts down by one to close the gap.
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == upper).Stage);
+    }
+
+    [Fact]
+    public void RemoveStage_zero_unstages_its_members_instead_of_going_negative()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var upper = draft.Attach(root!, top, "tank", bottom);
+
+        draft.AddStage(); // 0
+        draft.AddStage(); // 1
+        draft.AssignStage(root!, 0);
+        draft.AssignStage(upper, 1);
+
+        draft.RemoveStage(0);
+
+        Assert.Equal(1, draft.StageCount);
+        Assert.Null(draft.Entries.Single(e => e.EntryId == root).Stage);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == upper).Stage);
+    }
+
+    [Fact]
+    public void RemoveStage_out_of_range_throws()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.AddStage();
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.RemoveStage(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.RemoveStage(-1));
+    }
+
+    private static EditorAssemblyDraft FourStageDraft(out string a, out string b, out string c, out string d)
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        a = root!;
+        b = draft.Attach(a, top, "p1", bottom);
+        c = draft.Attach(b, top, "p2", bottom);
+        d = draft.Attach(c, top, "p3", bottom);
+        for (var i = 0; i < 4; i++)
+            draft.AddStage();
+        draft.AssignStage(a, 0);
+        draft.AssignStage(b, 1);
+        draft.AssignStage(c, 2);
+        draft.AssignStage(d, 3);
+        return draft;
+    }
+
+    [Fact]
+    public void MoveStage_downward_shifts_intermediate_stages_up_to_close_the_gap()
+    {
+        // Stages 0,1,2,3 hold a,b,c,d respectively. Move stage 3 -> 1: d ends up at 1,
+        // and whatever was at 1..2 (b,c) shifts up by one to 2..3.
+        var draft = FourStageDraft(out var a, out var b, out var c, out var d);
+
+        draft.MoveStage(3, 1);
+
+        Assert.Equal(4, draft.StageCount);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == d).Stage);
+        Assert.Equal(2, draft.Entries.Single(e => e.EntryId == b).Stage);
+        Assert.Equal(3, draft.Entries.Single(e => e.EntryId == c).Stage);
+    }
+
+    [Fact]
+    public void MoveStage_upward_shifts_intermediate_stages_down_to_close_the_gap()
+    {
+        // Move stage 0 -> 2: a ends up at 2, and whatever was at 1..2 (b,c) shifts down to 0..1.
+        var draft = FourStageDraft(out var a, out var b, out var c, out var d);
+
+        draft.MoveStage(0, 2);
+
+        Assert.Equal(4, draft.StageCount);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == b).Stage);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == c).Stage);
+        Assert.Equal(2, draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Equal(3, draft.Entries.Single(e => e.EntryId == d).Stage);
+    }
+
+    [Fact]
+    public void MoveStage_same_index_is_a_no_op()
+    {
+        var draft = FourStageDraft(out var a, out var b, out var c, out var d);
+
+        draft.MoveStage(2, 2);
+
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == b).Stage);
+        Assert.Equal(2, draft.Entries.Single(e => e.EntryId == c).Stage);
+        Assert.Equal(3, draft.Entries.Single(e => e.EntryId == d).Stage);
+    }
+
+    [Fact]
+    public void MoveStage_moves_the_whole_symmetry_group_together()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var a = draft.PlaceFree("w", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var b = draft.PlaceFree("w", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+        draft.FormGroup(new[] { a, b });
+        draft.AddStage();
+        draft.AddStage();
+        draft.AssignStage(a, 0);
+
+        draft.MoveStage(0, 1);
+
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == a).Stage);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == b).Stage);
+    }
+
+    [Fact]
+    public void MoveStage_out_of_range_throws()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.AddStage();
+        draft.AddStage();
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.MoveStage(2, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.MoveStage(0, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.MoveStage(-1, 0));
+    }
+
+    [Fact]
+    public void InsertStageAtBottom_shifts_existing_stages_up_and_returns_zero()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var upper = draft.Attach(root!, top, "engine", bottom);
+        draft.AddStage();
+        draft.AssignStage(root!, 0);
+        draft.AssignStage(upper, 0);
+
+        var newIndex = draft.InsertStageAtBottom();
+
+        Assert.Equal(0, newIndex);
+        Assert.Equal(2, draft.StageCount);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == root).Stage);
+        Assert.Equal(1, draft.Entries.Single(e => e.EntryId == upper).Stage);
+        Assert.Empty(draft.GetStages().Single(r => r.Index == 0).Members);
+    }
+
+    [Fact]
+    public void InsertStageAtBottom_on_empty_draft_leaves_no_entries_to_shift()
+    {
+        var draft = new EditorAssemblyDraft();
+        var newIndex = draft.InsertStageAtBottom();
+        Assert.Equal(0, newIndex);
+        Assert.Equal(1, draft.StageCount);
+    }
+
+    /// <summary>root(pod) - tank1 - decoupler - tank2 - engine, only engine and decoupler staged.</summary>
+    private static EditorAssemblyDraft PodTankDecouplerTankEngine(
+        out string pod, out string tank1, out string decoupler, out string tank2, out string engine)
+    {
+        var draft = new EditorAssemblyDraft();
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        pod = draft.PlaceRoot("pod")!;
+        tank1 = draft.Attach(pod, top, "tank1", bottom);
+        decoupler = draft.Attach(tank1, top, "decoupler", bottom);
+        tank2 = draft.Attach(decoupler, top, "tank2", bottom);
+        engine = draft.Attach(tank2, top, "engine", bottom);
+        draft.AddStage(); // 0
+        draft.AddStage(); // 1
+        draft.AssignStage(decoupler, 0);
+        draft.AssignStage(engine, 1);
+        return draft;
+    }
+
+    [Fact]
+    public void GetPassiveAncestorChain_stops_at_the_next_staged_entry()
+    {
+        var draft = PodTankDecouplerTankEngine(out _, out _, out var decoupler, out var tank2, out var engine);
+
+        var chain = draft.GetPassiveAncestorChain(engine);
+
+        Assert.Equal(2, chain.Count);
+        Assert.Equal(engine, chain[0].EntryId);
+        Assert.Equal(tank2, chain[1].EntryId);
+        Assert.DoesNotContain(chain, e => e.EntryId == decoupler);
+    }
+
+    [Fact]
+    public void GetPassiveAncestorChain_reaches_the_root_when_nothing_staged_is_in_the_way()
+    {
+        var draft = PodTankDecouplerTankEngine(out var pod, out var tank1, out var decoupler, out _, out _);
+
+        var chain = draft.GetPassiveAncestorChain(decoupler);
+
+        Assert.Equal(3, chain.Count);
+        Assert.Equal(decoupler, chain[0].EntryId);
+        Assert.Contains(chain, e => e.EntryId == tank1);
+        Assert.Contains(chain, e => e.EntryId == pod);
+    }
+
+    [Fact]
+    public void GetPassiveAncestorChain_unknown_entry_is_empty()
+    {
+        var draft = new EditorAssemblyDraft();
+        Assert.Empty(draft.GetPassiveAncestorChain("missing"));
+    }
+
+    [Fact]
+    public void GetStageHighlightSet_unions_passive_ancestors_of_every_member()
+    {
+        var draft = PodTankDecouplerTankEngine(out var pod, out var tank1, out var decoupler, out var tank2, out var engine);
+
+        var engineStage = draft.GetStageHighlightSet(1);
+        Assert.Equal(2, engineStage.Count);
+        Assert.Contains(engineStage, e => e.EntryId == engine);
+        Assert.Contains(engineStage, e => e.EntryId == tank2);
+
+        var decouplerStage = draft.GetStageHighlightSet(0);
+        Assert.Equal(3, decouplerStage.Count);
+        Assert.Contains(decouplerStage, e => e.EntryId == decoupler);
+        Assert.Contains(decouplerStage, e => e.EntryId == tank1);
+        Assert.Contains(decouplerStage, e => e.EntryId == pod);
+    }
+
+    [Fact]
+    public void GetStageHighlightSet_dedupes_shared_ancestor_between_paired_members()
+    {
+        var draft = new EditorAssemblyDraft();
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var pod = draft.PlaceRoot("pod")!;
+        var tank = draft.Attach(pod, top, "tank", bottom);
+        var decoupler = draft.Attach(tank, top, "decoupler", bottom);
+        var engine = draft.Attach(decoupler, top, "engine", bottom);
+        draft.AddStage();
+        draft.AssignStage(decoupler, 0);
+        draft.AssignStage(engine, 0); // paired, same stage
+
+        var set = draft.GetStageHighlightSet(0);
+
+        // decoupler + engine + tank (shared ancestor of decoupler, reached only once) + pod.
+        Assert.Equal(4, set.Count);
+        Assert.Equal(1, set.Count(e => e.EntryId == tank));
+    }
+
+    [Fact]
+    public void GetStageHighlightSet_out_of_range_throws()
+    {
+        var draft = new EditorAssemblyDraft();
+        Assert.Throws<ArgumentOutOfRangeException>(() => draft.GetStageHighlightSet(0));
+    }
+
+    [Fact]
+    public void Stage_survives_detach_and_restore_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var root = draft.PlaceRoot("core");
+        var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var tankId = draft.Attach(root!, top, "tank", bottom);
+        draft.AddStage();
+        draft.AssignStage(tankId, 0);
+
+        var taken = draft.DetachTaking(tankId);
+        Assert.Equal(0, taken.Single(e => e.EntryId == tankId).Stage);
+
+        draft.RestoreEntries(taken);
+        Assert.Equal(0, draft.Entries.Single(e => e.EntryId == tankId).Stage);
+    }
+
+    [Fact]
+    public void Clear_resets_stage_count()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        draft.AddStage();
+        draft.AddStage();
+
+        draft.Clear();
+
+        Assert.Equal(0, draft.StageCount);
+        Assert.Empty(draft.GetStages());
+    }
 }

@@ -53,6 +53,16 @@ handshake fails even when the install is fine). Don't burn time retrying that; a
 in the Editor themselves — this project already treats visual/Editor verification as something that
 can't be delegated.
 
+**Unity never sees `sim/`/`data/` source directly** — it references the precompiled
+`Periapsis.Sim.dll`/`Periapsis.Data.dll` sitting in `unity/Assets/Periapsis/Plugins/` (gitignored,
+per-checkout build output). `dotnet build`/`dotnet test` passing against the `net8.0` target does
+**not** refresh those — a new type or method added to `sim/`/`data/` will compile and test clean on
+the .NET side while Unity still throws `CS0246: The type or namespace name '...' could not be found`
+against the stale DLL. Whenever a change to `sim/`/`data/` is about to be verified in the Unity
+Editor, run `unity/sync-plugins.ps1` (or `.sh`) first — it rebuilds both projects for `netstandard2.1`
+and copies the DLLs into `Plugins/`. Do this before telling the user to test in Unity, not after they
+report a missing-type error.
+
 ## Workflow notes
 
 - Never push without being asked, even after a commit/merge lands.

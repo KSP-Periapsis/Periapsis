@@ -6,7 +6,9 @@ namespace Periapsis.Sim.Craft;
 /// <summary>
 /// One placement in a mutable <see cref="EditorAssemblyDraft"/>: a part, its computed pose
 /// in assembly space, and which parent entry/node it is attached to. <see cref="ParentEntryId"/>
-/// and <see cref="ParentNodeKey"/> are both null for the root entry.
+/// and <see cref="ParentNodeKey"/> are both null for the root entry. <see cref="Stage"/> is null
+/// for an unstaged part, matching <c>.craft</c>'s <c>istg = -1</c> convention
+/// (docs/01-config-container-format.md §12.6.2.5) without adopting the sentinel in memory.
 /// </summary>
 public readonly record struct EditorAssemblyDraftEntry(
     string EntryId,
@@ -17,7 +19,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     string? ChildNodeKey,
     double? Mass,
     string? SymmetryGroupId = null,
-    Pose? NaturalAssemblyPose = null);
+    Pose? NaturalAssemblyPose = null,
+    int? Stage = null);
 
 /// <summary>
 /// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
@@ -26,6 +29,14 @@ public readonly record struct EditorAssemblyDraftEntry(
 public readonly record struct EditorAssemblyDraftSnapshot(
     IReadOnlyList<CraftAssemblyPart> Parts,
     Vec3 CentreOfMass);
+
+/// <summary>
+/// One row of <see cref="EditorAssemblyDraft.GetStages"/>: a stage slot (which may be empty)
+/// and the entries currently assigned to it, in draft insertion order.
+/// </summary>
+public readonly record struct EditorStageRow(
+    int Index,
+    IReadOnlyList<EditorAssemblyDraftEntry> Members);
 
 /// <summary>
 /// Mutable write-side counterpart to the read-only <see cref="CraftAssembly"/>
@@ -43,6 +54,7 @@ public sealed class EditorAssemblyDraft
     private readonly List<EditorAssemblyDraftEntry> _entries = new();
     private int _nextEntryId;
     private int _nextGroupId;
+    private int _stageCount;
 
     private EditorSymmetryMethod _toolMethod = EditorSymmetryMethod.Mirror;
     private int _radialCount = 1;
@@ -321,6 +333,7 @@ public sealed class EditorAssemblyDraft
         _radialCount = 1;
         _surfaceSnap = true;
         _hangarTool = EditorHangarTool.Place;
+        _stageCount = 0;
     }
 
     /// <summary>
@@ -551,6 +564,252 @@ public sealed class EditorAssemblyDraft
 
     /// <summary>C: hull-azimuth snap on/off (8 meridians around the parent cylinder).</summary>
     public void ToggleSurfaceSnap() => SurfaceSnap = !SurfaceSnap;
+
+    /// <summary>
+    /// Number of stage slots that exist (indices <c>0 .. StageCount - 1</c>), independent of
+    /// whether any part is currently assigned to each one. A freshly added stage
+    /// (<see cref="AddStage"/>) counts here before anything is assigned to it — this is the
+    /// state that makes an empty stage row representable at all, since <see cref="GetStages"/>
+    /// otherwise has nothing to derive an empty row from.
+    /// </summary>
+    public int StageCount => _stageCount;
+
+    /// <summary>
+    /// Add a new stage slot above the current top (docs/plans/018-editor-staging.md Solution
+    /// §Data model). Returns its index (<c>StageCount - 1</c> after the call). The new slot
+    /// starts empty; existing unstaged parts are not moved into it.
+    /// </summary>
+    public int AddStage() => _stageCount++;
+
+    /// <summary>
+    /// Insert a new stage slot at the very bottom of the raw sequence (index 0) — the opposite of
+    /// <see cref="AddStage"/>, which adds above the current top. Every existing entry's
+    /// <see cref="EditorAssemblyDraftEntry.Stage"/> shifts up by one to make room; which entries
+    /// belong to which stage is unaffected, only the numeric slot each occupies. Returns 0, the
+    /// new stage's index. For a stage that must always fire last regardless of how many more
+    /// stages get added later — docs/plans/018-editor-staging.md: parachutes get one dedicated
+    /// stage here, kept separate from whatever engine/decoupler stage is being auto-assigned via
+    /// <see cref="AddStage"/> at the same time.
+    /// </summary>
+    public int InsertStageAtBottom()
+    {
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].Stage is int s)
+                _entries[i] = _entries[i] with { Stage = s + 1 };
+        }
+
+        _stageCount++;
+        return 0;
+    }
+
+    /// <summary>
+    /// Remove stage <paramref name="stage"/>. Every entry at a stage above it drops by one,
+    /// closing the gap; entries at exactly <paramref name="stage"/> drop by one too — merging
+    /// into what is now the stage below — except when <paramref name="stage"/> is 0, where
+    /// there is no stage below to merge into and those entries become unassigned instead.
+    /// Symmetry siblings are not specifically handled here: every member of a group already
+    /// carries the same <see cref="EditorAssemblyDraftEntry.Stage"/> value (enforced by
+    /// <see cref="AssignStage"/>), so the same renumbering rule naturally keeps them together.
+    /// Throws if <paramref name="stage"/> is out of <c>0 .. StageCount - 1</c>.
+    /// </summary>
+    public void RemoveStage(int stage)
+    {
+        if (stage < 0 || stage >= _stageCount)
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Stage must be in 0..{_stageCount - 1}.");
+
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].Stage is not int s || s < stage)
+                continue;
+
+            var newStage = s - 1;
+            _entries[i] = _entries[i] with { Stage = newStage >= 0 ? newStage : null };
+        }
+
+        _stageCount--;
+    }
+
+    /// <summary>
+    /// Move stage <paramref name="from"/> to position <paramref name="to"/>, shifting every stage
+    /// strictly between the two by one to close the gap and open the new slot — the same "move an
+    /// item to a new position in a list" semantics a drag-and-drop stage row reorder needs
+    /// (docs/plans/018-editor-staging.md: building top-down, the last-added engine ends up wanting
+    /// to fire first, and a player correcting that by hand reorders whole stages, not just single
+    /// parts). Every entry's <see cref="EditorAssemblyDraftEntry.Stage"/> is renumbered in one
+    /// pass over <see cref="_entries"/>; membership within a stage (which entries belong to it) is
+    /// unaffected — only which numeric slot they occupy changes. No-op if
+    /// <paramref name="from"/> equals <paramref name="to"/>. Throws if either is outside
+    /// <c>0 .. StageCount - 1</c>.
+    /// </summary>
+    public void MoveStage(int from, int to)
+    {
+        if (from < 0 || from >= _stageCount)
+            throw new ArgumentOutOfRangeException(nameof(from), from, $"Stage must be in 0..{_stageCount - 1}.");
+        if (to < 0 || to >= _stageCount)
+            throw new ArgumentOutOfRangeException(nameof(to), to, $"Stage must be in 0..{_stageCount - 1}.");
+        if (from == to)
+            return;
+
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].Stage is not int stage)
+                continue;
+
+            int newStage;
+            if (stage == from)
+                newStage = to;
+            else if (from < to && stage > from && stage <= to)
+                newStage = stage - 1;
+            else if (from > to && stage >= to && stage < from)
+                newStage = stage + 1;
+            else
+                continue;
+
+            _entries[i] = _entries[i] with { Stage = newStage };
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="entryId"/> plus every unstaged ancestor reachable by walking its parent
+    /// chain upward, stopping at the root or the first staged ancestor encountered — "a stage is
+    /// also the passive parts up the stack, up to the next stage" (docs/plans/018-editor-staging.md).
+    /// Does not fan into sibling branches, only the direct parent chain. Empty if
+    /// <paramref name="entryId"/> is unknown.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetPassiveAncestorChain(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var index = IndexOf(entryId);
+        if (index < 0)
+            return Array.Empty<EditorAssemblyDraftEntry>();
+
+        var result = new List<EditorAssemblyDraftEntry> { _entries[index] };
+        var current = _entries[index];
+        var visited = new HashSet<string>(StringComparer.Ordinal) { entryId };
+        while (current.ParentEntryId is string parentId && visited.Add(parentId))
+        {
+            var idx = IndexOf(parentId);
+            if (idx < 0)
+                break;
+            var parent = _entries[idx];
+            if (parent.Stage != null)
+                break; // hit the boundary of the next stage
+
+            result.Add(parent);
+            current = parent;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Every entry that visually belongs to <paramref name="stage"/>: each of its own staged
+    /// members plus their passive ancestor chains (<see cref="GetPassiveAncestorChain"/>),
+    /// unioned and de-duplicated — a shared passive ancestor between two members of the same
+    /// stage (e.g. a paired decoupler+engine, docs/plans/018-editor-staging.md) is returned once.
+    /// Throws if <paramref name="stage"/> is outside <c>0 .. StageCount - 1</c>.
+    /// </summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetStageHighlightSet(int stage)
+    {
+        if (stage < 0 || stage >= _stageCount)
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Stage must be in 0..{_stageCount - 1}.");
+
+        var result = new List<EditorAssemblyDraftEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in _entries)
+        {
+            if (e.Stage != stage)
+                continue;
+
+            foreach (var ancestor in GetPassiveAncestorChain(e.EntryId))
+            {
+                if (seen.Add(ancestor.EntryId))
+                    result.Add(ancestor);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Assign <paramref name="entryId"/> — and every other member of its symmetry group, if
+    /// any (docs/01-config-container-format.md §12.6.2.7: a mirror/radial set gets one stage
+    /// entry, not one per part) — to <paramref name="stage"/>. Throws for an unknown entry id
+    /// or a <paramref name="stage"/> outside <c>0 .. StageCount - 1</c>.
+    /// </summary>
+    public void AssignStage(string entryId, int stage)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        if (stage < 0 || stage >= _stageCount)
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Stage must be in 0..{_stageCount - 1}.");
+
+        SetStageForGroup(entryId, stage);
+    }
+
+    /// <summary>
+    /// Clear <paramref name="entryId"/>'s stage assignment back to unstaged — again fanned
+    /// across its whole symmetry group, mirroring <see cref="AssignStage"/>. No-op for an
+    /// already-unstaged entry; throws for an unknown entry id.
+    /// </summary>
+    public void ClearStage(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+
+        SetStageForGroup(entryId, null);
+    }
+
+    private void SetStageForGroup(string entryId, int? stage)
+    {
+        var members = GetGroupMembers(entryId);
+        foreach (var m in members)
+        {
+            var i = IndexOf(m.EntryId);
+            if (i >= 0)
+                _entries[i] = _entries[i] with { Stage = stage };
+        }
+    }
+
+    /// <summary>
+    /// Every stage slot from <c>StageCount - 1</c> down to 0 (highest fires first, per
+    /// docs/01-config-container-format.md §12.6.2.5 — matches the same convention
+    /// <c>sim/Resources/Staging.cs</c> already runs at flight time), each with its member
+    /// entries in draft insertion order. A slot with no members is still present, empty.
+    /// </summary>
+    public IReadOnlyList<EditorStageRow> GetStages()
+    {
+        var rows = new List<EditorStageRow>(_stageCount);
+        for (var stage = _stageCount - 1; stage >= 0; stage--)
+        {
+            var members = new List<EditorAssemblyDraftEntry>();
+            foreach (var e in _entries)
+            {
+                if (e.Stage == stage)
+                    members.Add(e);
+            }
+
+            rows.Add(new EditorStageRow(stage, members));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Every entry with no stage assignment, in draft insertion order.</summary>
+    public IReadOnlyList<EditorAssemblyDraftEntry> GetUnstagedEntries()
+    {
+        var result = new List<EditorAssemblyDraftEntry>();
+        foreach (var e in _entries)
+        {
+            if (e.Stage is null)
+                result.Add(e);
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Apply a part-local delta (in this entry's assembly frame) to an attached
