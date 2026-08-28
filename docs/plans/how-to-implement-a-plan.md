@@ -215,8 +215,18 @@ For simple plans with ≤2 blocks, sequential is fine. For ≥3 blocks with low 
 After the lesser model completes:
 1. Verify all acceptance criteria from the task doc are met
 2. Run compile checks — no errors, no warnings introduced by the change
-3. Spot-check a few edits for adherence to project conventions (naming, regions, XML docs, spacing)
-4. If issues found, either fix them yourself or re-delegate with specific feedback
+3. **If the change touched anything under `sim/` or `data/`, immediately run
+   `unity/sync-plugins.ps1` (or `sync-plugins.sh`)** before considering the
+   plan done, even if this plan never touches `unity/`. The Unity Editor
+   compiles against the precompiled plugin DLLs in
+   `unity/Assets/Periapsis/Plugins/`, not the `sim/`/`data/` source — a type
+   added there is invisible to any Unity script (existing or from a later
+   plan) until this resync runs (`unity/README.md`). Do this as part of
+   *this* plan's own gate, not deferred to whichever later plan happens to
+   touch `unity/` next — the gap otherwise surfaces as a confusing `CS0103`
+   in a session that has no reason to suspect a stale plugin DLL.
+4. Spot-check a few edits for adherence to project conventions (naming, regions, XML docs, spacing)
+5. If issues found, either fix them yourself or re-delegate with specific feedback
 
 ### STOP HERE
 

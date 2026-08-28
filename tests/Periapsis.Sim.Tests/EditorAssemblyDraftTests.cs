@@ -1431,4 +1431,79 @@ public class EditorAssemblyDraftTests
         Assert.Equal(0, draft.StageCount);
         Assert.Empty(draft.GetStages());
     }
+
+    [Fact]
+    public void FormGroup_with_radial_method_records_symmetry_method()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+
+        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Radial);
+
+        Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out var method));
+        Assert.Equal(EditorSymmetryMethod.Radial, method);
+    }
+
+    [Fact]
+    public void FormGroup_defaults_to_tool_method_when_method_not_specified()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.PlaceRoot("core");
+        var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+
+        var groupId = draft.FormGroup(new[] { id1, id2 });
+
+        Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out var method));
+        Assert.Equal(EditorSymmetryMethod.Radial, method);
+    }
+
+    [Fact]
+    public void TryGetGroupSymmetryMethod_returns_false_for_unknown_group()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+
+        var result = draft.TryGetGroupSymmetryMethod("unknown-group", out _);
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void DissolveSmallGroup_removes_orphaned_symmetry_method()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var a = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var b = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+
+        var groupId = draft.FormGroup(new[] { a, b }, EditorSymmetryMethod.Mirror);
+        Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out _));
+
+        // Detach one member to drop group below 2
+        draft.Detach(b);
+
+        // Group should be dissolved and method removed
+        Assert.False(draft.TryGetGroupSymmetryMethod(groupId, out _));
+    }
+
+    [Fact]
+    public void Clear_clears_group_symmetry_methods()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("core");
+        var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
+        var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
+
+        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Radial);
+        Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out _));
+
+        draft.Clear();
+
+        Assert.False(draft.TryGetGroupSymmetryMethod(groupId, out _));
+        Assert.Empty(draft.Entries);
+    }
 }

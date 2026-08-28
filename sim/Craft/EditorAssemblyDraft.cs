@@ -52,6 +52,7 @@ public readonly record struct EditorStageRow(
 public sealed class EditorAssemblyDraft
 {
     private readonly List<EditorAssemblyDraftEntry> _entries = new();
+    private readonly Dictionary<string, EditorSymmetryMethod> _groupSymmetryMethods = new(StringComparer.Ordinal);
     private int _nextEntryId;
     private int _nextGroupId;
     private int _stageCount;
@@ -329,6 +330,7 @@ public sealed class EditorAssemblyDraft
     public void Clear()
     {
         _entries.Clear();
+        _groupSymmetryMethods.Clear();
         _toolMethod = EditorSymmetryMethod.Mirror;
         _radialCount = 1;
         _surfaceSnap = true;
@@ -400,9 +402,11 @@ public sealed class EditorAssemblyDraft
 
     /// <summary>
     /// Assign a new group id to every listed entry. Throws if fewer than two ids
-    /// or any id is unknown. Returns the group id.
+    /// or any id is unknown. Returns the group id. The optional <paramref name="method"/>
+    /// defaults to the current <see cref="ToolMethod"/> and determines which symmetry
+    /// method (Mirror/Radial) formed this group (docs/01 §12.6.1, docs/plans/018b).
     /// </summary>
-    public string FormGroup(IReadOnlyList<string> entryIds)
+    public string FormGroup(IReadOnlyList<string> entryIds, EditorSymmetryMethod? method = null)
     {
         if (entryIds is null)
             throw new ArgumentNullException(nameof(entryIds));
@@ -416,6 +420,9 @@ public sealed class EditorAssemblyDraft
         }
 
         var gid = NextGroupId();
+        var symmetryMethod = method ?? ToolMethod;
+        _groupSymmetryMethods[gid] = symmetryMethod;
+
         var set = new HashSet<string>(entryIds, StringComparer.Ordinal);
         for (var i = 0; i < _entries.Count; i++)
         {
@@ -449,6 +456,21 @@ public sealed class EditorAssemblyDraft
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Read the symmetry method (Mirror/Radial) that formed the group containing
+    /// <paramref name="groupId"/>, or false if the group id is unknown or ungrouped.
+    /// </summary>
+    public bool TryGetGroupSymmetryMethod(string groupId, out EditorSymmetryMethod method)
+    {
+        if (string.IsNullOrEmpty(groupId))
+        {
+            method = EditorSymmetryMethod.Off;
+            return false;
+        }
+
+        return _groupSymmetryMethods.TryGetValue(groupId, out method);
     }
 
     /// <summary>
@@ -903,14 +925,21 @@ public sealed class EditorAssemblyDraft
             counts[e.SymmetryGroupId] = n + 1;
         }
 
+        var orphanedGroups = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < _entries.Count; i++)
         {
             var gid = _entries[i].SymmetryGroupId;
             if (string.IsNullOrEmpty(gid))
                 continue;
             if (!counts.TryGetValue(gid, out var n) || n < 2)
+            {
                 _entries[i] = _entries[i] with { SymmetryGroupId = null };
+                orphanedGroups.Add(gid);
+            }
         }
+
+        foreach (var gid in orphanedGroups)
+            _groupSymmetryMethods.Remove(gid);
     }
 
     private string NextGroupId() =>

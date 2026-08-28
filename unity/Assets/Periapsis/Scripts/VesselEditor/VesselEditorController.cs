@@ -131,6 +131,8 @@ namespace Periapsis.UnityIntegration
                 gameObject.AddComponent<SymmetryToolbar>();
             if (GetComponent<EditorStagingUI>() == null)
                 gameObject.AddComponent<EditorStagingUI>();
+            if (GetComponent<EditorSaveUI>() == null)
+                gameObject.AddComponent<EditorSaveUI>();
         }
 
         /// <summary>

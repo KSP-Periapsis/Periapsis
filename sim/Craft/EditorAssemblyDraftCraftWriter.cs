@@ -1,0 +1,460 @@
+using System.Globalization;
+using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// Maps an <see cref="EditorAssemblyDraft"/> to a <see cref="CraftDocument"/>,
+/// implementing .craft header emission, per-part key emission, symmetry keys,
+/// and the derived staging field math (dstg/sepI/sqor/sidx) per
+/// docs/01-config-container-format.md §12.6 and docs/plans/018b-craft-writer.md.
+/// No module subtrees are emitted (scope cut per 018b), and size/missionFlag/vesselType
+/// are stubs (placeholder/empty/fixed defaults) until future plans add real bounding-box
+/// and mission-flag backing data.
+/// </summary>
+public static class EditorAssemblyDraftCraftWriter
+{
+    /// <summary>
+    /// Periapsis version marker for the .craft <c>version</c> header pair
+    /// (docs/01 §12.8 open question 2: whether to claim a stock version or a marker string).
+    /// </summary>
+    private const string VersionMarker = "Periapsis 0.1";
+
+    /// <summary>
+    /// Placeholder bounding-box value (docs/01 §12.3 vector format).
+    /// Real bounds computation deferred to a future plan.
+    /// </summary>
+    private const string SizeStub = "1,1,1";
+
+    /// <summary>
+    /// Write an <see cref="EditorAssemblyDraft"/> to a <see cref="CraftDocument"/>
+    /// suitable for round-trip through <see cref="CraftDocument.Parse"/> and
+    /// <see cref="CraftDocument.ToConfigString"/>.
+    /// </summary>
+    /// <param name="draft">The draft to write. Throws <see cref="ArgumentNullException"/> if null.
+    /// Throws <see cref="ArgumentException"/> if empty (no entries).</param>
+    /// <param name="catalogue">Part catalogue for module classification. Throws <see cref="ArgumentNullException"/> if null.</param>
+    /// <param name="shipName">Human-readable vessel name. Throws <see cref="ArgumentNullException"/> if null or whitespace.</param>
+    /// <param name="description">Optional description text (empty string for none).</param>
+    /// <param name="type">Vessel type, defaulting to "VAB". Typical values: "VAB", "SPH".</param>
+    /// <returns>A <see cref="CraftDocument"/> with header pairs, parts in document order,
+    /// and all staging fields computed.</returns>
+    public static CraftDocument Write(
+        EditorAssemblyDraft draft,
+        PartCatalogue catalogue,
+        string shipName,
+        string description = "",
+        string type = "VAB")
+    {
+        if (draft is null)
+            throw new ArgumentNullException(nameof(draft));
+        if (catalogue is null)
+            throw new ArgumentNullException(nameof(catalogue));
+        if (string.IsNullOrWhiteSpace(shipName))
+            throw new ArgumentNullException(nameof(shipName));
+        if (draft.Entries.Count == 0)
+            throw new ArgumentException("Cannot write an empty draft (no entries).", nameof(draft));
+
+        // Generate IDs for header persistentId and per-part ids.
+        var headerSeed = new Random().Next();
+        var partSeed = new Random().Next();
+
+        // Build header pairs in the order specified by §12.6.
+        var headerPairs = new List<ConfigPair>
+        {
+            new("ship", shipName),
+            new("version", VersionMarker),
+            new("description", description ?? ""),
+            new("type", type ?? "VAB"),
+            new("size", SizeStub),
+            new("steamPublishedFileId", "0"),
+            new("persistentId", ConfigWriter.FormatInt(headerSeed)),
+            new("rot", QuaternionToString(draft.Entries[0].AssemblyPose.Rotation)),
+            new("missionFlag", ""),
+            new("vesselType", "Ship"),
+        };
+
+        // Build part id lookup (entry id → part value string).
+        var partIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < draft.Entries.Count; i++)
+        {
+            var entryId = draft.Entries[i].EntryId;
+            var partValue = $"{draft.Entries[i].PartName}_{ConfigWriter.FormatInt(partSeed + i)}";
+            partIds[entryId] = partValue;
+        }
+
+        // Build parent→children map for link emission.
+        var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var entry in draft.Entries)
+        {
+            if (entry.ParentEntryId is not null)
+            {
+                if (!childrenByParent.TryGetValue(entry.ParentEntryId, out var children))
+                {
+                    children = new List<string>();
+                    childrenByParent[entry.ParentEntryId] = children;
+                }
+
+                children.Add(entry.EntryId);
+            }
+        }
+
+        // Classify parts and compute derived staging fields.
+        var classification = ClassifyAllParts(draft, catalogue);
+        var stagingFields = ComputeStagingFields(draft, classification, partIds);
+
+        // Build PART nodes.
+        var parts = new List<CraftPart>(draft.Entries.Count);
+        foreach (var entry in draft.Entries)
+        {
+            var partValue = partIds[entry.EntryId];
+            var pairs = BuildPartPairs(
+                entry, partValue, partIds, childrenByParent, draft, classification, stagingFields);
+            var elements = new List<ConfigElement>(pairs);
+
+            parts.Add(new CraftPart(partValue, pairs, new List<ConfigNode>(), elements));
+        }
+
+        return new CraftDocument(headerPairs, parts);
+    }
+
+    private static List<ConfigPair> BuildPartPairs(
+        EditorAssemblyDraftEntry entry,
+        string partValue,
+        Dictionary<string, string> partIds,
+        Dictionary<string, List<string>> childrenByParent,
+        EditorAssemblyDraft draft,
+        Dictionary<string, PartClassification> classification,
+        Dictionary<string, StagingFields> stagingFields)
+    {
+        var pairs = new List<ConfigPair>();
+
+        // Core fields: part, pos, rot
+        pairs.Add(new ConfigPair("part", partValue));
+        pairs.Add(new ConfigPair("pos", Vector3ToString(entry.AssemblyPose.Position)));
+        pairs.Add(new ConfigPair("rot", QuaternionToString(entry.AssemblyPose.Rotation)));
+
+        // link: child entries in order
+        if (childrenByParent.TryGetValue(entry.EntryId, out var children))
+        {
+            foreach (var childId in children)
+            {
+                if (partIds.TryGetValue(childId, out var childPartValue))
+                    pairs.Add(new ConfigPair("link", childPartValue));
+            }
+        }
+
+        // attN / srfN: parent attachment (only non-root entries)
+        if (entry.ParentEntryId is not null && entry.ParentNodeKey is not null)
+        {
+            if (AttachmentNode.IsSurfaceKey(entry.ParentNodeKey))
+            {
+                if (partIds.TryGetValue(entry.ParentEntryId, out var parentPartValue))
+                    pairs.Add(new ConfigPair("srfN", $"srfAttach,{parentPartValue}"));
+            }
+            else
+            {
+                if (partIds.TryGetValue(entry.ParentEntryId, out var parentPartValue))
+                    pairs.Add(new ConfigPair("attN", $"{entry.ParentNodeKey},{parentPartValue}"));
+            }
+        }
+
+        // symMethod and sym: symmetry
+        var symMethod = entry.SymmetryGroupId is not null && draft.TryGetGroupSymmetryMethod(entry.SymmetryGroupId, out var method)
+            ? method
+            : draft.ToolMethod;
+        pairs.Add(new ConfigPair("symMethod", symMethod.ToString()));
+
+        if (entry.SymmetryGroupId is not null)
+        {
+            var groupMembers = draft.GetGroupMembers(entry.EntryId);
+            foreach (var member in groupMembers)
+            {
+                if (!string.Equals(member.EntryId, entry.EntryId, StringComparison.Ordinal))
+                {
+                    if (partIds.TryGetValue(member.EntryId, out var memberPartValue))
+                        pairs.Add(new ConfigPair("sym", memberPartValue));
+                }
+            }
+        }
+
+        // mir: always 1,1,1 per §12.6.1
+        pairs.Add(new ConfigPair("mir", "1,1,1"));
+
+        // Staging fields: istg, resPri, dstg, sidx, sqor, sepI, attm
+        // (resPri is not part of this writer's scope per task doc; we emit 0)
+        pairs.Add(new ConfigPair("istg", ConfigWriter.FormatInt(entry.Stage ?? -1)));
+        pairs.Add(new ConfigPair("resPri", "0"));
+
+        if (stagingFields.TryGetValue(entry.EntryId, out var fields))
+        {
+            pairs.Add(new ConfigPair("dstg", ConfigWriter.FormatInt(fields.Dstg)));
+            pairs.Add(new ConfigPair("sidx", ConfigWriter.FormatInt(fields.Sidx)));
+            pairs.Add(new ConfigPair("sqor", ConfigWriter.FormatInt(fields.Sqor)));
+            pairs.Add(new ConfigPair("sepI", ConfigWriter.FormatInt(fields.SepI)));
+        }
+
+        // attm: 1 if surface attachment, 0 if node attachment (or root)
+        var attm = entry.ParentEntryId is not null && entry.ParentNodeKey is not null
+            && AttachmentNode.IsSurfaceKey(entry.ParentNodeKey)
+            ? 1
+            : 0;
+        pairs.Add(new ConfigPair("attm", ConfigWriter.FormatInt(attm)));
+
+        return pairs;
+    }
+
+    private static Dictionary<string, PartClassification> ClassifyAllParts(
+        EditorAssemblyDraft draft,
+        PartCatalogue catalogue)
+    {
+        var result = new Dictionary<string, PartClassification>(StringComparer.Ordinal);
+
+        foreach (var entry in draft.Entries)
+        {
+            if (!catalogue.TryGet(entry.PartName, out var def) || def is null)
+            {
+                result[entry.EntryId] = new PartClassification(false, false, false, false);
+                continue;
+            }
+
+            var isDecoupler = IsDecoupler(def);
+            var isStageAction = IsStageAction(def);
+            var isDockingNode = IsDockingNode(def);
+            var isLaunchClamp = IsLaunchClamp(def);
+
+            result[entry.EntryId] = new PartClassification(isDecoupler, isStageAction, isDockingNode, isLaunchClamp);
+        }
+
+        return result;
+    }
+
+    private static bool IsDecoupler(PartDefinition def)
+    {
+        return HasModule(def, "ModuleDecouple")
+            || HasModule(def, "ModuleAnchoredDecoupler")
+            || HasModule(def, "ModuleProceduralFairing")
+            || HasModule(def, "ModuleServiceModule");
+    }
+
+    private static bool IsStageAction(PartDefinition def)
+    {
+        return HasModule(def, "ModuleEngines")
+            || HasModule(def, "ModuleEnginesFX")
+            || HasModule(def, "MultiModeEngine")
+            || HasModule(def, "ModuleDecouple")
+            || HasModule(def, "ModuleAnchoredDecoupler")
+            || HasModule(def, "LaunchClamp")
+            || HasModule(def, "ModuleParachute")
+            || HasModule(def, "ModuleProceduralFairing")
+            || HasModule(def, "ModuleServiceModule");
+    }
+
+    private static bool IsDockingNode(PartDefinition def) =>
+        HasModule(def, "ModuleDockingNode");
+
+    private static bool IsLaunchClamp(PartDefinition def) =>
+        HasModule(def, "LaunchClamp");
+
+    private static bool HasModule(PartDefinition def, string moduleName)
+    {
+        foreach (var moduleNode in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(moduleNode.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+
+            var names = moduleNode.GetValues("name");
+            foreach (var name in names)
+            {
+                if (string.Equals(name, moduleName, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Dictionary<string, StagingFields> ComputeStagingFields(
+        EditorAssemblyDraft draft,
+        Dictionary<string, PartClassification> classification,
+        Dictionary<string, string> partIds)
+    {
+        var result = new Dictionary<string, StagingFields>(StringComparer.Ordinal);
+
+        // Build parent→child map for tree walk
+        var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var entry in draft.Entries)
+        {
+            if (entry.ParentEntryId is not null)
+            {
+                if (!childrenByParent.TryGetValue(entry.ParentEntryId, out var children))
+                {
+                    children = new List<string>();
+                    childrenByParent[entry.ParentEntryId] = children;
+                }
+
+                children.Add(entry.EntryId);
+            }
+        }
+
+        // Compute dstg and sepI via tree walk from root.
+        var rootId = draft.RootEntryId;
+        if (rootId is not null)
+        {
+            var dstgByEntry = new Dictionary<string, int>(StringComparer.Ordinal);
+            var sepiByEntry = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            // Root: dstg is 1 if decoupler, else 0; sepI is istg value
+            var rootEntry = draft.Entries[0];
+            var rootIsDecoupler = classification[rootId].IsDecoupler;
+            dstgByEntry[rootId] = rootIsDecoupler ? 1 : 0;
+            sepiByEntry[rootId] = rootEntry.Stage ?? -1;
+
+            // BFS/DFS from root to compute dstg and sepI for all descendants
+            WalkTreeComputeStagingFields(
+                rootId, draft, classification, childrenByParent, dstgByEntry, sepiByEntry);
+
+            // Compute sqor: istg if stage-action and istg >= 0, else -1
+            // Compute sidx: group by istg, then by symmetry group
+            var sqorByEntry = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var entry in draft.Entries)
+            {
+                var isStageAction = classification[entry.EntryId].IsStageAction;
+                var istg = entry.Stage ?? -1;
+                sqorByEntry[entry.EntryId] = (isStageAction && istg >= 0) ? istg : -1;
+            }
+
+            // sidx: number symmetry groups acting in each stage
+            var sidxByEntry = ComputeSidx(draft, sqorByEntry);
+
+            // Build final result
+            foreach (var entry in draft.Entries)
+            {
+                var dstg = dstgByEntry.TryGetValue(entry.EntryId, out var d) ? d : 0;
+                var sepI = sepiByEntry.TryGetValue(entry.EntryId, out var s) ? s : -1;
+                var sqor = sqorByEntry[entry.EntryId];
+                var sidx = sidxByEntry.TryGetValue(entry.EntryId, out var si) ? si : -1;
+
+                result[entry.EntryId] = new StagingFields(dstg, sepI, sqor, sidx);
+            }
+        }
+
+        return result;
+    }
+
+    private static void WalkTreeComputeStagingFields(
+        string entryId,
+        EditorAssemblyDraft draft,
+        Dictionary<string, PartClassification> classification,
+        Dictionary<string, List<string>> childrenByParent,
+        Dictionary<string, int> dstgByEntry,
+        Dictionary<string, int> sepiByEntry)
+    {
+        if (!childrenByParent.TryGetValue(entryId, out var children))
+            return;
+
+        var parentDstg = dstgByEntry[entryId];
+        var parentSepi = sepiByEntry[entryId];
+        var parentIsDecoupler = classification[entryId].IsDecoupler;
+
+        foreach (var childId in children)
+        {
+            var child = draft.Entries.First(e => e.EntryId == childId);
+            var childIsDecoupler = classification[childId].IsDecoupler;
+            var childIsLaunchClamp = classification[childId].IsLaunchClamp;
+            var childIsDockingNode = classification[childId].IsDockingNode;
+
+            // dstg: dstg(child) = dstg(parent) + [parent is decoupler] + [child is decoupler]
+            var childDstg = parentDstg
+                + (parentIsDecoupler ? 1 : 0)
+                + (childIsDecoupler ? 1 : 0);
+            dstgByEntry[childId] = childDstg;
+
+            // sepI: apply the four-case rule (§12.6.2.8) — the reset case fires when
+            // the CHILD itself is the decoupler/clamp (it anchors its own piece),
+            // not when the parent is one.
+            int childSepi;
+            if (childIsDecoupler || childIsLaunchClamp)
+            {
+                // Reset: decoupler or clamp acts as an anchor
+                childSepi = child.Stage ?? -1;
+            }
+            else if (childIsDockingNode)
+            {
+                // Docking: increment (docking opens a new piece)
+                childSepi = parentSepi + 1;
+            }
+            else
+            {
+                // Inherit from parent
+                childSepi = parentSepi;
+            }
+
+            sepiByEntry[childId] = childSepi;
+
+            // Recursively walk children
+            WalkTreeComputeStagingFields(
+                childId, draft, classification, childrenByParent, dstgByEntry, sepiByEntry);
+        }
+    }
+
+    private static Dictionary<string, int> ComputeSidx(
+        EditorAssemblyDraft draft,
+        Dictionary<string, int> sqorByEntry)
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        // Group entries with sqor >= 0 by istg first (sidx is contiguous 0..k *within*
+        // one (file, istg) group, §12.6.2.7 — not a file-wide counter), then by
+        // symmetry group id within that stage. An ungrouped entry (null group id) is
+        // its own singleton group: keying purely on SymmetryGroupId would otherwise
+        // collapse every ungrouped part in the same stage onto index 0.
+        var nextIndexByStage = new Dictionary<int, int>();
+        var groupIndex = new Dictionary<(int Stage, string GroupKey), int>();
+
+        foreach (var entry in draft.Entries)
+        {
+            var sqor = sqorByEntry[entry.EntryId];
+            if (sqor == -1)
+            {
+                result[entry.EntryId] = -1;
+                continue;
+            }
+
+            var groupKey = entry.SymmetryGroupId ?? ("__entry__" + entry.EntryId);
+            var key = (sqor, groupKey);
+            if (!groupIndex.TryGetValue(key, out var idx))
+            {
+                nextIndexByStage.TryGetValue(sqor, out idx);
+                groupIndex[key] = idx;
+                nextIndexByStage[sqor] = idx + 1;
+            }
+
+            result[entry.EntryId] = idx;
+        }
+
+        return result;
+    }
+
+    private static string Vector3ToString(Vec3 vec) =>
+        $"{ConfigWriter.FormatFloat(vec.X)},{ConfigWriter.FormatFloat(vec.Y)},{ConfigWriter.FormatFloat(vec.Z)}";
+
+    private static string QuaternionToString(Quat quat) =>
+        $"{ConfigWriter.FormatFloat(quat.X)},{ConfigWriter.FormatFloat(quat.Y)},{ConfigWriter.FormatFloat(quat.Z)},{ConfigWriter.FormatFloat(quat.W)}";
+
+    private readonly record struct PartClassification(
+        bool IsDecoupler,
+        bool IsStageAction,
+        bool IsDockingNode,
+        bool IsLaunchClamp);
+
+    private readonly record struct StagingFields(
+        int Dstg,
+        int SepI,
+        int Sqor,
+        int Sidx);
+}
+
