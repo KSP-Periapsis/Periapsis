@@ -271,6 +271,22 @@ what it means, and that the region is bounded rather than open-ended.
 
 ---
 
+## 6.1 Implementation-phase note, not a research finding
+
+`sim/Aero/StockAtmosphere.cs` (Periapsis implementation, `docs/plans/019-atmosphere-and-drag.md`)
+had to ship *some* pressure/density-vs-altitude model despite Q1/Q4 above being open. It
+deliberately does **not** use this document's temperature curve to drive that model — whether
+stock physics does that at all is exactly what Q1/Q4 leave unsettled, and a user review of an
+earlier draft of that plan specifically flagged the risk of assuming it does. Instead it computes
+sea-level density once (ideal gas law, using only the curve's altitude-zero keyframe — a single
+confirmed point, not the curve's shape) and derives an altitude falloff from a named,
+temperature-independent scale-height convention based only on `atmosphereDepth`, documented in
+that type's own doc comment as a design choice pending resolution. The temperature curve is still
+decoded and exposed (`Temperature(altitude)`) for a separate, genuine physics need (Mach-number
+lookup) but is never consulted for pressure/density. This does not close Q1 or Q4; the tracked
+follow-up is `Q-16-pressure-model` in `format-docs/observations/QUEUE.md` (P0 for that plan),
+which needs an in-game behavioural observation, not more corpus reading.
+
 ## 7. Measurements
 
 | Measurement | Value |

@@ -16,7 +16,7 @@ public static class DragForce
         Vec3 positionRelativeToBody,
         Vec3 velocityRelativeToBody,
         double mass,
-        ExponentialAtmosphere atmosphere,
+        AtmosphereSource atmosphere,
         AeroProfile profile)
     {
         if (mass <= 0)

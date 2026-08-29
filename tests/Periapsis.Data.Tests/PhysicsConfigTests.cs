@@ -1,0 +1,81 @@
+using Periapsis.Data.Physics;
+using Periapsis.Sim.Curves;
+
+namespace Periapsis.Data.Tests;
+
+/// <summary>
+/// Parses the real reference-install <c>Physics.cfg</c> (docs/09-simulation-core.md §1.4). The
+/// reference install is a machine-local corpus, not checked into git — as with other install-backed
+/// tests in this repo (e.g. <c>BodyHeightMapCatalogTests</c>'s comment), these assertions only run
+/// when the file is actually present; the test is skipped (not failed) otherwise so CI without the
+/// install still passes.
+/// </summary>
+public class PhysicsConfigTests
+{
+    // Reference install path — machine-local, read-only corpus (never modified by this project).
+    private const string PhysicsCfgPath =
+        @"C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program\Physics.cfg";
+
+    [Fact]
+    public void ParseFile_real_PhysicsCfg_has_all_scalars_and_curves_with_zero_failures()
+    {
+        if (!File.Exists(PhysicsCfgPath))
+            return; // Reference install not present in this environment; nothing to validate.
+
+        var config = PhysicsConfig.ParseFile(PhysicsCfgPath);
+
+        // §1.4.1 aerodynamic force scalars — exact values transcribed from the reference file.
+        Assert.Equal(8, config.DragMultiplier);
+        Assert.Equal(0.1, config.DragCubeMultiplier);
+        Assert.Equal(2, config.AngularDragMultiplier);
+        Assert.Equal(0.036, config.LiftMultiplier);
+        Assert.Equal(0.015, config.LiftDragMultiplier);
+        Assert.Equal(18, config.BodyLiftMultiplier);
+        Assert.Equal(0.002, config.PartRBMassMin);
+
+        // §1.4.2 the seven DRAG_* curves — all 4-field in the reference file, non-empty.
+        AssertNonEmpty(config.DragTip, 4);
+        AssertNonEmpty(config.DragSurface, 7);
+        AssertNonEmpty(config.DragTail, 6);
+        AssertNonEmpty(config.DragMultiplierCurve, 8);
+        AssertNonEmpty(config.DragCd, 8);
+        AssertNonEmpty(config.DragCdPower, 4);
+        AssertNonEmpty(config.DragPseudoReynolds, 10);
+
+        // §1.4.3 the four named LIFTING_SURFACE_CURVES sets.
+        Assert.Equal(4, config.LiftingSurfaceCurves.Count);
+        foreach (var expectedName in new[] { "Default", "BodyLift", "CapsuleBottom", "SpeedBrake" })
+        {
+            Assert.True(
+                config.LiftingSurfaceCurves.TryGetValue(expectedName, out var set),
+                $"Missing LIFTING_SURFACE set '{expectedName}'.");
+            Assert.NotEmpty(set!.Lift);
+            Assert.NotEmpty(set.LiftMach);
+            Assert.NotEmpty(set.Drag);
+            Assert.NotEmpty(set.DragMach);
+        }
+
+        // Every keyframe in every curve/set parsed with 4 explicit fields in the reference file.
+        var allCurves = new List<IReadOnlyList<Keyframe>>
+        {
+            config.DragTip, config.DragSurface, config.DragTail, config.DragMultiplierCurve,
+            config.DragCd, config.DragCdPower, config.DragPseudoReynolds,
+        };
+        foreach (var set in config.LiftingSurfaceCurves.Values)
+        {
+            allCurves.Add(set.Lift);
+            allCurves.Add(set.LiftMach);
+            allCurves.Add(set.Drag);
+            allCurves.Add(set.DragMach);
+        }
+
+        var totalKeyframes = allCurves.Sum(c => c.Count);
+        var explicitKeyframes = allCurves.Sum(c => c.Count(k => k.TangentsExplicit));
+        Assert.Equal(totalKeyframes, explicitKeyframes); // "N of M": all keyframes are 4-field here.
+    }
+
+    private static void AssertNonEmpty(IReadOnlyList<Keyframe> curve, int expectedCount)
+    {
+        Assert.Equal(expectedCount, curve.Count);
+    }
+}

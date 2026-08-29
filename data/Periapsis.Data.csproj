@@ -14,6 +14,16 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
+  <!--
+    The shared curve evaluator (namespace Periapsis.Sim.Curves) lives under sim/Curves/ but must
+    compile into this assembly: data/Config/CurveNode.cs depends on it, and Periapsis.Sim already
+    references Periapsis.Data, so the dependency cannot run the other way. Periapsis.Sim excludes
+    the same files from its own glob so the types are defined exactly once.
+  -->
+  <ItemGroup>
+    <Compile Include="..\sim\Curves\**\*.cs" LinkBase="Curves" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
     <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>

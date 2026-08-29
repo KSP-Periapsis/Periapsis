@@ -13,11 +13,11 @@ public class ThermalModelTests
         emissivity: 0.8,
         maxTemperature: 2000);   // K
 
-    private static readonly ExponentialAtmosphere DenseAtm = ExponentialAtmosphere.Create(
+    private static readonly AtmosphereSource DenseAtm = AtmosphereSource.FromExponential(ExponentialAtmosphere.Create(
         seaLevelDensity: 1.2,
         scaleHeight: 8000,
         topAltitude: 100_000,
-        bodyRadius: 6e6);
+        bodyRadius: 6e6));
 
     private static readonly AeroProfile Aero = AeroProfile.Create(1.0, referenceArea: 2.0);
 

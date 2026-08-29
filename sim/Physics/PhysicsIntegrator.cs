@@ -84,7 +84,7 @@ public static class PhysicsIntegrator
         double deltaTime,
         double mass,
         Vec3 thrustAcceleration,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null)
     {
         if (mass <= 0)
@@ -93,7 +93,7 @@ public static class PhysicsIntegrator
         return Step(state, mu, deltaTime, (r, v) =>
         {
             var a = thrustAcceleration;
-            if (atmosphere is ExponentialAtmosphere atm && aeroProfile is AeroProfile profile)
+            if (atmosphere is AtmosphereSource atm && aeroProfile is AeroProfile profile)
                 a += DragForce.Acceleration(r, v, mass, atm, profile);
             return a;
         }) with { Mass = mass };

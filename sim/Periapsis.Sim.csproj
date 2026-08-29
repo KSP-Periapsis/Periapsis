@@ -14,6 +14,15 @@
     <ProjectReference Include="..\data\Periapsis.Data.csproj" />
   </ItemGroup>
 
+  <!--
+    Curves/ is compiled into Periapsis.Data (see that project's note): data/Config/CurveNode.cs needs
+    Periapsis.Sim.Curves.Keyframe, and Sim already references Data. Excluded here so the types are not
+    defined twice. The namespace stays Periapsis.Sim.Curves and every consumer is unaffected.
+  -->
+  <ItemGroup>
+    <Compile Remove="Curves\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
     <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>

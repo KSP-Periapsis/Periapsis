@@ -42,7 +42,7 @@ public class AscentSmokeTests
         var bodies = new[] { body };
         var positions = new Dictionary<int, Vec3> { [BodyId] = Vec3.Zero };
 
-        var atm = ExponentialAtmosphere.Create(Rho0, ScaleH, HTop, R);
+        var atm = AtmosphereSource.FromExponential(ExponentialAtmosphere.Create(Rho0, ScaleH, HTop, R));
         var aero = AeroProfile.Create(Cd, Area);
         var lf = new ResourceDefinition("LF", Density: 1.0);
         var inv = new ResourceInventory(

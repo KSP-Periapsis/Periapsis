@@ -2,6 +2,7 @@ using System.Globalization;
 using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
 using Periapsis.Sim.Aero;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
@@ -113,6 +114,8 @@ public static class Program
         var printContentRoots = false;
         var clearInstallSettings = false;
         string? settingsPathCli = null;
+        (string Url, string Label, Vec3 Velocity, double Mach, double Density)? dragCubeProbe = null;
+        (string CurveSet, double AoaDeg, double Speed, double Mach, double Density, double Area)? liftSurfaceProbe = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -167,6 +170,23 @@ public static class Program
                     break;
                 case "--atmosphere":
                     useAtmosphere = true;
+                    break;
+                case "--drag-cube-probe" when i + 5 < args.Length:
+                    dragCubeProbe = (
+                        Url: args[++i],
+                        Label: args[++i],
+                        Velocity: ParseVec3(args[++i]),
+                        Mach: double.Parse(args[++i], CultureInfo.InvariantCulture),
+                        Density: double.Parse(args[++i], CultureInfo.InvariantCulture));
+                    break;
+                case "--lift-surface-probe" when i + 6 < args.Length:
+                    liftSurfaceProbe = (
+                        CurveSet: args[++i],
+                        AoaDeg: double.Parse(args[++i], CultureInfo.InvariantCulture),
+                        Speed: double.Parse(args[++i], CultureInfo.InvariantCulture),
+                        Mach: double.Parse(args[++i], CultureInfo.InvariantCulture),
+                        Density: double.Parse(args[++i], CultureInfo.InvariantCulture),
+                        Area: double.Parse(args[++i], CultureInfo.InvariantCulture));
                     break;
                 case "--activate-stage-at" when i + 1 < args.Length:
                     activateStageAt = double.Parse(args[++i], CultureInfo.InvariantCulture);
@@ -340,6 +360,11 @@ public static class Program
             Console.Error.WriteLine($"error: reference install not ready: {bad.Message}");
             return 2;
         }
+
+        // Standalone diagnostics: no vessel/attitude/World needed, just PartDatabase.cfg/Physics.cfg
+        // from the same --install root other flags already use. Run and exit before session creation.
+        if (dragCubeProbe is not null || liftSurfaceProbe is not null)
+            return RunProbes(contentRoots.InstallRoot, dragCubeProbe, liftSurfaceProbe);
 
         if (steps < 0 || dt <= 0 || every < 1 || alt < 0 || burnSeconds < 0 || stageDryDrop < 0 || dvAt < 0)
         {
@@ -645,6 +670,131 @@ public static class Program
         return 0;
     }
 
+    /// <summary>
+    /// Parses a comma-separated 3-component vector CLI token (e.g. "10,0,-2.5"), matching the
+    /// comma-separated number style already used by <c>PartDatabase.cfg</c>'s <c>cube =</c> lines.
+    /// </summary>
+    private static Vec3 ParseVec3(string token)
+    {
+        var parts = token.Split(',');
+        if (parts.Length != 3)
+            throw new FormatException($"Expected a 3-component 'x,y,z' vector, got '{token}'.");
+        return new Vec3(
+            double.Parse(parts[0], CultureInfo.InvariantCulture),
+            double.Parse(parts[1], CultureInfo.InvariantCulture),
+            double.Parse(parts[2], CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Runs the <c>--drag-cube-probe</c>/<c>--lift-surface-probe</c> diagnostics: standalone
+    /// <see cref="DragCubeSampler"/>/<see cref="LiftingSurfaceSampler"/> evaluations against real
+    /// <c>PartDatabase.cfg</c>/<c>Physics.cfg</c> data, given explicit inputs on the command line.
+    /// No vessel or attitude is involved — this reads the install and exits.
+    /// </summary>
+    private static int RunProbes(
+        string? installRoot,
+        (string Url, string Label, Vec3 Velocity, double Mach, double Density)? dragCubeProbe,
+        (string CurveSet, double AoaDeg, double Speed, double Mach, double Density, double Area)? liftSurfaceProbe)
+    {
+        if (string.IsNullOrWhiteSpace(installRoot))
+        {
+            Console.Error.WriteLine(
+                "error: --drag-cube-probe/--lift-surface-probe require a valid --install <path> " +
+                "(reads PartDatabase.cfg/Physics.cfg from the install root).");
+            return 2;
+        }
+
+        var physicsCfgPath = Path.Combine(installRoot, "Physics.cfg");
+        if (!File.Exists(physicsCfgPath))
+        {
+            Console.Error.WriteLine($"error: Physics.cfg not found at {physicsCfgPath}.");
+            return 2;
+        }
+
+        PhysicsConfig physicsConfig;
+        try
+        {
+            physicsConfig = PhysicsConfig.ParseFile(physicsCfgPath);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 2;
+        }
+
+        if (dragCubeProbe is { } dc)
+        {
+            var partDbPath = Path.Combine(installRoot, "PartDatabase.cfg");
+            if (!File.Exists(partDbPath))
+            {
+                Console.Error.WriteLine($"error: PartDatabase.cfg not found at {partDbPath}.");
+                return 2;
+            }
+
+            var dragCubes = DragCubeSet.ParseFile(partDbPath);
+            if (!dragCubes.ByUrl.TryGetValue(dc.Url, out var partCubes))
+            {
+                Console.Error.WriteLine($"error: no part with url '{dc.Url}' in {partDbPath}.");
+                return 2;
+            }
+
+            if (!partCubes.ByLabel.TryGetValue(dc.Label, out var cube))
+            {
+                Console.Error.WriteLine(
+                    $"error: part '{dc.Url}' has no drag cube labelled '{dc.Label}' " +
+                    $"(available: {string.Join(", ", partCubes.ByLabel.Keys)}).");
+                return 2;
+            }
+
+            // The velocity token's magnitude doubles as speed (§1.5's dynamic-pressure need) so this
+            // probe needs only the 3 values docs/09 §1.5 lists (direction, mach, density) plus the flag
+            // itself — DragCubeSampler.Sample separately requires speed because mach alone cannot supply
+            // |v| without a local speed of sound this diagnostic has no atmosphere to derive.
+            var speed = dc.Velocity.Magnitude;
+            var sample = DragCubeSampler.Sample(cube, dc.Velocity, speed, dc.Mach, dc.Density, physicsConfig);
+
+            Console.WriteLine(
+                $"drag-cube-probe: url={dc.Url} label={dc.Label} " +
+                string.Create(CultureInfo.InvariantCulture,
+                    $"v=({dc.Velocity.X:G6},{dc.Velocity.Y:G6},{dc.Velocity.Z:G6}) speed={speed:G6} " +
+                    $"mach={dc.Mach:G6} density={dc.Density:G6}"));
+            Console.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"  force=({sample.Force.X:G6},{sample.Force.Y:G6},{sample.Force.Z:G6}) N  " +
+                    $"torque=({sample.Torque.X:G6},{sample.Torque.Y:G6},{sample.Torque.Z:G6}) N·m"));
+            Console.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"  dragArea={sample.DragArea:G6} m²  dynamicPressure={sample.DynamicPressure:G6} Pa"));
+        }
+
+        if (liftSurfaceProbe is { } ls)
+        {
+            if (!physicsConfig.LiftingSurfaceCurves.TryGetValue(ls.CurveSet, out var curveSet))
+            {
+                Console.Error.WriteLine(
+                    $"error: no LIFTING_SURFACE_CURVES set named '{ls.CurveSet}' " +
+                    $"(available: {string.Join(", ", physicsConfig.LiftingSurfaceCurves.Keys)}).");
+                return 2;
+            }
+
+            var aoaRadians = ls.AoaDeg * System.Math.PI / 180.0;
+            var sample = LiftingSurfaceSampler.Sample(
+                curveSet!, aoaRadians, ls.Speed, ls.Mach, ls.Density, ls.Area, physicsConfig);
+
+            Console.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"lift-surface-probe: curveSet={ls.CurveSet} aoaDeg={ls.AoaDeg:G6} speed={ls.Speed:G6} " +
+                    $"mach={ls.Mach:G6} density={ls.Density:G6} area={ls.Area:G6}"));
+            Console.WriteLine(
+                string.Create(CultureInfo.InvariantCulture,
+                    $"  lift={sample.Lift:G6} N  inducedDrag={sample.InducedDrag:G6} N  " +
+                    $"Cl={sample.LiftCoefficient:G6} Cd={sample.DragCoefficient:G6} " +
+                    $"dynamicPressure={sample.DynamicPressure:G6} Pa"));
+        }
+
+        return 0;
+    }
+
     private static void PrintHelp()
     {
         Console.WriteLine("""
@@ -667,7 +817,20 @@ public static class Program
               --physics         Dual-mode: PoweredPhysics then rails handoff
               --burn-seconds N  Fire thruster for first N sim seconds (default 0)
               --no-handoff      Stay in physics for the whole run (no rails return)
-              --atmosphere      Enable exponential atm + drag (body must have atm* fields)
+              --atmosphere      Enable atm + synthetic drag (stock atmosphere for Kerbin/Eve/Duna/Jool/
+                                Laythe when --bodies came from StockBodyConfigGenerator; else the body
+                                must define the synthetic atmRho0/atmScaleHeight/atmTop triple)
+              --drag-cube-probe URL LABEL VX,VY,VZ MACH DENSITY
+                                Standalone diagnostic: print DragCubeSampler force/torque for one
+                                PartDatabase.cfg cube (no vessel/attitude). VX,VY,VZ is the velocity in
+                                the part frame (comma-separated, no spaces); its magnitude also supplies
+                                speed. Requires --install <path> (reads PartDatabase.cfg/Physics.cfg
+                                from the install root); exits immediately after printing.
+              --lift-surface-probe CURVESET AOA_DEG SPEED MACH DENSITY AREA
+                                Standalone diagnostic: print LiftingSurfaceSampler lift/induced-drag for
+                                one Physics.cfg LIFTING_SURFACE_CURVES set (Default/BodyLift/
+                                CapsuleBottom/SpeedBrake). AOA_DEG is signed, degrees. Requires
+                                --install <path>; exits immediately after printing.
               --flow-mode MODE  AllVessel (default) | StagePriority | NoFlow | STAGE_PRIORITY_FLOW
               --stage N         Vessel CurrentStage at spawn (default 1 for demo)
               --activate-stage-at UT  Once when UT >= value, Staging.ActivateStage (after step)
@@ -747,7 +910,7 @@ public sealed class HeadlessSession
     private readonly bool _physicsMode;
     private readonly bool _enableHandoff;
     private readonly ResourceFlowMode _flowMode;
-    private readonly ExponentialAtmosphere? _atmosphere;
+    private readonly AtmosphereSource? _atmosphere;
     private readonly AeroProfile? _aeroProfile;
     private readonly double? _activateStageAt;
     private readonly double _stageDryDrop;
@@ -806,7 +969,7 @@ public sealed class HeadlessSession
         SimpleThruster? thruster = null,
         double burnSeconds = 0,
         string? vesselName = null,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null,
         double? activateStageAt = null,
         double stageDryDrop = 0,
@@ -891,7 +1054,7 @@ public sealed class HeadlessSession
     public FlightSession? Flight => _flight;
     public FlightMode? Mode => _physicsMode ? _flight?.Mode : FlightMode.Rails;
     public ResourceFlowMode FlowMode => _flowMode;
-    public ExponentialAtmosphere? Atmosphere => _atmosphere;
+    public AtmosphereSource? Atmosphere => _atmosphere;
     public AeroProfile? Aero => _aeroProfile;
     public SimpleThruster? Thruster => _thruster;
     public bool ThrusterFromModule { get; }
@@ -1048,14 +1211,23 @@ public sealed class HeadlessSession
         if (!cat.Bodies.TryGetValue(bodyId, out var body))
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue ({bodiesResolved}).");
 
-        ExponentialAtmosphere? atmosphere = null;
+        // Block 6: --atmosphere builds whichever AtmosphereSource the catalogue carries for bodyId — a
+        // real StockAtmosphere when the catalogue was generated from the reference install via
+        // StockBodyConfigGenerator (Kerbin/Eve/Duna/Jool/Laythe), or the synthetic ExponentialAtmosphere
+        // fallback for a hand-authored fixture with atmRho0/atmScaleHeight/atmTop. Either way the aero
+        // force applied on this path is still the synthetic flat Cd·A profile (DemoDragCoefficient/
+        // DemoReferenceArea) — drag cubes are exercised only via the standalone probe flags below, not
+        // wired into the per-step force yet.
+        AtmosphereSource? atmosphere = null;
         AeroProfile? aeroProfile = null;
         if (useAtmosphere)
         {
             if (!cat.Atmospheres.TryGetValue(bodyId, out var atm))
             {
                 throw new InvalidOperationException(
-                    $"--atmosphere requires body id {bodyId} to define atmRho0, atmScaleHeight, and atmTop (none on catalogue).");
+                    $"--atmosphere requires body id {bodyId} to define an atmosphere: either stock BODY " +
+                    "atmosphere keys (from StockBodyConfigGenerator) or the hand-authored atmRho0/" +
+                    "atmScaleHeight/atmTop triple (none on catalogue).");
             }
 
             atmosphere = atm;

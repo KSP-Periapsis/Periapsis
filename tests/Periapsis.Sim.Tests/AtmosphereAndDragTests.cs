@@ -1,4 +1,5 @@
 using Periapsis.Sim.Aero;
+using Periapsis.Sim.Config;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
@@ -8,11 +9,11 @@ namespace Periapsis.Sim.Tests;
 
 public class AtmosphereAndDragTests
 {
-    private static readonly ExponentialAtmosphere Atm = ExponentialAtmosphere.Create(
+    private static readonly AtmosphereSource Atm = AtmosphereSource.FromExponential(ExponentialAtmosphere.Create(
         seaLevelDensity: 1.225,
         scaleHeight: 8500,
         topAltitude: 100_000,
-        bodyRadius: 6_000_000);
+        bodyRadius: 6_000_000));
 
     private static readonly AeroProfile Aero = AeroProfile.Create(dragCoefficient: 1.0, referenceArea: 2.0);
 
@@ -147,5 +148,62 @@ public class AtmosphereAndDragTests
 
         Assert.True(maxRDrag < maxRVac,
             $"drag apo proxy {maxRDrag} should be < vacuum {maxRVac}");
+    }
+
+    /// <summary>
+    /// End-to-end for the real <see cref="StockAtmosphere"/> path added in Block 4: a body catalogue built
+    /// from the reference install, run through <see cref="StockBodyConfigGenerator.Generate"/> with the
+    /// install's data directory, re-parsed via <see cref="BodyCatalogueConfig"/>, must reproduce the
+    /// atmosphere <see cref="AtmosphereReader"/>/<see cref="StockAtmosphere"/> compute directly from the
+    /// same corpus bytes. Returns early (no assertion) when no reference install is present, per
+    /// <c>KspCorpus</c>'s convention for machine-local corpus prerequisites.
+    /// </summary>
+    [Fact]
+    public void StockAtmosphere_RoundTrips_ThroughGeneratedConfig()
+    {
+        var dataDirectory = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
+        if (dataDirectory == null)
+            return;
+
+        var catalogue = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDirectory);
+        var configText = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, dataDirectory);
+        var parsed = BodyCatalogueConfig.Parse(configText);
+
+        var kerbinId = Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId("Kerbin");
+        Assert.True(parsed.Atmospheres.TryGetValue(kerbinId, out var source));
+        Assert.True(source.IsStock);
+        var stock = source.Stock!;
+
+        // Independently decode the same corpus bytes, bypassing the generator/parser round trip, and
+        // build the atmosphere the same way StockAtmosphere.Create does.
+        var assetsPath = System.IO.Path.Combine(dataDirectory, "sharedassets9.assets");
+        var sf = Periapsis.Data.Scene.SerializedFile.Parse(System.IO.File.ReadAllBytes(assetsPath));
+        var kerbinData = Periapsis.Data.Scene.AtmosphereReader.ReadAtmospheres(sf).Single(a => a.Name == "Kerbin");
+        var bodyRadius = parsed[kerbinId].EquatorialRadius!.Value;
+        var expected = StockAtmosphere.Create(
+            "Kerbin",
+            kerbinData.SeaLevelPressureKPa,
+            kerbinData.MeanMolarMass,
+            kerbinData.AdiabaticIndex,
+            kerbinData.TemperatureCurveKeyframes(),
+            kerbinData.AtmosphereDepthMetres,
+            bodyRadius);
+
+        Assert.Equal(expected.SeaLevelPressure, stock.SeaLevelPressure, 6);
+        Assert.Equal(expected.MeanMolarMass, stock.MeanMolarMass, 9);
+        Assert.Equal(expected.AdiabaticIndex, stock.AdiabaticIndex, 9);
+        Assert.Equal(expected.SeaLevelTemperature, stock.SeaLevelTemperature, 6);
+        Assert.Equal(expected.SeaLevelDensity, stock.SeaLevelDensity, 6);
+        Assert.Equal(expected.ScaleHeight, stock.ScaleHeight, 6);
+        Assert.Equal(expected.TopAltitude, stock.TopAltitude, 6);
+
+        foreach (var altitude in new[] { 0.0, 15_000.0, 40_000.0, 69_999.0, 70_000.0 })
+        {
+            var expectedSample = expected.SampleAltitude(altitude);
+            var actualSample = stock.SampleAltitude(altitude);
+            Assert.Equal(expectedSample.Density, actualSample.Density, 9);
+            Assert.Equal(expectedSample.Pressure!.Value, actualSample.Pressure!.Value, 6);
+            Assert.Equal(expectedSample.Temperature!.Value, actualSample.Temperature!.Value, 3);
+        }
     }
 }

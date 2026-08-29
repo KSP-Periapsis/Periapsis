@@ -187,7 +187,7 @@ public sealed class FlightSession
         Vec3? extraAcceleration = null,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null)
     {
         Guard.ThrowIfNull(bodies);
@@ -281,7 +281,7 @@ public sealed class FlightSession
         bool firing,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
         => AdvancePowered(
@@ -313,7 +313,7 @@ public sealed class FlightSession
         double throttle,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null,
         ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
         Vec3? thrustDirectionOverride = null)

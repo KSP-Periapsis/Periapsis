@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Periapsis.Headless;
 using Periapsis.Sim.Config;
 
@@ -5,6 +6,64 @@ namespace Periapsis.Sim.Tests;
 
 public class HeadlessAtmosphereTests
 {
+    private static readonly object ConsoleLock = new();
+
+    /// <summary>
+    /// Runs <see cref="Program.Main"/> with stdout/stderr redirected to strings, the same pattern
+    /// <c>HeadlessContentRootTests</c> uses for CLI-level coverage.
+    /// </summary>
+    private static (int ExitCode, string StdOut, string StdErr) RunMain(params string[] args)
+    {
+        lock (ConsoleLock)
+        {
+            var prevOut = Console.Out;
+            var prevErr = Console.Error;
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            try
+            {
+                Console.SetOut(stdout);
+                Console.SetError(stderr);
+                var code = Program.Main(args);
+                return (code, stdout.ToString(), stderr.ToString());
+            }
+            finally
+            {
+                Console.SetOut(prevOut);
+                Console.SetError(prevErr);
+            }
+        }
+    }
+
+    private static string NewTempSettingsPath() =>
+        Path.Combine(Path.GetTempPath(), "periapsis-aero-probe-" + Guid.NewGuid().ToString("N") + ".json");
+
+    /// <summary>
+    /// The reference install root (containing <c>GameData</c>/<c>Physics.cfg</c>/<c>PartDatabase.cfg</c>
+    /// directly), derived from <c>KspCorpus</c>'s discovery — never hardcoded, per CLAUDE.md. Returns
+    /// <c>null</c> when no install is present on this machine (corpus-backed tests return early then).
+    /// </summary>
+    private static string? ReferenceInstallRoot
+    {
+        get
+        {
+            var dataDir = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
+            if (dataDir is null)
+                return null;
+
+            // KspDataDirectory is either <install>/KSP_x64_Data or <install> itself.
+            foreach (var candidate in new[] { dataDir, Path.GetDirectoryName(dataDir) })
+            {
+                if (string.IsNullOrEmpty(candidate))
+                    continue;
+                if (File.Exists(Path.Combine(candidate!, "Physics.cfg")) &&
+                    File.Exists(Path.Combine(candidate!, "PartDatabase.cfg")))
+                    return candidate;
+            }
+
+            return null;
+        }
+    }
     private const string InlineBodiesWithAtmosphere = """
         BODY
         {
@@ -131,5 +190,168 @@ public class HeadlessAtmosphereTests
             bodiesConfigText: InlineBodiesWithAtmosphere,
             preferDemoCraft: false, physicsMode: false, burnSeconds: 0, enableHandoff: false);
         Assert.Null(session.Atmosphere);
+    }
+
+    // --- Block 6: --drag-cube-probe / --lift-surface-probe standalone diagnostics ------------------
+
+    [Fact]
+    public void DragCubeProbe_without_install_fails_with_usage_error()
+    {
+        var settings = NewTempSettingsPath();
+        try
+        {
+            var (code, _, err) = RunMain(
+                "--demo-only",
+                "--drag-cube-probe", "Some/part", "Default", "0,0,-1", "0.3", "1.225",
+                "--steps", "0", "--no-status",
+                "--settings-path", settings);
+
+            Assert.Equal(2, code);
+            Assert.Contains("--install", err);
+        }
+        finally
+        {
+            try { if (File.Exists(settings)) File.Delete(settings); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public void LiftSurfaceProbe_without_install_fails_with_usage_error()
+    {
+        var settings = NewTempSettingsPath();
+        try
+        {
+            var (code, _, err) = RunMain(
+                "--demo-only",
+                "--lift-surface-probe", "Default", "10", "100", "0.3", "1.225", "1.0",
+                "--steps", "0", "--no-status",
+                "--settings-path", settings);
+
+            Assert.Equal(2, code);
+            Assert.Contains("--install", err);
+        }
+        finally
+        {
+            try { if (File.Exists(settings)) File.Delete(settings); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>
+    /// Corpus-backed: probes a real cube out of the reference install's <c>PartDatabase.cfg</c> with
+    /// airflow straight along -Z (part frame). Returns early (no assertion) when no install is present,
+    /// per <c>KspCorpus</c>'s convention. The force must be finite and antiparallel to the airflow
+    /// (positive Z, opposing the -Z velocity), and the reported speed must equal the velocity token's
+    /// magnitude (per this probe's speed-from-velocity-magnitude convention).
+    /// </summary>
+    [Fact]
+    public void DragCubeProbe_produces_plausible_force_for_a_real_part()
+    {
+        var installRoot = ReferenceInstallRoot;
+        if (installRoot is null)
+            return;
+
+        var partDbPath = Path.Combine(installRoot, "PartDatabase.cfg");
+        var cubes = Periapsis.Data.Parts.DragCubeSet.ParseFile(partDbPath);
+        var part = cubes.Parts.First(p => p.ByLabel.ContainsKey("Default"));
+
+        var settings = NewTempSettingsPath();
+        try
+        {
+            var (code, stdout, stderr) = RunMain(
+                "--install", installRoot,
+                "--drag-cube-probe", part.Url, "Default", "0,0,-1", "0.3", "1.225",
+                "--steps", "0", "--no-status",
+                "--settings-path", settings);
+
+            Assert.Equal(0, code);
+            Assert.Contains("drag-cube-probe:", stdout);
+            Assert.Contains("speed=1", stdout); // |(0,0,-1)| == 1
+
+            var force = ExtractVector(stdout, "force");
+            Assert.False(double.IsNaN(force.Z) || double.IsInfinity(force.Z), stderr);
+            // Airflow along -Z: drag opposes it, so the force's Z component must be >= 0.
+            Assert.True(force.Z >= 0, $"expected force.Z >= 0 opposing -Z airflow, got {force.Z}. stdout: {stdout}");
+        }
+        finally
+        {
+            try { if (File.Exists(settings)) File.Delete(settings); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>
+    /// Corpus-backed: probes the real <c>Default</c> <c>LIFTING_SURFACE_CURVES</c> set at a positive
+    /// angle of attack. Returns early (no assertion) when no install is present.
+    /// </summary>
+    [Fact]
+    public void LiftSurfaceProbe_produces_plausible_lift_for_the_default_curve_set()
+    {
+        var installRoot = ReferenceInstallRoot;
+        if (installRoot is null)
+            return;
+
+        var settings = NewTempSettingsPath();
+        try
+        {
+            var (code, stdout, stderr) = RunMain(
+                "--install", installRoot,
+                "--lift-surface-probe", "Default", "10", "100", "0.3", "1.225", "1.0",
+                "--steps", "0", "--no-status",
+                "--settings-path", settings);
+
+            Assert.Equal(0, code);
+            Assert.Contains("lift-surface-probe:", stdout);
+
+            var lift = ExtractScalar(stdout, "lift");
+            Assert.False(double.IsNaN(lift) || double.IsInfinity(lift), stderr);
+            // Default set's Cl(sin AoA) is monotone non-negative from 0; a positive AoA must not
+            // produce negative lift.
+            Assert.True(lift >= 0, $"expected lift >= 0 at +10 deg AoA, got {lift}. stdout: {stdout}");
+        }
+        finally
+        {
+            try { if (File.Exists(settings)) File.Delete(settings); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public void LiftSurfaceProbe_unknown_curve_set_fails_with_usage_error()
+    {
+        var installRoot = ReferenceInstallRoot;
+        if (installRoot is null)
+            return;
+
+        var settings = NewTempSettingsPath();
+        try
+        {
+            var (code, _, err) = RunMain(
+                "--install", installRoot,
+                "--lift-surface-probe", "NoSuchSet", "10", "100", "0.3", "1.225", "1.0",
+                "--steps", "0", "--no-status",
+                "--settings-path", settings);
+
+            Assert.Equal(2, code);
+            Assert.Contains("NoSuchSet", err);
+        }
+        finally
+        {
+            try { if (File.Exists(settings)) File.Delete(settings); } catch { /* best effort */ }
+        }
+    }
+
+    private static (double X, double Y, double Z) ExtractVector(string stdout, string label)
+    {
+        var match = Regex.Match(stdout, label + @"=\(([^,]+),([^,]+),([^)]+)\)");
+        Assert.True(match.Success, $"could not find '{label}=(...)' in: {stdout}");
+        return (
+            double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),
+            double.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static double ExtractScalar(string stdout, string label)
+    {
+        var match = Regex.Match(stdout, label + @"=(-?[0-9.eE+-]+)");
+        Assert.True(match.Success, $"could not find '{label}=...' in: {stdout}");
+        return double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
     }
 }

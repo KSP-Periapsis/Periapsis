@@ -38,6 +38,26 @@ public static class CelestialBodyReader
 
         var results = new List<CelestialBodyData>();
 
+        foreach (var body in EnumerateBodyObjects(sf))
+        {
+            var data = TryReadBodyData(
+                sf.RawBytes, body.ObjectStart, body.ObjectEnd, body.Name, body.CustomDataStart);
+            if (data != null)
+                results.Add(data);
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Enumerates every <c>CelestialBody</c>-scriptId <c>MonoBehaviour</c> in the file, resolving each
+    /// instance's object bounds, <c>customDataStart</c> and body name. Shared by <see cref="ReadBodies"/>
+    /// (docs/15 radius/gravity, object-start-relative offsets) and <see cref="AtmosphereReader"/>
+    /// (docs/16 atmosphere block, <c>customDataStart</c>-relative offsets) so both walk exactly the same
+    /// object set — the two readers differ only in which anchor their own field group hangs off.
+    /// </summary>
+    internal static IEnumerable<BodyObjectRef> EnumerateBodyObjects(SerializedFile sf)
+    {
         foreach (var (obj, _) in sf.EnumerateByClassId(114)) // 114 = MonoBehaviour
         {
             long objStart = sf.GetObjectOffset(obj);
@@ -66,12 +86,37 @@ public static class CelestialBodyReader
             if (string.IsNullOrEmpty(bodyName))
                 continue;
 
-            var data = TryReadBodyData(sf.RawBytes, objStart, objEnd, bodyName, mbBase.Value.CustomDataStart);
-            if (data != null)
-                results.Add(data);
+            yield return new BodyObjectRef(
+                obj, objStart, objEnd, mbBase.Value.CustomDataStart, bodyName);
+        }
+    }
+
+    /// <summary>One located <c>CelestialBody</c> instance, with both offset anchors resolved.</summary>
+    internal readonly struct BodyObjectRef
+    {
+        public BodyObjectRef(ObjectEntry obj, long objectStart, long objectEnd, int customDataStart, string name)
+        {
+            Object = obj;
+            ObjectStart = objectStart;
+            ObjectEnd = objectEnd;
+            CustomDataStart = customDataStart;
+            Name = name;
         }
 
-        return results;
+        /// <summary>The SerializedFile object table entry.</summary>
+        public ObjectEntry Object { get; }
+
+        /// <summary>Absolute file offset of the object's data (the anchor docs/15's offsets use).</summary>
+        public long ObjectStart { get; }
+
+        /// <summary>Absolute file offset one past the object's last byte.</summary>
+        public long ObjectEnd { get; }
+
+        /// <summary>Absolute file offset of the script's own data (the anchor docs/16's offsets use).</summary>
+        public int CustomDataStart { get; }
+
+        /// <summary>Body name (data literal, e.g. "Kerbin").</summary>
+        public string Name { get; }
     }
 
     /// <summary>

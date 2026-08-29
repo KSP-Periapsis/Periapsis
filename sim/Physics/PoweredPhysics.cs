@@ -32,7 +32,7 @@ public static class PoweredPhysics
             double deltaTime,
             SimpleThruster? thruster = null,
             bool firing = false,
-            ExponentialAtmosphere? atmosphere = null,
+            AtmosphereSource? atmosphere = null,
             AeroProfile? aeroProfile = null,
             ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
             double throttle = 1.0,
@@ -71,7 +71,7 @@ public static class PoweredPhysics
         double mu,
         double deltaTime,
         double mass,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null)
     {
         if (mass <= 0)
@@ -97,7 +97,7 @@ public static class PoweredPhysics
         double mass,
         ThermalState thermal,
         ThermalProfile thermalProfile,
-        ExponentialAtmosphere? atmosphere = null,
+        AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null,
         double convectiveCoefficient = ThermalModel.DefaultConvectiveCoefficient)
     {
@@ -121,7 +121,7 @@ public static class PoweredPhysics
         double mu,
         double deltaTime,
         SimpleThruster thruster,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         AeroProfile? aeroProfile,
         ResourceFlowMode flowMode,
         double throttle,
@@ -185,7 +185,7 @@ public static class PoweredPhysics
         Vec3 velocity,
         double mass,
         Vec3 thrustAcceleration,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         AeroProfile? aeroProfile)
     {
         var a = thrustAcceleration;
@@ -194,7 +194,7 @@ public static class PoweredPhysics
         return a;
     }
 
-    internal static void ValidateAeroPair(ExponentialAtmosphere? atmosphere, AeroProfile? aeroProfile)
+    internal static void ValidateAeroPair(AtmosphereSource? atmosphere, AeroProfile? aeroProfile)
     {
         if (atmosphere is null != aeroProfile is null)
             throw new ArgumentException("Atmosphere and aero profile must both be set or both null.");
@@ -206,7 +206,7 @@ public static class PoweredPhysics
         double dt,
         double mass,
         Vec3 thrustAcceleration,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         AeroProfile? aeroProfile)
     {
         if (dt <= 0)

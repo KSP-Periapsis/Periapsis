@@ -13,6 +13,13 @@ namespace Periapsis.Data.Scene;
 public static class StockBodyConfigGenerator
 {
     /// <summary>
+    /// Child node name carrying the decoded atmosphere temperature curve (docs/16 §3), one <c>key</c> line
+    /// per keyframe in the 4-field <c>time value inTangent outTangent</c> form <c>CurveNode</c> parses.
+    /// Shared with <c>sim/Config/BodyCatalogueConfig.cs</c>, which must recognise the same name.
+    /// </summary>
+    public const string AtmTemperatureCurveNode = "ATM_TEMPERATURE_CURVE";
+
+    /// <summary>
     /// Fixed body name → ID mapping. The star is always 1 (root), then inner→outer
     /// planets, then moons by parent. Keys are data literals (docs/06 §3) — strings the
     /// loader must byte-match from the install, not project-chosen names.
@@ -61,11 +68,17 @@ public static class StockBodyConfigGenerator
         };
 
     /// <summary>
-    /// Generate BODY config text from a body catalogue.
+    /// Generate BODY config text from a body catalogue. When <paramref name="kspDataDirectory"/> names a
+    /// directory holding <c>sharedassets9.assets</c>, the five atmosphere-bearing bodies also get real
+    /// sea-level pressure, molar mass, adiabatic index and temperature-curve keys (via
+    /// <see cref="AtmosphereReader"/>), on top of the existing <c>atmTop</c> line. Omitting it (the
+    /// default) reproduces the previous atmTop-only output unchanged.
     /// </summary>
-    public static string Generate(BodyCatalogue catalog)
+    public static string Generate(BodyCatalogue catalog, string? kspDataDirectory = null)
     {
         Guard.ThrowIfNull(catalog);
+
+        var atmospheresByName = LoadAtmospheres(kspDataDirectory);
 
         var sb = new StringBuilder();
         sb.AppendLine("// Auto-generated from reference install via BodyCatalogue (docs/15).");
@@ -93,11 +106,37 @@ public static class StockBodyConfigGenerator
 
         foreach (var (body, id) in bodies)
         {
-            WriteBody(sb, body, id);
+            WriteBody(sb, body, id, atmospheresByName);
             sb.AppendLine();
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Loads the decoded atmosphere blocks (docs/16) keyed by body name, the same way
+    /// <see cref="BodyCatalogue.BuildFromInstall"/> loads <c>sharedassets9.assets</c>. Returns an empty
+    /// map when <paramref name="kspDataDirectory"/> is null/blank or the assets file isn't there — callers
+    /// then fall back to the atmTop-only output, unchanged from before this method existed.
+    /// </summary>
+    private static IReadOnlyDictionary<string, AtmosphereData> LoadAtmospheres(string? kspDataDirectory)
+    {
+        var empty = new Dictionary<string, AtmosphereData>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(kspDataDirectory))
+            return empty;
+
+        var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
+        if (!File.Exists(assetsPath))
+            return empty;
+
+        var data = File.ReadAllBytes(assetsPath);
+        var sf = SerializedFile.Parse(data);
+        var atmospheres = AtmosphereReader.ReadAtmospheres(sf);
+
+        var byName = new Dictionary<string, AtmosphereData>(StringComparer.Ordinal);
+        foreach (var atm in atmospheres)
+            byName[atm.Name] = atm;
+        return byName;
     }
 
     /// <summary>
@@ -121,7 +160,8 @@ public static class StockBodyConfigGenerator
         return null;
     }
 
-    private static void WriteBody(StringBuilder sb, FullBodyData body, int id)
+    private static void WriteBody(
+        StringBuilder sb, FullBodyData body, int id, IReadOnlyDictionary<string, AtmosphereData> atmospheresByName)
     {
         var physical = body.Physical;
         var orbit = body.Orbit;
@@ -143,7 +183,25 @@ public static class StockBodyConfigGenerator
             sb.AppendLine($"	rotPeriod = {FormatDouble(HomeBodySiderealDaySeconds)}");
 
         if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))
+        {
             sb.AppendLine($"	atmTop = {FormatDouble(atmTop)}");
+
+            if (atmospheresByName.TryGetValue(body.Name, out var atmData))
+            {
+                sb.AppendLine($"	atmSeaLevelPressureKPa = {FormatDouble(atmData.SeaLevelPressureKPa)}");
+                sb.AppendLine($"	atmMolarMass = {FormatDouble(atmData.MeanMolarMass)}");
+                sb.AppendLine($"	atmAdiabaticIndex = {FormatDouble(atmData.AdiabaticIndex)}");
+                sb.AppendLine($"	{AtmTemperatureCurveNode}");
+                sb.AppendLine("	{");
+                foreach (var kf in atmData.TemperatureCurve)
+                {
+                    sb.AppendLine(
+                        $"		key = {FormatDouble(kf.Time)} {FormatDouble(kf.Value)} " +
+                        $"{FormatDouble(kf.InTangent)} {FormatDouble(kf.OutTangent)}");
+                }
+                sb.AppendLine("	}");
+            }
+        }
 
         if (orbit != null)
         {

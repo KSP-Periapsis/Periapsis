@@ -35,7 +35,7 @@ public static class ThermalModel
         ThermalProfile profile,
         Vec3 positionRelativeToBody,
         Vec3 velocityRelativeToBody,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         double referenceArea,
         double convectiveCoefficient = DefaultConvectiveCoefficient)
     {
@@ -45,7 +45,7 @@ public static class ThermalModel
             throw new ArgumentOutOfRangeException(nameof(convectiveCoefficient));
 
         double rho = 0;
-        if (atmosphere is ExponentialAtmosphere atm)
+        if (atmosphere is AtmosphereSource atm)
             rho = atm.SampleRadialDistance(positionRelativeToBody.Magnitude).Density;
 
         var speed = velocityRelativeToBody.Magnitude;
@@ -66,7 +66,7 @@ public static class ThermalModel
         ThermalProfile profile,
         Vec3 positionRelativeToBody,
         Vec3 velocityRelativeToBody,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         double deltaTime,
         double? referenceArea = null,
         double convectiveCoefficient = DefaultConvectiveCoefficient)
@@ -95,7 +95,7 @@ public static class ThermalModel
         ThermalProfile profile,
         Vec3 positionRelativeToBody,
         Vec3 velocityRelativeToBody,
-        ExponentialAtmosphere? atmosphere,
+        AtmosphereSource? atmosphere,
         AeroProfile? aeroProfile,
         double deltaTime,
         double convectiveCoefficient = DefaultConvectiveCoefficient)

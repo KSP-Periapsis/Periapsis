@@ -24,4 +24,12 @@
     <ProjectReference Include="..\..\tools\Headless\Periapsis.Headless.csproj" />
   </ItemGroup>
 
+  <!--
+    KspCorpus (install discovery for corpus-backed tests) lives in Periapsis.Data.Tests. Linked in here
+    rather than duplicated, the same pattern data/Periapsis.Data.csproj uses for sim/Curves/.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Periapsis.Data.Tests\KspCorpus.cs" LinkBase="Corpus" />
+  </ItemGroup>
+
 </Project>

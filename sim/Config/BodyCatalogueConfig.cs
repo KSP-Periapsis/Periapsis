@@ -2,6 +2,7 @@ using System.Globalization;
 using Periapsis.Data.Config;
 using Periapsis.Sim.Aero;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Curves;
 using Periapsis.Sim.Orbit;
 
 namespace Periapsis.Sim.Config;
@@ -13,14 +14,14 @@ public sealed class BodyCatalogue
 {
     public BodyCatalogue(
         IReadOnlyDictionary<int, BodyRecord> bodies,
-        IReadOnlyDictionary<int, ExponentialAtmosphere>? atmospheres = null)
+        IReadOnlyDictionary<int, AtmosphereSource>? atmospheres = null)
     {
         Bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
-        Atmospheres = atmospheres ?? new Dictionary<int, ExponentialAtmosphere>();
+        Atmospheres = atmospheres ?? new Dictionary<int, AtmosphereSource>();
     }
 
     public IReadOnlyDictionary<int, BodyRecord> Bodies { get; }
-    public IReadOnlyDictionary<int, ExponentialAtmosphere> Atmospheres { get; }
+    public IReadOnlyDictionary<int, AtmosphereSource> Atmospheres { get; }
 
     public BodyRecord this[int id] => Bodies[id];
 
@@ -44,14 +45,14 @@ public static class BodyCatalogueConfig
     {
         Guard.ThrowIfNull(file);
         var bodies = new Dictionary<int, BodyRecord>();
-        var atms = new Dictionary<int, ExponentialAtmosphere>();
+        var atms = new Dictionary<int, AtmosphereSource>();
 
         foreach (var node in EnumerateBodyNodes(file.Nodes))
         {
             var (record, atm) = FromNode(node);
             if (!bodies.TryAdd(record.Id, record))
                 throw new InvalidOperationException($"Duplicate BODY id {record.Id}.");
-            if (atm is ExponentialAtmosphere a)
+            if (atm is AtmosphereSource a)
                 atms[record.Id] = a;
         }
 
@@ -67,7 +68,7 @@ public static class BodyCatalogueConfig
         return FromTree(result.File);
     }
 
-    public static (BodyRecord Record, ExponentialAtmosphere? Atmosphere) FromNode(ConfigNode node)
+    public static (BodyRecord Record, AtmosphereSource? Atmosphere) FromNode(ConfigNode node)
     {
         Guard.ThrowIfNull(node);
         if (!string.Equals(node.Name, NodeName, StringComparison.Ordinal))
@@ -131,12 +132,44 @@ public static class BodyCatalogueConfig
         if (TryGetDouble(node, "rotPhase", out var rph))
             rotPhase = rph;
 
-        ExponentialAtmosphere? atm = null;
+        AtmosphereSource? atmosphereSource = null;
         double? atmosphereTop = null;
         var hasRho = TryGetDouble(node, "atmRho0", out var rho0);
         var hasH = TryGetDouble(node, "atmScaleHeight", out var hScale);
         var hasTop = TryGetDouble(node, "atmTop", out var top);
-        if (hasRho || hasH || hasTop)
+        var hasPressure = TryGetDouble(node, "atmSeaLevelPressureKPa", out var pressureKPa);
+        var hasMolarMass = TryGetDouble(node, "atmMolarMass", out var molarMass);
+        var hasAdiabaticIndex = TryGetDouble(node, "atmAdiabaticIndex", out var adiabaticIndex);
+        var hasStockKeys = hasPressure || hasMolarMass || hasAdiabaticIndex;
+
+        if (hasStockKeys)
+        {
+            if (!(hasPressure && hasMolarMass && hasAdiabaticIndex && hasTop))
+                throw new InvalidOperationException(
+                    $"BODY id={id}: atmSeaLevelPressureKPa, atmMolarMass, atmAdiabaticIndex and atmTop " +
+                    "must all be present together for a stock atmosphere.");
+            if (hasRho || hasH)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: cannot mix stock atmosphere keys (atmSeaLevelPressureKPa/atmMolarMass/" +
+                    "atmAdiabaticIndex) with the synthetic atmRho0/atmScaleHeight keys.");
+            if (radius is not double stockR)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: stock atmosphere requires radius.");
+
+            var curveNode = node.Nodes.FirstOrDefault(
+                n => string.Equals(n.Name, Periapsis.Data.Scene.StockBodyConfigGenerator.AtmTemperatureCurveNode, StringComparison.Ordinal));
+            if (curveNode is null)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: stock atmosphere requires a " +
+                    $"'{Periapsis.Data.Scene.StockBodyConfigGenerator.AtmTemperatureCurveNode}' child node with the temperature curve.");
+
+            var temperatureCurve = CurveNode.Parse(curveNode);
+            var stock = StockAtmosphere.Create(
+                name ?? $"BODY{id}", pressureKPa, molarMass, adiabaticIndex, temperatureCurve, top, stockR);
+            atmosphereSource = AtmosphereSource.FromStock(stock);
+            atmosphereTop = stock.TopAltitude;
+        }
+        else if (hasRho || hasH || hasTop)
         {
             // Full aero model needs all three. atmTop alone is the space / camera
             // line (stock catalogue has depths from docs/16 but not ρ0 / H yet).
@@ -145,8 +178,9 @@ public static class BodyCatalogueConfig
                 if (radius is not double R)
                     throw new InvalidOperationException(
                         $"BODY id={id}: atmosphere requires radius for ExponentialAtmosphere.");
-                atm = ExponentialAtmosphere.Create(rho0, hScale, top, R);
-                atmosphereTop = atm.Value.TopAltitude;
+                var atm = ExponentialAtmosphere.Create(rho0, hScale, top, R);
+                atmosphereSource = AtmosphereSource.FromExponential(atm);
+                atmosphereTop = atm.TopAltitude;
             }
             else if (hasTop && !hasRho && !hasH)
             {
@@ -168,7 +202,7 @@ public static class BodyCatalogueConfig
             AtmosphereTopAltitude = atmosphereTop,
         };
 
-        return (record, atm);
+        return (record, atmosphereSource);
     }
 
     private static IEnumerable<ConfigNode> EnumerateBodyNodes(IEnumerable<ConfigNode> nodes)

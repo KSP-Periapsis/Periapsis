@@ -286,7 +286,7 @@ not as recovered program text.
 
 #### 1.4.2 Mach-indexed drag curves **[C]**
 
-Nodes (each a list of `key = mach value` curve samples, arity 2 in the file body):
+Nodes (each a list of `key = mach value [inTangent outTangent]` curve samples):
 
 | Node | Shipped role summary |
 |---|---|
@@ -298,7 +298,14 @@ Nodes (each a list of `key = mach value` curve samples, arity 2 in the file body
 | `DRAG_CD_POWER` | exponent vs mach applied to Cd |
 | `DRAG_PSEUDOREYNOLDS` | maps \((\rho \cdot v)\) to a Cd multiplier |
 
-Curve evaluation rules follow `01` §6 (2-field keys dominant; cubic Hermite when 4-field).
+**Correction (rev.4):** this section previously read "arity 2 in the file body." Direct
+inspection of the reference install's `Physics.cfg` (every `key =` line under all seven `DRAG_*`
+nodes, and under every `LIFTING_SURFACE_CURVES` sub-curve — see §1.4.3 — counted programmatically
+while building a Physics.cfg parser for the implementation phase) found **zero** 2-field lines:
+every key in this file carries all four fields (`time value inTangent outTangent`). The 2-field
+form remains part of the general curve syntax (`01` §6, needed elsewhere, e.g. the atmosphere
+temperature curve read from `CelestialBody`'s `AnimationCurve`, `16` §3), but nothing in
+`Physics.cfg` itself exercises it. Curve evaluation rules otherwise still follow `01` §6.
 
 #### 1.4.3 Lifting-surface curve sets **[C]**
 
@@ -312,6 +319,15 @@ Under `LIFTING_SURFACE_CURVES`, four named sets appear:
 | `SpeedBrake` | speed-brake family |
 
 Part modules select a set by name; missing name is a data error.
+
+**Nesting, confirmed by direct inspection (rev.4):** `LIFTING_SURFACE_CURVES` is a single
+top-level node containing exactly four `LIFTING_SURFACE` child nodes (one per row above), each a
+flat `name = <literal>` pair plus four child curve nodes — `lift`, `liftMach`, `drag`, `dragMach`
+— every one of them 4-field per §1.4.2's correction. No deeper nesting was found. The shipped
+comments on these four curves are explicit about role: `lift` converts `Sin(AoA)` to a lift
+coefficient, `liftMach` is a mach multiplier on it, `drag`/`dragMach` are the equivalent pair for
+induced drag — all four then scaled by dynamic pressure, area, and the relevant §1.4.1 global
+multiplier.
 
 #### 1.4.4 Thermal / radiation scalars (selected) **[C]**
 
@@ -394,6 +410,13 @@ sample_lift(curve_set, aoa, mach, density, area) → {F_lift, F_induced_drag}
 
 Exact composition with the global multipliers in §1.4 is a formula to pin by observation once;
 the **inputs and dimensional roles** are fixed by data.
+
+**Implementation-phase note, not a research finding:** `sim/Aero/DragCubeSampler.cs` and
+`LiftingSurfaceSampler.cs` (Periapsis implementation, `docs/plans/019-atmosphere-and-drag.md`)
+ship a documented `[H]` composition of the §1.4 curves/scalars into this abstract API, reasoned
+per-curve from the shipped comments (§1.4.2/§1.4.3) rather than pinned by observation against the
+real game, since that behavioral pass has not been done. Treat it as a placeholder implementation
+to compare a future observation-pinned formula against, not as this open question's resolution.
 
 ---
 
@@ -569,6 +592,14 @@ consistently. Over the 98 informative axis-records (|skew| > 0.05) it does so **
 Recorded as a negative result so the next attempt does not repeat it: the centroid is too blunt
 an instrument, because it is dominated by vertex *density* rather than by occupied volume.
 
+**Implementation-phase note, not a research finding:** `sim/Aero/DragCubeSampler.cs` (Periapsis
+implementation, `docs/plans/019-atmosphere-and-drag.md`) had to pick *some* convention to ship a
+working evaluator despite Q5a being open, and documents, in its own doc comment, that it treats
+the first stored member of each axis pair as the `+` face (i.e. field order 0..5 → `+X,−X,+Y,−Y,
++Z,−Z`). This is an engineering placeholder, isolated to one lookup table in that file so a real
+answer to Q5a is a local change, and is **not** evidence toward closing Q5a — it carries no `[C]`/
+`[P]`/`[H]` label because it is not a claim about the corpus at all.
+
 #### Two secondary rules the comparison forced out
 
 Both are needed to get from the mesh to the cube frame at all, and both have small but unanimous
@@ -610,6 +641,22 @@ denominators, so both are `[P]`, not `[C]`.
 5. Do not treat the table as authoritative geometry. It is a generated cache and **at least 9 of
    155** clean entries are demonstrably stale by a uniform scale factor. If the engine
    recomputes cubes, these are a fixture set to compare against, not ground truth.
+
+**Two file-level malformations, found reaching 787/787 (rev.4) [C].** The 787/787 arity figure
+above (also §1.5, §7) is exact only if a loader recovers from two genuine defects in the shipped
+`PartDatabase.cfg`, found by a naive `PART`→`DRAG_CUBE` walk landing on 783, four short:
+1. `.../SP-10C/solarPanelSP10C` is missing its own `PART {` header: its `url` line and a 3-cube
+   `DRAG_CUBE` node sit at file scope, followed by a surplus closing brace (the container parser,
+   `01`, already surfaces this as a diagnostic). A loader must adopt an orphaned `DRAG_CUBE` into
+   the most recently seen `url` at the same nesting depth, not require it to be a `PART` child.
+2. `.../Size5Flag/FlagDecal_5_0/size5_flagPart` is missing its own closing brace, so the next
+   `PART` (`.../MpoProbe`, one cube) parses as its child rather than a sibling. A loader that
+   recurses into a `PART`'s non-`DRAG_CUBE` children recovers it — at the cost of that one part's
+   cube appearing twice in a naive per-`PART` count (once nested, once wherever it is otherwise
+   listed), which is the reason distinct-`url` and total-entry counts differ by exactly one (§1.5,
+   497 vs 498) once both defects are handled. This is the same class of defect `05`'s method
+   expects to find in shipped data — not decoded incorrectly, genuinely malformed — and is
+   recorded here rather than silently patched around, per `04` §5.
 
 #### Tooling
 
@@ -1020,6 +1067,9 @@ Matches plan §3 and §10 velocity model: maths first, observation where data is
 | rev.3 | Drag-cube layout promoted **[P]→[C]** for grouping, opposite-face pairing, axis mapping and fields 18–23 (§1.5.1) | The `[P]` was never tested against anything outside the `cube =` line itself. It read one line, saw six plausible triples and two plausible vectors, and stopped — the same "sampling a handful invites confident error" failure `05` §6 records. The mesh bounding box was available as an independent oracle the whole time |
 | rev.3 | Third slot of a face triple: `depth` reading **refuted** (§1.5.1) | The published `[P]` attached a *name* to a slot on the strength of the slot's position, not of a measurement. Once measured, it is not bounded by the axis extent (710 of 870), so no depth-like reading survives. The lesson is narrower than "we guessed": a plausible label inside an otherwise-correct structure is the part of a layout claim least likely to be checked |
 | rev.3 | Q5 split into Q5/Q5a/Q5b/Q5c | The single question conflated four independent unknowns of very different difficulty; three are now closed or sharply narrowed and lumping them together hid that |
+| rev.4 | §1.4.2 "arity 2 in the file body" corrected to "every key in the shipped file is 4-field" | The original claim was never checked against the whole file — the implementation phase's `Physics.cfg` parser counted every key across all 7 `DRAG_*` nodes and all 4 `LIFTING_SURFACE_CURVES` sub-curves and found zero 2-field lines |
+| rev.4 | §1.4.3 `LIFTING_SURFACE_CURVES` nesting made explicit (`LIFTING_SURFACE` × 4, each with `name`/`lift`/`liftMach`/`drag`/`dragMach`) | Not previously written down; the implementation phase needed to parse it and confirmed the shape against the real file |
+| rev.4 | §1.5.1 two `PartDatabase.cfg` malformations documented (orphaned `DRAG_CUBE` for `SP-10C`; missing brace before `MpoProbe`) | The 787/787 arity figure was already recorded, but *how* a loader reaches it — recovering from two genuine file defects rather than a clean per-`PART` walk — was not; found when the implementation phase's naive walk landed on 783 |
 
 When a claim here is overturned, amend in place with the reason the earlier reasoning failed
 (`04` §5).
