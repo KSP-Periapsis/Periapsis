@@ -37,9 +37,46 @@ public readonly record struct FlightControls(
     public Vec3 Right => Attitude.Rotate(Vec3.UnitX);
 
     /// <summary>
-    /// Apply pitch/yaw/roll rates over <paramref name="deltaTime"/> as a single body-frame
-    /// rotation (<see cref="Quat.FromAxisAngle"/> × current attitude, then normalize).
+    /// A simple proportional (P-only, no I/D term) control torque: <c>gain * (commandedBodyRate −
+    /// currentAngularVelocity)</c>, both in body frame. This is the idealized SAS/RCS stand-in
+    /// docs/plans/020-vessel-attitude-dynamics.md names explicitly — <b>not</b> a full PID
+    /// controller and <b>not</b> a per-thruster/RCS/gimbal torque model (see the plan's Future
+    /// Enhancements). <paramref name="gain"/> has units of (moment of inertia)/(time), i.e. it
+    /// converts a body-rate error (rad/s) directly into a torque (N·m) once multiplied by
+    /// <see cref="MomentOfInertia"/>-scale physics elsewhere — this method itself is agnostic to
+    /// that scaling and just returns <c>gain * error</c>, so the caller picks <paramref name="gain"/>
+    /// to taste (e.g. tuned so a typical craft's <see cref="MomentOfInertia"/> yields a believable
+    /// turn rate).
     /// </summary>
+    /// <remarks>
+    /// <paramref name="commanded"/>'s <see cref="AttitudeState.AngularVelocity"/> is body frame per
+    /// that type's own remarks, and <see cref="PitchRate"/>/<see cref="YawRate"/>/<see cref="RollRate"/>
+    /// are the same body-axis rates <see cref="Integrate"/> already treats as a body-frame rotation
+    /// (<c>omega = (PitchRate, YawRate, RollRate)</c>) — so both operands of the subtraction below
+    /// are already in the same frame with no conversion needed.
+    /// </remarks>
+    public static Vec3 ControlTorque(FlightControls controls, AttitudeState commanded, double gain)
+    {
+        var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+        return (commandedRate - commanded.AngularVelocity) * gain;
+    }
+
+    /// <summary>
+    /// Kinematic-only path: apply pitch/yaw/roll rates over <paramref name="deltaTime"/> directly to
+    /// <see cref="Attitude"/> as a single body-frame rotation (<see cref="Quat.FromAxisAngle"/> ×
+    /// current attitude, then normalize) — no mass, torque, or <see cref="AttitudeState"/> involved.
+    /// </summary>
+    /// <remarks>
+    /// Kept working unchanged (docs/plans/020-vessel-attitude-dynamics-task.md Block 4, "additive,
+    /// not a breaking change") for any caller that explicitly wants the old override behaviour with
+    /// no attitude dynamics — e.g. <c>Periapsis.Sim.Presentation.DemoFreePlaySession</c>, which never
+    /// threads a <see cref="Physics.AttitudeState"/> or a <c>CraftAssembly</c>-derived torque model
+    /// through its own step loop and so is exactly this kind of caller, not an oversight left
+    /// unmigrated. A caller that <i>does</i> want real attitude dynamics should read
+    /// <see cref="AttitudeState.Orientation"/> as the vessel's actual attitude and use
+    /// <see cref="ControlTorque"/> instead of this method to turn <see cref="PitchRate"/>/
+    /// <see cref="YawRate"/>/<see cref="RollRate"/> into a torque contribution.
+    /// </remarks>
     public static FlightControls Integrate(FlightControls controls, double deltaTime)
     {
         if (deltaTime < 0)

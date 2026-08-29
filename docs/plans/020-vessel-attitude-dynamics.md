@@ -61,8 +61,7 @@ feels.
   exists and is unused so far — a natural damping term for the new angular-velocity state.
 - **Real per-body atmosphere/density** (`019`) is what makes dynamic pressure — and therefore aero
   torque — meaningful at real flight speeds; this plan is a direct downstream consumer of `019`'s
-  work and depends on it being present (branch `atmosphere-drag-lift`, not yet merged to `main` as
-  of this writing).
+  work, which is confirmed already merged to `main` (commit `3186d83`).
 
 ## Solution
 

@@ -61,7 +61,8 @@ public sealed class DemoFreePlaySession
         Vec3 padBodyFixedPosition,
         int padBodyId,
         bool spawnedOnPad,
-        BodyElevationSampler? elevationSampler)
+        BodyElevationSampler? elevationSampler,
+        double aftClearance)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -74,6 +75,7 @@ public sealed class DemoFreePlaySession
         SpawnedOnPad = spawnedOnPad;
         ElevationSampler = elevationSampler;
         IsLanded = spawnedOnPad;
+        AftClearance = aftClearance;
     }
 
     public SimWorld World { get; }
@@ -103,6 +105,17 @@ public sealed class DemoFreePlaySession
 
     /// <summary>Resolved body-fixed pad point (stock coordinate or demo +X fallback).</summary>
     public Vec3 PadBodyFixedPosition { get; }
+
+    /// <summary>
+    /// Same aft-clearance offset (metres) <see cref="Vessel.CraftSpawn.ToSurface"/> already adds to
+    /// <see cref="PadBodyFixedPosition"/>'s magnitude at spawn (Block 6:
+    /// <c>CraftAssembly.AftClearance</c>) — captured once here, at the same place
+    /// <see cref="PadBodyFixedPosition"/> itself is first resolved, so <see cref="PinToPad"/> can
+    /// replicate that same correction instead of pinning to the raw, uncorrected pad point. Zero
+    /// for the probe fallback (no craft) or a craft with no resolvable mass data — in both cases the
+    /// pad-relative logic below degrades to exactly its pre-Block-12 behaviour.
+    /// </summary>
+    public double AftClearance { get; }
 
     /// <summary>
     /// Pad location in the body-centred inertial frame at the current UT
@@ -363,6 +376,7 @@ public sealed class DemoFreePlaySession
 
         string? craftSource = null;
         var thruster = DemoEngineModule.CreateFallbackThruster();
+        var aftClearance = 0.0;
 
         // Try external craft path (player craft from install)
         if (!string.IsNullOrEmpty(externalCraftPath) && File.Exists(externalCraftPath))
@@ -378,9 +392,12 @@ public sealed class DemoFreePlaySession
 
                 var densities = externalResourceDensities;
 
-                var assembly = CraftAssembly.Build(craft, effectiveParts);
+                var assembly = CraftAssembly.Build(craft, effectiveParts, densities);
                 var partNames = assembly.Parts.Select(p => p.PartName).ToList();
                 var assemblyParts = assembly.Parts;
+                // Block 12 (Bug B): same value CraftSpawn.ToSurface's bodyFixedPosition branch below
+                // adds to padPosition's magnitude — captured here so PinToPad can replicate it later.
+                aftClearance = assembly.AftClearance;
 
                 var spawn = spawnOnPad
                     ? CraftSpawn.ToSurface(
@@ -448,15 +465,25 @@ public sealed class DemoFreePlaySession
         if (spawnOnPad)
         {
             var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
+            // Block 12 (Bug B): CraftSpawn.SurfacePhysicsState takes a bare bodyFixedPosition with
+            // no knowledge of assembly CoM/AftClearance — mirror the exact same correction
+            // CraftSpawn.ToSurface's own bodyFixedPosition branch applies to padPosition, so the
+            // live physics state this session actually steps (not just the ToSurface RailsVessel
+            // bookkeeping written to World.Vessels) starts at the same AftClearance-corrected pad
+            // radius that IsOnPadDeck/PinToPad now compare against and pin to. Zero AftClearance
+            // reproduces padPosition exactly (no craft / no resolvable mass data).
+            var correctedPadPosition = aftClearance != 0.0
+                ? padPosition.Normalized * (padPosition.Magnitude + aftClearance)
+                : padPosition;
             var phys = CraftSpawn.SurfacePhysicsState(
-                body, universalTime: 0, mass, bodyFixedPosition: padPosition);
+                body, universalTime: 0, mass, bodyFixedPosition: correctedPadPosition);
             flight = FlightSession.FromPhysics(phys, name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
         }
 
         var controls = new FlightControls(0, SeedAttitude(world, flight?.ActivePhysics, spawnOnPad));
         return new DemoFreePlaySession(
             world, bodiesSource, craftSource, thruster, controls,
-            flight, padPosition, bodyId, spawnOnPad, elevationSampler);
+            flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance);
     }
 
     /// <summary>Replace the commanded controls (consumed on the next <see cref="Step"/>).</summary>
@@ -705,7 +732,7 @@ public sealed class DemoFreePlaySession
         // vessel tunnels through the body while the engine is open.
         if (_controls.Throttle > 0 && radius >= contact)
         {
-            var leaveRadius = onPadDeck ? PadBodyFixedPosition.Magnitude + 0.5 : contact + 0.5;
+            var leaveRadius = onPadDeck ? PadBodyFixedPosition.Magnitude + AftClearance + 0.5 : contact + 0.5;
             if (radius > leaveRadius)
                 IsLanded = false;
             return IsLanded;
@@ -788,7 +815,12 @@ public sealed class DemoFreePlaySession
         if (padNow.SqrMagnitude == 0)
             return;
         CarryAttitude(body, thetaNow, previousUniversalTime);
-        var onPad = padNow.Normalized * PadBodyFixedPosition.Magnitude;
+        // Block 12 (Bug B): mirror CraftSpawn.ToSurface's bodyFixedPosition-branch correction (its
+        // own comment: "push the tracked radius out by AftClearance, along the same direction") —
+        // otherwise re-pinning to the pad silently undoes Block 6's CoM-anchored spawn placement
+        // every time the vessel is judged resting. Zero AftClearance (no craft / no mass data)
+        // reproduces the exact pre-Block-12 expression.
+        var onPad = padNow.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance);
         var resting = phys with
         {
             Position = onPad,
@@ -829,7 +861,10 @@ public sealed class DemoFreePlaySession
 
     private bool IsOnPadDeck(PhysicsState phys) =>
         phys.DominantBodyId == PadBodyId
-        && System.Math.Abs(phys.Position.Magnitude - PadBodyFixedPosition.Magnitude) <= 0.5;
+        // Block 12 (Bug B): compare against the SAME AftClearance-corrected radius PinToPad now
+        // pins to (and CraftSpawn.ToSurface spawned at), not the raw pad point — otherwise a
+        // vessel resting at its correct, corrected position would fail this check.
+        && System.Math.Abs(phys.Position.Magnitude - (PadBodyFixedPosition.Magnitude + AftClearance)) <= 0.5;
 
     private bool CanHandoffFromSurface(PhysicsState? phys)
     {

@@ -68,7 +68,8 @@ public readonly struct RenderVesselSnapshot
         Float3 cameraLocalForward,
         Float3 cameraLocalUp,
         IReadOnlyList<string>? partNames = null,
-        IReadOnlyList<RenderPartSnapshot>? parts = null)
+        IReadOnlyList<RenderPartSnapshot>? parts = null,
+        double aftClearanceMetres = 0.0)
     {
         Index = index;
         Name = name;
@@ -77,6 +78,7 @@ public readonly struct RenderVesselSnapshot
         CameraLocalUp = cameraLocalUp;
         PartNames = partNames;
         Parts = parts;
+        AftClearanceMetres = aftClearanceMetres;
     }
 
     public int Index { get; }
@@ -98,6 +100,23 @@ public readonly struct RenderVesselSnapshot
     /// null means "no assembly data", a populated list means "draw these parts".
     /// </summary>
     public IReadOnlyList<RenderPartSnapshot>? Parts { get; }
+
+    /// <summary>
+    /// The sim's own placement assumption (Block 6): distance, along the vessel-body stack axis,
+    /// from the presentation root (true CoM, per <see cref="Parts"/>' rebase) back to where the
+    /// aft-most part's origin is assumed to sit — see <see cref="Craft.CraftAssembly.AftClearance"/>
+    /// for the exact formula (recomputed here from the same <c>assemblyParts</c>/CoM inputs
+    /// <c>CraftSpawn.ToSurface</c> used at spawn, so this is guaranteed consistent with the value
+    /// that placed the vessel, not an independent measurement). 0 when no assembly data is
+    /// available (probe fallback) or the vessel has a single part.
+    /// <para>
+    /// This is a part-origin approximation, not a real-mesh-bounds measurement — Block 13
+    /// (docs/plans/020-vessel-attitude-dynamics-task.md) uses it as the baseline a Unity-side
+    /// real-mesh measurement is compared against to correct for geometry (e.g. an engine bell)
+    /// that extends past its own part origin.
+    /// </para>
+    /// </summary>
+    public double AftClearanceMetres { get; }
 }
 
 /// <summary>

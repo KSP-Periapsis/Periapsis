@@ -109,8 +109,9 @@ public static class SimPresentationAdapter
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts);
-        return new RenderVesselSnapshot(index, name, cameraLocalPosition, forward, up, names, renderParts);
+        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres);
+        return new RenderVesselSnapshot(
+            index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)
@@ -151,19 +152,37 @@ public static class SimPresentationAdapter
 
     /// <summary>
     /// Map assembly parts to vessel-body-frame render DTOs.
-    /// Null assembly → null (probe fallback). Parts are already in assembly frame;
-    /// the mapping applies the assembly→body change of basis (Block 1).
+    /// Null assembly → null (probe fallback). Parts are first rebased to sit relative to the
+    /// assembly's own centre of mass (still in assembly frame — <see cref="CraftAssembly.ComputeCom"/>
+    /// and <see cref="CraftAssembly.RebaseToCentreOfMass"/> both operate before any change of
+    /// basis), so the presentation root — what Unity actually rotates — sits at CoM rather than
+    /// the craft file's own origin (Block 1, docs/plans/020-vessel-attitude-dynamics.md). Only
+    /// then does the mapping apply the assembly→body change of basis.
     /// </summary>
+    /// <param name="aftClearanceMetres">
+    /// Block 13: the same <see cref="CraftAssembly.AftClearanceFromCentreOfMass"/> formula
+    /// <c>CraftSpawn.ToSurface</c> used at spawn time, recomputed here from the identical
+    /// <paramref name="assemblyParts"/>/CoM inputs (same parts, same baked-in wet masses per
+    /// Block 7) — not an independent value, so it is guaranteed consistent with whatever placed
+    /// the vessel. 0 when <paramref name="assemblyParts"/> is null/empty.
+    /// </param>
     private static IReadOnlyList<RenderPartSnapshot>? BuildRenderParts(
-        IReadOnlyList<CraftAssemblyPart>? assemblyParts)
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts, out double aftClearanceMetres)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
-            return null;
-
-        var render = new List<RenderPartSnapshot>(assemblyParts.Count);
-        for (var i = 0; i < assemblyParts.Count; i++)
         {
-            var p = assemblyParts[i];
+            aftClearanceMetres = 0.0;
+            return null;
+        }
+
+        var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
+        aftClearanceMetres = CraftAssembly.AftClearanceFromCentreOfMass(assemblyParts, centreOfMass);
+        var rebased = CraftAssembly.RebaseToCentreOfMass(assemblyParts, centreOfMass);
+
+        var render = new List<RenderPartSnapshot>(rebased.Count);
+        for (var i = 0; i < rebased.Count; i++)
+        {
+            var p = rebased[i];
             var bodyPose = CraftAssembly.AssemblyToBodyPose(p.LocalPose);
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation));
         }

@@ -186,12 +186,26 @@ public class DemoFreePlaySessionFlightTests
         Assert.True(session.TryGetPrimaryRelativeState(out var state, out _));
         Assert.Equal(0, state.Velocity.Magnitude, precision: 12);
         Assert.True(state.Position.SqrMagnitude > 0);
+
+        // Block 12 (Bug B): the live physics state starts at the SAME AftClearance-corrected pad
+        // radius CraftSpawn.ToSurface's bodyFixedPosition branch (and now PinToPad/IsOnPadDeck)
+        // use, not the raw PadBodyFixedPosition — direction unchanged, magnitude extended by
+        // AftClearance along that direction. TestCraftHelper's synthetic two-part craft
+        // (probeCore dry=1.5 kg at Y=0, fuelTank dry=4.0 kg + 80 units * 0.005 kg/unit = 0.4 kg
+        // resources at Y=2, both from ConvertStockPartMassesToSi/TestResourcesText) gives
+        // wet CoM.Y = (1.5*0 + 4.4*2) / 5.9 = 8.8/5.9 m, and AftClearance = CoM.Y - min(Y=0) =
+        // 8.8/5.9 m ≈ 1.491525423728814 m — independently hand-computed here, not read back from
+        // session.AftClearance, so this is a real check of the value, not a tautology.
+        var expectedAftClearance = 8.8 / 5.9;
+        Assert.Equal(expectedAftClearance, session.AftClearance, precision: 9);
+        var expectedPosition = session.PadBodyFixedPosition.Normalized
+            * (session.PadBodyFixedPosition.Magnitude + expectedAftClearance);
         Assert.Equal(
-            session.PadBodyFixedPosition.X, state.Position.X, precision: 6);
+            expectedPosition.X, state.Position.X, precision: 6);
         Assert.Equal(
-            session.PadBodyFixedPosition.Y, state.Position.Y, precision: 6);
+            expectedPosition.Y, state.Position.Y, precision: 6);
         Assert.Equal(
-            session.PadBodyFixedPosition.Z, state.Position.Z, precision: 6);
+            expectedPosition.Z, state.Position.Z, precision: 6);
         Assert.Equal(
             Periapsis.Sim.Resources.SimpleThruster.StandardGravity * 250 * 0.059,
             session.ThrustForceNewtons,
@@ -299,7 +313,13 @@ public class DemoFreePlaySessionFlightTests
             $"parked velocity should be ω×r, got {after.Velocity}, expected {expectedV}");
         Assert.Equal(r0, after.Position.Magnitude, precision: 3);
 
-        var expected = BodyFixedFrame.ToInertial(session.PadBodyFixedPosition, System.Math.PI / 2);
+        // Block 12 (Bug B): the resting position is the SAME AftClearance-corrected pad radius
+        // PinToPad now pins to (see Pad_spawn_starts_stationary_in_physics for the independently
+        // hand-worked AftClearance value for this same craft fixture), not the raw
+        // PadBodyFixedPosition — correct the expectation the same way.
+        var correctedPad = session.PadBodyFixedPosition.Normalized
+            * (session.PadBodyFixedPosition.Magnitude + session.AftClearance);
+        var expected = BodyFixedFrame.ToInertial(correctedPad, System.Math.PI / 2);
         Assert.True(
             (after.Position - expected).Magnitude < 1.0,
             $"pad should co-rotate a quarter turn, got {after.Position}, expected {expected}");

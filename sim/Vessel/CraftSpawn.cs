@@ -13,6 +13,15 @@ namespace Periapsis.Sim.Vessel;
 /// <summary>
 /// Result of spawning a craft as a point-mass on-rails vessel (no joint graph).
 /// </summary>
+/// <param name="AssemblyCentreOfMass">
+/// Assembly-frame centre of mass computed when <c>useAssemblyCom</c> was requested. For
+/// <c>CraftSpawn.ToSurface</c> this is no longer purely inert bookkeeping: it (via
+/// <see cref="CraftAssembly.AftClearance"/>) is consumed to correct the pad-placement radius so
+/// <see cref="Vessel"/>'s tracked position sits at true CoM rather than at an arbitrary
+/// ground-clearance point (docs/plans/020-vessel-attitude-dynamics-task.md, Block 6).
+/// <c>CraftSpawn.ToCircularOrbit</c>/<c>ToCircularOrbitRadius</c> still do not use it — see those
+/// methods' doc comments for why.
+/// </param>
 public readonly record struct CraftSpawnResult(
     RailsVessel Vessel,
     ResourceInventory Inventory,
@@ -36,7 +45,11 @@ public static class CraftSpawn
     /// Circular orbit at altitude <paramref name="altitudeAboveSurface"/> above
     /// <see cref="BodyRecord.EquatorialRadius"/>. Requires body radius.
     /// When <paramref name="useAssemblyCom"/> is true, builds <see cref="CraftAssembly"/> and
-    /// records CoM (orbit still places the single point-mass vessel at radius \(R+h\); CoM is assembly bookkeeping).
+    /// records CoM (orbit still places the single point-mass vessel at radius \(R+h\); CoM is
+    /// assembly bookkeeping). Unlike <see cref="ToSurface"/>, no aft-clearance correction is
+    /// applied here: an orbital spawn has no ground-clearance constraint, so any point along the
+    /// chosen circular orbit is an equally valid definition of "where CoM starts" — this asymmetry
+    /// with <see cref="ToSurface"/> is intentional, not an oversight.
     /// </summary>
     public static CraftSpawnResult ToCircularOrbit(
         CraftDocument craft,
@@ -98,7 +111,7 @@ public static class CraftSpawn
         Vec3? com = null;
         if (useAssemblyCom)
         {
-            assembly = CraftAssembly.Build(craft, partCatalogue);
+            assembly = CraftAssembly.Build(craft, partCatalogue, resourceDensities);
             com = assembly.CentreOfMass;
         }
 
@@ -151,6 +164,34 @@ public static class CraftSpawn
     /// Rails elements are a circular-orbit bookkeeping set through that point;
     /// physics free-play should prefer continuous (r,v) over Kepler coast on the pad.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <paramref name="padClearanceMetres"/> (and, when given, <paramref name="bodyFixedPosition"/>)
+    /// describe where the craft's aft (engine) end should sit above the pad, not where its centre
+    /// of mass should sit. When <paramref name="useAssemblyCom"/> is true, the vessel's *tracked*
+    /// position — what <see cref="CraftSpawnResult.Vessel"/> reports, and therefore what the
+    /// render root sits at (docs/plans/020-vessel-attitude-dynamics-task.md, Block 1) — is true
+    /// CoM. Left uncorrected, this would put the craft's aft end
+    /// <see cref="CraftAssembly.AftClearance"/> metres *below* the intended clearance point (the
+    /// bug this remark exists to prevent a regression back to: the craft rotating about a point
+    /// outside its own mesh). To keep the aft end at the originally-intended clearance point while
+    /// the tracked point sits at CoM, this method adds <see cref="CraftAssembly.AftClearance"/> to
+    /// the placement radius, along the same direction (+X, or
+    /// <c>bodyFixedPosition.Normalized</c>) — i.e. the final tracked magnitude is
+    /// <c>originalMagnitude + aftClearance</c>.
+    /// </para>
+    /// <para>
+    /// This assumes the craft's nose points along the radial "up" direction at spawn — the
+    /// standard rocket-on-a-pad initial condition already assumed elsewhere in this codebase (e.g.
+    /// the initial-attitude convention in <c>FlightControls</c>'s launch-attitude helper). A craft
+    /// spawned lying on its side would not get a correct correction from this method.
+    /// </para>
+    /// <para>
+    /// When <paramref name="useAssemblyCom"/> is false, this correction does not apply and
+    /// placement is byte-identical to before Block 6 — no regression for callers that don't use
+    /// assembly CoM.
+    /// </para>
+    /// </remarks>
     public static CraftSpawnResult ToSurface(
         CraftDocument craft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
@@ -185,7 +226,7 @@ public static class CraftSpawn
         Vec3? com = null;
         if (useAssemblyCom)
         {
-            assembly = CraftAssembly.Build(craft, partCatalogue);
+            assembly = CraftAssembly.Build(craft, partCatalogue, resourceDensities);
             com = assembly.CentreOfMass;
         }
 
@@ -193,17 +234,28 @@ public static class CraftSpawn
         var inventory = built.Inventory;
         var dryMass = built.DryMass;
 
+        // Aft-clearance correction (Block 6): padClearanceMetres/bodyFixedPosition describe where
+        // the craft's aft end sits, but the tracked point (this method's return value, and hence
+        // the render root) is CoM when useAssemblyCom is true. Push the tracked radius out by
+        // AftClearance, along the same direction, so the aft end still sits at the originally
+        // intended clearance point. See the ToSurface doc remarks above for the full rationale
+        // and the nose-points-radially-outward assumption this relies on.
+        var aftClearance = useAssemblyCom && assembly is not null ? assembly.AftClearance : 0.0;
+
         // Default toy pad: fixed point on +X, non-rotating body frame. Explicit position
         // uses the same circular bookkeeping fiction through that point instead.
         // Free-play physics uses SurfacePhysicsState (v = 0).
         RailsVessel vessel;
         if (bodyFixedPosition is { } padPos)
         {
-            vessel = CircularBookkeepingAt(body, padPos, universalTime, craft.Ship);
+            var correctedPadPos = aftClearance != 0.0
+                ? padPos.Normalized * (padPos.Magnitude + aftClearance)
+                : padPos;
+            vessel = CircularBookkeepingAt(body, correctedPadPos, universalTime, craft.Ship);
         }
         else
         {
-            var radius = R + padClearanceMetres;
+            var radius = R + padClearanceMetres + aftClearance;
             var elements = new OrbitalElements(
                 SemiMajorAxis: radius,
                 Eccentricity: 0,

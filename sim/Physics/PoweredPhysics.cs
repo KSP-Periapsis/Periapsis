@@ -1,4 +1,7 @@
+using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
 using Periapsis.Sim.Aero;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Thermal;
@@ -13,6 +16,24 @@ namespace Periapsis.Sim.Physics;
 /// Extra acceleration order: <c>a_extra = a_thrust + a_drag</c>. Drag is re-evaluated at each RK4 stage
 /// via <see cref="PhysicsIntegrator.StepWithAero"/>. No atmosphere co-rotation.
 /// </summary>
+/// <remarks>
+/// <b>Double-counting resolution (docs/plans/020-vessel-attitude-dynamics-task.md Block 4, the
+/// plan's Risk/Trade-offs table).</b> <see cref="Step"/>/<see cref="StepCoast"/>/
+/// <see cref="StepCoastThermal"/> are the flat, per-vessel <see cref="AeroProfile"/>/
+/// <see cref="DragForce"/> path (docs/plans/019) and remain byte-for-byte unchanged — every existing
+/// caller keeps its exact prior behaviour. <see cref="StepWithAttitude"/> is a separate, new method
+/// that is the per-part <see cref="VesselAeroSampler"/> path (docs/plans/020): it has <b>no</b>
+/// <c>aeroProfile</c> parameter at all, so a caller cannot accidentally apply both the flat and the
+/// per-part drag model to the same vessel's translational motion in the same call — the two paths
+/// are mutually exclusive by construction, not by a runtime guard. The rule for which is
+/// authoritative: a vessel with an <see cref="AttitudeState"/> and a <c>CraftAssembly</c> wired
+/// through (real drag cubes, real per-part lever arms) uses <see cref="StepWithAttitude"/> and never
+/// also calls <see cref="Step"/>/<see cref="StepCoast"/> with an <c>aeroProfile</c> for the same
+/// vessel in the same step; a vessel with no attitude dynamics keeps using the flat path exactly as
+/// before. <see cref="Step"/>'s own new optional <c>attitude</c> parameter (below) is intentionally
+/// narrow — it only derives thrust direction from orientation and does not touch drag at all, so
+/// passing it alongside <c>aeroProfile</c> is safe and does not reintroduce double-counting.
+/// </remarks>
 public static class PoweredPhysics
 {
     /// <summary>
@@ -20,7 +41,12 @@ public static class PoweredPhysics
     /// When <paramref name="thruster"/> is null or <paramref name="firing"/> is false, pure coast (plus drag if aero set).
     /// <paramref name="throttle"/> scales mass flow and thrust in [0, 1] while firing; ignored when not firing.
     /// When <paramref name="thrustDirectionOverride"/> is set, it (normalized) replaces
-    /// <see cref="SimpleThruster.ThrustDirection"/>.
+    /// <see cref="SimpleThruster.ThrustDirection"/>. Otherwise, when <paramref name="attitude"/> is
+    /// supplied (an un-gimballed-engine assumption, docs/plans/020 Block 4), thrust direction is
+    /// <c>attitude.Value.Orientation.Rotate(Vec3.UnitZ)</c> — body +Z, the same "forward" axis
+    /// <see cref="FlightControls.Forward"/> already uses. <paramref name="attitude"/> affects only
+    /// thrust direction here; it does not add any aerodynamic force (see the type's remarks on
+    /// double-counting) — for real per-part aero, use <see cref="StepWithAttitude"/> instead.
     /// Third tuple element is <c>a_thrust + a_drag</c> evaluated at the start of the last motion segment
     /// (for handoff / coast checks).
     /// </summary>
@@ -36,7 +62,8 @@ public static class PoweredPhysics
             AeroProfile? aeroProfile = null,
             ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
             double throttle = 1.0,
-            Vec3? thrustDirectionOverride = null)
+            Vec3? thrustDirectionOverride = null,
+            AttitudeState? attitude = null)
     {
         Guard.ThrowIfNull(inventory);
         if (mu < 0)
@@ -49,6 +76,9 @@ public static class PoweredPhysics
         if (deltaTime == 0)
             return (state, inventory, Vec3.Zero);
 
+        var effectiveDirection = thrustDirectionOverride
+            ?? (attitude is { } att ? att.Orientation.Rotate(Vec3.UnitZ) : (Vec3?)null);
+
         var applied = firing ? throttle : 0.0;
         if (thruster is null || applied == 0)
         {
@@ -60,7 +90,82 @@ public static class PoweredPhysics
 
         return StepWithThruster(
             state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode,
-            applied, thrustDirectionOverride);
+            applied, effectiveDirection);
+    }
+
+    /// <summary>
+    /// The per-part <see cref="VesselAeroSampler"/> attitude-dynamics path (docs/plans/020 Block 4)
+    /// — parallel to <see cref="Step"/>, not a modification of it (see the type's remarks on
+    /// double-counting). Handles thruster/mass-flow/split-burn exactly like <see cref="Step"/>, but
+    /// advances translation and rotation together via <see cref="PhysicsIntegrator.StepWithAttitude"/>
+    /// instead of <see cref="PhysicsIntegrator.StepWithAero"/>, using real per-part drag cubes instead
+    /// of a flat <see cref="AeroProfile"/>.
+    /// </summary>
+    /// <param name="attitude">Current vessel attitude. See <see cref="PhysicsIntegrator.StepWithAttitude"/>
+    /// for the required frame (<paramref name="bodyFrameParts"/> must already be BODY frame, i.e.
+    /// <c>CraftAssembly.AssemblyToBodyPose</c> applied to <c>CraftAssembly.RebaseToCentreOfMass</c>'s
+    /// output — not the raw assembly-frame list).</param>
+    /// <param name="bodyFrameParts">CoM-relative, body-frame part poses.</param>
+    /// <param name="dragCubesByPartName">The join built by <see cref="VesselAeroSampler.ResolveByPartName"/>.</param>
+    /// <param name="vesselPhysics"><c>Physics.cfg</c> scalars/curves (also supplies <c>angularDragMultiplier</c>).</param>
+    /// <param name="momentOfInertia">Scalar moment of inertia (<see cref="Physics.MomentOfInertia"/>).</param>
+    /// <param name="controlTorque">Control contribution, e.g. from <see cref="FlightControls.ControlTorque"/>.</param>
+    /// <param name="thrustDirectionOverride">
+    /// When set, replaces both <see cref="SimpleThruster.ThrustDirection"/> and the attitude-derived
+    /// un-gimballed-engine direction — callers that want to bypass attitude entirely for thrust
+    /// aiming (e.g. tests) can still do so.
+    /// </param>
+    public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration, AttitudeState Attitude)
+        StepWithAttitude(
+            PhysicsState state,
+            ResourceInventory inventory,
+            double mu,
+            double deltaTime,
+            AttitudeState attitude,
+            IReadOnlyList<CraftAssemblyPart> bodyFrameParts,
+            IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+            PhysicsConfig vesselPhysics,
+            double momentOfInertia,
+            Vec3 controlTorque,
+            SimpleThruster? thruster = null,
+            bool firing = false,
+            AtmosphereSource? atmosphere = null,
+            ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+            double throttle = 1.0,
+            Vec3? thrustDirectionOverride = null)
+    {
+        Guard.ThrowIfNull(inventory);
+        Guard.ThrowIfNull(bodyFrameParts);
+        Guard.ThrowIfNull(dragCubesByPartName);
+        Guard.ThrowIfNull(vesselPhysics);
+        if (mu < 0)
+            throw new ArgumentOutOfRangeException(nameof(mu), "μ must be ≥ 0 (0 disables gravity).");
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        if (throttle < 0 || throttle > 1)
+            throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
+        if (deltaTime == 0)
+            return (state, inventory, Vec3.Zero, attitude);
+
+        var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
+
+        var applied = firing ? throttle : 0.0;
+        if (thruster is null || applied == 0)
+        {
+            var mass = inventory.TotalMass;
+            var aExtra = SampleExtraVesselAero(
+                state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
+                bodyFrameParts, dragCubesByPartName, vesselPhysics);
+            var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
+                state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
+                vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
+                vesselPhysics);
+            return (coast, inventory, aExtra, newAttitude);
+        }
+
+        return StepWithThrusterAttitude(
+            state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
+            vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction);
     }
 
     /// <summary>
@@ -177,6 +282,130 @@ public static class PoweredPhysics
             afterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile);
         afterCoast = afterCoast with { Mass = invAfter.TotalMass };
         return (afterCoast, invAfter, aCoast);
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="StepWithThruster"/>'s split-burn structure (kept as a separate method
+    /// rather than further parameterizing <see cref="StepWithThruster"/>, so the flat-<c>AeroProfile</c>
+    /// call path and this per-part-aero one stay textually independent — see the type's remarks on
+    /// double-counting) but advances via <see cref="PhysicsIntegrator.StepWithAttitude"/> so attitude
+    /// and per-part aero apply through both the burn and coast-remainder segments.
+    /// </summary>
+    private static (PhysicsState, ResourceInventory, Vec3, AttitudeState) StepWithThrusterAttitude(
+        PhysicsState state,
+        ResourceInventory inventory,
+        double mu,
+        double deltaTime,
+        SimpleThruster thruster,
+        AttitudeState attitude,
+        IReadOnlyList<CraftAssemblyPart> bodyFrameParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        PhysicsConfig vesselPhysics,
+        double momentOfInertia,
+        Vec3 controlTorque,
+        AtmosphereSource? atmosphere,
+        ResourceFlowMode flowMode,
+        double throttle,
+        Vec3? thrustDirectionOverride)
+    {
+        var tankIdx = inventory.IndexOf(thruster.PropellantName);
+        if (tankIdx < 0)
+            throw new InvalidOperationException($"No tank for propellant '{thruster.PropellantName}'.");
+
+        var density = inventory.Tanks[tankIdx].Definition.Density;
+        if (density <= 0)
+            throw new InvalidOperationException(
+                $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
+
+        var propMassAvailable = inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
+        if (propMassAvailable <= 0)
+        {
+            var mass = inventory.TotalMass;
+            var aEmpty = SampleExtraVesselAero(
+                state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
+                bodyFrameParts, dragCubesByPartName, vesselPhysics);
+            var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
+                state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
+                vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
+                vesselPhysics);
+            return (coast, inventory, aEmpty, newAttitude);
+        }
+
+        var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
+        var tFireMax = propMassAvailable / mDot;
+        var tFire = System.Math.Min(deltaTime, tFireMax);
+
+        var mass0 = inventory.TotalMass;
+        var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
+        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aBurn = SampleExtraVesselAero(
+            state.Position, state.Velocity, mass0, aThrust, attitude, atmosphere,
+            bodyFrameParts, dragCubesByPartName, vesselPhysics);
+
+        // Burn segment
+        var (afterBurnState, attitudeAfterBurn) = PhysicsIntegrator.StepWithAttitude(
+            state, attitude, mu, tFire, mass0, aThrust, controlTorque, momentOfInertia,
+            vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
+            vesselPhysics);
+
+        var propMassBurned = mDot * tFire;
+        var unitsBurned = propMassBurned / density;
+        var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
+
+        afterBurnState = afterBurnState with { Mass = invAfter.TotalMass };
+
+        if (tFire >= deltaTime)
+            return (afterBurnState, invAfter, aBurn, attitudeAfterBurn);
+
+        // Coast remainder after empty
+        var coastDt = deltaTime - tFire;
+        var aCoast = SampleExtraVesselAero(
+            afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, Vec3.Zero,
+            attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics);
+        var (afterCoastState, attitudeAfterCoast) = PhysicsIntegrator.StepWithAttitude(
+            afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, controlTorque,
+            momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
+            dragCubesByPartName, vesselPhysics);
+        afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };
+        return (afterCoastState, invAfter, aCoast, attitudeAfterCoast);
+    }
+
+    /// <summary>
+    /// <c>a_thrust + a_aero</c> (per-part <see cref="VesselAeroSampler"/>, not the flat
+    /// <see cref="AeroProfile"/>) at a sample state — the <see cref="StepWithAttitude"/> analogue of
+    /// <see cref="SampleExtra"/>, for the same handoff/coast-reporting purpose. <paramref name="velocity"/>
+    /// is WORLD frame (<see cref="PhysicsState"/>'s own convention); see
+    /// <see cref="PhysicsIntegrator.StepWithAttitude"/>'s remarks for why it must be rotated into BODY
+    /// frame — and <see cref="VesselAeroSampler.Sample"/> called with <see cref="Quat.Identity"/>, not
+    /// <paramref name="attitude"/>.<c>Orientation</c> — before it shares one frame with
+    /// <paramref name="bodyFrameParts"/>.
+    /// </summary>
+    private static Vec3 SampleExtraVesselAero(
+        Vec3 position,
+        Vec3 velocity,
+        double mass,
+        Vec3 thrustAcceleration,
+        AttitudeState attitude,
+        AtmosphereSource? atmosphere,
+        IReadOnlyList<CraftAssemblyPart> bodyFrameParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        PhysicsConfig vesselPhysics)
+    {
+        var a = thrustAcceleration;
+        if (atmosphere is not { } atm)
+            return a;
+
+        var altitude = atm.Altitude(position.Magnitude);
+        var density = atm.SampleAltitude(altitude).Density;
+        var speed = velocity.Magnitude;
+        if (density <= 0 || speed == 0)
+            return a;
+
+        var mach = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
+        var velocityBody = attitude.Orientation.Inverse.Rotate(velocity);
+        var result = VesselAeroSampler.Sample(
+            Quat.Identity, velocityBody, mach, density, bodyFrameParts, dragCubesByPartName, vesselPhysics);
+        return a + attitude.Orientation.Rotate(result.NetForce) / mass;
     }
 
     /// <summary><c>a_thrust + a_drag</c> at a sample state (handoff / coast reporting).</summary>

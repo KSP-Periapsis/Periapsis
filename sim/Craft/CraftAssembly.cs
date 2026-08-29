@@ -27,6 +27,7 @@ public sealed class CraftAssembly
         Parts = parts ?? throw new ArgumentNullException(nameof(parts));
         CentreOfMass = centreOfMass;
         UnresolvedLinks = unresolvedLinks ?? Array.Empty<string>();
+        AftClearance = AftClearanceFromCentreOfMass(Parts, CentreOfMass);
     }
 
     /// <summary>Index of the first PART (document order); treated as root for bookkeeping.</summary>
@@ -44,12 +45,60 @@ public sealed class CraftAssembly
     public IReadOnlyList<string> UnresolvedLinks { get; }
 
     /// <summary>
+    /// Distance, along the assembly's own nose axis (assembly +Y, per
+    /// <see cref="AssemblyToBodyBasis"/>), from <see cref="CentreOfMass"/> back to the aft-most
+    /// (lowest-Y, engine-end) part origin. See <see cref="AftClearanceFromCentreOfMass"/> for the
+    /// formula and the approximation it makes.
+    /// </summary>
+    public double AftClearance { get; }
+
+    /// <summary>
     /// Build assembly from craft file poses. Catalogue optional (masses null when absent).
     /// Missing pos → origin; missing/invalid rot → identity (0,0,0,1).
     /// </summary>
+    /// <param name="resourceDensities">
+    /// Resource name → density (kg/unit), the same map already threaded through
+    /// <c>CraftSpawn</c>/<c>DemoFreePlaySession</c>/<c>tools/Headless</c> and consumed by
+    /// <c>CraftMassEstimate.EstimateWetMass</c>. When <c>null</c> (the default), every
+    /// <see cref="CraftAssemblyPart.Mass"/> is dry (catalogue) mass only — <b>byte-identical</b> to
+    /// this method's behaviour before this parameter existed (docs/plans/020-vessel-attitude-
+    /// dynamics-task.md, Block 7: this is a strictly additive, opt-in change).
+    /// <para>
+    /// When non-null (including an empty dictionary — see below), each part's weighted mass becomes
+    /// <c>dry mass (as above) + Σ density × amount</c> over that part instance's resources, resolved
+    /// via <see cref="CraftResourceBuilder.ResourcesForInstance"/> (instance <c>RESOURCE</c> nodes,
+    /// falling back to the catalogue definition's). This fixes both <see cref="CentreOfMass"/> (dry-
+    /// mass-only weighting pulls CoM toward dry-heavy parts like engines, away from mostly-fuel-mass
+    /// tanks) and <c>MomentOfInertia.Compute</c>, which weights by the same <c>Mass</c> field.
+    /// </para>
+    /// <para>
+    /// A resource name absent from <paramref name="resourceDensities"/> is skipped (contributes 0),
+    /// mirroring <c>CraftMassEstimate.EstimateWetMass</c> exactly — it does not fall back to
+    /// <see cref="CraftResourceBuilder.DefaultUnknownDensity"/> (that default is a
+    /// <c>CraftResourceBuilder.BuildInventory</c>-only convention, not shared here). An
+    /// <b>empty</b> dictionary therefore treats every resource as unknown and contributes zero
+    /// resource mass everywhere — i.e. it behaves exactly like dry-mass-only weighting for the
+    /// resource term, which is why "null" and "empty" both collapse to the pre-Block-7 numbers.
+    /// </para>
+    /// <para>
+    /// Edge case: a part whose catalogue mass is absent/non-positive (dry mass excluded, as today)
+    /// but whose resources resolve to a positive mass now still <em>contributes</em> to the weighted
+    /// sum, using resource mass alone — it is only excluded when its total resolvable mass (dry +
+    /// resource) is exactly zero or entirely unresolvable, matching <see cref="ComputeCom"/>'s
+    /// "positive total mass" test.
+    /// </para>
+    /// <para>
+    /// Deliberate simplification: this uses the craft's <em>full/initial</em> propellant load for a
+    /// single static wet-mass CoM — it does not attempt per-stage or time-varying CoM as propellant
+    /// drains over a flight, which would require re-deriving <c>CraftAssembly</c> per step rather
+    /// than once at spawn time (out of scope; consistent with <c>MomentOfInertia</c>'s point-mass
+    /// simplification elsewhere in this plan).
+    /// </para>
+    /// </param>
     public static CraftAssembly Build(
         CraftDocument craft,
-        IReadOnlyDictionary<string, PartDefinition>? catalogue = null)
+        IReadOnlyDictionary<string, PartDefinition>? catalogue = null,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         Guard.ThrowIfNull(craft);
         if (craft.Parts.Count == 0)
@@ -67,12 +116,23 @@ public sealed class CraftAssembly
         {
             var cp = craft.Parts[i];
             var pose = ReadPose(cp);
-            double? mass = null;
-            if (catalogue is not null
-                && catalogue.TryGetValue(cp.GetPartName(), out var def)
-                && def.Mass is double m
-                && m > 0)
-                mass = m;
+
+            PartDefinition? def = null;
+            double? dryMass = null;
+            if (catalogue is not null && catalogue.TryGetValue(cp.GetPartName(), out var foundDef))
+            {
+                def = foundDef;
+                if (foundDef.Mass is double m && m > 0)
+                    dryMass = m;
+            }
+
+            double? mass = dryMass;
+            if (resourceDensities is not null)
+            {
+                var resourceMass = ResourceMassForPart(cp, def, resourceDensities);
+                var total = (dryMass ?? 0) + resourceMass;
+                mass = total > 0 ? total : null;
+            }
 
             parts.Add(new CraftAssemblyPart(cp.PartValue, cp.GetPartName(), pose, mass));
 
@@ -87,8 +147,33 @@ public sealed class CraftAssembly
         return new CraftAssembly(rootIndex: 0, parts, com, unresolved);
     }
 
-    public static CraftAssembly Build(CraftDocument craft, PartCatalogue catalogue) =>
-        Build(craft, catalogue.ByName);
+    public static CraftAssembly Build(
+        CraftDocument craft,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities = null) =>
+        Build(craft, catalogue.ByName, resourceDensities);
+
+    /// <summary>
+    /// Sum <c>density × amount</c> over a craft part instance's resources (instance <c>RESOURCE</c>
+    /// nodes, falling back to <paramref name="definition"/>'s when absent — see
+    /// <see cref="CraftResourceBuilder.ResourcesForInstance"/>). A resource name not present in
+    /// <paramref name="resourceDensities"/> is skipped (contributes 0), mirroring
+    /// <c>CraftMassEstimate.EstimateWetMass</c> exactly rather than
+    /// <see cref="CraftResourceBuilder.DefaultUnknownDensity"/>.
+    /// </summary>
+    private static double ResourceMassForPart(
+        CraftPart craftPart,
+        PartDefinition? definition,
+        IReadOnlyDictionary<string, double> resourceDensities)
+    {
+        double resourceMass = 0;
+        foreach (var spec in CraftResourceBuilder.ResourcesForInstance(craftPart, definition))
+        {
+            if (resourceDensities.TryGetValue(spec.Name, out var density) && density > 0 && spec.Amount > 0)
+                resourceMass += density * spec.Amount;
+        }
+        return resourceMass;
+    }
 
     private static Pose ReadPose(CraftPart part)
     {
@@ -105,6 +190,81 @@ public sealed class CraftAssembly
             rot = Quat.Identity;
 
         return new Pose(pos, rot);
+    }
+
+    /// <summary>
+    /// Rebase a part list so every <see cref="CraftAssemblyPart.LocalPose"/> position is
+    /// expressed relative to <paramref name="centreOfMass"/>, in ASSEMBLY FRAME.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="centreOfMass"/> (typically <see cref="CentreOfMass"/>, via
+    /// <see cref="ComputeCom"/>) is computed from raw assembly-frame
+    /// <see cref="CraftAssemblyPart.LocalPose"/> positions, before any change of basis. This
+    /// method must run on that same assembly-frame data — subtracting a position expressed in
+    /// one frame from a CoM expressed in another produces a plausible-looking but wrong pivot,
+    /// with no runtime error to catch it. Callers that need vessel-body-frame output (e.g.
+    /// <c>Periapsis.Sim.Presentation.SimPresentationAdapter.BuildRenderParts</c>) must call this
+    /// method first and apply <see cref="AssemblyToBodyPose"/> to the rebased list afterwards,
+    /// not the reverse.
+    /// Only the position component changes; <see cref="Pose.Rotation"/> is untouched — a part's
+    /// orientation does not depend on where the assembly's origin sits.
+    /// </remarks>
+    /// <param name="parts">Assembly-frame parts (e.g. <see cref="Parts"/>).</param>
+    /// <param name="centreOfMass">Assembly-frame centre of mass to rebase against.</param>
+    /// <returns>A new list with each part's position shifted by <c>-centreOfMass</c>.</returns>
+    public static IReadOnlyList<CraftAssemblyPart> RebaseToCentreOfMass(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 centreOfMass)
+    {
+        Guard.ThrowIfNull(parts);
+
+        var rebased = new List<CraftAssemblyPart>(parts.Count);
+        foreach (var p in parts)
+        {
+            var rebasedPose = new Pose(p.LocalPose.Position - centreOfMass, p.LocalPose.Rotation);
+            rebased.Add(new CraftAssemblyPart(p.PartInstanceId, p.PartName, rebasedPose, p.Mass));
+        }
+        return rebased;
+    }
+
+    /// <summary>
+    /// Distance, along the assembly's own nose axis (assembly +Y, per
+    /// <see cref="AssemblyToBodyBasis"/>), from <paramref name="centreOfMass"/> back to the
+    /// aft-most (lowest-Y, engine-end) part origin. Used by <c>CraftSpawn.ToSurface</c>
+    /// (docs/plans/020-vessel-attitude-dynamics-task.md, Block 6) to correct pad placement so the
+    /// craft's aft end — not its centre of mass — sits at the intended ground-clearance point.
+    /// </summary>
+    /// <remarks>
+    /// Point-mass-origin approximation: this uses each <see cref="CraftAssemblyPart.LocalPose"/>
+    /// position, not real mesh/collider bounds — <c>sim</c>/<c>data</c> has no mesh geometry to
+    /// measure against, unlike Unity's renderer-bounds-based ground offset
+    /// (<c>PartVesselRenderer.ComputeGroundOffset</c>). This is a deliberate, documented
+    /// simplification, in the same spirit as <c>MomentOfInertia</c>'s point-mass moment-of-inertia
+    /// approximation — not a precision claim.
+    /// Computed in ASSEMBLY frame (the same frame <see cref="ComputeCom"/> operates in) — do NOT
+    /// convert to body frame first; the caller only ever consumes this as a scalar length along an
+    /// already-established world direction, so no frame conversion is needed downstream either.
+    /// </remarks>
+    /// <param name="parts">Assembly-frame parts (e.g. <see cref="Parts"/>).</param>
+    /// <param name="centreOfMass">Assembly-frame centre of mass (e.g. <see cref="CentreOfMass"/>).</param>
+    /// <returns>
+    /// <c>centreOfMass.Y - min(part.LocalPose.Position.Y)</c> over all parts; 0 when
+    /// <paramref name="parts"/> is empty.
+    /// </returns>
+    public static double AftClearanceFromCentreOfMass(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 centreOfMass)
+    {
+        Guard.ThrowIfNull(parts);
+        if (parts.Count == 0)
+            return 0;
+
+        var minY = double.PositiveInfinity;
+        foreach (var p in parts)
+            if (p.LocalPose.Position.Y < minY)
+                minY = p.LocalPose.Position.Y;
+
+        return centreOfMass.Y - minY;
     }
 
     // --- Assembly frame → vessel body frame mapping ---

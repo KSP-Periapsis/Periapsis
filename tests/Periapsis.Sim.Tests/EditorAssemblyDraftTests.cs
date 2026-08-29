@@ -578,15 +578,21 @@ public class EditorAssemblyDraftTests
         Assert.NotNull(frame.Vessels[0].PartNames);
         Assert.Equal(2, frame.Vessels[0].PartNames!.Count);
 
-        // Assembly (0,2,0) → vessel-body (0,0,2), same assembly→body mapping used everywhere
-        // else (docs/09 §1.1.1): +Y assembly (stack/nose) becomes +Z body (forward/nose).
+        // Assembly (0,2,0) → vessel-body (0,0,2) is the raw assembly→body mapping (docs/09
+        // §1.1.1: +Y assembly stack/nose becomes +Z body forward/nose), but Block 1
+        // (docs/plans/020-vessel-attitude-dynamics.md) rebases every part to the assembly's
+        // mass-weighted centre of mass first: root mass 1.0 at Y=0, child mass 2.0 at Y=2,
+        // CoM.Y = (0*1 + 2*2)/3 = 4/3. Root rebases to Y=-4/3, child to Y=2/3, then both map
+        // to body +Z.
+        const double comY = 4.0 / 3.0;
+
         Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.X, precision: 9);
         Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(-comY, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Z, precision: 9);
 
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.X, precision: 9);
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(2, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(2 - comY, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 9);
     }
 
     [Fact]

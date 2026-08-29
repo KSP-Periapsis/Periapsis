@@ -1,0 +1,229 @@
+using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Aero;
+
+/// <summary>
+/// Net aerodynamic force and torque about a vessel's centre of mass, in newtons / N·m.
+/// </summary>
+public readonly record struct VesselAeroResult(Vec3 NetForce, Vec3 NetTorque)
+{
+    /// <summary>The zero result — no parts contributed (e.g. zero airspeed or vacuum).</summary>
+    public static VesselAeroResult Zero => new(Vec3.Zero, Vec3.Zero);
+}
+
+/// <summary>
+/// Aggregates every part's <see cref="DragCubeSampler"/> contribution (docs/plans/019) into one
+/// net vessel-level force and torque about the centre of mass (docs/plans/020 Block 3).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The part-name↔drag-cube-url join (the plan's flagged risk).</b>
+/// <see cref="DragCubeSet"/>/<see cref="PartDragCubes"/> (<c>data/Parts/DragCubeSet.cs</c>) key parts by
+/// the full catalogue <c>url</c> as written in <c>PartDatabase.cfg</c>, e.g.
+/// <c>Squad/Parts/Command/mk1pod_v2/mk1Pod_v2/mk1pod_v2</c>. <see cref="CraftAssemblyPart.PartName"/>
+/// (via <c>CraftDocument.GetPartName()</c>) is the short, instance-id-stripped, dot-normalized name from
+/// the <c>.craft</c> file, e.g. <c>mk1pod_v2</c>. Nothing in the codebase already joins these two id
+/// spaces — <c>019</c> never needed to, since <see cref="DragCubeSampler"/> takes an already-resolved
+/// <see cref="DragCube"/> from its caller.
+/// </para>
+/// <para>
+/// <b>The join this type adopts, confirmed against the reference install, not invented:</b> a
+/// <c>PART</c> node's <c>url</c> value is a slash-separated path whose <i>last segment</i> is exactly
+/// that part's own <c>name</c> key (the same id <see cref="PartCatalogue"/> and
+/// <c>CraftDocument.GetPartName()</c> both key on). Checked directly against the reference install's
+/// <c>PartDatabase.cfg</c> and the matching part <c>.cfg</c> files:
+/// </para>
+/// <list type="bullet">
+///   <item><description><c>.../Command/mk1pod_v2/mk1Pod_v2/mk1pod_v2</c> → last segment
+///   <c>mk1pod_v2</c>; <c>mk1Pod_v2.cfg</c> has <c>name = mk1pod_v2</c>.</description></item>
+///   <item><description><c>.../10CSolarPanels/SP-10C/solarPanelSP10C</c> (the plan's own worked
+///   example, including the file's brace-malformation recovery) → last segment
+///   <c>solarPanelSP10C</c>; <c>SP-10C.cfg</c> has <c>name = solarPanelSP10C</c>.</description></item>
+///   <item><description><c>.../aerodynamicNoseCone/aerodynamicNoseCone/noseCone</c> → last segment
+///   <c>noseCone</c>; <c>aerodynamicNoseCone.cfg</c> has <c>name = noseCone</c> (the directory name and
+///   the part's own <c>name</c> key are independent; only the url's <i>last</i> segment is the join
+///   key).</description></item>
+/// </list>
+/// <para>
+/// <see cref="ResolveByPartName"/> builds the join once (last <c>url</c> segment, dots normalized to
+/// underscores the same way <see cref="PartCatalogue"/> and <c>GetPartName()</c> already do, so casing/
+/// separator conventions agree on both sides) into a dictionary keyed exactly like
+/// <see cref="CraftAssemblyPart.PartName"/>, so <see cref="Sample"/> itself is a plain dictionary lookup
+/// per part rather than re-deriving the join every physics step. <c>VesselAeroSamplerTests</c> (in
+/// <c>Periapsis.Sim.Tests</c>) asserts a nonzero matched/total count against the real
+/// <c>PartDatabase.cfg</c>, per the project's denominator-reporting discipline.
+/// </para>
+/// <para>
+/// <b>Frame convention.</b> This function is deliberately frame-agnostic: it requires only that
+/// <paramref name="orientation"/> (the caller's <c>AttitudeState.Orientation"/>-equivalent),
+/// <paramref name="velocityRelativeToAtmosphere"/>, and every <c>comRelativeParts</c> entry's
+/// <c>LocalPose</c> already share <i>one</i> common reference frame (whichever frame the caller treats
+/// as "vessel frame" — assembly frame or vessel-body frame; <c>CraftAssembly.RebaseToCentreOfMass</c>'s
+/// own output is assembly frame and this type does not additionally apply
+/// <c>CraftAssembly.AssemblyToBodyPose</c>). Composition order mirrors the codebase's established
+/// convention for "compose a child-frame rotation onto a parent orientation"
+/// (<c>FlightControls.Integrate</c>: <c>controls.Attitude * dq</c>, and <c>AttitudeState.Integrate</c>'s
+/// own doc comment, which explicitly follows the same pattern): for a part whose own
+/// <c>LocalPose.Rotation</c> maps a part-local vector into the frame each part pose is expressed in,
+/// <c>orientation * part.LocalPose.Rotation</c> maps a part-local vector all the way into that same
+/// "vessel frame" (apply the part's own rotation first, then the vessel's). This composed quaternion's
+/// <see cref="Quat.Inverse"/> is therefore what maps the vessel-frame velocity into the part's own frame,
+/// and the composed quaternion itself (not its inverse) is what maps the drag cube's returned
+/// force/torque back out to vessel frame. Reconciling which concrete frame (assembly vs. body) the
+/// vessel's true <c>AttitudeState.Orientation</c> is expressed in against this frame-agnostic contract is
+/// Block 4's job (wiring into the integrator), not this block's — see the type's remarks in
+/// <c>docs/plans/020-vessel-attitude-dynamics-task.md</c> Block 3 for why this pure aggregator is kept
+/// testable in isolation from that decision.
+/// </para>
+/// <para>
+/// <b>Lifting surfaces: skipped for v1, not heuristically guessed.</b> The plan's own Block 3 asks this
+/// type to also aggregate <see cref="LiftingSurfaceSampler"/> contributions for parts carrying a
+/// <c>ModuleLiftingSurface</c>-equivalent. Grepping <c>data/Parts/PartDefinition.cs</c> and the rest of
+/// <c>data/Parts/</c> turns up no parsed module-tag field that would identify such a part (
+/// <see cref="PartDefinition"/> carries only <c>name</c>, <c>mass</c>, <c>title</c>, <c>category</c>,
+/// <c>attachRules</c>, and the opaque <c>SourceNode</c> — no per-module list is decoded). Inventing a
+/// heuristic (e.g. matching on part name substrings) was explicitly out of scope per the task doc
+/// ("document this as skipped for v1 rather than inventing a heuristic"), so this type evaluates only
+/// the drag-cube path; lifting-surface torque is a documented gap for a future block once module-tag
+/// data exists.
+/// </para>
+/// </remarks>
+public static class VesselAeroSampler
+{
+    /// <summary>
+    /// The drag-cube variant label used for every part, per the task doc's v1 simplification: real
+    /// module state (deployed/retracted, control-surface deflection, …) would select a different label,
+    /// but that mapping is <c>019</c>'s own open question, not this block's to solve.
+    /// </summary>
+    public const string DefaultDragCubeLabel = "Default";
+
+    /// <summary>
+    /// Build the part-name-keyed join described in this type's remarks: every
+    /// <see cref="PartDragCubes"/> in <paramref name="dragCubes"/>, keyed by the last <c>/</c>-separated
+    /// segment of its <see cref="PartDragCubes.Url"/> (dots normalized to underscores, matching
+    /// <see cref="PartCatalogue"/> and <c>CraftDocument.GetPartName()</c>'s own convention) instead of
+    /// the full url. First occurrence wins on a duplicate derived key, the same policy
+    /// <see cref="DragCubeSet.ByUrl"/> itself uses for duplicate urls.
+    /// </summary>
+    /// <remarks>
+    /// Call this once per loaded <see cref="DragCubeSet"/> (e.g. at craft load) and reuse the result
+    /// across physics steps — <see cref="Sample"/> takes the resolved dictionary directly rather than
+    /// rebuilding this join every step, since the plan flags per-part aero evaluation as a real per-step
+    /// cost already.
+    /// </remarks>
+    public static IReadOnlyDictionary<string, PartDragCubes> ResolveByPartName(DragCubeSet dragCubes)
+    {
+        Guard.ThrowIfNull(dragCubes);
+
+        var byPartName = new Dictionary<string, PartDragCubes>(StringComparer.Ordinal);
+        foreach (var part in dragCubes.Parts)
+        {
+            var key = UrlToPartName(part.Url);
+            if (key.Length == 0)
+                continue;
+            byPartName.TryAdd(key, part);
+        }
+
+        return byPartName;
+    }
+
+    /// <summary>
+    /// The join key this type derives from a <see cref="PartDragCubes.Url"/>: the last <c>/</c>-separated
+    /// path segment, dots normalized to underscores. Exposed so tests and callers can measure the join
+    /// independently of a full <see cref="Sample"/> call.
+    /// </summary>
+    public static string UrlToPartName(string url)
+    {
+        Guard.ThrowIfNull(url);
+        var slash = url.LastIndexOf('/');
+        var last = slash >= 0 ? url[(slash + 1)..] : url;
+        return last.Replace('.', '_');
+    }
+
+    /// <summary>
+    /// Sum every part's drag-cube force/torque into one net vessel-frame force and torque about the
+    /// centre of mass. See the type's remarks for the frame convention and the part-name join.
+    /// </summary>
+    /// <param name="orientation">
+    /// The vessel's current orientation, in whatever single frame <paramref name="comRelativeParts"/>'s
+    /// poses and <paramref name="velocityRelativeToAtmosphere"/> also share (see remarks).
+    /// </param>
+    /// <param name="velocityRelativeToAtmosphere">
+    /// The vessel's velocity relative to the local atmosphere, in the same frame as
+    /// <paramref name="orientation"/>. Magnitude is used as the drag cube evaluator's <c>speed</c>;
+    /// direction is rotated into each part's own frame.
+    /// </param>
+    /// <param name="mach">Mach number, shared by every part (uniform local atmosphere/airspeed).</param>
+    /// <param name="density">Air density, kg/m³, shared by every part.</param>
+    /// <param name="comRelativeParts">
+    /// CoM-relative part poses — the output of <see cref="CraftAssembly.RebaseToCentreOfMass"/>, not the
+    /// raw craft-frame list. A part's <see cref="CraftAssemblyPart.LocalPose"/>'s position is used
+    /// directly as the CoM-relative lever arm (no further rebase needed).
+    /// </param>
+    /// <param name="dragCubesByPartName">
+    /// The join built by <see cref="ResolveByPartName"/>, keyed like
+    /// <see cref="CraftAssemblyPart.PartName"/>. A part with no entry, or whose entry has no
+    /// <paramref name="dragCubeLabel"/> variant, contributes nothing — not an error.
+    /// </param>
+    /// <param name="physics">Global drag scalars/curves (docs/plans/019).</param>
+    /// <param name="dragCubeLabel">
+    /// The drag-cube variant label to evaluate for every part; defaults to
+    /// <see cref="DefaultDragCubeLabel"/> per the v1 simplification.
+    /// </param>
+    public static VesselAeroResult Sample(
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        double mach,
+        double density,
+        IReadOnlyList<CraftAssemblyPart> comRelativeParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        PhysicsConfig physics,
+        string dragCubeLabel = DefaultDragCubeLabel)
+    {
+        Guard.ThrowIfNull(comRelativeParts);
+        Guard.ThrowIfNull(dragCubesByPartName);
+        Guard.ThrowIfNull(physics);
+        Guard.ThrowIfNullOrWhiteSpace(dragCubeLabel);
+        if (mach < 0)
+            throw new ArgumentOutOfRangeException(nameof(mach));
+        if (density < 0)
+            throw new ArgumentOutOfRangeException(nameof(density));
+
+        var speed = velocityRelativeToAtmosphere.Magnitude;
+        if (speed == 0 || density == 0)
+            return VesselAeroResult.Zero;
+
+        var netForce = Vec3.Zero;
+        var netTorque = Vec3.Zero;
+
+        foreach (var part in comRelativeParts)
+        {
+            if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
+                continue; // No known drag cube for this part — contributes nothing, not an error.
+            if (!partCubes.ByLabel.TryGetValue(dragCubeLabel, out var cube))
+                continue; // No matching label variant for this v1 simplification.
+
+            // Maps a part-local vector all the way into "vessel frame" — part's own rotation first,
+            // then the vessel's, matching FlightControls.Integrate / AttitudeState.Integrate's
+            // established child-then-parent composition order.
+            var partToVessel = orientation * part.LocalPose.Rotation;
+
+            var velocityPartFrame = partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere);
+
+            var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density, physics);
+
+            var forceVesselFrame = partToVessel.Rotate(sample.Force);
+            var torqueVesselFrame = partToVessel.Rotate(sample.Torque);
+
+            netForce += forceVesselFrame;
+            // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
+            // subtraction needed.
+            netTorque += Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+        }
+
+        return new VesselAeroResult(netForce, netTorque);
+    }
+}

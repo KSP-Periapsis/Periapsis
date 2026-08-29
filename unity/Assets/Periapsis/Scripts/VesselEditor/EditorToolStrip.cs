@@ -17,15 +17,18 @@ namespace Periapsis.UnityIntegration
 
         private VesselEditorController _controller;
         private EditorOffsetGizmo _gizmo;
+        private EditorPreviewRenderer _preview;
         private Image _placeImage;
         private Image _moveImage;
         private Image _rotateImage;
         private Image _rerootImage;
+        private Image _debugMarkerImage;
 
         void Start()
         {
             _controller = FindFirstObjectByType<VesselEditorController>();
             _gizmo = _controller != null ? _controller.GetComponent<EditorOffsetGizmo>() : null;
+            _preview = _controller != null ? _controller.GetComponent<EditorPreviewRenderer>() : null;
             if (_controller == null)
             {
                 Debug.LogError("[Periapsis] EditorToolStrip: VesselEditorController not found.");
@@ -80,6 +83,16 @@ namespace Periapsis.UnityIntegration
 
             var clearImage = AddButton(panel.transform, "Clear", delegate { ClearDraft(); });
             clearImage.color = new Color(0.45f, 0.25f, 0.25f, 1f);
+
+            // Block 9: CoM/CoT debug marker toggle (same yellow/cyan markers Block 8 added to the
+            // flight scene, ported here behind a toolstrip button instead of a keypress).
+            _debugMarkerImage = AddButton(panel.transform, "CoM/CoT", delegate { ToggleDebugMarkers(); });
+        }
+
+        private void ToggleDebugMarkers()
+        {
+            if (_preview != null)
+                _preview.ToggleDebugMarkers();
         }
 
         private void SetTool(EditorHangarTool tool)
@@ -109,6 +122,9 @@ namespace Periapsis.UnityIntegration
             SetHighlight(_placeImage, tool == EditorHangarTool.Place);
             SetHighlight(_moveImage, tool == EditorHangarTool.Move);
             SetHighlight(_rotateImage, tool == EditorHangarTool.Rotate);
+            // Block 10: the CoM/CoT button was never wired into the highlight logic above, so it
+            // always looked identical regardless of state (indistinguishable from disabled).
+            SetHighlight(_debugMarkerImage, _preview != null && _preview.DebugMarkersVisible);
         }
 
         private static Image AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)

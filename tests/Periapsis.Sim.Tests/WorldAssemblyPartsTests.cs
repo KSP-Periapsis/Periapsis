@@ -80,17 +80,21 @@ public class WorldAssemblyPartsTests
         Assert.NotNull(frame.Vessels[0].Parts);
         Assert.Equal(2, frame.Vessels[0].Parts!.Count);
 
-        // First part at origin
+        // CoM-relative rendering (Block 1, docs/plans/020-vessel-attitude-dynamics.md): parts are
+        // rebased to the assembly's mass-weighted centre of mass before the assembly→body change
+        // of basis, so neither part sits at the origin any more. CoM.Y = (0*1 + 2*2)/3 = 4/3;
+        // core rebases to assembly Y = -4/3, tank to assembly Y = 2/3. Assembly +Y → body +Z.
+        const double comY = 4.0 / 3.0;
+
         Assert.Equal("demo.probeCore", frame.Vessels[0].Parts[0].PartName);
         Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.X, precision: 9);
         Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(-comY, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Z, precision: 9);
 
-        // Second part: assembly (0,2,0) → body (0,0,2) — 2m along +Z
         Assert.Equal("demo.fuelTank", frame.Vessels[0].Parts[1].PartName);
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.X, precision: 9);
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(2, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(2 - comY, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 9);
     }
 
     [Fact]
@@ -146,10 +150,21 @@ public class WorldAssemblyPartsTests
         Assert.NotNull(frame.Vessels[0].Parts);
         Assert.Equal(2, frame.Vessels[0].Parts!.Count);
 
-        // Second part ≈ 2m along +Z (not +Y)
+        // CoM-relative rendering (Block 1): parts are rebased to the mass-weighted centre of
+        // mass, so the second part is no longer ~2m along +Z from the first — it's offset from
+        // CoM. Since Block 7 (docs/plans/020-vessel-attitude-dynamics-task.md), CraftAssembly.Build
+        // is called with resourceDensities here (DemoFreePlaySession.Create already had `densities`
+        // in scope), so the fuel tank's wet mass — not just its dry mass — is weighted:
+        // probeCore: dry 1.5 kg, no resources.
+        // fuelTank: dry 4.0 kg + 80 units LiquidFuel (30 + 50, both RESOURCE blocks on the
+        //   catalogue definition, since the craft instance has none of its own) x density 0.005
+        //   = 0.4 kg -> wet mass 4.4 kg.
+        // CoM.Y = (0*1.5 + 2*4.4) / (1.5+4.4) = 8.8/5.9, so the second part (originally at
+        // assembly Y=2) rebases to Y = 2 - 8.8/5.9, which maps to body +Z (not +Y).
+        const double comY = 8.8 / 5.9;
+        var expectedZ = 2.0 - comY;
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.X, precision: 3);
         Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Y, precision: 3);
-        Assert.True(frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z > 1.0,
-            $"Expected ~2m along +Z, got Z={frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z}");
+        Assert.Equal(expectedZ, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 6);
     }
 }

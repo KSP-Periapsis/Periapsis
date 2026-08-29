@@ -102,6 +102,7 @@ public static class Program
         var undockFraction = 0.5;
         var undockSep = 10.0;
         var useThermal = false;
+        var useAttitude = false;
         var surface = false;
         var warp = TimeWarp.DefaultRate;
         double? decoupleAt = null;
@@ -244,6 +245,9 @@ public static class Program
                     break;
                 case "--thermal":
                     useThermal = true;
+                    break;
+                case "--attitude":
+                    useAttitude = true;
                     break;
                 case "--surface":
                     surface = true;
@@ -464,6 +468,20 @@ public static class Program
             return 2;
         }
 
+        if (useAttitude && !physics)
+        {
+            Console.Error.WriteLine("error: --attitude requires --physics (rails attitude dynamics is out of scope).");
+            return 2;
+        }
+
+        if (useAttitude && string.IsNullOrWhiteSpace(contentRoots.InstallRoot))
+        {
+            Console.Error.WriteLine(
+                "error: --attitude requires --install <path> (real Physics.cfg/PartDatabase.cfg supply " +
+                "angularDragMultiplier, drag curves, and per-part drag cubes).");
+            return 2;
+        }
+
         if (surface && hasDv)
         {
             Console.Error.WriteLine(
@@ -555,7 +573,9 @@ public static class Program
             decoupleAt: decoupleAt,
             decoupleFraction: decoupleFraction,
             decoupleSep: decoupleSep,
-            nearBodyId: nearBodyId);
+            nearBodyId: nearBodyId,
+            useAttitude: useAttitude,
+            attitudeInstallRoot: contentRoots.InstallRoot);
 
         Console.Error.WriteLine($"bodies: {session.BodiesSource}");
         if (session.LoadSource is not null)
@@ -599,10 +619,24 @@ public static class Program
             var src = session.ThrusterFromModule ? "demo.engine" : "fallback";
             Console.Error.WriteLine(
                 $"physics: {atmTag} thruster={res} Isp={isp.ToString(CultureInfo.InvariantCulture)} mDot={mDot.ToString(CultureInfo.InvariantCulture)} source={src} burnSeconds={burnSeconds.ToString(CultureInfo.InvariantCulture)} flowMode={flowMode} handoff={!noHandoff}");
-            if (session.Atmosphere is not null)
+            if (session.Atmosphere is not null && !useAttitude)
             {
                 Console.Error.WriteLine(
                     $"aero: Cd={DemoDragCoefficient.ToString(CultureInfo.InvariantCulture)} A={DemoReferenceArea.ToString(CultureInfo.InvariantCulture)} (synthetic)");
+            }
+
+            if (useAttitude)
+            {
+                Console.Error.WriteLine(
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"attitude: enabled parts={session.AttitudePartCount} dragCubeMatched={session.AttitudeDragCubeMatchedCount}/{session.AttitudePartCount} momentOfInertia={session.AttitudeMomentOfInertia:G6} (per-part VesselAeroSampler drag; flat synthetic Cd*A profile not applied — see PoweredPhysics double-counting rule)"));
+                var perfMicros = session.MeasureVesselAeroSamplerMicroseconds();
+                if (perfMicros is double us)
+                {
+                    Console.Error.WriteLine(
+                        string.Create(CultureInfo.InvariantCulture,
+                            $"perf: VesselAeroSampler.Sample avg={us:F3} µs/call over {session.AttitudePartCount} parts (rough check only, not a full optimization pass)"));
+                }
             }
 
             if (useThermal)
@@ -852,6 +886,13 @@ public static class Program
               --undock-fraction F Mass fraction to new vessel (default 0.5, in (0,1))
               --undock-sep M      Radial separation of undocked vessel (default 10 m)
               --thermal           Synthetic thermal on --physics path (temp= on sample lines)
+              --attitude          Real per-part attitude dynamics (docs/plans/020): CoM torque from
+                                  VesselAeroSampler's drag cubes, moment of inertia from the loaded
+                                  craft, zero commanded control torque. Requires --physics and --install
+                                  <path> (needs real Physics.cfg/PartDatabase.cfg); disables the flat
+                                  synthetic Cd*A aero path for this vessel (mutually exclusive — see
+                                  PoweredPhysics's double-counting remarks). Adds fwd=/omega= to sample
+                                  lines and prints a one-off VesselAeroSampler.Sample perf number.
               --surface           Free-play pad spawn (R+2 m, v≈0); ignores --alt for radius
               --warp RATE         Rails free-play time warp: sim Δt = dt×RATE (default 1; ≥1, ≤1e6)
               --decouple-at UT    Free-play split primary into debris vessel (no prior dock; rails)
@@ -949,6 +990,12 @@ public sealed class HeadlessSession
     private readonly double _decoupleFraction;
     private readonly double _decoupleSep;
     private bool _decoupleSucceeded;
+    private readonly bool _attitudeEnabled;
+    private AttitudeState? _attitude;
+    private readonly IReadOnlyList<CraftAssemblyPart>? _bodyFrameParts;
+    private readonly IReadOnlyDictionary<string, PartDragCubes>? _dragCubesByPartName;
+    private readonly PhysicsConfig? _vesselPhysicsConfig;
+    private readonly double? _momentOfInertia;
 
     public HeadlessSession(
         World world,
@@ -991,7 +1038,12 @@ public sealed class HeadlessSession
         double warpRate = 1,
         double? decoupleAt = null,
         double decoupleFraction = 0.5,
-        double decoupleSep = 10)
+        double decoupleSep = 10,
+        AttitudeState? attitude = null,
+        IReadOnlyList<CraftAssemblyPart>? bodyFrameParts = null,
+        IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null,
+        PhysicsConfig? vesselPhysicsConfig = null,
+        double? momentOfInertia = null)
     {
         _world = world;
         _mu = mu;
@@ -1037,6 +1089,13 @@ public sealed class HeadlessSession
         _decoupleAt = decoupleAt;
         _decoupleFraction = decoupleFraction;
         _decoupleSep = decoupleSep;
+        _bodyFrameParts = bodyFrameParts;
+        _dragCubesByPartName = dragCubesByPartName;
+        _vesselPhysicsConfig = vesselPhysicsConfig;
+        _momentOfInertia = momentOfInertia;
+        _attitudeEnabled = attitude is not null && bodyFrameParts is not null
+            && dragCubesByPartName is not null && vesselPhysicsConfig is not null && momentOfInertia is not null;
+        _attitude = attitude;
         if (useThermal)
             _thermal = ThermalState.Create(Program.ThermalInitialTemperature);
         if (world.Vessels.Count > 0)
@@ -1068,6 +1127,71 @@ public sealed class HeadlessSession
     public bool SurfaceSpawn => _surfaceSpawn;
     public double WarpRate => _warpRate;
     public bool DecoupleSucceeded => _decoupleSucceeded;
+    /// <summary>Current rotational state (docs/plans/020) when <c>--attitude</c> is enabled; else null.</summary>
+    public AttitudeState? Attitude => _attitude;
+    public bool AttitudeEnabled => _attitudeEnabled;
+    public int? AttitudePartCount => _bodyFrameParts?.Count;
+    public double? AttitudeMomentOfInertia => _momentOfInertia;
+
+    /// <summary>
+    /// How many of this vessel's parts actually resolved a drag cube via
+    /// <see cref="VesselAeroSampler.ResolveByPartName"/>'s join — the project's denominator
+    /// discipline applied to <c>--attitude</c>: a silent zero-match join would make every part
+    /// contribute no torque without erroring, which would look like "it ran fine" while testing
+    /// nothing (docs/plans/020-vessel-attitude-dynamics-task.md Block 3's flagged risk).
+    /// </summary>
+    public int? AttitudeDragCubeMatchedCount
+    {
+        get
+        {
+            if (_bodyFrameParts is null || _dragCubesByPartName is null)
+                return null;
+
+            var matched = 0;
+            foreach (var p in _bodyFrameParts)
+            {
+                if (_dragCubesByPartName.ContainsKey(p.PartName))
+                    matched++;
+            }
+
+            return matched;
+        }
+    }
+
+    /// <summary>
+    /// Rough perf check (docs/plans/020-vessel-attitude-dynamics-task.md Block 5): times
+    /// <paramref name="iterations"/> back-to-back <see cref="VesselAeroSampler.Sample"/> calls over
+    /// this session's own loaded craft (its real part count and drag-cube join) and returns the
+    /// average wall-clock cost per call in microseconds — not a full optimization pass, just a check
+    /// that the per-step cost isn't pathological at a realistic part count. Returns null when
+    /// <c>--attitude</c> was not enabled (nothing to measure).
+    /// </summary>
+    public double? MeasureVesselAeroSamplerMicroseconds(int iterations = 2000)
+    {
+        if (!_attitudeEnabled || _bodyFrameParts is null || _dragCubesByPartName is null || _vesselPhysicsConfig is null)
+            return null;
+
+        // Arbitrary but nonzero/non-degenerate body-frame velocity — Sample's cost does not depend
+        // on the specific numbers, only on part count and the shape of the per-part join/lookup.
+        var velocity = new Vec3(0, 0, -1000.0);
+        const double mach = 0.3;
+        const double density = 1.0;
+
+        // One untimed warm-up call so JIT/tiering doesn't pollute the measured loop.
+        VesselAeroSampler.Sample(
+            Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < iterations; i++)
+        {
+            VesselAeroSampler.Sample(
+                Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig);
+        }
+        sw.Stop();
+
+        return sw.Elapsed.TotalMilliseconds * 1000.0 / iterations;
+    }
+
     public int VesselCount => _world.Vessels.Count;
     public int? PrimaryBodyId =>
         _world.Vessels.Count > 0 ? _world.Vessels[0].Vessel.DominantBodyId : null;
@@ -1143,10 +1267,16 @@ public sealed class HeadlessSession
         double? decoupleAt = null,
         double decoupleFraction = 0.5,
         double decoupleSep = 10,
-        int? nearBodyId = null)
+        int? nearBodyId = null,
+        bool useAttitude = false,
+        string? attitudeInstallRoot = null)
     {
         if (useThermal && !physicsMode)
             throw new InvalidOperationException("--thermal requires --physics.");
+        if (useAttitude && !physicsMode)
+            throw new InvalidOperationException("--attitude requires --physics.");
+        if (useAttitude && string.IsNullOrWhiteSpace(attitudeInstallRoot))
+            throw new InvalidOperationException("--attitude requires a valid install root (real Physics.cfg/PartDatabase.cfg).");
         if (physicsMode && warpRate != 1.0)
             throw new InvalidOperationException(
                 "Warp rate ≠ 1 requires rails mode (omit --physics).");
@@ -1287,6 +1417,11 @@ public sealed class HeadlessSession
         SimpleThruster? thruster = null;
         string? vesselName = null;
         var thrusterFromModule = false;
+        AttitudeState? attitude = null;
+        IReadOnlyList<CraftAssemblyPart>? bodyFrameParts = null;
+        IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null;
+        PhysicsConfig? vesselPhysicsConfig = null;
+        double? momentOfInertia = null;
 
         var craftResolved = ResolveContentPath(craftPath, "demo-craft.craft", preferDemoCraft || craftPath is not null);
         var partsResolved = ResolveContentPath(partsPath, "demo-parts.cfg", preferDemoCraft || partsPath is not null);
@@ -1371,6 +1506,39 @@ public sealed class HeadlessSession
                     flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
                         .EnterPhysics(bodies, spawn.Inventory.TotalMass);
                 }
+
+                if (useAttitude)
+                {
+                    var physicsCfgPath = Path.Combine(attitudeInstallRoot!, "Physics.cfg");
+                    var partDbPath = Path.Combine(attitudeInstallRoot!, "PartDatabase.cfg");
+                    if (!File.Exists(physicsCfgPath))
+                        throw new FileNotFoundException($"--attitude requires Physics.cfg at {physicsCfgPath}.");
+                    if (!File.Exists(partDbPath))
+                        throw new FileNotFoundException($"--attitude requires PartDatabase.cfg at {partDbPath}.");
+
+                    vesselPhysicsConfig = PhysicsConfig.ParseFile(physicsCfgPath);
+                    var dragCubeSet = DragCubeSet.ParseFile(partDbPath);
+                    dragCubesByPartName = VesselAeroSampler.ResolveByPartName(dragCubeSet);
+
+                    // Assembly-frame CoM rebase (Block 1's rule: must run on raw assembly-frame data),
+                    // then AssemblyToBodyPose per part — the same order PhysicsIntegrator.StepWithAttitude's
+                    // remarks require of bodyFrameParts (not the reverse).
+                    var assembly = CraftAssembly.Build(craft, parts, densities);
+                    momentOfInertia = MomentOfInertia.Compute(assembly.Parts, assembly.CentreOfMass);
+                    var comRelative = CraftAssembly.RebaseToCentreOfMass(assembly.Parts, assembly.CentreOfMass);
+                    var bodyParts = new List<CraftAssemblyPart>(comRelative.Count);
+                    foreach (var p in comRelative)
+                        bodyParts.Add(p with { LocalPose = CraftAssembly.AssemblyToBodyPose(p.LocalPose) });
+                    bodyFrameParts = bodyParts;
+
+                    // Orient nose toward the spawn velocity (near-zero initial angle of attack) rather
+                    // than an arbitrary identity orientation — "up" hint is radial-out.
+                    var initialPhys = flight.ActivePhysics!.Value;
+                    var forwardHint = initialPhys.Velocity.SqrMagnitude > 0 ? initialPhys.Velocity : Vec3.UnitZ;
+                    var upHint = initialPhys.Position.SqrMagnitude > 0 ? initialPhys.Position : Vec3.UnitY;
+                    var orientation = FlightControls.LookRotation(forwardHint, upHint);
+                    attitude = new AttitudeState(orientation, Vec3.Zero);
+                }
             }
 
             foreach (var w in spawn.ResourceWarnings ?? Array.Empty<string>())
@@ -1424,7 +1592,8 @@ public sealed class HeadlessSession
             burnSeconds, vesselName, atmosphere, aeroProfile, activateStageAt, stageDryDrop,
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
-            useThermal, surfaceSpawn, warpRate, decoupleAt, decoupleFraction, decoupleSep);
+            useThermal, surfaceSpawn, warpRate, decoupleAt, decoupleFraction, decoupleSep,
+            attitude, bodyFrameParts, dragCubesByPartName, vesselPhysicsConfig, momentOfInertia);
 
         // Free-play moon SOI placement (after normal spawn about --body).
         if (nearBodyId is int nearId)
@@ -1561,6 +1730,33 @@ public sealed class HeadlessSession
                     stepDt, maxStep, _bodies, _bodyPositions,
                     extraAcceleration: Vec3.Zero,
                     tryRailsHandoffWhenCoasting: false);
+            }
+            else if (_attitudeEnabled)
+            {
+                (_flight, _inventory) = _flight.AdvancePowered(
+                    stepDt,
+                    maxStep,
+                    _bodies,
+                    _bodyPositions,
+                    _inventory,
+                    _thruster,
+                    throttle: fire ? 1.0 : 0.0,
+                    tryRailsHandoffWhenCoasting: _enableHandoff,
+                    atmosphere: _atmosphere,
+                    aeroProfile: null, // mutually exclusive with per-part VesselAeroSampler drag
+                    flowMode: _flowMode,
+                    attitude: _attitude,
+                    bodyFrameParts: _bodyFrameParts,
+                    dragCubesByPartName: _dragCubesByPartName,
+                    vesselPhysics: _vesselPhysicsConfig,
+                    momentOfInertia: _momentOfInertia);
+                _attitude = _flight.Attitude;
+
+                if (fire)
+                    _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
+
+                Mass = _inventory.TotalMass;
+                StepThermal(stepDt);
             }
             else
             {
@@ -1868,6 +2064,14 @@ public sealed class HeadlessSession
         if (_thermal is ThermalState th)
             sb.AppendLine(CultureInfo.InvariantCulture, $"  temp={th.Temperature:F2}");
 
+        if (_attitude is AttitudeState att)
+        {
+            var fwd = att.Orientation.Rotate(Vec3.UnitZ);
+            sb.Append(CultureInfo.InvariantCulture,
+                $"  fwd=({fwd.X:F4},{fwd.Y:F4},{fwd.Z:F4}) omega={att.AngularVelocity.Magnitude:G6}");
+            sb.AppendLine();
+        }
+
         return sb.ToString().TrimEnd();
     }
 
@@ -1915,8 +2119,9 @@ public sealed class HeadlessSession
             var sitExtra = modeTag.StartsWith("Physics", StringComparison.Ordinal)
                 ? string.Create(CultureInfo.InvariantCulture, $" sit={sitTag}")
                 : "";
+            var attitudeStr = FormatAttitudeSuffix();
             return string.Create(CultureInfo.InvariantCulture,
-                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4}{tempStr}{sitExtra} mode={modeTag} name={_vesselName ?? "?"}");
+                $"UT={ut:F3} r={r:F1} alt={alt:F1} speed={speed:F3} mass={mass:F6} prop={prop:F4}{tempStr}{sitExtra}{attitudeStr} mode={modeTag} name={_vesselName ?? "?"}");
         }
 
         if (_world.Vessels.Count == 0)
@@ -1943,6 +2148,22 @@ public sealed class HeadlessSession
         var rel = FormatRelativeSuffix();
         return string.Create(CultureInfo.InvariantCulture,
             $"UT={_world.UniversalTime:F3} r={rr:F1} alt={aa:F1} speed={sp:F3}{massStr}{warpStr} mode=Rails sit={sit0} body={v.DominantBodyId} name={v.Name}{rel}");
+    }
+
+    /// <summary>
+    /// <c>--attitude</c> telemetry: body-frame forward vector (<c>Orientation.Rotate(+Z)</c>, the
+    /// same forward axis <see cref="FlightControls.Forward"/> uses) plus <c>|AngularVelocity|</c>
+    /// (rad/s), at the same cadence every other sample-line field already prints at. Empty string
+    /// when attitude dynamics are not enabled.
+    /// </summary>
+    public string FormatAttitudeSuffix()
+    {
+        if (_attitude is not AttitudeState att)
+            return "";
+
+        var fwd = att.Orientation.Rotate(Vec3.UnitZ);
+        return string.Create(CultureInfo.InvariantCulture,
+            $" fwd=({fwd.X:F4},{fwd.Y:F4},{fwd.Z:F4}) omega={att.AngularVelocity.Magnitude:G6}");
     }
 
     /// <summary>Distance / rel speed / phase (deg) when a second vessel is present.</summary>

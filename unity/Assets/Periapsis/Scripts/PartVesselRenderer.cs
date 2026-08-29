@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
@@ -62,20 +64,86 @@ namespace Periapsis.UnityIntegration
             new Dictionary<int, Dictionary<int, Vector2>>();
 
         /// <summary>
+        /// Block 14: vessel index → gimbal-transform-name → that transform's model-authored rest
+        /// <c>localRotation</c>, captured once in <see cref="RebuildChildren"/> right after the
+        /// clone is freshly instantiated (before <see cref="ApplyGimbalAnimation"/> has ever touched
+        /// it). Keyed by transform name rather than part index because a single part can carry more
+        /// than one gimbal node ("the twin-nozzle engine has one per nozzle" —
+        /// <c>EnginePartData.GimbalSpec</c>'s own doc comment). Used by
+        /// <see cref="ApplyGimbalAnimation"/> to COMPOSE the animated deflection onto the rest pose
+        /// instead of replacing it outright (the bug this block fixes).
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<string, Quaternion>> _gimbalRestRotations =
+            new Dictionary<int, Dictionary<string, Quaternion>>();
+
+        /// <summary>
         /// Vessel index → part index → exhaust effect component.
         /// </summary>
         private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
             new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
 
+        // ------------------------------------------------------------------
+        // Block 8: debug markers (centre of mass / centre of thrust)
+        // ------------------------------------------------------------------
+
         /// <summary>
-        /// Vessel index → ground offset (metres along the vessel-body stack axis, +Z) that
-        /// lifts the assembly so its lowest rendered geometry sits at the vessel root — the
-        /// point the sim places on the pad deck / contact radius.  Computed once per part
-        /// layout in <see cref="RebuildChildren"/>, applied every frame in
-        /// <see cref="ReposeChildren"/> and to the focus target.
+        /// Vessel index → centre-of-mass debug marker (a small sphere at the vessel root's own
+        /// local origin — trivially the true CoM, since Block 1's <c>CraftAssembly.
+        /// RebaseToCentreOfMass</c> already re-expresses every part relative to CoM). Created once
+        /// in <see cref="EnsurePartRoot"/>; never repositioned.
         /// </summary>
-        private readonly Dictionary<int, float> _verticalOffsets =
-            new Dictionary<int, float>();
+        private readonly Dictionary<int, GameObject> _comMarkers = new Dictionary<int, GameObject>();
+
+        /// <summary>
+        /// Vessel index → centre-of-thrust debug marker: a thrust-weighted average of every active
+        /// engine's thrust-application point. Repositioned in <see cref="UpdateCotMarker"/>, once per
+        /// part-layout change (the same cadence <see cref="RebuildChildren"/> itself runs at).
+        /// </summary>
+        private readonly Dictionary<int, GameObject> _cotMarkers = new Dictionary<int, GameObject>();
+
+        /// <summary>
+        /// Vessel index → each engine part's thrust transform (shared with the exhaust effect; not
+        /// re-derived) and its <c>maxThrust</c> weight, gathered in <see cref="RebuildChildren"/> and
+        /// consumed by <see cref="UpdateCotMarker"/> once children have their real poses (i.e. after
+        /// <see cref="ReposeChildren"/> has run for the frame the layout changed).
+        /// </summary>
+        private readonly Dictionary<int, List<(Transform Thrust, double MaxThrust)>> _vesselEngines =
+            new Dictionary<int, List<(Transform Thrust, double MaxThrust)>>();
+
+        /// <summary>
+        /// Vessel indices whose <see cref="_cotMarkers"/> entry currently has a meaningful position
+        /// (at least one engine with positive <c>maxThrust</c>). A vessel not in this set has its CoT
+        /// marker hidden regardless of <see cref="_debugMarkersVisible"/> — "no engines" means "no
+        /// point," not "the point is at the origin."
+        /// </summary>
+        private readonly HashSet<int> _cotAvailable = new HashSet<int>();
+
+        /// <summary>
+        /// Shared visibility flag for every vessel's CoM/CoT markers, toggled by the <c>L</c> key
+        /// (<see cref="UpdateDebugMarkerToggle"/>). Defaults to hidden — a debug overlay should not be
+        /// on by default.
+        /// </summary>
+        private bool _debugMarkersVisible;
+
+        // ------------------------------------------------------------------
+        // Block 13: pad-clipping residual (root-position correction only)
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Vessel index → Block 13 residual (raw metres, vessel-body +Z/nose axis), the gap between
+        /// the sim's part-origin approximation of the aft-most point
+        /// (<c>-RenderVesselSnapshot.AftClearanceMetres</c>) and the REAL lowest rendered mesh point
+        /// among this vessel's children (root-relative), measured once per part-layout change in
+        /// <see cref="RebuildChildren"/> via the same real-<c>mesh.bounds</c> technique the
+        /// pre-Block-12 <c>ComputeGroundOffset</c>/<c>AccumulateLowestZ</c> used.
+        ///
+        /// <para><b>This corrects ROOT's own position in <see cref="PoseRoot"/>, never a child's</b>
+        /// — unlike the removed Block-12 mechanism, which shifted every child's local Z while root
+        /// (the actual rotation pivot) stayed put, decoupling rotation from true CoM (Block 12's Bug
+        /// A). Shifting root instead moves the whole rigid mesh — true CoM included — together as
+        /// one unit, so "root = true CoM, rotation pivots there" still holds exactly.</para>
+        /// </summary>
+        private readonly Dictionary<int, double> _groundResidualsMetres = new Dictionary<int, double>();
 
         void Awake()
         {
@@ -95,7 +163,32 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
+            UpdateDebugMarkerToggle();
             UpdateVessels(frame);
+        }
+
+        /// <summary>
+        /// Block 8: the <c>L</c> key toggles both marker kinds' visibility together, across every
+        /// vessel. Matches the <c>Keyboard.current</c>/<c>wasPressedThisFrame</c> pattern already used
+        /// in <c>DemoFreePlayHost.ApplyFlightInput</c>/<c>HandleWarpKeys</c>.
+        /// </summary>
+        private void UpdateDebugMarkerToggle()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null || !keyboard.lKey.wasPressedThisFrame)
+                return;
+
+            _debugMarkersVisible = !_debugMarkersVisible;
+            foreach (var kv in _comMarkers)
+            {
+                if (kv.Value != null)
+                    kv.Value.SetActive(_debugMarkersVisible);
+            }
+            foreach (var kv in _cotMarkers)
+            {
+                if (kv.Value != null)
+                    kv.Value.SetActive(_debugMarkersVisible && _cotAvailable.Contains(kv.Key));
+            }
         }
 
         private void UpdateVessels(RenderFrameSnapshot frame)
@@ -129,16 +222,26 @@ namespace Periapsis.UnityIntegration
                     ? ComputePartsSignature(vessel.Parts)
                     : ComputeNamesSignature(vessel.PartNames);
 
+                var layoutChanged = false;
                 if (!_vesselSignatures.TryGetValue(i, out var prevSig) || prevSig != signature)
                 {
                     RebuildChildren(i, vessel, registry, hasParts);
                     _vesselSignatures[i] = signature;
+                    layoutChanged = true;
                 }
 
                 // Repose children every frame (positions/rotations from sim)
                 if (hasParts)
                 {
                     ReposeChildren(i, vessel);
+                }
+
+                // Block 8: CoT depends on engines' repose'd (post-ReposeChildren) transforms, so it
+                // runs here rather than inside RebuildChildren itself — same per-layout-change
+                // cadence, just after this frame's children have their real poses.
+                if (layoutChanged)
+                {
+                    UpdateCotMarker(i);
                 }
 
                 // Pose root and apply visuals
@@ -176,8 +279,52 @@ namespace Periapsis.UnityIntegration
             VesselDisplay.EnsureMapIcon(root.transform);
             FocusTarget.EnsureOn(root, bodyId: -1, vesselIndex: i);
 
+            // Block 8: debug markers. CoM sits at the root's own local origin (trivial, see
+            // _comMarkers' doc comment); CoT starts hidden until UpdateCotMarker positions it (or
+            // leaves it hidden if the vessel has no engines). Colors are plain names, not the
+            // original game's own marker terminology/iconography (format-docs/06-terminology.md).
+            var comMarker = CreateDebugMarker(root.transform, "DebugMarker_CoM", Color.yellow);
+            comMarker.transform.localPosition = Vector3.zero;
+            comMarker.SetActive(_debugMarkersVisible);
+            _comMarkers[i] = comMarker;
+
+            var cotMarker = CreateDebugMarker(root.transform, "DebugMarker_CoT", Color.cyan);
+            cotMarker.SetActive(false);
+            _cotMarkers[i] = cotMarker;
+
             _vesselRoots[i] = root;
             _placeholderVessels.Remove(i);
+        }
+
+        /// <summary>
+        /// A small, clearly-visible sphere primitive used for a debug marker — matches the sphere
+        /// primitive + plain-color-material + stripped-collider pattern already used for placeholder
+        /// visuals in <see cref="VesselDisplay"/> (<c>CreatePlaceholder</c>, <c>EnsureMapIcon</c>).
+        /// </summary>
+        private static GameObject CreateDebugMarker(Transform parent, string name, Color color)
+        {
+            var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            marker.name = name;
+            marker.transform.SetParent(parent, false);
+            marker.transform.localScale = Vector3.one * 0.4f;
+            var r = marker.GetComponent<Renderer>();
+            if (r != null)
+            {
+                // Block 10: use the always-on-top debug-marker shader (ZTest Always) instead of
+                // the sphere's default opaque material, so the marker stays visible when it sits
+                // inside solid part geometry (e.g. a CoM inside a fuel tank's interior).
+                var shader = Shader.Find("Periapsis/DebugMarker");
+                var mat = new Material(shader != null ? shader : Shader.Find("Standard"));
+                if (shader != null)
+                    mat.SetColor("_Color", color);
+                else
+                    mat.color = color;
+                r.material = mat;
+            }
+            var c = marker.GetComponent<Collider>();
+            if (c != null)
+                Destroy(c);
+            return marker;
         }
 
         /// <summary>
@@ -234,8 +381,13 @@ namespace Periapsis.UnityIntegration
             // Clean up Block 6/7/8 tracking state
             _vesselPartDefs.Remove(i);
             _gimbalState.Remove(i);
+            _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
-            _verticalOffsets.Remove(i);
+            _comMarkers.Remove(i);
+            _cotMarkers.Remove(i);
+            _vesselEngines.Remove(i);
+            _cotAvailable.Remove(i);
+            _groundResidualsMetres.Remove(i);
         }
 
         // ------------------------------------------------------------------
@@ -263,11 +415,12 @@ namespace Periapsis.UnityIntegration
                 _vesselChildren[i] = oldChildren;
             }
 
-            // Clear per-vessel tracking state (Block 6/7/8)
+            // Clear per-vessel tracking state (Block 6/7/8/14)
             _vesselPartDefs.Remove(i);
             _gimbalState.Remove(i);
+            _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
-            _verticalOffsets.Remove(i);
+            _vesselEngines.Remove(i);
 
             var root = _vesselRoots.TryGetValue(i, out var r) ? r.transform : null;
 
@@ -275,6 +428,10 @@ namespace Periapsis.UnityIntegration
             var partDefs = new Dictionary<int, PartDefinition>();
             var gimbalAngles = new Dictionary<int, Vector2>();
             var exhaustMap = new Dictionary<int, EngineExhaustEffect>();
+            // Block 14: gimbal-transform-name → rest localRotation, captured fresh below.
+            var gimbalRestRotations = new Dictionary<string, Quaternion>();
+            // Block 8: (thrust transform, maxThrust) per engine part, for the CoT marker.
+            var engines = new List<(Transform Thrust, double MaxThrust)>();
 
             if (hasParts && vessel.Parts != null)
             {
@@ -299,7 +456,8 @@ namespace Periapsis.UnityIntegration
                     // Block 7: initialise gimbal state
                     gimbalAngles[p] = Vector2.zero;
 
-                    // Block 8: exhaust effect
+                    // Block 8: exhaust effect + CoT weight (same thrust transform, reused — not
+                    // re-derived — for the centre-of-thrust debug marker).
                     if (partDef != null && HasEngineModule(partDef))
                     {
                         var thrustT = FindThrustTransform(clone, partDef);
@@ -309,6 +467,29 @@ namespace Periapsis.UnityIntegration
                             var effect = EngineExhaustEffect.Create(thrustT, color);
                             if (effect != null)
                                 exhaustMap[p] = effect;
+
+                            var maxThrust = GetMaxThrust(partDef);
+                            if (maxThrust > 0)
+                                engines.Add((thrustT, maxThrust));
+                        }
+
+                        // Block 14: capture each gimbal transform's rest localRotation now, while
+                        // the clone is still freshly instantiated and untouched by
+                        // ApplyGimbalAnimation. A part can carry more than one gimbal node (e.g. a
+                        // twin-nozzle engine), so key by transform name rather than part index.
+                        if (EnginePartData.TryParseGimbal(partDef, out var gimbalSpecs))
+                        {
+                            foreach (var gimbalSpec in gimbalSpecs)
+                            {
+                                if (string.IsNullOrEmpty(gimbalSpec.GimbalTransformName))
+                                    continue;
+                                if (gimbalRestRotations.ContainsKey(gimbalSpec.GimbalTransformName))
+                                    continue;
+
+                                var gimbalT = FindChildInHierarchy(clone.transform, gimbalSpec.GimbalTransformName);
+                                if (gimbalT != null)
+                                    gimbalRestRotations[gimbalSpec.GimbalTransformName] = gimbalT.localRotation;
+                            }
                         }
                     }
                 }
@@ -334,19 +515,39 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
-            // Compute the ground offset ONCE (not every frame).  This lifts the craft so
-            // its lowest rendered point sits at the root, which BodyRenderer.TryPlaceOnBody
-            // puts on the pad deck / contact radius.  Runs after the loop above so the
-            // shroud meshes ApplyShroudVisibility hid are already excluded.
-            var groundOffset = hasParts
-                ? ComputeGroundOffset(oldChildren, vessel.Parts)
-                : 0f;
-            _verticalOffsets[i] = groundOffset;
+            // Block 12 (Bug A): the render-time "ground offset" this block used to compute here
+            // (lifting every part's local Z so the mesh's lowest point sat at the root) was correct
+            // only while root was an arbitrary placement point unrelated to the craft's own mass
+            // distribution. Since Block 6, root IS the true centre of mass (CraftSpawn.ToSurface's
+            // AftClearance correction places the tracked point there), so this per-frame shift
+            // would drag the true CoM away from root by a fixed, non-CoM-aware amount — exactly
+            // undoing the point of the CoM-anchored rotation this plan exists to deliver. Removed;
+            // see PartVesselRenderer's git history (and docs/plans/020-vessel-attitude-dynamics-
+            // task.md, Block 12) for ComputeGroundOffset/_verticalOffsets, which this change makes
+            // entirely dead code (nothing else in this file reads a part's rendered ground offset).
+
+            // Block 13: measure the REAL lowest rendered local Z (root-relative), using the same
+            // actual-mesh-bounds technique the deleted ComputeGroundOffset/AccumulateLowestZ used —
+            // but treat it as a pure MEASUREMENT here, never applied to a child's position. Compare
+            // against the sim's own part-origin placement assumption (the aft-most part sits at
+            // local Z == -AftClearanceMetres, verified in Block 12's report) to get the residual
+            // this vessel's ROOT position needs correcting by in PoseRoot, so a real mesh
+            // overhang (e.g. an engine bell extending below its part origin) no longer clips into
+            // the pad. Zero (no residual, no root shift) when real mesh bounds happen to match
+            // part origins exactly — the already-verified Block 12 baseline.
+            var realLowestZ = hasParts ? MeasureLowestRenderedZ(oldChildren, vessel.Parts) : null;
+            _groundResidualsMetres[i] = realLowestZ.HasValue
+                ? realLowestZ.Value - (-vessel.AftClearanceMetres)
+                : 0.0;
+
+            // Block 8/10/12: the CoM marker sits at the root's own local origin — trivially the
+            // true CoM, by construction of Block 1's rebase, now that nothing shifts the rendered
+            // parts away from root (see the removed groundOffset above).
+            if (_comMarkers.TryGetValue(i, out var comMarker) && comMarker != null)
+                comMarker.transform.localPosition = Vector3.zero;
 
             // Create FocusTarget child at approximate centre of mass (average of part positions)
             // so the camera focuses on the craft centre rather than the root (pad surface).
-            // Carries the same ground offset ReposeChildren applies to the parts, so the
-            // camera does not aim below the craft.
             if (hasParts && vessel.Parts != null && vessel.Parts.Count > 0 && root != null)
             {
                 var comLocal = Vector3.zero;
@@ -358,7 +559,6 @@ namespace Periapsis.UnityIntegration
                         (float)vessel.Parts[p].VesselBodyLocalPosition.Z);
                 }
                 comLocal /= vessel.Parts.Count;
-                comLocal.z += groundOffset;
 
                 // Remove FocusTarget from root (EnsurePartRoot placed one there) so
                 // GetComponentInChildren finds the child CoM target instead.
@@ -383,6 +583,81 @@ namespace Periapsis.UnityIntegration
             if (partDefs.Count > 0) _vesselPartDefs[i] = partDefs;
             if (gimbalAngles.Count > 0) _gimbalState[i] = gimbalAngles;
             if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
+            if (engines.Count > 0) _vesselEngines[i] = engines;
+            if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
+        }
+
+        /// <summary>
+        /// Block 8: reposition (or hide) vessel <paramref name="i"/>'s CoT marker from the engine
+        /// thrust transforms gathered in <see cref="RebuildChildren"/>. Called once per part-layout
+        /// change, after <see cref="ReposeChildren"/> has given this frame's children their real
+        /// poses — the thrust transforms are still whatever prefab-default pose they had at the
+        /// point <see cref="RebuildChildren"/> ran, so computing this any earlier would read stale
+        /// positions.
+        /// </summary>
+        private void UpdateCotMarker(int i)
+        {
+            if (!_cotMarkers.TryGetValue(i, out var marker) || marker == null)
+                return;
+            if (!_vesselRoots.TryGetValue(i, out var rootGo) || rootGo == null)
+                return;
+
+            if (!_vesselEngines.TryGetValue(i, out var engines) || engines.Count == 0)
+            {
+                _cotAvailable.Remove(i);
+                marker.SetActive(false);
+                return;
+            }
+
+            var root = rootGo.transform;
+            var weightedSum = Vector3.zero;
+            double weightSum = 0;
+            foreach (var (thrust, maxThrust) in engines)
+            {
+                if (thrust == null)
+                    continue;
+                var localPoint = root.InverseTransformPoint(thrust.position);
+                weightedSum += localPoint * (float)maxThrust;
+                weightSum += maxThrust;
+            }
+
+            if (weightSum <= 0)
+            {
+                _cotAvailable.Remove(i);
+                marker.SetActive(false);
+                return;
+            }
+
+            marker.transform.localPosition = weightedSum / (float)weightSum;
+            _cotAvailable.Add(i);
+            marker.SetActive(_debugMarkersVisible);
+        }
+
+        /// <summary>
+        /// Parse <c>maxThrust</c> from the first <c>ModuleEngines</c>/<c>ModuleEnginesFX</c> module in
+        /// a part definition. Returns 0 if not found — mirrors the small parsing pattern already used
+        /// by <c>sim/Craft/DemoEngineModule.cs</c>'s <c>TryReadStockEngineThrust</c>, reimplemented
+        /// locally here (rather than depending on that sim-side type, which parses considerably more
+        /// than this needs) since this is Unity-side presentation code, not simulation code.
+        /// </summary>
+        private static double GetMaxThrust(PartDefinition partDef)
+        {
+            if (partDef?.SourceNode == null) return 0;
+            foreach (var child in partDef.SourceNode.Nodes)
+            {
+                if (child.Name != "MODULE") continue;
+                var names = child.GetValues("name");
+                if (names.Count == 0) continue;
+                var moduleName = names[0].Trim();
+                if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX") continue;
+
+                var vals = child.GetValues("maxThrust");
+                if (vals.Count > 0 &&
+                    double.TryParse(vals[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var thrust) &&
+                    thrust > 0)
+                    return thrust;
+            }
+            return 0;
         }
 
         /// <summary>
@@ -420,15 +695,7 @@ namespace Periapsis.UnityIntegration
             _vesselPartDefs.TryGetValue(i, out var partDefs);
             _gimbalState.TryGetValue(i, out var gimbalAngles);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
-
-            // Pre-computed ground offset (once per part layout, in RebuildChildren).
-            // Applied along +Z — the vessel-body stack axis (assembly +Y → body +Z, see
-            // CraftAssembly.AssemblyToBodyPosition), which PoseRoot aims radially outward.
-            // The earlier version of this offset was measured (and applied) along +Y and
-            // was therefore disabled as "the craft floats too high": +Y is a lateral axis
-            // here, so it never described the craft's height at all.
-            float groundOffset;
-            _verticalOffsets.TryGetValue(i, out groundOffset);
+            _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
 
             for (var p = 0; p < count; p++)
             {
@@ -437,10 +704,13 @@ namespace Periapsis.UnityIntegration
 
                 var part = vessel.Parts[p];
                 var pos = part.VesselBodyLocalPosition;
+                // Block 12 (Bug A): no ground-offset shift — the sim already places every part
+                // CoM-relative (Block 1) and roots the vessel at true CoM (Block 6's AftClearance
+                // correction), so the part pose the sim computed is rendered verbatim.
                 child.transform.localPosition = new Vector3(
                     (float)pos.X,
                     (float)pos.Y,
-                    (float)pos.Z + groundOffset);
+                    (float)pos.Z);
 
                 child.transform.localRotation = ToUnityPartRotation(part.VesselBodyLocalRotation);
 
@@ -448,7 +718,8 @@ namespace Periapsis.UnityIntegration
                 if (partDefs != null && gimbalAngles != null
                     && partDefs.TryGetValue(p, out var gimbalDef))
                 {
-                    ApplyGimbalAnimation(child, gimbalDef, p, throttle, pitchRate, yawRate, gimbalAngles);
+                    ApplyGimbalAnimation(child, gimbalDef, p, throttle, pitchRate, yawRate, gimbalAngles,
+                        gimbalRestRotations);
                 }
 
                 // Block 8: exhaust effect update
@@ -480,6 +751,17 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
             Debug.Log($"[PartVesselRenderer] Loaded part: '{partName}'");
+
+            // Attach-node discs (AttachNodeVisualizer) are a building/editor-only affordance for
+            // snapping parts together — every loaded part gets them by default (PartLoader.cs), and
+            // only the catalogue-browsing preview (PartPreviewRenderer.cs) hides them today. Flight
+            // rendering never did, so every part showed its cyan-blue node markers mid-flight, with
+            // no purpose there. Hide them the same way PartPreviewRenderer already does for its own
+            // preview.
+            var nodeVis = clone.GetComponentInChildren<AttachNodeVisualizer>();
+            if (nodeVis != null)
+                nodeVis.SetNodesVisible(false);
+
             return clone;
         }
 
@@ -554,7 +836,8 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static void ApplyGimbalAnimation(GameObject clone, PartDefinition partDef,
             int partIndex, float throttle, double pitchRate, double yawRate,
-            Dictionary<int, Vector2> gimbalAngles)
+            Dictionary<int, Vector2> gimbalAngles,
+            Dictionary<string, Quaternion> gimbalRestRotations)
         {
             if (!EnginePartData.TryParseGimbal(partDef, out var gimbals))
                 return;
@@ -596,8 +879,20 @@ namespace Periapsis.UnityIntegration
                 var smoothedYaw = Mathf.Lerp(current.y, targetYaw, smoothing * Time.deltaTime);
                 gimbalAngles[partIndex] = new Vector2(smoothedPitch, smoothedYaw);
 
-                // Apply local rotation: pitch about X, yaw about Y
-                gimbalTransform.localRotation = Quaternion.Euler(smoothedPitch, smoothedYaw, 0f);
+                // Block 14: compose onto the model's authored rest pose instead of replacing it
+                // outright — the pre-Block-14 bug assumed every gimbal transform's rest rotation
+                // was Unity identity, which stomped any authored rest orientation (visible as a
+                // ~90°-rotated nozzle in flight). Falls back to identity (today's old behavior)
+                // only if no rest rotation was captured for this transform — should be rare.
+                var restRotation = Quaternion.identity;
+                if (gimbalRestRotations != null
+                    && gimbalRestRotations.TryGetValue(gimbal.GimbalTransformName, out var cachedRest))
+                {
+                    restRotation = cachedRest;
+                }
+
+                // Apply local rotation: pitch about X, yaw about Y, composed onto rest pose
+                gimbalTransform.localRotation = restRotation * Quaternion.Euler(smoothedPitch, smoothedYaw, 0f);
             }
         }
 
@@ -690,6 +985,102 @@ namespace Periapsis.UnityIntegration
         }
 
         // ------------------------------------------------------------------
+        // Block 13: real-mesh-bounds ground measurement (measurement only — see
+        // _groundResidualsMetres' doc comment for why this is never applied to a child).
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// The REAL lowest rendered local Z (vessel-root-relative) among <paramref name="children"/>,
+        /// measured from actual mesh bounds — the same technique the pre-Block-12
+        /// <c>ComputeGroundOffset</c> used, but returned as a bare measurement (null when nothing was
+        /// measurable) rather than a value meant to be applied to anything directly.
+        /// </summary>
+        private static float? MeasureLowestRenderedZ(
+            List<GameObject> children, IReadOnlyList<RenderPartSnapshot> parts)
+        {
+            if (children == null || parts == null)
+                return null;
+
+            var count = children.Count < parts.Count ? children.Count : parts.Count;
+            var lowest = float.MaxValue;
+
+            for (var p = 0; p < count; p++)
+            {
+                var child = children[p];
+                if (child == null) continue;
+
+                var pos = parts[p].VesselBodyLocalPosition;
+                var partPosition = new Vector3((float)pos.X, (float)pos.Y, (float)pos.Z);
+                var partRotation = ToUnityPartRotation(parts[p].VesselBodyLocalRotation);
+
+                // The clone root's own position/rotation are rewritten every frame by
+                // ReposeChildren, so only its scale belongs in the chain; the part pose
+                // from the sim replaces the rest. Composing local TRS by hand (rather
+                // than reading world-space Renderer.bounds) keeps the measurement clear
+                // of the 1e-6 display scale on the vessel root.
+                var toRoot = Matrix4x4.TRS(partPosition, partRotation, Vector3.one)
+                    * Matrix4x4.Scale(child.transform.localScale);
+
+                var partLowest = float.MaxValue;
+                AccumulateLowestZ(child.transform, toRoot, ref partLowest);
+
+                // No mesh (placeholder cube aside, an unloadable part): the part origin is
+                // the only honest sample.
+                if (partLowest == float.MaxValue)
+                    partLowest = partPosition.z;
+
+                if (partLowest < lowest)
+                    lowest = partLowest;
+            }
+
+            return lowest == float.MaxValue ? (float?)null : lowest;
+        }
+
+        /// <summary>
+        /// Walk the clone hierarchy accumulating the minimum Z of every enabled renderer's
+        /// mesh bounds, expressed in vessel-root space. Inactive sub-objects are skipped,
+        /// which is what keeps a hidden engine shroud / fairing out of the measurement —
+        /// <see cref="ApplyShroudVisibility"/> has already run by this point. Only visual
+        /// meshes carry a <see cref="MeshRenderer"/> (colliders get a MeshCollider), so
+        /// collision hulls do not contribute either.
+        /// </summary>
+        private static void AccumulateLowestZ(Transform node, Matrix4x4 nodeToRoot, ref float lowestZ)
+        {
+            var meshRenderer = node.GetComponent<MeshRenderer>();
+            if (meshRenderer != null && meshRenderer.enabled)
+            {
+                var filter = node.GetComponent<MeshFilter>();
+                var mesh = filter != null ? filter.sharedMesh : null;
+                if (mesh != null)
+                {
+                    var bounds = mesh.bounds;
+                    var c = bounds.center;
+                    var e = bounds.extents;
+                    for (var k = 0; k < 8; k++)
+                    {
+                        var corner = new Vector3(
+                            c.x + ((k & 1) == 0 ? -e.x : e.x),
+                            c.y + ((k & 2) == 0 ? -e.y : e.y),
+                            c.z + ((k & 4) == 0 ? -e.z : e.z));
+                        var z = nodeToRoot.MultiplyPoint3x4(corner).z;
+                        if (z < lowestZ)
+                            lowestZ = z;
+                    }
+                }
+            }
+
+            for (var i = 0; i < node.childCount; i++)
+            {
+                var child = node.GetChild(i);
+                if (!child.gameObject.activeSelf)
+                    continue;
+                var childToRoot = nodeToRoot * Matrix4x4.TRS(
+                    child.localPosition, child.localRotation, child.localScale);
+                AccumulateLowestZ(child, childToRoot, ref lowestZ);
+            }
+        }
+
+        // ------------------------------------------------------------------
         // Shared helpers
         // ------------------------------------------------------------------
 
@@ -734,109 +1125,6 @@ namespace Periapsis.UnityIntegration
                     return found;
             }
             return null;
-        }
-
-        // ------------------------------------------------------------------
-        // Ground offset (sit the assembly on the deck, whatever its root is)
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// Distance (metres) the assembly must be lifted along the vessel-body stack axis
-        /// (+Z) so that no rendered geometry is below the vessel root.  Derived from the
-        /// real meshes and the sim's own part poses, so it holds for any craft height and
-        /// for a root part anywhere in the stack (nose-rooted craft from the vessel editor
-        /// have the whole assembly at negative Z; a <c>.craft</c> file's absolute editor
-        /// coordinates put it well above).  Returns 0 only when no mesh was measurable.
-        /// </summary>
-        private static float ComputeGroundOffset(
-            List<GameObject> children, IReadOnlyList<RenderPartSnapshot> parts)
-        {
-            if (children == null || parts == null)
-                return 0f;
-
-            var count = children.Count < parts.Count ? children.Count : parts.Count;
-            var lowest = float.MaxValue;
-
-            for (var p = 0; p < count; p++)
-            {
-                var child = children[p];
-                if (child == null) continue;
-
-                var pos = parts[p].VesselBodyLocalPosition;
-                var partPosition = new Vector3((float)pos.X, (float)pos.Y, (float)pos.Z);
-                var partRotation = ToUnityPartRotation(parts[p].VesselBodyLocalRotation);
-
-                // The clone root's own position/rotation are rewritten every frame by
-                // ReposeChildren, so only its scale belongs in the chain; the part pose
-                // from the sim replaces the rest.  Composing local TRS by hand (rather
-                // than reading world-space Renderer.bounds) keeps the measurement clear
-                // of the 1e-6 display scale on the vessel root.
-                var toRoot = Matrix4x4.TRS(partPosition, partRotation, Vector3.one)
-                    * Matrix4x4.Scale(child.transform.localScale);
-
-                var partLowest = float.MaxValue;
-                AccumulateLowestZ(child.transform, toRoot, ref partLowest);
-
-                // No mesh (placeholder cube aside, an unloadable part): the part origin is
-                // the only honest sample.
-                if (partLowest == float.MaxValue)
-                    partLowest = partPosition.z;
-
-                if (partLowest < lowest)
-                    lowest = partLowest;
-            }
-
-            // Signed both ways on purpose: a nose-rooted assembly hangs below the root and
-            // must come up, while a .craft file's absolute editor coordinates put the whole
-            // assembly metres above it and must come down.  Either way the lowest point
-            // lands on the deck.
-            if (lowest == float.MaxValue)
-                return 0f;
-            return -lowest;
-        }
-
-        /// <summary>
-        /// Walk the clone hierarchy accumulating the minimum Z of every enabled renderer's
-        /// mesh bounds, expressed in vessel-root space.  Inactive sub-objects are skipped,
-        /// which is what keeps a hidden engine shroud / fairing out of the measurement —
-        /// <see cref="ApplyShroudVisibility"/> has already run by this point.  Only visual
-        /// meshes carry a <see cref="MeshRenderer"/> (colliders get a MeshCollider), so
-        /// collision hulls do not contribute either.
-        /// </summary>
-        private static void AccumulateLowestZ(Transform node, Matrix4x4 nodeToRoot, ref float lowestZ)
-        {
-            var meshRenderer = node.GetComponent<MeshRenderer>();
-            if (meshRenderer != null && meshRenderer.enabled)
-            {
-                var filter = node.GetComponent<MeshFilter>();
-                var mesh = filter != null ? filter.sharedMesh : null;
-                if (mesh != null)
-                {
-                    var bounds = mesh.bounds;
-                    var c = bounds.center;
-                    var e = bounds.extents;
-                    for (var k = 0; k < 8; k++)
-                    {
-                        var corner = new Vector3(
-                            c.x + ((k & 1) == 0 ? -e.x : e.x),
-                            c.y + ((k & 2) == 0 ? -e.y : e.y),
-                            c.z + ((k & 4) == 0 ? -e.z : e.z));
-                        var z = nodeToRoot.MultiplyPoint3x4(corner).z;
-                        if (z < lowestZ)
-                            lowestZ = z;
-                    }
-                }
-            }
-
-            for (var i = 0; i < node.childCount; i++)
-            {
-                var child = node.GetChild(i);
-                if (!child.gameObject.activeSelf)
-                    continue;
-                var childToRoot = nodeToRoot * Matrix4x4.TRS(
-                    child.localPosition, child.localRotation, child.localScale);
-                AccumulateLowestZ(child, childToRoot, ref lowestZ);
-            }
         }
 
         // ------------------------------------------------------------------
@@ -924,6 +1212,28 @@ namespace Periapsis.UnityIntegration
             t.localRotation = Quaternion.LookRotation(
                 SimToUnityDir(vessel.CameraLocalForward),
                 SimToUnityDir(vessel.CameraLocalUp));
+
+            // Block 13: apply the ground residual to ROOT's own position (never a child's — see
+            // _groundResidualsMetres' doc comment), now that both localPosition and localRotation
+            // are set so the rotation gives the correct radially-outward axis to translate along.
+            //
+            // `residualMetres` (== realLowestZ - (-AftClearanceMetres), computed once per layout
+            // change in RebuildChildren) is NEGATIVE exactly when the real mesh's lowest point sits
+            // BELOW the sim's assumed aft origin (an engine bell hanging past its part origin, the
+            // pad-clipping case this block exists to fix) — that case needs a POSITIVE shift along
+            // root's local +Z (nose / radially outward, the same axis ToUnityPartRotation's doc
+            // comment establishes PoseRoot's rotation aims outward, and the axis CameraLocalForward
+            // already is), not a shift in the residual's own sign. The needed shift is therefore
+            // `-residualMetres` along local +Z — equivalently `+residualMetres` along local −Z
+            // (Vector3.back), which is what is applied below. Getting this backwards (adding
+            // residualMetres along +Z directly) would push an already-embedded craft further into
+            // the pad instead of lifting it clear.
+            if (_groundResidualsMetres.TryGetValue(vesselIndex, out var residualMetres)
+                && residualMetres != 0.0)
+            {
+                var aftAxis = t.localRotation * Vector3.back;
+                t.localPosition += aftAxis * (float)(residualMetres * WorldScale.Factor);
+            }
 
             var cam = GetComponent<SolarSystemCamera>();
             var cameraDistance = cam != null ? cam.distance : float.MaxValue;
