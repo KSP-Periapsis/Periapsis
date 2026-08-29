@@ -43,8 +43,14 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public class VesselEditorController : MonoBehaviour
     {
-        /// <summary>The one draft assembly this editing session builds up.</summary>
-        public EditorAssemblyDraft Draft { get; } = new EditorAssemblyDraft();
+        /// <summary>
+        /// The one draft assembly this editing session builds up. Privately settable so
+        /// <see cref="ReplaceDraft"/> (018d) can swap in a freshly-loaded draft wholesale —
+        /// <see cref="EditorAssemblyDraft"/> has no bulk "replace all entries" API, and a
+        /// loaded file's entries/symmetry-groups/stages are built directly on a new instance
+        /// by <c>EditorAssemblyDraftCraftLoader</c> rather than merged into the existing one.
+        /// </summary>
+        public EditorAssemblyDraft Draft { get; private set; } = new EditorAssemblyDraft();
 
         /// <summary>
         /// The most recent single-vessel frame built from <see cref="Draft"/>. Empty vessel list
@@ -131,8 +137,8 @@ namespace Periapsis.UnityIntegration
                 gameObject.AddComponent<SymmetryToolbar>();
             if (GetComponent<EditorStagingUI>() == null)
                 gameObject.AddComponent<EditorStagingUI>();
-            if (GetComponent<EditorSaveUI>() == null)
-                gameObject.AddComponent<EditorSaveUI>();
+            if (GetComponent<EditorSaveLoadUI>() == null)
+                gameObject.AddComponent<EditorSaveLoadUI>();
             if (GetComponent<EditorLaunchUI>() == null)
                 gameObject.AddComponent<EditorLaunchUI>();
         }
@@ -248,6 +254,35 @@ namespace Periapsis.UnityIntegration
 
             RebuildPreview();
             Debug.Log("[Periapsis] Draft cleared.");
+        }
+
+        /// <summary>
+        /// Replace the current draft wholesale with <paramref name="newDraft"/> — used by
+        /// <c>EditorSaveLoadUI</c> (018d) after <c>EditorAssemblyDraftCraftLoader</c> has built a
+        /// fresh draft from a loaded <c>.craft</c> file. Follows the same discard-then-rebuild
+        /// shape as <see cref="ClearDraft"/> (drop any in-hand ghost, clear gizmo selection,
+        /// rebuild the preview) but swaps in <paramref name="newDraft"/> instead of clearing
+        /// the existing instance in place, since the loader populates a new
+        /// <see cref="EditorAssemblyDraft"/> directly rather than mutating this one.
+        /// </summary>
+        public void ReplaceDraft(EditorAssemblyDraft newDraft)
+        {
+            if (newDraft == null)
+                throw new ArgumentNullException(nameof(newDraft));
+
+            // Discard any active in-hand ghost before swapping the draft, same as ClearDraft.
+            var placement = FindFirstObjectByType<PlacementController>();
+            if (placement != null)
+                placement.DiscardInHand();
+
+            Draft = newDraft;
+
+            var gizmo = GetComponent<EditorOffsetGizmo>();
+            if (gizmo != null)
+                gizmo.ClearSelection();
+
+            RebuildPreview();
+            Debug.Log("[Periapsis] Draft loaded.");
         }
 
         private static readonly Color tintColor = new Color(0.4f, 0.55f, 0.75f, 0.95f);

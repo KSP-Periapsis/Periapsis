@@ -1074,8 +1074,13 @@ namespace Periapsis.UnityIntegration
                 var go = _uiRaycastHits[i].gameObject;
                 if (go == null)
                     continue;
-                // Labels (Thrust HUD, strip titles) must not swallow hangar clicks.
-                if (go.GetComponentInParent<Button>() != null)
+                // Labels (Thrust HUD, strip titles) must not swallow hangar clicks — but any
+                // genuinely interactive widget must (Button, and also TMP_InputField/Toggle/
+                // Slider/Dropdown, all of which derive from Selectable same as Button; a
+                // Button-only check let a click on the vessel-editor's ship-name field
+                // (EditorSaveLoadUI, 018d) fall through to a concurrent hangar-click here,
+                // interrupting the field's own focus/edit before it could ever show a caret).
+                if (go.GetComponentInParent<Selectable>() != null)
                     return true;
             }
             return false;

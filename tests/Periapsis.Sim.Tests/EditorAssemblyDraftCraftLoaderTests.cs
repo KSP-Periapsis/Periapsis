@@ -1,0 +1,465 @@
+using Periapsis.Data.Craft;
+using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Tests;
+
+public class EditorAssemblyDraftCraftLoaderTests
+{
+    private static AttachmentNode Node(string key, double px, double py, double pz, double dx, double dy, double dz)
+    {
+        Assert.True(AttachmentNode.TryParse(key, $"{px},{py},{pz},{dx},{dy},{dz}", out var node));
+        return node;
+    }
+
+    private static PartCatalogue BuildTestCatalogue()
+    {
+        var configText = @"
+PART
+{
+    name = structuralPart
+    mass = 0.05
+    title = Structural Part
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    node_attach = 1,0,0, 1,0,0, 0
+}
+PART
+{
+    name = decouplerPart
+    mass = 0.1
+    title = Decoupler
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    node_attach = 1,0,0, 1,0,0, 0
+    MODULE
+    {
+        name = ModuleDecouple
+    }
+}
+PART
+{
+    name = enginePart
+    mass = 0.5
+    title = Engine
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    node_attach = 1,0,0, 1,0,0, 0
+    MODULE
+    {
+        name = ModuleEngines
+    }
+}
+PART
+{
+    name = dockingPart
+    mass = 0.2
+    title = Docking Port
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    node_attach = 1,0,0, 1,0,0, 0
+    MODULE
+    {
+        name = ModuleDockingNode
+    }
+}
+PART
+{
+    name = clampPart
+    mass = 0.3
+    title = Launch Clamp
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    node_attach = 1,0,0, 1,0,0, 0
+    MODULE
+    {
+        name = LaunchClamp
+    }
+}
+";
+        return PartCatalogue.FromText(configText);
+    }
+
+    /// <summary>
+    /// Round-trip test: a simple two-part stack (root + one child attached via a stack node).
+    /// Build draft → write to CraftDocument → load back → verify the reconstructed draft
+    /// has the same structure (same part names, parent/child links).
+    /// </summary>
+    [Fact]
+    public void Load_two_part_stack_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        // Write to CraftDocument
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
+
+        // Load back
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        // Verify: 2 entries, same part names, same parent/child structure
+        Assert.Equal(2, loadedDraft.Entries.Count);
+        Assert.Equal("structuralPart", loadedDraft.Entries[0].PartName);
+        Assert.Equal("enginePart", loadedDraft.Entries[1].PartName);
+
+        // Root should have no parent
+        Assert.Null(loadedDraft.Entries[0].ParentEntryId);
+        Assert.Null(loadedDraft.Entries[0].ParentNodeKey);
+
+        // Child should have root as parent
+        Assert.NotNull(loadedDraft.Entries[1].ParentEntryId);
+        Assert.Equal(loadedDraft.Entries[0].EntryId, loadedDraft.Entries[1].ParentEntryId);
+        Assert.NotNull(loadedDraft.Entries[1].ParentNodeKey);
+        Assert.Equal("node_stack_top", loadedDraft.Entries[1].ParentNodeKey);
+
+        // Child should have inferred its own node (should be stack bottom or similar)
+        Assert.NotNull(loadedDraft.Entries[1].ChildNodeKey);
+    }
+
+    /// <summary>
+    /// Round-trip test: a surface-mounted part (child attached via node_attach / srfN).
+    /// </summary>
+    [Fact]
+    public void Load_surface_mounted_part_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var sideNode = Node("node_attach", 1, 0, 0, 1, 0, 0);
+
+        // Attach a side node surface mount
+        var childId = draft.Attach(rootId, sideNode, "enginePart", sideNode, childMass: 0.5);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "SurfaceShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        Assert.Equal(2, loadedDraft.Entries.Count);
+        Assert.Equal("structuralPart", loadedDraft.Entries[0].PartName);
+        Assert.Equal("enginePart", loadedDraft.Entries[1].PartName);
+
+        // Child should have node_attach as parent node key (surface mount)
+        Assert.NotNull(loadedDraft.Entries[1].ParentEntryId);
+        Assert.Equal(loadedDraft.Entries[0].EntryId, loadedDraft.Entries[1].ParentEntryId);
+        Assert.Equal("node_attach", loadedDraft.Entries[1].ParentNodeKey);
+    }
+
+    /// <summary>
+    /// Round-trip test: a symmetry group of 3 or more parts.
+    /// All members should report the same SymmetryGroupId after round-trip.
+    /// </summary>
+    [Fact]
+    public void Load_symmetry_group_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        var sideNode1 = Node("node_attach", 1, 0, 0, 1, 0, 0);
+        var sideNode2 = Node("node_attach", -1, 0, 0, -1, 0, 0);
+
+        var id1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var id2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMass: 0.5);
+        var id3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMass: 0.5);
+
+        var groupId = draft.FormGroup(new[] { id1, id2, id3 }, EditorSymmetryMethod.Radial);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "SymmetricShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        Assert.Equal(4, loadedDraft.Entries.Count);
+
+        // All three engine parts should be in the same symmetry group
+        var groupIds = new HashSet<string?>();
+        for (var i = 1; i <= 3; i++)
+        {
+            var gid = loadedDraft.Entries[i].SymmetryGroupId;
+            if (gid != null)
+                groupIds.Add(gid);
+        }
+
+        // All three should have the same non-null group id
+        Assert.Single(groupIds);
+        Assert.DoesNotContain(null, groupIds);
+
+        // Verify the group has 3 members
+        var symmetryGroupId = groupIds.First();
+        var groupMembers = loadedDraft.GetGroupMembers(loadedDraft.Entries[1].EntryId);
+        Assert.Equal(3, groupMembers.Count);
+    }
+
+    /// <summary>
+    /// Round-trip test: a staged part (istg >= 0).
+    /// The part should maintain its Stage value after round-trip.
+    /// </summary>
+    [Fact]
+    public void Load_staged_part_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        var engineId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        // Add a stage and assign the engine to it
+        draft.AddStage();
+        draft.AssignStage(engineId, 0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "StagedShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        Assert.Equal(2, loadedDraft.Entries.Count);
+
+        // Root should be unstaged (Stage = null)
+        Assert.Null(loadedDraft.Entries[0].Stage);
+
+        // Engine should be in stage 0
+        Assert.NotNull(loadedDraft.Entries[1].Stage);
+        Assert.Equal(0, loadedDraft.Entries[1].Stage);
+
+        // Draft should have 1 stage
+        Assert.Equal(1, loadedDraft.StageCount);
+    }
+
+    /// <summary>
+    /// Round-trip test: a part whose pose was nudged away from its exact attach geometry.
+    /// This tests the child-node inference heuristic (picking the geometrically closest node).
+    /// After round-trip, the loader should pick a reasonable child node, and the structure
+    /// should remain valid. The exact match of pose may not be perfect (heuristic nature),
+    /// but the structural relationships should hold.
+    ///
+    /// NOTE: This is the heuristic case called out in the plan's Risk section — not guaranteed
+    /// to be exact once a part's pose has been offset/rotated away from its attach geometry.
+    /// </summary>
+    [Fact]
+    public void Load_offset_part_pose_uses_heuristic_inference()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        // Attach normally first
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        // Now nudge the child's pose away from its attach position by a small offset
+        // (simulating what the offset tool would do — within OffsetLimitMetres)
+        var currentPose = draft.Entries[IndexOf(draft, childId)].AssemblyPose;
+        var nudgedPose = new Pose(
+            currentPose.Position + new Vec3(0.1, 0.0, 0.0),  // small offset in X
+            currentPose.Rotation);
+        draft.TryApplyLocalDelta(childId, currentPose.Inverse.Compose(nudgedPose), clampTranslation: true);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "OffsetShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        // The load should succeed (not throw, and return a success result)
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        // Verify basic structure is preserved
+        Assert.Equal(2, loadedDraft.Entries.Count);
+        Assert.Equal("structuralPart", loadedDraft.Entries[0].PartName);
+        Assert.Equal("enginePart", loadedDraft.Entries[1].PartName);
+
+        // Child should still have root as parent
+        Assert.NotNull(loadedDraft.Entries[1].ParentEntryId);
+        Assert.Equal(loadedDraft.Entries[0].EntryId, loadedDraft.Entries[1].ParentEntryId);
+
+        // Child should have inferred a child node key (heuristic pick of closest node)
+        Assert.NotNull(loadedDraft.Entries[1].ChildNodeKey);
+    }
+
+    /// <summary>
+    /// Failure path test: a CraftDocument references a part name not in the catalogue.
+    /// The loader should return a Failure result naming the missing part, not throw an exception.
+    /// </summary>
+    [Fact]
+    public void Load_missing_part_returns_failure_not_exception()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        // Attach with a part that exists in the test catalogue
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        // Write to CraftDocument
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
+
+        // Now use a reduced catalogue that doesn't have "enginePart"
+        var reducedConfigText = @"
+PART
+{
+    name = structuralPart
+    mass = 0.05
+    title = Structural Part
+    ATTACHMENT
+    {
+    }
+}
+";
+        var reducedCatalogue = PartCatalogue.FromText(reducedConfigText);
+
+        // Load with the reduced catalogue — should fail with a Failure result
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, reducedCatalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Failure>(result);
+        var failure = (EditorAssemblyDraftCraftLoader.LoadResult.Failure)result;
+
+        // The problems list should mention the missing part
+        Assert.NotEmpty(failure.Problems);
+        Assert.Contains("Missing part: enginePart", failure.Problems);
+    }
+
+    /// <summary>
+    /// Empty craft document load: loading an empty craft should return a success with an empty draft.
+    /// </summary>
+    [Fact]
+    public void Load_empty_craft_document_returns_success_with_empty_draft()
+    {
+        var doc = new CraftDocument(new List<ConfigPair>(), new List<CraftPart>());
+        var catalogue = BuildTestCatalogue();
+
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+        Assert.Empty(loadedDraft.Entries);
+    }
+
+    /// <summary>
+    /// Null craft document throws ArgumentNullException.
+    /// </summary>
+    [Fact]
+    public void Load_null_craft_throws()
+    {
+        var catalogue = BuildTestCatalogue();
+        Assert.Throws<ArgumentNullException>(() => EditorAssemblyDraftCraftLoader.Load(null!, catalogue));
+    }
+
+    /// <summary>
+    /// Null catalogue throws ArgumentNullException.
+    /// </summary>
+    [Fact]
+    public void Load_null_catalogue_throws()
+    {
+        var doc = new CraftDocument(new List<ConfigPair>(), new List<CraftPart>());
+        Assert.Throws<ArgumentNullException>(() => EditorAssemblyDraftCraftLoader.Load(doc, null!));
+    }
+
+    /// <summary>
+    /// Complex chain: root → decoupler → engine (staged), with multiple stages.
+    /// Verifies that staging information is correctly preserved across round-trip.
+    /// </summary>
+    [Fact]
+    public void Load_complex_staged_chain_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        var decouplerId = draft.Attach(rootId, topNode, "decouplerPart", bottomNode, childMass: 0.1);
+        var engineId = draft.Attach(decouplerId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        draft.AddStage();
+        draft.AddStage();
+        draft.AssignStage(decouplerId, 1);
+        draft.AssignStage(engineId, 0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "ComplexStagedShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        Assert.Equal(3, loadedDraft.Entries.Count);
+        Assert.Equal(2, loadedDraft.StageCount);
+
+        // Verify stages
+        Assert.Null(loadedDraft.Entries[0].Stage);              // root unstaged
+        Assert.Equal(1, loadedDraft.Entries[1].Stage);          // decoupler in stage 1
+        Assert.Equal(0, loadedDraft.Entries[2].Stage);          // engine in stage 0
+    }
+
+    /// <summary>
+    /// Multiple children of the root (radial attachment pattern).
+    /// Verifies that all children maintain their parent links and are correctly loaded.
+    /// </summary>
+    [Fact]
+    public void Load_root_with_multiple_children_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var sideNode1 = Node("node_attach", 1, 0, 0, 1, 0, 0);
+        var sideNode2 = Node("node_attach", -1, 0, 0, -1, 0, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        var child1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var child2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMass: 0.5);
+        var child3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMass: 0.5);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "MultiChildShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        var loadedDraft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft;
+
+        Assert.Equal(4, loadedDraft.Entries.Count);
+        Assert.Equal("structuralPart", loadedDraft.Entries[0].PartName);
+
+        // All three children should have the root as parent
+        for (var i = 1; i <= 3; i++)
+        {
+            Assert.Equal(loadedDraft.Entries[0].EntryId, loadedDraft.Entries[i].ParentEntryId);
+            Assert.NotNull(loadedDraft.Entries[i].ParentNodeKey);
+        }
+    }
+
+    private static int IndexOf(EditorAssemblyDraft draft, string entryId)
+    {
+        for (var i = 0; i < draft.Entries.Count; i++)
+        {
+            if (draft.Entries[i].EntryId == entryId)
+                return i;
+        }
+        return -1;
+    }
+}

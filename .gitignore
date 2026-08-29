@@ -57,3 +57,10 @@ unity/Assets/Periapsis/Materials/**/*
 
 # Debug preview cache — rendered game-content thumbnails, never redistribute
 unity/PreviewCache/
+
+# TextMeshPro dynamic-atlas fallback font — Dynamic population mode (m_AtlasPopulationMode: 1)
+# means Unity bakes any newly-rendered glyph straight into this asset's atlas texture and
+# character/glyph tables and saves it, the first time the Editor renders a character not yet
+# cached (e.g. ThrustHUD's "Δv"). Same class of noisy, editor-generated diff as the scene/prefab
+# rule above, just triggered by playing a scene instead of editing one.
+unity/Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF - Fallback.asset
