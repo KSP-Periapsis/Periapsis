@@ -508,7 +508,7 @@ FLIGHT→MENU (revert). Presentation owns mode; sim owns whether a vessel exists
 |---|---|
 | float32 mesh memory | reuse GPU meshes across part instances of same model url |
 | Draw calls | material batching by shader+textures where possible |
-| Camera-local update | O(parts in render range); respect sim `VesselRanges` streaming (`09` §1.4.5) |
+| Camera-local update | O(parts in render range); respect sim `VesselRanges` streaming (`09` §1.4.7) |
 | Texture upload | async preferred; DDS GPU-compressed paths avoid full decode where platform allows |
 | UI | rebuild view-models from snapshots; avoid per-widget sim queries |
 

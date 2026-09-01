@@ -92,6 +92,17 @@ namespace Periapsis.UnityIntegration
         internal static Vec3? InterpolatedOrigin { get; set; }
 
         /// <summary>
+        /// Drop mixed snapshots so a mode that pins origin itself (hub) cannot inherit
+        /// a leftover vessel/body centre from the previous flight frame (docs/19 §I2).
+        /// </summary>
+        public static void ClearInterpolation()
+        {
+            InterpolatedPositions = null;
+            InterpolatedVesselPositions = null;
+            InterpolatedOrigin = null;
+        }
+
+        /// <summary>
         /// Get display position of a body relative to camera origin.
         ///
         /// Every body computes its display position as a single (simPos − origin) × Factor

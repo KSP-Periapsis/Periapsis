@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 using TMPro;
 using Periapsis.Sim.Craft;
 using Periapsis.Data.Parts;
@@ -11,7 +12,7 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Launch button for the vessel editor.
     /// Writes the current draft to persistentDataPath/Craft/launch.craft via EditorAssemblyDraftCraftWriter,
-    /// then hands off the craft path to FreePlay and loads the scene.
+    /// then hands off the craft path to WorldScene and loads the scene.
     /// </summary>
     public class EditorLaunchUI : MonoBehaviour
     {
@@ -74,7 +75,7 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMax = new Vector2(0f, 0f);
             panelRect.pivot = new Vector2(0f, 0f);
             panelRect.anchoredPosition = new Vector2(12f, 12f);
-            panelRect.sizeDelta = new Vector2(100f, 36f);
+            panelRect.sizeDelta = new Vector2(240f, 36f);
             var img = panel.AddComponent<Image>();
             img.color = new Color(0.12f, 0.12f, 0.12f, 0.92f);
 
@@ -83,14 +84,37 @@ namespace Periapsis.UnityIntegration
             layout.spacing = 4;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
 
-            // Launch button
-            var buttonImage = AddButton(panel.transform, "Launch", OnLaunchClicked);
+            AddButton(panel.transform, "Launch", OnLaunchClicked);
+            AddButton(panel.transform, "Return", OnReturnClicked);
         }
 
         private void OnLaunchClicked()
         {
             LaunchDraft();
+        }
+
+        /// <summary>
+        /// Save the draft (if any) through the Launch write path, request a Space Center
+        /// entry, and load the world scene. An empty draft writes no file.
+        /// </summary>
+        private void OnReturnClicked()
+        {
+            if (_controller.Draft.Entries.Count > 0)
+            {
+                var path = TryWriteLaunchCraft();
+                if (!string.IsNullOrEmpty(path))
+                {
+                    WorldState.SelectedCraftPath = path;
+                    CopyToAutosave(path);
+                }
+            }
+
+            Debug.Log("[Periapsis] Returning to Space Center from editor");
+            EditorLaunchHandoff.RequestSpaceCenter();
+            SceneManager.LoadScene("WorldScene");
         }
 
         private void LaunchDraft()
@@ -100,6 +124,46 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis.EditorLaunchUI] Nothing to launch (empty draft).");
                 return;
             }
+
+            var path = TryWriteLaunchCraft();
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            WorldState.SelectedCraftPath = path;
+            CopyToAutosave(path);
+            Debug.Log($"[Periapsis] Launching {path}");
+            EditorLaunchHandoff.RequestLaunch(path);
+            SceneManager.LoadScene("WorldScene");
+        }
+
+        /// <summary>
+        /// Mirror launch.craft to autosave.craft so returning to the assembly building
+        /// restores the craft that was just flown, without a manual Save.
+        /// </summary>
+        private static void CopyToAutosave(string launchPath)
+        {
+            try
+            {
+                var auto = EditorSaveLoadUI.AutosaveCraftPath;
+                var dir = Path.GetDirectoryName(auto);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+                File.Copy(launchPath, auto, overwrite: true);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[Periapsis] Autosave copy failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Same write Launch has always used: persistentDataPath/Craft/launch.craft.
+        /// Returns the path, or null when there is nothing to write or the write failed.
+        /// </summary>
+        private string TryWriteLaunchCraft()
+        {
+            if (_controller.Draft.Entries.Count == 0)
+                return null;
 
             try
             {
@@ -115,14 +179,12 @@ namespace Periapsis.UnityIntegration
 
                 var configFile = craftDoc.ToConfigFile();
                 ConfigWriter.WriteFile(configFile, path);
-
-                Debug.Log($"[Periapsis] Launching {path}");
-                EditorLaunchHandoff.RequestLaunch(path);
-                UnityEngine.SceneManagement.SceneManager.LoadScene("FreePlay");
+                return path;
             }
             catch (System.Exception ex)
             {
-                Debug.LogWarning($"[Periapsis] Launch failed: {ex.Message}");
+                Debug.LogWarning($"[Periapsis] Craft write failed: {ex.Message}");
+                return null;
             }
         }
 
@@ -134,6 +196,9 @@ namespace Periapsis.UnityIntegration
             img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var layoutElement = go.AddComponent<LayoutElement>();
+            layoutElement.flexibleWidth = 1f;
+            layoutElement.minWidth = 80f;
             if (onClick != null)
                 button.onClick.AddListener(onClick);
             var textGo = new GameObject("Text");

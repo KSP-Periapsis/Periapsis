@@ -12,8 +12,8 @@ EditorBuildSettings:
     path: Assets/Periapsis/Scenes/LoadingScene.unity
     guid: 5b2f0a38d945c57438f5da5d1317003e
   - enabled: 1
-    path: Assets/Periapsis/Scenes/FreePlay.unity
-    guid: c6c29f36c3cf74d418b7496c45f14bbd
+    path: Assets/Periapsis/Scenes/WorldScene.unity
+    guid: 2d996c3ad1e3ef04687e0d78a76727e1
   - enabled: 1
     path: Assets/Periapsis/Scenes/PartsViewer.unity
     guid: d2601bf7360e2cd4ab750ee5f2aed8d0

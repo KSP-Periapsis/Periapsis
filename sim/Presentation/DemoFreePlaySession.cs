@@ -37,6 +37,12 @@ public sealed class DemoFreePlaySession
     /// <summary>docs/17-ksc-facility-data.md §7.3 [P].</summary>
     public const double StockPadLongitudeDegrees = -74.557674;
 
+    /// <summary>
+    /// Environment variable naming the reference-install root, used only as a fallback when a host
+    /// does not pass its own <c>PhysicsConfig</c> to <see cref="Create"/>.
+    /// </summary>
+    public const string InstallRootEnvironmentVariable = "PERIAPSIS_KSP_INSTALL";
+
     /// <summary>Pad deck height above the paved plateau (docs/17 §7.2).</summary>
     public const double StockPadHeightAbovePlateauMetres = 24.835;
 
@@ -47,9 +53,62 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public const double LandSpeedThresholdMetresPerSecond = 80.0;
 
+    /// <summary>
+    /// When true, <see cref="Step"/> is a no-op — body ephemerides stop propagating
+    /// and vessel states are untouched. Used by the SpaceCenter hub where the scene
+    /// must be completely static (no jitter from advancing Keplerian orbits).
+    /// </summary>
+    public bool Frozen { get; set; }
+
     private FlightControls _controls;
     private FlightSession? _flight;
-    private readonly SimpleThruster _thruster;
+    private SimpleThruster _thruster;
+
+    /// <summary>Atmosphere lookup by body id (from BodyCatalogue at create time).</summary>
+    private readonly IReadOnlyDictionary<int, Periapsis.Sim.Aero.AtmosphereSource>? _atmospheresByBodyId;
+
+    /// <summary>Drag-cube join by part name (built from PartCatalogue + craft parts at create time).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? _dragCubesByPartName;
+
+    /// <summary>Lifting-surface join by part name (built from PartCatalogue at create time).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? _liftingSurfacesByPartName;
+
+    /// <summary>
+    /// Reaction-wheel capacity <b>per part name</b>, from the part catalogue. Joined against the
+    /// vessel's own parts each step — never summed across the whole catalogue, which would hand one
+    /// craft the combined authority of every part in the game.
+    /// </summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? _reactionWheelsByPartName;
+
+    /// <summary>RCS capability per part name, from the part catalogue. Joined per vessel, as above.</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? _rcsByPartName;
+
+    /// <summary>Drag-cube extents per part name, for <see cref="MomentOfInertia"/>'s 021c shape term.</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _partExtentsByPartName;
+
+    /// <summary>
+    /// The vessel's rotational state, and the session's single source of truth for orientation
+    /// whenever <see cref="AttitudeDynamicsAvailable"/> holds.
+    /// </summary>
+    /// <remarks>
+    /// Held here rather than only inside <see cref="FlightSession.Attitude"/> because the flight
+    /// session is null on rails and is rebuilt from scratch by the surface-pinning paths — so an
+    /// attitude living only there is silently discarded on any coast or landed frame, which
+    /// deactivates attitude dynamics exactly when the player is most likely to be steering.
+    /// </remarks>
+    private AttitudeState? _attitude;
+
+    /// <summary>Moment of inertia (kg·m²) from the last physics step, about the vessel CoM.</summary>
+    private double _momentOfInertia;
+
+    /// <summary>True when the last physics step ran the real attitude-dynamics path.</summary>
+    private bool _attitudeDynamicsActive;
+
+    /// <summary>Parsed Physics.cfg — null when no install is available.</summary>
+    private readonly Periapsis.Data.Physics.PhysicsConfig? _physicsConfig;
+
+    /// <summary>Synthetic ballistic aero profile, used only on the flat (non-attitude) aero path.</summary>
+    private readonly Periapsis.Sim.Aero.AeroProfile? _aeroProfile;
 
     private DemoFreePlaySession(
         SimWorld world,
@@ -62,7 +121,15 @@ public sealed class DemoFreePlaySession
         int padBodyId,
         bool spawnedOnPad,
         BodyElevationSampler? elevationSampler,
-        double aftClearance)
+        double aftClearance,
+        IReadOnlyDictionary<int, Periapsis.Sim.Aero.AtmosphereSource>? atmospheresByBodyId = null,
+        IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? reactionWheelsByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null,
+        Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
+        Periapsis.Sim.Aero.AeroProfile? aeroProfile = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -76,11 +143,26 @@ public sealed class DemoFreePlaySession
         ElevationSampler = elevationSampler;
         IsLanded = spawnedOnPad;
         AftClearance = aftClearance;
+        _atmospheresByBodyId = atmospheresByBodyId;
+        _dragCubesByPartName = dragCubesByPartName;
+        _liftingSurfacesByPartName = liftingSurfacesByPartName;
+        _reactionWheelsByPartName = reactionWheelsByPartName;
+        _rcsByPartName = rcsByPartName;
+        _partExtentsByPartName = partExtentsByPartName;
+        _physicsConfig = physicsConfig;
+        // Synthetic ballistic profile: if drag cube join is unavailable (they live in
+        // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
+        var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
+        var rbMin = _physicsConfig?.PartRBMassMin;
+        var defaultArea = (rbMin.HasValue && rbMin.Value > 0)
+            ? System.Math.Max(rbMin.Value * 0.5, 2.0)
+            : 4.0;
+        _aeroProfile = aeroProfile ?? Periapsis.Sim.Aero.AeroProfile.Create(defaultCd, defaultArea);
     }
 
     public SimWorld World { get; }
     public string BodiesSource { get; }
-    public string? CraftSource { get; }
+    public string? CraftSource { get; private set; }
     public double UniversalTime => World.UniversalTime;
     public int VesselCount => World.Vessels.Count;
 
@@ -104,7 +186,40 @@ public sealed class DemoFreePlaySession
     public bool UnlimitedPropellant { get; set; }
 
     /// <summary>Resolved body-fixed pad point (stock coordinate or demo +X fallback).</summary>
-    public Vec3 PadBodyFixedPosition { get; }
+    public Vec3 PadBodyFixedPosition { get; private set; }
+
+    /// <summary>
+    /// Move the session pad to a new body-fixed point (the KSC site's launch-pad marker).
+    /// Spawn, pin-to-pad, and hub origin all read this property.
+    /// </summary>
+    public void RelocatePad(Vec3 bodyFixed)
+    {
+        if (bodyFixed.Magnitude <= 0)
+            return;
+        PadBodyFixedPosition = bodyFixed;
+    }
+
+    /// <summary>
+    /// Move an already-spawned primary vessel onto the current
+    /// <see cref="PadBodyFixedPosition"/> (used when the KSC site relocates the pad
+    /// after <see cref="Create"/> already spawned at the stock point).
+    /// </summary>
+    public void RepinPrimaryToPad()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var body = FindBody(World, PadBodyId);
+        var mass = PrimaryInventory?.TotalMass ?? 1.0;
+        var corrected = AftClearance != 0.0
+            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance)
+            : PadBodyFixedPosition;
+        var phys = CraftSpawn.SurfacePhysicsState(
+            body, UniversalTime, mass, bodyFixedPosition: corrected);
+        SetPrimaryPhysics(phys);
+        SpawnedOnPad = true;
+        IsLanded = true;
+        IsCrashed = false;
+    }
 
     /// <summary>
     /// Same aft-clearance offset (metres) <see cref="Vessel.CraftSpawn.ToSurface"/> already adds to
@@ -115,7 +230,7 @@ public sealed class DemoFreePlaySession
     /// for the probe fallback (no craft) or a craft with no resolvable mass data — in both cases the
     /// pad-relative logic below degrades to exactly its pre-Block-12 behaviour.
     /// </summary>
-    public double AftClearance { get; }
+    public double AftClearance { get; private set; }
 
     /// <summary>
     /// Pad location in the body-centred inertial frame at the current UT
@@ -135,7 +250,7 @@ public sealed class DemoFreePlaySession
     public int PadBodyId { get; }
 
     /// <summary>True when this session's primary vessel was spawned on the pad.</summary>
-    public bool SpawnedOnPad { get; }
+    public bool SpawnedOnPad { get; set; }
 
     /// <summary>Home-body elevation reader when a stock catalogue supplied one; otherwise null.</summary>
     public BodyElevationSampler? ElevationSampler { get; }
@@ -350,7 +465,10 @@ public sealed class DemoFreePlaySession
         BodyElevationSampler? elevationSampler = null,
         string? externalCraftPath = null,
         PartCatalogue? externalPartCatalogue = null,
-        IReadOnlyDictionary<string, double>? externalResourceDensities = null)
+        IReadOnlyDictionary<string, double>? externalResourceDensities = null,
+        Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
+        Data.Parts.DragCubeSet? dragCubes = null,
+        bool suppressProbeFallback = false)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -360,6 +478,81 @@ public sealed class DemoFreePlaySession
         var cat = BodyCatalogueConfig.Parse(bodiesConfigText);
         var bodies = cat.ToList();
         string bodiesSource = "<generated>";
+
+        // Build aero + control data from PartCatalogue (if available). Everything here is keyed by
+        // part name and joined against the *vessel's* parts at step time — see StepPowered. Summing
+        // any of it across the whole catalogue would give one craft the authority of every part in
+        // the game, which is what the first cut of 021d did with reaction wheels.
+        var atmospheresByBodyId = cat.Atmospheres;
+        IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? reactionWheelsByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null;
+
+        if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
+        {
+            liftingSurfacesByPartName = Data.Parts.LiftingSurfaceData
+                .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
+            reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
+            rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
+
+            // Drag cubes. The authoritative source is PartDatabase.cfg (498 parts, joining 351 of
+            // the 358 stock parts) — supplied by the caller as `dragCubes`. Only 33 stock parts
+            // carry an inline DRAG_CUBE node in their own .cfg, so building the join from those
+            // alone (as this session did before) leaves ~90% of every craft with no drag data,
+            // which reads in-game as "the atmosphere does nothing". Inline cubes are still merged
+            // in for the handful of parts PartDatabase.cfg does not cover.
+            var dragCubeByPartName = new Dictionary<string, Data.Parts.PartDragCubes>(StringComparer.Ordinal);
+            if (dragCubes is not null)
+            {
+                foreach (var pair in Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(dragCubes))
+                    dragCubeByPartName[pair.Key] = pair.Value;
+            }
+
+            foreach (var def in catalogue.Parts)
+            {
+                var cubes = def.TryGetDragCubes();
+                if (cubes is { Count: > 0 } && !dragCubeByPartName.ContainsKey(def.JoinKey))
+                    dragCubeByPartName[def.JoinKey] = new Data.Parts.PartDragCubes($"part://{def.Name}", cubes);
+            }
+
+            // The first cube doubles as the part's extent for MomentOfInertia's 021c shape term.
+            var extentByPartName = new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal);
+            foreach (var pair in dragCubeByPartName)
+            {
+                if (pair.Value.Cubes.Count > 0)
+                    extentByPartName[pair.Key] = pair.Value.Cubes[0];
+            }
+
+            dragCubesByPartName = dragCubeByPartName;
+            partExtentsByPartName = extentByPartName;
+        }
+
+        // Physics.cfg: prefer the caller's (the Unity host knows its own content root), falling back
+        // to the install-path environment variable the test tools already set. Note this is only used
+        // for aero scalars — attitude dynamics no longer silently switches itself off when it is
+        // absent, which is how the first cut of 021d could look wired-up and do nothing.
+        var loadedPhysics = physicsConfig;
+        if (loadedPhysics is null)
+        {
+            var installRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                // Physics.cfg sits in the root of the install, not in GameData.
+                var physPath = System.IO.Path.Combine(installRoot, "Physics.cfg");
+                try
+                {
+                    loadedPhysics = Periapsis.Data.Physics.PhysicsConfig.ParseFile(physPath);
+                }
+                catch (System.IO.IOException)
+                {
+                }
+                catch (System.FormatException)
+                {
+                }
+            }
+        }
 
         if (!bodies.Any(b => b.Id == bodyId))
             throw new InvalidOperationException($"Body id {bodyId} not in catalogue.");
@@ -378,74 +571,13 @@ public sealed class DemoFreePlaySession
         var thruster = DemoEngineModule.CreateFallbackThruster();
         var aftClearance = 0.0;
 
-        // Try external craft path (player craft from install)
-        if (!string.IsNullOrEmpty(externalCraftPath) && File.Exists(externalCraftPath))
-        {
-            var parts = externalPartCatalogue;
-            if (parts != null)
-            {
-                var craft = CraftDocument.Parse(File.ReadAllText(externalCraftPath));
+        TryAddCraftFromFile(
+            world, body, padPosition, spawnOnPad, altitudeAboveSurface,
+            externalCraftPath, externalPartCatalogue, externalResourceDensities,
+            ref thruster, ref aftClearance, ref craftSource);
 
-                // Stock KSP units → SI: part mass is tonnes (×1000 → kg),
-                // maxThrust is kN (×1000 → N).
-                var effectiveParts = ConvertStockPartMassesToSi(parts);
-
-                var densities = externalResourceDensities;
-
-                var assembly = CraftAssembly.Build(craft, effectiveParts, densities);
-                var partNames = assembly.Parts.Select(p => p.PartName).ToList();
-                var assemblyParts = assembly.Parts;
-                // Block 12 (Bug B): same value CraftSpawn.ToSurface's bodyFixedPosition branch below
-                // adds to padPosition's magnitude — captured here so PinToPad can replicate it later.
-                aftClearance = assembly.AftClearance;
-
-                var spawn = spawnOnPad
-                    ? CraftSpawn.ToSurface(
-                        craft,
-                        effectiveParts,
-                        body,
-                        universalTime: 0,
-                        allowMissingParts: true,
-                        useAssemblyCom: true,
-                        resourceDensities: densities,
-                        currentStage: 1,
-                        bodyFixedPosition: padPosition)
-                    : CraftSpawn.ToCircularOrbit(
-                        craft,
-                        effectiveParts,
-                        body,
-                        altitudeAboveSurface,
-                        universalTime: 0,
-                        allowMissingParts: true,
-                        useAssemblyCom: true,
-                        resourceDensities: densities,
-                        currentStage: 1);
-                world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
-                craftSource = externalCraftPath;
-
-                // Thruster cascade: demo.engine → stock ModuleEngines → fallback
-                if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
-                    thruster = DemoEngineModule.ToThruster(spec);
-                else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stockThruster))
-                    thruster = stockThruster;
-
-                // Diagnostic: log mass/thrust/TWR so unit issues are visible
-                if (spawn.Inventory != null)
-                {
-                    var dbgMass = spawn.Inventory.TotalMass;
-                    var dbgThrust = thruster.ThrustForceNewtons;
-                    var dbgR = body.EquatorialRadius ?? 1.0;
-                    var dbgG = body.Mu / (dbgR * dbgR);
-                    var dbgTwr = dbgMass > 0 ? dbgThrust / (dbgMass * dbgG) : 0;
-                    System.Diagnostics.Debug.WriteLine(
-                        $"[Periapsis] Craft: mass={dbgMass:F1}kg thrust={dbgThrust:F1}N " +
-                        $"g={dbgG:F3}m/s² TWR={dbgTwr:F3}");
-                }
-            }
-        }
-
-        // Probe fallback when no craft files available
-        if (world.Vessels.Count == 0)
+        // Probe fallback when no craft files available (skipped for Space Center entry).
+        if (!suppressProbeFallback && world.Vessels.Count == 0)
         {
             if (spawnOnPad)
             {
@@ -462,7 +594,7 @@ public sealed class DemoFreePlaySession
         }
 
         FlightSession? flight = null;
-        if (spawnOnPad)
+        if (spawnOnPad && world.Vessels.Count > 0)
         {
             var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
             // Block 12 (Bug B): CraftSpawn.SurfacePhysicsState takes a bare bodyFixedPosition with
@@ -480,10 +612,147 @@ public sealed class DemoFreePlaySession
             flight = FlightSession.FromPhysics(phys, name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
         }
 
-        var controls = new FlightControls(0, SeedAttitude(world, flight?.ActivePhysics, spawnOnPad));
-        return new DemoFreePlaySession(
+        // Seed the dynamics attitude from the same orientation the kinematic controls get, at rest.
+        // Identity would point a pad-spawned rocket sideways; and seeding only on the pad path (as
+        // the first cut of 021d did) left every orbital spawn without an AttitudeState at all, which
+        // silently disabled attitude dynamics for the entire flight.
+        var seededAttitude = SeedAttitude(world, flight?.ActivePhysics, spawnOnPad);
+        var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
+        if (flight is not null)
+            flight = flight.WithAttitude(seededAttitudeState);
+
+        var controls = new FlightControls(0, seededAttitude);
+        var session = new DemoFreePlaySession(
             world, bodiesSource, craftSource, thruster, controls,
-            flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance);
+            flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance,
+            atmospheresByBodyId, dragCubesByPartName, liftingSurfacesByPartName,
+            reactionWheelsByPartName, rcsByPartName, partExtentsByPartName, loadedPhysics);
+        session._attitude = seededAttitudeState;
+        return session;
+    }
+
+    /// <summary>
+    /// Load a <c>.craft</c> onto the existing pad in this session (hub → Launch).
+    /// Same path <see cref="Create"/> uses: parse, <see cref="CraftSpawn.ToSurface"/>,
+    /// inventory/assembly, pad physics. Replaces any current vessels.
+    /// </summary>
+    public bool TrySpawnCraftOnPad(
+        string absoluteCraftPath,
+        PartCatalogue? catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (string.IsNullOrEmpty(absoluteCraftPath) || !File.Exists(absoluteCraftPath))
+            return false;
+        if (catalogue == null || catalogue.Parts.Count == 0)
+            return false;
+
+        while (World.Vessels.Count > 0)
+            World.RemoveVessel(World.Vessels.Count - 1);
+
+        var body = FindBody(World, PadBodyId);
+        var thruster = DemoEngineModule.CreateFallbackThruster();
+        var aft = 0.0;
+        string? source = null;
+        if (!TryAddCraftFromFile(
+                World, body, PadBodyFixedPosition, spawnOnPad: true,
+                altitudeAboveSurface: 0, absoluteCraftPath, catalogue, resourceDensities,
+                ref thruster, ref aft, ref source))
+            return false;
+
+        _thruster = thruster;
+        AftClearance = aft;
+        CraftSource = source;
+        SpawnedOnPad = true;
+        IsLanded = true;
+        IsCrashed = false;
+
+        var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
+        var correctedPadPosition = aft != 0.0
+            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + aft)
+            : PadBodyFixedPosition;
+        var phys = CraftSpawn.SurfacePhysicsState(
+            body, UniversalTime, mass, bodyFixedPosition: correctedPadPosition);
+        _flight = FlightSession.FromPhysics(phys, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
+        var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, padSpawn: true);
+        var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
+        _flight = _flight.WithAttitude(seededAttitudeState);
+        _attitude = seededAttitudeState;
+        _controls = new FlightControls(0, seededAttitude);
+        Frozen = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Shared craft load used by <see cref="Create"/> and <see cref="TrySpawnCraftOnPad"/>.
+    /// Returns false when the file is missing or the catalogue cannot resolve parts.
+    /// </summary>
+    private static bool TryAddCraftFromFile(
+        SimWorld world,
+        BodyRecord body,
+        Vec3 padPosition,
+        bool spawnOnPad,
+        double altitudeAboveSurface,
+        string? externalCraftPath,
+        PartCatalogue? externalPartCatalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        ref SimpleThruster thruster,
+        ref double aftClearance,
+        ref string? craftSource)
+    {
+        if (string.IsNullOrEmpty(externalCraftPath) || !File.Exists(externalCraftPath))
+            return false;
+        if (externalPartCatalogue == null)
+            return false;
+
+        var craft = CraftDocument.Parse(File.ReadAllText(externalCraftPath));
+        var effectiveParts = ConvertStockPartMassesToSi(externalPartCatalogue);
+        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+        var assemblyParts = assembly.Parts;
+        aftClearance = assembly.AftClearance;
+
+        var spawn = spawnOnPad
+            ? CraftSpawn.ToSurface(
+                craft,
+                effectiveParts,
+                body,
+                universalTime: world.UniversalTime,
+                allowMissingParts: true,
+                useAssemblyCom: true,
+                resourceDensities: resourceDensities,
+                currentStage: 1,
+                bodyFixedPosition: padPosition)
+            : CraftSpawn.ToCircularOrbit(
+                craft,
+                effectiveParts,
+                body,
+                altitudeAboveSurface,
+                universalTime: world.UniversalTime,
+                allowMissingParts: true,
+                useAssemblyCom: true,
+                resourceDensities: resourceDensities,
+                currentStage: 1);
+        world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
+        craftSource = externalCraftPath;
+
+        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
+            thruster = DemoEngineModule.ToThruster(spec);
+        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stockThruster))
+            thruster = stockThruster;
+
+        if (spawn.Inventory != null)
+        {
+            var dbgMass = spawn.Inventory.TotalMass;
+            var dbgThrust = thruster.ThrustForceNewtons;
+            var dbgR = body.EquatorialRadius ?? 1.0;
+            var dbgG = body.Mu / (dbgR * dbgR);
+            var dbgTwr = dbgMass > 0 ? dbgThrust / (dbgMass * dbgG) : 0;
+            System.Diagnostics.Debug.WriteLine(
+                $"[Periapsis] Craft: mass={dbgMass:F1}kg thrust={dbgThrust:F1}N " +
+                $"g={dbgG:F3}m/s² TWR={dbgTwr:F4}");
+        }
+
+        return world.Vessels.Count > 0;
     }
 
     /// <summary>Replace the commanded controls (consumed on the next <see cref="Step"/>).</summary>
@@ -521,11 +790,20 @@ public sealed class DemoFreePlaySession
             return;
         TimeWarp.ValidateRate(warpRate);
 
+        // Space Center hub: scene is completely frozen — no body propagation, no vessel state changes.
+        if (Frozen)
+            return;
+
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
 
-        // Don't integrate body rates by the warped sim Δt — at 1000× a held key
-        // would spin the craft through many turns per frame.
-        if (!railsOnly)
+        // Kinematic attitude override — only for vessels that are NOT on the attitude-dynamics path.
+        // Running both integrates the same commanded rates twice: the kinematic one snaps instantly
+        // to the commanded rate and (being what the presentation layer used to read) completely
+        // masked the real dynamics. Whichever path runs, rotation is applied exactly once.
+        //
+        // Don't integrate body rates by the warped sim Δt either — at 1000× a held key would spin
+        // the craft through many turns per frame.
+        if (!railsOnly && !AttitudeDynamicsAvailable())
             _controls = FlightControls.Integrate(_controls, deltaTime);
 
         if (_controls.StageRequested)
@@ -566,9 +844,93 @@ public sealed class DemoFreePlaySession
 
         var inPhysics = _flight is { Mode: FlightMode.Physics };
         if (_controls.Throttle > 0 || inPhysics || IsLanded)
+        {
             StepPowered(deltaTime);
+        }
         else
+        {
+            // Coasting on rails: no translational physics, but the player can still steer. Rotation
+            // used to come from the kinematic integrator on this path; now that attitude dynamics
+            // owns it, it has to be advanced here too or an unthrottled craft would be frozen.
+            AdvanceAttitudeOnly(deltaTime);
             AdvanceRailsCheckingContact(deltaTime);
+        }
+    }
+
+    /// <summary>
+    /// Advance rotation alone under real control torque — the rails-coast counterpart to the
+    /// attitude integration <see cref="StepPowered"/> gets from <c>AdvancePowered</c>. No
+    /// aerodynamic torque here: a vessel on rails is by definition not in atmosphere thick enough
+    /// to need physics.
+    /// </summary>
+    private void AdvanceAttitudeOnly(double deltaTime)
+    {
+        if (!AttitudeDynamicsAvailable() || _attitude is not { } attitude)
+            return;
+
+        var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts!;
+        var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
+        var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
+        if (momentOfInertia <= 0)
+            return;
+
+        _momentOfInertia = momentOfInertia;
+        _attitudeDynamicsActive = true;
+
+        var reactionWheelTorque = _reactionWheelsByPartName is null
+            ? default
+            : Data.Parts.ReactionWheelData.SumForParts(
+                _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
+
+        var result = FlightControls.ControlTorque(
+            _controls,
+            attitude,
+            momentOfInertia,
+            reactionWheelTorque,
+            BuildRcsThrusters(assemblyParts, centreOfMass),
+            RcsEnabled,
+            stabilityAssist: StabilityAssistEnabled);
+
+        var torque = result.Torque;
+        if (result.RcsPropellantMassFlowKgPerSec > 0
+            && result.RcsResourceName is { } resource
+            && World.Vessels[PrimaryVesselIndex].Inventory is { } inventory)
+        {
+            var requestedUnits = ResourceUnitsFor(
+                inventory, resource, result.RcsPropellantMassFlowKgPerSec * deltaTime);
+            if (requestedUnits > 0)
+            {
+                var (after, drained) = inventory.Drain(resource, requestedUnits, ResourceFlowMode.AllVessel);
+                if (drained <= 0)
+                    torque = Vec3.Zero;
+                else
+                {
+                    if (drained < requestedUnits)
+                        torque *= drained / requestedUnits;
+                    if (!UnlimitedPropellant)
+                        World.ReplaceInventory(PrimaryVesselIndex, after);
+                }
+            }
+        }
+
+        _attitude = AttitudeState.Integrate(attitude, torque, momentOfInertia, deltaTime);
+        _controls = _controls with { Attitude = _attitude.Value.Orientation };
+        _flight = _flight?.WithAttitude(_attitude);
+    }
+
+    /// <summary>
+    /// Convert a propellant mass to resource units via the tank's density, mirroring
+    /// <c>PoweredPhysics</c>'s conversion. Returns 0 when the vessel carries no such tank.
+    /// </summary>
+    private static double ResourceUnitsFor(ResourceInventory inventory, string resourceName, double massKg)
+    {
+        if (massKg <= 0)
+            return 0;
+        var idx = inventory.IndexOf(resourceName);
+        if (idx < 0)
+            return 0;
+        var density = inventory.Tanks[idx].Definition.Density;
+        return density > 0 ? massKg / density : 0;
     }
 
     /// <summary>
@@ -592,9 +954,79 @@ public sealed class DemoFreePlaySession
         _flight = null;
     }
 
-    /// <summary>Camera-local presentation frame (origin = primary vessel by default).</summary>
+    /// <summary>
+    /// Camera-local presentation frame (origin = primary vessel by default).
+    /// </summary>
+    /// <remarks>
+    /// The orientation handed to the presentation layer is <see cref="EffectiveAttitude"/>, i.e. the
+    /// physics-integrated one whenever attitude dynamics is running. Rendering
+    /// <c>FlightControls.Attitude</c> unconditionally — which is what 021d shipped — meant the
+    /// vessel on screen kept following the old kinematic integrator no matter what the simulation
+    /// computed, making all of 019–021 invisible in the live scene.
+    /// </remarks>
     public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0) =>
-        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, _controls.Attitude);
+        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude);
+
+    /// <summary>
+    /// The vessel's authoritative orientation: the physics-integrated attitude when attitude
+    /// dynamics is driving rotation, otherwise the kinematic <see cref="FlightControls.Attitude"/>.
+    /// </summary>
+    public Quat EffectiveAttitude =>
+        AttitudeDynamicsAvailable() && _attitude is { } a ? a.Orientation : _controls.Attitude;
+
+    /// <summary>True when the last physics step advanced rotation through real attitude dynamics.</summary>
+    public bool AttitudeDynamicsActive => _attitudeDynamicsActive;
+
+    /// <summary>
+    /// How many bodies in this session have a usable <c>AtmosphereSource</c>. Zero means no drag,
+    /// no lift and no aerodynamic torque anywhere in the session — worth asserting on, because the
+    /// symptom in-game is indistinguishable from "aero is implemented but weak".
+    /// </summary>
+    public int AtmosphereBodyCount => _atmospheresByBodyId?.Count ?? 0;
+
+    /// <summary>How many parts have resolvable drag-cube data. See <see cref="AtmosphereBodyCount"/>.</summary>
+    public int DragCubePartCount => _dragCubesByPartName?.Count ?? 0;
+
+    /// <summary>Moment of inertia (kg·m²) about the vessel CoM from the last step; 0 before the first.</summary>
+    public double MomentOfInertiaAboutCom => _momentOfInertia;
+
+    /// <summary>
+    /// Body-frame angular velocity (rad/s) under attitude dynamics; zero when the kinematic path is
+    /// driving rotation, which has no rate state of its own.
+    /// </summary>
+    public Vec3 AngularVelocity => _attitude?.AngularVelocity ?? Vec3.Zero;
+
+    /// <summary>
+    /// Player-facing RCS toggle. When off, RCS thrusters contribute no torque and burn no
+    /// propellant; reaction wheels are unaffected.
+    /// </summary>
+    public bool RcsEnabled { get; set; }
+
+    /// <summary>Flip <see cref="RcsEnabled"/> and return the new state.</summary>
+    public bool ToggleRcs() => RcsEnabled = !RcsEnabled;
+
+    /// <summary>
+    /// Player-facing stability-assist toggle, off at spawn. While off, reaction wheels and RCS
+    /// produce torque only on axes the player is actively commanding, so a vessel keeps whatever
+    /// rotation it has and an aerodynamic flip can build. While on, they also work to null
+    /// uncommanded rates, holding attitude against disturbance.
+    /// </summary>
+    public bool StabilityAssistEnabled { get; set; }
+
+    /// <summary>Flip <see cref="StabilityAssistEnabled"/> and return the new state.</summary>
+    public bool ToggleStabilityAssist() => StabilityAssistEnabled = !StabilityAssistEnabled;
+
+    /// <summary>
+    /// Whether the next physics step will run attitude dynamics. Decided from state that is already
+    /// settled before the step — a resolvable multi-part assembly and a loaded <c>Physics.cfg</c> —
+    /// so <see cref="Step"/> can pick the rotation path up front rather than after the fact. The
+    /// probe fallback (no <c>CraftAssembly</c>) keeps the kinematic path, an accepted degradation
+    /// per 021d's plan.
+    /// </summary>
+    private bool AttitudeDynamicsAvailable() =>
+        _physicsConfig is not null
+        && World.Vessels.Count > PrimaryVesselIndex
+        && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: > 0 };
 
     private void StepPowered(double deltaTime)
     {
@@ -633,24 +1065,153 @@ public sealed class DemoFreePlaySession
 
         var inventoryBefore = inventory;
         var tryHandoff = CanHandoffFromSurface(_flight.ActivePhysics);
-        (_flight, inventory) = _flight.AdvancePowered(
-            deltaTime,
-            PhysicsMaxStep,
-            World.Bodies,
-            World.BodyPositions,
-            inventory,
-            _thruster,
-            _controls.Throttle,
-            World.BodyVelocities,
-            tryRailsHandoffWhenCoasting: tryHandoff,
-            atmosphere: null,
-            thrustDirectionOverride: _controls.Forward);
+        if (_flight.ActivePhysics is not { } phys)
+        {
+            // No physics state yet — nothing to advance with real aero/torque.
+            (_flight, inventory) = _flight.AdvancePowered(
+                deltaTime,
+                PhysicsMaxStep,
+                World.Bodies,
+                World.BodyPositions,
+                inventory,
+                _thruster,
+                _controls.Throttle,
+                bodyVelocitiesInertial: World.BodyVelocities,
+                tryRailsHandoffWhenCoasting: tryHandoff,
+                atmosphere: null,
+                aeroProfile: null,
+                flowMode: ResourceFlowMode.AllVessel,
+                thrustDirectionOverride: null);
+            World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+            ApplySurfaceHold(utBefore);
+            CommitFlightToWorld();
+            World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+            return;
+        }
+        var body = FindBody(World, phys.DominantBodyId);
+
+        // Atmosphere lookup + matched aero profile.
+        var atmosphere = (_atmospheresByBodyId is { Count: > 0 } && _atmospheresByBodyId.TryGetValue(phys.DominantBodyId, out var atm)) ? (Periapsis.Sim.Aero.AtmosphereSource?)atm : null;
+
+        var assemblyParts = entry.AssemblyParts ?? System.Array.Empty<CraftAssemblyPart>();
+
+        // Seed rotational state on first use — a session that entered physics from rails has no
+        // AttitudeState yet, and without one the attitude-dynamics path can never activate.
+        var attitude = _attitude ?? _flight.Attitude ?? (assemblyParts.Count > 0
+            ? new AttitudeState(_controls.Attitude, Vec3.Zero)
+            : (AttitudeState?)null);
+
+        if (attitude is { } att && assemblyParts.Count > 0 && _physicsConfig is not null)
+        {
+            // Centre of mass in the ASSEMBLY frame. Every lever arm below — the moment of inertia,
+            // the RCS torque arms, VesselAeroSampler's per-part aero — is measured from here.
+            // Passing the vessel's inertial world position instead (as the first cut of 021d did)
+            // puts the origin ~600 km away and inflates I by eleven orders of magnitude, which
+            // zeroes out every torque the sim computes.
+            var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
+            var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
+            _momentOfInertia = momentOfInertia;
+
+            // Control authority from this VESSEL's parts, not the whole catalogue.
+            var reactionWheelTorque = _reactionWheelsByPartName is null
+                ? default
+                : Data.Parts.ReactionWheelData.SumForParts(
+                    _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
+            var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass);
+
+            _attitudeDynamicsActive = true;
+
+            // aeroProfile must be null here: the flat ballistic profile and the per-part
+            // VesselAeroSampler path are mutually exclusive (PoweredPhysics's double-counting note).
+            (_flight, inventory) = _flight.AdvancePowered(
+                deltaTime,
+                PhysicsMaxStep,
+                World.Bodies,
+                World.BodyPositions,
+                inventory,
+                _thruster,
+                _controls.Throttle,
+                bodyVelocitiesInertial: World.BodyVelocities,
+                tryRailsHandoffWhenCoasting: tryHandoff,
+                atmosphere: atmosphere,
+                aeroProfile: null,
+                flowMode: ResourceFlowMode.AllVessel,
+                // Thrust follows the DYNAMICS attitude, not the kinematic one — otherwise the
+                // vessel visibly rotates one way and accelerates another.
+                thrustDirectionOverride: att.Orientation.Rotate(Vec3.UnitZ),
+                attitude: attitude,
+                bodyFrameParts: assemblyParts,
+                dragCubesByPartName: _dragCubesByPartName,
+                vesselPhysics: _physicsConfig,
+                momentOfInertia: momentOfInertia,
+                controls: _controls,
+                liftingSurfacesByPartName: _liftingSurfacesByPartName,
+                reactionWheelTorque: reactionWheelTorque,
+                rcsThrusters: rcsThrusters,
+                rcsEnabled: RcsEnabled,
+                stabilityAssist: StabilityAssistEnabled);
+
+            // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
+            // controls so the navball, camera, and every other _controls.Attitude reader agree with
+            // what the physics actually did.
+            if (_flight.Attitude is { } advanced)
+            {
+                _attitude = advanced;
+                _controls = _controls with { Attitude = advanced.Orientation };
+            }
+        }
+        else
+        {
+            _attitudeDynamicsActive = false;
+            var aeroProfile = atmosphere != null ? _aeroProfile : null;
+            (_flight, inventory) = _flight.AdvancePowered(
+                deltaTime,
+                PhysicsMaxStep,
+                World.Bodies,
+                World.BodyPositions,
+                inventory,
+                _thruster,
+                _controls.Throttle,
+                bodyVelocitiesInertial: World.BodyVelocities,
+                tryRailsHandoffWhenCoasting: tryHandoff,
+                atmosphere: atmosphere,
+                aeroProfile: aeroProfile,
+                flowMode: ResourceFlowMode.AllVessel,
+                thrustDirectionOverride: _controls.Forward);
+        }
 
         World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
 
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
         World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+    }
+
+    /// <summary>
+    /// Join this vessel's parts against the catalogue's RCS data, converting each matched part's
+    /// assembly-frame pose into a CoM-relative lever arm. Parts with no RCS module are skipped;
+    /// a craft with none yields an empty list and therefore no RCS authority.
+    /// </summary>
+    private IReadOnlyList<FlightControls.RcsThruster> BuildRcsThrusters(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 centreOfMass)
+    {
+        if (_rcsByPartName is not { Count: > 0 })
+            return System.Array.Empty<FlightControls.RcsThruster>();
+
+        var thrusters = new List<FlightControls.RcsThruster>();
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !_rcsByPartName.TryGetValue(part.PartName, out var rcs))
+                continue;
+            thrusters.Add(new FlightControls.RcsThruster(
+                part.LocalPose.Position - centreOfMass,
+                rcs.ThrustNewtons,
+                rcs.VacuumIspSeconds,
+                rcs.ResourceName));
+        }
+
+        return thrusters;
     }
 
     private void HoldOnSurface(double deltaTime)
@@ -827,7 +1388,11 @@ public sealed class DemoFreePlaySession
             Velocity = BodyFixedFrame.SurfaceVelocity(onPad, body.RotationPeriod),
             UniversalTime = phys.UniversalTime,
         };
-        _flight = FlightSession.FromPhysics(resting, _flight?.Policy, _flight?.Name ?? phys.DominantBodyId.ToString());
+        // Preserve rotational state across the rebuild: FromPhysics defaults Attitude to null, and
+        // dropping it here would deactivate attitude dynamics on every landed frame.
+        _flight = FlightSession
+            .FromPhysics(resting, _flight?.Policy, _flight?.Name ?? phys.DominantBodyId.ToString())
+            .WithAttitude(_attitude ?? _flight?.Attitude);
     }
 
     private void PinToRadius(PhysicsState phys, BodyRecord body, double contact, double? previousUniversalTime)
@@ -845,7 +1410,8 @@ public sealed class DemoFreePlaySession
             Position = pos,
             Velocity = BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
         };
-        _flight = FlightSession.FromPhysics(pinned, _flight?.Policy, name);
+        // Preserve rotational state across the rebuild — see PinToPad.
+        _flight = FlightSession.FromPhysics(pinned, _flight?.Policy, name).WithAttitude(_attitude ?? _flight?.Attitude);
     }
 
     private void CarryAttitude(BodyRecord body, double thetaNow, double? previousUniversalTime)
@@ -857,6 +1423,15 @@ public sealed class DemoFreePlaySession
             return;
         var spin = Quat.FromAxisAngle(Vec3.UnitZ, -dTheta);
         _controls = _controls with { Attitude = (spin * _controls.Attitude).Normalized };
+
+        // Carry the dynamics attitude with the rotating body too. Rotating only the kinematic copy
+        // would let the two diverge while landed, so a craft that sat on the pad would appear to
+        // twist as soon as attitude dynamics took over.
+        if (_attitude is { } att)
+        {
+            _attitude = att with { Orientation = (spin * att.Orientation).Normalized };
+            _flight = _flight?.WithAttitude(_attitude);
+        }
     }
 
     private bool IsOnPadDeck(PhysicsState phys) =>

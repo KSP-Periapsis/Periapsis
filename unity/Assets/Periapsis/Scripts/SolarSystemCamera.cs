@@ -51,8 +51,11 @@ namespace Periapsis.UnityIntegration
         /// <summary>True when the camera is focused on a craft (burns are allowed once S7 wires them).</summary>
         public bool HasCraftFocus => focusVesselIndex >= 0;
 
-        /// <summary>True when Factor is at the distant / map end of the slider.</summary>
-        public bool IsMapView => CloseUpFactor.IsMapScale(WorldScale.Factor);
+        /// <summary>True after M until M again. Independent of Factor (flight is always 1:1).</summary>
+        public bool IsMapView => _mapView;
+
+        /// <summary>M-key map / system view only. Hub and flight stay at Factor = 1.</summary>
+        public const float MapDisplayFactor = 1e-6f;
 
         /// <summary>Scene camera this rig drives. Body span-cull reads the far clip.</summary>
         public Camera UnityCamera => _camera;
@@ -61,6 +64,45 @@ namespace Periapsis.UnityIntegration
         public int LodFocusBodyId { get; private set; } = -1;
 
         int _lastBodyId = 1;
+
+        // #region 022a Hub (Space Center) override — skip craft-focus logic entirely
+        /// <summary>
+        /// When true, <c>UpdateOrigin</c> and <c>CloseUpFactor</c> use the nearby body
+        /// (not a vessel dominant body), Factor is forced to ceiling. Set by
+        /// <see cref="DemoFreePlayHost.EnterSpaceCenterMode"/> via <c>SetHubFocus</c>.
+        /// HubCameraOrbit drives Camera.main.transform directly — this component only
+        /// computes Factor for body renderers.
+        /// </summary>
+        internal bool HubMode;
+
+        /// <summary>Seed LOD/hub focus onto the pad body.</summary>
+        internal void SetHubFocus(int padBodyId)
+        {
+            _lastBodyId = padBodyId;
+            LodFocusBodyId = padBodyId;
+        }
+
+        /// <summary>
+        /// Pin Factor, origin, and LOD focus to the pad immediately — do not wait for
+        /// LateUpdate. Frozen hub <c>CaptureFrame</c> runs in Update, before this
+        /// component's LateUpdate; using a leftover (or default-zero / Sun) origin at
+        /// Factor 1 places the home body at ~1.36e10 display units and the globe
+        /// vanishes while KSC cubes, parented to the mesh, still show.
+        /// </summary>
+        internal void ApplyHubOrigin()
+        {
+            HubMode = true;
+            _mapView = false;
+            CancelMapLerp();
+            WorldScale.Factor = 1f;
+            if (_host?.Session?.World == null)
+                return;
+            var padBodyId = _host.Session.PadBodyId;
+            SetHubFocus(padBodyId);
+            CameraOriginInertial = DisplayScale.ResolveBodyInertial(padBodyId, _host.Session.World)
+                                   + _host.Session.CurrentPadInertialPosition;
+        }
+        // #endregion
 
         [Header("Input")]
         public float rotateSpeed = 3f;
@@ -107,11 +149,15 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         float MinDistance => (float)(OrbitMinMetres(NearbyBodyRadiusMetres()) * WorldScale.Factor);
 
+        bool _mapView;
         bool _mapLerpActive;
         double _mapLerpFrom;
         double _mapLerpTo;
         float _mapLerpElapsed;
+        float _factorLerpFrom = 1f;
+        float _factorLerpTo = 1f;
         double? _savedOrbitMetres;
+        int _savedVesselIndex = -1;
 
         /// <summary>Camera origin in sim inertial space. Read by DemoFreePlayHost each frame.</summary>
         public Vec3 CameraOriginInertial { get; private set; }
@@ -170,11 +216,30 @@ namespace Periapsis.UnityIntegration
 
             var nearbyRadiusMetres = NearbyBodyRadiusMetres();
             TickMapLerp();
-            ClampOrbitMetres(nearbyRadiusMetres);
 
-            WorldScale.Factor = (float)CloseUpFactor.Compute(
-                orbitMetres, HasCraftFocus, nearbyRadiusMetres);
-            distance = (float)(orbitMetres * WorldScale.Factor);
+            if (HubMode)
+            {
+                // Hub and flight are 1:1. Only M-key map view compresses the system.
+                WorldScale.Factor = 1f;
+            }
+            else
+            {
+                if (!_mapLerpActive)
+                    ClampOrbitMetres(nearbyRadiusMetres);
+
+                if (_mapLerpActive)
+                {
+                    var duration = mapLerpDuration > 0f ? mapLerpDuration : 0.6f;
+                    var t = Mathf.Clamp01(_mapLerpElapsed / duration);
+                    WorldScale.Factor = Mathf.Lerp(_factorLerpFrom, _factorLerpTo, t);
+                }
+                else
+                {
+                    WorldScale.Factor = _mapView ? MapDisplayFactor : 1f;
+                }
+
+                distance = (float)(orbitMetres * WorldScale.Factor);
+            }
 
             UpdateOrigin();
         }
@@ -256,11 +321,12 @@ namespace Periapsis.UnityIntegration
                 if (keyboard.digit0Key.wasPressedThisFrame)
                     FocusVessel(0);
                 // V: Surface / Orbit / Docking (plan 010 reserved this key).
-                if (keyboard.vKey.wasPressedThisFrame && _host.Session != null)
+                // Map view is always orbit framing — don't let V switch it mid-map.
+                if (keyboard.vKey.wasPressedThisFrame && _host.Session != null && !_mapView)
                     _host.Session.CycleViewMode(keyboard.shiftKey.isPressed ? -1 : +1);
 
                 // M: map / orbit framing lerp (plan 013). Do not touch V.
-                if (keyboard.mKey.wasPressedThisFrame)
+                if (keyboard.mKey.wasPressedThisFrame && !HubMode)
                     ToggleMapView();
 
                 // Look/zoom keys that collided with flight binds are gone (plan 010 S7).
@@ -373,23 +439,50 @@ namespace Periapsis.UnityIntegration
         private void FocusBody(int bodyId)
         {
             CancelMapLerp();
+            // Remember the craft so M can return to it. Do not enter Surface view
+            // or clamp onto the body's crust — we don't fly a planet without a vessel.
+            if (focusVesselIndex >= 0)
+            {
+                _savedVesselIndex = focusVesselIndex;
+                _savedOrbitMetres = orbitMetres;
+            }
             focusVesselIndex = -1;
             focusBodyId = bodyId;
             if (bodyId >= 0)
                 _lastBodyId = bodyId;
+
+            var world = _host.Session?.World;
+            var r = EquatorialRadiusMetres(world, bodyId);
+            if (r > 0.0 && !_mapView)
+                orbitMetres = CloseUpFactor.MapOrbitMetres(r);
         }
 
         public void FocusVessel(int index)
+        {
+            FocusVessel(index, keepOrbitDistance: false);
+        }
+
+        public const double PadLaunchOrbitMetres = 100.0;
+
+        /// <summary>Flight 1:1 — do not zoom out past this (metres from focus).</summary>
+        public const double FlightMaxOrbitMetres = 30_000.0;
+
+        /// <summary>Map view — do not zoom in closer than this (metres from focus).</summary>
+        public const double MapMinOrbitMetres = 700_000.0;
+
+        /// <param name="keepOrbitDistance">
+        /// When true, only switch focus — do not recompute <see cref="orbitMetres"/>.
+        /// </param>
+        public void FocusVessel(int index, bool keepOrbitDistance)
         {
             var world = _host.Session?.World;
             if (world == null || index < 0 || index >= world.Vessels.Count) return;
             CancelMapLerp();
             focusVesselIndex = index;
             focusBodyId = -1;
+            if (keepOrbitDistance)
+                return;
 
-            // Spawn is circular orbit (R + altitude), not the planet centre. Pull the
-            // camera in so system-view metres do not keep Factor (and S5) large enough
-            // to swallow the craft. Compare and clamp in inertial metres.
             var vessel = world.Vessels[index].Vessel;
             var inertial = SimPresentationAdapter.VesselInertialPosition(world, vessel);
             if (!world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPos))
@@ -397,10 +490,23 @@ namespace Periapsis.UnityIntegration
 
             var sepMetres = (inertial - bodyPos).Magnitude;
             if (sepMetres <= 0.0) return;
+
+            var r = EquatorialRadiusMetres(world, vessel.DominantBodyId);
+            // On the pad / surface, sepMetres is the body radius (~600 km). The old
+            // 0.35×sep pull-in is for circular-orbit spawn; here it frames at ~210 km.
+            // 100 m is below 2% of radius, so that path thought the camera was inside
+            // the planet and yanked it back out.
+            var altitude = r > 0.0 ? sepMetres - r : sepMetres;
+            if (r > 0.0 && altitude < r * 0.05)
+            {
+                orbitMetres = PadLaunchOrbitMetres;
+                distance = (float)(orbitMetres * WorldScale.Factor);
+                return;
+            }
+
             if (orbitMetres <= sepMetres && orbitMetres >= sepMetres * 0.02)
                 return;
 
-            var r = EquatorialRadiusMetres(world, vessel.DominantBodyId);
             var lo = CloseUpFactor.NearMetresDefault;
             var hi = r > 0.0 ? 2.0 * r : OrbitMaxMetres;
             orbitMetres = ClampMetres(sepMetres * 0.35, lo, hi);
@@ -417,6 +523,29 @@ namespace Periapsis.UnityIntegration
         private void UpdateOrigin()
         {
             var world = _host.Session.World;
+
+            // #region 022a Hub mode: never track vessels or interpolated origins.
+            // The origin must still be ASSIGNED, not merely left alone. Every other return
+            // path in this method sets CameraOriginInertial; an early return that skips it
+            // leaves the field at its default Vec3.Zero, and (0,0,0) is not "nowhere" — it is
+            // the exact inertial position of the root body, the Sun. The symptom is the whole
+            // scene rendering from inside the Sun with the home body a full orbital radius
+            // away, which only becomes obvious on zooming out.
+            //
+            // The hub origin is the pad site itself, computed exactly as LaunchPad computes
+            // the deck's position: home-body inertial position + the pad's CURRENT inertial
+            // offset. CurrentPadInertialPosition (not PadBodyFixedPosition) is the one that
+            // tracks the body's rotation, so the origin stays on the pad as the body spins.
+            if (HubMode)
+            {
+                var padBodyId = _host.Session.PadBodyId;
+                CameraOriginInertial = DisplayScale.ResolveBodyInertial(padBodyId, world)
+                                       + _host.Session.CurrentPadInertialPosition;
+                LodFocusBodyId = padBodyId;
+                _lastBodyId = padBodyId;
+                return;
+            }
+            // #endregion
 
             // Prefer the interpolated snapshot Host.Update just built. Using the
             // post-step vessel while bodies are mixed (or last-frame origin while
@@ -487,9 +616,14 @@ namespace Periapsis.UnityIntegration
                 offset = rot * new Vector3(0f, 0f, -distance);
             }
 
-            var look = FocusedCraftDisplayPosition();
-            _camera.transform.position = look + offset;
-            _camera.transform.LookAt(look, cameraUp);
+            // HubCameraOrbit drives Camera.main.transform directly in hub mode.
+            // In non-hub mode, this component positions the camera normally.
+            if (!HubMode)
+            {
+                var look = FocusedCraftDisplayPosition();
+                _camera.transform.position = look + offset;
+                _camera.transform.LookAt(look, cameraUp);
+            }
 
             var far = cameraFarClipPlane;
             if (nearbyRadiusMetres > 0.0)
@@ -501,20 +635,32 @@ namespace Periapsis.UnityIntegration
             // display units away; keep the clip ahead of the frustum.
             var zoomFar = 3f * distance;
             if (zoomFar > far) far = zoomFar;
-            _camera.farClipPlane = far;
 
-            // Body/system view keeps a 0.001 floor (1 km at Factor 1e-6). That floor
-            // is also the craft MinDistance, so the vessel sat on the near plane and
-            // vanished inside ~1000 m. Craft focus: near clip in metres, always
-            // well inside the camera-to-origin gap. Meaningful once Factor rises.
-            if (HasCraftFocus)
+            // Hub mode: use fixed clip planes matching SurfaceModeController's approach —
+            // Surface mode works because it doesn't recalculate clips per frame. Static
+            // values keep depth buffer sane while still allowing metre-scale visibility.
+            if (HubMode)
             {
-                var near = Mathf.Max(distance * 0.05f, CraftNearClipMetres * WorldScale.Factor);
-                _camera.nearClipPlane = Mathf.Min(near, distance * 0.25f);
+                _camera.nearClipPlane = 0.3f;
+                _camera.farClipPlane = 20000f;
             }
             else
             {
-                _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
+                _camera.farClipPlane = far;
+
+                // Body/system view keeps a 0.001 floor (1 km at Factor 1e-6). That floor
+                // is also the craft MinDistance, so the vessel sat on the near plane and
+                // vanished inside ~1000 m. Craft focus: near clip in metres, always
+                // well inside the camera-to-origin gap. Meaningful once Factor rises.
+                if (HasCraftFocus)
+                {
+                    var near = Mathf.Max(distance * 0.05f, CraftNearClipMetres * WorldScale.Factor);
+                    _camera.nearClipPlane = Mathf.Min(near, distance * 0.25f);
+                }
+                else
+                {
+                    _camera.nearClipPlane = Mathf.Clamp(distance * 0.01f, 0.001f, 10f);
+                }
             }
         }
 
@@ -532,6 +678,8 @@ namespace Periapsis.UnityIntegration
             var session = _host.Session;
             var world = session != null ? session.World : null;
             if (session == null || world == null)
+                return false;
+            if (_mapView)
                 return false;
             if (session.EffectiveViewMode != FlightViewMode.Surface)
                 return false;
@@ -590,7 +738,7 @@ namespace Periapsis.UnityIntegration
             if (!HasCraftFocus)
                 return false;
             var session = _host.Session;
-            if (session == null || session.EffectiveViewMode != FlightViewMode.Docking)
+            if (session == null || _mapView || session.EffectiveViewMode != FlightViewMode.Docking)
                 return false;
             if (focusVesselIndex != DemoFreePlaySession.PrimaryVesselIndex)
                 return false;
@@ -642,20 +790,31 @@ namespace Periapsis.UnityIntegration
 
         double OrbitMinMetres(double nearbyRadiusMetres)
         {
+            if (_mapView)
+                return MapMinOrbitMetres;
             if (HasCraftFocus)
                 return CraftMinZoomMetres;
+            // Body inspect: stay in orbit around the body, never 0.95×R (the crust).
             if (nearbyRadiusMetres > 0.0)
-                return System.Math.Max(nearbyRadiusMetres * 0.95, 1.0);
+                return nearbyRadiusMetres * 1.2;
             return 1.0;
+        }
+
+        double OrbitMaxMetresForMode()
+        {
+            if (_mapView || !HasCraftFocus)
+                return OrbitMaxMetres;
+            return FlightMaxOrbitMetres;
         }
 
         void ClampOrbitMetres(double nearbyRadiusMetres)
         {
             var min = OrbitMinMetres(nearbyRadiusMetres);
+            var max = OrbitMaxMetresForMode();
             if (double.IsNaN(orbitMetres) || double.IsInfinity(orbitMetres))
                 orbitMetres = min;
             else
-                orbitMetres = ClampMetres(orbitMetres, min, OrbitMaxMetres);
+                orbitMetres = ClampMetres(orbitMetres, min, max);
         }
 
         void ApplyZoomMultiplier(double multiplier)
@@ -666,27 +825,60 @@ namespace Periapsis.UnityIntegration
 
         void ToggleMapView()
         {
+            // Looking at a body with no craft: M returns to the active vessel,
+            // not the body's surface and not a map of that body.
+            if (!HasCraftFocus)
+            {
+                ReturnToActiveVessel();
+                return;
+            }
+
             var r = NearbyBodyRadiusMetres();
-            if (CloseUpFactor.IsCraftScaleHalf(orbitMetres, r))
+            if (!_mapView)
             {
+                _mapView = true;
                 _savedOrbitMetres = orbitMetres;
-                StartMapLerp(CloseUpFactor.MapOrbitMetres(r));
+                _savedVesselIndex = focusVesselIndex;
+                StartMapLerp(CloseUpFactor.MapOrbitMetres(r), MapDisplayFactor);
             }
-            else if (_savedOrbitMetres.HasValue)
+            else
             {
-                StartMapLerp(_savedOrbitMetres.Value);
-            }
-            else if (HasCraftFocus)
-            {
-                StartMapLerp(CloseUpFactor.NearMetresDefault);
+                _mapView = false;
+                var back = _savedOrbitMetres ?? PadLaunchOrbitMetres;
+                _savedOrbitMetres = null;
+                StartMapLerp(back, 1f);
             }
         }
 
-        void StartMapLerp(double to)
+        void ReturnToActiveVessel()
+        {
+            var world = _host.Session?.World;
+            if (world == null || world.Vessels.Count == 0)
+                return;
+
+            var idx = _savedVesselIndex;
+            if (idx < 0 || idx >= world.Vessels.Count)
+                idx = DemoFreePlaySession.PrimaryVesselIndex;
+            if (idx < 0 || idx >= world.Vessels.Count)
+                idx = 0;
+
+            _mapView = false;
+            CancelMapLerp();
+            WorldScale.Factor = 1f;
+            orbitMetres = _savedOrbitMetres ?? PadLaunchOrbitMetres;
+            distance = (float)(orbitMetres * WorldScale.Factor);
+            _savedOrbitMetres = null;
+            _savedVesselIndex = -1;
+            FocusVessel(idx, keepOrbitDistance: true);
+        }
+
+        void StartMapLerp(double toMetres, float factorTo)
         {
             var r = NearbyBodyRadiusMetres();
             _mapLerpFrom = orbitMetres;
-            _mapLerpTo = ClampMetres(to, OrbitMinMetres(r), OrbitMaxMetres);
+            _mapLerpTo = ClampMetres(toMetres, OrbitMinMetres(r), OrbitMaxMetresForMode());
+            _factorLerpFrom = WorldScale.Factor;
+            _factorLerpTo = factorTo;
             _mapLerpElapsed = 0f;
             _mapLerpActive = true;
         }
@@ -712,6 +904,14 @@ namespace Periapsis.UnityIntegration
         void CancelMapLerp()
         {
             _mapLerpActive = false;
+        }
+
+        /// <summary>Leave map compression when returning to 1:1 flight from the hub.</summary>
+        internal void CancelMapViewForFlight()
+        {
+            _mapView = false;
+            CancelMapLerp();
+            WorldScale.Factor = 1f;
         }
 
         static double ClampMetres(double value, double a, double b)

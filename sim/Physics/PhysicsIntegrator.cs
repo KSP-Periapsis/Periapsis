@@ -88,7 +88,8 @@ public static class PhysicsIntegrator
         double mass,
         Vec3 thrustAcceleration,
         AtmosphereSource? atmosphere = null,
-        AeroProfile? aeroProfile = null)
+        AeroProfile? aeroProfile = null,
+        double? rotationPeriodSeconds = null)
     {
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
@@ -97,7 +98,13 @@ public static class PhysicsIntegrator
         {
             var a = thrustAcceleration;
             if (atmosphere is AtmosphereSource atm && aeroProfile is AeroProfile profile)
-                a += DragForce.Acceleration(r, v, mass, atm, profile);
+            {
+                // Atmosphere co-rotation correction (plan 021a): subtract the inertial surface
+                // velocity of the rotating body so that vAtm is the velocity relative to the
+                // co-rotating air mass, not a fictitious column of still air over the body centre.
+                var vAtm = v - Frames.BodyFixedFrame.SurfaceVelocity(r, rotationPeriodSeconds);
+                a += DragForce.Acceleration(r, vAtm, mass, atm, profile);
+            }
             return a;
         }) with { Mass = mass };
     }
@@ -217,7 +224,9 @@ public static class PhysicsIntegrator
         AtmosphereSource? atmosphere = null,
         IReadOnlyList<CraftAssemblyPart>? bodyFrameParts = null,
         IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null,
-        PhysicsConfig? physics = null)
+        PhysicsConfig? physics = null,
+        double? rotationPeriodSeconds = null,
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
@@ -238,22 +247,25 @@ public static class PhysicsIntegrator
             var atm = atmosphere!.Value;
             var altitude = atm.Altitude(r.Magnitude);
             var density = atm.SampleAltitude(altitude).Density;
-            var speed = v.Magnitude;
+
+            // Atmosphere co-rotation correction (plan 021a): subtract the inertial surface
+            // velocity of the rotating body so that vAtm is the velocity relative to the
+            // co-rotating air mass. Apply in WORLD frame first, then rotate into BODY frame.
+            var vAtm = v - Frames.BodyFixedFrame.SurfaceVelocity(r, rotationPeriodSeconds);
+            var speed = vAtm.Magnitude;
             if (density <= 0 || speed == 0)
                 return a;
 
             var mach = ComputeMach(atm, altitude, speed);
 
-            // Frame reconciliation (see this method's remarks): rotate the WORLD-frame velocity into
-            // BODY frame first, then pass Quat.Identity as VesselAeroSampler.Sample's own "orientation"
-            // — bodyFrameParts and this rotated velocity now share one frame (body) with no further
-            // composition needed, matching the calling convention VesselAeroSamplerTests' physically
-            // meaningful fixtures actually exercise (Quat.Identity + a single shared frame), not the
-            // (non-identity, single-frame-internal) convention its own composition-order regression
-            // test checks the formula against.
-            var velocityBody = attitude.Orientation.Inverse.Rotate(v);
+            // Frame reconciliation (see this method's remarks): rotate the WORLD-frame velocity
+            // (corrected for atmosphere co-rotation) into BODY frame first, then pass Quat.Identity
+            // as VesselAeroSampler.Sample's own "orientation" — bodyFrameParts and this rotated
+            // velocity now share one frame (body) with no further composition needed.
+            var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);
             var result = VesselAeroSampler.Sample(
-                Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!);
+                Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!,
+                liftingSurfacesByPartName: liftingSurfacesByPartName);
             a += attitude.Orientation.Rotate(result.NetForce) / mass;
 
             if (!torqueCaptured)

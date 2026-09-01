@@ -31,6 +31,15 @@ namespace Periapsis.UnityIntegration
             if (_host == null || _host.Session == null || _host.LastFrame == null)
                 return;
 
+            // Hide this duplicate deck only once the KSC site pad actually exists.
+            var site = GetComponent<SpaceCenterController>();
+            if (site != null && site.HasVisibleSite)
+            {
+                if (_root != null)
+                    _root.gameObject.SetActive(false);
+                return;
+            }
+
             EnsureDeck();
 
             var session = _host.Session;

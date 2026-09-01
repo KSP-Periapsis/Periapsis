@@ -1,0 +1,76 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
+using UnityEngine;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Launch site on the home body's surface. Only Pad is implemented; Runway
+    /// is reserved for a future plan that adds runway markers and horizontal launches.
+    /// </summary>
+    public enum LaunchSiteType
+    {
+        /// <summary>Paved launch pad / orbital launch complex.</summary>
+        Pad,
+
+        /// <summary>Strip for horizontal (airborne) launches — reserved.</summary>
+        Runway
+    }
+
+    /// <summary>
+    /// The mode the player is currently in. Each mode controls its own camera rig,
+    /// time-warp ladder behaviour, and whether a vessel is visible or controlled.
+    /// </summary>
+    public enum WorldMode
+    {
+        /// <summary>Space Center hub: standing view at a body-fixed surface complex.</summary>
+        SpaceCenter,
+
+        /// <summary>Free-play flight: solar-system-scale camera over vessels and bodies.</summary>
+        Flight
+    }
+
+    /// <summary>
+    /// Static, process-lifetime store of world-entry state. Not a MonoBehaviour
+    /// and no DontDestroyOnLoad — mirrors how <see cref="EditorLaunchHandoff"/>
+    /// already holds cross-scene state. Set by boot flow (LoadingSceneManager),
+    /// editor handoff, or test toggles; read by DemoFreePlayHost and later
+    /// controller scripts to know which subsystems are active.
+    /// </summary>
+    public static class WorldState
+    {
+        private static WorldMode _currentMode = WorldMode.Flight;
+        private static string _selectedCraftPath;
+        private static LaunchSiteType _launchSite = LaunchSiteType.Pad;
+
+        /// <summary>
+        /// Current world mode. Changed when entering/exiting the space center hub.
+        /// Default is Flight because this part leaves the existing path unchanged.
+        /// </summary>
+        public static WorldMode CurrentMode
+        {
+            get => _currentMode;
+            internal set => _currentMode = value;
+        }
+
+        /// <summary>
+        /// Absolute path to the player's selected craft. Null or empty when no craft is
+        /// selected. Set by the editor handoff and consumed by DemoFreePlayHost.
+        /// </summary>
+        public static string SelectedCraftPath
+        {
+            get => _selectedCraftPath;
+            set => _selectedCraftPath = value;
+        }
+
+        /// <summary>
+        /// Launch site used when spawning a vessel. Currently only Pad is supported.
+        /// </summary>
+        public static LaunchSiteType LaunchSite
+        {
+            get => _launchSite;
+            set => _launchSite = value;
+        }
+    }
+}

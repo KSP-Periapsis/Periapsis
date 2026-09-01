@@ -329,7 +329,93 @@ coefficient, `liftMach` is a mach multiplier on it, `drag`/`dragMach` are the eq
 induced drag — all four then scaled by dynamic pressure, area, and the relevant §1.4.1 global
 multiplier.
 
-#### 1.4.4 Thermal / radiation scalars (selected) **[C]**
+#### 1.4.4 `ModuleLiftingSurface` part modules **[P]**
+
+Stock winged parts (e.g. `basicFin`, `MainWing`, `wingShuttleDelta`) carry a `MODULE` block in
+their `.cfg` with:
+
+| Key | Type | Role |
+|---|---|---|
+| `name = ModuleLiftingSurface` | string (module type) | Identifies the module among other MODULE children |
+| `deflectionLiftCoeff` | float, m² | Reference wing surface area; used directly as the area input to `LIFTING_SURFACE_CURVES` evaluation |
+| `dragAtMaxAoA` / `dragAtMinAoA` | float (optional) | Drag coefficients at max/min AoA bounds — commented-out or absent on several stock parts; not used by this implementation (handled by Physics.cfg defaults) |
+
+No per-part curve-set name exists in the module data; all parts default to the `"Default"` set from
+`Physics.cfg`. Surface orientation is inferred from the part's own pose in the craft assembly
+(rather than an explicit axis vector on the module), consistent with how drag cubes already use
+part-local frame vectors for force direction. Confirmed across multiple stock part files: `MainWing.cfg`
+(`deflectionLiftCoeff = 7.8` → 27.41 m²), `delta.cfg` (`5.0` → 16.5 m²), `basicFin.cfg` (`0.12` →
+0.42 m²). The `useInternalDragModel = True` key is present but does not affect this implementation.
+
+#### 1.4.5 `ModuleReactionWheel` and `ModuleRCSFX` part modules **[C]**
+
+Both are `MODULE` blocks inside a `PART` node, and — like every part module — the config node's own
+name is the literal string `MODULE`; the module *type* is the value of its `name` key. A reader that
+matches the node name against the module type resolves nothing at all. Counts below are over the
+stock `GameData/Squad/Parts` tree (358 parts, 343 of which carry at least one `MODULE` node).
+
+**`ModuleReactionWheel` — 23 of 358 parts.**
+
+| Key | Type | Role |
+|---|---|---|
+| `name = ModuleReactionWheel` | string (module type) | Identifies the module |
+| `PitchTorque`, `YawTorque`, `RollTorque` | float, **kN·m** | Per-axis torque capacity. Present on every instance |
+| `torqueResponseSpeed` | float | Rate at which output ramps to the commanded value; not modelled |
+| nested `RESOURCE { name = ElectricCharge; rate = … }` | node | Power draw; not modelled (documented simplification) |
+
+Units are kN·m, not N·m: `advSasModuleLarge` declares `PitchTorque = 30`, which is 30 kN·m, matching
+the 30 kN·m the stock UI reports for that part. Reaction-wheel torque applies to the vessel directly
+with no lever arm, so a vessel total is a scalar sum per axis over the parts *that vessel is built
+from* — not over the part catalogue.
+
+**`ModuleRCSFX` — 6 of 358 parts.** No plain `ModuleRCS` instance exists in the stock corpus.
+
+| Key | Type | Role |
+|---|---|---|
+| `name = ModuleRCSFX` | string (module type) | Identifies the module |
+| `thrusterPower` | float, **kN** | Thrust per part (`rcsBlockRV-105` declares `1`, i.e. 1 kN) |
+| `resourceName` | string | Propellant; `MonoPropellant` on every instance |
+| `thrusterTransformName` | string | Names the `.mu` transforms holding real per-nozzle directions — not resolved here |
+| nested `atmosphereCurve` | node | Isp against ambient pressure in atm; `key = 0 <isp>` is the vacuum figure |
+
+**Stability assist is a toggle, not a permanent state.** With assist off — the state a craft
+launches in — reaction wheels and RCS produce torque only on axes the player is actively commanding.
+With it on, the same rate-nulling law also runs on uncommanded axes, holding attitude against
+disturbance. Running the nulling law unconditionally (as the first implementation did) makes every
+craft immune to aerodynamic departure: release the controls mid-flip and the wheels immediately
+spend their full capacity opposing the rotation, so a flip can never build no matter how far aero
+torque exceeds wheel authority.
+
+**Blending policy adopted.** Demanded torque is `I · ω_error / responseTime`. Reaction wheels supply
+it first, up to their per-axis capacity, because they are free; RCS covers only the shortfall,
+because it costs propellant. A craft with neither source produces exactly zero control torque rather
+than falling back to any tuned gain. RCS torque per part is idealised as `thrust × perpendicular
+distance from the axis` — an upper bound, since real nozzles fire in fixed directions recorded in
+part meshes rather than `.cfg` data.
+
+**Why the moment of inertia must be taken about the centre of mass.** The demanded torque above
+carries `I`, and the integrator then divides by `I` again to get angular acceleration. Two failure
+modes follow, both observed during 021d: measuring `I` about the vessel's inertial position instead
+of its CoM inflates it by roughly `(orbital radius / craft size)²` and zeroes every torque; and
+setting the controller gain equal to `I` cancels it exactly, restoring mass-independent rotation.
+
+**Two inputs the aero model cannot run without.** Both were absent in a live session while every
+aero evaluator above was individually correct and tested, so both are worth stating as requirements
+rather than leaving implicit:
+
+1. An `AtmosphereSource` for the body. A catalogue carrying only `atmTop` (§1.4.3's space/camera
+   line) parses cleanly and produces **no** atmosphere source at all — pressure, mean molar mass,
+   adiabatic index and the temperature curve must all be present, which means the generator has to
+   be given the directory holding `sharedassets9.assets`.
+2. Per-part drag cubes joined by part name. See §1.5.1: the authoritative source is
+   `PartDatabase.cfg`, not the part `.cfg` files.
+
+With both present, a two-part stack flying broadside at 500 m/s at 5 km on the home body produces
+roughly 90 kN·m of aerodynamic torque, against 5 kN·m of reaction-wheel authority for a stock
+one-man pod — i.e. aerodynamics dominates attitude control by more than an order of magnitude at
+speed, and a craft that shrugs the airflow off is evidence one of the two inputs is missing.
+
+#### 1.4.6 Thermal / radiation scalars (selected) **[C]**
 
 | Key | Value | Role summary from shipped comment |
 |---|---|---|
@@ -348,7 +434,7 @@ multiplier.
 Full key list is the file itself; a loader must not drop unknown keys (forward compatibility with
 mods).
 
-#### 1.4.5 Vessel activation ranges **[C]**
+#### 1.4.7 Vessel activation ranges **[C]**
 
 Node `VesselRanges` with seven situation children, each carrying:
 
@@ -375,7 +461,7 @@ Stock values (metres):
 universally — `flying` has `pack = 25000 > unload = 22500`. Range logic is therefore not a
 single nested onion; each threshold is independent and situation-specific.
 
-#### 1.4.6 Orbit drift compensation thresholds **[C]**
+#### 1.4.8 Orbit drift compensation thresholds **[C]**
 
 | Key | Value | Shipped meaning |
 |---|---|---|
@@ -1069,6 +1155,11 @@ Matches plan §3 and §10 velocity model: maths first, observation where data is
 | rev.3 | Q5 split into Q5/Q5a/Q5b/Q5c | The single question conflated four independent unknowns of very different difficulty; three are now closed or sharply narrowed and lumping them together hid that |
 | rev.4 | §1.4.2 "arity 2 in the file body" corrected to "every key in the shipped file is 4-field" | The original claim was never checked against the whole file — the implementation phase's `Physics.cfg` parser counted every key across all 7 `DRAG_*` nodes and all 4 `LIFTING_SURFACE_CURVES` sub-curves and found zero 2-field lines |
 | rev.4 | §1.4.3 `LIFTING_SURFACE_CURVES` nesting made explicit (`LIFTING_SURFACE` × 4, each with `name`/`lift`/`liftMach`/`drag`/`dragMach`) | Not previously written down; the implementation phase needed to parse it and confirmed the shape against the real file |
+| rev.5 | §1.4.5: control torque made conditional on a stability-assist toggle | Unconditional rate-nulling is not a neutral simplification — it silently removes aerodynamic departure from the game, and reads to a player as "inertia is too high" rather than as a control-law choice |
+| rev.5 | Moment-of-inertia shape term corrected from `(2/9)·m·Σe²` to `(1/18)·m·Σa²` | The implementation applied the half-extent form to `DragCube.Extent`, which §1.5.1 Result 1 establishes is the full bounding-box size — a 4× overstatement. Its unit test hard-coded the same constant rather than deriving the expected value from the box formula, so it agreed with the error instead of catching it |
+| rev.5 | §1.5.1 note added: drag cubes must be read from `PartDatabase.cfg`, not from part `.cfg` files | Only 33 of the 358 stock parts carry an inline `DRAG_CUBE` node; `PartDatabase.cfg` covers 498 parts and joins 351 of the 358. A live session built from the inline source alone had drag data for under 10% of any craft — which in-game is indistinguishable from an aero model that is merely weak |
+| rev.5 | §1.4.5 added; part-module node shape made explicit (`MODULE { name = <type> }`) | Three readers written during 021b/021d matched `ConfigNode.Name` against the module type and so resolved **0 parts corpus-wide** while their tests passed — the tests asserted only on what was found, never on the denominator. The shape had never been written down here because nothing had needed to parse a part module before |
+| rev.5 | §1.4.5 reaction-wheel and RCS units recorded as kN·m / kN | Both were initially consumed as N·m / N, understating rotational authority by 1000×. Confirmed against `advSasModuleLarge` (`PitchTorque = 30` = 30 kN·m, matching the stock UI) |
 | rev.4 | §1.5.1 two `PartDatabase.cfg` malformations documented (orphaned `DRAG_CUBE` for `SP-10C`; missing brace before `MpoProbe`) | The 787/787 arity figure was already recorded, but *how* a loader reaches it — recovering from two genuine file defects rather than a clean per-`PART` walk — was not; found when the implementation phase's naive walk landed on 783 |
 
 When a claim here is overturned, amend in place with the reason the earlier reasoning failed

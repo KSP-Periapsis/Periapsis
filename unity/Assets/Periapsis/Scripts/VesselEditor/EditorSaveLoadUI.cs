@@ -31,6 +31,11 @@ namespace Periapsis.UnityIntegration
         private bool _panelOpen;
 
         private const float AutosaveIntervalSeconds = 30f;
+        public const string AutosaveShipName = "autosave";
+
+        /// <summary>persistentDataPath/Craft/autosave.craft — written on Launch and on the 30s timer.</summary>
+        public static string AutosaveCraftPath =>
+            Path.Combine(Application.persistentDataPath, "Craft", AutosaveShipName + ".craft");
 
         void Start()
         {
@@ -68,6 +73,7 @@ namespace Periapsis.UnityIntegration
             }
 
             BuildUI();
+            TryLoadAutosave();
         }
 
         void Update()
@@ -78,7 +84,7 @@ namespace Periapsis.UnityIntegration
                 _autosaveTimer = 0f;
                 if (_controller.Draft.Entries.Count > 0)
                 {
-                    SaveDraft("autosave");
+                    SaveDraft(AutosaveShipName);
                 }
             }
         }
@@ -422,49 +428,71 @@ namespace Periapsis.UnityIntegration
             button.onClick.AddListener(() => OnFileClicked(localPath));
         }
 
+        private void TryLoadAutosave()
+        {
+            var path = AutosaveCraftPath;
+            if (!File.Exists(path))
+                return;
+            if (LoadCraftFile(path, out var error))
+                Debug.Log("[Periapsis] Restored editor draft from autosave: " + path);
+            else
+                Debug.LogWarning("[Periapsis] Autosave present but failed to load: " + error);
+        }
+
         private void OnFileClicked(string filePath)
         {
             _errorText.text = "";
+            if (LoadCraftFile(filePath, out var error))
+            {
+                _fileListPanel.SetActive(false);
+                _panelOpen = false;
+            }
+            else
+            {
+                _errorText.text = error;
+            }
+        }
 
+        /// <summary>Load a .craft into the hangar draft. Returns false and an error string on failure.</summary>
+        private bool LoadCraftFile(string filePath, out string error)
+        {
+            error = "";
             try
             {
-                // Read the craft file and parse it
                 var parseResult = ConfigParser.ParseFile(filePath);
                 if (!parseResult.Success || parseResult.File is null)
                 {
                     var diagnostics = string.Join("\n", parseResult.Diagnostics.Select(d => d.Message));
-                    _errorText.text = $"Failed to parse craft file:\n{diagnostics}";
-                    Debug.LogWarning($"[Periapsis.EditorSaveLoadUI] Parse failed: {diagnostics}");
-                    return;
+                    error = "Failed to parse craft file:\n" + diagnostics;
+                    Debug.LogWarning("[Periapsis.EditorSaveLoadUI] Parse failed: " + diagnostics);
+                    return false;
                 }
 
-                // Parse into CraftDocument
                 var craftDoc = CraftDocument.Parse(parseResult.File);
-
-                // Load into EditorAssemblyDraft
                 var loadResult = EditorAssemblyDraftCraftLoader.Load(craftDoc, _catalogue);
 
                 if (loadResult is EditorAssemblyDraftCraftLoader.LoadResult.Success success)
                 {
                     _controller.ReplaceDraft(success.Draft);
-
-                    _errorText.text = "";
-                    _fileListPanel.SetActive(false);
-                    _panelOpen = false;
-
-                    Debug.Log($"[Periapsis] Loaded craft from {filePath}");
+                    Debug.Log("[Periapsis] Loaded craft from " + filePath);
+                    return true;
                 }
-                else if (loadResult is EditorAssemblyDraftCraftLoader.LoadResult.Failure failure)
+
+                if (loadResult is EditorAssemblyDraftCraftLoader.LoadResult.Failure failure)
                 {
-                    var problemText = string.Join("\n", failure.Problems);
-                    _errorText.text = problemText;
-                    Debug.LogWarning($"[Periapsis.EditorSaveLoadUI] Load failed:\n{problemText}");
+                    error = string.Join("\n", failure.Problems);
+                    Debug.LogWarning("[Periapsis.EditorSaveLoadUI] Load failed:\n" + error);
+                    return false;
                 }
+
+                error = "Unknown load result";
+                return false;
             }
             catch (System.Exception ex)
             {
-                _errorText.text = $"Error: {ex.Message}";
-                Debug.LogWarning($"[Periapsis.EditorSaveLoadUI] Exception: {ex}");
+                error = "Error: " + ex.Message;
+                Debug.LogWarning("[Periapsis.EditorSaveLoadUI] Exception: " + ex);
+                return false;
             }
         }
 

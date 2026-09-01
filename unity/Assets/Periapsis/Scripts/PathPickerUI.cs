@@ -42,7 +42,7 @@ namespace Periapsis.UnityIntegration
 
             // Skip the picker entirely when a path is already saved and still validates — no reason
             // to make the user click through "Save & Continue" again for a path that hasn't changed
-            // since last session. Reconfiguring is still reachable from FreePlay's own SettingsUI
+            // since last session. Reconfiguring is still reachable from WorldScene's own SettingsUI
             // (Esc), which exposes the same browse/validate/save/clear controls.
             var savedPath = _service.Settings?.InstallPath;
             if (!string.IsNullOrEmpty(savedPath) && _service.ValidatePath(savedPath).IsValid)
@@ -223,7 +223,8 @@ namespace Periapsis.UnityIntegration
         private void OnDemoOnly()
         {
             Debug.Log("[Periapsis] PathPickerUI: Demo-only mode — skipping loading scene.");
-            SceneManager.LoadScene("FreePlay");
+            EditorLaunchHandoff.RequestSpaceCenter();
+            SceneManager.LoadScene("WorldScene");
         }
 
         private void OnClear()
@@ -242,6 +243,7 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning("[Periapsis] No next scene configured.");
                 return;
             }
+            EditorLaunchHandoff.RequestSpaceCenter();
             SceneManager.LoadScene(nextSceneName);
         }
 

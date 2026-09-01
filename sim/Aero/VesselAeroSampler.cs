@@ -79,16 +79,11 @@ public readonly record struct VesselAeroResult(Vec3 NetForce, Vec3 NetTorque)
 /// testable in isolation from that decision.
 /// </para>
 /// <para>
-/// <b>Lifting surfaces: skipped for v1, not heuristically guessed.</b> The plan's own Block 3 asks this
-/// type to also aggregate <see cref="LiftingSurfaceSampler"/> contributions for parts carrying a
-/// <c>ModuleLiftingSurface</c>-equivalent. Grepping <c>data/Parts/PartDefinition.cs</c> and the rest of
-/// <c>data/Parts/</c> turns up no parsed module-tag field that would identify such a part (
-/// <see cref="PartDefinition"/> carries only <c>name</c>, <c>mass</c>, <c>title</c>, <c>category</c>,
-/// <c>attachRules</c>, and the opaque <c>SourceNode</c> — no per-module list is decoded). Inventing a
-/// heuristic (e.g. matching on part name substrings) was explicitly out of scope per the task doc
-/// ("document this as skipped for v1 rather than inventing a heuristic"), so this type evaluates only
-/// the drag-cube path; lifting-surface torque is a documented gap for a future block once module-tag
-/// data exists.
+/// <b>Lifting surfaces.</b> Parts carrying a <c>ModuleLiftingSurface</c>-equivalent module produce
+/// lift and induced-drag via <see cref="LiftingSurfaceSampler"/>. The module data (area from
+/// <c>deflectionLiftCoeff</c>, curve-set name) is parsed into <see cref="LiftingSurfaceData" /> once
+/// at load time; callers thread the join through <see cref="Sample"/> alongside drag cubes. A part
+/// with no entry in either the drag-cube or the lifting-surface join contributes nothing.
 /// </para>
 /// </remarks>
 public static class VesselAeroSampler
@@ -173,6 +168,11 @@ public static class VesselAeroSampler
     /// The drag-cube variant label to evaluate for every part; defaults to
     /// <see cref="DefaultDragCubeLabel"/> per the v1 simplification.
     /// </param>
+    /// <param name="liftingSurfacesByPartName">
+    /// Lifting-surface data keyed by part name (built by <c>LiftingSurfaceData.Build</c>).
+    /// A part with no entry contributes nothing — not an error. When null, the lifting-surface
+    /// path is skipped entirely (identical behaviour to the pre-021b path).
+    /// </param>
     public static VesselAeroResult Sample(
         Quat orientation,
         Vec3 velocityRelativeToAtmosphere,
@@ -181,7 +181,8 @@ public static class VesselAeroSampler
         IReadOnlyList<CraftAssemblyPart> comRelativeParts,
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         PhysicsConfig physics,
-        string dragCubeLabel = DefaultDragCubeLabel)
+        string dragCubeLabel = DefaultDragCubeLabel,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -201,29 +202,93 @@ public static class VesselAeroSampler
 
         foreach (var part in comRelativeParts)
         {
-            if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
-                continue; // No known drag cube for this part — contributes nothing, not an error.
-            if (!partCubes.ByLabel.TryGetValue(dragCubeLabel, out var cube))
-                continue; // No matching label variant for this v1 simplification.
+            bool hadDragCube = false;
+            if (dragCubesByPartName.TryGetValue(part.PartName, out var partCubes)
+                && partCubes.ByLabel.TryGetValue(dragCubeLabel, out var cube))
+            {
+                hadDragCube = true;
 
-            // Maps a part-local vector all the way into "vessel frame" — part's own rotation first,
-            // then the vessel's, matching FlightControls.Integrate / AttitudeState.Integrate's
-            // established child-then-parent composition order.
-            var partToVessel = orientation * part.LocalPose.Rotation;
+                // Maps a part-local vector all the way into "vessel frame" — part's own rotation first,
+                // then the vessel's, matching FlightControls.Integrate / AttitudeState.Integrate's
+                // established child-then-parent composition order.
+                var partToVessel = orientation * part.LocalPose.Rotation;
 
-            var velocityPartFrame = partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere);
+                var velocityPartFrame = partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere);
 
-            var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density, physics);
+                var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density, physics);
 
-            var forceVesselFrame = partToVessel.Rotate(sample.Force);
-            var torqueVesselFrame = partToVessel.Rotate(sample.Torque);
+                var forceVesselFrame = partToVessel.Rotate(sample.Force);
+                var torqueVesselFrame = partToVessel.Rotate(sample.Torque);
 
-            netForce += forceVesselFrame;
-            // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
-            // subtraction needed.
-            netTorque += Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+                netForce += forceVesselFrame;
+                // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
+                // subtraction needed.
+                netTorque += Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+            }
+
+            // Lifting-surface contribution (plan 021b): parts with a ModuleLiftingSurface module
+            // produce lift and induced drag via the per-part curve-set evaluator. Evaluated independently
+            // of drag cubes (same pattern as the existing dual-path design).
+            if (liftingSurfacesByPartName is not null
+                && liftingSurfacesByPartName.TryGetValue(part.PartName, out var surfData))
+            {
+                var partToVessel = orientation * part.LocalPose.Rotation;
+                var angleOfAttack = ComputeAngleOfAttack(orientation, part, velocityRelativeToAtmosphere);
+                var liftSample = LiftingSurfaceSampler.Sample(
+                    physics.LiftingSurfaceCurves[surfData.CurveSetName],
+                    angleOfAttack, speed, mach, density, surfData.Area, physics);
+
+                // Surface normal in vessel frame: use the part-local +Y rotated into vessel frame
+                // via partToVessel (orientation * LocalPose.Rotation). LiftDirection handles
+                // parallel cases safely.
+                var surfaceNormalVessel = partToVessel.Rotate(Vec3.UnitY);
+
+                var liftForceVessel = LiftingSurfaceSampler.Force(
+                    liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
+
+                netForce += liftForceVessel;
+                netTorque += Vec3.Cross(part.LocalPose.Position, liftForceVessel);
+            }
+
+            // If neither drag cube nor lifting surface resolved, skip this part.
+            if (!hadDragCube && (liftingSurfacesByPartName is null
+                || !liftingSurfacesByPartName.ContainsKey(part.PartName)))
+                continue;
         }
 
         return new VesselAeroResult(netForce, netTorque);
+    }
+
+    /// <summary>
+    /// Compute the angle of attack for a part: the angle between the reversed airflow direction
+    /// and the part's local +X axis (the forward/chord direction in stock KSP part frames).
+    /// Returns radians; positive means the airflow hits the bottom of the chord plane (positive lift).
+    /// </summary>
+    private static double ComputeAngleOfAttack(
+        Quat orientation,
+        CraftAssemblyPart part,
+        Vec3 velocityInVesselFrame)
+    {
+        // Velocity relative to airflow (reversed) in vessel frame.
+        var v = -velocityInVesselFrame;
+        if (v.SqrMagnitude == 0)
+            return 0.0;
+
+        var vHat = v.Normalized;
+
+        // Part's own +X axis rotated into vessel frame — this is the chord direction.
+        var partToVessel = orientation * part.LocalPose.Rotation;
+        var chordDir = partToVessel.Rotate(Vec3.UnitX);
+
+        var cosAlpha = Vec3.Dot(vHat, chordDir);
+        // Clamp to [-1, 1] for numerical safety.
+        cosAlpha = System.Math.Clamp(cosAlpha, -1.0, 1.0);
+
+        // Signed AoA via atan2(sinα, cosα) where sinα is determined by the cross product's
+        // projection onto the surface normal (+Z of part-local frame).
+        var normalDir = partToVessel.Rotate(Vec3.UnitZ);
+        var sinAlpha = Vec3.Dot(Vec3.Cross(vHat, chordDir), normalDir);
+
+        return System.Math.Atan2(sinAlpha, cosAlpha);
     }
 }

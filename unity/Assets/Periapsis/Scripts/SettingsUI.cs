@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.InputSystem;
 using Periapsis.Data.Content;
@@ -8,7 +9,7 @@ using Periapsis.Data.Cache;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// In-game settings overlay (pause menu). Accessible from FreePlay via ESC or button.
+    /// In-game settings overlay (pause menu). Accessible from WorldScene via ESC or button.
     /// Provides install path config: browse, validate, save, clear, demo-only fallback.
     /// Also displays cache statistics and provides cache clear functionality.
     /// </summary>
@@ -26,6 +27,8 @@ namespace Periapsis.UnityIntegration
         private TMP_InputField _pathInput;
         private TextMeshProUGUI _statusText;
         private TextMeshProUGUI _cacheStatsText;
+        private Button _returnHubButton;
+        private Button _returnEditorButton;
 
         void Start()
         {
@@ -119,6 +122,12 @@ namespace Periapsis.UnityIntegration
             _cacheStatsText.alignment = TextAlignmentOptions.Left;
             _cacheStatsText.color = Color.gray;
 
+            // Flight → hub (plan 022d). Hidden unless this is the world scene in Flight.
+            _returnHubButton = CreateButton(layout.transform, "ReturnHubButton", "Return to Space Center");
+            _returnHubButton.onClick.AddListener(OnReturnToSpaceCenter);
+            _returnEditorButton = CreateButton(layout.transform, "ReturnEditorButton", "Return to Assembly Building");
+            _returnEditorButton.onClick.AddListener(OnReturnToAssemblyBuilding);
+
             // Button row
             var buttonRow = new GameObject("ButtonRow");
             buttonRow.transform.SetParent(layout.transform, false);
@@ -149,6 +158,28 @@ namespace Periapsis.UnityIntegration
                 : $"Current: {_currentPath}";
             PerformValidation();
             UpdateCacheStats();
+            var host = FindFirstObjectByType<DemoFreePlayHost>();
+            var inFlight = host != null && WorldState.CurrentMode == WorldMode.Flight;
+            if (_returnHubButton != null)
+                _returnHubButton.gameObject.SetActive(inFlight);
+            if (_returnEditorButton != null)
+                _returnEditorButton.gameObject.SetActive(inFlight);
+        }
+
+        private void OnReturnToSpaceCenter()
+        {
+            var host = FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null)
+                return;
+            host.TearDownVesselAndReturnToHub();
+            if (_isVisible)
+                Toggle();
+        }
+
+        private void OnReturnToAssemblyBuilding()
+        {
+            Debug.Log("[Periapsis] Returning to assembly building (loads last autosave)");
+            SceneManager.LoadScene("VesselEditor");
         }
 
         private void UpdateCacheStats()

@@ -52,6 +52,14 @@ public sealed class FlightSession
     /// </summary>
     public AttitudeState? Attitude { get; }
 
+    /// <summary>
+    /// This session with <paramref name="attitude"/> substituted and everything else carried over.
+    /// Used to seed rotational state onto a session created before an attitude was known, and to
+    /// re-attach it across the surface-pinning rebuilds that would otherwise drop it.
+    /// </summary>
+    public FlightSession WithAttitude(AttitudeState? attitude) =>
+        new(Mode, Rails, ActivePhysics, Policy, ConsecutiveCoastSteps, Name, attitude);
+
     public double UniversalTime => Mode == FlightMode.Rails
         ? Rails!.UniversalTime
         : ActivePhysics!.Value.UniversalTime;
@@ -261,9 +269,9 @@ public sealed class FlightSession
             var body = FindBody(bodies, phys.DominantBodyId);
             var mass = phys.Mass > 0 ? phys.Mass : 1.0;
             lastAExtra = PoweredPhysics.SampleExtra(
-                phys.Position, phys.Velocity, mass, aUser, atmosphere, aeroProfile);
+                phys.Position, phys.Velocity, mass, aUser, atmosphere, aeroProfile, body.RotationPeriod);
             phys = PhysicsIntegrator.StepWithAero(
-                phys, body.Mu, dt, mass, aUser, atmosphere, aeroProfile);
+                phys, body.Mu, dt, mass, aUser, atmosphere, aeroProfile, body.RotationPeriod);
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
 
             if (session.Policy.IsCoasting(lastAExtra.Magnitude))
@@ -333,14 +341,24 @@ public sealed class FlightSession
     /// <paramref name="momentOfInertia"/> are <b>all</b> supplied, each physics sub-step calls
     /// <see cref="PoweredPhysics.StepWithAttitude"/> instead of <see cref="PoweredPhysics.Step"/>:
     /// <see cref="Attitude"/> is advanced by real per-part aerodynamic torque plus a control-torque
-    /// contribution from <paramref name="controls"/> (via <see cref="FlightControls.ControlTorque"/>,
-    /// gained by <paramref name="controlGain"/>; omit <paramref name="controls"/> for zero commanded
-    /// rate, i.e. torque from aerodynamics/damping alone), and <paramref name="aeroProfile"/> must be
+    /// contribution from <paramref name="controls"/> (omit <paramref name="controls"/> for zero
+    /// commanded rate, i.e. torque from aerodynamics/damping alone), and <paramref name="aeroProfile"/> must be
     /// null (the flat drag path and this per-part one are mutually exclusive — see
     /// <see cref="PoweredPhysics"/>'s own remarks). Omitting any one of the five attitude-context
     /// parameters falls back to the pre-020 <see cref="PoweredPhysics.Step"/> path unchanged, and
     /// <see cref="Attitude"/> is carried forward from this session without modification — every
     /// pre-020 caller (none of which passes these) is unaffected.
+    ///
+    /// <para><b>Control authority (021d/021e).</b> Supply <paramref name="reactionWheelTorque"/>
+    /// and/or <paramref name="rcsThrusters"/> to use
+    /// <see cref="FlightControls.ControlTorque(FlightControls, AttitudeState, double, Data.Parts.ReactionWheelData.TorquePerAxis, IReadOnlyList{FlightControls.RcsThruster}?, bool, double)"/>
+    /// — real, capacity-bounded torque recomputed on every sub-step against that sub-step's own
+    /// angular velocity, with RCS propellant drained from <paramref name="inventory"/> as it fires.
+    /// Without them the legacy scalar <paramref name="controlGain"/> path is used instead. Note that
+    /// passing <c>controlGain: momentOfInertia</c> on that legacy path cancels the vessel's inertia
+    /// exactly and yields mass-independent rotation — see
+    /// <see cref="FlightControls.ControlTorque(FlightControls, AttitudeState, double, Data.Parts.ReactionWheelData.TorquePerAxis, IReadOnlyList{FlightControls.RcsThruster}?, bool, double)"/>'s
+    /// remarks.</para>
     /// </remarks>
     public (FlightSession Session, ResourceInventory Inventory) AdvancePowered(
         double deltaTime,
@@ -362,7 +380,13 @@ public sealed class FlightSession
         PhysicsConfig? vesselPhysics = null,
         double? momentOfInertia = null,
         FlightControls? controls = null,
-        double controlGain = 1.0)
+        double controlGain = 1.0,
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        Data.Parts.ReactionWheelData.TorquePerAxis? reactionWheelTorque = null,
+        IReadOnlyList<FlightControls.RcsThruster>? rcsThrusters = null,
+        bool rcsEnabled = false,
+        double controlResponseTimeSeconds = FlightControls.DefaultResponseTimeSeconds,
+        bool stabilityAssist = false)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(thruster);
@@ -375,8 +399,32 @@ public sealed class FlightSession
         if (throttle < 0 || throttle > 1)
             throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
 
+        // Build fallback drag cubes when none provided — enables attitude dynamics even without
+        // per-part drag cube data (drag cubes live in PartDatabase.cfg inside sharedassets9.assets).
+        var effectiveDragCubes = dragCubesByPartName;
+        if (effectiveDragCubes is null && bodyFrameParts is not null && bodyFrameParts.Count > 0)
+        {
+            var fallback = new Dictionary<string, PartDragCubes>();
+            foreach (var part in bodyFrameParts)
+            {
+                // Create a default drag cube with unit extent (1m cube) and neutral drag coefficients.
+                var defaultCube = new PartDragCubes("fallback", new[] {
+                    new Data.Parts.DragCube("Default", new[] {
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // +X
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // -X
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // +Y
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // -Y
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // +Z
+                        new Data.Parts.DragCubeFace(0.5, 0.5, 0.5),  // -Z
+                    }, new Data.Geometry.Vec3d(0, 0, 0), new Data.Geometry.Vec3d(1, 1, 1))
+                });
+                fallback[part.PartName] = defaultCube;
+            }
+            effectiveDragCubes = fallback;
+        }
+
         var attitudeDynamicsActive = attitude is not null && bodyFrameParts is not null
-            && dragCubesByPartName is not null && vesselPhysics is not null && momentOfInertia is not null;
+            && effectiveDragCubes is not null && vesselPhysics is not null && momentOfInertia is not null;
         if (!attitudeDynamicsActive)
             PoweredPhysics.ValidateAeroPair(atmosphere, aeroProfile);
         else if (aeroProfile is not null)
@@ -425,19 +473,54 @@ public sealed class FlightSession
             var body = FindBody(bodies, phys.DominantBodyId);
             if (attitudeDynamicsActive)
             {
-                var controlTorque = controls is { } c
-                    ? FlightControls.ControlTorque(c, currentAttitude, controlGain)
-                    : Vec3.Zero;
+                var controlTorque = Vec3.Zero;
+                if (controls is { } c)
+                {
+                    var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 };
+                    if (useRealCapacity)
+                    {
+                        // Recomputed per sub-step: the rate error shrinks as the vessel spins up, so
+                        // a torque computed once for the whole frame would overshoot the commanded rate.
+                        var result = FlightControls.ControlTorque(
+                            c,
+                            currentAttitude,
+                            momentOfInertia!.Value,
+                            reactionWheelTorque ?? default,
+                            rcsThrusters,
+                            rcsEnabled,
+                            controlResponseTimeSeconds,
+                            stabilityAssist);
+
+                        controlTorque = result.Torque;
+
+                        // RCS burns monopropellant for the torque it just produced. If the tank is
+                        // dry the drain returns nothing and, with no wheels, so does the torque —
+                        // the vessel simply stops responding, which is the intended behaviour.
+                        if (result.RcsPropellantMassFlowKgPerSec > 0 && result.RcsResourceName is { } resource)
+                        {
+                            var (drained, torqueScale) = DrainRcsPropellant(
+                                inv, resource, result.RcsPropellantMassFlowKgPerSec * dt, flowMode);
+                            inv = drained;
+                            if (torqueScale < 1.0)
+                                controlTorque *= torqueScale;
+                        }
+                    }
+                    else
+                    {
+                        controlTorque = FlightControls.ControlTorque(c, currentAttitude, controlGain);
+                    }
+                }
+
                 (phys, inv, lastAExtra, currentAttitude) = PoweredPhysics.StepWithAttitude(
-                    phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, dragCubesByPartName!,
+                    phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
-                    flowMode, throttle, thrustDirectionOverride);
+                    flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName);
             }
             else
             {
                 (phys, inv, lastAExtra) = PoweredPhysics.Step(
                     phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode,
-                    throttle, thrustDirectionOverride);
+                    throttle, thrustDirectionOverride, null, body.RotationPeriod);
             }
 
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
@@ -464,6 +547,43 @@ public sealed class FlightSession
             session = session.TryHandoffToRails(bodies, lastAExtra);
 
         return (session, inv);
+    }
+
+    /// <summary>
+    /// Drain <paramref name="requestedMassKg"/> of RCS propellant, returning the updated inventory and
+    /// the fraction of the request that was actually met — the factor the caller scales its RCS torque
+    /// by, so a nearly-empty tank produces proportionally reduced authority and an empty one produces
+    /// none. Mirrors <see cref="PoweredPhysics"/>'s existing mass-flow → resource-units conversion
+    /// (mass ÷ tank density) rather than inventing a second one.
+    /// </summary>
+    /// <remarks>
+    /// A vessel with no tank for <paramref name="resourceName"/> at all is not an error here (unlike
+    /// the main-engine path, which throws): a craft can legitimately carry RCS thrusters and no
+    /// monopropellant. It gets zero authority from RCS, silently, per 021d's plan.
+    /// </remarks>
+    private static (ResourceInventory Inventory, double SatisfiedFraction) DrainRcsPropellant(
+        ResourceInventory inventory,
+        string resourceName,
+        double requestedMassKg,
+        ResourceFlowMode flowMode)
+    {
+        if (requestedMassKg <= 0)
+            return (inventory, 1.0);
+
+        var tankIdx = inventory.IndexOf(resourceName);
+        if (tankIdx < 0)
+            return (inventory, 0.0);
+
+        var density = inventory.Tanks[tankIdx].Definition.Density;
+        if (density <= 0)
+            return (inventory, 0.0);
+
+        var requestedUnits = requestedMassKg / density;
+        var (after, drainedUnits) = inventory.Drain(resourceName, requestedUnits, flowMode);
+        if (drainedUnits <= 0)
+            return (inventory, 0.0);
+
+        return (after, System.Math.Min(1.0, drainedUnits / requestedUnits));
     }
 
     private static PhysicsState RebindSoi(

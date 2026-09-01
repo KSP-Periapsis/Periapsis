@@ -15,9 +15,9 @@ namespace Periapsis.UnityIntegration
     /// this scene is a plain 1:1-scale craft builder with no nearby body to blend towards, so
     /// it needs plan 013's close-up *ceiling*, not its blend policy. <see cref="WorldScale.Factor"/>
     /// is a shared <c>public static</c>, not scene-local, so it must be pinned explicitly every
-    /// time this scene is entered rather than relied on as a default: whatever FreePlay's
+    /// time this scene is entered rather than relied on as a default: whatever WorldScene's
     /// <c>SolarSystemCamera</c> last wrote (anywhere in <c>[1/6000, 1]</c>) is still sitting there
-    /// until this runs. No restore step is needed on the way back to FreePlay, because
+    /// until this runs. No restore step is needed on the way back to WorldScene, because
     /// <c>SolarSystemCamera</c> is the blend's sole writer and rewrites <c>Factor</c> from its own
     /// <c>orbitMetres</c> unconditionally on every frame it is active (013 Locked decision 9).
     ///

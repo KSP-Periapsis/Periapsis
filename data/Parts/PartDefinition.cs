@@ -101,6 +101,39 @@ public sealed class PartDefinition
         return v.Count > 0 ? v[0] : null;
     }
 
+    /// <summary>
+    /// This part's name normalised for joining against <c>CraftAssemblyPart.PartName</c>: dots become
+    /// underscores, matching <see cref="PartCatalogue"/>'s key convention and
+    /// <c>CraftDocument.GetPartName</c>'s. Any per-part lookup table keyed for runtime use must use
+    /// this, not <see cref="Name"/> — a table keyed by the raw name silently matches nothing for
+    /// every part whose name contains a dot.
+    /// </summary>
+    public string JoinKey => Name.Replace('.', '_');
+
+    /// <summary>
+    /// Extract drag-cube data from this part's own PART config node (same DRAG_CUBE/cube = ...
+    /// nodes that DragCubeSet parses). Returns null when no drag cubes found.
+    /// </summary>
+    public IReadOnlyList<Data.Parts.DragCube>? TryGetDragCubes()
+    {
+        const string CubeKey = "cube";
+        const string DragCubeNode = "DRAG_CUBE";
+        var cubes = new List<Data.Parts.DragCube>();
+        foreach (var child in SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, DragCubeNode, StringComparison.Ordinal))
+                continue;
+            foreach (var pair in child.Pairs)
+            {
+                if (!string.Equals(pair.Key, CubeKey, StringComparison.Ordinal))
+                    continue;
+                if (Data.Parts.DragCube.TryParseLine(pair.Value, out var cube, out _))
+                    cubes.Add(cube!);
+            }
+        }
+        return cubes.Count > 0 ? cubes : null;
+    }
+
     private static bool[]? ParseAttachRules(string? rawValue)
     {
         if (string.IsNullOrWhiteSpace(rawValue))

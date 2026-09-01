@@ -188,6 +188,16 @@ namespace Periapsis.UnityIntegration
             return unity.normalized * 0.5f * (float)(bodyFixed.Magnitude / equatorialRadiusMetres);
         }
 
+        /// <summary>Inverse of <see cref="BodyFixedToMeshLocal"/>: mesh-local (Unity Y-up, radius 0.5) → sim Z-up metres.</summary>
+        public static Vec3 MeshLocalToBodyFixed(Vector3 meshLocal, double equatorialRadiusMetres)
+        {
+            if (equatorialRadiusMetres <= 0 || meshLocal.sqrMagnitude < 1e-20f)
+                return Vec3.Zero;
+            var metres = meshLocal.magnitude / 0.5f * equatorialRadiusMetres;
+            var u = meshLocal.normalized * (float)metres;
+            return new Vec3(u.x, u.z, u.y);
+        }
+
         /// <summary>
         /// Place <paramref name="target"/> on the body's mesh at a body-fixed point.
         /// Position and "up" come from the body transform so landed objects co-rotate

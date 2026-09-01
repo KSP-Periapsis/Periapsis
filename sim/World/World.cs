@@ -141,6 +141,11 @@ public sealed class World
                 continue;
 
             var entry = _vessels[i];
+            // Physics-integrated vessels can sit ahead of the shared world clock.
+            // Propagate throws if timeEnd < vessel UT; skip rather than abort the step
+            // (which left the Unity host without a CaptureFrame and a blank planet).
+            if (entry.Vessel.UniversalTime > targetUt)
+                continue;
             var advanced = RailsPropagator.Propagate(
                 entry.Vessel,
                 Bodies,
@@ -293,6 +298,18 @@ public sealed class World
         _vessels.Clear();
         _vessels.AddRange(next);
         return DockResult.Ok();
+    }
+
+    /// <summary>
+    /// Remove a vessel by index. Skips the index if out of range. Updates world UT only
+    /// when the removed vessel was the last one (clears vessels, UT stays). Does not touch
+    /// ephemeris or other bookkeeping — intended for session teardown, not physics transitions.
+    /// </summary>
+    public void RemoveVessel(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return;
+        _vessels.RemoveAt(vesselIndex);
     }
 
     /// <summary>

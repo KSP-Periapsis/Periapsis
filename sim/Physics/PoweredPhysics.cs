@@ -63,7 +63,8 @@ public static class PoweredPhysics
             ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
             double throttle = 1.0,
             Vec3? thrustDirectionOverride = null,
-            AttitudeState? attitude = null)
+            AttitudeState? attitude = null,
+            double? rotationPeriodSeconds = null)
     {
         Guard.ThrowIfNull(inventory);
         if (mu < 0)
@@ -83,14 +84,14 @@ public static class PoweredPhysics
         if (thruster is null || applied == 0)
         {
             var mass = inventory.TotalMass;
-            var aExtra = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
-            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+            var aExtra = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             return (coast, inventory, aExtra);
         }
 
         return StepWithThruster(
             state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode,
-            applied, effectiveDirection);
+            applied, effectiveDirection, rotationPeriodSeconds);
     }
 
     /// <summary>
@@ -132,7 +133,9 @@ public static class PoweredPhysics
             AtmosphereSource? atmosphere = null,
             ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
             double throttle = 1.0,
-            Vec3? thrustDirectionOverride = null)
+            Vec3? thrustDirectionOverride = null,
+            double? rotationPeriodSeconds = null,
+            IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -155,17 +158,18 @@ public static class PoweredPhysics
             var mass = inventory.TotalMass;
             var aExtra = SampleExtraVesselAero(
                 state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
-                bodyFrameParts, dragCubesByPartName, vesselPhysics);
+                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-                vesselPhysics);
+                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             return (coast, inventory, aExtra, newAttitude);
         }
 
         return StepWithThrusterAttitude(
             state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
-            vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction);
+            vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction,
+            rotationPeriodSeconds, liftingSurfacesByPartName);
     }
 
     /// <summary>
@@ -177,7 +181,8 @@ public static class PoweredPhysics
         double deltaTime,
         double mass,
         AtmosphereSource? atmosphere = null,
-        AeroProfile? aeroProfile = null)
+        AeroProfile? aeroProfile = null,
+        double? rotationPeriodSeconds = null)
     {
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
@@ -188,7 +193,7 @@ public static class PoweredPhysics
         ValidateAeroPair(atmosphere, aeroProfile);
         if (deltaTime == 0)
             return state with { Mass = mass };
-        return StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+        return StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
     }
 
     /// <summary>
@@ -204,19 +209,24 @@ public static class PoweredPhysics
         ThermalProfile thermalProfile,
         AtmosphereSource? atmosphere = null,
         AeroProfile? aeroProfile = null,
-        double convectiveCoefficient = ThermalModel.DefaultConvectiveCoefficient)
+        double convectiveCoefficient = ThermalModel.DefaultConvectiveCoefficient,
+        double? rotationPeriodSeconds = null)
     {
+        // Atmosphere co-rotation correction (plan 021a): compute once per step for thermal,
+        // since this method already documents its own thermal step as start-of-step Euler.
+        var vAtm = state.Velocity - Frames.BodyFixedFrame.SurfaceVelocity(
+            state.Position, rotationPeriodSeconds);
         var thermalAfter = ThermalModel.Step(
             thermal,
             thermalProfile,
             state.Position,
-            state.Velocity,
+            vAtm,
             atmosphere,
             aeroProfile,
             deltaTime,
             convectiveCoefficient);
 
-        var phys = StepCoast(state, mu, deltaTime, mass, atmosphere, aeroProfile);
+        var phys = StepCoast(state, mu, deltaTime, mass, atmosphere, aeroProfile, rotationPeriodSeconds);
         return (phys, thermalAfter);
     }
 
@@ -230,7 +240,8 @@ public static class PoweredPhysics
         AeroProfile? aeroProfile,
         ResourceFlowMode flowMode,
         double throttle,
-        Vec3? thrustDirectionOverride)
+        Vec3? thrustDirectionOverride,
+        double? rotationPeriodSeconds = null)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -247,8 +258,8 @@ public static class PoweredPhysics
         if (propMassAvailable <= 0)
         {
             var mass = inventory.TotalMass;
-            var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile);
-            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile);
+            var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             return (coast, inventory, aEmpty);
         }
 
@@ -259,10 +270,10 @@ public static class PoweredPhysics
         var mass0 = inventory.TotalMass;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
         var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
-        var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile);
+        var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
         // Burn segment
-        var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile);
+        var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
         // Drain propellant mass → resource units under flowMode
         var propMassBurned = mDot * tFire;
@@ -277,9 +288,9 @@ public static class PoweredPhysics
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
         var aCoast = SampleExtra(
-            afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile);
+            afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
         var afterCoast = StepMotion(
-            afterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile);
+            afterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
         afterCoast = afterCoast with { Mass = invAfter.TotalMass };
         return (afterCoast, invAfter, aCoast);
     }
@@ -306,7 +317,9 @@ public static class PoweredPhysics
         AtmosphereSource? atmosphere,
         ResourceFlowMode flowMode,
         double throttle,
-        Vec3? thrustDirectionOverride)
+        Vec3? thrustDirectionOverride,
+        double? rotationPeriodSeconds = null,
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -323,11 +336,11 @@ public static class PoweredPhysics
             var mass = inventory.TotalMass;
             var aEmpty = SampleExtraVesselAero(
                 state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
-                bodyFrameParts, dragCubesByPartName, vesselPhysics);
+                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-                vesselPhysics);
+                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             return (coast, inventory, aEmpty, newAttitude);
         }
 
@@ -340,13 +353,13 @@ public static class PoweredPhysics
         var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
         var aBurn = SampleExtraVesselAero(
             state.Position, state.Velocity, mass0, aThrust, attitude, atmosphere,
-            bodyFrameParts, dragCubesByPartName, vesselPhysics);
+            bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
 
         // Burn segment
         var (afterBurnState, attitudeAfterBurn) = PhysicsIntegrator.StepWithAttitude(
             state, attitude, mu, tFire, mass0, aThrust, controlTorque, momentOfInertia,
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-            vesselPhysics);
+            vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
 
         var propMassBurned = mDot * tFire;
         var unitsBurned = propMassBurned / density;
@@ -361,11 +374,12 @@ public static class PoweredPhysics
         var coastDt = deltaTime - tFire;
         var aCoast = SampleExtraVesselAero(
             afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, Vec3.Zero,
-            attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics);
+            attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
+            liftingSurfacesByPartName);
         var (afterCoastState, attitudeAfterCoast) = PhysicsIntegrator.StepWithAttitude(
             afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, controlTorque,
             momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
-            dragCubesByPartName, vesselPhysics);
+            dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
         afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };
         return (afterCoastState, invAfter, aCoast, attitudeAfterCoast);
     }
@@ -389,22 +403,27 @@ public static class PoweredPhysics
         AtmosphereSource? atmosphere,
         IReadOnlyList<CraftAssemblyPart> bodyFrameParts,
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
-        PhysicsConfig vesselPhysics)
+        PhysicsConfig vesselPhysics,
+        double? rotationPeriodSeconds = null,
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         var a = thrustAcceleration;
         if (atmosphere is not { } atm)
             return a;
 
+        // Atmosphere co-rotation correction (plan 021a).
+        var vAtm = velocity - Frames.BodyFixedFrame.SurfaceVelocity(position, rotationPeriodSeconds);
         var altitude = atm.Altitude(position.Magnitude);
         var density = atm.SampleAltitude(altitude).Density;
-        var speed = velocity.Magnitude;
+        var speed = vAtm.Magnitude;
         if (density <= 0 || speed == 0)
             return a;
 
         var mach = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
-        var velocityBody = attitude.Orientation.Inverse.Rotate(velocity);
+        var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);
         var result = VesselAeroSampler.Sample(
-            Quat.Identity, velocityBody, mach, density, bodyFrameParts, dragCubesByPartName, vesselPhysics);
+            Quat.Identity, velocityBody, mach, density, bodyFrameParts, dragCubesByPartName, vesselPhysics,
+            liftingSurfacesByPartName: liftingSurfacesByPartName);
         return a + attitude.Orientation.Rotate(result.NetForce) / mass;
     }
 
@@ -415,11 +434,16 @@ public static class PoweredPhysics
         double mass,
         Vec3 thrustAcceleration,
         AtmosphereSource? atmosphere,
-        AeroProfile? aeroProfile)
+        AeroProfile? aeroProfile,
+        double? rotationPeriodSeconds = null)
     {
         var a = thrustAcceleration;
         if (atmosphere is not null && aeroProfile is not null)
-            a += DragForce.Acceleration(position, velocity, mass, atmosphere.Value, aeroProfile.Value);
+        {
+            // Atmosphere co-rotation correction (plan 021a).
+            var vAtm = velocity - Frames.BodyFixedFrame.SurfaceVelocity(position, rotationPeriodSeconds);
+            a += DragForce.Acceleration(position, vAtm, mass, atmosphere.Value, aeroProfile.Value);
+        }
         return a;
     }
 
@@ -436,12 +460,13 @@ public static class PoweredPhysics
         double mass,
         Vec3 thrustAcceleration,
         AtmosphereSource? atmosphere,
-        AeroProfile? aeroProfile)
+        AeroProfile? aeroProfile,
+        double? rotationPeriodSeconds = null)
     {
         if (dt <= 0)
             return state with { Mass = mass };
 
         return PhysicsIntegrator.StepWithAero(
-            state, mu, dt, mass, thrustAcceleration, atmosphere, aeroProfile);
+            state, mu, dt, mass, thrustAcceleration, atmosphere, aeroProfile, rotationPeriodSeconds);
     }
 }

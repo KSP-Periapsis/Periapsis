@@ -116,7 +116,8 @@ namespace Periapsis.UnityIntegration
             UpdateProgress(1f, "Launching…");
             yield return new WaitForSeconds(0.5f);
 
-            SceneManager.LoadScene("FreePlay");
+            EditorLaunchHandoff.RequestSpaceCenter();
+            SceneManager.LoadScene("WorldScene");
         }
 
         #endregion

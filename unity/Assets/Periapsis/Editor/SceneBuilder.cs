@@ -10,8 +10,8 @@ using Periapsis.UnityIntegration;
 namespace Periapsis.Editor
 {
     /// <summary>
-    /// Auto-generates the PathPicker, PartsViewer, FreePlay, and VesselEditor scenes with all
-    /// required components. Run via: Periapsis → Build Scenes
+    /// Auto-generates the PathPicker, LoadingScene, PartsViewer, WorldScene, and VesselEditor
+    /// scenes with all required components. Run via: Periapsis → Build Scenes
     /// </summary>
     public static class SceneBuilder
     {
@@ -26,7 +26,7 @@ namespace Periapsis.Editor
             BuildPathPickerScene();
             BuildLoadingScene();
             BuildPartsViewerScene();
-            BuildFreePlayScene();
+            BuildWorldScene();
             BuildVesselEditorScene();
             UpdateBuildSettings();
             OpenDefaultEditorScene();
@@ -37,9 +37,9 @@ namespace Periapsis.Editor
         internal const string DefaultEditorScenePath = "Assets/Periapsis/Scenes/LoadingScene.unity";
 
         /// <summary>
-        /// Build Scenes ends on whichever NewScene ran last (FreePlay). Always leave
+        /// Build Scenes ends on whichever NewScene ran last (VesselEditor). Always leave
         /// the Editor on LoadingScene so a compile / domain reload does not drop you
-        /// back into FreePlay. Play Mode is pinned to the same scene via
+        /// back into WorldScene. Play Mode is pinned to the same scene via
         /// <see cref="EditorStartScene"/>.
         /// </summary>
         static void OpenDefaultEditorScene()
@@ -104,13 +104,12 @@ namespace Periapsis.Editor
         }
 
         /// <summary>
-        /// FreePlay: loads solar-system.cfg, shows orbiting bodies with textures, orbit lines,
-        /// and a navigable solar system camera.
+        /// WorldScene: solar-system.cfg bodies, orbit lines, space-center hub, and flight.
         /// </summary>
-        private static void BuildFreePlayScene()
+        private static void BuildWorldScene()
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            var path = Path.Combine(ScenesDir, "FreePlay.unity");
+            var path = Path.Combine(ScenesDir, "WorldScene.unity");
 
             EnsureEventSystem();
 
@@ -150,6 +149,10 @@ namespace Periapsis.Editor
             // scene has been rebuilt, and covers a scene that has not been.
             simHostGo.AddComponent<SurfaceModeController>();
             simHostGo.AddComponent<LaunchPad>();
+            // Hub hint / no-craft text (plan 022c) — add before SpaceCenterController
+            // so Controller.Awake finds it instead of attaching a second copy.
+            simHostGo.AddComponent<SpaceCenterUI>();
+            simHostGo.AddComponent<SpaceCenterController>();
 
             simHostGo.AddComponent<DebugOverlay>();
 
@@ -168,7 +171,7 @@ namespace Periapsis.Editor
                 cam.farClipPlane = 10000f;
 
             EditorSceneManager.SaveScene(scene, path);
-            Debug.Log($"[Periapsis] Created FreePlay scene: {path}");
+            Debug.Log($"[Periapsis] Created WorldScene: {path}");
         }
 
         /// <summary>
@@ -218,7 +221,7 @@ namespace Periapsis.Editor
 
         /// <summary>
         /// Loading: pre-loads textures on background threads while showing a progress bar,
-        /// then transitions to FreePlay with assets already available.
+        /// then transitions to WorldScene with assets already available.
         /// </summary>
         private static void BuildLoadingScene()
         {
@@ -245,13 +248,13 @@ namespace Periapsis.Editor
             {
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PathPicker.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "LoadingScene.unity"), true),
-                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "FreePlay.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "WorldScene.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditor.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → FreePlay → PartsViewer → VesselEditor");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → WorldScene → PartsViewer → VesselEditor");
         }
 
         static void EnsureEventSystem()
@@ -266,8 +269,8 @@ namespace Periapsis.Editor
     }
 
     /// <summary>
-    /// After every domain reload, Play starts in LoadingScene when FreePlay is the
-    /// active scene (otherwise a script compile while FreePlay is focused keeps you
+    /// After every domain reload, Play starts in LoadingScene when WorldScene is the
+    /// active scene (otherwise a script compile while WorldScene is focused keeps you
     /// there). Other scenes (PartsViewer, etc.) play directly.
     /// </summary>
     [InitializeOnLoad]
@@ -283,9 +286,9 @@ namespace Periapsis.Editor
             var activeScene = EditorSceneManager.GetActiveScene();
             var activeSceneName = System.IO.Path.GetFileNameWithoutExtension(activeScene.path);
 
-            // Only force LoadingScene when FreePlay is active — let other scenes
+            // Only force LoadingScene when WorldScene is active — let other scenes
             // (like PartsViewer) play directly.
-            if (activeSceneName != "FreePlay")
+            if (activeSceneName != "WorldScene")
             {
                 EditorSceneManager.playModeStartScene = null;
                 return;
