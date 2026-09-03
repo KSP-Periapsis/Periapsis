@@ -11,6 +11,7 @@ using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Time;
 using Periapsis.Sim.Vessel;
+using Periapsis.Sim.World;
 using SimWorld = Periapsis.Sim.World.World;
 
 namespace Periapsis.Sim.Presentation;
@@ -1221,9 +1222,20 @@ public sealed class DemoFreePlaySession
     /// vessel on screen kept following the old kinematic integrator no matter what the simulation
     /// computed, making all of 019–021 invisible in the live scene.
     /// </remarks>
-    public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0) =>
-        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
-            _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0);
+    public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0)
+    {
+        VesselForceSnapshot? primaryForceSnapshot = null;
+        if (_flight is { } flight && World.Vessels.Count > primaryVesselIndex)
+        {
+            var vessel = World.Vessels[primaryVesselIndex];
+            var body = FindBody(World, flight.DominantBodyId);
+            primaryForceSnapshot = BuildForceSnapshot(flight, body, vessel, UniversalTime);
+        }
+
+        return SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
+            _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0,
+            primaryForceSnapshot);
+    }
 
     /// <summary>
     /// The vessel's authoritative orientation: the physics-integrated attitude when attitude
@@ -1264,15 +1276,197 @@ public sealed class DemoFreePlaySession
     public bool ToggleRcs() => RcsEnabled = !RcsEnabled;
 
     /// <summary>
-    /// Player-facing stability-assist toggle, off at spawn. While off, reaction wheels and RCS
+    /// Player-facing stability-assist toggle, <b>on at spawn</b>. While off, reaction wheels and RCS
     /// produce torque only on axes the player is actively commanding, so a vessel keeps whatever
     /// rotation it has and an aerodynamic flip can build. While on, they also work to null
     /// uncommanded rates, holding attitude against disturbance.
     /// </summary>
-    public bool StabilityAssistEnabled { get; set; }
+    /// <remarks>
+    /// <b>Deliberately unlike the original, which launches with assist off.</b> Changed on request
+    /// 2026-09-03: forgetting to press <c>T</c> is a recurring annoyance and not an interesting
+    /// decision to have to remember. The toggle itself is untouched, so the original's behaviour is
+    /// one keypress away.
+    /// <para>
+    /// This does weaken a property 021 established on purpose. `docs/09` records that unconditional
+    /// rate-nulling makes a craft immune to aerodynamic departure — release the controls mid-flip
+    /// and the wheels spend their full capacity opposing the rotation — and that assist being a
+    /// toggle rather than a permanent state is what preserves the possibility of a flip. Defaulting
+    /// it on means the default flight experience is the stabilised one; a player who wants a
+    /// departure to be able to build has to switch assist off first, which is now an explicit act
+    /// rather than the starting condition. That trade is the point of the change, not a side effect
+    /// of it, and the tests that guard the departure behaviour drive the flag explicitly rather than
+    /// relying on this default.
+    /// </para>
+    /// </remarks>
+    public bool StabilityAssistEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Attitude stability assist tries to hold, when it is on and the player is not steering.
+    /// Captured when assist engages and refreshed to the live attitude for as long as the player IS
+    /// steering, so releasing the stick holds the new heading instead of snapping back to the old
+    /// one. Null means "nothing to hold" and assist degrades to pure rate-nulling.
+    /// </summary>
+    private Quat? _holdAttitude;
 
     /// <summary>Flip <see cref="StabilityAssistEnabled"/> and return the new state.</summary>
     public bool ToggleStabilityAssist() => StabilityAssistEnabled = !StabilityAssistEnabled;
+
+    /// <summary>
+    /// Build a force snapshot from the last captured physics state, converting accelerations to forces.
+    /// Gravity is recomputed from the vessel's position and the body's gravitational parameter.
+    /// </summary>
+    private VesselForceSnapshot BuildForceSnapshot(FlightSession flight, BodyRecord body, WorldVessel vessel, double universalTime)
+    {
+        if (flight.ActivePhysics is not { } phys)
+            return VesselForceSnapshot.Zero;
+
+        var mass = phys.Mass;
+        if (mass <= 0)
+            return VesselForceSnapshot.Zero;
+
+        // Convert accelerations to forces (world frame). Accelerations come directly from the physics step.
+        var thrustForceWorldFrame = flight.LastThrustAccelerationWorldFrame * mass;
+        var aeroForceWorldFrame = flight.LastAeroAccelerationWorldFrame * mass;
+
+        // Aero forces are captured as forces already (not accelerations), but in the vessel BODY
+        // frame — that is the frame VesselAeroSampler works in, being the frame its part poses are
+        // expressed in. VesselForceSnapshot declares its force vectors as WORLD frame, so they must
+        // be rotated before they go in. The first cut put the body-frame vectors straight into the
+        // world-frame fields: the renderer, trusting the declaration, would have drawn a drag arrow
+        // rotated by the craft's whole attitude — the plausible-looking wrong arrow 025's risk table
+        // rates highest.
+        //
+        // Order matters. The application point must be computed from force and torque in the SAME
+        // frame, and must come out in the body frame to anchor to the mesh, so it is derived first,
+        // from the body-frame pair; only then is the force rotated for display.
+        var dragForceBodyFrame = flight.LastDragForceBodyFrame;
+        var dragTorqueBodyFrame = flight.LastDragTorqueBodyFrame;
+        var liftForceBodyFrame = flight.LastLiftForceBodyFrame;
+        var liftTorqueBodyFrame = flight.LastLiftTorqueBodyFrame;
+
+        var dragApplicationPointBodyFrame = ComputeApplicationPoint(dragForceBodyFrame, dragTorqueBodyFrame);
+        var liftApplicationPointBodyFrame = ComputeApplicationPoint(liftForceBodyFrame, liftTorqueBodyFrame);
+
+        var orientation = flight.Attitude?.Orientation ?? _controls.Attitude;
+        var dragForceWorldFrame = orientation.Rotate(dragForceBodyFrame);
+        var liftForceWorldFrame = orientation.Rotate(liftForceBodyFrame);
+
+        // Control torques are already in newtons-meters (body frame).
+        var reactionWheelTorqueBodyFrame = flight.LastReactionWheelTorqueBodyFrame;
+        var gimbalTorqueBodyFrame = flight.LastGimbalTorqueBodyFrame;
+        var rcsTorqueBodyFrame = flight.LastRcsTorqueBodyFrame;
+
+        // Thrust application point: where the nozzles are, so the arrow comes out of the engine
+        // rather than out of the middle of the craft.
+        //
+        // FlightSession derives its own value from the GIMBAL MOUNTS, which is only the engines that
+        // declare ModuleGimbal — docs/18 §5.1 counts 35 of 58 stock engines, so on any of the other
+        // 23 that value stays zero and the arrow anchors at the centre of mass. 025's plan said
+        // "thrust at the engine mount (the gimbal mounts 024 already builds carry exactly this
+        // position)", which was wrong for exactly that reason: gimballing and producing thrust are
+        // different properties. Derive it here from the engine parts instead, and fall back to the
+        // session's gimbal-derived value only if there is no engine thrust data at all.
+        var thrustApplicationPointBodyFrame = ThrustApplicationPoint(vessel.AssemblyParts)
+            ?? flight.LastThrustApplicationPointBodyFrame;
+
+        // Gravity: recompute from position and mu. Applied at CoM, so application point is zero.
+        // a = mu / r^2 toward the body centre.
+        var rMag = phys.Position.Magnitude;
+        var gravityAcceleration = rMag > 0
+            ? (body.Mu / (rMag * rMag)) * (-phys.Position.Normalized)
+            : Vec3.Zero;
+        var gravityForceWorldFrame = gravityAcceleration * mass;
+
+        return new VesselForceSnapshot(
+            thrustForceWorldFrame,
+            thrustApplicationPointBodyFrame,
+            dragForceWorldFrame,
+            dragApplicationPointBodyFrame,
+            liftForceWorldFrame,
+            liftApplicationPointBodyFrame,
+            gravityForceWorldFrame,
+            reactionWheelTorqueBodyFrame,
+            gimbalTorqueBodyFrame,
+            rcsTorqueBodyFrame);
+    }
+
+    /// <summary>
+    /// Compute the application point of a force from torque using: torque = arm × force.
+    /// Given force F and torque T (both in body frame, CoM-relative), solves for arm r
+    /// such that T = r × F. For the solver to work, F and r must be perpendicular.
+    /// Returns zero when force magnitude is too small to trust the division.
+    /// </summary>
+    /// <summary>
+    /// Thrust-weighted mean position of the vessel's engine parts, in the vessel body frame relative
+    /// to the centre of mass — the anchor the thrust arrow is drawn from. Null when the vessel has no
+    /// part the catalogue knows an engine thrust for, in which case the caller decides what to do.
+    /// </summary>
+    /// <remarks>
+    /// Keyed on engine thrust (<c>_maxThrustByPartName</c>, built from <c>ModuleEngines*</c>), NOT on
+    /// <c>ModuleGimbal</c>: a non-gimballing engine still produces thrust from its own nozzle, and
+    /// anchoring on gimbal data put the arrow at the centre of mass for the 23 stock engines that do
+    /// not gimbal. Weighted by each engine's thrust so a cluster's arrow sits at the thrust centroid
+    /// rather than the geometric one, which is the same reason
+    /// <see cref="BuildGimbalMounts"/> apportions by thrust.
+    /// </remarks>
+    private Vec3? ThrustApplicationPoint(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (parts is not { Count: > 0 } || _maxThrustByPartName is not { Count: > 0 })
+            return null;
+
+        var centreOfMass = CraftAssembly.ComputeCom(parts);
+        var weighted = Vec3.Zero;
+        var totalThrust = 0.0;
+
+        foreach (var part in parts)
+        {
+            if (part.PartName is null
+                || !_maxThrustByPartName.TryGetValue(part.PartName, out var thrust)
+                || thrust <= 0)
+                continue;
+
+            weighted += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - centreOfMass) * thrust;
+            totalThrust += thrust;
+        }
+
+        return totalThrust > 0 ? weighted / totalThrust : (Vec3?)null;
+    }
+
+    /// <summary>
+    /// The point at which <paramref name="force"/> would have to act to produce
+    /// <paramref name="torque"/> about the centre of mass — the anchor an overlay draws the force
+    /// arrow from. Body frame, CoM-relative, in metres.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The inversion is not unique, and the returned point is a specific choice.</b> Solving
+    /// <c>r × F = T</c> for <c>r</c> determines only the component of <c>r</c> perpendicular to
+    /// <c>F</c>: any multiple of <c>F</c> added to <c>r</c> leaves the moment unchanged, because a
+    /// force sliding along its own line of action produces the same torque. This returns the
+    /// minimum-norm solution, i.e. the point closest to the centre of mass on that line. For a real
+    /// aerodynamic force the true centre of pressure sits somewhere along the line through this
+    /// point parallel to <c>F</c>; the arrow is therefore anchored honestly with respect to the
+    /// <i>moment</i> it depicts, which is what the overlay is for, and not to be read as the
+    /// physical centre of pressure.
+    /// </para>
+    /// <para>
+    /// <b>The sign matters and was wrong once.</b> From <c>(r × F) × F = F(r·F) − r|F|²</c>, with
+    /// <c>r ⊥ F</c> this is <c>−r|F|²</c>, so <c>T × F = −r|F|²</c> and therefore
+    /// <c>r = (F × T)/|F|²</c>. The first implementation used <c>(T × F)/|F|²</c>, which is the
+    /// mirror image of the correct point through the centre of mass: a drag arrow would have been
+    /// anchored on the wrong side of the craft and appeared to produce the opposite moment. Pinned
+    /// by <c>ForceSnapshotTests.ApplicationPointRoundTripsThroughTheMomentItProduces</c>.
+    /// </para>
+    /// </remarks>
+    public static Vec3 ComputeApplicationPoint(Vec3 force, Vec3 torque)
+    {
+        // Guard the division, not just the magnitude: a force too small to divide by has no
+        // meaningful line of action, and the CoM is the honest answer for "nowhere in particular".
+        if (force.Magnitude < 1e-6)
+            return Vec3.Zero;
+
+        return Vec3.Cross(force, torque) / force.SqrMagnitude;
+    }
 
     /// <summary>
     /// Whether the next physics step will run attitude dynamics. Decided from state that is already
@@ -1393,6 +1587,17 @@ public sealed class DemoFreePlaySession
             var gimbalMounts = BuildGimbalMountsForVessel(
                 assemblyParts, centreOfMass, _thruster.ThrustForceNewtons);
 
+            // Maintain what assist is holding. While the player is steering, the target follows the
+            // craft, so letting go holds wherever they stopped rather than snapping back to where
+            // they started. While they are not, the target stands still and the craft is flown back
+            // to it. Assist off drops the target entirely, so re-engaging holds the CURRENT
+            // attitude rather than resurrecting a stale one.
+            var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0;
+            if (!StabilityAssistEnabled)
+                _holdAttitude = null;
+            else if (steering || _holdAttitude is null)
+                _holdAttitude = att.Orientation;
+
             _attitudeDynamicsActive = true;
 
             // aeroProfile must be null here: the flat ballistic profile and the per-part
@@ -1424,7 +1629,8 @@ public sealed class DemoFreePlaySession
                 rcsThrusters: rcsThrusters,
                 rcsEnabled: RcsEnabled,
                 stabilityAssist: StabilityAssistEnabled,
-                gimbalMounts: gimbalMounts);
+                gimbalMounts: gimbalMounts,
+                holdAttitude: _holdAttitude);
 
             // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
             // controls so the navball, camera, and every other _controls.Attitude reader agree with
@@ -1541,7 +1747,18 @@ public sealed class DemoFreePlaySession
             if (part.PartName is null || !gimbalsByPartName.TryGetValue(part.PartName, out var gimbalSpecs))
                 continue;
 
-            var leverArm = part.LocalPose.Position - centreOfMass;
+            // Assembly frame -> vessel BODY frame. CraftAssemblyPart.LocalPose is in the assembly
+            // (hangar) frame, where the stack runs along +Y; ControlTorque's axes are body frame,
+            // where it runs along +Z (CraftAssembly.AssemblyToBodyBasis, +90 degrees about X).
+            //
+            // Skipping this did not merely misplace an arrow, it deleted an axis of authority: for a
+            // centreline engine the assembly arm is (0, -L, 0), and the capacity formulas take
+            // sqrt(Y^2+Z^2) for pitch but sqrt(X^2+Z^2) for yaw — so pitch got the full arm and yaw
+            // got exactly ZERO. In the body frame the same arm is (0, 0, -L) and both axes get L,
+            // which is correct: a gimballed centreline engine steers pitch and yaw alike.
+            // GimbalAuthorityTests never caught it because its fixtures construct mounts with
+            // body-frame arms directly, bypassing this join.
+            var leverArm = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - centreOfMass);
 
             // Look up max thrust from the catalogue if available.
             var partMaxThrust = 0.0;

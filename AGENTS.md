@@ -63,6 +63,48 @@ Editor, run `unity/sync-plugins.ps1` (or `.sh`) first — it rebuilds both proje
 and copies the DLLs into `Plugins/`. Do this before telling the user to test in Unity, not after they
 report a missing-type error.
 
+### Writing a flight test
+
+Three fixture facts, each of which has silently invalidated a test:
+
+- **Pass a `physicsConfig`.** Without one, `DemoFreePlaySession` never engages attitude dynamics
+  (`AttitudeDynamicsAvailable`) and falls back to the kinematic attitude integrator, which rotates
+  the craft from the commanded rate **regardless of whether it has any torque authority at all**. A
+  torque assertion on such a fixture passes while measuring nothing. Assert
+  `session.AttitudeDynamicsActive` if the test is about torque.
+- **Use `spawnOnPad: true` for anything powered.** An orbital fixture hands the vessel back to rails
+  as soon as the session judges the step a coast, and the rails path runs no attitude dynamics.
+- **Give tanks real fuel mass.** Stock resource units convert at ~0.005 t each, so `amount = 800` is
+  **4 kg** — the engine burns dry in a fraction of a second and the craft never leaves the pad. This
+  presents as a physics bug and is a fixture bug.
+
+`tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` documents the first two at their point of use;
+read it before writing a new flight fixture.
+
+## Unity runtime gotchas
+
+Each of these cost a diagnosis round-trip at least once. Details in `docs/10-presentation-layer.md`.
+
+- **`LineRenderer.useWorldSpace` defaults to `true`.** Vessel-local `SetPosition` values are then
+  read as world coordinates and the line draws from the scene origin — parenting the object under
+  the vessel root has no effect on the line at all.
+- **Anything that must be visible inside solid part geometry uses the `Periapsis/DebugMarker`
+  shader** (`ZWrite Off`, `ZTest Always`) — CoM/CoT markers and the 025 force arrows both do. Do not
+  write a second always-on-top shader. **Its fragment returns `_Color` and ignores vertex colour**,
+  so `LineRenderer.startColor`/`endColor` cannot tint it; the colour must be set on the material, or
+  a whole colour-coded palette silently collapses to one colour.
+- **TMP world-space text has its own depth test.** To make a label ignore depth, set `_ZTestMode` on
+  `fontMaterial` (an instance) — never `fontSharedMaterial`, which leaks onto every other piece of
+  text in the game.
+- **`Camera.rect` is clamped to the screen.** A negative or oversized rect shrinks the rendered view
+  instead of cropping it, so "crop the bottom off" needs rect, orthographic size and content offset
+  moved together.
+- **A new `[SerializeField]` field takes its C# initializer**, but changing the default of a field
+  that already exists in a committed scene does nothing until `Periapsis/Build Scenes` regenerates it
+  (see the scene rule below). A component absent from a scene entirely is the other half of this: it
+  presents as a key that does nothing, indistinguishable from a broken binding — check the scene's
+  GUID references, not the class name, since scenes reference scripts by GUID.
+
 ## Workflow notes
 
 - Never push without being asked, even after a commit/merge lands.

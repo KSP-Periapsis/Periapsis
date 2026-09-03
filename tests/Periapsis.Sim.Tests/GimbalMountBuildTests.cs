@@ -193,7 +193,15 @@ PART
         // Assert
         Assert.Single(mounts);
         var mount = mounts[0];
-        Assert.Equal(new Vec3(0, -2, 0), mount.ComRelativePosition);
+        // Body frame, not assembly frame: the part pose goes in as assembly (stack along +Y)
+        // and comes out converted by CraftAssembly.AssemblyToBodyPosition (stack along +Z),
+        // which is what gives a centreline engine yaw authority as well as pitch. These
+        // expectations previously read (0, -L, 0) and were encoding the missing conversion.
+        // Tolerance, not exact equality: the assembly->body conversion is a quaternion
+        // rotation, so the zeroed components come back as ~4e-16 rather than 0.
+        Assert.Equal(0.0, mount.ComRelativePosition.X, 9);
+        Assert.Equal(0.0, mount.ComRelativePosition.Y, 9);
+        Assert.Equal(-2.0, mount.ComRelativePosition.Z, 9);
         Assert.Equal(5.0 * System.Math.PI / 180.0, mount.ConeHalfAngleRadians, tolerance: 1e-10);
         Assert.Equal(100_000.0, mount.ThrustShare);  // Entire thrust, single block
     }
@@ -243,8 +251,20 @@ PART
         Assert.Equal(50_000.0, mounts[0].ThrustShare);
         Assert.Equal(50_000.0, mounts[1].ThrustShare);
         // Same lever arm for both (same part)
-        Assert.Equal(new Vec3(0, -3, 0), mounts[0].ComRelativePosition);
-        Assert.Equal(new Vec3(0, -3, 0), mounts[1].ComRelativePosition);
+        // Body frame, not assembly frame: the part pose goes in as assembly (stack along +Y)
+        // and comes out converted by CraftAssembly.AssemblyToBodyPosition (stack along +Z),
+        // which is what gives a centreline engine yaw authority as well as pitch. These
+        // expectations previously read (0, -L, 0) and were encoding the missing conversion.
+        // Tolerance, not exact equality: the assembly->body conversion is a quaternion
+        // rotation, so the zeroed components come back as ~4e-16 rather than 0.
+        Assert.Equal(0.0, mounts[0].ComRelativePosition.X, 9);
+        Assert.Equal(0.0, mounts[0].ComRelativePosition.Y, 9);
+        Assert.Equal(-3.0, mounts[0].ComRelativePosition.Z, 9);
+        // Tolerance, not exact equality: the assembly->body conversion is a quaternion
+        // rotation, so the zeroed components come back as ~4e-16 rather than 0.
+        Assert.Equal(0.0, mounts[1].ComRelativePosition.X, 9);
+        Assert.Equal(0.0, mounts[1].ComRelativePosition.Y, 9);
+        Assert.Equal(-3.0, mounts[1].ComRelativePosition.Z, 9);
     }
 
     [Fact]
@@ -309,8 +329,20 @@ PART
         // engine2 (40kN max) gets 40% of 100kN
         Assert.Equal(40_000.0, mounts[1].ThrustShare, tolerance: 1.0);
         // Lever arms correct
-        Assert.Equal(new Vec3(0, -2, 0), mounts[0].ComRelativePosition);
-        Assert.Equal(new Vec3(0, -4, 0), mounts[1].ComRelativePosition);
+        // Body frame, not assembly frame: the part pose goes in as assembly (stack along +Y)
+        // and comes out converted by CraftAssembly.AssemblyToBodyPosition (stack along +Z),
+        // which is what gives a centreline engine yaw authority as well as pitch. These
+        // expectations previously read (0, -L, 0) and were encoding the missing conversion.
+        // Tolerance, not exact equality: the assembly->body conversion is a quaternion
+        // rotation, so the zeroed components come back as ~4e-16 rather than 0.
+        Assert.Equal(0.0, mounts[0].ComRelativePosition.X, 9);
+        Assert.Equal(0.0, mounts[0].ComRelativePosition.Y, 9);
+        Assert.Equal(-2.0, mounts[0].ComRelativePosition.Z, 9);
+        // Tolerance, not exact equality: the assembly->body conversion is a quaternion
+        // rotation, so the zeroed components come back as ~4e-16 rather than 0.
+        Assert.Equal(0.0, mounts[1].ComRelativePosition.X, 9);
+        Assert.Equal(0.0, mounts[1].ComRelativePosition.Y, 9);
+        Assert.Equal(-4.0, mounts[1].ComRelativePosition.Z, 9);
     }
 
     [Fact]
@@ -446,5 +478,51 @@ PART
         Assert.Equal(80_000.0, sum, 6);
         Assert.Equal(40_000.0, mounts[0].ThrustShare, 6);
         Assert.Equal(40_000.0, mounts[1].ThrustShare, 6);
+    }
+
+    // A centreline engine must steer BOTH pitch and yaw. The mount join takes part poses in the
+    // assembly frame, where a stack runs along +Y, but ControlTorque's axes are body frame, where it
+    // runs along +Z. Without the AssemblyToBodyPosition conversion the arm came through as
+    // (0, -L, 0), and since yaw capacity is thrust x arm-in-the-XZ-plane, yaw authority was exactly
+    // zero — half the gimbal silently missing, on every stack rocket. Every existing authority test
+    // built its mounts with body-frame arms by hand and so could not see it.
+    [Fact]
+    public void CentrelineEngineMountHasBothPitchAndYawArm()
+    {
+        var engine = PartDefinition.Parse(@"
+PART
+{
+    name = centreEngine
+    mass = 1.5
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 5
+    }
+}");
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { engine });
+
+        // Assembly frame: the stack axis is +Y, so an engine below the CoM is at (0, -4, 0).
+        var parts = new[]
+        {
+            new CraftAssemblyPart("centreEngine", "centreEngine", new Pose(new Vec3(0, -4, 0), Quat.Identity), 1.0),
+        };
+
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            parts, Vec3.Zero, gimbalMap, maxThrustByPartName: null, totalThrustNewtons: 100_000.0);
+
+        var arm = Assert.Single(mounts).ComRelativePosition;
+
+        // Body frame: the same engine sits 4 m aft along -Z.
+        Assert.Equal(0.0, arm.X, 9);
+        Assert.Equal(0.0, arm.Y, 9);
+        Assert.Equal(-4.0, arm.Z, 9);
+
+        // Which is what gives it authority on both axes: pitch uses the Y-Z plane, yaw the X-Z one.
+        var pitchArm = System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z);
+        var yawArm = System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z);
+        Assert.Equal(4.0, pitchArm, 9);
+        Assert.Equal(4.0, yawArm, 9);
     }
 }

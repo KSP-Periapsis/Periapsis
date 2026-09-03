@@ -76,6 +76,18 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
             new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
 
+        /// <summary>
+        /// Public accessor to get a vessel root's Transform by index (plan 025: force vector overlay).
+        /// Returns null if the vessel is not currently rendered or is a placeholder.
+        /// Used by overlay components that need to parent objects under the vessel root.
+        /// </summary>
+        public Transform GetVesselRootTransform(int vesselIndex)
+        {
+            if (_vesselRoots.TryGetValue(vesselIndex, out var go) && go != null)
+                return go.transform;
+            return null;
+        }
+
         // ------------------------------------------------------------------
         // Block 8: debug markers (centre of mass / centre of thrust)
         // ------------------------------------------------------------------

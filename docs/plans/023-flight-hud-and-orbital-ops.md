@@ -11,6 +11,8 @@ stopped being true when `023a` shipped.
 (multi-vessel render), 021d (stability-assist and RCS *torque* toggles), 022 (hub loop —
 HUD is flight-only, hidden in Space Center).
 
+**Update 2026-09-03.** `024` (engine gimbal) and `025` (force vector overlay) are implemented, and `023b`'s hold-current mode landed early inside them because `T` was unusable without it. `023b` is now **NEEDS REVISION**: its error-to-rate cascade already exists, its mode selector is a button panel left of the navball rather than navball clicks (so the census row for that click is struck below), and everything past stability assist is deferred. It is also blocked on `026`, which fixes a control-authority defect that caps angular acceleration at a flat 0.125 rad/s^2 regardless of the craft's real torque — every hold mode built before that would feel equally feeble. The umbrella's unchanged-flight check remains only part done.
+
 > This is the **umbrella**: it holds the architecture and the decisions that all five parts
 > share.
 
@@ -74,7 +76,9 @@ gap.
    | `J` / `L` | Translate left / right | 023c |
    | `V` | Camera / speed frame (already bound) — **do not steal** | 023a reads it |
    | `M` | Map / orbit framing (already bound) — **do not steal** | 023d places nodes in map view |
-   | Click navball marker | Set hold target to that marker | 023b |
+   | ~~Click navball marker~~ | ~~Set hold target to that marker~~ — **dropped 2026-09-03**: the
+     selector is a button panel left of the navball, not a click target. See `023b` correction 3.
+     No key or click binding is consumed, so the census below is unchanged | 023b |
 
    **`L` must be rebound first.** `PartVesselRenderer.UpdateDebugMarkerToggle` already
    binds `L` to the 020 CoM/CoT debug-marker toggle, and it is live in flight — the risk

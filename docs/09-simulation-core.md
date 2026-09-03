@@ -378,8 +378,32 @@ from* — not over the part catalogue.
 | `thrusterTransformName` | string | Names the `.mu` transforms holding real per-nozzle directions — not resolved here |
 | nested `atmosphereCurve` | node | Isp against ambient pressure in atm; `key = 0 <isp>` is the vacuum figure |
 
-**Stability assist is a toggle, not a permanent state.** With assist off — the state a craft
-launches in — reaction wheels and RCS produce torque only on axes the player is actively commanding.
+**Stability assist holds an attitude, not merely a rate.** With assist on and an axis not being
+commanded, the commanded rate for that axis comes from the *attitude* error — error angle divided by
+`AttitudeHoldTimeConstantSeconds`, clamped — and the rate controller then nulls to that. Outer loop
+on angle, inner loop on rate, the outer one deliberately slower than the inner one it commands.
+**Added 2026-09-03, after measurement.** The law was rate-nulling alone, which damps rotation but
+keeps no memory of heading: a 0.585° nose-over pulse on a straight-up launch left the craft frozen
+at 0.585° off vertical with `ω` at zero and gimbal torque at 1e-33 N·m — assist stopped the tumble
+and then abandoned the craft at its new attitude. Against a *sustained* disturbance, such as an aero
+moment acting off the centre of mass, the craft instead settles at whatever rate the authority
+cannot cancel and tips progressively until the trajectory arcs into the ground. This is the "hold
+current" mode `023`'s umbrella assigns to `023b`, implemented early because `T` is not usable
+without it; `023b` extends the same seam with the other hold targets by supplying a different hold
+attitude. The target follows the craft while the player is steering, so releasing the stick holds
+the new heading rather than snapping back to the old one, and assist being switched off drops the
+target so re-engaging holds the current attitude rather than a stale one.
+
+**Stability assist is a toggle, not a permanent state.** With assist off, reaction wheels and RCS
+produce torque only on axes the player is actively commanding.
+**Corrected, 2026-09-03:** this sentence used to read "with assist off — *the state a craft launches
+in*". That parenthesis is no longer true. Assist now defaults **on** at spawn, a deliberate
+divergence from the original game made on request: forgetting to press `T` is a recurring annoyance
+and not an interesting decision to have to remember. The consequence for the paragraph below is
+real and worth stating rather than burying — the *default* flight experience is now the stabilised
+one, so a player who wants an aerodynamic departure to be able to build must switch assist off
+first. What the paragraph says about the law itself is unchanged, and the toggle still exists, so
+the original's behaviour remains one keypress away.
 With it on, the same rate-nulling law also runs on uncommanded axes, holding attitude against
 disturbance. Running the nulling law unconditionally (as the first implementation did) makes every
 craft immune to aerodynamic departure: release the controls mid-flip and the wheels immediately
@@ -388,14 +412,28 @@ torque exceeds wheel authority. The rate-nulling law is the same law whether or 
 are present — assist is still a toggle over that law, and this change gives it more authority through
 a new torque source, not a different control law.
 
-**Blending policy adopted.** Demanded torque is `I · ω_error / responseTime`. Reaction wheels supply
-it first, up to their per-axis capacity, because they are free. Gimballed engines supply the
-shortfall next, but only while firing — capacity is zero when throttle is zero, and availability
-is pitch and yaw only (roll is zero across the stock corpus: `docs/18` §5.1 records that `gimbalRange`
-is a single uniform cone on all 36 active `ModuleGimbal` blocks with no per-axis keys or `gimbalLock`,
-so there is no data basis for roll authority). Per-axis gimbal capacity is the sum over gimballed
-engine mounts of `thrust share × throttle × lever arm × sin(cone half-angle)`. RCS covers only what
-remains, because it costs propellant. A craft with none of the three sources produces exactly zero
+**Blending policy adopted — gimbal first, then wheels, then RCS.**
+**Corrected, 2026-09-03.** This section previously specified wheels first "because they are free",
+with the gimbal taking only the shortfall. That was wrong in effect rather than merely in taste: a
+stock command pod carries 5 kN·m of wheel authority while a small launcher demands roughly
+1.7 kN·m, so the wheels absorbed the entire demand, the gimbal received nothing, and the nozzle did
+not move at any stick input. The engine is the dominant authority while thrusting and it is the term
+the player can see, so it now takes the demand first and the wheels supplement what full deflection
+cannot reach. Because the gimbal is clamped to its own capacity, full stick puts the nozzle on its
+`gimbalRange` stop and eases it off as the rate error decays — the gimbal behaves as a position
+actuator answering the control input while remaining a torque-limited term inside the rate
+controller. Stability assist needs no special case: it places demand on the uncommanded axes, and
+the gimbal answers demand from whatever source.
+
+Demanded torque is `I · ω_error / responseTime`. Gimballed engines supply it first, but only while
+firing: gimbal capacity is zero at zero throttle, so cutting the engine restores the pre-gimbal
+behaviour exactly, and it covers pitch and yaw only (roll is zero across the stock corpus:
+`docs/18` §5.1 records that `gimbalRange` is a single uniform cone on all 36 active `ModuleGimbal`
+blocks with no per-axis keys or `gimbalLock`, so there is no data basis for roll authority).
+Per-axis gimbal capacity is the sum over gimballed engine mounts of
+`thrust share × throttle × lever arm × sin(cone half-angle)`. Reaction wheels then supply whatever
+the gimbal could not — all of roll, and any pitch/yaw beyond full deflection — because they are free
+but comparatively weak. RCS covers only what remains after both, because it costs propellant. A craft with none of the three sources produces exactly zero
 control torque. Gimbal torque per part and RCS torque per part are both idealised as `thrust ×
 perpendicular distance from the axis` — upper bounds, since real nozzles fire in fixed directions
 recorded in part meshes rather than `.cfg` data. A deflection is a rotation of the thrust vector,
@@ -842,9 +880,10 @@ with \(\rho\) from definitions and \(q\) in resource units. `ElectricCharge` has
 | Environment sample | atmosphere \(\rho, p, T, c_s\); insolation; biome id **[H]** | aero, intake, science |
 | Orbit predict | elements, Apoapsis/Periapsis radii, period, time-to-AN/DN | map view, manoeuvre tools |
 | Impulsive Δv solve | burn vector in vessel frame, UT | manoeuvre nodes |
+| Per-source forces and torques | thrust, drag, lift (each separate), gravity, reaction-wheel torque, gimbal torque, RCS torque; each with magnitude and application point in vessel body frame | force visualization, diagnostics **[C plan 025]** |
 | Events | SOI enter/exit, stage, decouple, dock, splash, crash, overheat | systems / career later |
 
-All outputs are plain data transfer objects. No engine types cross this boundary (ADR-002).
+All outputs are plain data transfer objects. No engine types cross this boundary (ADR-002). Per-source force components are required to reconstruct the total forces and torques the simulation computes.
 
 ---
 

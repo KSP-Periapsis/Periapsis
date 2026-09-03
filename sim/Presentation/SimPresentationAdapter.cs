@@ -19,6 +19,8 @@ public static class SimPresentationAdapter
     /// <paramref name="primaryGimbalPitchRadians"/> and <paramref name="primaryGimbalYawRadians"/>
     /// carry the last-applied engine gimbal deflection for the primary vessel (Block 5 of
     /// docs/plans/024-engine-gimbal-thrust-vectoring-task.md).
+    /// <paramref name="primaryForceSnapshot"/> carries per-source force and torque vectors
+    /// (Block 3 of docs/plans/025-force-vector-overlay-task.md).
     /// </summary>
     public static RenderFrameSnapshot Capture(
         SimWorld world,
@@ -26,7 +28,8 @@ public static class SimPresentationAdapter
         int primaryVesselIndex = 0,
         Quat? primaryAttitude = null,
         double primaryGimbalPitchRadians = 0.0,
-        double primaryGimbalYawRadians = 0.0)
+        double primaryGimbalYawRadians = 0.0,
+        VesselForceSnapshot? primaryForceSnapshot = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -67,8 +70,9 @@ public static class SimPresentationAdapter
 
             var gimbalPitch = i == primaryVesselIndex ? primaryGimbalPitchRadians : 0.0;
             var gimbalYaw = i == primaryVesselIndex ? primaryGimbalYawRadians : 0.0;
+            var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
-                entry.AssemblyParts, gimbalPitch, gimbalYaw));
+                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -112,6 +116,11 @@ public static class SimPresentationAdapter
     /// <param name="gimbalYawRadians">
     /// Last-applied engine gimbal yaw deflection in radians. Defaults to zero.
     /// </param>
+    /// <param name="forceSnapshot">
+    /// Per-source force and torque vectors from the most recent physics step (Block 3 of
+    /// docs/plans/025-force-vector-overlay-task.md). Null for non-physics vessels or when no
+    /// step has been completed.
+    /// </param>
     public static RenderVesselSnapshot BuildVesselSnapshot(
         int index,
         string? name,
@@ -121,7 +130,8 @@ public static class SimPresentationAdapter
         IReadOnlyList<string>? partNames = null,
         IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
         double gimbalPitchRadians = 0.0,
-        double gimbalYawRadians = 0.0)
+        double gimbalYawRadians = 0.0,
+        VesselForceSnapshot? forceSnapshot = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
@@ -129,7 +139,7 @@ public static class SimPresentationAdapter
         var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
-            gimbalPitchRadians, gimbalYawRadians);
+            gimbalPitchRadians, gimbalYawRadians, forceSnapshot);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)

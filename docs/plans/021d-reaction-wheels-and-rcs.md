@@ -153,6 +153,43 @@ Two new torque sources, then the wiring that finally makes them (and `021a`/`021
 | Electric-charge/power draw for reaction wheels is ignored | Low — consistent with this project's existing simplified resource posture elsewhere | Documented explicitly as out of scope; named as a Future Enhancement |
 | Wiring `DemoFreePlaySession` onto real atmosphere/attitude dynamics for the first time may surface behaviour issues (instability, tuning) that pure-`sim`-layer testing didn't catch, since this is the first time these systems run against live player input and a live render loop | Medium — this is genuinely the first live integration of `019`/`020`/`021a`/`021b`/`021c` | Task doc asks for manual in-Unity verification specifically after this plan, not assumed from `sim`-layer tests passing alone |
 
+## Known defect, found 2026-09-03: RCS lever arms are in the wrong frame
+
+**Not fixed.** Recorded here rather than repaired on the spot because RCS has not been exercised
+yet, so nothing is known to depend on the current behaviour, and changing torque authority is not a
+change to make blind. Whoever next touches RCS should start here.
+
+`DemoFreePlaySession.BuildRcsThrusters` builds each thruster's lever arm as
+`part.LocalPose.Position - centreOfMass`. `CraftAssemblyPart.LocalPose` is in the **assembly**
+(hangar) frame, where a stack runs along `+Y`. `FlightControls.ControlTorque` works in the vessel
+**body** frame, where the stack runs along `+Z`. The conversion between them exists and is unused
+here: `CraftAssembly.AssemblyToBodyPosition` (`AssemblyToBodyBasis`, +90° about X).
+
+The consequence is not a small inaccuracy. Per-axis RCS capacity is
+`thrust × perpendicular distance from the axis`, i.e. `√(Y²+Z²)` for pitch, `√(X²+Z²)` for yaw and
+`√(X²+Y²)` for roll. For a block mounted on the centreline the assembly arm is `(0, −L, 0)`:
+
+| Arm | pitch | yaw | roll |
+|---|---|---|---|
+| assembly `(0, −L, 0)` — what the code uses | `L` | **0** | `L` |
+| body `(0, 0, −L)` — correct | `L` | `L` | **0** |
+
+So the axes are not merely mislabelled, they are swapped: a centreline block gets roll authority it
+should not have and **no yaw authority at all**, and vice versa. Radially-mounted blocks (the common
+case for `rcsBlockRV-105`) are less affected because their arms have a real `X` component, but their
+pitch/roll split is still wrong.
+
+**How it survived.** The identical defect was found and fixed in the *gimbal* mount join on
+2026-09-03 (see `024`'s notes): it deleted yaw gimbal authority on every stack rocket. Both joins
+were written from the same template, and both were covered by tests that construct mounts with
+body-frame arms **by hand**, bypassing the join entirely — `ControlAuthorityTests` and
+`GimbalAuthorityTests` alike. The maths they test is right; the frame conversion feeding it was
+never under test. A fix here needs a test that goes through `BuildRcsThrusters`, not around it;
+`GimbalMountBuildTests.CentrelineEngineMountHasBothPitchAndYawArm` is the shape to copy.
+
+**Where it will bite first.** `023c` translates with RCS (`IJKL`+`HN`) and reads its authority, so
+that plan should fix this before relying on the numbers.
+
 ## Future Enhancements (optional)
 
 1. Real per-nozzle RCS firing directions/positions from each part's own `.mu` transform hierarchy,

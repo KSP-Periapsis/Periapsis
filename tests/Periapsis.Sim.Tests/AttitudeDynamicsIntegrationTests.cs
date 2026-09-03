@@ -191,7 +191,7 @@ public class AttitudeDynamicsIntegrationTests
 
         for (var i = 0; i < steps; i++)
         {
-            (state, inventory, _, attitude) = PoweredPhysics.StepWithAttitude(
+            (state, inventory, _, attitude, _, _) = PoweredPhysics.StepWithAttitude(
                 state, inventory, HomeMu, deltaTime, attitude, bodyFrameParts, dragCubes, physics,
                 momentOfInertia, controlTorque: Vec3.Zero, thruster: null, firing: false,
                 atmosphere: atmosphere);

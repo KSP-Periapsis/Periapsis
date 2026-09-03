@@ -743,4 +743,20 @@ public class DemoFreePlaySessionFlightTests
             """;
         return TestCraftHelper.CreateSession(spawnOnPad: true, bodiesConfigText: cfg, bodyId: 2);
     }
+
+    // Stability assist defaults ON, unlike the original game. Pinned because it is a deliberate
+    // divergence rather than an accident, and because it is exactly the kind of default someone
+    // "restores" later while tidying: docs/09 records the reasoning and the trade it makes with
+    // 021's deliberate "an aerodynamic flip must be able to build" property.
+    [Fact]
+    public void Stability_assist_is_on_at_spawn()
+    {
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
+        Assert.True(session.StabilityAssistEnabled);
+
+        // And it is still a toggle, not a fixed state — the original's behaviour is one press away.
+        Assert.False(session.ToggleStabilityAssist());
+        Assert.False(session.StabilityAssistEnabled);
+        Assert.True(session.ToggleStabilityAssist());
+    }
 }

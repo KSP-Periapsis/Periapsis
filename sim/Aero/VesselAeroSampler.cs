@@ -7,11 +7,18 @@ namespace Periapsis.Sim.Aero;
 
 /// <summary>
 /// Net aerodynamic force and torque about a vessel's centre of mass, in newtons / N·m.
+/// Includes separate reporting of drag and lift components.
 /// </summary>
-public readonly record struct VesselAeroResult(Vec3 NetForce, Vec3 NetTorque)
+public readonly record struct VesselAeroResult(
+    Vec3 NetForce,
+    Vec3 NetTorque,
+    Vec3 DragForce = default,
+    Vec3 DragTorque = default,
+    Vec3 LiftForce = default,
+    Vec3 LiftTorque = default)
 {
     /// <summary>The zero result — no parts contributed (e.g. zero airspeed or vacuum).</summary>
-    public static VesselAeroResult Zero => new(Vec3.Zero, Vec3.Zero);
+    public static VesselAeroResult Zero => new(Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero);
 }
 
 /// <summary>
@@ -199,6 +206,10 @@ public static class VesselAeroSampler
 
         var netForce = Vec3.Zero;
         var netTorque = Vec3.Zero;
+        var dragForce = Vec3.Zero;
+        var dragTorque = Vec3.Zero;
+        var liftForce = Vec3.Zero;
+        var liftTorque = Vec3.Zero;
 
         foreach (var part in comRelativeParts)
         {
@@ -220,10 +231,13 @@ public static class VesselAeroSampler
                 var forceVesselFrame = partToVessel.Rotate(sample.Force);
                 var torqueVesselFrame = partToVessel.Rotate(sample.Torque);
 
+                dragForce += forceVesselFrame;
                 netForce += forceVesselFrame;
                 // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
                 // subtraction needed.
-                netTorque += Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+                var partTorque = Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+                dragTorque += partTorque;
+                netTorque += partTorque;
             }
 
             // Lifting-surface contribution (plan 021b): parts with a ModuleLiftingSurface module
@@ -246,8 +260,11 @@ public static class VesselAeroSampler
                 var liftForceVessel = LiftingSurfaceSampler.Force(
                     liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
 
+                liftForce += liftForceVessel;
                 netForce += liftForceVessel;
-                netTorque += Vec3.Cross(part.LocalPose.Position, liftForceVessel);
+                var partLiftTorque = Vec3.Cross(part.LocalPose.Position, liftForceVessel);
+                liftTorque += partLiftTorque;
+                netTorque += partLiftTorque;
             }
 
             // If neither drag cube nor lifting surface resolved, skip this part.
@@ -256,7 +273,7 @@ public static class VesselAeroSampler
                 continue;
         }
 
-        return new VesselAeroResult(netForce, netTorque);
+        return new VesselAeroResult(netForce, netTorque, dragForce, dragTorque, liftForce, liftTorque);
     }
 
     /// <summary>

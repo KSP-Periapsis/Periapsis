@@ -71,7 +71,8 @@ public readonly struct RenderVesselSnapshot
         IReadOnlyList<RenderPartSnapshot>? parts = null,
         double aftClearanceMetres = 0.0,
         double gimbalPitchRadians = 0.0,
-        double gimbalYawRadians = 0.0)
+        double gimbalYawRadians = 0.0,
+        VesselForceSnapshot? forceSnapshot = null)
     {
         Index = index;
         Name = name;
@@ -83,6 +84,7 @@ public readonly struct RenderVesselSnapshot
         AftClearanceMetres = aftClearanceMetres;
         GimbalPitchRadians = gimbalPitchRadians;
         GimbalYawRadians = gimbalYawRadians;
+        ForceSnapshot = forceSnapshot;
     }
 
     public int Index { get; }
@@ -132,6 +134,13 @@ public readonly struct RenderVesselSnapshot
     /// Last-applied engine gimbal deflection yaw, in radians. Zero when no gimbal is active.
     /// </summary>
     public double GimbalYawRadians { get; }
+
+    /// <summary>
+    /// Per-source force and torque vectors from the most recent physics step (Block 3 of
+    /// docs/plans/025-force-vector-overlay-task.md). Null when no physics step has been completed
+    /// or when the vessel is on rails. Frames are documented on the snapshot type itself.
+    /// </summary>
+    public VesselForceSnapshot? ForceSnapshot { get; }
 }
 
 /// <summary>

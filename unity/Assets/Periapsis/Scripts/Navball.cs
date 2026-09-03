@@ -33,9 +33,38 @@ namespace Periapsis.UnityIntegration
         /// in degrees. Use this if the painted horizon does not sit on the ball's equator, or
         /// the map is rotated relative to the frame, once the ball is visible in Play mode.
         /// </summary>
+        /// <para>
+        /// <b>Default is −90 degrees about X, and the reason is the mesh, not taste.</b> The
+        /// <c>NavBall</c> prop's sphere is authored with its texture <b>poles on local ±Z</b> — the
+        /// sky pole at <c>+Z</c>, the ground pole at <c>−Z</c> — while every frame this component
+        /// derives (<c>NavReference</c>, <see cref="SimToUnityDir"/>, the marker placement) assumes
+        /// the conventional up of <c>+Y</c>. Left uncorrected, the ball presents its ground pole
+        /// straight at the camera: the instrument reads almost entirely brown with a thin blue band,
+        /// which is what "the navball is orange side towards screen" was.
+        /// <c>Rx(−90)</c> maps mesh <c>+Z → +Y</c>, which puts the horizon across the equator, blue
+        /// above, brown below, and the pitch ladder upright.
+        /// </para>
+        /// <para>
+        /// Verified by capturing the overlay camera in a paused Play session: at identity the ball
+        /// shows a pole dead centre with the heading ring around it (poles on Z, confirmed
+        /// directly), and at <c>(−90, 0, 0)</c> it shows +10..+60 above the horizon and −10..−50
+        /// below with 135/180/225 legible along it.
+        /// </para>
+        /// <para>
+        /// <b>Corrected, 2026-09-03.</b> This defaulted to <c>(0, 0, 180)</c> first, on the guess
+        /// that "upside down" meant an in-plane roll. That was wrong and the failure was
+        /// instructive: a Z roll cannot change which hemisphere faces the camera, so it inverted all
+        /// the numbers while leaving the brown face pointing at the viewer. Guessing an axis is not
+        /// a substitute for looking at the thing.
+        /// </para>
+        /// <para>
+        /// This composes on the RIGHT of the frame rotation
+        /// (<c>Inverse(vesselInFrame) * Euler(correction)</c>) precisely because it is a mesh-axis
+        /// remap: it converts mesh axes into the frame's axes before the frame rotation applies.
+        /// </para>
         [Header("Tuning: adjust after a Play Mode visual check")]
         [SerializeField]
-        private Vector3 ballLocalCorrectionEulerDegrees = Vector3.zero;
+        private Vector3 ballLocalCorrectionEulerDegrees = new Vector3(-90f, 0f, 0f);
 
         /// <summary>
         /// Which entry of <see cref="NavballAssets.BallTextures"/> (model000–model003) to bind
@@ -76,9 +105,59 @@ namespace Periapsis.UnityIntegration
         /// the parts of the viewport the ball does not cover stay fully transparent and cost nothing
         /// visually; an oversized viewport is not an oversized instrument.
         /// </para>
+        /// <para>
+        /// <b>The ball is deliberately cropped at the bottom.</b> <c>y</c> is negative so the viewport
+        /// extends below the screen edge and the bottom quarter of the sphere is clipped away, leaving
+        /// the top three quarters visible. A full circle is mostly wasted area — the lower cap shows
+        /// the ground hemisphere the craft is flying away from, and it costs screen exactly where the
+        /// craft is. Cropping rather than shrinking keeps the ball's diameter, and with it the angular
+        /// precision that made it large in the first place.
+        /// </para>
+        /// <para>
+        /// The arithmetic, so the crop can be retuned without rederiving it: the ball's on-screen
+        /// diameter is <c>0.74 x height</c> of the screen (see the size note above), so with
+        /// <c>height = 0.56</c> it is <c>0.414</c>, and a quarter of that is <c>0.1035</c>. The ball is
+        /// centred in the viewport, so its bottom sits at <c>y + (height - 0.414) / 2</c>. Setting
+        /// <c>y = -0.177</c> puts that bottom edge at <c>-0.104</c> — one quarter of a diameter below
+        /// the screen. To show more of the ball, move <c>y</c> toward zero.
+        /// </para>
         /// </summary>
         [SerializeField]
         private Rect viewportRect = new Rect(0.30f, 0.02f, 0.40f, 0.56f);
+
+        /// <summary>
+        /// Fraction of the ball's height cut off the BOTTOM, so the instrument occupies less screen
+        /// without the ball itself getting smaller. 0 shows the whole sphere; 0.25 shows the top
+        /// three quarters.
+        /// <para>
+        /// <b>Why this is not just a smaller <see cref="viewportRect"/>.</b> Unity clamps a camera
+        /// rect to the screen, and the ball's pixel size is
+        /// <c>rect.height x screenHeight / (2 x orthographicSize)</c> — so shrinking the rect alone
+        /// (or pushing it off-screen with a negative <c>y</c>, which the clamp undoes) just shrinks
+        /// the ball. A crop has to move the rect height and the orthographic size together and
+        /// offset the ball within the view, which is what <see cref="ApplyBottomCrop"/> does.
+        /// </para>
+        /// <para>
+        /// The lower cap of the ball shows the ground hemisphere the craft is flying away from, so
+        /// it is the cheapest quarter to give up, and cropping keeps the diameter — and with it the
+        /// angular precision that made the ball large in the first place.
+        /// </para>
+        /// </summary>
+        [SerializeField]
+        [Range(0f, 0.5f)]
+        private float bottomCropFraction = 0.25f;
+
+        /// <summary>
+        /// Whether to draw the seven direction markers (prograde, retrograde, radial in/out,
+        /// normal/anti-normal, vessel forward). Off: they read as loose dots beside the ball and
+        /// clutter the view the craft needs. The build path is kept intact because 023b's
+        /// click-a-marker-to-hold-that-direction needs them back — this is a default, not a deletion.
+        /// </summary>
+        [SerializeField]
+        private bool showDirectionMarkers;
+
+        /// <summary>Vertical offset applied to the ball so <see cref="bottomCropFraction"/> of it falls outside the camera rect.</summary>
+        private float _ballYOffset;
 
         [SerializeField]
         private float ballRadius = 0.5f;
@@ -288,7 +367,8 @@ namespace Periapsis.UnityIntegration
 
             BuildCamera();
             BuildBall();
-            BuildMarkers();
+            if (showDirectionMarkers)
+                BuildMarkers();
             BuildOptionalGauge();
 
             SetLayerRecursively(_root, _resolvedLayer);
@@ -303,12 +383,14 @@ namespace Periapsis.UnityIntegration
 
             _overlayCamera = cameraGo.AddComponent<Camera>();
             _overlayCamera.orthographic = true;
-            _overlayCamera.orthographicSize = FitOrthographicSize();
+            var (croppedOrthoSize, croppedRect, ballYOffset) = ApplyBottomCrop(FitOrthographicSize());
+            _overlayCamera.orthographicSize = croppedOrthoSize;
+            _ballYOffset = ballYOffset;
             // Depth-clear only: this camera must not clear colour over the whole screen, or it
             // would blank out the main solar-system camera's output underneath it.
             _overlayCamera.clearFlags = CameraClearFlags.Depth;
             _overlayCamera.cullingMask = 1 << _resolvedLayer;
-            _overlayCamera.rect = viewportRect;
+            _overlayCamera.rect = croppedRect;
             _overlayCamera.nearClipPlane = 0.1f;
             _overlayCamera.farClipPlane = 50f;
             // Render after the main camera (default depth 0) so the ball draws on top.
@@ -320,7 +402,7 @@ namespace Periapsis.UnityIntegration
             _ballAnchor.SetParent(cameraGo.transform, false);
             // A fixed point in front of the camera; the anchor itself never rotates — only the
             // ball and markers under it move, each frame, from the current NavReferenceFrame.
-            _ballAnchor.localPosition = new Vector3(0f, 0f, 10f);
+            _ballAnchor.localPosition = new Vector3(0f, _ballYOffset, 10f);
             _ballAnchor.localRotation = Quaternion.identity;
         }
 
@@ -450,6 +532,49 @@ namespace Periapsis.UnityIntegration
         /// horizontal one is sufficient instead, which shrinks the ball slightly rather than clipping it.
         /// </para>
         /// </summary>
+        /// <summary>
+        /// Turn the uncropped fit into a cropped one: returns the orthographic size, the camera
+        /// rect and the ball's vertical offset that together cut <see cref="bottomCropFraction"/>
+        /// off the bottom of the ball while leaving its on-screen diameter unchanged.
+        /// </summary>
+        /// <remarks>
+        /// The ball's pixel diameter is <c>rect.height x screenHeight / (2 x orthographicSize)</c>,
+        /// so the rect height and the orthographic size have to move by the same factor — change
+        /// either alone and the ball resizes instead of cropping. With the ball centred at the
+        /// origin of the camera's view, the window kept is
+        /// <c>[-ballRadius + 2 x ballRadius x crop, +orthoFit]</c>: the bottom edge rises past the
+        /// cropped-away cap, the top edge and its margin stay put, and the ball is then pushed down
+        /// by the midpoint of that window so the camera still frames it. At the default
+        /// <c>crop = 0.25</c> with <c>ballRadius = 0.5</c> that is a window of 0.925 world units
+        /// against 1.35 uncropped — about 31% less screen height for the same size ball.
+        /// </remarks>
+        private (float OrthoSize, Rect Rect, float BallYOffset) ApplyBottomCrop(float orthoFit)
+        {
+            if (bottomCropFraction <= 0f)
+                return (orthoFit, viewportRect, 0f);
+
+            var top = orthoFit;
+            var bottom = -ballRadius + (2f * ballRadius * bottomCropFraction);
+            if (bottom >= top)
+                return (orthoFit, viewportRect, 0f);
+
+            var span = top - bottom;
+            var scale = span / (2f * orthoFit);
+
+            var rect = new Rect(
+                viewportRect.x,
+                viewportRect.y,
+                viewportRect.width,
+                viewportRect.height * scale);
+
+            // Negative: the ball moves DOWN in the view, so the part below the new bottom edge
+            // falls outside the camera rect and is simply never rendered (the camera clears depth
+            // only, so nothing else is disturbed).
+            var ballYOffset = -(top + bottom) * 0.5f;
+
+            return (span * 0.5f, rect, ballYOffset);
+        }
+
         private float FitOrthographicSize()
         {
             const float Margin = 1.35f;

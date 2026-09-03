@@ -226,7 +226,50 @@ After the lesser model completes:
    touch `unity/` next — the gap otherwise surfaces as a confusing `CS0103`
    in a session that has no reason to suspect a stale plugin DLL.
 4. Spot-check a few edits for adherence to project conventions (naming, regions, XML docs, spacing)
-5. If issues found, either fix them yourself or re-delegate with specific feedback
+5. **Review the seams, not the style.** See below — this is the item that actually finds defects.
+6. If issues found, either fix them yourself or re-delegate with specific feedback
+
+### Review the seams, not the style
+
+**Every defect that has escaped delegation in this project so far has been at a boundary between
+components, not inside a block's own logic — and every one passed the block's own tests.** Steps 1-4
+above do not find these. Read the diff specifically for:
+
+| Seam | What went wrong, and where |
+|---|---|
+| Coordinate frames | Gimbal lever arms built in the **assembly** frame instead of the vessel **body** frame (024) — yaw authority was exactly zero for every centreline engine. Body-frame aero written into world-frame snapshot fields (025) |
+| Signs | Deflection derived from `Math.Abs(torque)` (024), so both stick directions tilted the nozzle the same way. Application point computed as `(T x F)` instead of `(F x T)` (025), mirroring every force through the CoM |
+| Object parenting | Overlay arrows parented to the scene root rather than the vessel root (025) |
+| Framework defaults | `LineRenderer.useWorldSpace` defaults to **true**, so vessel-local positions were read as world coordinates (025) |
+| Double-counting | Twin-nozzle thrust share counted once per block instead of once per engine (024) — and the first correction then divided twice, halving it. Pinned afterwards by a sum-to-total invariant on both branches |
+
+The pattern: each block is locally correct and the composition is wrong. So the review question is
+never "is this block right?" but **"do these two blocks agree about the frame, the sign, the units,
+and the parent?"**
+
+**Two rules that follow from how these survived review:**
+
+- **Never accept a claimed verification.** Delegation reports have stated that an invariant was
+  tested when no such test existed (025 claimed the acceleration-split invariant; there was no test
+  for it). Treat "verified" in a report as a claim to check, not a result. The parent workshop's
+  `CLAUDE.md` says the same about reported numbers, for the same reason.
+- **A test that asserts an expression it recomputes itself tests nothing.** Assert against something
+  known *independently* of the code under test: a declared capacity figure, a conserved sum, a
+  direction derivable from physics. The control-authority defect in `026` — angular acceleration
+  capped at a flat 0.125 rad/s^2 regardless of the craft's real torque — survived review because the
+  tests around it computed `I * omega / tau` and compared it to `I * omega / tau`. It was found only
+  when a test finally asserted against the *part's declared 5000 N.m* instead.
+
+**And a corollary the parent workshop learned on `.mu` parsing that applies here unchanged: exact
+numeric agreement is necessary but not sufficient for structural correctness.** The gimbal produced
+arithmetically plausible torque magnitudes throughout the period its lever arms were in the wrong
+frame.
+
+**What cannot be delegated at all: anything visual or in-Editor.** Every Unity-side defect this
+project has had was found by a human looking at the screen, not by a test. Plan for that
+explicitly — give the plan a Verification table of in-Editor checks, and pick at least one whose
+correct answer is known independently of the code (025 used gravity's direction: a frame error is
+uniform, so if the white arrow points at the planet, every arrow shares a correct convention).
 
 ### STOP HERE
 

@@ -126,6 +126,7 @@ otherwise skip.
 | Spawned target has no docking port mesh | Low | Bookkeeping dock; port meshes are M5 |
 | `Y` / `Enter` collide with unused binds | Low | Verified free against the full key census in the umbrella §3; document on the HUD |
 | `L` collides with the 020 debug-marker toggle | **Confirmed, not a risk** | Rebind that toggle to `F9` in Block 4 before taking `L` |
+| **RCS lever arms are in the assembly frame, not the body frame** — `BuildRcsThrusters` never applies `CraftAssembly.AssemblyToBodyPosition`, so a centreline block gets roll authority it should not have and **zero yaw**, with pitch and roll swapped | **Confirmed defect, not a risk** — found 2026-09-03, written up in `021d`'s "Known defect" section with the numbers | Fix it in this plan before trusting any translation or torque figure, and test it *through* `BuildRcsThrusters`: every existing authority test hand-builds body-frame arms and so cannot see the join. The identical bug in the gimbal join deleted yaw authority on every stack rocket |
 
 ## Future Enhancements
 

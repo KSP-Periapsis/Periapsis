@@ -143,13 +143,16 @@ public class GimbalAuthorityTests
     }
 
     [Fact]
-    public void BlendOrder_WheelsFirst_GimbalSecond_RcsLast()
+    public void BlendOrder_GimbalFirst_WheelsSecond_RcsLast()
     {
-        // With limited wheels and a gimbal mount + RCS:
-        // Wheels should handle what they can, gimbal should fill the remaining gap before RCS fires.
+        // POLICY CHANGED 2026-09-03, and this test changed with it. It previously asserted the
+        // opposite — wheels first, gimbal only on the shortfall — which is what 024 shipped. That
+        // made the gimbal unreachable rather than second: a stock pod's 5 kN.m of wheels swallows
+        // the ~1.7 kN.m a small launcher demands, so the nozzle never moved at any stick input. The
+        // engine now takes the demand first and the wheels supplement it.
         var wheels = new ReactionWheelData.TorquePerAxis(Pitch: 500, Yaw: 500, Roll: 500);
         var mount = new FlightControls.GimbalMount(
-            ComRelativePosition: new Vec3(0, -10, 0),
+            ComRelativePosition: new Vec3(0, 0, -10),
             ConeHalfAngleRadians: System.Math.PI / 4.0,
             ThrustShare: 10_000.0);
         var rcs = new[]
@@ -158,7 +161,8 @@ public class GimbalAuthorityTests
             new FlightControls.RcsThruster(new Vec3(0, -1, 0), 1000, 240, "MonoPropellant"),
         };
 
-        // Demand pitch rate 1.0 with I=1000 → demand ≈ (I / responseTime) = 1000 / 2.0 = 500 N·m
+        // I = 1000, commanded 1.0 rad/s, tau = 2 s -> demand = 500 N.m on pitch. Gimbal capacity
+        // here is 10000 x 10 x sin(45 deg) ~ 70.7 kN.m, far more than the demand.
         var result = FlightControls.ControlTorque(
             PitchCommand(1.0),
             AtRest,
@@ -169,10 +173,82 @@ public class GimbalAuthorityTests
             gimbalMounts: new[] { mount },
             throttle: 1.0);
 
-        // Wheels can provide full 500 N·m, so gimbal deflection should be zero and RCS dry.
-        Assert.Equal(0, result.GimbalPitchRadians, 9);
-        Assert.Equal(0, result.GimbalYawRadians, 9);
-        Assert.Equal(0, result.RcsPropellantMassFlowKgPerSec, 9);
+        // The gimbal takes the whole demand, so the wheels have nothing left to do and RCS stays dry.
+        Assert.True(
+            System.Math.Abs(result.GimbalPitchRadians) > 1e-9,
+            "gimbal produced no deflection even though it had the demand first");
+        Assert.Equal(500.0, result.GimbalTorque.X, 6);
+        Assert.Equal(0.0, result.ReactionWheelTorque.X, 6);
+        Assert.Equal(0.0, result.RcsPropellantMassFlowKgPerSec, 9);
+
+        // And the total is still exactly the demand — filling in a different order must not change
+        // how much torque is produced.
+        Assert.Equal(500.0, result.Torque.X, 6);
+    }
+
+    [Fact]
+    public void FullStickSaturatesTheGimbalToItsConeLimit()
+    {
+        // The behaviour asked for in as many words: "engines have a gimbal limit degrees and using
+        // wasd should move it to that limit". A demand larger than full deflection can produce
+        // clamps the gimbal at its capacity, which is the same thing as putting the nozzle on the
+        // stop — and the reported deflection must then equal the cone half-angle, not some fraction.
+        const double cone = 5.0 * System.Math.PI / 180.0;
+        var mount = new FlightControls.GimbalMount(
+            ComRelativePosition: new Vec3(0, 0, -2),
+            ConeHalfAngleRadians: cone,
+            ThrustShare: 1_000.0);
+
+        // Capacity ~ 1000 x 2 x sin(5 deg) ~ 174 N.m. A heavy craft at full stick demands far more.
+        var result = FlightControls.ControlTorque(
+            PitchCommand(1.0),
+            AtRest,
+            momentOfInertia: 100_000,
+            reactionWheelTorque: default,
+            rcsThrusters: null,
+            rcsEnabled: false,
+            gimbalMounts: new[] { mount },
+            throttle: 1.0);
+
+        Assert.Equal(cone, System.Math.Abs(result.GimbalPitchRadians), 9);
+    }
+
+    [Fact]
+    public void StabilityAssistAloneDeflectsTheGimbal()
+    {
+        // "T should also use the engine gimbal to try to keep the craft stable." Assist needs no
+        // special case: it puts demand on the uncommanded axes, and the gimbal answers demand.
+        // A tumbling craft with no stick input and assist ON must deflect the nozzle.
+        var mount = new FlightControls.GimbalMount(
+            ComRelativePosition: new Vec3(0, 0, -4),
+            ConeHalfAngleRadians: 5.0 * System.Math.PI / 180.0,
+            ThrustShare: 50_000.0);
+        var tumbling = new AttitudeState(Quat.Identity, new Vec3(0.3, 0, 0));
+        var noInput = new FlightControls(Throttle: 1, Attitude: Quat.Identity);
+
+        var withAssist = FlightControls.ControlTorque(
+            noInput, tumbling, momentOfInertia: 20_000,
+            reactionWheelTorque: default, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: new[] { mount }, throttle: 1.0, stabilityAssist: true);
+
+        var withoutAssist = FlightControls.ControlTorque(
+            noInput, tumbling, momentOfInertia: 20_000,
+            reactionWheelTorque: default, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: new[] { mount }, throttle: 1.0, stabilityAssist: false);
+
+        Assert.True(
+            System.Math.Abs(withAssist.GimbalPitchRadians) > 1e-9,
+            "assist did not reach the gimbal, so T cannot stabilise with the engine");
+
+        // And the toggle still means something: with assist off an uncommanded axis is left alone,
+        // which is what keeps 021's "an aerodynamic flip must be able to build" property alive.
+        Assert.Equal(0.0, withoutAssist.GimbalPitchRadians, 12);
+
+        // The assist torque opposes the tumble rather than reinforcing it.
+        Assert.True(
+            System.Math.Sign(withAssist.GimbalTorque.X) != System.Math.Sign(tumbling.AngularVelocity.X),
+            $"assist torque {withAssist.GimbalTorque.X:F1} N.m does not oppose a " +
+            $"{tumbling.AngularVelocity.X} rad/s tumble");
     }
 
     [Fact]
@@ -328,5 +404,98 @@ public class GimbalAuthorityTests
         Assert.True(
             System.Math.Abs(result.GimbalPitchRadians) > 0,
             "stability assist should cause gimbal deflection to null rate error");
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Attitude hold. Rate-nulling damps rotation but has no memory of where the craft was pointing,
+    // so before this existed a single nose-over left the craft frozen at its new attitude with the
+    // gimbal idle — measured on a straight-up launch as 0.585 deg off vertical, omega 0, gimbal
+    // torque 1e-33 N.m. Against a sustained aero moment that becomes a progressive tip-over and a
+    // crash, which is what "T does not seem to try the slightest holding itself on course" was.
+    // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void AttitudeHoldCommandsTorqueBackTowardTheHeldAttitude()
+    {
+        // Craft pointing straight along +Z, hold target pitched 10 degrees away about +X, and the
+        // craft dead still. Pure rate-nulling has nothing to do here (omega is already zero, which
+        // is exactly the state it wants); attitude hold must produce torque anyway, and it must
+        // point the way that closes the gap.
+        const double errorAngle = 10.0 * System.Math.PI / 180.0;
+        var hold = Quat.FromAxisAngle(Vec3.UnitX, errorAngle);
+        var still = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var noInput = new FlightControls(Throttle: 1, Attitude: Quat.Identity);
+        var wheels = new ReactionWheelData.TorquePerAxis(Pitch: 5_000, Yaw: 5_000, Roll: 5_000);
+
+        var held = FlightControls.ControlTorque(
+            noInput, still, momentOfInertia: 10_000,
+            reactionWheelTorque: wheels, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: null, throttle: 1.0, stabilityAssist: true, holdAttitude: hold);
+
+        Assert.True(
+            System.Math.Abs(held.Torque.X) > 1e-6,
+            "attitude hold produced no torque against a 10 degree error with the craft at rest — " +
+            "assist is still rate-only and cannot hold a heading");
+
+        // Toward the target, not away from it. The error is a positive rotation about +X, so the
+        // correcting torque must be positive about +X too; a sign slip here would drive the craft
+        // away from the heading it is supposed to keep, which is worse than not holding at all.
+        Assert.True(
+            held.Torque.X > 0,
+            $"hold torque {held.Torque.X:F1} N.m drives away from a +{errorAngle:F3} rad error");
+
+        // With assist off the same state must produce nothing: the toggle still means something, and
+        // 021's "an aerodynamic flip must be able to build" property depends on it.
+        var unheld = FlightControls.ControlTorque(
+            noInput, still, momentOfInertia: 10_000,
+            reactionWheelTorque: wheels, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: null, throttle: 1.0, stabilityAssist: false, holdAttitude: hold);
+        Assert.Equal(0.0, unheld.Torque.Magnitude, 12);
+    }
+
+    [Fact]
+    public void AttitudeHoldTakesTheShortWayRound()
+    {
+        // A 350 degree error is a 10 degree error the other way. Reading the quaternion without
+        // checking the sign of W would send the craft the long way round — 35x further than needed,
+        // through every attitude in between.
+        var hold = Quat.FromAxisAngle(Vec3.UnitX, 350.0 * System.Math.PI / 180.0);
+        var still = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var noInput = new FlightControls(Throttle: 1, Attitude: Quat.Identity);
+        var wheels = new ReactionWheelData.TorquePerAxis(Pitch: 5_000, Yaw: 5_000, Roll: 5_000);
+
+        var held = FlightControls.ControlTorque(
+            noInput, still, momentOfInertia: 10_000,
+            reactionWheelTorque: wheels, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: null, throttle: 1.0, stabilityAssist: true, holdAttitude: hold);
+
+        Assert.True(
+            held.Torque.X < 0,
+            $"hold torque {held.Torque.X:F1} N.m went the long way round a 350 degree error");
+    }
+
+    [Fact]
+    public void AttitudeHoldLeavesCommandedAxesToThePlayer()
+    {
+        // Hold must not fight the stick. On an axis the player is driving, the commanded rate wins;
+        // the other axes still hold.
+        var hold = Quat.FromAxisAngle(Vec3.UnitX, 10.0 * System.Math.PI / 180.0);
+        var still = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var wheels = new ReactionWheelData.TorquePerAxis(Pitch: 5_000, Yaw: 5_000, Roll: 5_000);
+
+        // Player commands pitch the OPPOSITE way to the hold error.
+        var steering = new FlightControls(Throttle: 1, Attitude: Quat.Identity, PitchRate: -0.2);
+
+        var result = FlightControls.ControlTorque(
+            steering, still, momentOfInertia: 10_000,
+            reactionWheelTorque: wheels, rcsThrusters: null, rcsEnabled: false,
+            gimbalMounts: null, throttle: 1.0, stabilityAssist: true, holdAttitude: hold);
+
+        // The stick wins on pitch: negative commanded rate means negative torque, despite the hold
+        // error asking for positive.
+        Assert.True(
+            result.Torque.X < 0,
+            $"hold overrode the player's stick (torque {result.Torque.X:F1} N.m against a " +
+            "commanded -0.2 rad/s)");
     }
 }

@@ -357,6 +357,52 @@ Plan non-goal: no pixel-exact or skin-level clone of the original UI. Required *
 | Resource / mass / Δv summary | derived from craft graph + resource defs |
 | Variant / theme colours | `VARIANT`, `VARIANTTHEME`, `primaryColor` / `secondaryColor` hex |
 
+#### Force and torque vector overlay (025)
+
+Debug visualization in flight: per-source forces and torques on the active vessel, log-scaled
+arrow lengths with magnitude labels. Toggle via `F10`. Palette is fixed interface:
+thrust orange, drag cyan, lift green, gravity white, reaction-wheel torque blue, gimbal torque
+yellow, RCS torque magenta. Force vectors are anchored at their application points; torques draw
+as axis arrows through the centre of mass. Arrow length uses a log scale (floor 0.1 N, ceiling
+100 kN) so both drag and thrust are visible; a numeric label carries the true magnitude (N or N·m)
+because a log-scaled arrow length is never a measurement. One on-screen note states the log
+scaling explicitly to prevent misreading.
+
+**Arrows draw through solid geometry** (`ZWrite Off`, `ZTest Always`), because most of the vectors
+worth seeing originate *inside* the vessel — thrust at an engine mount buried in a shroud, every
+torque axis through the centre of mass — so an occluded overlay hides exactly its own subject. It
+reuses the `Periapsis/DebugMarker` shader that the CoM/CoT markers already use rather than adding a
+second always-on-top shader: one occlusion rule, one place.
+
+Four rendering details that are not obvious and each of which has produced a wrong or invisible
+result at least once:
+
+- **`LineRenderer.useWorldSpace` defaults to `true`.** The arrows feed it vessel-root-local
+  positions, so it must be set `false` explicitly; left at the default, every arrow draws from the
+  scene origin and parenting the object under the vessel root changes nothing.
+- **`Periapsis/DebugMarker`'s fragment returns `_Color` and ignores vertex colour**, so
+  `LineRenderer.startColor`/`endColor` do not tint it. The colour goes on the material, and each
+  arrow therefore owns a material instance. Miss this and the fixed palette above — which is
+  interface, not decoration — collapses into a single colour.
+- **TMP world-space labels have their own depth test.** They need `_ZTestMode` set on
+  `fontMaterial` (an instance), not `fontSharedMaterial`, or the arrows punch through the hull while
+  their magnitude numbers stay buried inside it — and using the shared material puts every other
+  piece of text in the game in front of the world.
+- **Line width must be set in two places.** `startWidth`/`endWidth` at creation *and*
+  `widthMultiplier` in the per-frame update, because the multiplier overrides the other two every
+  frame. Setting only the first pair looks like the change did not apply.
+
+**Frame convention, and how it was verified.** Body-frame application points and torque axes are
+used directly as vessel-root-local values (the `PartVesselRenderer` convention, no swap);
+world-frame force vectors are converted to Unity's frame (Y-Z swap) and then through
+`InverseTransformDirection` into vessel-local space. A frame error here is *uniform* — every arrow
+would be wrong together while each looked entirely plausible — so the convention is checked against
+**gravity, whose direction is known independently of the code**: on the pad the white arrow must
+point at the planet's surface. Confirmed 2026-09-03. That check validates the world-frame force path
+and so thrust, drag and lift with it; it does **not** cover the torque axes (a different route) nor
+the application-point mapping (gravity acts *at* the centre of mass, so its application point is the
+origin), both of which rest on unit tests instead.
+
 #### IVA / interiors (secondary)
 
 `INTERNAL` / `PROP` nodes (**27** / **56** depth-0 in census) and shader `KSP/InternalSpace`

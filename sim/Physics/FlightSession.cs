@@ -25,7 +25,17 @@ public sealed class FlightSession
         string? name,
         AttitudeState? attitude = null,
         double lastGimbalPitchRadians = 0.0,
-        double lastGimbalYawRadians = 0.0)
+        double lastGimbalYawRadians = 0.0,
+        Vec3 lastThrustAccelerationWorldFrame = default,
+        Vec3 lastAeroAccelerationWorldFrame = default,
+        Vec3 lastDragForceBodyFrame = default,
+        Vec3 lastDragTorqueBodyFrame = default,
+        Vec3 lastLiftForceBodyFrame = default,
+        Vec3 lastLiftTorqueBodyFrame = default,
+        Vec3 lastReactionWheelTorqueBodyFrame = default,
+        Vec3 lastGimbalTorqueBodyFrame = default,
+        Vec3 lastRcsTorqueBodyFrame = default,
+        Vec3 lastThrustApplicationPointBodyFrame = default)
     {
         Mode = mode;
         Rails = rails;
@@ -36,6 +46,16 @@ public sealed class FlightSession
         Attitude = attitude;
         LastGimbalPitchRadians = lastGimbalPitchRadians;
         LastGimbalYawRadians = lastGimbalYawRadians;
+        LastThrustAccelerationWorldFrame = lastThrustAccelerationWorldFrame;
+        LastAeroAccelerationWorldFrame = lastAeroAccelerationWorldFrame;
+        LastDragForceBodyFrame = lastDragForceBodyFrame;
+        LastDragTorqueBodyFrame = lastDragTorqueBodyFrame;
+        LastLiftForceBodyFrame = lastLiftForceBodyFrame;
+        LastLiftTorqueBodyFrame = lastLiftTorqueBodyFrame;
+        LastReactionWheelTorqueBodyFrame = lastReactionWheelTorqueBodyFrame;
+        LastGimbalTorqueBodyFrame = lastGimbalTorqueBodyFrame;
+        LastRcsTorqueBodyFrame = lastRcsTorqueBodyFrame;
+        LastThrustApplicationPointBodyFrame = lastThrustApplicationPointBodyFrame;
     }
 
     public FlightMode Mode { get; }
@@ -70,13 +90,85 @@ public sealed class FlightSession
     public double LastGimbalYawRadians { get; }
 
     /// <summary>
+    /// Last-applied thrust acceleration from the most recent <c>AdvancePowered</c> substep,
+    /// in world frame (docs/plans/025-force-vector-overlay-task.md Block 3).
+    /// Zero when no thruster is active or firing.
+    /// </summary>
+    public Vec3 LastThrustAccelerationWorldFrame { get; }
+
+    /// <summary>
+    /// Last-applied aerodynamic acceleration from the most recent <c>AdvancePowered</c> substep,
+    /// in world frame. Zero in vacuum or when no airspeed.
+    /// </summary>
+    public Vec3 LastAeroAccelerationWorldFrame { get; }
+
+    /// <summary>
+    /// Last-applied drag force from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame (relative to centre of mass).
+    /// Zero in vacuum or at zero airspeed.
+    /// </summary>
+    public Vec3 LastDragForceBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied drag torque from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame.
+    /// </summary>
+    public Vec3 LastDragTorqueBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied lift force from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame (relative to centre of mass).
+    /// Zero when no lifting surfaces or no lift production.
+    /// </summary>
+    public Vec3 LastLiftForceBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied lift torque from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame.
+    /// </summary>
+    public Vec3 LastLiftTorqueBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied reaction-wheel control torque from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame.
+    /// Zero when no reaction wheels are active or available.
+    /// </summary>
+    public Vec3 LastReactionWheelTorqueBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied gimbal control torque (from engine deflection) from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame.
+    /// Zero when no gimbal mounts are active or the engine is not firing.
+    /// </summary>
+    public Vec3 LastGimbalTorqueBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied RCS control torque from the most recent <c>AdvancePowered</c> substep,
+    /// in vessel body frame.
+    /// Zero when RCS is disabled or no propellant available.
+    /// </summary>
+    public Vec3 LastRcsTorqueBodyFrame { get; }
+
+    /// <summary>
+    /// Last-applied engine mount position where thrust is applied,
+    /// in vessel body frame relative to centre of mass.
+    /// Zero vector when no gimbal mounts are defined.
+    /// </summary>
+    public Vec3 LastThrustApplicationPointBodyFrame { get; }
+
+    /// <summary>
     /// This session with <paramref name="attitude"/> substituted and everything else carried over.
     /// Used to seed rotational state onto a session created before an attitude was known, and to
     /// re-attach it across the surface-pinning rebuilds that would otherwise drop it.
     /// </summary>
     public FlightSession WithAttitude(AttitudeState? attitude) =>
         new(Mode, Rails, ActivePhysics, Policy, ConsecutiveCoastSteps, Name, attitude,
-            LastGimbalPitchRadians, LastGimbalYawRadians);
+            LastGimbalPitchRadians, LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame, LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame, LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame);
 
     public double UniversalTime => Mode == FlightMode.Rails
         ? Rails!.UniversalTime
@@ -101,7 +193,17 @@ public sealed class FlightSession
             vessel.Name,
             attitude,
             lastGimbalPitchRadians: 0.0,
-            lastGimbalYawRadians: 0.0);
+            lastGimbalYawRadians: 0.0,
+            lastThrustAccelerationWorldFrame: default,
+            lastAeroAccelerationWorldFrame: default,
+            lastDragForceBodyFrame: default,
+            lastDragTorqueBodyFrame: default,
+            lastLiftForceBodyFrame: default,
+            lastLiftTorqueBodyFrame: default,
+            lastReactionWheelTorqueBodyFrame: default,
+            lastGimbalTorqueBodyFrame: default,
+            lastRcsTorqueBodyFrame: default,
+            lastThrustApplicationPointBodyFrame: default);
     }
 
     /// <summary>
@@ -124,7 +226,17 @@ public sealed class FlightSession
             name,
             attitude,
             lastGimbalPitchRadians: 0.0,
-            lastGimbalYawRadians: 0.0);
+            lastGimbalYawRadians: 0.0,
+            lastThrustAccelerationWorldFrame: default,
+            lastAeroAccelerationWorldFrame: default,
+            lastDragForceBodyFrame: default,
+            lastDragTorqueBodyFrame: default,
+            lastLiftForceBodyFrame: default,
+            lastLiftTorqueBodyFrame: default,
+            lastReactionWheelTorqueBodyFrame: default,
+            lastGimbalTorqueBodyFrame: default,
+            lastRcsTorqueBodyFrame: default,
+            lastThrustApplicationPointBodyFrame: default);
     }
 
     /// <summary>
@@ -148,7 +260,17 @@ public sealed class FlightSession
             Name,
             Attitude,
             LastGimbalPitchRadians,
-            LastGimbalYawRadians);
+            LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame,
+            LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame,
+            LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame,
+            LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame,
+            LastGimbalTorqueBodyFrame,
+            LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame);
     }
 
     /// <summary>
@@ -187,7 +309,17 @@ public sealed class FlightSession
             Name,
             Attitude,
             LastGimbalPitchRadians,
-            LastGimbalYawRadians);
+            LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame,
+            LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame,
+            LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame,
+            LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame,
+            LastGimbalTorqueBodyFrame,
+            LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame);
     }
 
     /// <summary>Force rails mode by re-elementising (ignores coast counters; still checks altitude if R set).</summary>
@@ -203,7 +335,12 @@ public sealed class FlightSession
 
         var rails = phys.ToRails(body.Mu, Name);
         return new FlightSession(FlightMode.Rails, rails, null, Policy, 0, Name, Attitude,
-            LastGimbalPitchRadians, LastGimbalYawRadians);
+            LastGimbalPitchRadians, LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame, LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame, LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame);
     }
 
     public bool CanHandoffToRails(IReadOnlyList<BodyRecord> bodies, Vec3 extraAcceleration)
@@ -415,7 +552,8 @@ public sealed class FlightSession
         bool rcsEnabled = false,
         double controlResponseTimeSeconds = FlightControls.DefaultResponseTimeSeconds,
         bool stabilityAssist = false,
-        IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null)
+        IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null,
+        Quat? holdAttitude = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(thruster);
@@ -497,6 +635,16 @@ public sealed class FlightSession
         var currentAttitude = attitude ?? session.Attitude ?? default;
         var lastGimbalPitch = 0.0;
         var lastGimbalYaw = 0.0;
+        var lastThrustAccelWorldFrame = Vec3.Zero;
+        var lastAeroAccelWorldFrame = Vec3.Zero;
+        var lastDragForceBodyFrame = Vec3.Zero;
+        var lastDragTorqueBodyFrame = Vec3.Zero;
+        var lastLiftForceBodyFrame = Vec3.Zero;
+        var lastLiftTorqueBodyFrame = Vec3.Zero;
+        var lastReactionWheelTorqueBodyFrame = Vec3.Zero;
+        var lastGimbalTorqueBodyFrame = Vec3.Zero;
+        var lastRcsTorqueBodyFrame = Vec3.Zero;
+        var lastThrustApplicationPointBodyFrame = Vec3.Zero;
 
         while (remaining > 0)
         {
@@ -507,6 +655,9 @@ public sealed class FlightSession
                 var controlTorque = Vec3.Zero;
                 var gimbalPitch = 0.0;
                 var gimbalYaw = 0.0;
+                var reactionWheelTorque_Captured = Vec3.Zero;
+                var gimbalTorque_Captured = Vec3.Zero;
+                var rcsTorque_Captured = Vec3.Zero;
                 if (controls is { } c)
                 {
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
@@ -524,13 +675,17 @@ public sealed class FlightSession
                             controlResponseTimeSeconds,
                             stabilityAssist,
                             gimbalMounts,
-                            throttle);
+                            throttle,
+                            holdAttitude);
 
                         controlTorque = result.Torque;
                         gimbalPitch = result.GimbalPitchRadians;
                         gimbalYaw = result.GimbalYawRadians;
                         lastGimbalPitch = gimbalPitch;
                         lastGimbalYaw = gimbalYaw;
+                        reactionWheelTorque_Captured = result.ReactionWheelTorque;
+                        gimbalTorque_Captured = result.GimbalTorque;
+                        rcsTorque_Captured = result.RcsTorque;
 
                         // RCS burns monopropellant for the torque it just produced. If the tank is
                         // dry the drain returns nothing and, with no wheels, so does the torque —
@@ -550,17 +705,56 @@ public sealed class FlightSession
                     }
                 }
 
-                (phys, inv, lastAExtra, currentAttitude) = PoweredPhysics.StepWithAttitude(
+                (phys, inv, lastAExtra, currentAttitude, lastThrustAccelWorldFrame, lastAeroAccelWorldFrame) = PoweredPhysics.StepWithAttitude(
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
                     gimbalPitch, gimbalYaw);
+
+                // Capture the separated control torque components (body frame)
+                lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;
+                lastGimbalTorqueBodyFrame = gimbalTorque_Captured;
+                lastRcsTorqueBodyFrame = rcsTorque_Captured;
+
+                // Aero forces (drag/lift breakdown) would be recalculated from VesselAeroSampler,
+                // but the computation is expensive and belongs in SimPresentationAdapter where forces
+                // are computed from accelerations. Leave zero here; the adapter builds the full snapshot.
+
+                // Thrust application point: the center of the gimbal mounts (or zero if none).
+                // For now use the aggregate gimbal position if available.
+                if (gimbalMounts is { Count: > 0 })
+                {
+                    var totalX = 0.0;
+                    var totalY = 0.0;
+                    var totalZ = 0.0;
+                    foreach (var mount in gimbalMounts)
+                    {
+                        totalX += mount.ComRelativePosition.X;
+                        totalY += mount.ComRelativePosition.Y;
+                        totalZ += mount.ComRelativePosition.Z;
+                    }
+                    lastThrustApplicationPointBodyFrame = new Vec3(
+                        totalX / gimbalMounts.Count,
+                        totalY / gimbalMounts.Count,
+                        totalZ / gimbalMounts.Count);
+                }
             }
             else
             {
                 (phys, inv, lastAExtra) = PoweredPhysics.Step(
                     phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode,
                     throttle, thrustDirectionOverride, null, body.RotationPeriod);
+                // On the flat aero path, we don't have per-part breakdown, so leave forces/torques as zero.
+                lastThrustAccelWorldFrame = Vec3.Zero;
+                lastAeroAccelWorldFrame = Vec3.Zero;
+                lastDragForceBodyFrame = Vec3.Zero;
+                lastDragTorqueBodyFrame = Vec3.Zero;
+                lastLiftForceBodyFrame = Vec3.Zero;
+                lastLiftTorqueBodyFrame = Vec3.Zero;
+                lastReactionWheelTorqueBodyFrame = Vec3.Zero;
+                lastGimbalTorqueBodyFrame = Vec3.Zero;
+                lastRcsTorqueBodyFrame = Vec3.Zero;
+                lastThrustApplicationPointBodyFrame = Vec3.Zero;
             }
 
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
@@ -583,7 +777,17 @@ public sealed class FlightSession
             session.Name,
             attitudeDynamicsActive ? currentAttitude : session.Attitude,
             lastGimbalPitch,
-            lastGimbalYaw);
+            lastGimbalYaw,
+            lastThrustAccelWorldFrame,
+            lastAeroAccelWorldFrame,
+            lastDragForceBodyFrame,
+            lastDragTorqueBodyFrame,
+            lastLiftForceBodyFrame,
+            lastLiftTorqueBodyFrame,
+            lastReactionWheelTorqueBodyFrame,
+            lastGimbalTorqueBodyFrame,
+            lastRcsTorqueBodyFrame,
+            lastThrustApplicationPointBodyFrame);
 
         if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
             session = session.TryHandoffToRails(bodies, lastAExtra);

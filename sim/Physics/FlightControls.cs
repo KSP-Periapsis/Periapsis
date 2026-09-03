@@ -105,10 +105,13 @@ public readonly record struct FlightControls(
 
     /// <summary>
     /// What <see cref="ControlTorque(FlightControls, AttitudeState, double, ReactionWheelData.TorquePerAxis, IReadOnlyList{RcsThruster}?, bool, double, IReadOnlyList{GimbalMount}?, double)"/>
-    /// produced: the torque to apply, the RCS propellant mass flow that torque costs, and the gimbal
+    /// produced: the torque to apply (as separate components and as a sum), the RCS propellant mass flow that torque costs, and the gimbal
     /// deflection angles (pitch and yaw) that were implied by the gimbal capacity used.
     /// </summary>
-    /// <param name="Torque">Body-frame control torque in N·m.</param>
+    /// <param name="Torque">Body-frame control torque in N·m (sum of reaction-wheel, gimbal, and RCS components).</param>
+    /// <param name="ReactionWheelTorque">Reaction-wheel torque component in N·m, body frame.</param>
+    /// <param name="GimbalTorque">Engine gimbal torque component in N·m, body frame.</param>
+    /// <param name="RcsTorque">RCS thruster torque component in N·m, body frame.</param>
     /// <param name="RcsPropellantMassFlowKgPerSec">
     /// Zero when RCS contributed nothing. The caller drains this over its own timestep.
     /// </param>
@@ -128,7 +131,10 @@ public readonly record struct FlightControls(
         double RcsPropellantMassFlowKgPerSec,
         string? RcsResourceName,
         double GimbalPitchRadians = 0.0,
-        double GimbalYawRadians = 0.0);
+        double GimbalYawRadians = 0.0,
+        Vec3 ReactionWheelTorque = default,
+        Vec3 GimbalTorque = default,
+        Vec3 RcsTorque = default);
 
     /// <summary>
     /// Default time constant for the rate controller: the time it would take to null a body-rate
@@ -136,6 +142,20 @@ public readonly record struct FlightControls(
     /// the available capacity, which is the entire point of this method.
     /// </summary>
     public const double DefaultResponseTimeSeconds = 2.0;
+
+    /// <summary>
+    /// Time constant of the attitude-hold outer loop: the angular error is divided by this to get a
+    /// commanded body rate, which the existing rate controller then nulls. Slower than
+    /// <see cref="DefaultResponseTimeSeconds"/> on purpose — the two loops are cascaded, and an
+    /// outer loop faster than the inner one it commands is how a controller rings.
+    /// </summary>
+    public const double AttitudeHoldTimeConstantSeconds = 3.0;
+
+    /// <summary>
+    /// Ceiling on the rate the attitude-hold loop will ask for, so a large error commands a firm
+    /// correction rather than a violent one.
+    /// </summary>
+    public const double MaxAttitudeHoldRateRadPerSec = 0.25;
 
     /// <summary>
     /// Real-capacity control torque: converts the commanded body-rate error into the torque actually
@@ -220,7 +240,8 @@ public readonly record struct FlightControls(
         double responseTimeSeconds = DefaultResponseTimeSeconds,
         bool stabilityAssist = false,
         IReadOnlyList<GimbalMount>? gimbalMounts = null,
-        double throttle = 1.0)
+        double throttle = 1.0,
+        Quat? holdAttitude = null)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
@@ -230,6 +251,57 @@ public readonly record struct FlightControls(
             throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
 
         var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+
+        // ATTITUDE HOLD (the outer loop). Rate-nulling alone damps rotation but has no memory of
+        // where the craft was pointing: tip it once and assist stops the tumble and then leaves the
+        // craft at its new attitude for good. Measured on a straight-up launch — a 0.585 degree
+        // nose-over pulse left the craft frozen at 0.585 degrees off vertical with omega at zero and
+        // the gimbal idle at 1e-33 N.m. Against a SUSTAINED disturbance (an aero moment off the
+        // centre of mass) that is worse than it sounds: the craft settles at whatever rate the
+        // authority cannot cancel and tips progressively until the trajectory arcs into the ground.
+        //
+        // So when assist is on and an axis is not being commanded, the commanded RATE for that axis
+        // comes from the attitude error instead of being zero: error angle / time constant, clamped.
+        // The existing controller then nulls to that rate, which is a standard cascade — outer loop
+        // on angle, inner loop on rate.
+        //
+        // This is the "hold current" mode 023's umbrella assigns to 023b, implemented early because
+        // T is unusable without it. 023b extends the same seam with the other hold targets
+        // (prograde, normal, radial, target) by supplying a different holdAttitude.
+        if (stabilityAssist && holdAttitude is { } hold)
+        {
+            // Error expressed in BODY frame: the rotation that would take the craft from where it
+            // points to where it should point, seen from the craft.
+            var errorInBody = (current.Orientation.Inverse * hold).Normalized;
+
+            // Axis-angle from the quaternion, taking the shorter way round: a negative W means the
+            // error is more than 180 degrees the way it is written, and correcting the long way
+            // round would spin the craft the wrong direction.
+            var w = errorInBody.W;
+            var axis = new Vec3(errorInBody.X, errorInBody.Y, errorInBody.Z);
+            if (w < 0)
+            {
+                w = -w;
+                axis = axis * -1.0;
+            }
+
+            var sinHalf = axis.Magnitude;
+            if (sinHalf > 1e-9)
+            {
+                var angle = 2.0 * System.Math.Atan2(sinHalf, w);
+                var rate = angle / AttitudeHoldTimeConstantSeconds;
+                if (rate > MaxAttitudeHoldRateRadPerSec)
+                    rate = MaxAttitudeHoldRateRadPerSec;
+                var holdRate = (axis / sinHalf) * rate;
+
+                // Only on axes the player is not driving. A commanded axis stays the player's.
+                commandedRate = new Vec3(
+                    controls.PitchRate == 0 ? holdRate.X : controls.PitchRate,
+                    controls.YawRate == 0 ? holdRate.Y : controls.YawRate,
+                    controls.RollRate == 0 ? holdRate.Z : controls.RollRate);
+            }
+        }
+
         var omegaError = commandedRate - current.AngularVelocity;
 
         // Torque that would null the rate error in responseTimeSeconds, if capacity were unlimited.
@@ -248,15 +320,26 @@ public readonly record struct FlightControls(
                 controls.RollRate == 0 ? 0 : demand.Z);
         }
 
-        // Reaction wheels first — free, so use everything they have before touching propellant.
-        var rw = new Vec3(
-            ClampSymmetric(demand.X, reactionWheelTorque.Pitch),
-            ClampSymmetric(demand.Y, reactionWheelTorque.Yaw),
-            ClampSymmetric(demand.Z, reactionWheelTorque.Roll));
-
-        var shortfall = demand - rw;
-
-        // Gimbal second — free in propellant, available only while firing (throttle > 0).
+        // GIMBAL FIRST, then wheels, then RCS.
+        //
+        // 024 shipped the other order — wheels first "because they are free" — and that made the
+        // gimbal unreachable in practice rather than merely second. A stock Mk1 pod carries
+        // 5 kN.m of wheel authority; the demand on a small launcher is ~1.7 kN.m, so the wheels
+        // absorbed all of it, the gimbal was handed zero, and the nozzle never moved however hard
+        // the stick was pushed. The engine is the large authority while thrusting and it is the one
+        // the player watches, so it gets the demand first and the wheels supplement it.
+        //
+        // The visible consequence, and the reason this is the right shape: because the gimbal is
+        // clamped to its own capacity, a demand that exceeds what full deflection can produce
+        // deflects the nozzle to its `gimbalRange` limit and leaves the rest to the wheels. Full
+        // stick therefore puts the nozzle on the stop and eases it off as the craft spins up and
+        // the rate error shrinks — the gimbal reads as a position actuator answering the stick,
+        // which is both what the original does and what a real engine does, while remaining a
+        // torque-limited term inside this rate controller.
+        //
+        // Stability assist rides the same path with no special case: assist produces demand on the
+        // uncommanded axes, so the gimbal answers it exactly as it answers the stick.
+        // Roll capacity is always zero (docs/plans/024 Solution, evidence-based from docs/18 §5.1).
         // Roll capacity is always zero (docs/plans/024 Solution, evidence-based from docs/18 §5.1).
         var gimbalCapacity = Vec3.Zero;
         var gimbalPitchRadians = 0.0;
@@ -291,8 +374,8 @@ public readonly record struct FlightControls(
         }
 
         var gimbal = new Vec3(
-            ClampSymmetric(shortfall.X, gimbalCapacity.X),
-            ClampSymmetric(shortfall.Y, gimbalCapacity.Y),
+            ClampSymmetric(demand.X, gimbalCapacity.X),
+            ClampSymmetric(demand.Y, gimbalCapacity.Y),
             0);  // Roll is always zero
 
         // Derive the deflection angles from the gimbal torques used: each axis gets its own angle,
@@ -318,7 +401,14 @@ public readonly record struct FlightControls(
         if (gimbalCapacity.Y > 0)
             gimbalYawRadians = armSign * (gimbal.Y / gimbalCapacity.Y) * maxGimbalCone;
 
-        var shortfallAfterGimbal = shortfall - gimbal;
+        // Wheels take the remainder — including all of roll, which the gimbal never contributes to.
+        var afterGimbal = demand - gimbal;
+        var rw = new Vec3(
+            ClampSymmetric(afterGimbal.X, reactionWheelTorque.Pitch),
+            ClampSymmetric(afterGimbal.Y, reactionWheelTorque.Yaw),
+            ClampSymmetric(afterGimbal.Z, reactionWheelTorque.Roll));
+
+        var shortfallAfterGimbal = afterGimbal - rw;
 
         // RCS last — costs propellant.
         var rcsCapacity = Vec3.Zero;
@@ -373,7 +463,10 @@ public readonly record struct FlightControls(
             massFlow,
             massFlow > 0 ? resourceName : null,
             gimbalPitchRadians,
-            gimbalYawRadians);
+            gimbalYawRadians,
+            rw,
+            gimbal,
+            rcs);
     }
 
     /// <summary>Clamp <paramref name="value"/> into [−<paramref name="limit"/>, +<paramref name="limit"/>].</summary>
