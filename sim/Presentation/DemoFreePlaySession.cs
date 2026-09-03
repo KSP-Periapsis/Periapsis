@@ -107,6 +107,12 @@ public sealed class DemoFreePlaySession
     /// <summary>RCS capability per part name, from the part catalogue. Joined per vessel, as above.</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? _rcsByPartName;
 
+    /// <summary>Gimbal module data per part name, from the part catalogue (docs/18 §5). A part may carry multiple blocks.</summary>
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? _gimbalsByPartName;
+
+    /// <summary>Max thrust (N) per engine part name, used to apportion gimbal mount thrust shares.</summary>
+    private readonly IReadOnlyDictionary<string, double>? _maxThrustByPartName;
+
     /// <summary>Drag-cube extents per part name, for <see cref="MomentOfInertia"/>'s 021c shape term.</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _partExtentsByPartName;
 
@@ -127,6 +133,7 @@ public sealed class DemoFreePlaySession
 
     /// <summary>True when the last physics step ran the real attitude-dynamics path.</summary>
     private bool _attitudeDynamicsActive;
+
 
     /// <summary>Parsed Physics.cfg — null when no install is available.</summary>
     private readonly Periapsis.Data.Physics.PhysicsConfig? _physicsConfig;
@@ -151,6 +158,8 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? reactionWheelsByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName = null,
+        IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName = null,
+        IReadOnlyDictionary<string, double>? maxThrustByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null,
         Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
         Periapsis.Sim.Aero.AeroProfile? aeroProfile = null)
@@ -173,6 +182,8 @@ public sealed class DemoFreePlaySession
         _liftingSurfacesByPartName = liftingSurfacesByPartName;
         _reactionWheelsByPartName = reactionWheelsByPartName;
         _rcsByPartName = rcsByPartName;
+        _gimbalsByPartName = gimbalsByPartName;
+        _maxThrustByPartName = maxThrustByPartName;
         _partExtentsByPartName = partExtentsByPartName;
         _physicsConfig = physicsConfig;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
@@ -709,6 +720,8 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? reactionWheelsByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName = null;
+        IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName = null;
+        IReadOnlyDictionary<string, double>? maxThrustByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null;
 
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -717,6 +730,17 @@ public sealed class DemoFreePlaySession
                 .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
             reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
+            gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
+
+            // Max thrust per engine part, for apportioning gimbal mount thrust shares.
+            var thrustMap = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var def in catalogue.Parts)
+            {
+                var maxThrust = DemoEngineModule.TryReadStockEngineThrust(def);
+                if (maxThrust > 0)
+                    thrustMap[def.JoinKey] = maxThrust;
+            }
+            maxThrustByPartName = thrustMap.Count > 0 ? thrustMap : null;
 
             // Drag cubes. The authoritative source is PartDatabase.cfg (498 parts, joining 351 of
             // the 358 stock parts) — supplied by the caller as `dragCubes`. Only 33 stock parts
@@ -847,7 +871,7 @@ public sealed class DemoFreePlaySession
             world, bodiesSource, craftSource, thruster, controls,
             flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance,
             atmospheresByBodyId, dragCubesByPartName, liftingSurfacesByPartName,
-            reactionWheelsByPartName, rcsByPartName, partExtentsByPartName, loadedPhysics);
+            reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName, loadedPhysics);
         session._attitude = seededAttitudeState;
         return session;
     }
@@ -1198,7 +1222,8 @@ public sealed class DemoFreePlaySession
     /// computed, making all of 019–021 invisible in the live scene.
     /// </remarks>
     public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0) =>
-        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude);
+        SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
+            _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0);
 
     /// <summary>
     /// The vessel's authoritative orientation: the physics-integrated attitude when attitude
@@ -1352,6 +1377,22 @@ public sealed class DemoFreePlaySession
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
             var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass);
 
+            // The total the mount shares are apportioned out of MUST be the thrust this step will
+            // actually apply — `_thruster.ThrustForceNewtons` — and not the sum of the catalogue's
+            // max thrusts over the vessel's engine parts.
+            //
+            // They are not the same number, and the difference is not academic:
+            // DemoEngineModule.TryCreateStockThruster builds the lumped thruster from the FIRST
+            // engine part it finds, so a three-engine craft flies on one engine's thrust (the
+            // limitation 024's Risk table records and deliberately leaves alone). Apportioning
+            // shares out of the catalogue sum instead would hand that craft three engines' worth of
+            // gimbal capacity while one engine's worth of force is applied — torque that the
+            // applied thrust could not physically produce, which is exactly the momentum
+            // inconsistency 024's Solution section forbids. `_maxThrustByPartName` still decides
+            // how the total is DIVIDED between mounts; it must not decide the total.
+            var gimbalMounts = BuildGimbalMountsForVessel(
+                assemblyParts, centreOfMass, _thruster.ThrustForceNewtons);
+
             _attitudeDynamicsActive = true;
 
             // aeroProfile must be null here: the flat ballistic profile and the per-part
@@ -1382,7 +1423,8 @@ public sealed class DemoFreePlaySession
                 reactionWheelTorque: reactionWheelTorque,
                 rcsThrusters: rcsThrusters,
                 rcsEnabled: RcsEnabled,
-                stabilityAssist: StabilityAssistEnabled);
+                stabilityAssist: StabilityAssistEnabled,
+                gimbalMounts: gimbalMounts);
 
             // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
             // controls so the navball, camera, and every other _controls.Attitude reader agree with
@@ -1445,6 +1487,100 @@ public sealed class DemoFreePlaySession
         }
 
         return thrusters;
+    }
+
+    /// <summary>
+    /// Build gimbal mounts from assembly parts, catalogue gimbal data, and engine thrust.
+    /// Mirrors the pure-function pattern of <see cref="MomentOfInertia.Compute"/> for testability.
+    /// Each mount carries its lever arm, cone half-angle, and its share of the vessel's total thrust
+    /// (apportioned by part max thrust, then divided across each part's gimbal blocks so twin-nozzle
+    /// engines do not double-count). A craft with no gimballed engines yields an empty list.
+    /// </summary>
+    /// <param name="parts">Vessel assembly parts.</param>
+    /// <param name="centreOfMass">Assembly-frame centre of mass, used to compute lever arms.</param>
+    /// <param name="gimbalsByPartName">Gimbal specs keyed by part name (from catalogue).</param>
+    /// <param name="maxThrustByPartName">Max thrust per engine part name (from catalogue).</param>
+    /// <param name="totalThrustNewtons">Total engine thrust to apportion across mounts.</param>
+    public static IReadOnlyList<FlightControls.GimbalMount> BuildGimbalMounts(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 centreOfMass,
+        IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName,
+        IReadOnlyDictionary<string, double>? maxThrustByPartName,
+        double totalThrustNewtons)
+    {
+        if (gimbalsByPartName is not { Count: > 0 })
+            return System.Array.Empty<FlightControls.GimbalMount>();
+
+        var mounts = new List<FlightControls.GimbalMount>();
+
+        // First pass: compute total parsed thrust and total gimbal block count.
+        var totalParsedThrust = 0.0;
+        var totalGimbalBlocks = 0;
+
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !gimbalsByPartName.TryGetValue(part.PartName, out var gimbalSpecs))
+                continue;
+            if (gimbalSpecs.Count == 0)
+                continue;
+
+            totalGimbalBlocks += gimbalSpecs.Count;
+
+            // Look up max thrust from the catalogue if available.
+            if (maxThrustByPartName is not null && maxThrustByPartName.TryGetValue(part.PartName, out var thrust))
+                totalParsedThrust += thrust;
+        }
+
+        if (totalGimbalBlocks == 0)
+            return System.Array.Empty<FlightControls.GimbalMount>();
+
+        // Second pass: build mounts with apportioned thrust shares.
+        // Each part's share is divided by its block count so twin-nozzle engines don't double-count.
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !gimbalsByPartName.TryGetValue(part.PartName, out var gimbalSpecs))
+                continue;
+
+            var leverArm = part.LocalPose.Position - centreOfMass;
+
+            // Look up max thrust from the catalogue if available.
+            var partMaxThrust = 0.0;
+            if (maxThrustByPartName is not null && maxThrustByPartName.TryGetValue(part.PartName, out var pt))
+                partMaxThrust = pt;
+
+            // Apportion this part's share of the total engine thrust. Both branches yield a PART
+            // share, which the per-block division below then splits — hence the apparently
+            // redundant `* gimbalSpecs.Count` in the fallback. Without it the fallback divides by
+            // the block count twice and a twin-nozzle craft claims half the thrust it has, which is
+            // the same double-counting bug as the parsed branch's, mirrored. The invariant both
+            // branches must preserve is that the mount shares sum to totalThrustNewtons — that is
+            // what keeps gimbal torque consistent with the force actually applied.
+            var partThrustShare = totalParsedThrust > 0
+                ? totalThrustNewtons * (partMaxThrust / totalParsedThrust)
+                : totalThrustNewtons * gimbalSpecs.Count / totalGimbalBlocks;
+
+            // Each gimbal block (nozzle) gets an equal fraction of the part's share.
+            var sharePerBlock = partThrustShare / gimbalSpecs.Count;
+
+            foreach (var gimbal in gimbalSpecs)
+            {
+                var coneRadians = gimbal.GimbalRangeDegrees * System.Math.PI / 180.0;
+                mounts.Add(new FlightControls.GimbalMount(leverArm, coneRadians, sharePerBlock));
+            }
+        }
+
+        return mounts;
+    }
+
+    /// <summary>
+    /// Private wrapper that calls the public static BuildGimbalMounts with this session's catalogue data.
+    /// </summary>
+    private IReadOnlyList<FlightControls.GimbalMount> BuildGimbalMountsForVessel(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 centreOfMass,
+        double totalThrustNewtons)
+    {
+        return BuildGimbalMounts(parts, centreOfMass, _gimbalsByPartName, _maxThrustByPartName, totalThrustNewtons);
     }
 
     private void HoldOnSurface(double deltaTime)

@@ -23,7 +23,9 @@ public sealed class FlightSession
         HandoffPolicy policy,
         int consecutiveCoastSteps,
         string? name,
-        AttitudeState? attitude = null)
+        AttitudeState? attitude = null,
+        double lastGimbalPitchRadians = 0.0,
+        double lastGimbalYawRadians = 0.0)
     {
         Mode = mode;
         Rails = rails;
@@ -32,6 +34,8 @@ public sealed class FlightSession
         ConsecutiveCoastSteps = consecutiveCoastSteps;
         Name = name;
         Attitude = attitude;
+        LastGimbalPitchRadians = lastGimbalPitchRadians;
+        LastGimbalYawRadians = lastGimbalYawRadians;
     }
 
     public FlightMode Mode { get; }
@@ -53,12 +57,26 @@ public sealed class FlightSession
     public AttitudeState? Attitude { get; }
 
     /// <summary>
+    /// Last-applied gimbal deflection pitch, in radians, from the most recent <c>AdvancePowered</c>
+    /// substep (Block 5 of docs/plans/024-engine-gimbal-thrust-vectoring-task.md).
+    /// Zero when attitude dynamics are not active or gimbal mounts are not supplied.
+    /// </summary>
+    public double LastGimbalPitchRadians { get; }
+
+    /// <summary>
+    /// Last-applied gimbal deflection yaw, in radians, from the most recent <c>AdvancePowered</c>
+    /// substep. Zero when attitude dynamics are not active or gimbal mounts are not supplied.
+    /// </summary>
+    public double LastGimbalYawRadians { get; }
+
+    /// <summary>
     /// This session with <paramref name="attitude"/> substituted and everything else carried over.
     /// Used to seed rotational state onto a session created before an attitude was known, and to
     /// re-attach it across the surface-pinning rebuilds that would otherwise drop it.
     /// </summary>
     public FlightSession WithAttitude(AttitudeState? attitude) =>
-        new(Mode, Rails, ActivePhysics, Policy, ConsecutiveCoastSteps, Name, attitude);
+        new(Mode, Rails, ActivePhysics, Policy, ConsecutiveCoastSteps, Name, attitude,
+            LastGimbalPitchRadians, LastGimbalYawRadians);
 
     public double UniversalTime => Mode == FlightMode.Rails
         ? Rails!.UniversalTime
@@ -81,7 +99,9 @@ public sealed class FlightSession
             policy ?? HandoffPolicy.Default,
             consecutiveCoastSteps: 0,
             vessel.Name,
-            attitude);
+            attitude,
+            lastGimbalPitchRadians: 0.0,
+            lastGimbalYawRadians: 0.0);
     }
 
     /// <summary>
@@ -102,7 +122,9 @@ public sealed class FlightSession
             policy ?? HandoffPolicy.Default,
             consecutiveCoastSteps: 0,
             name,
-            attitude);
+            attitude,
+            lastGimbalPitchRadians: 0.0,
+            lastGimbalYawRadians: 0.0);
     }
 
     /// <summary>
@@ -124,7 +146,9 @@ public sealed class FlightSession
             Policy,
             consecutiveCoastSteps: 0,
             Name,
-            Attitude);
+            Attitude,
+            LastGimbalPitchRadians,
+            LastGimbalYawRadians);
     }
 
     /// <summary>
@@ -161,7 +185,9 @@ public sealed class FlightSession
             Policy,
             consecutiveCoastSteps: 0,
             Name,
-            Attitude);
+            Attitude,
+            LastGimbalPitchRadians,
+            LastGimbalYawRadians);
     }
 
     /// <summary>Force rails mode by re-elementising (ignores coast counters; still checks altitude if R set).</summary>
@@ -176,7 +202,8 @@ public sealed class FlightSession
             throw new InvalidOperationException("Cannot hand off to rails below MinAltitudeForRails.");
 
         var rails = phys.ToRails(body.Mu, Name);
-        return new FlightSession(FlightMode.Rails, rails, null, Policy, 0, Name, Attitude);
+        return new FlightSession(FlightMode.Rails, rails, null, Policy, 0, Name, Attitude,
+            LastGimbalPitchRadians, LastGimbalYawRadians);
     }
 
     public bool CanHandoffToRails(IReadOnlyList<BodyRecord> bodies, Vec3 extraAcceleration)
@@ -255,7 +282,8 @@ public sealed class FlightSession
                 maxStep,
                 bodyVelocitiesInertial);
             return new FlightSession(
-                FlightMode.Rails, rails, null, session.Policy, 0, session.Name, session.Attitude);
+                FlightMode.Rails, rails, null, session.Policy, 0, session.Name, session.Attitude,
+                session.LastGimbalPitchRadians, session.LastGimbalYawRadians);
         }
 
         var remaining = deltaTime;
@@ -386,7 +414,8 @@ public sealed class FlightSession
         IReadOnlyList<FlightControls.RcsThruster>? rcsThrusters = null,
         bool rcsEnabled = false,
         double controlResponseTimeSeconds = FlightControls.DefaultResponseTimeSeconds,
-        bool stabilityAssist = false)
+        bool stabilityAssist = false,
+        IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(thruster);
@@ -466,6 +495,8 @@ public sealed class FlightSession
         var coastSteps = session.ConsecutiveCoastSteps;
         var lastAExtra = Vec3.Zero;
         var currentAttitude = attitude ?? session.Attitude ?? default;
+        var lastGimbalPitch = 0.0;
+        var lastGimbalYaw = 0.0;
 
         while (remaining > 0)
         {
@@ -474,9 +505,11 @@ public sealed class FlightSession
             if (attitudeDynamicsActive)
             {
                 var controlTorque = Vec3.Zero;
+                var gimbalPitch = 0.0;
+                var gimbalYaw = 0.0;
                 if (controls is { } c)
                 {
-                    var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 };
+                    var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
                     if (useRealCapacity)
                     {
                         // Recomputed per sub-step: the rate error shrinks as the vessel spins up, so
@@ -489,9 +522,15 @@ public sealed class FlightSession
                             rcsThrusters,
                             rcsEnabled,
                             controlResponseTimeSeconds,
-                            stabilityAssist);
+                            stabilityAssist,
+                            gimbalMounts,
+                            throttle);
 
                         controlTorque = result.Torque;
+                        gimbalPitch = result.GimbalPitchRadians;
+                        gimbalYaw = result.GimbalYawRadians;
+                        lastGimbalPitch = gimbalPitch;
+                        lastGimbalYaw = gimbalYaw;
 
                         // RCS burns monopropellant for the torque it just produced. If the tank is
                         // dry the drain returns nothing and, with no wheels, so does the torque —
@@ -514,7 +553,8 @@ public sealed class FlightSession
                 (phys, inv, lastAExtra, currentAttitude) = PoweredPhysics.StepWithAttitude(
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
-                    flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName);
+                    flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
+                    gimbalPitch, gimbalYaw);
             }
             else
             {
@@ -541,7 +581,9 @@ public sealed class FlightSession
             session.Policy,
             coastSteps,
             session.Name,
-            attitudeDynamicsActive ? currentAttitude : session.Attitude);
+            attitudeDynamicsActive ? currentAttitude : session.Attitude,
+            lastGimbalPitch,
+            lastGimbalYaw);
 
         if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
             session = session.TryHandoffToRails(bodies, lastAExtra);

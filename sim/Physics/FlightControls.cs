@@ -82,18 +82,53 @@ public readonly record struct FlightControls(
         string ResourceName);
 
     /// <summary>
-    /// What <see cref="ControlTorque(FlightControls, AttitudeState, double, ReactionWheelData.TorquePerAxis, IReadOnlyList{RcsThruster}?, bool, double)"/>
-    /// produced: the torque to apply, and the RCS propellant mass flow that torque costs.
+    /// One gimballed engine mount: position relative to the vessel's centre of mass, cone half-angle,
+    /// and its share of the vessel's total thrust (docs/plans/024 Block 2). Used to compute gimbal capacity
+    /// in the torque blending policy.
+    /// </summary>
+    /// <param name="ComRelativePosition">
+    /// Part position in the body frame, measured <b>from the centre of mass</b> — the same frame
+    /// <see cref="MomentOfInertia"/> uses for lever arms.
+    /// </param>
+    /// <param name="ConeHalfAngleRadians">
+    /// Gimbal deflection cone half-angle in radians. One axis (e.g. pitch) can rotate up to this angle
+    /// from the part's thrust axis (docs/18 §5.1: a uniform cone, not per-axis).
+    /// </param>
+    /// <param name="ThrustShare">
+    /// This mount's share of the vessel's total thrust in newtons. Apportioned by each engine part's
+    /// parsed max thrust so that torque and force remain mutually consistent (docs/plans/024 Block 2 Risk).
+    /// </param>
+    public readonly record struct GimbalMount(
+        Vec3 ComRelativePosition,
+        double ConeHalfAngleRadians,
+        double ThrustShare);
+
+    /// <summary>
+    /// What <see cref="ControlTorque(FlightControls, AttitudeState, double, ReactionWheelData.TorquePerAxis, IReadOnlyList{RcsThruster}?, bool, double, IReadOnlyList{GimbalMount}?, double)"/>
+    /// produced: the torque to apply, the RCS propellant mass flow that torque costs, and the gimbal
+    /// deflection angles (pitch and yaw) that were implied by the gimbal capacity used.
     /// </summary>
     /// <param name="Torque">Body-frame control torque in N·m.</param>
     /// <param name="RcsPropellantMassFlowKgPerSec">
     /// Zero when RCS contributed nothing. The caller drains this over its own timestep.
     /// </param>
     /// <param name="RcsResourceName">Resource to drain; null when no RCS contributed.</param>
+    /// <param name="GimbalPitchRadians">
+    /// The pitch (nose-down/up) deflection angle (radians) from gimbal capacity. Zero when gimbal
+    /// is not available or when wheels handled the pitch demand alone. The caller rotates the
+    /// thrust vector by this angle about the body +X (right) axis.
+    /// </param>
+    /// <param name="GimbalYawRadians">
+    /// The yaw (nose-left/right) deflection angle (radians) from gimbal capacity. Zero when gimbal
+    /// is not available or when wheels handled the yaw demand alone. The caller rotates the
+    /// thrust vector by this angle about the body +Y (up) axis.
+    /// </param>
     public readonly record struct ControlTorqueResult(
         Vec3 Torque,
         double RcsPropellantMassFlowKgPerSec,
-        string? RcsResourceName);
+        string? RcsResourceName,
+        double GimbalPitchRadians = 0.0,
+        double GimbalYawRadians = 0.0);
 
     /// <summary>
     /// Default time constant for the rate controller: the time it would take to null a body-rate
@@ -105,9 +140,9 @@ public readonly record struct FlightControls(
     /// <summary>
     /// Real-capacity control torque: converts the commanded body-rate error into the torque actually
     /// needed to null it, then bounds that by what the craft can physically produce — reaction wheels
-    /// first (free, capacity-limited), RCS filling whatever demand the wheels cannot meet
-    /// (propellant-draining). A craft with neither source gets exactly zero torque, not a fallback
-    /// gain: it cannot turn, which is the correct answer.
+    /// first (free, capacity-limited), gimbal second (free in propellant, available only while firing,
+    /// scaling with throttle), RCS third (propellant-draining). A craft with no sources gets exactly
+    /// zero torque, not a fallback gain: it cannot turn, which is the correct answer.
     /// </summary>
     /// <remarks>
     /// <para><b>Why this is not the <c>gain</c> overload.</b> Demanded torque is
@@ -127,17 +162,33 @@ public readonly record struct FlightControls(
     /// controlled flight: unconditional damping silently makes every craft immune to flipping.</para>
     ///
     /// <para><b>Blending policy.</b> Reaction wheels are applied first up to their per-axis capacity
-    /// because they are free; RCS covers the shortfall because it is not. This is a deliberate
-    /// choice, documented here per 021d's Risk/Trade-offs: it makes RCS a supplement that costs
-    /// propellant only when the wheels are genuinely saturated, rather than both sources firing
-    /// proportionally and draining monopropellant during every small correction.</para>
+    /// because they are free; gimbal covers the shortfall second, available only while the engine is
+    /// firing (throttle &gt; 0) and scaling linearly with throttle; RCS covers any remaining gap
+    /// because it costs propellant. This is a deliberate choice, documented here per 021d's
+    /// Risk/Trade-offs: it makes both gimbal and RCS supplements that fire only when the previous
+    /// stage saturates, rather than all three firing proportionally and wasting capacity. Gimbal's
+    /// torque is computed from each mount's <c>thrust × throttle × arm × sin(cone)</c>, summed
+    /// across all mounts, pitch and yaw only (roll capacity is zero — docs/plans/024 §Solution
+    /// explains this is evidence-based from docs/18 §5.1: every active gimbal in the corpus is a
+    /// uniform cone with no per-axis keys). The deflection angle that represents the gimbal's
+    /// contribution to torque is carried in <see cref="ControlTorqueResult.GimbalDeflectionRadians"/>
+    /// so the caller can rotate the thrust vector by it.</para>
+    ///
+    /// <para><b>Gimbal deflection and thrust vector rotation.</b> The gimbal's deflection is a
+    /// rotation of the thrust vector, not a free torque. When deflected by angle θ, both the rotated
+    /// force (with axial component <c>cos θ</c> and lateral component <c>sin θ</c>) and the torque
+    /// that arm produces must be applied. Applying the torque without the force would manufacture
+    /// angular momentum, making the gimbal a reaction wheel rather than a thrust-vectored engine.
+    /// The <c>cos θ</c> reduction in axial thrust and the lateral translation are the honest price
+    /// of steering with the engine (docs/plans/024 Block 4).</para>
     ///
     /// <para><b>RCS is idealised per part, not per nozzle.</b> Each part is treated as able to push
     /// in whatever direction best serves the commanded axis, so its contribution about an axis is
     /// <c>thrust × perpendicular distance</c> from that axis. Real per-nozzle firing directions live
     /// in each part's <c>.mu</c> transforms, not its <c>.cfg</c>; resolving them is 021d's named
     /// Future Enhancement, not this method's job. The consequence is that available RCS torque here
-    /// is an upper bound on the real figure.</para>
+    /// is an upper bound on the real figure. Gimbal is similarly idealised: per-nozzle thrust
+    /// directions from the <c>.mu</c> transforms are also future work.</para>
     ///
     /// <para><b>Propellant.</b> Mass flow is the aggregate duty cycle (torque used ÷ torque
     /// available, over all three axes) times the summed thrust of every thruster, divided by
@@ -167,12 +218,16 @@ public readonly record struct FlightControls(
         IReadOnlyList<RcsThruster>? rcsThrusters,
         bool rcsEnabled,
         double responseTimeSeconds = DefaultResponseTimeSeconds,
-        bool stabilityAssist = false)
+        bool stabilityAssist = false,
+        IReadOnlyList<GimbalMount>? gimbalMounts = null,
+        double throttle = 1.0)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
         if (responseTimeSeconds <= 0)
             throw new ArgumentOutOfRangeException(nameof(responseTimeSeconds), "Response time must be > 0.");
+        if (throttle < 0 || throttle > 1)
+            throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
 
         var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
         var omegaError = commandedRate - current.AngularVelocity;
@@ -201,6 +256,71 @@ public readonly record struct FlightControls(
 
         var shortfall = demand - rw;
 
+        // Gimbal second — free in propellant, available only while firing (throttle > 0).
+        // Roll capacity is always zero (docs/plans/024 Solution, evidence-based from docs/18 §5.1).
+        var gimbalCapacity = Vec3.Zero;
+        var gimbalPitchRadians = 0.0;
+        var gimbalYawRadians = 0.0;
+        var maxGimbalCone = 0.0;
+
+        // Which way the mounts sit along the thrust axis, capacity-weighted: -1 for the ordinary
+        // engines-aft craft, +1 for a tractor arrangement. Consumed by the deflection sign below.
+        var armSign = -1.0;
+
+        if (throttle > 0 && gimbalMounts is { Count: > 0 })
+        {
+            double capPitch = 0, capYaw = 0, weightedArmZ = 0;
+            foreach (var mount in gimbalMounts)
+            {
+                if (mount.ThrustShare <= 0)
+                    continue;
+                var arm = mount.ComRelativePosition;
+                var sinCone = System.Math.Sin(mount.ConeHalfAngleRadians);
+
+                // Capacity = thrust share × throttle × arm magnitude × sin(cone half-angle).
+                // Pitch torque from offset in Y-Z plane; yaw torque from offset in X-Z plane.
+                capPitch += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * sinCone;
+                capYaw += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * sinCone;
+                maxGimbalCone = System.Math.Max(maxGimbalCone, mount.ConeHalfAngleRadians);
+                weightedArmZ += mount.ThrustShare * arm.Z;
+            }
+
+            gimbalCapacity = new Vec3(capPitch, capYaw, 0);
+            if (weightedArmZ > 0)
+                armSign = 1.0;
+        }
+
+        var gimbal = new Vec3(
+            ClampSymmetric(shortfall.X, gimbalCapacity.X),
+            ClampSymmetric(shortfall.Y, gimbalCapacity.Y),
+            0);  // Roll is always zero
+
+        // Derive the deflection angles from the gimbal torques used: each axis gets its own angle,
+        // the capacity utilisation scaled by the widest cone available.
+        //
+        // The SIGN is the part that must be got right, and it is not the sign of the torque. The
+        // thrust runs along body +Z and the engines sit aft (arm along body -Z), so for a pitch
+        // deflection θ about body +X the rotated thrust is (0, -T·sinθ, T·cosθ) and the torque it
+        // makes about the arm is (r × F)ₓ = -r_z·F_y = -L·T·sinθ. A POSITIVE pitch torque therefore
+        // needs a NEGATIVE deflection, and the same algebra inverts yaw about body +Y. Taking the
+        // magnitude (as the first cut did) loses the sign entirely, so nose-up and nose-down
+        // commands both tilted the thrust the same way: the torque pointed where the pilot asked
+        // while the engine pushed the craft the other way, on one of the two directions. Guarded by
+        // GimbalThrustRotationTests.CommandedTorqueAndThrustRotationAgreeInSign, which is a
+        // two-sign test precisely because a single-sign test passes either way.
+        //
+        // `armSign` keeps that honest for a craft whose engines are NOT aft: a forward-mounted
+        // (tractor) engine reverses the cross product, and with it the deflection that produces a
+        // given torque. It is the capacity-weighted mean of the mounts' arm-Z sign, so the usual
+        // all-aft craft gets -1 and the convention above.
+        if (gimbalCapacity.X > 0)
+            gimbalPitchRadians = armSign * (gimbal.X / gimbalCapacity.X) * maxGimbalCone;
+        if (gimbalCapacity.Y > 0)
+            gimbalYawRadians = armSign * (gimbal.Y / gimbalCapacity.Y) * maxGimbalCone;
+
+        var shortfallAfterGimbal = shortfall - gimbal;
+
+        // RCS last — costs propellant.
         var rcsCapacity = Vec3.Zero;
         var totalRcsThrust = 0.0;
         var ispWeightedThrust = 0.0;
@@ -232,9 +352,9 @@ public readonly record struct FlightControls(
         }
 
         var rcs = new Vec3(
-            ClampSymmetric(shortfall.X, rcsCapacity.X),
-            ClampSymmetric(shortfall.Y, rcsCapacity.Y),
-            ClampSymmetric(shortfall.Z, rcsCapacity.Z));
+            ClampSymmetric(shortfallAfterGimbal.X, rcsCapacity.X),
+            ClampSymmetric(shortfallAfterGimbal.Y, rcsCapacity.Y),
+            ClampSymmetric(shortfallAfterGimbal.Z, rcsCapacity.Z));
 
         // Aggregate duty cycle across the three axes, for the propellant cost of the RCS share.
         var capacitySum = rcsCapacity.X + rcsCapacity.Y + rcsCapacity.Z;
@@ -249,9 +369,11 @@ public readonly record struct FlightControls(
         }
 
         return new ControlTorqueResult(
-            rw + rcs,
+            rw + gimbal + rcs,
             massFlow,
-            massFlow > 0 ? resourceName : null);
+            massFlow > 0 ? resourceName : null,
+            gimbalPitchRadians,
+            gimbalYawRadians);
     }
 
     /// <summary>Clamp <paramref name="value"/> into [−<paramref name="limit"/>, +<paramref name="limit"/>].</summary>

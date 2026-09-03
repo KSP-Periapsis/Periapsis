@@ -1,8 +1,11 @@
 # 023-flight-hud-and-orbital-ops.md — Flight HUD, Hold Modes, Docking and Transfer Planning (umbrella)
 
-**Status: READY.** Architecture and shared decisions for the five parts. This file has no task
-doc and nothing is implemented from it. Each part (`023a`–`023e`) has its own plan and task
-doc and cites this file instead of repeating it.
+**Status: in progress** — `023a` implemented (see its plan for what shipped and what verification
+is still open); `023b`–`023e` not started. Architecture and shared decisions for the five parts.
+This file has no task doc; nothing is implemented *directly* from it. Each part (`023a`–`023e`) has
+its own plan and task doc and cites this file instead of repeating it.
+**Correction, 2026-09-02:** the line above used to read "nothing is implemented from it", which
+stopped being true when `023a` shipped.
 **Created:** 2026-09-01
 **Depends on:** 010 (flight keys, overlay, orbit line), 013 (`M` map / orbit framing), 015
 (multi-vessel render), 021d (stability-assist and RCS *torque* toggles), 022 (hub loop —
@@ -132,7 +135,7 @@ gap.
 
 | Part | Delivers | Depends on |
 |---|---|---|
-| **023a** | Navball + player flight HUD + numbered stage blocks + fuel bar (real drain; spawn reads editor `istg`) | — |
+| **023a** | Navball + player flight HUD + numbered stage blocks + fuel bar (real drain; spawn reads editor `istg`) — **implemented**, `f46c9d9` | — |
 | **023b** | Hold targets (current, prograde/retro, normal, radial, target, anti-target). Click-marker to select. `T` still the master switch | 023a |
 | **023c** | Craft target, distance/direction/relative-speed readout, IJKL+HN translation, dock when proximity allows | 023a (023b’s target-hold is optional and wires when both exist) |
 | **023d** | Place / edit / delete manoeuvre nodes, ghost orbit, rails execute | 023a (map line). 023b adds a “hold to burn” mode once a node exists |
@@ -148,7 +151,9 @@ but 023e must not.
   023a loads `GameData/Squad/Props/NavBall/` at runtime; everything around the ball stays
   ours.
 - Per-nozzle RCS transforms, engine gimbal, reaction-wheel electric charge (021d
-  follow-ons).
+  follow-ons). Engine gimbal is now planned separately as
+  `docs/plans/024-engine-gimbal-thrust-vectoring.md`; it stays out of this family, and `023b`'s
+  hold modes will inherit the authority it adds without depending on it.
 - Docking-port alignment / capture colliders. Capture stays `World.TryDock` +
   `DockingProximity`.
 - Map-view manoeuvre gizmos beyond “click the orbit line / HUD to add, sliders or

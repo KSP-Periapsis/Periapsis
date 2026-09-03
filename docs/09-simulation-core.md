@@ -384,14 +384,33 @@ With it on, the same rate-nulling law also runs on uncommanded axes, holding att
 disturbance. Running the nulling law unconditionally (as the first implementation did) makes every
 craft immune to aerodynamic departure: release the controls mid-flip and the wheels immediately
 spend their full capacity opposing the rotation, so a flip can never build no matter how far aero
-torque exceeds wheel authority.
+torque exceeds wheel authority. The rate-nulling law is the same law whether or not gimballed engines
+are present — assist is still a toggle over that law, and this change gives it more authority through
+a new torque source, not a different control law.
 
 **Blending policy adopted.** Demanded torque is `I · ω_error / responseTime`. Reaction wheels supply
-it first, up to their per-axis capacity, because they are free; RCS covers only the shortfall,
-because it costs propellant. A craft with neither source produces exactly zero control torque rather
-than falling back to any tuned gain. RCS torque per part is idealised as `thrust × perpendicular
-distance from the axis` — an upper bound, since real nozzles fire in fixed directions recorded in
-part meshes rather than `.cfg` data.
+it first, up to their per-axis capacity, because they are free. Gimballed engines supply the
+shortfall next, but only while firing — capacity is zero when throttle is zero, and availability
+is pitch and yaw only (roll is zero across the stock corpus: `docs/18` §5.1 records that `gimbalRange`
+is a single uniform cone on all 36 active `ModuleGimbal` blocks with no per-axis keys or `gimbalLock`,
+so there is no data basis for roll authority). Per-axis gimbal capacity is the sum over gimballed
+engine mounts of `thrust share × throttle × lever arm × sin(cone half-angle)`. RCS covers only what
+remains, because it costs propellant. A craft with none of the three sources produces exactly zero
+control torque. Gimbal torque per part and RCS torque per part are both idealised as `thrust ×
+perpendicular distance from the axis` — upper bounds, since real nozzles fire in fixed directions
+recorded in part meshes rather than `.cfg` data. A deflection is a rotation of the thrust vector,
+not a free torque: the axial component falls by `cos θ` and a lateral component of `sin θ` appears,
+so taking the torque without the force would manufacture angular momentum and silently make the gimbal
+a second reaction wheel. Deflection is applied immediately; response-rate slew toward the commanded
+angle is not implemented (docs/18 §5.1 notes `gimbalResponseSpeed` exists only on newer parts, so
+most stock engines have no slew rate to apply).
+
+**Correction: deflection sign is the negative of commanded torque.** Thrust runs along body +Z and
+engines sit aft (arm along body −Z), so for a pitch deflection θ the rotated thrust makes a torque of
+−(arm)(thrust)sin(θ) — a positive pitch torque needs a negative deflection. The first implementation
+derived the deflection angle from the torque magnitude only, which lost the sign; nose-up and nose-down
+commands tilted the thrust the same way and one of the two directions pushed the craft opposite to its
+own torque demand.
 
 **Why the moment of inertia must be taken about the centre of mass.** The demanded torque above
 carries `I`, and the integrator then divides by `I` again to get angular acceleration. Two failure

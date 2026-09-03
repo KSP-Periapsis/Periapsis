@@ -40,7 +40,16 @@ any original UI layout, skin, or prefab hierarchy. UI requirements are **functio
 | §4.4 Localization | §1.7, §2.6, §4 |
 
 Presentation is a **consumer** of `sim/` and `data/`. It never owns authoritative world state
-(ADR-001, ADR-002).
+(ADR-001, ADR-002). **Nozzle deflection is sim state** — the renderer reads the deflection the
+sim actually applied (carried on the render snapshot) and applies no smoothing of its own. The
+previous implementation derived the deflection angle from raw control input locally, which promised
+authority the physics did not have. The renderer also holds no independent gimbal angle and keeps
+no synchronisation logic: if the sim changes the deflection, the renderer sees it immediately on
+the next frame. The renderer clamps the vessel-wide aggregate deflection to each part's own declared
+cone half-angle, so a part with a 15° cone will not animate past 15° regardless of demand. Per `docs/18`
+§5.2, the gimbal transform is a different object from the thrust transform on 28 of the 35 engines
+declaring both, so rotating the gimbal transform must not be assumed to carry the thrust origin —
+the physics does not depend on the visual hierarchy either way.
 
 ---
 

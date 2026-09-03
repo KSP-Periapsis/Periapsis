@@ -69,7 +69,9 @@ public readonly struct RenderVesselSnapshot
         Float3 cameraLocalUp,
         IReadOnlyList<string>? partNames = null,
         IReadOnlyList<RenderPartSnapshot>? parts = null,
-        double aftClearanceMetres = 0.0)
+        double aftClearanceMetres = 0.0,
+        double gimbalPitchRadians = 0.0,
+        double gimbalYawRadians = 0.0)
     {
         Index = index;
         Name = name;
@@ -79,6 +81,8 @@ public readonly struct RenderVesselSnapshot
         PartNames = partNames;
         Parts = parts;
         AftClearanceMetres = aftClearanceMetres;
+        GimbalPitchRadians = gimbalPitchRadians;
+        GimbalYawRadians = gimbalYawRadians;
     }
 
     public int Index { get; }
@@ -117,6 +121,17 @@ public readonly struct RenderVesselSnapshot
     /// </para>
     /// </summary>
     public double AftClearanceMetres { get; }
+
+    /// <summary>
+    /// Last-applied engine gimbal deflection pitch, in radians (Block 5 of
+    /// docs/plans/024-engine-gimbal-thrust-vectoring-task.md). Zero when no gimbal is active.
+    /// </summary>
+    public double GimbalPitchRadians { get; }
+
+    /// <summary>
+    /// Last-applied engine gimbal deflection yaw, in radians. Zero when no gimbal is active.
+    /// </summary>
+    public double GimbalYawRadians { get; }
 }
 
 /// <summary>

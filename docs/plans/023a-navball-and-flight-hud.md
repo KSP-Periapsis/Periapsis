@@ -1,6 +1,6 @@
 # 023a-navball-and-flight-hud.md — Navball and player flight HUD
 
-**Status: READY.** Full plan, ready to delegate. See companion `023a-navball-and-flight-hud-task.md`.
+**Status: implemented.** `NavReference`, `FlightHudSnapshot`, `FlightStagingOverview`, `FlightHud`, `Navball` (+ `NavballAssets` and its loading-scene step), and the Space Center craft picker; spawn reads editor `istg`. Committed in `f46c9d9`, which also carries the pad-deck hold fix written up as Block 9 of the task doc. **Deferred verification:** the umbrella's unchanged-flight check is only part done — pad spawn and hub → launch are confirmed, `T` responds but its behaviour is not yet judged sound, and gravity turn, warp, staging, `V`/`M` and the full round trip are unexercised. `T` cannot be assessed properly until `024` (engine gimbal thrust vectoring) gives it the authority a powered ascent should have, and holding a heading is `023b`'s job, not this part's. See companion `023a-navball-and-flight-hud-task.md`.
 **Created:** 2026-09-01
 **Part of:** `docs/plans/023-flight-hud-and-orbital-ops.md` (read it first)
 **Depends on:** 010, 013, 022

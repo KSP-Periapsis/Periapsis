@@ -58,12 +58,6 @@ namespace Periapsis.UnityIntegration
             new Dictionary<int, Dictionary<int, PartDefinition>>();
 
         /// <summary>
-        /// Vessel index → part index → smoothed gimbal angles (pitch, yaw) in degrees.
-        /// </summary>
-        private readonly Dictionary<int, Dictionary<int, Vector2>> _gimbalState =
-            new Dictionary<int, Dictionary<int, Vector2>>();
-
-        /// <summary>
         /// Block 14: vessel index → gimbal-transform-name → that transform's model-authored rest
         /// <c>localRotation</c>, captured once in <see cref="RebuildChildren"/> right after the
         /// clone is freshly instantiated (before <see cref="ApplyGimbalAnimation"/> has ever touched
@@ -380,7 +374,6 @@ namespace Periapsis.UnityIntegration
 
             // Clean up Block 6/7/8 tracking state
             _vesselPartDefs.Remove(i);
-            _gimbalState.Remove(i);
             _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
             _comMarkers.Remove(i);
@@ -417,7 +410,6 @@ namespace Periapsis.UnityIntegration
 
             // Clear per-vessel tracking state (Block 6/7/8/14)
             _vesselPartDefs.Remove(i);
-            _gimbalState.Remove(i);
             _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
             _vesselEngines.Remove(i);
@@ -426,7 +418,6 @@ namespace Periapsis.UnityIntegration
 
             // Tracking dictionaries for this vessel's parts
             var partDefs = new Dictionary<int, PartDefinition>();
-            var gimbalAngles = new Dictionary<int, Vector2>();
             var exhaustMap = new Dictionary<int, EngineExhaustEffect>();
             // Block 14: gimbal-transform-name → rest localRotation, captured fresh below.
             var gimbalRestRotations = new Dictionary<string, Quaternion>();
@@ -452,9 +443,6 @@ namespace Periapsis.UnityIntegration
                     // Block 6: shroud visibility
                     if (partDef != null)
                         ApplyShroudVisibility(clone, partDef, p, vessel.Parts);
-
-                    // Block 7: initialise gimbal state
-                    gimbalAngles[p] = Vector2.zero;
 
                     // Block 8: exhaust effect + CoT weight (same thrust transform, reused — not
                     // re-derived — for the centre-of-thrust debug marker).
@@ -511,7 +499,6 @@ namespace Periapsis.UnityIntegration
                     var partDef = GetPartDefinitionForName(partName, registry);
                     if (partDef != null)
                         partDefs[p] = partDef;
-                    gimbalAngles[p] = Vector2.zero;
                 }
             }
 
@@ -581,7 +568,6 @@ namespace Periapsis.UnityIntegration
 
             // Store tracking state
             if (partDefs.Count > 0) _vesselPartDefs[i] = partDefs;
-            if (gimbalAngles.Count > 0) _gimbalState[i] = gimbalAngles;
             if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
             if (engines.Count > 0) _vesselEngines[i] = engines;
             if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
@@ -680,20 +666,14 @@ namespace Periapsis.UnityIntegration
                 ? children.Count
                 : vessel.Parts.Count;
 
-            // Read throttle and steering from the session (Blocks 7/8)
+            // Read throttle from the session (Block 8)
             var throttle = 0f;
-            var pitchRate = 0.0;
-            var yawRate = 0.0;
             if (_host != null && _host.Session != null)
             {
-                var controls = _host.Session.CurrentControls;
-                throttle = (float)controls.Throttle;
-                pitchRate = controls.PitchRate;
-                yawRate = controls.YawRate;
+                throttle = (float)_host.Session.CurrentControls.Throttle;
             }
 
             _vesselPartDefs.TryGetValue(i, out var partDefs);
-            _gimbalState.TryGetValue(i, out var gimbalAngles);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
             _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
 
@@ -714,12 +694,14 @@ namespace Periapsis.UnityIntegration
 
                 child.transform.localRotation = ToUnityPartRotation(part.VesselBodyLocalRotation);
 
-                // Block 7: gimbal animation (always called so gimbals return to neutral when throttle = 0)
-                if (partDefs != null && gimbalAngles != null
-                    && partDefs.TryGetValue(p, out var gimbalDef))
+                // Block 5: gimbal animation (reads deflection from snapshot, not from controls)
+                if (partDefs != null && partDefs.TryGetValue(p, out var gimbalDef))
                 {
-                    ApplyGimbalAnimation(child, gimbalDef, p, throttle, pitchRate, yawRate, gimbalAngles,
-                        gimbalRestRotations);
+                    // No throttle argument: the sim's deflection is already zero whenever the
+                    // engine is not producing thrust (gimbal capacity is throttle-gated in
+                    // FlightControls.ControlTorque), so the renderer must not re-decide that.
+                    ApplyGimbalAnimation(child, gimbalDef, vessel.GimbalPitchRadians,
+                        vessel.GimbalYawRadians, gimbalRestRotations);
                 }
 
                 // Block 8: exhaust effect update
@@ -830,20 +812,20 @@ namespace Periapsis.UnityIntegration
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// Apply gimbal rotation to the engine's gimbal transform.
-        /// Tilts toward the steering direction, clamped to the gimbal range cone.
-        /// Uses exponential smoothing for natural-looking motion.
+        /// Apply gimbal rotation to the engine's gimbal transform from the sim's deflection angles.
+        /// The deflection angles are the output of the sim's gimbal-control law, not an input-derived
+        /// guess (Block 5, docs/plans/024-engine-gimbal-thrust-vectoring-task.md).
         /// </summary>
         private static void ApplyGimbalAnimation(GameObject clone, PartDefinition partDef,
-            int partIndex, float throttle, double pitchRate, double yawRate,
-            Dictionary<int, Vector2> gimbalAngles,
+            double gimbalPitchRadians, double gimbalYawRadians,
             Dictionary<string, Quaternion> gimbalRestRotations)
         {
             if (!EnginePartData.TryParseGimbal(partDef, out var gimbals))
                 return;
 
-            // Reference max rate for normalising steering input to [-1, 1]
-            const double ReferenceMaxRate = 0.15;
+            // Convert from radians to degrees
+            var pitchDegrees = (float)(gimbalPitchRadians * 180.0 / System.Math.PI);
+            var yawDegrees = (float)(gimbalYawRadians * 180.0 / System.Math.PI);
 
             foreach (var gimbal in gimbals)
             {
@@ -854,30 +836,10 @@ namespace Periapsis.UnityIntegration
                 if (gimbalTransform == null)
                     continue;
 
+                // Clamp to this part's gimbal range
                 var range = (float)gimbal.GimbalRangeDegrees;
-
-                float targetPitch, targetYaw;
-                if (throttle > 0.001f)
-                {
-                    // Normalise steering input to [-1, 1] and clamp
-                    var normPitch = (float)System.Math.Max(-1.0, System.Math.Min(1.0, pitchRate / ReferenceMaxRate));
-                    var normYaw = (float)System.Math.Max(-1.0, System.Math.Min(1.0, yawRate / ReferenceMaxRate));
-                    targetPitch = normPitch * range;
-                    targetYaw = normYaw * range;
-                }
-                else
-                {
-                    // No throttle: return to neutral
-                    targetPitch = 0f;
-                    targetYaw = 0f;
-                }
-
-                // Smooth toward target
-                var current = gimbalAngles.ContainsKey(partIndex) ? gimbalAngles[partIndex] : Vector2.zero;
-                var smoothing = 8f; // Higher = snappier response
-                var smoothedPitch = Mathf.Lerp(current.x, targetPitch, smoothing * Time.deltaTime);
-                var smoothedYaw = Mathf.Lerp(current.y, targetYaw, smoothing * Time.deltaTime);
-                gimbalAngles[partIndex] = new Vector2(smoothedPitch, smoothedYaw);
+                var clampedPitch = Mathf.Clamp(pitchDegrees, -range, range);
+                var clampedYaw = Mathf.Clamp(yawDegrees, -range, range);
 
                 // Block 14: compose onto the model's authored rest pose instead of replacing it
                 // outright — the pre-Block-14 bug assumed every gimbal transform's rest rotation
@@ -892,7 +854,7 @@ namespace Periapsis.UnityIntegration
                 }
 
                 // Apply local rotation: pitch about X, yaw about Y, composed onto rest pose
-                gimbalTransform.localRotation = restRotation * Quaternion.Euler(smoothedPitch, smoothedYaw, 0f);
+                gimbalTransform.localRotation = restRotation * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
             }
         }
 

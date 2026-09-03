@@ -257,8 +257,19 @@ with `delta=0.000 restingOnPad=True` and no transition afterwards.
 
 ## Done when
 
-- [ ] `dotnet test Periapsis.sln` green
-- [ ] `unity/sync-plugins.ps1` run after sim changes
-- [ ] SceneBuilder registers the two scripts
-- [ ] Unchanged-flight check from the umbrella
-- [ ] Stop before commit
+- [x] `dotnet test Periapsis.sln` green — 812 sim + 265 data
+- [x] `unity/sync-plugins.ps1` run after sim changes
+- [x] SceneBuilder registers the two scripts — `AddComponent<FlightHud>()` / `<Navball>()` on SimHost
+- [~] Unchanged-flight check from the umbrella — **part done, deliberately closed here.** Pad
+  spawn and hub → build → launch are confirmed (Block 9's fix was found and verified through that
+  route). `T` toggles and the craft responds, but whether it responds *correctly* is not decided:
+  with no engine gimbal, a pod's reaction wheels are most of the authority on a powered ascent, so
+  the check cannot separate "assist is wrong" from "there is nothing to assist with". Gravity turn,
+  warp, staging, `V`/`M` and the return leg are unexercised. Re-run this whole line after `024`.
+- [x] Stop before commit — committed afterwards on explicit instruction (`f46c9d9`)
+
+**Closing note.** 023a is marked finished with that one item open, on purpose rather than by
+oversight: the remaining verification is blocked on `024-engine-gimbal-thrust-vectoring`, and
+attitude *hold* — the other half of "keep the craft stable" — is `023b`'s scope. Anyone picking up
+`023b` should re-read the open item above first; it is the acceptance evidence they will be
+building on.

@@ -1,0 +1,450 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+using Xunit;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Block 1 (gimbal data join) and Block 2 (mount build) tests for gimbal thrust vectoring (plan 024).
+/// Block 1: GimbalSpec catalogue join via BuildByPartName.
+/// Block 2: Mount building as a public static pure function (like MomentOfInertia.Compute).
+/// Covers catalogue join, thrust share apportionment (including twin-nozzle double-count fix),
+/// lever arm computation from assembly CoM, and edge cases (no gimballed engine, commented-out blocks).
+/// </summary>
+public class GimbalMountBuildTests
+{
+    [Fact]
+    public void BuildByPartName_WithGimbalSpecs_ReturnsMapPerPart()
+    {
+        // Arrange: two parts, one with gimbal, one without
+        var gimbalPart = PartDefinition.Parse(@"
+PART
+{
+    name = testEngine
+    mass = 1.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 5
+    }
+}");
+
+        var noGimbalPart = PartDefinition.Parse(@"
+PART
+{
+    name = testPod
+    mass = 0.5
+}");
+
+        var parts = new[] { gimbalPart, noGimbalPart };
+
+        // Act
+        var result = EnginePartData.BuildByPartName(parts);
+
+        // Assert
+        Assert.Single(result);
+        Assert.True(result.ContainsKey("testEngine"));
+        Assert.False(result.ContainsKey("testPod"));
+        Assert.Single(result["testEngine"]);
+        var spec = result["testEngine"][0];
+        Assert.Equal("gimbal", spec.GimbalTransformName);
+        Assert.Equal(5.0, spec.GimbalRangeDegrees);
+    }
+
+    [Fact]
+    public void BuildByPartName_WithTwinNozzles_KeepsBothBlocks()
+    {
+        // Arrange: engine with two gimbal blocks (twin nozzles, docs/18 §5.1)
+        var twinEngine = PartDefinition.Parse(@"
+PART
+{
+    name = twinNozzleEngine
+    mass = 2.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_1
+        gimbalRange = 4
+    }
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_2
+        gimbalRange = 4
+    }
+}");
+
+        var parts = new[] { twinEngine };
+
+        // Act
+        var result = EnginePartData.BuildByPartName(parts);
+
+        // Assert
+        Assert.Single(result);
+        Assert.Equal(2, result["twinNozzleEngine"].Count);
+        Assert.Equal("gimbal_1", result["twinNozzleEngine"][0].GimbalTransformName);
+        Assert.Equal("gimbal_2", result["twinNozzleEngine"][1].GimbalTransformName);
+    }
+
+    [Fact]
+    public void BuildByPartName_WithCommentedOutBlock_ParsedAsNotActive()
+    {
+        // Arrange: engine with a fully commented-out gimbal block (docs/18 §5.3),
+        // matching the exact format in the shipped liquidEngineLV-1_v2.cfg:
+        // every line including the MODULE line itself is prefixed with //.
+        var engineWithCommentedGimbal = PartDefinition.Parse(@"
+PART
+{
+    name = liquidEngineLV-1_v2
+    mass = 0.9
+    MODULE
+    {
+        name = ModuleEngines
+        maxThrust = 50
+    }
+    //MODULE
+    //{
+    //    name = ModuleGimbal
+    //    gimbalTransformName = engine
+    //    gimbalRange = 5
+    //}
+}");
+
+        var parts = new[] { engineWithCommentedGimbal };
+
+        // Act
+        var result = EnginePartData.BuildByPartName(parts);
+
+        // Assert: the part should NOT appear in the result because the gimbal block is commented out.
+        // If the config parser does NOT strip comment lines, this test will fail and the finding is
+        // that an explicit filter is needed in BuildByPartName or TryParseGimbal.
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public void BuildByPartName_WithResponseSpeed_ParsesOptionalFields()
+    {
+        // Arrange: newer engine with gimbalResponseSpeed (docs/18 §5.1)
+        var modernEngine = PartDefinition.Parse(@"
+PART
+{
+    name = modernEngine
+    mass = 1.5
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 3.5
+        gimbalResponseSpeed = 16
+        useGimbalResponseSpeed = true
+    }
+}");
+
+        var parts = new[] { modernEngine };
+
+        // Act
+        var result = EnginePartData.BuildByPartName(parts);
+
+        // Assert
+        Assert.Single(result);
+        var spec = result["modernEngine"][0];
+        Assert.Equal(3.5, spec.GimbalRangeDegrees);
+        Assert.True(spec.UseGimbalResponseSpeed);
+        Assert.True(spec.GimbalResponseSpeed.HasValue);
+        Assert.Equal(16.0, spec.GimbalResponseSpeed.Value);
+    }
+
+    [Fact]
+    public void BuildGimbalMounts_SingleEngine_CreatesOneMount()
+    {
+        // Arrange: a single engine part with one gimbal block at a known lever arm
+        var engine = PartDefinition.Parse(@"
+PART
+{
+    name = engine1
+    mass = 0.5
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 5
+    }
+}");
+
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { engine });
+        var maxThrustMap = new Dictionary<string, double> { { "engine1", 100_000.0 } };
+
+        // Part at (0, -2, 0), CoM at origin → lever arm is (0, -2, 0)
+        var part = new CraftAssemblyPart("engine1", "engine1", new Pose(
+            new Vec3(0, -2, 0), Quat.Identity), 0.5);
+
+        // Act
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            new[] { part },
+            centreOfMass: Vec3.Zero,
+            gimbalsByPartName: gimbalMap,
+            maxThrustByPartName: maxThrustMap,
+            totalThrustNewtons: 100_000.0);
+
+        // Assert
+        Assert.Single(mounts);
+        var mount = mounts[0];
+        Assert.Equal(new Vec3(0, -2, 0), mount.ComRelativePosition);
+        Assert.Equal(5.0 * System.Math.PI / 180.0, mount.ConeHalfAngleRadians, tolerance: 1e-10);
+        Assert.Equal(100_000.0, mount.ThrustShare);  // Entire thrust, single block
+    }
+
+    [Fact]
+    public void BuildGimbalMounts_TwinNozzle_ShareDividedAcrossBlocks()
+    {
+        // Arrange: twin-nozzle engine (two gimbal blocks), part thrust must be divided so
+        // the total torque capacity is correct. With two blocks on one 100kN engine,
+        // each mount should get 50kN, not 100kN (regression guard for double-counting).
+        var twinEngine = PartDefinition.Parse(@"
+PART
+{
+    name = twinNozzle
+    mass = 1.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_1
+        gimbalRange = 4
+    }
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_2
+        gimbalRange = 4
+    }
+}");
+
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { twinEngine });
+        var maxThrustMap = new Dictionary<string, double> { { "twinNozzle", 100_000.0 } };
+
+        var part = new CraftAssemblyPart("twinNozzle", "twinNozzle", new Pose(
+            new Vec3(0, -3, 0), Quat.Identity), 1.0);
+
+        // Act
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            new[] { part },
+            centreOfMass: Vec3.Zero,
+            gimbalsByPartName: gimbalMap,
+            maxThrustByPartName: maxThrustMap,
+            totalThrustNewtons: 100_000.0);
+
+        // Assert: two mounts from two gimbal blocks
+        Assert.Equal(2, mounts.Count);
+        // Each block gets half the part's share
+        Assert.Equal(50_000.0, mounts[0].ThrustShare);
+        Assert.Equal(50_000.0, mounts[1].ThrustShare);
+        // Same lever arm for both (same part)
+        Assert.Equal(new Vec3(0, -3, 0), mounts[0].ComRelativePosition);
+        Assert.Equal(new Vec3(0, -3, 0), mounts[1].ComRelativePosition);
+    }
+
+    [Fact]
+    public void BuildGimbalMounts_TwoEnginesDifferentThrust_ApportionByMaxThrust()
+    {
+        // Arrange: two engine parts, different max thrusts, total 100kN.
+        // engine1 at 60kN max (60% share), engine2 at 40kN max (40% share).
+        // With 100kN total, engine1 mounts get 60kN share, engine2 get 40kN share.
+        var engine1 = PartDefinition.Parse(@"
+PART
+{
+    name = engine1
+    mass = 0.5
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 5
+    }
+}");
+
+        var engine2 = PartDefinition.Parse(@"
+PART
+{
+    name = engine2
+    mass = 0.3
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 5
+    }
+}");
+
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { engine1, engine2 });
+        var maxThrustMap = new Dictionary<string, double>
+        {
+            { "engine1", 60_000.0 },
+            { "engine2", 40_000.0 }
+        };
+
+        var parts = new[]
+        {
+            new CraftAssemblyPart("engine1", "engine1", new Pose(
+                new Vec3(0, -2, 0), Quat.Identity), 0.5),
+            new CraftAssemblyPart("engine2", "engine2", new Pose(
+                new Vec3(0, -4, 0), Quat.Identity), 0.3)
+        };
+
+        // Act
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            parts,
+            centreOfMass: Vec3.Zero,
+            gimbalsByPartName: gimbalMap,
+            maxThrustByPartName: maxThrustMap,
+            totalThrustNewtons: 100_000.0);
+
+        // Assert
+        Assert.Equal(2, mounts.Count);
+        // engine1 (60kN max) gets 60% of 100kN
+        Assert.Equal(60_000.0, mounts[0].ThrustShare, tolerance: 1.0);
+        // engine2 (40kN max) gets 40% of 100kN
+        Assert.Equal(40_000.0, mounts[1].ThrustShare, tolerance: 1.0);
+        // Lever arms correct
+        Assert.Equal(new Vec3(0, -2, 0), mounts[0].ComRelativePosition);
+        Assert.Equal(new Vec3(0, -4, 0), mounts[1].ComRelativePosition);
+    }
+
+    [Fact]
+    public void BuildGimbalMounts_NoGimballedEngine_ReturnsEmpty()
+    {
+        // Arrange: craft with a pod and no gimballed engine
+        var pod = PartDefinition.Parse(@"
+PART
+{
+    name = pod
+    mass = 0.8
+}");
+
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { pod });  // Empty result
+
+        var part = new CraftAssemblyPart("pod", "pod", new Pose(
+            new Vec3(0, 0, 0), Quat.Identity), 0.8);
+
+        // Act
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            new[] { part },
+            centreOfMass: Vec3.Zero,
+            gimbalsByPartName: gimbalMap,
+            maxThrustByPartName: null,
+            totalThrustNewtons: 0);
+
+        // Assert: no gimbals, empty result
+        Assert.Empty(mounts);
+    }
+
+    // The invariant that makes gimbal torque consistent with the force actually applied: however
+    // the shares are apportioned, they must sum to the vessel's total thrust. Both apportioning
+    // branches got this wrong in turn — the parsed branch handed every block on a twin-nozzle part
+    // the whole part's share (double), and the fallback then divided by the block count twice
+    // (half). A per-mount assertion catches neither on its own; this does.
+    [Fact]
+    public void BuildGimbalMounts_ThrustSharesSumToTotal_WeightedBranch()
+    {
+        var big = PartDefinition.Parse(@"
+PART
+{
+    name = bigEngine
+    mass = 2.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal
+        gimbalRange = 3
+    }
+}");
+        var twin = PartDefinition.Parse(@"
+PART
+{
+    name = twinEngine
+    mass = 2.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_1
+        gimbalRange = 4
+    }
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_2
+        gimbalRange = 4
+    }
+}");
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { big, twin });
+        var thrustMap = new Dictionary<string, double>
+        {
+            { "bigEngine", 150_000.0 },
+            { "twinEngine", 50_000.0 },
+        };
+        var parts = new[]
+        {
+            new CraftAssemblyPart("bigEngine", "bigEngine", new Pose(new Vec3(0, -2, 0), Quat.Identity), 1.0),
+            new CraftAssemblyPart("twinEngine", "twinEngine", new Pose(new Vec3(0, -4, 0), Quat.Identity), 1.0),
+        };
+
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            parts, Vec3.Zero, gimbalMap, thrustMap, totalThrustNewtons: 200_000.0);
+
+        Assert.Equal(3, mounts.Count);
+        var sum = 0.0;
+        foreach (var m in mounts)
+            sum += m.ThrustShare;
+        Assert.Equal(200_000.0, sum, 6);
+
+        // And the split follows the parsed thrusts: 150 kN of 200 kN to the single-nozzle engine,
+        // the remaining 50 kN halved across the twin's two blocks.
+        Assert.Equal(150_000.0, mounts[0].ThrustShare, 6);
+        Assert.Equal(25_000.0, mounts[1].ThrustShare, 6);
+        Assert.Equal(25_000.0, mounts[2].ThrustShare, 6);
+    }
+
+    [Fact]
+    public void BuildGimbalMounts_ThrustSharesSumToTotal_FallbackBranchWithNoParsedThrust()
+    {
+        // No max-thrust map at all — the equal-share fallback. A twin-nozzle part is the case that
+        // breaks a fallback written per part rather than per block.
+        var twin = PartDefinition.Parse(@"
+PART
+{
+    name = twinEngine
+    mass = 2.0
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_1
+        gimbalRange = 4
+    }
+    MODULE
+    {
+        name = ModuleGimbal
+        gimbalTransformName = gimbal_2
+        gimbalRange = 4
+    }
+}");
+        var gimbalMap = EnginePartData.BuildByPartName(new[] { twin });
+        var parts = new[]
+        {
+            new CraftAssemblyPart("twinEngine", "twinEngine", new Pose(new Vec3(0, -4, 0), Quat.Identity), 1.0),
+        };
+
+        var mounts = DemoFreePlaySession.BuildGimbalMounts(
+            parts, Vec3.Zero, gimbalMap, maxThrustByPartName: null, totalThrustNewtons: 80_000.0);
+
+        Assert.Equal(2, mounts.Count);
+        var sum = 0.0;
+        foreach (var m in mounts)
+            sum += m.ThrustShare;
+        Assert.Equal(80_000.0, sum, 6);
+        Assert.Equal(40_000.0, mounts[0].ThrustShare, 6);
+        Assert.Equal(40_000.0, mounts[1].ThrustShare, 6);
+    }
+}

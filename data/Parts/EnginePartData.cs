@@ -28,6 +28,31 @@ public sealed record GimbalSpec(
 public static class EnginePartData
 {
     /// <summary>
+    /// Per-part gimbal data, keyed by <see cref="PartDefinition.JoinKey"/> so a caller can join against the
+    /// parts a specific vessel is actually built from. A part with no active <c>ModuleGimbal</c> is absent
+    /// from the result. A part may carry multiple gimbal modules (e.g. the twin-nozzle engine), and all are
+    /// kept in the list (docs/18 §5.1) — the mount build needs per-nozzle arms.
+    /// Parsing is done via <see cref="TryParseGimbal"/>, the single source of truth for ModuleGimbal
+    /// extraction (docs/18 §5.3 — commented-out blocks are not active).
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<GimbalSpec>> BuildByPartName(
+        IReadOnlyList<PartDefinition> parts)
+    {
+        Guard.ThrowIfNull(parts);
+
+        var byName = new Dictionary<string, IReadOnlyList<GimbalSpec>>(StringComparer.Ordinal);
+
+        foreach (var def in parts)
+        {
+            // Use TryParseGimbal as the single source of truth for ModuleGimbal parsing.
+            if (TryParseGimbal(def, out var specs) && specs.Count > 0)
+                byName[def.JoinKey] = specs;
+        }
+
+        return byName;
+    }
+
+    /// <summary>
     /// Parse all active ModuleJettison blocks from a part definition.
     /// Returns an empty list when no jettison modules are found.
     /// </summary>

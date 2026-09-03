@@ -16,12 +16,17 @@ public static class SimPresentationAdapter
     /// (flight near-vessel policy, docs/10 §1.1).
     /// When <paramref name="primaryAttitude"/> is set, the primary vessel's camera-local
     /// forward/up are that attitude's +Z / +Y axes; otherwise the prograde placeholder remains.
+    /// <paramref name="primaryGimbalPitchRadians"/> and <paramref name="primaryGimbalYawRadians"/>
+    /// carry the last-applied engine gimbal deflection for the primary vessel (Block 5 of
+    /// docs/plans/024-engine-gimbal-thrust-vectoring-task.md).
     /// </summary>
     public static RenderFrameSnapshot Capture(
         SimWorld world,
         Vec3? cameraOriginInertial = null,
         int primaryVesselIndex = 0,
-        Quat? primaryAttitude = null)
+        Quat? primaryAttitude = null,
+        double primaryGimbalPitchRadians = 0.0,
+        double primaryGimbalYawRadians = 0.0)
     {
         Guard.ThrowIfNull(world);
 
@@ -60,7 +65,10 @@ public static class SimPresentationAdapter
                 up = new Float3(0f, 1f, 0f);
             }
 
-            vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames, entry.AssemblyParts));
+            var gimbalPitch = i == primaryVesselIndex ? primaryGimbalPitchRadians : 0.0;
+            var gimbalYaw = i == primaryVesselIndex ? primaryGimbalYawRadians : 0.0;
+            vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
+                entry.AssemblyParts, gimbalPitch, gimbalYaw));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -97,6 +105,13 @@ public static class SimPresentationAdapter
     /// <c>EditorAssemblyDraft.Snapshot()</c> result). Null → probe fallback (no per-part render
     /// data), matching the existing <see cref="Capture"/> behaviour.
     /// </param>
+    /// <param name="gimbalPitchRadians">
+    /// Last-applied engine gimbal pitch deflection in radians (Block 5 of
+    /// docs/plans/024-engine-gimbal-thrust-vectoring-task.md). Defaults to zero.
+    /// </param>
+    /// <param name="gimbalYawRadians">
+    /// Last-applied engine gimbal yaw deflection in radians. Defaults to zero.
+    /// </param>
     public static RenderVesselSnapshot BuildVesselSnapshot(
         int index,
         string? name,
@@ -104,14 +119,17 @@ public static class SimPresentationAdapter
         Float3? cameraLocalForward = null,
         Float3? cameraLocalUp = null,
         IReadOnlyList<string>? partNames = null,
-        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
+        double gimbalPitchRadians = 0.0,
+        double gimbalYawRadians = 0.0)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
         var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres);
         return new RenderVesselSnapshot(
-            index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres);
+            index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
+            gimbalPitchRadians, gimbalYawRadians);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)

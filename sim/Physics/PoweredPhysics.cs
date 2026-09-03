@@ -135,7 +135,9 @@ public static class PoweredPhysics
             double throttle = 1.0,
             Vec3? thrustDirectionOverride = null,
             double? rotationPeriodSeconds = null,
-            IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+            IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+            double gimbalPitchRadians = 0.0,
+            double gimbalYawRadians = 0.0)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -151,6 +153,32 @@ public static class PoweredPhysics
             return (state, inventory, Vec3.Zero, attitude);
 
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
+
+        // Apply gimbal deflection to the thrust direction. Pitch deflection rotates around body +X,
+        // yaw deflection rotates around body +Y. Both are applied in body frame, then transformed
+        // to the world frame via the current attitude.
+        if (gimbalPitchRadians != 0 || gimbalYawRadians != 0)
+        {
+            // Convert world-frame direction to body frame for deflection
+            var bodyDirection = attitude.Orientation.Inverse.Rotate(direction);
+
+            // Apply pitch deflection (rotate around body +X axis)
+            if (gimbalPitchRadians != 0)
+            {
+                var pitchQuat = Quat.FromAxisAngle(Vec3.UnitX, gimbalPitchRadians);
+                bodyDirection = pitchQuat.Rotate(bodyDirection);
+            }
+
+            // Apply yaw deflection (rotate around body +Y axis)
+            if (gimbalYawRadians != 0)
+            {
+                var yawQuat = Quat.FromAxisAngle(Vec3.UnitY, gimbalYawRadians);
+                bodyDirection = yawQuat.Rotate(bodyDirection);
+            }
+
+            // Transform back to world frame
+            direction = attitude.Orientation.Rotate(bodyDirection);
+        }
 
         var applied = firing ? throttle : 0.0;
         if (thruster is null || applied == 0)
