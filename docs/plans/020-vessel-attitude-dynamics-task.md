@@ -355,6 +355,11 @@ together (CoM and CoT — CoL is out of scope for this corrected block), read vi
 DemoFreePlayHost.cs` (`ApplyFlightInput`/`HandleWarpKeys`) — match that convention, don't introduce
 a different input-reading style.
 
+> **Superseded 2026-09-01 (023c).** `L` was shipped as this toggle, but 023c needs it for RCS
+> translate-right (the IJKL+HN block in `docs/plans/023-flight-hud-and-orbital-ops.md` §3).
+> The debug-marker toggle moves to **`F9`**; 023c owns that rebinding. The reasoning above for
+> why a bare key bind does not implicate the terminology rule still holds — only the key changed.
+
 **Scope:** the flight scene only (`PartVesselRenderer`/`DemoFreePlayHost`), not the vessel-building
 editor scene — a reasonable, separate follow-up if wanted later, not required here. A drag-cube-only
 approximate CoL (as originally drafted in this block, before the correction) remains a valid Future

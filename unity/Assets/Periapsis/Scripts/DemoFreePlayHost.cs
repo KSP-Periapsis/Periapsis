@@ -252,7 +252,6 @@ namespace Periapsis.UnityIntegration
                 physicsConfig: physicsConfig,
                 dragCubes: dragCubes,
                 suppressProbeFallback: isSpaceCenter);
-            Session.UnlimitedPropellant = true;
             Debug.Log($"[Periapsis] Session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
 

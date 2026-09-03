@@ -1,0 +1,112 @@
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Immutable per-frame snapshot of the flight HUD state (plan 023a, Block 3).
+/// Contains everything a navball and instrument strip need to render the player's current
+/// flight state. No Unity types; sim-side only. Built by <see cref="DemoFreePlaySession"/>
+/// and consumed by the Unity presentation layer without querying the session.
+/// </summary>
+public readonly record struct FlightHudSnapshot
+{
+    /// <summary>Radar altitude in metres (|r| − contact height).</summary>
+    public double RadarAltitudeMetres { get; init; }
+
+    /// <summary>Sea-level altitude in metres (|r| − equatorial radius).</summary>
+    public double SeaLevelAltitudeMetres { get; init; }
+
+    /// <summary>Speed relative to the body surface in m/s (body rotation subtracted).</summary>
+    public double SurfaceSpeedMetresPerSecond { get; init; }
+
+    /// <summary>Inertial orbital speed in m/s.</summary>
+    public double OrbitalSpeedMetresPerSecond { get; init; }
+
+    /// <summary>
+    /// Speed relative to the target in m/s, or null when there is no target.
+    /// Reserved for 023c; always null in this block.
+    /// </summary>
+    public double? TargetRelativeSpeedMetresPerSecond { get; init; }
+
+    /// <summary>
+    /// Vessel heading in degrees in the active reference frame (0 = frame forward, 90 = frame right).
+    /// Will be 0 when any component would be NaN rather than emitting NaN.
+    /// </summary>
+    public double HeadingDegrees { get; init; }
+
+    /// <summary>
+    /// Vessel pitch in degrees in the active reference frame (0 = frame horizontal, 90 = frame up).
+    /// Will be 0 when any component would be NaN rather than emitting NaN.
+    /// </summary>
+    public double PitchDegrees { get; init; }
+
+    /// <summary>
+    /// Vessel roll in degrees about the vessel's own forward axis.
+    /// Will be 0 when any component would be NaN rather than emitting NaN.
+    /// </summary>
+    public double RollDegrees { get; init; }
+
+    /// <summary>Current throttle setting, 0 to 1 (read from <see cref="FlightControls.Throttle"/>).</summary>
+    public double Throttle { get; init; }
+
+    /// <summary>Thrust-to-weight ratio at full throttle. Infinite thrust or zero mass returns 0.</summary>
+    public double ThrustToWeightRatio { get; init; }
+
+    /// <summary>Apoapsis altitude in metres, or null when escaping (e ≥ 1 or a ≤ 0).</summary>
+    public double? ApoapsisAltitudeMetres { get; init; }
+
+    /// <summary>Periapsis altitude in metres. Finite even when escaping (e ≥ 1).</summary>
+    public double PeriapsisAltitudeMetres { get; init; }
+
+    /// <summary>True when the orbit is hyperbolic or parabolic (e ≥ 1, or SMA ≤ 0). No Ap in this case.</summary>
+    public bool Escaping { get; init; }
+
+    /// <summary>True when RCS thrusters are enabled (read from <see cref="DemoFreePlaySession.RcsEnabled"/>).</summary>
+    public bool RcsEnabled { get; init; }
+
+    /// <summary>True when stability-assist/SAS is enabled (read from <see cref="DemoFreePlaySession.StabilityAssistEnabled"/>).</summary>
+    public bool StabilityAssistEnabled { get; init; }
+
+    /// <summary>The view frame this snapshot was built in (Surface, Orbit, or Docking; never Auto).</summary>
+    public FlightViewMode EffectiveViewMode { get; init; }
+
+    /// <summary>Remaining stage-block count. Zero when there is no assembly or no valid staging (probe fallback).</summary>
+    public int RemainingStageBlockCount { get; init; }
+
+    /// <summary>
+    /// Current-stage fuel fraction (sum Amount / sum MaxAmount for burnable resources at CurrentStage).
+    /// Zero when there are no tanks or all are empty. Used to drive the fuel bar.
+    /// </summary>
+    public double CurrentStageFuelFraction { get; init; }
+
+    /// <summary>
+    /// Navball frame and marker directions for the active flight state.
+    /// Contains Right, Up, Forward (the rendering frame), plus Prograde, Radial, Normal, and VesselForward markers.
+    /// </summary>
+    public NavReferenceFrame NavReference { get; init; }
+
+    /// <summary>
+    /// The vessel's nose in <b>navball-frame coordinates</b>: <c>(x, y, z)</c> along the frame's
+    /// <see cref="NavReferenceFrame.Right"/> / <see cref="NavReferenceFrame.Up"/> /
+    /// <see cref="NavReferenceFrame.Forward"/> axes, matching the vessel body convention
+    /// (+X right, +Y up, +Z forward).
+    /// <para>
+    /// A navball renderer needs the vessel's attitude <i>relative to the frame</i> to orient the ball —
+    /// the frame triad alone is not enough, because it does not change when the craft rotates. This is
+    /// supplied as a pair of frame-local unit vectors rather than a quaternion on purpose: sim space is
+    /// Z-up right-handed and Unity is Y-up left-handed, and transporting a quaternion across that
+    /// handedness change is far easier to get subtly wrong than converting two direction vectors with
+    /// the renderer's existing per-vector conversion.
+    /// </para>
+    /// </summary>
+    public Vec3 VesselForwardInFrame { get; init; }
+
+    /// <summary>
+    /// The vessel's up axis in navball-frame coordinates. See <see cref="VesselForwardInFrame"/> for
+    /// why this is a vector pair rather than a quaternion. Together the two give the renderer a full
+    /// attitude basis: the ball is oriented by the <i>inverse</i> of this rotation, since the ball
+    /// depicts the surrounding frame as seen from the craft.
+    /// </summary>
+    public Vec3 VesselUpInFrame { get; init; }
+}

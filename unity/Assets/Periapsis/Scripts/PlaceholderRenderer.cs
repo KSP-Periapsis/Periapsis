@@ -101,7 +101,10 @@ namespace Periapsis.UnityIntegration
             if (bodyRenderer == null)
                 return false;
             if (session.IsRestingOnPad)
-                return bodyRenderer.TryPlaceOnSessionPad(session, target, orientToSurface: false);
+                // See PartVesselRenderer.TryAttachLanded: the root is the centre of mass, which is
+                // AftClearance above the pad point.
+                return bodyRenderer.TryPlaceOnSessionPad(
+                    session, target, orientToSurface: false, restingCraft: true);
             if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
                 return false;
             if (body.EquatorialRadius is not double R || R <= 0)

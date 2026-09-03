@@ -47,6 +47,30 @@ public sealed class DemoFreePlaySession
     public const double StockPadHeightAbovePlateauMetres = 24.835;
 
     /// <summary>
+    /// Horizontal radius (m) of the pad deck's footprint around <see cref="PadBodyFixedPosition"/>.
+    /// Inside it the deck — not the dirt <see cref="StockPadHeightAbovePlateauMetres"/> below it —
+    /// is the surface a craft rests on. The sim owns this number rather than reading it off the
+    /// presentation layer, which draws two different decks (the KSC site's 10 m slab and
+    /// <c>LaunchPad</c>'s 40 m fallback plate); physics cannot depend on which one is visible.
+    /// </summary>
+    public const double PadDeckFootprintRadiusMetres = 10.0;
+
+    /// <summary>
+    /// How far above the deck plane a craft still counts as standing on it, and how far above
+    /// contact a throttled craft must climb before it has left the ground.
+    /// <para>
+    /// This is only a tolerance for the free fall a landed craft accumulates between pins. It used
+    /// to be the <i>whole</i> deck test (a ±0.5 m window on radius alone, with no footprint), and
+    /// that is why a pad-spawned craft ended up 25 m under the deck: Unity clamps
+    /// <c>Time.deltaTime</c> at 1/3 s, ½·g·t² is 0.55 m there, so one hitched frame — exactly what
+    /// loading a craft's meshes causes — fell the craft out of the window. The vessel was then
+    /// pinned to the terrain, whose radius can never re-enter a ±0.5 m window around the deck, so
+    /// the demotion was permanent.
+    /// </para>
+    /// </summary>
+    public const double PadDeckHoldToleranceMetres = 0.5;
+
+    /// <summary>
     /// Max surface-relative speed (m/s) that still counts as a landing.
     /// Above this, contact is a crash. ~80 m/s is a short hop or a braked
     /// deorbit; leftover orbital speed is far above.
@@ -140,6 +164,7 @@ public sealed class DemoFreePlaySession
         PadBodyFixedPosition = padBodyFixedPosition;
         PadBodyId = padBodyId;
         SpawnedOnPad = spawnedOnPad;
+        _standingOnPadDeck = spawnedOnPad;
         ElevationSampler = elevationSampler;
         IsLanded = spawnedOnPad;
         AftClearance = aftClearance;
@@ -210,13 +235,11 @@ public sealed class DemoFreePlaySession
             return;
         var body = FindBody(World, PadBodyId);
         var mass = PrimaryInventory?.TotalMass ?? 1.0;
-        var corrected = AftClearance != 0.0
-            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance)
-            : PadBodyFixedPosition;
         var phys = CraftSpawn.SurfacePhysicsState(
-            body, UniversalTime, mass, bodyFixedPosition: corrected);
+            body, UniversalTime, mass, bodyFixedPosition: PadRestBodyFixedPosition);
         SetPrimaryPhysics(phys);
         SpawnedOnPad = true;
+        _standingOnPadDeck = true;
         IsLanded = true;
         IsCrashed = false;
     }
@@ -231,6 +254,23 @@ public sealed class DemoFreePlaySession
     /// pad-relative logic below degrades to exactly its pre-Block-12 behaviour.
     /// </summary>
     public double AftClearance { get; private set; }
+
+    /// <summary>
+    /// Body-fixed point a craft <b>resting on the pad</b> occupies: <see cref="PadBodyFixedPosition"/>
+    /// pushed out by <see cref="AftClearance"/>, because the tracked point of a spawned craft is its
+    /// centre of mass while the pad point describes where its aft end sits.
+    /// <para>
+    /// This exists as one definition because the expression was previously written out in four
+    /// places — the spawn, <see cref="RepinPrimaryToPad"/>, the pad-deck test, and the presentation
+    /// layer — and the presentation copy was the one that omitted the correction, so the renderer
+    /// pinned a landed craft to the raw pad radius and drew it sunk into the pad by its whole
+    /// aft clearance. Read this rather than re-deriving it.
+    /// </para>
+    /// </summary>
+    public Vec3 PadRestBodyFixedPosition =>
+        AftClearance != 0.0
+            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance)
+            : PadBodyFixedPosition;
 
     /// <summary>
     /// Pad location in the body-centred inertial frame at the current UT
@@ -250,7 +290,36 @@ public sealed class DemoFreePlaySession
     public int PadBodyId { get; }
 
     /// <summary>True when this session's primary vessel was spawned on the pad.</summary>
-    public bool SpawnedOnPad { get; set; }
+    public bool SpawnedOnPad
+    {
+        get => _spawnedOnPad;
+        set
+        {
+            _spawnedOnPad = value;
+            if (!value)
+                _standingOnPadDeck = false;
+        }
+    }
+
+    private bool _spawnedOnPad;
+
+    /// <summary>
+    /// Latched "the craft is standing on the pad deck" — the answer to <i>which surface is under
+    /// this vessel</i>, held as state rather than re-derived from geometry every frame.
+    /// <para>
+    /// It has to be state. A landed craft's inertial position is only rewritten when
+    /// <see cref="PinToPad"/> runs, so at the moment the deck test is made the vessel's body-fixed
+    /// position is always stale by one step's worth of body rotation — 3 m at 60 Hz, but a quarter
+    /// of the planet in one 5400 s rails-warp step. No geometric test on that stale position can
+    /// tell "still on the pad" from "somewhere else entirely".
+    /// </para>
+    /// <para>
+    /// Set on every pad placement (spawn / repin), cleared on lift-off, crash, teardown, and
+    /// re-decided from <see cref="IsInPadFootprint"/> at each touchdown — the one moment the
+    /// position is fresh enough for geometry to mean something.
+    /// </para>
+    /// </summary>
+    private bool _standingOnPadDeck;
 
     /// <summary>Home-body elevation reader when a stock catalogue supplied one; otherwise null.</summary>
     public BodyElevationSampler? ElevationSampler { get; }
@@ -425,6 +494,158 @@ public sealed class DemoFreePlaySession
         var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
         radarMetres = state.Position.Magnitude - contact;
         return true;
+    }
+
+    /// <summary>
+    /// Build an immutable snapshot of the flight HUD state for the primary vessel.
+    /// Returns null when there is no primary vessel. Never throws.
+    /// Safe on the pad (zero body-relative velocity, degenerate r × v), in orbit, and when landed/crashed.
+    ///
+    /// Sign convention for heading/pitch/roll (aviation standard):
+    /// - Heading: 0° = frame-forward direction, measured clockwise (when viewed from above) to vessel-forward.
+    ///   90° = frame-right, 180° = frame-backward, 270° = frame-left.
+    /// - Pitch: 0° = frame-horizontal, positive = nose-up, 90° = pointing at frame-up, negative = nose-down.
+    /// - Roll: rotation about the vessel's own forward axis; 0° = level wings (vessel-up aligned with frame-up),
+    ///   90° = right wing down, 180° = inverted, 270° = left wing down.
+    /// </summary>
+    public FlightHudSnapshot? BuildFlightHudSnapshot()
+    {
+        if (!TryGetPrimaryRelativeState(out var relState, out var body))
+            return null;
+
+        if (!TryGetPrimaryAltitudes(out var radarM, out var aslM))
+            return null;
+
+        if (!TryGetPrimaryViewSpeed(out var viewSpeed, out _))
+            return null;
+
+        var effective = EffectiveViewMode;
+
+        // EffectiveAttitude, not _controls.Attitude: the commanded quaternion can lag the real
+        // orientation (ExternalSpin mutates _attitude without writing back to _controls), and when
+        // attitude dynamics is unavailable EffectiveAttitude already falls back to _controls itself.
+        // The navball must show where the craft actually points.
+        var attitude = EffectiveAttitude;
+        var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective);
+
+        // Heading / pitch / roll against the navball frame. The math is pure and lives in
+        // NavReference so it is directly testable — see NavReference.HeadingPitchRoll for the sign
+        // convention a navball renderer has to match.
+        // The vessel's attitude expressed in the navball frame. A renderer cannot orient the ball
+        // from the frame triad alone — that triad does not change when the craft rotates.
+        var vesselRightWorld = attitude.Rotate(Vec3.UnitX).Normalized;
+        var vesselUpWorld = attitude.Rotate(Vec3.UnitY).Normalized;
+        var vesselForwardInFrame = NavReference.ToFrameLocal(
+            navRef.VesselForward, navRef.Right, navRef.Up, navRef.Forward);
+        var vesselUpInFrame = NavReference.ToFrameLocal(
+            vesselUpWorld, navRef.Right, navRef.Up, navRef.Forward);
+
+        var angles = NavReference.HeadingPitchRoll(
+            vesselForward: navRef.VesselForward,
+            vesselRight: vesselRightWorld,
+            vesselUp: vesselUpWorld,
+            frameForward: navRef.Forward,
+            frameRight: navRef.Right,
+            frameUp: navRef.Up);
+        var headingDegrees = angles.HeadingDegrees;
+        var pitchDegrees = angles.PitchDegrees;
+        var rollDegrees = angles.RollDegrees;
+
+        // Throttle from current controls.
+        var throttle = _controls.Throttle;
+
+        // TWR: thrust / (mass * g). Zero when mass or g is unknown.
+        double twr = 0;
+        if (PrimaryInventory is { } inv && inv.TotalMass > 0)
+        {
+            var rm = relState.Position.Magnitude;
+            if (rm > 0 && body.Mu > 0)
+            {
+                var g = body.Mu / (rm * rm);
+                var thrust = ThrustForceNewtons * throttle;
+                twr = thrust / (inv.TotalMass * g);
+            }
+        }
+
+        // Apsides: periapsis and apoapsis altitudes. Escaping flag when e >= 1 or a <= 0.
+        double? apoAlt = null;
+        double peAlt = 0;
+        bool escaping = false;
+
+        // Guard conditions from DebugOverlay.TryApsides:
+        // - Not landed/crashed
+        // - body.Mu > 0
+        // - position not zero
+        // - velocity not zero
+        // - r × v not degenerate
+        if (!IsLanded && !IsCrashed && body.Mu > 0 && relState.Position.SqrMagnitude > 0
+            && relState.Velocity.SqrMagnitude > 0)
+        {
+            var crossMag = Vec3.Cross(relState.Position, relState.Velocity).SqrMagnitude;
+            if (crossMag > 0)
+            {
+                try
+                {
+                    var el = TwoBody.ElementsFromState(body.Mu, relState);
+                    var radius = body.EquatorialRadius ?? 0;
+                    peAlt = TwoBody.PeriapsisRadius(el.SemiMajorAxis, el.Eccentricity) - radius;
+
+                    if (el.Eccentricity >= 1.0 || el.SemiMajorAxis <= 0)
+                    {
+                        escaping = true;
+                    }
+                    else
+                    {
+                        apoAlt = TwoBody.ApoapsisRadius(el.SemiMajorAxis, el.Eccentricity) - radius;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    // Degenerate state; leave apoAlt = null, peAlt = 0, escaping = false.
+                }
+            }
+        }
+
+        // Stage info: remaining blocks and current-stage fuel fraction.
+        var blockCount = FlightStagingOverview.RemainingStageBlockCount(PrimaryInventory);
+        var fuelFraction = FlightStagingOverview.CurrentStageFuelFraction(
+            PrimaryInventory,
+            _thruster.PropellantName);
+
+        // Compute surface and orbital speeds.
+        double surfaceSpeed = 0;
+        double orbitalSpeed = relState.Velocity.Magnitude;
+
+        if (body.RotationPeriod.HasValue)
+        {
+            var surfaceVel = BodyFixedFrame.SurfaceVelocity(relState.Position, body.RotationPeriod.Value);
+            surfaceSpeed = (relState.Velocity - surfaceVel).Magnitude;
+        }
+
+        return new FlightHudSnapshot
+        {
+            RadarAltitudeMetres = radarM,
+            SeaLevelAltitudeMetres = aslM,
+            SurfaceSpeedMetresPerSecond = surfaceSpeed,
+            OrbitalSpeedMetresPerSecond = orbitalSpeed,
+            TargetRelativeSpeedMetresPerSecond = null,
+            HeadingDegrees = headingDegrees,
+            PitchDegrees = pitchDegrees,
+            RollDegrees = rollDegrees,
+            Throttle = throttle,
+            ThrustToWeightRatio = twr,
+            ApoapsisAltitudeMetres = apoAlt,
+            PeriapsisAltitudeMetres = peAlt,
+            Escaping = escaping,
+            RcsEnabled = RcsEnabled,
+            StabilityAssistEnabled = StabilityAssistEnabled,
+            EffectiveViewMode = effective,
+            RemainingStageBlockCount = blockCount,
+            CurrentStageFuelFraction = fuelFraction,
+            NavReference = navRef,
+            VesselForwardInFrame = vesselForwardInFrame,
+            VesselUpInFrame = vesselUpInFrame
+        };
     }
 
     /// <summary>
@@ -663,15 +884,13 @@ public sealed class DemoFreePlaySession
         AftClearance = aft;
         CraftSource = source;
         SpawnedOnPad = true;
+        _standingOnPadDeck = true;
         IsLanded = true;
         IsCrashed = false;
 
         var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
-        var correctedPadPosition = aft != 0.0
-            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + aft)
-            : PadBodyFixedPosition;
         var phys = CraftSpawn.SurfacePhysicsState(
-            body, UniversalTime, mass, bodyFixedPosition: correctedPadPosition);
+            body, UniversalTime, mass, bodyFixedPosition: PadRestBodyFixedPosition);
         _flight = FlightSession.FromPhysics(phys, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
         var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, padSpawn: true);
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
@@ -711,6 +930,16 @@ public sealed class DemoFreePlaySession
         var assemblyParts = assembly.Parts;
         aftClearance = assembly.AftClearance;
 
+        // Seed the real stage count from the craft's own staging, not a hardcoded 1: the tallest
+        // istg on the assembly. CraftAssembly.Build already parsed and validated istg per part, so
+        // read it back off the assembly rather than re-parsing the CraftDocument here.
+        var maxIstg = 0;
+        foreach (var part in assemblyParts)
+        {
+            if (part.Stage is int stage && stage > maxIstg)
+                maxIstg = stage;
+        }
+
         var spawn = spawnOnPad
             ? CraftSpawn.ToSurface(
                 craft,
@@ -720,7 +949,7 @@ public sealed class DemoFreePlaySession
                 allowMissingParts: true,
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
-                currentStage: 1,
+                currentStage: maxIstg,
                 bodyFixedPosition: padPosition)
             : CraftSpawn.ToCircularOrbit(
                 craft,
@@ -731,7 +960,7 @@ public sealed class DemoFreePlaySession
                 allowMissingParts: true,
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
-                currentStage: 1);
+                currentStage: maxIstg);
         world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
         craftSource = externalCraftPath;
 
@@ -769,6 +998,10 @@ public sealed class DemoFreePlaySession
     {
         IsLanded = false;
         IsCrashed = false;
+        // Same contract as IsLanded above: the craft has been put somewhere else, so it is no
+        // longer standing on anything until the surface hold decides again. (RepinPrimaryToPad
+        // re-latches after this call — it knows the new position IS the pad.)
+        _standingOnPadDeck = false;
         var name = World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].Vessel.Name
             : _flight?.Name;
@@ -1274,6 +1507,7 @@ public sealed class DemoFreePlaySession
     {
         if (IsCrashed)
         {
+            _standingOnPadDeck = false;
             if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
                 TryContactRadius(crashed, crashedBody, out var crashContact))
                 PinToRadius(crashed, crashedBody, crashContact, previousUniversalTime);
@@ -1286,16 +1520,27 @@ public sealed class DemoFreePlaySession
             return false;
 
         var radius = phys.Position.Magnitude;
-        var onPadDeck = SpawnedOnPad && IsOnPadDeck(phys);
+        var onPadDeck = IsOnPadDeck(phys);
 
         // Throttle must be allowed to leave a deck, but a powered descent that
         // has already crossed contact is still a land / crash — otherwise the
         // vessel tunnels through the body while the engine is open.
         if (_controls.Throttle > 0 && radius >= contact)
         {
-            var leaveRadius = onPadDeck ? PadBodyFixedPosition.Magnitude + AftClearance + 0.5 : contact + 0.5;
+            // One expression for both cases: on the pad, `contact` IS the deck plane (see
+            // TryContactRadius), so this is the pad's old
+            // `PadBodyFixedPosition + AftClearance + 0.5` without the fourth copy of that sum.
+            // Note the deliberate absence of a pin here — a real lift-off has to accumulate
+            // altitude across frames, and clamping it every frame would ground every craft.
+            // A throttle too weak to lift the craft sinks back below `contact`, drops out of this
+            // branch, and is held by the landed branch below.
+            var leaveRadius = contact + PadDeckHoldToleranceMetres;
             if (radius > leaveRadius)
+            {
                 IsLanded = false;
+                // Airborne: whatever it comes down on has to be decided again at touchdown.
+                _standingOnPadDeck = false;
+            }
             return IsLanded;
         }
 
@@ -1315,12 +1560,20 @@ public sealed class DemoFreePlaySession
         if (vRel <= LandSpeedThresholdMetresPerSecond)
         {
             IsLanded = true;
-            PinToRadius(phys, body, contact, previousUniversalTime);
+            // Touchdown is the one moment the vessel's body-fixed position is fresh (it is still
+            // being integrated), so it is where geometry gets to decide what it landed on: the
+            // deck if it came down over the pad, the dirt otherwise.
+            _standingOnPadDeck = SpawnedOnPad && IsInPadFootprint(phys);
+            if (_standingOnPadDeck)
+                PinToPad(phys, body, previousUniversalTime);
+            else
+                PinToRadius(phys, body, contact, previousUniversalTime);
         }
         else
         {
             IsCrashed = true;
             IsLanded = false;
+            _standingOnPadDeck = false;
             PinToRadius(phys, body, contact, previousUniversalTime);
         }
 
@@ -1360,6 +1613,21 @@ public sealed class DemoFreePlaySession
             phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
         contactMetres = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+
+        // The pad deck is solid. Inside its footprint the surface underneath the craft is the deck
+        // plane, ~25 m above the terrain the elevation sampler reports — so a craft that descends
+        // onto the pad lands ON it, and a landed craft is never pinned to the dirt inside it.
+        // The latch is checked first because it is the reliable half: a craft already standing on
+        // the deck is over the pad by definition, however stale its body-fixed position has got
+        // (see _standingOnPadDeck). The geometric test is what picks the deck up for a craft that
+        // is still flying — climbing off it, or descending back onto it.
+        if (SpawnedOnPad && (_standingOnPadDeck || IsInPadFootprint(phys)))
+        {
+            var deck = PadRestBodyFixedPosition.Magnitude;
+            if (deck > contactMetres)
+                contactMetres = deck;
+        }
+
         return true;
     }
 
@@ -1434,12 +1702,48 @@ public sealed class DemoFreePlaySession
         }
     }
 
+    /// <summary>
+    /// True when <paramref name="phys"/> is over the pad deck's footprint — the test that decides
+    /// whether the deck or the terrain is the surface underneath the craft.
+    /// <para>
+    /// Deliberately says nothing about how far <i>below</i> the deck plane the craft has got: that
+    /// is what lets a craft which fell through the plane during a long frame be recovered onto the
+    /// deck instead of being handed to the terrain permanently. Inside a
+    /// <see cref="PadDeckFootprintRadiusMetres"/> circle there is nothing under the deck but the
+    /// pad structure, so "below the deck, over the pad" can only mean "should be on the deck".
+    /// </para>
+    /// </summary>
+    private bool IsInPadFootprint(PhysicsState phys)
+    {
+        if (phys.DominantBodyId != PadBodyId || phys.Position.SqrMagnitude == 0)
+            return false;
+        var padRest = PadRestBodyFixedPosition;
+        if (padRest.SqrMagnitude == 0)
+            return false;
+
+        var body = FindBody(World, PadBodyId);
+        var bodyFixed = BodyFixedFrame.FromInertial(
+            phys.Position, body.RotationAngleAt(phys.UniversalTime));
+        if (bodyFixed.SqrMagnitude == 0)
+            return false;
+
+        // Great-circle offset at pad radius, from the angle between the two directions. Measuring
+        // the component perpendicular to the pad normal instead would report ~0 at the ANTIPODE
+        // too, hence the hemisphere guard.
+        var up = padRest.Normalized;
+        var dir = bodyFixed.Normalized;
+        if (Vec3.Dot(up, dir) <= 0)
+            return false;
+        return padRest.Magnitude * Vec3.Cross(up, dir).Magnitude <= PadDeckFootprintRadiusMetres;
+    }
+
+    /// <summary>
+    /// True when the craft is standing on the pad deck, i.e. when the pad — not the terrain
+    /// <see cref="StockPadHeightAbovePlateauMetres"/> below it — is what holds it up. Reads the
+    /// <see cref="_standingOnPadDeck"/> latch; see there for why this cannot be a geometry test.
+    /// </summary>
     private bool IsOnPadDeck(PhysicsState phys) =>
-        phys.DominantBodyId == PadBodyId
-        // Block 12 (Bug B): compare against the SAME AftClearance-corrected radius PinToPad now
-        // pins to (and CraftSpawn.ToSurface spawned at), not the raw pad point — otherwise a
-        // vessel resting at its correct, corrected position would fail this check.
-        && System.Math.Abs(phys.Position.Magnitude - (PadBodyFixedPosition.Magnitude + AftClearance)) <= 0.5;
+        SpawnedOnPad && _standingOnPadDeck && phys.DominantBodyId == PadBodyId;
 
     private bool CanHandoffFromSurface(PhysicsState? phys)
     {

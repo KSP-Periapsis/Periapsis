@@ -153,8 +153,18 @@ namespace Periapsis.Editor
             // so Controller.Awake finds it instead of attaching a second copy.
             simHostGo.AddComponent<SpaceCenterUI>();
             simHostGo.AddComponent<SpaceCenterController>();
+            // Craft picker — clicking the pad lists saved craft and loads one straight onto it,
+            // skipping the editor round-trip. A testing affordance, not part of plan 023a.
+            simHostGo.AddComponent<CraftPickerUI>();
 
             simHostGo.AddComponent<DebugOverlay>();
+
+            // Player flight instruments (plan 023a). DebugOverlay above stays as the developer
+            // dump — the duplicated numbers are accepted for now and a later polish pass strips
+            // them. FlightHud owns the heading/pitch/roll text; Navball owns the ball and its
+            // markers, on its own overlay camera and culling layer.
+            simHostGo.AddComponent<FlightHud>();
+            simHostGo.AddComponent<Navball>();
 
             // Without a real skybox, Unity's flat default background gives no visual feedback
             // when the free-look camera rotates — it looks the same wherever you point it.

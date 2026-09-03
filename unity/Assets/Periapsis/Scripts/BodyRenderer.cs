@@ -232,7 +232,14 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Attach a transform to this session's launch pad on the rendered body.</summary>
-        public bool TryPlaceOnSessionPad(DemoFreePlaySession session, Transform target, bool orientToSurface)
+        /// <param name="restingCraft">
+        /// True to place at <see cref="DemoFreePlaySession.PadRestBodyFixedPosition"/> — where a craft
+        /// whose tracked point is its centre of mass actually sits — instead of the bare pad point.
+        /// Vessel roots must pass true; the pad deck itself wants the bare point, since the deck
+        /// surface IS the pad point.
+        /// </param>
+        public bool TryPlaceOnSessionPad(
+            DemoFreePlaySession session, Transform target, bool orientToSurface, bool restingCraft = false)
         {
             if (session == null || session.World == null)
                 return false;
@@ -245,8 +252,8 @@ namespace Periapsis.UnityIntegration
             }
             if (radius <= 0)
                 return false;
-            return TryPlaceOnBody(
-                session.PadBodyId, session.PadBodyFixedPosition, radius, target, orientToSurface);
+            var padPoint = restingCraft ? session.PadRestBodyFixedPosition : session.PadBodyFixedPosition;
+            return TryPlaceOnBody(session.PadBodyId, padPoint, radius, target, orientToSurface);
         }
 
         private float _previousDistance = -1f;

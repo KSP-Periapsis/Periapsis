@@ -113,6 +113,14 @@ namespace Periapsis.UnityIntegration
             BodyTextureLoader.ApplyPreheatedTextures();
 
             yield return new WaitForSeconds(0.3f);
+
+            UpdateProgress(0.9f, "Loading navball…");
+            // Yield once so this status line actually paints: EnsureLoaded parses the .mu
+            // synchronously and would otherwise block through the very frame meant to show it.
+            yield return null;
+            var installRoot = ContentRootService.Instance?.Roots?.InstallRoot;
+            NavballAssets.EnsureLoaded(installRoot);
+
             UpdateProgress(1f, "Launching…");
             yield return new WaitForSeconds(0.5f);
 

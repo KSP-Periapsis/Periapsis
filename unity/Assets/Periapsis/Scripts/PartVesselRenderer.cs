@@ -1269,7 +1269,11 @@ namespace Periapsis.UnityIntegration
             if (bodyRenderer == null)
                 return false;
             if (session.IsRestingOnPad)
-                return bodyRenderer.TryPlaceOnSessionPad(session, target, false);
+            {
+                // restingCraft: the root is the craft's centre of mass, which sits AftClearance above
+                // the pad point. Passing the bare pad point here drew the craft sunk into the pad.
+                return bodyRenderer.TryPlaceOnSessionPad(session, target, false, restingCraft: true);
+            }
             if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
                 return false;
             if (body.EquatorialRadius is not double R || R <= 0)

@@ -11,7 +11,7 @@ public readonly record struct PartResourceSpec(
     string Name,
     double Amount,
     double MaxAmount,
-    int Stage,
+    int? Stage,
     ResourceFlowMode FlowMode);
 
 /// <summary>Result of building wet inventory from craft + parts + densities.</summary>
@@ -106,6 +106,10 @@ public static class CraftResourceBuilder
         {
             partCatalogue.TryGetValue(craftPart.GetPartName(), out var def);
             var specs = ResourcesForInstance(craftPart, def);
+
+            // A tank with no explicit stage key inherits the owning part's istg.
+            var partIstg = CraftAssembly.ReadStage(craftPart);
+
             foreach (var spec in specs)
             {
                 double density;
@@ -125,8 +129,10 @@ public static class CraftResourceBuilder
                 }
 
                 var defn = ResourceDefinition.Create(spec.Name, density);
+                // Resolve tank stage: explicit spec.Stage if non-null, else part's istg if valid, else 0
+                var tankStage = spec.Stage ?? partIstg ?? 0;
                 tanks.Add(ResourceTank.Create(
-                    defn, spec.Amount, spec.MaxAmount, spec.Stage, spec.FlowMode));
+                    defn, spec.Amount, spec.MaxAmount, tankStage, spec.FlowMode));
             }
         }
 
@@ -187,7 +193,7 @@ public static class CraftResourceBuilder
         if (amount > maxAmount)
             amount = maxAmount;
 
-        var stage = 0;
+        int? stage = null;
         var stageVals = node.GetValues("stage");
         if (stageVals.Count > 0
             && int.TryParse(stageVals[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var st))

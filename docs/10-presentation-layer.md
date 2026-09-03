@@ -307,6 +307,11 @@ must respect DXT1/5 etc., not assume uncompressed.
 
 ### 1.6 UI functional surface (not visual reproduction)
 
+**Flight HUD snapshot (023a).** The flight instruments do not query the session per widget:
+`sim/Presentation/FlightHudSnapshot.cs` is an immutable per-frame DTO that `DemoFreePlaySession`
+builds, and Unity widgets bind to it. Warp is deliberately absent from it — the host owns
+`timeScale`. Frames and marker directions come from `sim/Presentation/NavReference.cs`.
+
 Plan non-goal: no pixel-exact or skin-level clone of the original UI. Required **functions**:
 
 #### Flight HUD

@@ -672,7 +672,9 @@ public sealed class World
                 parts[i].PartInstanceId,
                 parts[i].PartName,
                 new Pose(localPos, localRot),
-                parts[i].Mass));
+                parts[i].Mass,
+                parts[i].Stage,
+                parts[i].AftExtentBelowOrigin));
         }
         return rebased;
     }

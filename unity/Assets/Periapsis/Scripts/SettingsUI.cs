@@ -50,6 +50,14 @@ namespace Periapsis.UnityIntegration
         {
             if (Keyboard.current != null && Keyboard.current[Key.Escape].wasPressedThisFrame)
             {
+                // The craft picker is modal and owns Escape while it is up. Both conditions are
+                // required: IsOpen covers the picker's Update not having run yet this frame, and
+                // EscapeConsumedFrame covers it having run and already closed itself — component
+                // Update order is undefined, so either one alone leaves a race that opens settings
+                // on top of the picker.
+                if (CraftPickerUI.IsOpen || CraftPickerUI.EscapeConsumedFrame == Time.frameCount)
+                    return;
+
                 Toggle();
             }
         }

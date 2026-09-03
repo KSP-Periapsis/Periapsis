@@ -405,7 +405,13 @@ namespace Periapsis.UnityIntegration
                 return;
             var ksc = _host.KscTransform;
             if (ksc == null)
+            {
+                // No anchor yet means no site to measure the pad against. Logged rather than
+                // returned silently: a skipped relocation leaves the pad at the stock point, and
+                // that is very hard to spot afterwards from behaviour alone.
+                Debug.LogWarning("[Periapsis] SC: pad relocation skipped — no KSC anchor yet.");
                 return;
+            }
 
             var offsetMetres = Vector3.zero;
             var found = false;
@@ -420,7 +426,11 @@ namespace Periapsis.UnityIntegration
                 break;
             }
             if (!found)
+            {
+                Debug.LogWarning(
+                    "[Periapsis] SC: pad relocation skipped — no 'launch_pad_marker' structure.");
                 return;
+            }
 
             // Mesh-local: radius 0.5 ↔ equatorialRadius metres. Offset is metres in
             // the KSC surface frame (Y-up, Z-forward) that PlaceKscAnchor set.
@@ -429,12 +439,19 @@ namespace Periapsis.UnityIntegration
             var padMesh = ksc.localPosition + offsetMesh;
             var bodyFixed = BodyRenderer.MeshLocalToBodyFixed(padMesh, radiusMetres);
             if (bodyFixed.Magnitude <= 0)
+            {
+                Debug.LogWarning("[Periapsis] SC: pad relocation skipped — marker resolved to the "
+                                 + "body centre.");
                 return;
+            }
 
             _host.Session.RelocatePad(bodyFixed);
             if (_host.Session.VesselCount > 0)
                 _host.Session.RepinPrimaryToPad();
-            Debug.Log("[Periapsis] SC: session pad relocated to KSC launch pad marker.");
+            Debug.Log("[Periapsis] SC: session pad relocated to KSC launch pad marker "
+                      + "(radius " + _host.Session.PadBodyFixedPosition.Magnitude.ToString("F2")
+                      + "m, " + (_host.Session.PadBodyFixedPosition.Magnitude - radiusMetres)
+                          .ToString("F2") + "m above surface).");
         }
 
         /// <summary>
@@ -488,18 +505,10 @@ namespace Periapsis.UnityIntegration
 
         private void OnPadClicked()
         {
-            var path = WorldState.SelectedCraftPath;
-            if (string.IsNullOrEmpty(path))
-            {
-                if (_ui != null)
-                    _ui.ShowNoCraftMessage();
-                else
-                    Debug.Log("[Periapsis] SC: no craft selected — build one in the assembly building.");
-                return;
-            }
-
             _ui?.HideNoCraftMessage();
-            _host.SpawnVesselFromPath(path);
+            var picker = GetComponent<CraftPickerUI>();
+            if (picker != null)
+                picker.Show();
         }
 
         /// <summary>Destroy all site children and release references.</summary>

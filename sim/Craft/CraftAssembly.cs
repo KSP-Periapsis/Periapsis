@@ -1,3 +1,4 @@
+using System.Globalization;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
@@ -9,7 +10,9 @@ public readonly record struct CraftAssemblyPart(
     string PartInstanceId,
     string PartName,
     Pose LocalPose,
-    double? Mass);
+    double? Mass,
+    int? Stage = null,
+    double? AftExtentBelowOrigin = null);
 
 /// <summary>
 /// Rigid bookkeeping snapshot of a craft: per-part poses from craft <c>pos</c>/<c>rot</c>
@@ -134,7 +137,9 @@ public sealed class CraftAssembly
                 mass = total > 0 ? total : null;
             }
 
-            parts.Add(new CraftAssemblyPart(cp.PartValue, cp.GetPartName(), pose, mass));
+            parts.Add(new CraftAssemblyPart(
+                cp.PartValue, cp.GetPartName(), pose, mass, ReadStage(cp),
+                AftExtentBelowOrigin(def)));
 
             foreach (var link in cp.Links)
             {
@@ -212,6 +217,55 @@ public sealed class CraftAssembly
     /// <param name="parts">Assembly-frame parts (e.g. <see cref="Parts"/>).</param>
     /// <param name="centreOfMass">Assembly-frame centre of mass to rebase against.</param>
     /// <returns>A new list with each part's position shifted by <c>-centreOfMass</c>.</returns>
+    /// <summary>
+    /// How far a part's geometry reaches <b>below its own origin</b>, in metres (never negative),
+    /// taken as the lowest of its <c>node_stack_*</c> attachment points. Null when there is no
+    /// definition for the part or it declares no node below the origin.
+    /// <para>
+    /// This exists because a part's origin is not its bottom. The stock LV-T45's origin <i>is</i> its
+    /// top attach node (<c>node_stack_top = 0,0,0</c>) and its bell reaches to
+    /// <c>node_stack_bottom = 0,-1.63,0</c> — so treating the origin as the aft end of the craft put
+    /// the whole engine 1.63 m below the pad. Attachment nodes are the geometry information the part
+    /// configs actually carry; there is no bounding box in the part data to use instead.
+    /// </para>
+    /// </summary>
+    internal static double? AftExtentBelowOrigin(PartDefinition? definition)
+    {
+        if (definition is null)
+            return null;
+
+        var lowest = 0.0;
+        foreach (var node in definition.GetAttachmentNodes())
+        {
+            // Only stack nodes describe the fore/aft extent of the stack; surface nodes are radial
+            // attachment points and say nothing about how far down the part reaches.
+            if (!AttachmentNode.IsStackKey(node.Key))
+                continue;
+            if (node.PosY < lowest)
+                lowest = node.PosY;
+        }
+
+        return lowest < 0 ? -lowest : (double?)null;
+    }
+
+    /// <summary>
+    /// Stage index (<c>istg</c>) of one craft part instance, or <c>null</c> when the key is absent or
+    /// negative. <c>istg = -1</c> is the <c>.craft</c> convention for an unstaged part, so only
+    /// non-negative values count — the same validation
+    /// <see cref="EditorAssemblyDraftCraftLoader"/>'s <c>ReconstructStages</c> applies, kept in one
+    /// place so the assembly, the resource builder, and spawn cannot drift apart on it.
+    /// </summary>
+    internal static int? ReadStage(CraftPart craftPart)
+    {
+        Guard.ThrowIfNull(craftPart);
+        var raw = craftPart.GetFirst("istg");
+        if (raw is null)
+            return null;
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var istg))
+            return null;
+        return istg >= 0 ? istg : (int?)null;
+    }
+
     public static IReadOnlyList<CraftAssemblyPart> RebaseToCentreOfMass(
         IReadOnlyList<CraftAssemblyPart> parts,
         Vec3 centreOfMass)
@@ -222,7 +276,8 @@ public sealed class CraftAssembly
         foreach (var p in parts)
         {
             var rebasedPose = new Pose(p.LocalPose.Position - centreOfMass, p.LocalPose.Rotation);
-            rebased.Add(new CraftAssemblyPart(p.PartInstanceId, p.PartName, rebasedPose, p.Mass));
+            rebased.Add(new CraftAssemblyPart(
+                p.PartInstanceId, p.PartName, rebasedPose, p.Mass, p.Stage, p.AftExtentBelowOrigin));
         }
         return rebased;
     }
@@ -259,10 +314,16 @@ public sealed class CraftAssembly
         if (parts.Count == 0)
             return 0;
 
+        // The aft end of the craft, not the lowest part *origin*: a part's origin is frequently its
+        // top attach node, so its geometry hangs below it (see AftExtentBelowOrigin). Measuring to
+        // origins under-reports the clearance and spawns the craft partly inside the pad.
         var minY = double.PositiveInfinity;
         foreach (var p in parts)
-            if (p.LocalPose.Position.Y < minY)
-                minY = p.LocalPose.Position.Y;
+        {
+            var aft = p.LocalPose.Position.Y - (p.AftExtentBelowOrigin ?? 0.0);
+            if (aft < minY)
+                minY = aft;
+        }
 
         return centreOfMass.Y - minY;
     }
