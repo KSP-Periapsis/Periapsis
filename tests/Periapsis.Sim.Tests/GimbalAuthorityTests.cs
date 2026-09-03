@@ -161,8 +161,10 @@ public class GimbalAuthorityTests
             new FlightControls.RcsThruster(new Vec3(0, -1, 0), 1000, 240, "MonoPropellant"),
         };
 
-        // I = 1000, commanded 1.0 rad/s, tau = 2 s -> demand = 500 N.m on pitch. Gimbal capacity
-        // here is 10000 x 10 x sin(45 deg) ~ 70.7 kN.m, far more than the demand.
+        // I = 1000, commanded 1.0 rad/s, tau = 0.25 s -> demand = 4000 N.m on pitch.
+        // (Previously tau = 2 s -> demand = 500 N.m; demand = I × omega / tau, so 8× increase
+        // from plan 026's tau reduction. Gimbal capacity here is 10000 × 10 × sin(45°) ~ 70.7 kN.m,
+        // far more than the demand, so gimbal still absorbs the whole demand.)
         var result = FlightControls.ControlTorque(
             PitchCommand(1.0),
             AtRest,
@@ -177,13 +179,13 @@ public class GimbalAuthorityTests
         Assert.True(
             System.Math.Abs(result.GimbalPitchRadians) > 1e-9,
             "gimbal produced no deflection even though it had the demand first");
-        Assert.Equal(500.0, result.GimbalTorque.X, 6);
+        Assert.Equal(4000.0, result.GimbalTorque.X, 6);
         Assert.Equal(0.0, result.ReactionWheelTorque.X, 6);
         Assert.Equal(0.0, result.RcsPropellantMassFlowKgPerSec, 9);
 
         // And the total is still exactly the demand — filling in a different order must not change
         // how much torque is produced.
-        Assert.Equal(500.0, result.Torque.X, 6);
+        Assert.Equal(4000.0, result.Torque.X, 6);
     }
 
     [Fact]

@@ -141,7 +141,25 @@ public readonly record struct FlightControls(
     /// error if the vessel had unlimited torque. Real craft take longer whenever demand saturates
     /// the available capacity, which is the entire point of this method.
     /// </summary>
-    public const double DefaultResponseTimeSeconds = 2.0;
+    /// <remarks>
+    /// <para><b>Correction (docs/plans/026).</b> This was 2.0 s. At that value, demand is
+    /// <c>I · ω_error / 2.0</c>, and for an ordinary light craft that number never reached the
+    /// capacity clamp below — the saturation comparison that is supposed to make the controller
+    /// mass-aware (see the <c>gain</c> remarks above) sat dead, and the integrator's own division by
+    /// <c>I</c> left a flat 0.125 rad/s² angular-acceleration ceiling regardless of how much torque
+    /// the craft actually carried. Measured: a 2,000 kg·m² pod with 5000 N·m of wheels at a 45°
+    /// error demanded only 250 N·m — 5% of its own authority.</para>
+    ///
+    /// <para><b>Derivation of 0.25 s.</b> <c>tau</c> must stay comfortably longer than the
+    /// integrator substep, or the demand oscillates instead of converging: too short a time constant
+    /// asks the same substep to fully correct itself every step, which is a limit cycle, not
+    /// control. The substep is <c>DemoFreePlaySession.PhysicsMaxStep</c> = 0.05 s, so 0.25 s is five
+    /// substeps — stiff enough that an ordinary error saturates the capacity clamp (which is now the
+    /// binding constraint, as intended) while remaining several substeps slower than the integrator
+    /// that has to track it. <b>Do not tune below the 0.15 s floor (three substeps) without
+    /// re-deriving it against <c>PhysicsMaxStep</c>.</b></para>
+    /// </remarks>
+    public const double DefaultResponseTimeSeconds = 0.25;
 
     /// <summary>
     /// Time constant of the attitude-hold outer loop: the angular error is divided by this to get a
@@ -149,13 +167,55 @@ public readonly record struct FlightControls(
     /// <see cref="DefaultResponseTimeSeconds"/> on purpose — the two loops are cascaded, and an
     /// outer loop faster than the inner one it commands is how a controller rings.
     /// </summary>
-    public const double AttitudeHoldTimeConstantSeconds = 3.0;
+    /// <remarks>
+    /// <para><b>Correction (docs/plans/026, found by that plan's own acceptance test).</b> This was
+    /// 3.0 s. 026 diagnosed the fixed 0.125 rad/s² authority ceiling as the product of two
+    /// constants — the flat hold-rate clamp and a 2.0 s
+    /// <see cref="DefaultResponseTimeSeconds"/> — and changed both. Measuring afterwards showed
+    /// the same defect still standing, one constant further out: with the clamp gone and the inner
+    /// loop stiffened, the binding term became <c>angle / 3.0</c>, so demand was
+    /// <c>I · angle / (3.0 × 0.25)</c> and the angular acceleration it produced was again
+    /// fixed by constants alone. A 2,000 kg·m² pod at a 45° error asked for 2094 N·m of the
+    /// 5000 N·m it carries, and doubling its wheels changed that figure not at all — the
+    /// saturation comparison, the only place a craft's real capacity enters the result, was still
+    /// never reached. 42 % is better than the 5 % measured before 026 and is still the same bug.</para>
+    ///
+    /// <para><b>Why the braking term did not cover it.</b> The braking-distance limit
+    /// <c>sqrt(2 · alphaMax · angle)</c> is meant to govern away from the target while this
+    /// proportional term governs near it. The two cross at <c>angle = 2 · alphaMax · tau²</c>,
+    /// so at 3.0 s that crossover sat at 45 rad for an ordinary pod — past any attitude error that
+    /// exists — and the braking term never bound anything. Shortening this constant is what puts
+    /// the crossover inside the useful range and lets capacity decide the answer, which is 026's
+    /// stated design.</para>
+    ///
+    /// <para><b>Derivation of 1.0 s.</b> Four times <see cref="DefaultResponseTimeSeconds"/>, which
+    /// keeps the outer loop clearly slower than the inner one it commands (the reason the summary
+    /// above gives for this constant existing at all, and unchanged). It also puts the linear term
+    /// equal to <see cref="AttitudeHoldCivilityCeilingRadPerSec"/> at exactly a 45° error, so at
+    /// errors that large assist slews at the player's own full-stick rate and no faster. Pinned by
+    /// <c>ControlAuthorityTests.Stronger_wheels_produce_more_torque_at_the_same_attitude_error</c>
+    /// and <c>Attitude_hold_settles_without_a_limit_cycle</c>; lengthening it again reintroduces the
+    /// defect above, and shortening it much further narrows the cascade separation that keeps this
+    /// loop from ringing.</para>
+    /// </remarks>
+    public const double AttitudeHoldTimeConstantSeconds = 1.0;
 
     /// <summary>
-    /// Ceiling on the rate the attitude-hold loop will ask for, so a large error commands a firm
-    /// correction rather than a violent one.
+    /// Civility ceiling on the rate the attitude-hold loop will ask for: mirrors
+    /// <c>DemoFreePlayHost.attitudeRateDegrees</c> (45 °/s, full stick) on the principle that assist
+    /// should never slew the craft faster than the player can command it by hand. Expressed here as
+    /// its own named constant, in radians per second, because <c>sim/</c> takes no dependency on the
+    /// Unity-side host — see docs/plans/026-control-authority-saturation.md for the reasoning.
     /// </summary>
-    public const double MaxAttitudeHoldRateRadPerSec = 0.25;
+    /// <remarks>
+    /// This is one of three terms the hold loop takes the minimum of (docs/plans/026 Block 2); it
+    /// only binds for a very large error where the braking-distance term below would otherwise ask
+    /// for something implausibly fast. It replaces the former flat
+    /// <c>MaxAttitudeHoldRateRadPerSec = 0.25</c> clamp, which bounded every error the same way
+    /// regardless of the craft's actual stopping capability — see the braking-distance term for why
+    /// that was wrong.
+    /// </remarks>
+    public const double AttitudeHoldCivilityCeilingRadPerSec = 0.7854;
 
     /// <summary>
     /// Real-capacity control torque: converts the commanded body-rate error into the torque actually
@@ -252,6 +312,75 @@ public readonly record struct FlightControls(
 
         var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
 
+        // PER-AXIS CAPACITY (docs/plans/026 Block 1). Computed once, here, ahead of both the
+        // attitude-hold block and the blend/saturation code below, so the two cannot disagree about
+        // what the craft can actually produce. Reaction-wheel capacity already arrives as a
+        // parameter (reactionWheelTorque); gimbal and RCS capacity are derived from the mount/
+        // thruster lists exactly as the blend step used to derive them inline, just moved earlier.
+        // This is the only place either is computed — the blend code below consumes these values
+        // rather than recomputing them.
+
+        // Gimbal capacity. Which way the mounts sit along the thrust axis, capacity-weighted: -1 for
+        // the ordinary engines-aft craft, +1 for a tractor arrangement. Consumed by the deflection
+        // sign in the blend step below.
+        var gimbalCapacity = Vec3.Zero;
+        var maxGimbalCone = 0.0;
+        var armSign = -1.0;
+
+        if (throttle > 0 && gimbalMounts is { Count: > 0 })
+        {
+            double capPitch = 0, capYaw = 0, weightedArmZ = 0;
+            foreach (var mount in gimbalMounts)
+            {
+                if (mount.ThrustShare <= 0)
+                    continue;
+                var arm = mount.ComRelativePosition;
+                var sinCone = System.Math.Sin(mount.ConeHalfAngleRadians);
+
+                // Capacity = thrust share × throttle × arm magnitude × sin(cone half-angle).
+                // Pitch torque from offset in Y-Z plane; yaw torque from offset in X-Z plane.
+                capPitch += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * sinCone;
+                capYaw += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * sinCone;
+                maxGimbalCone = System.Math.Max(maxGimbalCone, mount.ConeHalfAngleRadians);
+                weightedArmZ += mount.ThrustShare * arm.Z;
+            }
+
+            gimbalCapacity = new Vec3(capPitch, capYaw, 0);
+            if (weightedArmZ > 0)
+                armSign = 1.0;
+        }
+
+        // RCS capacity. Idealised per part, not per nozzle — see the RCS remarks below for why.
+        var rcsCapacity = Vec3.Zero;
+        var totalRcsThrust = 0.0;
+        var ispWeightedThrust = 0.0;
+        string? resourceName = null;
+
+        if (rcsEnabled && rcsThrusters is { Count: > 0 })
+        {
+            double capPitch = 0, capYaw = 0, capRoll = 0;
+            foreach (var thruster in rcsThrusters)
+            {
+                var f = thruster.ThrustNewtons;
+                if (f <= 0)
+                    continue;
+                var r = thruster.ComRelativePosition;
+
+                // Perpendicular distance from each body axis (idealised omnidirectional part).
+                capPitch += f * System.Math.Sqrt(r.Y * r.Y + r.Z * r.Z);
+                capYaw += f * System.Math.Sqrt(r.X * r.X + r.Z * r.Z);
+                capRoll += f * System.Math.Sqrt(r.X * r.X + r.Y * r.Y);
+
+                totalRcsThrust += f;
+                ispWeightedThrust += f * (thruster.VacuumIspSeconds > 0
+                    ? thruster.VacuumIspSeconds
+                    : RcsData.DefaultVacuumIspSeconds);
+                resourceName ??= thruster.ResourceName;
+            }
+
+            rcsCapacity = new Vec3(capPitch, capYaw, capRoll);
+        }
+
         // ATTITUDE HOLD (the outer loop). Rate-nulling alone damps rotation but has no memory of
         // where the craft was pointing: tip it once and assist stops the tumble and then leaves the
         // craft at its new attitude for good. Measured on a straight-up launch — a 0.585 degree
@@ -289,10 +418,58 @@ public readonly record struct FlightControls(
             if (sinHalf > 1e-9)
             {
                 var angle = 2.0 * System.Math.Atan2(sinHalf, w);
+
+                // Commanded rate is the smallest of three terms (docs/plans/026 Block 2), replacing
+                // the former flat MaxAttitudeHoldRateRadPerSec clamp:
+                //
+                //  1. angle / AttitudeHoldTimeConstantSeconds — the existing proportional approach,
+                //     which governs near the target.
+                //  2. sqrt(2 * alphaMax * angle) — the braking-distance limit: the fastest slew from
+                //     which the craft can still stop exactly on target, given how hard it can
+                //     actually decelerate. A strong craft is allowed to slew fast because it can
+                //     brake; a weak one is held back because it cannot.
+                //  3. AttitudeHoldCivilityCeilingRadPerSec — a civility cap so a huge error still
+                //     commands something sane, mirroring the player's own full-stick rate.
+                //
+                // alphaMax needs the per-axis torque capacity computed above (docs/plans/026 Block
+                // 1), from sources actually enabled this step: wheels are always available, gimbal
+                // is already scaled by throttle (zero when not firing), and rcsCapacity is zero
+                // whenever rcsEnabled is false (see the capacity block above) — so summing the three
+                // capacity vectors already respects "only sources enabled this step" without any
+                // extra conditional here.
+                //
+                // The hold rate is a single scalar about one 3D error axis, but capacity is per body
+                // axis (pitch/yaw/roll), so the three capacities must be resolved onto that one axis.
+                // Chosen resolution: weight each axis's capacity by the SQUARE of that axis's
+                // component in the unit error direction (weights sum to 1, since the axis is unit
+                // length), i.e. a variance-weighted projection rather than a raw dot product. This
+                // stays conservative — a craft cannot be promised braking on an axis it lacks — while
+                // not overstating capacity the way summing absolute components would (their squares
+                // sum to exactly 1, not up to sqrt(3)).
+                var unitAxis = axis / sinHalf;
+                var wheelCapacity = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll);
+                var totalCapacity = wheelCapacity + gimbalCapacity + rcsCapacity;
+                var axisTorqueCapacity =
+                    unitAxis.X * unitAxis.X * totalCapacity.X +
+                    unitAxis.Y * unitAxis.Y * totalCapacity.Y +
+                    unitAxis.Z * unitAxis.Z * totalCapacity.Z;
+
+                // Guarded: momentOfInertia > 0 is validated at entry, and axisTorqueCapacity is a sum
+                // of non-negative capacities, so alphaMax is always >= 0 — no divide-by-zero, no NaN.
+                // A craft with zero capacity on this axis gets alphaMax == 0, so the braking term is
+                // exactly zero and therefore binds the minimum: commanded rate is zero, demand is
+                // zero (current rate is already zero for a craft with no torque sources at all), and
+                // torque comes out exactly zero, matching the "cannot turn" behaviour asserted for a
+                // craft with no sources.
+                var alphaMax = axisTorqueCapacity / momentOfInertia;
+
                 var rate = angle / AttitudeHoldTimeConstantSeconds;
-                if (rate > MaxAttitudeHoldRateRadPerSec)
-                    rate = MaxAttitudeHoldRateRadPerSec;
-                var holdRate = (axis / sinHalf) * rate;
+                var brakingRate = System.Math.Sqrt(2.0 * alphaMax * angle);
+                if (brakingRate < rate)
+                    rate = brakingRate;
+                if (rate > AttitudeHoldCivilityCeilingRadPerSec)
+                    rate = AttitudeHoldCivilityCeilingRadPerSec;
+                var holdRate = unitAxis * rate;
 
                 // Only on axes the player is not driving. A commanded axis stays the player's.
                 commandedRate = new Vec3(
@@ -340,38 +517,11 @@ public readonly record struct FlightControls(
         // Stability assist rides the same path with no special case: assist produces demand on the
         // uncommanded axes, so the gimbal answers it exactly as it answers the stick.
         // Roll capacity is always zero (docs/plans/024 Solution, evidence-based from docs/18 §5.1).
-        // Roll capacity is always zero (docs/plans/024 Solution, evidence-based from docs/18 §5.1).
-        var gimbalCapacity = Vec3.Zero;
+        //
+        // gimbalCapacity, maxGimbalCone and armSign were computed above (docs/plans/026 Block 1),
+        // ahead of the attitude-hold block, so this step and that one read the same figures.
         var gimbalPitchRadians = 0.0;
         var gimbalYawRadians = 0.0;
-        var maxGimbalCone = 0.0;
-
-        // Which way the mounts sit along the thrust axis, capacity-weighted: -1 for the ordinary
-        // engines-aft craft, +1 for a tractor arrangement. Consumed by the deflection sign below.
-        var armSign = -1.0;
-
-        if (throttle > 0 && gimbalMounts is { Count: > 0 })
-        {
-            double capPitch = 0, capYaw = 0, weightedArmZ = 0;
-            foreach (var mount in gimbalMounts)
-            {
-                if (mount.ThrustShare <= 0)
-                    continue;
-                var arm = mount.ComRelativePosition;
-                var sinCone = System.Math.Sin(mount.ConeHalfAngleRadians);
-
-                // Capacity = thrust share × throttle × arm magnitude × sin(cone half-angle).
-                // Pitch torque from offset in Y-Z plane; yaw torque from offset in X-Z plane.
-                capPitch += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * sinCone;
-                capYaw += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * sinCone;
-                maxGimbalCone = System.Math.Max(maxGimbalCone, mount.ConeHalfAngleRadians);
-                weightedArmZ += mount.ThrustShare * arm.Z;
-            }
-
-            gimbalCapacity = new Vec3(capPitch, capYaw, 0);
-            if (weightedArmZ > 0)
-                armSign = 1.0;
-        }
 
         var gimbal = new Vec3(
             ClampSymmetric(demand.X, gimbalCapacity.X),
@@ -410,37 +560,9 @@ public readonly record struct FlightControls(
 
         var shortfallAfterGimbal = afterGimbal - rw;
 
-        // RCS last — costs propellant.
-        var rcsCapacity = Vec3.Zero;
-        var totalRcsThrust = 0.0;
-        var ispWeightedThrust = 0.0;
-        string? resourceName = null;
-
-        if (rcsEnabled && rcsThrusters is { Count: > 0 })
-        {
-            double capPitch = 0, capYaw = 0, capRoll = 0;
-            foreach (var thruster in rcsThrusters)
-            {
-                var f = thruster.ThrustNewtons;
-                if (f <= 0)
-                    continue;
-                var r = thruster.ComRelativePosition;
-
-                // Perpendicular distance from each body axis (idealised omnidirectional part).
-                capPitch += f * System.Math.Sqrt(r.Y * r.Y + r.Z * r.Z);
-                capYaw += f * System.Math.Sqrt(r.X * r.X + r.Z * r.Z);
-                capRoll += f * System.Math.Sqrt(r.X * r.X + r.Y * r.Y);
-
-                totalRcsThrust += f;
-                ispWeightedThrust += f * (thruster.VacuumIspSeconds > 0
-                    ? thruster.VacuumIspSeconds
-                    : RcsData.DefaultVacuumIspSeconds);
-                resourceName ??= thruster.ResourceName;
-            }
-
-            rcsCapacity = new Vec3(capPitch, capYaw, capRoll);
-        }
-
+        // RCS last — costs propellant. rcsCapacity, totalRcsThrust, ispWeightedThrust and
+        // resourceName were computed above (docs/plans/026 Block 1), ahead of the attitude-hold
+        // block, so this step and that one read the same figures.
         var rcs = new Vec3(
             ClampSymmetric(shortfallAfterGimbal.X, rcsCapacity.X),
             ClampSymmetric(shortfallAfterGimbal.Y, rcsCapacity.Y),

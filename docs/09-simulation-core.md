@@ -425,6 +425,70 @@ actuator answering the control input while remaining a torque-limited term insid
 controller. Stability assist needs no special case: it places demand on the uncommanded axes, and
 the gimbal answers demand from whatever source.
 
+**Correction: attitude-hold gains did not reach the craft's actual torque capacity.** The outer hold
+loop clamped commanded rate to `MaxAttitudeHoldRateRadPerSec = 0.25` rad/s and the inner rate loop
+converted rate error to torque as `demand = I · omega_error / DefaultResponseTimeSeconds` with
+`DefaultResponseTimeSeconds = 2.0` s. The largest torque the hold loop could ever request was therefore
+`I × 0.25 / 2.0 = 0.125 · I`. Dividing by `I` in the integrator left a constant angular acceleration —
+independent of how much torque the craft carried:
+
+| Vessel inertia | Torque at 45° error | Share of 5000 N·m | Angular acceleration |
+|---|---|---|---|
+| 2,000 kg·m² | 250 N·m | 5 % | 0.125 rad/s² |
+| 8,000 kg·m² | 1,000 N·m | 20 % | 0.125 rad/s² |
+| 40,000 kg·m² | 5,000 N·m | 100 % | 0.125 rad/s² |
+
+Why the earlier reasoning failed: 021d deliberately kept `I` out of the *gain* so that `I` would
+survive in the *saturation comparison* instead — that is what makes the controller mass-aware. With
+these two constants the demand never reached saturation on a light craft, so the saturation comparison
+was dead code and mass-independence came back in through the gains.
+
+The fix is three constants, not the two the diagnosis first named.
+
+- `DefaultResponseTimeSeconds` (the inner rate loop) shortens from 2.0 s to **0.25 s** — five
+  substeps of `DemoFreePlaySession.PhysicsMaxStep` = 0.05 s. Do not tune below the 0.15 s floor
+  without re-deriving it against `PhysicsMaxStep`; too short a time constant asks a substep to
+  correct itself entirely each step, which is a limit cycle rather than control.
+- The flat `MaxAttitudeHoldRateRadPerSec` clamp is **deleted** and replaced by a braking-distance
+  limit. Commanded rate becomes the smallest of `theta / AttitudeHoldTimeConstantSeconds`,
+  `sqrt(2 · alpha_max · theta)`, and a civility ceiling of 45 °/s — the player's own full-stick
+  rate, on the principle that assist should never slew faster than the player can command by hand.
+  `alpha_max` is the craft's genuinely available torque about the error axis (wheels + gimbal at
+  the current throttle + RCS only when RCS is enabled) divided by its moment of inertia, so a
+  strong craft may slew fast because it can brake and a weak one is held back because it cannot.
+  Because `alpha_max` counts only the sources enabled that step, a craft's permitted slew rate
+  changes when the player toggles RCS. That is deliberate: the limit must never promise braking
+  the craft cannot perform.
+- `AttitudeHoldTimeConstantSeconds` (the outer hold loop) shortens from 3.0 s to **1.0 s**.
+
+**The third one was missed by the diagnosis and found only by measuring afterwards, and that is the
+part worth remembering.** With the clamp gone and the inner loop stiffened, the binding term became
+`theta / 3.0`, so demand was `I · theta / (3.0 × 0.25)` — an angular acceleration once again fixed
+by constants alone, with the saturation comparison still never reached. The 2,000 kg·m² pod asked
+for 2094 N·m of its 5000 N·m and doubling its wheels still changed that figure not at all. 42 % is
+better than 5 % and is the same defect. The braking term did not catch it because the braking limit
+and the proportional term cross at `theta = 2 · alpha_max · tau²`, which at 3.0 s sits at 45 rad for
+an ordinary pod — beyond any attitude error that exists — so the braking term never bound anything.
+1.0 s is four times the inner loop's constant, keeping the cascade separation that stops the outer
+loop ringing, and it puts the linear term equal to the 45 °/s ceiling at exactly a 45° error.
+
+After the change the same pod saturates its wheels at a 45° error (5000 N·m of 5000, against 250
+before), and doubling its wheels raises commanded torque to 6283 N·m. The properties are pinned by
+`ControlAuthorityTests`: capacity is reachable, stronger wheels turn harder, a heavier craft on the
+same wheels still accelerates more slowly, the loop settles from 45° in 60 s without its commanded
+torque alternating sign, and a weak craft brakes onto its target rather than sailing past it.
+
+**A note on how the earlier numbers survived review, because it generalises.** The tests around the
+old gains computed the expected torque as `I · omega / tau` and compared it against the controller's
+own `I · omega / tau`. That is a tautology and passes whatever the constants are. The defect was
+found only when a test asserted against the *part's declared 5000 N·m* instead. Assert against a
+figure known independently of the code under test.
+
+With assist off the behaviour is unchanged: an uncommanded axis produces exactly zero torque, so an
+aerodynamic departure is still free to build. That is 021d's deliberate property and none of the
+above weakens it.
+shorten `DefaultResponseTimeSeconds` from 2.0 s to **0.25 s** (five substeps of `DemoFreePlaySession.PhysicsMaxStep = 0.05` s; do not tune below 0.15 s without re-deriving the physics floor); replace the flat `MaxAttitudeHoldRateRadPerSec` clamp with a braking-distance limit, where the commanded rate becomes the smallest of `theta / AttitudeHoldTimeConstantSeconds`, `sqrt(2 * alpha_max * theta)`, and a civility ceiling of 45 °/s (the player's own full-stick rate, on the principle that assist should never slew faster than the player can command by hand). `alpha_max` is the craft's genuinely available torque on that axis (wheels + gimbal at current throttle + RCS only when RCS is enabled) divided by its moment of inertia — so a strong craft may slew fast because it can brake, and a weak one is held back because it cannot. Note that because `alpha_max` counts only the sources enabled that step, a craft's permitted slew rate changes when the player toggles RCS; that is deliberate, so the limit never promises braking the craft cannot perform. With assist off, the behaviour is unchanged and an uncommanded axis still produces exactly zero torque, so an aerodynamic departure is still free to build.
+
 Demanded torque is `I · ω_error / responseTime`. Gimballed engines supply it first, but only while
 firing: gimbal capacity is zero at zero throttle, so cutting the engine restores the pre-gimbal
 behaviour exactly, and it covers pitch and yaw only (roll is zero across the stock corpus:

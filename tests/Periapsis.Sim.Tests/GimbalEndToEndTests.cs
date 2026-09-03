@@ -148,8 +148,10 @@ public class GimbalEndToEndTests
         // Assert while the rate error is still large. The deflection is proportional to the
         // remaining error, so it decays as the craft spins up toward the commanded rate — sampling
         // seconds later measures a craft that has already got what it asked for, not a broken
-        // gimbal. 0.4 s in, the error has barely moved (the controller's time constant is 2 s).
-        Fly(session, throttle: 1.0, pitchRate: 0.1, steps: 8);
+        // gimbal. With tau = 0.25 s (from plan 026), the craft converges 8× faster than before
+        // (tau was 2.0 s). Re-derived: 0.4 s / 8 ≈ 0.05 s = 1 step, but use 2 steps (0.1 s)
+        // for measurable rotation. The error is still large enough at 0.1 s for a meaningful test.
+        Fly(session, throttle: 1.0, pitchRate: 0.1, steps: 2);
         Assert.True(
             session.AttitudeDynamicsActive,
             "attitude dynamics never engaged, so this fixture cannot say anything about torque");
@@ -168,10 +170,12 @@ public class GimbalEndToEndTests
             System.Math.Abs(vessel.GimbalPitchRadians) <= 5.0 * System.Math.PI / 180.0 + 1e-9,
             $"deflection {vessel.GimbalPitchRadians:F5} rad exceeds the part's 5 degree cone");
 
-        // And it actually rotated, by about as much as that torque implies: the gimbal produces
-        // ~417 N·m on this fixture's ~8.35e3 kg·m², so alpha is ~0.05 rad/s² and 0.4 s of it is
-        // ~4e-3 rad. The threshold sits well below that and far above the engine-shut case in the
-        // next test, which must be indistinguishable from zero.
+        // And it actually rotated: demand = I × omega / tau = 8350 × 0.1 / 0.25 = 3340 N·m
+        // (previously 417 N·m at tau = 2.0, from plan 026's 8× increase). That is still well inside
+        // the gimbal's ~70 kN·m capacity, so it supplies the whole demand, giving
+        // alpha = 3340 / 8350 ≈ 0.4 rad/s², and 0.1 s of acceleration gives ~2e-3 rad rotation.
+        // The threshold sits well below that and far above the engine-shut case in the next test,
+        // which must be indistinguishable from zero.
         var after = session.EffectiveAttitude.Rotate(Vec3.UnitZ);
         var turned = System.Math.Acos(System.Math.Clamp(Vec3.Dot(before.Normalized, after.Normalized), -1, 1));
         Assert.True(
@@ -209,12 +213,14 @@ public class GimbalEndToEndTests
     {
         // The sign, at session level. The first implementation of the deflection derivation took a
         // magnitude, so both commands deflected the nozzle the same way; a one-sided test passed.
+        // Re-derived for plan 026: tau = 0.25 s (8× faster), so sampling point reduced from 0.4 s
+        // (steps: 8) to 0.1 s (steps: 2) using the same derivation as ThrottledPitchCommandDeflectsTheNozzleAndTurnsTheCraft.
         var up = Session();
-        Fly(up, throttle: 1.0, pitchRate: 0.1, steps: 8);
+        Fly(up, throttle: 1.0, pitchRate: 0.1, steps: 2);
         var upDeflection = up.CaptureFrame().Vessels[DemoFreePlaySession.PrimaryVesselIndex].GimbalPitchRadians;
 
         var down = Session();
-        Fly(down, throttle: 1.0, pitchRate: -0.1, steps: 8);
+        Fly(down, throttle: 1.0, pitchRate: -0.1, steps: 2);
         var downDeflection = down.CaptureFrame().Vessels[DemoFreePlaySession.PrimaryVesselIndex].GimbalPitchRadians;
 
         Assert.True(System.Math.Abs(upDeflection) > 1e-6, "no deflection for a nose-up command");

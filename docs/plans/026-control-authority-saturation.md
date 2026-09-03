@@ -108,6 +108,32 @@ commanded rate exists. So capacity computation moves ahead of the attitude-hold 
 hold loop and the existing saturation clamp read the same figures — one source, so they cannot
 disagree. This is the plan's only structural change and its main review risk.
 
+**Correction, made during implementation: it was three constants, not two.** Landing the two
+changes above and then measuring showed the defect still standing, one constant further out. With
+the flat clamp gone and the inner loop stiffened, the binding term became
+`theta / AttitudeHoldTimeConstantSeconds` at its existing 3.0 s, so demand was
+`I * theta / (3.0 * 0.25)` — an angular acceleration fixed by constants alone, with the saturation
+comparison still never reached. The 2,000 kg*m2 pod at a 45 degree error asked for **2094 N*m of its
+5000 N*m, and doubling its wheels changed that figure not at all**. 42 % is better than the 5 %
+measured before and it is the same defect.
+
+The braking term did not cover it, and the reason is worth stating because this plan's Solution
+asserted the opposite. The braking limit and the proportional term cross at
+`theta = 2 * alpha_max * tau_attitude^2`; at 3.0 s that crossover sits at 45 rad for an ordinary
+pod — beyond any attitude error that exists — so the braking term never bound anything and the
+sentence above claiming it "governs away from the target" was true only in principle. Shortening
+`AttitudeHoldTimeConstantSeconds` from 3.0 s to **1.0 s** is what moves the crossover inside the
+useful range. 1.0 s is four times the inner loop's constant, which preserves the cascade separation
+that was this constant's whole reason for being slow, and it makes the linear term equal the 45 deg/s
+ceiling at exactly a 45 degree error.
+
+After the change the pod saturates its wheels at a 45 degree error — 5000 N*m of 5000, against 250
+before — and doubling its wheels raises commanded torque to 6283 N*m.
+
+This is also the plan's own method working as intended: the defect was found by the acceptance test
+this plan specified ("stronger wheels turn the craft harder"), not by reading the diff. The
+diagnosis was incomplete and the acceptance criterion caught it.
+
 **What deliberately does not change.**
 
 - The blend order (gimbal, then wheels, then RCS) and every capacity formula in it.
@@ -122,7 +148,7 @@ disagree. This is the plan's only structural change and its main review risk.
 
 | File | Change | Rationale |
 |------|--------|-----------|
-| `sim/Physics/FlightControls.cs` | Modify | `DefaultResponseTimeSeconds` 2.0 → 0.25; replace `MaxAttitudeHoldRateRadPerSec` with the braking-distance limit and a full-stick ceiling; hoist per-axis capacity above the hold block |
+| `sim/Physics/FlightControls.cs` | Modify | `DefaultResponseTimeSeconds` 2.0 → 0.25; replace `MaxAttitudeHoldRateRadPerSec` with the braking-distance limit and a full-stick ceiling; hoist per-axis capacity above the hold block; **and `AttitudeHoldTimeConstantSeconds` 3.0 → 1.0, added during implementation — see the correction in Solution** |
 | `tests/Periapsis.Sim.Tests/ControlAuthorityTests.cs` | Modify | Add the capacity-reach and scaling properties below |
 | `tests/Periapsis.Sim.Tests/GimbalAuthorityTests.cs` | Modify | Several cases compute expected demand from `t = 2 s`; the arithmetic in the *comments and setup* changes. Assertions about behaviour must not |
 | `tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` | Modify | Samples "while the rate error is still large" on the stated grounds that "the controller's time constant is 2 s". At 0.25 s the craft reaches the commanded rate roughly eight times sooner, so the sampling point needs re-deriving |

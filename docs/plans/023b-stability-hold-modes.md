@@ -36,6 +36,15 @@ on player request ("remove the dots") and all seven markers still build behind i
 in, re-enable the marker set — the flag's own comment records that it is "a default, not a deletion",
 for this.
 
+**6. 023b depends on 026 because the present gains are feeble.** The outer hold loop and rate converter
+presently cap angular acceleration at 0.125 rad/s² independent of the craft's actual torque
+(`docs/09-simulation-core.md` §1.4.5, correction paragraph). Any hold mode built on top of those gains
+would feel equally feeble, and the mode selector would take the blame for a defect that is not in it.
+026 measures that defect and fixes the gains. The cascade this plan proposed to build — attitude error
+to rate command — **already exists** and landed early inside 024's branch (`FlightControls.ControlTorque`
+runs angle-outer / rate-inner whenever `holdAttitude` is set). 023b's job is therefore to supply a
+*different* hold attitude per mode, not to build the loop.
+
 ## Goal
 
 `T` still turns stability assist on and off. While it is on, the player picks *what* to
