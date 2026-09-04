@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using Periapsis.Data.Config;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.Vessel;
@@ -64,10 +66,11 @@ public sealed class World
         ResourceInventory? inventory = null,
         IReadOnlyList<string>? partNames = null,
         string? sit = null,
-        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
+        Quat? attitude = null)
     {
         Guard.ThrowIfNull(vessel);
-        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts));
+        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude));
     }
 
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
@@ -90,6 +93,15 @@ public sealed class World
         _vessels[index] = entry with { Inventory = inventory };
     }
 
+    /// <summary>Store the live body-frame attitude on a vessel (used at dock merge).</summary>
+    public void SetAttitude(int index, Quat attitude)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { Attitude = attitude };
+    }
+
     /// <summary>
     /// Set shared mission clock (e.g. after multi-burn rails execute that advances vessel UT).
     /// Does not re-propagate vessels.
@@ -107,7 +119,7 @@ public sealed class World
     /// Keplerian propagation each tick. Each vessel UT is set to the shared UT.
     /// </summary>
     public void AdvanceRails(double deltaTime, double maxStep) =>
-        AdvanceRailsCore(deltaTime, maxStep, skipVesselIndex: null);
+        AdvanceRailsCore(deltaTime, maxStep, skip: null);
 
     /// <summary>
     /// Same as <see cref="AdvanceRails"/> but leaves vessel <paramref name="skipVesselIndex"/>
@@ -118,10 +130,21 @@ public sealed class World
     {
         if (skipVesselIndex < 0 || skipVesselIndex >= _vessels.Count)
             throw new ArgumentOutOfRangeException(nameof(skipVesselIndex));
-        AdvanceRailsCore(deltaTime, maxStep, skipVesselIndex);
+        AdvanceRailsCore(deltaTime, maxStep, new HashSet<int> { skipVesselIndex });
     }
 
-    private void AdvanceRailsCore(double deltaTime, double maxStep, int? skipVesselIndex)
+    /// <summary>
+    /// Advance rails for every vessel whose index is not in <paramref name="skip"/>.
+    /// Unpacked physics vessels belong in <paramref name="skip"/> so they are not Kepler-stepped
+    /// on top of the integrator.
+    /// </summary>
+    public void AdvanceRailsSkipping(HashSet<int> skip, double deltaTime, double maxStep)
+    {
+        Guard.ThrowIfNull(skip);
+        AdvanceRailsCore(deltaTime, maxStep, skip);
+    }
+
+    private void AdvanceRailsCore(double deltaTime, double maxStep, HashSet<int>? skip)
     {
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
@@ -137,7 +160,7 @@ public sealed class World
 
         for (var i = 0; i < _vessels.Count; i++)
         {
-            if (skipVesselIndex is int skip && i == skip)
+            if (skip is not null && skip.Contains(i))
                 continue;
 
             var entry = _vessels[i];
@@ -246,7 +269,8 @@ public sealed class World
 
     /// <summary>
     /// Dock capture (bookkeeping): if proximity allows, merge inventories onto A, remove B,
-    /// keep <b>A's</b> orbital state (aligned to world UT). No momentum-weighted re-elementise.
+    /// rebase B's parts into A's assembly at the facing ports (so the target stays visible
+    /// as attached geometry), and keep A's velocity. Origin shifts to the combined CoM.
     /// </summary>
     public DockResult TryDock(
         int vesselIndexA,
@@ -268,10 +292,10 @@ public sealed class World
             return DockResult.Fail("vessels must share the same dominant body");
 
         var mu = FindMu(a.Vessel.DominantBodyId);
-        var aAligned = AlignToUt(a.Vessel, UniversalTime);
-        var bAligned = AlignToUt(b.Vessel, UniversalTime);
-
-        var prox = DockingProximity.Evaluate(aAligned, bAligned, mu, maxDistance, maxRelSpeed);
+        // Use the committed rails state as it is. AlignToUt Kepler-propagates a vessel whose
+        // UT is behind the world clock; physics vessels are written back each step and that
+        // extra Kepler step threw the proximity check off the magnet/collision geometry.
+        var prox = DockingProximity.Evaluate(a.Vessel, b.Vessel, mu, maxDistance, maxRelSpeed);
         if (!prox.CanDock)
         {
             if (!prox.WithinDistance)
@@ -279,10 +303,18 @@ public sealed class World
             return DockResult.Fail($"relative speed too high (relSpeed={prox.RelSpeed}, max={maxRelSpeed})");
         }
 
+        var stateA = a.Vessel.RelativeState(mu);
+        var stateB = b.Vessel.RelativeState(mu);
+        var attA = a.Attitude ?? Quat.Identity;
+        var attB = b.Attitude ?? Quat.Identity;
+
         var merged = MergeInventories(a.Inventory, b.Inventory);
         var partNames = MergePartNames(a.PartNames, b.PartNames);
-        var asmParts = MergeAssemblyParts(a.AssemblyParts, b.AssemblyParts);
-        var survivor = new WorldVessel(aAligned, merged, partNames, a.Sit ?? b.Sit, asmParts);
+        var asmParts = DockingMagnet.MergeTargetIntoHost(
+            a.AssemblyParts, attA, stateA.Position,
+            b.AssemblyParts, attB, stateB.Position);
+        var railsA = ShiftRailsToCombinedCom(a.Vessel, a.AssemblyParts, asmParts, attA, mu);
+        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -593,20 +625,40 @@ public sealed class World
     }
 
     /// <summary>
-    /// Merge assembly parts: A then B appended (no frame alignment — dock concat is dumb).
+    /// Move the survivor's rails origin to the merged assembly CoM so render-rebase
+    /// does not slide the host craft when the target is attached.
     /// </summary>
-    private static IReadOnlyList<CraftAssemblyPart>? MergeAssemblyParts(
-        IReadOnlyList<CraftAssemblyPart>? a,
-        IReadOnlyList<CraftAssemblyPart>? b)
+    private static RailsVessel ShiftRailsToCombinedCom(
+        RailsVessel vessel,
+        IReadOnlyList<CraftAssemblyPart>? hostParts,
+        IReadOnlyList<CraftAssemblyPart>? mergedParts,
+        Quat attitude,
+        double mu)
     {
-        if (a is null || a.Count == 0)
-            return b;
-        if (b is null || b.Count == 0)
-            return a;
-        var list = new List<CraftAssemblyPart>(a.Count + b.Count);
-        list.AddRange(a);
-        list.AddRange(b);
-        return list;
+        if (hostParts is null || hostParts.Count == 0 ||
+            mergedParts is null || mergedParts.Count == 0)
+            return vessel;
+
+        var oldCom = CraftAssembly.ComputeCom(hostParts);
+        var newCom = CraftAssembly.ComputeCom(mergedParts);
+        var deltaAsm = newCom - oldCom;
+        if (deltaAsm.SqrMagnitude < 1e-18)
+            return vessel;
+
+        var deltaBody = CraftAssembly.AssemblyToBodyPosition(deltaAsm);
+        var state = vessel.RelativeState(mu);
+        var newPos = state.Position + attitude.Rotate(deltaBody);
+        try
+        {
+            var el = TwoBody.ElementsFromState(
+                mu, new StateVector(newPos, state.Velocity),
+                epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+            return new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, vessel.Name);
+        }
+        catch (ArgumentException)
+        {
+            return vessel;
+        }
     }
 
     private static (IReadOnlyList<string>? A, IReadOnlyList<string>? B) SplitPartNames(
@@ -694,7 +746,8 @@ public readonly record struct WorldVessel(
     ResourceInventory? Inventory,
     IReadOnlyList<string>? PartNames = null,
     string? Sit = null,
-    IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null);
+    IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null,
+    Quat? Attitude = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

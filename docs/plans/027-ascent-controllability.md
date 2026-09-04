@@ -295,3 +295,7 @@ performance now depends on it.
 **This is its own piece of work**, not 027's: it needs the hydrostatic relation integrated against
 the install's real temperature curve (`AtmosphereReader` already decodes it, and `StockAtmosphere`
 deliberately does not consult it for density), and it needs `Q-16-pressure-model` answered first.
+
+**Block 3b declined, 2026-09-04.** The player flew the 3a climb and judged the 14° walk already
+fixed by the aero-frame correction; shortening `AttitudeHoldTimeConstantSeconds` was dropped.
+The constant stays **1.0 s**. Drift under load remains acceptable; stick authority is unchanged.

@@ -658,9 +658,12 @@ public sealed class FlightSession
                 var reactionWheelTorque_Captured = Vec3.Zero;
                 var gimbalTorque_Captured = Vec3.Zero;
                 var rcsTorque_Captured = Vec3.Zero;
+                var rcsTranslationAccel = Vec3.Zero;
                 if (controls is { } c)
                 {
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
+                    var translation = FlightControls.TranslationForce(
+                        c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
                     if (useRealCapacity)
                     {
                         // Recomputed per sub-step: the rate error shrinks as the vessel spins up, so
@@ -687,21 +690,29 @@ public sealed class FlightSession
                         gimbalTorque_Captured = result.GimbalTorque;
                         rcsTorque_Captured = result.RcsTorque;
 
-                        // RCS burns monopropellant for the torque it just produced. If the tank is
-                        // dry the drain returns nothing and, with no wheels, so does the torque —
-                        // the vessel simply stops responding, which is the intended behaviour.
-                        if (result.RcsPropellantMassFlowKgPerSec > 0 && result.RcsResourceName is { } resource)
+                        // Torque and translation share the same RCS parts. Sum the mass flows
+                        // (plan 023c documented simplification) and scale both if the tank is short.
+                        var rcsFlow = result.RcsPropellantMassFlowKgPerSec + translation.MassFlowKgPerSec;
+                        var rcsName = result.RcsResourceName ?? translation.ResourceName;
+                        var rcsScale = 1.0;
+                        if (rcsFlow > 0 && rcsName is { } resource)
                         {
-                            var (drained, torqueScale) = DrainRcsPropellant(
-                                inv, resource, result.RcsPropellantMassFlowKgPerSec * dt, flowMode);
+                            var (drained, scale) = DrainRcsPropellant(
+                                inv, resource, rcsFlow * dt, flowMode);
                             inv = drained;
-                            if (torqueScale < 1.0)
-                                controlTorque *= torqueScale;
+                            rcsScale = scale;
+                            if (rcsScale < 1.0)
+                                controlTorque *= rcsScale;
                         }
+
+                        if (phys.Mass > 0)
+                            rcsTranslationAccel = translation.WorldForce * (rcsScale / phys.Mass);
                     }
                     else
                     {
                         controlTorque = FlightControls.ControlTorque(c, currentAttitude, controlGain);
+                        if (phys.Mass > 0)
+                            rcsTranslationAccel = translation.WorldForce / phys.Mass;
                     }
                 }
 
@@ -710,7 +721,7 @@ public sealed class FlightSession
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
-                    gimbalPitch, gimbalYaw);
+                    gimbalPitch, gimbalYaw, rcsTranslationAccel);
 
                 // Capture the separated control torque components (body frame)
                 lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;

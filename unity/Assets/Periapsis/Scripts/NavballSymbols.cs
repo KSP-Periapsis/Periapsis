@@ -28,6 +28,7 @@ namespace Periapsis.UnityIntegration
             AntiNormal,
             RadialOut,
             RadialIn,
+            Target,
         }
 
         // 023a's marker tints, kept so shape and brightness reinforce each other.
@@ -37,6 +38,7 @@ namespace Periapsis.UnityIntegration
         public static readonly Color AntiNormalTint = new Color(0.35f, 0.6f, 1f);
         public static readonly Color RadialOutTint = new Color(1f, 0.3f, 1f);
         public static readonly Color RadialInTint = new Color(1f, 0.3f, 1f);
+        public static readonly Color TargetTint = new Color(1f, 0.85f, 0.2f);
 
         private const int TexSize = 96;
         private const float Radius = 34f;
@@ -52,7 +54,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private const float Stroke = 11f;
 
-        private static readonly Texture2D[] _cache = new Texture2D[6];
+        private static readonly Texture2D[] _cache = new Texture2D[7];
 
         /// <summary>The glyph for one direction, tinted and cached.</summary>
         public static Texture2D Get(Symbol symbol)
@@ -76,6 +78,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.AntiNormal: return "hold anti-normal";
                 case Symbol.RadialOut: return "hold radial out";
                 case Symbol.RadialIn: return "hold radial in";
+                case Symbol.Target: return "hold target";
                 default: return "hold";
             }
         }
@@ -116,6 +119,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.AntiNormal: return AntiNormalTint;
                 case Symbol.RadialOut: return RadialOutTint;
                 case Symbol.RadialIn: return RadialInTint;
+                case Symbol.Target: return TargetTint;
                 default: return Color.white;
             }
         }
@@ -169,6 +173,12 @@ namespace Periapsis.UnityIntegration
                 {
                     var d = Mathf.Abs(dx) + Mathf.Abs(dy);
                     return Mathf.Clamp01(half - Mathf.Abs(d - Radius) + 0.5f);
+                }
+
+                case Symbol.Target:
+                {
+                    var d = Mathf.Sqrt(dx * dx + dy * dy);
+                    return Mathf.Clamp01(Radius * 0.55f - d + 0.5f);
                 }
 
                 default:

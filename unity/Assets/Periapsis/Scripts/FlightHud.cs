@@ -30,7 +30,10 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _assistText;
         private TextMeshProUGUI _viewModeText;
         private TextMeshProUGUI _warpText;
+        private TextMeshProUGUI _dockingText;
         private Image _fuelBarImage;
+        private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button> _holdModeButtons =
+            new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button>();
         private Transform _stageStackContainer;
         private GameObject _stabilityHoldPanel;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage> _holdModeButtonIcons =
@@ -150,6 +153,27 @@ namespace Periapsis.UnityIntegration
             // Update warp
             var warpLabel = TimeWarp.AllowsPhysics(_host.timeScale) ? "" : " rails";
             _warpText.text = string.Format("warp {0:F0}x{1}", _host.timeScale, warpLabel);
+
+            if (_dockingText != null)
+            {
+                if (snapshot.Value.TargetDistanceMetres.HasValue)
+                {
+                    var dir = snapshot.Value.TargetDirectionBodyFrame ?? Periapsis.Sim.Math.Vec3.Zero;
+                    var can = snapshot.Value.CanDock ? "  dock" : "";
+                    var fail = _host.Session != null && !string.IsNullOrEmpty(_host.Session.LastDockFailureReason)
+                        ? "  " + _host.Session.LastDockFailureReason
+                        : "";
+                    _dockingText.text = string.Format(
+                        "tgt {0:F0} m  {1:F1} m/s  F{2:+0.0;-0.0} R{3:+0.0;-0.0} U{4:+0.0;-0.0}{5}{6}",
+                        snapshot.Value.TargetDistanceMetres.Value,
+                        snapshot.Value.TargetRelativeSpeedMetresPerSecond ?? 0.0,
+                        dir.Z, dir.X, dir.Y, can, fail);
+                }
+                else
+                {
+                    _dockingText.text = "tgt —";
+                }
+            }
 
             // Update fuel bar
             var fuelFraction = System.Math.Max(0.0, System.Math.Min(1.0, snapshot.Value.CurrentStageFuelFraction));
@@ -357,7 +381,60 @@ namespace Periapsis.UnityIntegration
             _warpText = CreateTextLabel(rightPanelGo.transform, "WarpLabel", "", 11f,
                 new Vector2(1f, 0f), new Vector2(-10f, 75f), Color.white);
 
+            _dockingText = CreateTextLabel(rightPanelGo.transform, "DockingLabel", "", 11f,
+                new Vector2(1f, 1f), new Vector2(-10f, -110f), Color.white);
+
+            AddDockingButton(rightPanelGo.transform, "orbit pair", new Vector2(-330f, 10f), OrbitPairClicked);
+            AddDockingButton(rightPanelGo.transform, "place target", new Vector2(-220f, 10f), PlaceTargetClicked);
+            AddDockingButton(rightPanelGo.transform, "dock", new Vector2(-110f, 10f), DockClicked);
+
             _lastStageBlockCount = -1;
+        }
+
+        private void AddDockingButton(Transform parent, string label, Vector2 anchoredPos, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject(label);
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(1f, 0f);
+            rect.anchoredPosition = anchoredPos;
+            rect.sizeDelta = new Vector2(100f, 22f);
+
+            var img = go.AddComponent<Image>();
+            img.color = new Color(0.2f, 0.2f, 0.2f, 0.9f);
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = img;
+            button.onClick.AddListener(onClick);
+
+            var text = CreateTextLabel(go.transform, "Label", label, 11f,
+                new Vector2(0.5f, 0.5f), Vector2.zero, Color.white);
+            var textRect = text.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+            text.alignment = TextAlignmentOptions.Center;
+            text.raycastTarget = false;
+        }
+
+        private void PlaceTargetClicked()
+        {
+            if (_host?.Session != null)
+                _host.Session.SpawnDockingTarget();
+        }
+
+        private void OrbitPairClicked()
+        {
+            if (_host != null)
+                _host.SpawnOrbitalDockingPair();
+        }
+
+        private void DockClicked()
+        {
+            if (_host?.Session != null)
+                _host.Session.TryDockWithTarget();
         }
 
         private void BuildStabilityHoldPanel(Transform parent)
@@ -421,10 +498,9 @@ namespace Periapsis.UnityIntegration
             AddHoldModeButton(_stabilityHoldPanel.transform, "hold radial in",
                 Periapsis.Sim.Physics.StabilityHoldMode.RadialIn, ButtonHeightPx, NavballSymbols.Symbol.RadialIn);
 
-            // Reserved inert buttons (for Target, AntiTarget, Manoeuvre)
-            AddHoldModeButton(_stabilityHoldPanel.transform, "(target)",
-                Periapsis.Sim.Physics.StabilityHoldMode.Target, ButtonHeightPx);
-            AddHoldModeButton(_stabilityHoldPanel.transform, "(anti-target)",
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold target",
+                Periapsis.Sim.Physics.StabilityHoldMode.Target, ButtonHeightPx, NavballSymbols.Symbol.Target);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold anti-target",
                 Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget, ButtonHeightPx);
             AddHoldModeButton(_stabilityHoldPanel.transform, "(manoeuvre)",
                 Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre, ButtonHeightPx);
@@ -454,13 +530,11 @@ namespace Periapsis.UnityIntegration
             button.targetGraphic = img;
             button.onClick.AddListener(delegate { SetHoldMode(mode); });
 
-            // The three reserved modes are inert, not merely greyed. Without this they stay
-            // clickable: the click sets Target (say), the resolver declines it and falls back to
-            // hold-current bookkeeping, and the player has silently left "assist" for a mode that
-            // does nothing and cannot be told apart from one that does. 023c/023d make these live
-            // by supplying their vectors, at which point this guard goes.
-            if (mode >= Periapsis.Sim.Physics.StabilityHoldMode.Target)
+            // Manoeuvre stays inert until 023d supplies a burn direction. Target / anti-target
+            // become clickable once a target vessel exists (RefreshStabilityHoldPanel).
+            if (mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre)
                 button.interactable = false;
+            _holdModeButtons[mode] = button;
 
             var le = go.AddComponent<LayoutElement>();
             le.preferredHeight = height;
@@ -544,12 +618,21 @@ namespace Periapsis.UnityIntegration
                 bool isActive = mode == activeMode;
 
                 // Determine if button should be greyed out
+                bool hasTarget = snapshot.TargetDistanceMetres.HasValue;
+                bool isTargetMode = mode == Periapsis.Sim.Physics.StabilityHoldMode.Target ||
+                                    mode == Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget;
                 bool isDirectional = mode != Periapsis.Sim.Physics.StabilityHoldMode.Current &&
                                      mode < Periapsis.Sim.Physics.StabilityHoldMode.Target;
-                bool isReserved = mode >= Periapsis.Sim.Physics.StabilityHoldMode.Target;
+                bool isReserved = mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre ||
+                                  (isTargetMode && !hasTarget);
                 bool shouldBeGreyed = !assistOn && !isActive;  // Dim when assist off, except active mode
-                shouldBeGreyed = shouldBeGreyed || (isDirectional && !directionalAvailable);  // Grey directional when unavailable
-                shouldBeGreyed = shouldBeGreyed || isReserved;  // Always grey reserved modes
+                shouldBeGreyed = shouldBeGreyed || (isDirectional && !directionalAvailable);
+                shouldBeGreyed = shouldBeGreyed || isReserved;
+
+                Button modeButton;
+                if (_holdModeButtons.TryGetValue(mode, out modeButton) &&
+                    mode != Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre)
+                    modeButton.interactable = !isReserved;
 
                 // Set the tint based on button state
                 if (shouldBeGreyed)

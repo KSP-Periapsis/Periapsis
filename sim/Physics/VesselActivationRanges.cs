@@ -1,0 +1,70 @@
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Physics;
+
+/// <summary>
+/// Stock <c>VesselRanges</c> orbit-row distances (docs/09 §1.4.7) and a bounding-sphere
+/// collision used while more than one vessel is unpacked. Not part colliders.
+/// </summary>
+public static class VesselActivationRanges
+{
+    /// <summary>Orbit <c>unpack</c>: load a nearby vessel off rails.</summary>
+    public const double OrbitUnpackMetres = 200.0;
+
+    /// <summary>Orbit <c>pack</c>: return it to rails. Hysteresis above unpack.</summary>
+    public const double OrbitPackMetres = 350.0;
+
+    /// <summary>Soft bounce — docking should not look like billiards.</summary>
+    public const double Restitution = 0.15;
+
+    public static double CollisionRadius(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (parts is null || parts.Count == 0)
+            return 1.5;
+
+        var com = CraftAssembly.ComputeCom(parts);
+        var max = 0.0;
+        foreach (var p in parts)
+        {
+            var d = (p.LocalPose.Position - com).Magnitude + (p.AftExtentBelowOrigin ?? 0.0);
+            if (d > max)
+                max = d;
+        }
+
+        return max < 1.0 ? 1.0 : max;
+    }
+
+    /// <summary>
+    /// Separate two overlapping bounding spheres and bounce the closing speed.
+    /// </summary>
+    public static void ResolveSphereCollision(
+        ref PhysicsState a,
+        ref PhysicsState b,
+        double radiusA,
+        double radiusB)
+    {
+        var delta = b.Position - a.Position;
+        var dist = delta.Magnitude;
+        var minDist = radiusA + radiusB;
+        if (dist >= minDist)
+            return;
+
+        var n = dist > 1e-9 ? delta / dist : Vec3.UnitX;
+        var overlap = minDist - dist;
+        var massA = a.Mass > 0 ? a.Mass : 1.0;
+        var massB = b.Mass > 0 ? b.Mass : 1.0;
+        var invMassSum = 1.0 / massA + 1.0 / massB;
+
+        a = a with { Position = a.Position - n * (overlap * (1.0 / massA) / invMassSum) };
+        b = b with { Position = b.Position + n * (overlap * (1.0 / massB) / invMassSum) };
+
+        var closing = Vec3.Dot(b.Velocity - a.Velocity, n);
+        if (closing >= 0)
+            return;
+
+        var impulse = -(1.0 + Restitution) * closing / invMassSum;
+        a = a with { Velocity = a.Velocity - n * (impulse / massA) };
+        b = b with { Velocity = b.Velocity + n * (impulse / massB) };
+    }
+}

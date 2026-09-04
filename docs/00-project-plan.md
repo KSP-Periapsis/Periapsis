@@ -442,7 +442,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 - [x] **Functional surface specified** — flight HUD, map, editor catalogue (`category` literals inventoried),
       craft fixtures (26 VAB + 33 SPH), explicit non-reproduction: `10` §1.6, §2.5.
 - [ ] Deliberately **not** a reproduction — function, not appearance — *implementation*.
-- [ ] Flight HUD: navball, altimeter, staging, resources.
+- [x]/[ ] Flight HUD: navball, altimeter, staging, resources. **023a–023c implemented** (navball,
+      hold modes, craft target, translation RCS, bookkeeping dock with port snap). Manoeuvre nodes
+      and intercept planning remain `023d`/`023e`.
 - [ ] Map view and manoeuvre editing.
 - [ ] Editor (VAB/SPH equivalent): catalogue, attachment, symmetry, staging.
 

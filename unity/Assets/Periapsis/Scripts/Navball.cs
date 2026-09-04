@@ -224,6 +224,7 @@ namespace Periapsis.UnityIntegration
         private Transform _radialInMarker;
         private Transform _normalMarker;
         private Transform _antiNormalMarker;
+        private Transform _targetMarker;
         /// <summary>
         /// Last non-degenerate DISPLAY rotation. A degenerate snapshot must hold the ball
         /// AND the markers where they were: this method does not write the ball's rotation in that
@@ -413,8 +414,15 @@ namespace Periapsis.UnityIntegration
             // makes a marker for it permanently dead centre and carrying no information. A fixed
             // screen-space reticle does that job instead - see BuildNoseReticle.
 
-            // TargetDirection / ManoeuvreDirection are reserved for 023c/023d and always null in
-            // this plan (see FlightHudSnapshot.NavReference doc comment) — not rendered here.
+            if (frame.TargetDirection.HasValue && _targetMarker != null)
+            {
+                _targetMarker.gameObject.SetActive(true);
+                PlaceMarker(_targetMarker, frame.TargetDirection.Value, frame, displayRotation);
+            }
+            else if (_targetMarker != null)
+            {
+                _targetMarker.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>
@@ -790,6 +798,8 @@ namespace Periapsis.UnityIntegration
             _radialInMarker = CreateMarker("MarkerRadialIn", NavballSymbols.Get(NavballSymbols.Symbol.RadialIn));
             _normalMarker = CreateMarker("MarkerNormal", NavballSymbols.Get(NavballSymbols.Symbol.Normal));
             _antiNormalMarker = CreateMarker("MarkerAntiNormal", NavballSymbols.Get(NavballSymbols.Symbol.AntiNormal));
+            _targetMarker = CreateMarker("MarkerTarget", NavballSymbols.Get(NavballSymbols.Symbol.Target));
+            _targetMarker.gameObject.SetActive(false);
 
             // No vessel-forward marker: see PositionMarkers. The nose is always dead centre.
         }

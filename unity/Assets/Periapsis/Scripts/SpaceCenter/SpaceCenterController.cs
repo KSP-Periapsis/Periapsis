@@ -506,6 +506,14 @@ namespace Periapsis.UnityIntegration
         private void OnPadClicked()
         {
             _ui?.HideNoCraftMessage();
+            // A live flight was parked at the hub (ESC → Return to Space Center). Clicking
+            // the pad resumes it rather than opening the picker, which would replace it.
+            if (_host != null && _host.Session != null && _host.Session.VesselCount > 0)
+            {
+                _host.ResumeFlightFromHub();
+                return;
+            }
+
             var picker = GetComponent<CraftPickerUI>();
             if (picker != null)
                 picker.Show();

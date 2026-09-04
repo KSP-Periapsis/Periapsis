@@ -106,7 +106,7 @@ public sealed class StabilityHoldTests
     }
 
     [Fact]
-    public void Target_mode_is_reserved_and_declines()
+    public void Target_mode_declines_without_a_vector()
     {
         var frame = BuildTestFrame();
         var result = StabilityHold.TryResolve(StabilityHoldMode.Target, frame, true, progradeDefined: true, Quat.Identity);
@@ -114,7 +114,19 @@ public sealed class StabilityHoldTests
     }
 
     [Fact]
-    public void AntiTarget_mode_is_reserved_and_declines()
+    public void Target_mode_holds_a_supplied_direction()
+    {
+        var frame = BuildTestFrame();
+        var target = new Vec3(1, 0, 0);
+        var result = StabilityHold.TryResolve(
+            StabilityHoldMode.Target, frame, true, progradeDefined: true, Quat.Identity, target);
+        Assert.NotNull(result);
+        var forward = result.Value.Rotate(Vec3.UnitZ);
+        Assert.True(Vec3.Dot(forward.Normalized, target.Normalized) > 0.99);
+    }
+
+    [Fact]
+    public void AntiTarget_mode_declines_without_a_vector()
     {
         var frame = BuildTestFrame();
         var result = StabilityHold.TryResolve(StabilityHoldMode.AntiTarget, frame, true, progradeDefined: true, Quat.Identity);

@@ -262,6 +262,8 @@ namespace Periapsis.UnityIntegration
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
+            if (!string.IsNullOrEmpty(resolvedCraftPath))
+                WorldState.SelectedCraftPath = resolvedCraftPath;
 
             Debug.Log($"[Periapsis] Session created: {Session.VesselCount} vessel(s), " +
                       $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}" +
@@ -459,6 +461,10 @@ namespace Periapsis.UnityIntegration
 
             if (Session == null) return;
 
+            var keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.f5Key.wasPressedThisFrame)
+                SpawnOrbitalDockingPair();
+
             var solarCam = GetComponent<SolarSystemCamera>();
 
             // Frozen hub: do not step (a leftover physics vessel can have UT ahead of
@@ -579,6 +585,9 @@ namespace Periapsis.UnityIntegration
             var keyboard = Keyboard.current;
             if (keyboard == null || Session == null) return;
 
+            if (keyboard.enterKey.wasPressedThisFrame)
+                Session.TryDockWithTarget();
+
             var canBurn = solarCam != null && solarCam.focusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
             var prev = Session.CurrentControls;
             if (!canBurn)
@@ -664,13 +673,34 @@ namespace Periapsis.UnityIntegration
             if (keyboard.f7Key.wasPressedThisFrame)
                 LogTorqueBalance();
 
+            if (keyboard.yKey.wasPressedThisFrame)
+            {
+                if (keyboard.leftShiftKey.isPressed)
+                    Session.ClearTarget();
+                else
+                    Session.CycleTarget();
+            }
+
+            var translateRight = 0.0;
+            if (keyboard.lKey.isPressed) translateRight += 1.0;
+            if (keyboard.jKey.isPressed) translateRight -= 1.0;
+            var translateUp = 0.0;
+            if (keyboard.iKey.isPressed) translateUp += 1.0;
+            if (keyboard.kKey.isPressed) translateUp -= 1.0;
+            var translateForward = 0.0;
+            if (keyboard.hKey.isPressed) translateForward += 1.0;
+            if (keyboard.nKey.isPressed) translateForward -= 1.0;
+
             Session.SetControls(new FlightControls(
                 throttle,
                 prev.Attitude,
                 pitch,
                 yaw,
                 roll,
-                StageRequested: keyboard.spaceKey.wasPressedThisFrame));
+                StageRequested: keyboard.spaceKey.wasPressedThisFrame,
+                TranslateRight: translateRight,
+                TranslateUp: translateUp,
+                TranslateForward: translateForward));
         }
 
         /// <summary>
@@ -1030,6 +1060,7 @@ namespace Periapsis.UnityIntegration
             }
 
             _vesselSpawned = true;
+            WorldState.SelectedCraftPath = path;
             Debug.Log($"[Periapsis] Spawned craft from {path} ({Session.VesselCount} vessel(s))");
             LeaveSpaceCenterForFlight();
 
@@ -1087,6 +1118,118 @@ namespace Periapsis.UnityIntegration
                 Session.SpawnedOnPad = true;
             }
 
+            ExitHubCamera();
+            Debug.Log("[Periapsis] Left Space Center hub mode for Flight");
+        }
+
+        /// <summary>
+        /// Return to the hub without ending the flight: freeze the session, keep every
+        /// vessel, switch the camera to the site. Pad click resumes via
+        /// <see cref="ResumeFlightFromHub"/>.
+        /// </summary>
+        public void ReturnToHubKeepingFlight()
+        {
+            if (Session == null)
+                return;
+
+            Session.Frozen = true;
+            DisplayScale.ClearInterpolation();
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam != null)
+                solarCam.ClearFocus();
+            EnterSpaceCenterMode();
+            Debug.Log("[Periapsis] Returned to Space Center (flight kept)");
+        }
+
+        /// <summary>
+        /// Leave the hub and continue the vessels already in the world. Does not pin
+        /// the craft to the pad — that flag stays whatever the flight last set.
+        /// </summary>
+        public void ResumeFlightFromHub()
+        {
+            if (Session == null || Session.VesselCount <= 0)
+                return;
+
+            WorldState.CurrentMode = WorldMode.Flight;
+            Session.Frozen = false;
+            ExitHubCamera();
+
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam != null)
+                solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+
+            Debug.Log("[Periapsis] Resumed flight from Space Center");
+        }
+
+        /// <summary>
+        /// Wipe the current flight and respawn the last launched craft on the pad.
+        /// </summary>
+        public void RevertToPad()
+        {
+            var path = WorldState.SelectedCraftPath;
+            if (string.IsNullOrEmpty(path))
+            {
+                Debug.LogWarning("[Periapsis] Revert to pad: no craft path recorded for this flight");
+                return;
+            }
+
+            SpawnVesselFromPath(path);
+        }
+
+        /// <summary>
+        /// Developer fixture (F5 / HUD): two copies of dock.craft in a 100 km circular orbit,
+        /// 40 m apart, second already targeted, RCS on.
+        /// </summary>
+        public void SpawnOrbitalDockingPair()
+        {
+            if (Session == null)
+                return;
+            if (_partCatalogue == null)
+            {
+                Debug.LogWarning("[Periapsis] Docking pair: no part catalogue");
+                return;
+            }
+
+            var path = ResolveDockingPairCraftPath();
+            if (string.IsNullOrEmpty(path))
+            {
+                Debug.LogWarning(
+                    "[Periapsis] Docking pair: dock.craft not found under persistentDataPath/Craft " +
+                    "(and no SelectedCraftPath)");
+                return;
+            }
+
+            if (!Session.TrySpawnOrbitalDockingPair(path, _partCatalogue, _resourceDensities))
+            {
+                Debug.LogWarning("[Periapsis] Docking pair: spawn failed for " + path);
+                return;
+            }
+
+            WorldState.SelectedCraftPath = path;
+            WorldState.CurrentMode = WorldMode.Flight;
+            Session.Frozen = false;
+            ExitHubCamera();
+
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam != null)
+                solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+
+            Debug.Log("[Periapsis] Docking pair at 100 km, 40 m apart from " + path);
+        }
+
+        private static string ResolveDockingPairCraftPath()
+        {
+            var dock = System.IO.Path.Combine(Application.persistentDataPath, "Craft", "dock.craft");
+            if (System.IO.File.Exists(dock))
+                return dock;
+            var selected = WorldState.SelectedCraftPath;
+            if (!string.IsNullOrEmpty(selected) && System.IO.File.Exists(selected))
+                return selected;
+            return null;
+        }
+
+        private void ExitHubCamera()
+        {
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam != null)
             {
@@ -1104,8 +1247,6 @@ namespace Periapsis.UnityIntegration
                 if (hubOrbit != null)
                     hubOrbit.enabled = false;
             }
-
-            Debug.Log("[Periapsis] Left Space Center hub mode for Flight");
         }
 
         /// <summary>

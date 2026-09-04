@@ -26,9 +26,22 @@ public readonly record struct FlightHudSnapshot
 
     /// <summary>
     /// Speed relative to the target in m/s, or null when there is no target.
-    /// Reserved for 023c; always null in this block.
     /// </summary>
     public double? TargetRelativeSpeedMetresPerSecond { get; init; }
+
+    /// <summary>Distance to the target in metres, or null when there is no target.</summary>
+    public double? TargetDistanceMetres { get; init; }
+
+    /// <summary>
+    /// Unit direction to the target in the vessel body frame (+X right, +Y up, +Z forward),
+    /// or null when there is no target.
+    /// </summary>
+    public Vec3? TargetDirectionBodyFrame { get; init; }
+
+    /// <summary>
+    /// True when a target is set and the synthetic proximity gate would allow <c>TryDock</c>.
+    /// </summary>
+    public bool CanDock { get; init; }
 
     /// <summary>
     /// Vessel heading in degrees in the active reference frame (0 = frame forward, 90 = frame right).

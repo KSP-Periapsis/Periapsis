@@ -60,12 +60,18 @@ public static class SimPresentationAdapter
                 forward = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitZ), origin);
                 up = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitY), origin);
             }
+            else if (entry.Attitude is Quat stored)
+            {
+                forward = CameraLocalDirection(inertial, stored.Rotate(Vec3.UnitZ), origin);
+                up = CameraLocalDirection(inertial, stored.Rotate(Vec3.UnitY), origin);
+            }
             else
             {
-                // Attitude not yet authoritative on rails point-mass vessels: placeholder axes.
-                // Forward ≈ prograde in camera-local when velocity is available; else +Z.
+                // Rails vessels with no stored attitude: prograde + radial-out. Camera-local +Y
+                // was used for up and mixed frames — switching focus onto a second craft then
+                // showed its belly because "up" was a camera axis, not the orbit radial.
                 forward = PlaceholderForward(world, entry.Vessel, origin);
-                up = new Float3(0f, 1f, 0f);
+                up = PlaceholderRadialUp(world, entry.Vessel, origin);
             }
 
             var gimbalPitch = i == primaryVesselIndex ? primaryGimbalPitchRadians : 0.0;
@@ -215,6 +221,16 @@ public static class SimPresentationAdapter
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation));
         }
         return render;
+    }
+
+    private static Float3 PlaceholderRadialUp(SimWorld world, RailsVessel vessel, Vec3 origin)
+    {
+        world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var centre);
+        var inertial = VesselInertialPosition(world, vessel);
+        var radial = inertial - centre;
+        if (radial.SqrMagnitude < 1e-12)
+            return new Float3(0f, 1f, 0f);
+        return CameraLocalDirection(inertial, radial, origin);
     }
 
     private static Float3 PlaceholderForward(SimWorld world, RailsVessel vessel, Vec3 origin)

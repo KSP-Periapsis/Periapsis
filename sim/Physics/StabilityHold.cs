@@ -31,7 +31,9 @@ public static class StabilityHold
     /// Try to resolve a hold quaternion from the current mode, frame, and vessel orientation.
     /// Declines (returns null) for:
     /// - <see cref="StabilityHoldMode.Current"/> (position-based, not directional)
-    /// - Reserved modes (<see cref="StabilityHoldMode.Target"/>, <see cref="StabilityHoldMode.AntiTarget"/>, <see cref="StabilityHoldMode.Manoeuvre"/>)
+    /// - Reserved modes without a supplied vector (<see cref="StabilityHoldMode.Manoeuvre"/>; also
+    ///   <see cref="StabilityHoldMode.Target"/> / <see cref="StabilityHoldMode.AntiTarget"/> when
+    ///   <paramref name="targetWorldDirection"/> is null)
     /// - Any orbital mode when <paramref name="orbitalBasisDefined"/> is false (undefined basis)
     /// - Prograde/Retrograde when the speed frame is degenerate (velocity near zero)
     /// </summary>
@@ -50,15 +52,23 @@ public static class StabilityHold
         NavReferenceFrame frame,
         bool orbitalBasisDefined,
         bool progradeDefined,
-        Quat vesselOrientation)
+        Quat vesselOrientation,
+        Vec3? targetWorldDirection = null)
     {
         // Modes that never produce a hold.
         if (mode == StabilityHoldMode.Current)
             return null;  // Positional hold is handled by the session's own bookkeeping
 
-        if (mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget ||
-            mode == StabilityHoldMode.Manoeuvre)
-            return null;  // Reserved; vectors not yet supplied
+        if (mode == StabilityHoldMode.Manoeuvre)
+            return null;  // Reserved; 023d supplies the burn direction
+
+        if (mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget)
+        {
+            if (targetWorldDirection is not { } targetDir || targetDir.SqrMagnitude < 1e-18)
+                return null;
+            var targetForward = mode == StabilityHoldMode.AntiTarget ? targetDir * -1.0 : targetDir;
+            return LookAt(targetForward, frame.RadialOut, vesselOrientation);
+        }
 
         // Orbital modes require a defined orbital basis.
         var isOrbitalMode = mode == StabilityHoldMode.Normal || mode == StabilityHoldMode.AntiNormal ||
@@ -111,6 +121,11 @@ public static class StabilityHold
                 return null;  // Should not reach here
         }
 
+        return LookAt(forward, upHint, vesselOrientation);
+    }
+
+    private static Quat LookAt(Vec3 forward, Vec3 upHint, Quat vesselOrientation)
+    {
         // Check for degenerate up hint: if the hint is nearly parallel to forward,
         // LookRotation's fallback would pick an arbitrary axis and roll would jump.
         // Substitute the vessel's current up to hold pitch and yaw only.
@@ -128,7 +143,6 @@ public static class StabilityHold
                 upHint = vesselOrientation.Rotate(Vec3.UnitX);
         }
 
-        // Build and return the quaternion
         return FlightControls.LookRotation(forward, upHint);
     }
 

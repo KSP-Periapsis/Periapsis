@@ -3,6 +3,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Vessel;
 using SimWorld = Periapsis.Sim.World.World;
@@ -137,6 +138,52 @@ public class WorldAssemblyPartsTests
         Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.X, precision: 6);
         Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.Y, precision: 6);
         Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.Z, precision: 6);
+    }
+
+    [Fact]
+    public void TryDock_keeps_target_parts_visible_on_survivor()
+    {
+        var world = MakeWorld();
+        const int bodyId = 2;
+        const double mu = 1e14;
+        var posA = new Vec3(700_000, 0, 0);
+        var vel = new Vec3(0, System.Math.Sqrt(mu / 700_000.0), 0);
+        var posB = posA + new Vec3(0, 0, 2);
+        var elA = TwoBody.ElementsFromState(mu, new StateVector(posA, vel), 0, bodyId);
+        var elB = TwoBody.ElementsFromState(mu, new StateVector(posB, vel), 0, bodyId);
+
+        CraftAssemblyPart[] Stack(string prefix) =>
+        [
+            new CraftAssemblyPart(prefix + ".core", "mk1pod", new Pose(Vec3.Zero, Quat.Identity), 1.0),
+            new CraftAssemblyPart(prefix + ".port", "dockingPort3", new Pose(new Vec3(0, 2, 0), Quat.Identity), 1.0),
+        ];
+
+        var attA = Quat.Identity;
+        var attB = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        world.AddVessel(
+            new RailsVessel(bodyId, elA, 0, "A"),
+            partNames: new[] { "mk1pod", "dockingPort3" },
+            assemblyParts: Stack("host"),
+            attitude: attA);
+        world.AddVessel(
+            new RailsVessel(bodyId, elB, 0, "B"),
+            partNames: new[] { "mk1pod", "dockingPort3" },
+            assemblyParts: Stack("target"),
+            attitude: attB);
+
+        var result = world.TryDock(0, 1, maxDistance: 20, maxRelSpeed: 100);
+        Assert.True(result.Success, result.Reason);
+        Assert.Single(world.Vessels);
+        Assert.Equal(4, world.Vessels[0].AssemblyParts!.Count);
+
+        var frame = SimPresentationAdapter.Capture(world, primaryAttitude: attA);
+        Assert.Single(frame.Vessels);
+        Assert.NotNull(frame.Vessels[0].Parts);
+        Assert.Equal(4, frame.Vessels[0].Parts!.Count);
+        var zs = frame.Vessels[0].Parts.Select(p => p.VesselBodyLocalPosition.Z).ToArray();
+        Assert.True(
+            zs.Max() - zs.Min() > 2.0,
+            $"merged stack should span both crafts (span {zs.Max() - zs.Min():F2} m)");
     }
 
     [Fact]

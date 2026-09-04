@@ -25,10 +25,22 @@ public readonly record struct FlightControls(
     double PitchRate = 0,
     double YawRate = 0,
     double RollRate = 0,
-    bool StageRequested = false)
+    bool StageRequested = false,
+    double TranslateRight = 0,
+    double TranslateUp = 0,
+    double TranslateForward = 0)
 {
     /// <summary>Commanded throttle, always in [0, 1].</summary>
     public double Throttle { get; init; } = Clamp01(Throttle);
+
+    /// <summary>Body +X translation command in [−1, 1] (plan 023c). <c>L</c> is +1, <c>J</c> is −1.</summary>
+    public double TranslateRight { get; init; } = ClampUnit(TranslateRight);
+
+    /// <summary>Body +Y translation command in [−1, 1]. <c>I</c> is +1, <c>K</c> is −1.</summary>
+    public double TranslateUp { get; init; } = ClampUnit(TranslateUp);
+
+    /// <summary>Body +Z translation command in [−1, 1]. <c>H</c> is +1, <c>N</c> is −1.</summary>
+    public double TranslateForward { get; init; } = ClampUnit(TranslateForward);
 
     /// <summary>Thruster / nose axis in the same frame as <see cref="Attitude"/>.</summary>
     public Vec3 Forward => Attitude.Rotate(Vec3.UnitZ);
@@ -80,6 +92,16 @@ public readonly record struct FlightControls(
         double ThrustNewtons,
         double VacuumIspSeconds,
         string ResourceName);
+
+    /// <summary>
+    /// RCS translation force for one step (plan 023c): omnidirectional parts fire as a pooled
+    /// force along the commanded body direction. Not a torque. Reaction wheels never contribute.
+    /// </summary>
+    public readonly record struct RcsTranslationResult(
+        Vec3 BodyForce,
+        Vec3 WorldForce,
+        double MassFlowKgPerSec,
+        string? ResourceName);
 
     /// <summary>
     /// One gimballed engine mount: position relative to the vessel's centre of mass, cone half-angle,
@@ -604,6 +626,51 @@ public readonly record struct FlightControls(
     }
 
     /// <summary>
+    /// World-frame translation force from omnidirectional RCS parts (plan 023c).
+    /// <c>RCS off</c>, no parts, empty command, or zero total thrust → zero force and no drain.
+    /// Duty is the clamped magnitude of the body command, matching the torque path's
+    /// <c>used / capacity</c> fraction so analog input scales both force and mass flow.
+    /// </summary>
+    public static RcsTranslationResult TranslationForce(
+        FlightControls controls,
+        IReadOnlyList<RcsThruster>? thrusters,
+        bool rcsEnabled,
+        Quat orientation)
+    {
+        if (!rcsEnabled || thrusters is not { Count: > 0 })
+            return default;
+
+        var command = new Vec3(controls.TranslateRight, controls.TranslateUp, controls.TranslateForward);
+        var mag = command.Magnitude;
+        if (mag < 1e-12)
+            return default;
+
+        var duty = mag > 1.0 ? 1.0 : mag;
+        var unit = command / mag;
+
+        var totalThrust = 0.0;
+        var ispWeighted = 0.0;
+        string? resource = null;
+        foreach (var t in thrusters)
+        {
+            if (t.ThrustNewtons <= 0 || t.VacuumIspSeconds <= 0)
+                continue;
+            totalThrust += t.ThrustNewtons;
+            ispWeighted += t.VacuumIspSeconds * t.ThrustNewtons;
+            resource ??= t.ResourceName;
+        }
+
+        if (totalThrust <= 0 || resource is null)
+            return default;
+
+        var bodyForce = unit * (totalThrust * duty);
+        var worldForce = orientation.Rotate(bodyForce);
+        var meanIsp = ispWeighted / totalThrust;
+        var massFlow = duty * totalThrust / (meanIsp * SimpleThruster.StandardGravity);
+        return new RcsTranslationResult(bodyForce, worldForce, massFlow, resource);
+    }
+
+    /// <summary>
     /// Kinematic-only path: apply pitch/yaw/roll rates over <paramref name="deltaTime"/> directly to
     /// <see cref="Attitude"/> as a single body-frame rotation (<see cref="Quat.FromAxisAngle"/> ×
     /// current attitude, then normalize) — no mass, torque, or <see cref="AttitudeState"/> involved.
@@ -694,4 +761,7 @@ public readonly record struct FlightControls(
 
     private static double Clamp01(double value) =>
         value < 0.0 ? 0.0 : value > 1.0 ? 1.0 : value;
+
+    private static double ClampUnit(double value) =>
+        value < -1.0 ? -1.0 : value > 1.0 ? 1.0 : value;
 }

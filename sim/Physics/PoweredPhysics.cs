@@ -137,7 +137,8 @@ public static class PoweredPhysics
             double? rotationPeriodSeconds = null,
             IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
             double gimbalPitchRadians = 0.0,
-            double gimbalYawRadians = 0.0)
+            double gimbalYawRadians = 0.0,
+            Vec3 extraWorldAcceleration = default)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -185,11 +186,11 @@ public static class PoweredPhysics
         {
             var mass = inventory.TotalMass;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
-                state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
+                state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var aExtra = thrustAcc + aeroAcc;
             var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
-                state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
+                state, attitude, mu, deltaTime, mass, extraWorldAcceleration, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
                 vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             return (coast, inventory, aExtra, newAttitude, thrustAcc, aeroAcc, coastAero);
@@ -198,7 +199,7 @@ public static class PoweredPhysics
         return StepWithThrusterAttitude(
             state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction,
-            rotationPeriodSeconds, liftingSurfacesByPartName);
+            rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration);
     }
 
     /// <summary>
@@ -348,7 +349,8 @@ public static class PoweredPhysics
         double throttle,
         Vec3? thrustDirectionOverride,
         double? rotationPeriodSeconds = null,
-        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        Vec3 extraWorldAcceleration = default)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -364,11 +366,11 @@ public static class PoweredPhysics
         {
             var mass = inventory.TotalMass;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
-                state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
+                state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var aEmpty = thrustAcc + aeroAcc;
             var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
-                state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
+                state, attitude, mu, deltaTime, mass, extraWorldAcceleration, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
                 vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             return (coast, inventory, aEmpty, newAttitude, thrustAcc, aeroAcc, coastAero);
@@ -381,14 +383,15 @@ public static class PoweredPhysics
         var mass0 = inventory.TotalMass;
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
         var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aApplied = aThrust + extraWorldAcceleration;
         var (thrustBurn, aeroBurn) = SplitExtraVesselAero(
-            state.Position, state.Velocity, mass0, aThrust, attitude, atmosphere,
+            state.Position, state.Velocity, mass0, aApplied, attitude, atmosphere,
             bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
         var aBurn = thrustBurn + aeroBurn;
 
         // Burn segment
         var (afterBurnState, attitudeAfterBurn, burnAero) = PhysicsIntegrator.StepWithAttitude(
-            state, attitude, mu, tFire, mass0, aThrust, controlTorque, momentOfInertia,
+            state, attitude, mu, tFire, mass0, aApplied, controlTorque, momentOfInertia,
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
 
@@ -404,12 +407,12 @@ public static class PoweredPhysics
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
         var (thrustCoast, aeroCoast) = SplitExtraVesselAero(
-            afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, Vec3.Zero,
+            afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, extraWorldAcceleration,
             attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
             liftingSurfacesByPartName);
         var aCoast = thrustCoast + aeroCoast;
         var (afterCoastState, attitudeAfterCoast, coastPhaseAero) = PhysicsIntegrator.StepWithAttitude(
-            afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, controlTorque,
+            afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, extraWorldAcceleration, controlTorque,
             momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
             dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
         afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };

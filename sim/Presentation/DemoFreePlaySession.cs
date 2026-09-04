@@ -30,6 +30,28 @@ public sealed class DemoFreePlaySession
     public const int PrimaryVesselIndex = 0;
 
     /// <summary>
+    /// Synthetic docking gate (plan 023c). Not a stock-claimed figure — Headless's 1000 m / 50 m/s
+    /// is a test convenience, too loose for a close-up capture. 20 m and 2 m/s are the session's
+    /// own gameplay thresholds.
+    /// </summary>
+    public const double DockMaxDistanceMetres = 20.0;
+
+    /// <summary>See <see cref="DockMaxDistanceMetres"/>.</summary>
+    public const double DockMaxRelSpeedMetresPerSecond = 5.0;
+
+    /// <summary>Offset along body +X when <see cref="SpawnDockingTarget"/> places a hover target.</summary>
+    public const double DockingTargetOffsetMetres = 30.0;
+
+    /// <summary>Circular-orbit altitude for the docking-pair fixture (F5 / HUD).</summary>
+    public const double OrbitalDockingPairAltitudeMetres = 100_000;
+
+    /// <summary>
+    /// Along-track gap between the two copies. Outside <see cref="DockMaxDistanceMetres"/> so
+    /// translation still has something to do, close enough to see the other craft.
+    /// </summary>
+    public const double OrbitalDockingPairSeparationMetres = 40.0;
+
+    /// <summary>
     /// <c>LaunchPadLevel1</c> geodetic pad. docs/17-ksc-facility-data.md §7.3 [P]:
     /// longitude assumes the space-centre frame's +x axis points east.
     /// </summary>
@@ -471,8 +493,13 @@ public sealed class DemoFreePlaySession
                 speedMetresPerSecond = (state.Velocity - surface).Magnitude;
                 return true;
             case FlightViewMode.Docking:
-                // No target vessel yet. Orbital speed is the honest fallback.
-                speedMetresPerSecond = state.Velocity.Magnitude;
+                if (TryTargetRelativeKinematics(out _, out var relSpeed, out _) && relSpeed is { } tgtSpeed)
+                {
+                    speedMetresPerSecond = tgtSpeed;
+                    hasTarget = true;
+                }
+                else
+                    speedMetresPerSecond = state.Velocity.Magnitude;
                 return true;
             default:
                 speedMetresPerSecond = state.Velocity.Magnitude;
@@ -540,6 +567,8 @@ public sealed class DemoFreePlaySession
         var attitude = EffectiveAttitude;
         var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective,
             body.RotationPeriod);
+        if (TryTargetWorldDirection() is { } targetDir)
+            navRef = navRef with { TargetDirection = targetDir };
 
         // Heading / pitch / roll against the navball frame. The math is pure and lives in
         // NavReference so it is directly testable — see NavReference.HeadingPitchRoll for the sign
@@ -641,7 +670,10 @@ public sealed class DemoFreePlaySession
             relState.Position, relState.Velocity, effective, body.RotationPeriod);
         var directionalAvailable = _holdMode != StabilityHoldMode.Current &&
                                    StabilityHold.TryResolve(
-                                       _holdMode, navRef, orbitalBasisDef, progradeDef, attitude) is not null;
+                                       _holdMode, navRef, orbitalBasisDef, progradeDef, attitude,
+                                       navRef.TargetDirection) is not null;
+
+        TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
 
         return new FlightHudSnapshot
         {
@@ -649,7 +681,13 @@ public sealed class DemoFreePlaySession
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,
             OrbitalSpeedMetresPerSecond = orbitalSpeed,
-            TargetRelativeSpeedMetresPerSecond = null,
+            TargetRelativeSpeedMetresPerSecond = targetRelSpeed,
+            TargetDistanceMetres = targetDistance,
+            TargetDirectionBodyFrame = targetBodyDir,
+            CanDock = targetDistance is { } d
+                && targetRelSpeed is { } v
+                && d <= DockMaxDistanceMetres
+                && v <= DockMaxRelSpeedMetresPerSecond,
             HeadingDegrees = headingDegrees,
             PitchDegrees = pitchDegrees,
             RollDegrees = rollDegrees,
@@ -903,6 +941,7 @@ public sealed class DemoFreePlaySession
         if (catalogue == null || catalogue.Parts.Count == 0)
             return false;
 
+        _unpacked.Clear();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -1158,7 +1197,8 @@ public sealed class DemoFreePlaySession
             var progradeDefined = NavReference.ProgradeDefined(
                 relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
             resolvedHold = StabilityHold.TryResolve(
-                _holdMode, frame, orbitalBasisDefined, progradeDefined, currentOrientation);
+                _holdMode, frame, orbitalBasisDefined, progradeDefined, currentOrientation,
+                TryTargetWorldDirection());
         }
 
         if (resolvedHold is null)
@@ -1213,7 +1253,7 @@ public sealed class DemoFreePlaySession
             attitude,
             momentOfInertia,
             reactionWheelTorque,
-            BuildRcsThrusters(assemblyParts, centreOfMass),
+            BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName),
             RcsEnabled,
             stabilityAssist: StabilityAssistEnabled,
             holdAttitude: _holdAttitude);
@@ -1343,6 +1383,283 @@ public sealed class DemoFreePlaySession
 
     /// <summary>Flip <see cref="RcsEnabled"/> and return the new state.</summary>
     public bool ToggleRcs() => RcsEnabled = !RcsEnabled;
+
+    /// <summary>
+    /// Nearby vessels currently unpacked off rails (docs/09 §1.4.7 orbit unpack/pack).
+    /// The primary's physics lives on <c>_flight</c>, not here.
+    /// </summary>
+    private readonly Dictionary<int, PhysicsState> _unpacked = new();
+    private int? _pendingAutoCaptureIndex;
+
+    /// <summary>
+    /// Index of the targeted other vessel, or null. Always a non-primary slot when set.
+    /// </summary>
+    public int? TargetVesselIndex { get; private set; }
+
+    /// <summary>True when vessel <paramref name="index"/> is inside the physics bubble.</summary>
+    public bool IsNearbyVesselInPhysics(int index) => _unpacked.ContainsKey(index);
+
+    /// <summary>Last <see cref="TryDockWithTarget"/> failure reason, or null after a success or no attempt.</summary>
+    public string? LastDockFailureReason { get; private set; }
+
+    /// <summary>
+    /// Place a second vessel a few tens of metres along the primary's body +X, matching its
+    /// velocity about the same body — a relative hover, so translation RCS can close (plan 023c).
+    /// If another non-primary vessel already exists, target that instead of spawning.
+    /// </summary>
+    public bool SpawnDockingTarget(double offsetMetres = DockingTargetOffsetMetres)
+    {
+        if (World.Vessels.Count > 1)
+        {
+            CycleTarget();
+            return TargetVesselIndex is not null;
+        }
+
+        if (!TryGetPrimaryRelativeState(out var rel, out var body) || body.Mu <= 0)
+            return false;
+
+        var offset = EffectiveAttitude.Rotate(Vec3.UnitX) * offsetMetres;
+        var targetState = new StateVector(rel.Position + offset, rel.Velocity);
+        try
+        {
+            var elements = TwoBody.ElementsFromState(body.Mu, targetState, UniversalTime, body.Id);
+            World.AddVessel(new RailsVessel(body.Id, elements, UniversalTime, name: "TargetProbe"));
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        TargetVesselIndex = World.Vessels.Count - 1;
+        LastDockFailureReason = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Wipe the current vessels and put two copies of <paramref name="absoluteCraftPath"/> in a
+    /// circular 100 km orbit, <see cref="OrbitalDockingPairSeparationMetres"/> apart along-track,
+    /// with the second already targeted. Primary is in physics so RCS translation works.
+    /// Developer fixture for 023c — not a game feature.
+    /// </summary>
+    public bool TrySpawnOrbitalDockingPair(
+        string absoluteCraftPath,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        double altitudeMetres = OrbitalDockingPairAltitudeMetres,
+        double separationMetres = OrbitalDockingPairSeparationMetres)
+    {
+        if (string.IsNullOrEmpty(absoluteCraftPath) || !File.Exists(absoluteCraftPath))
+            return false;
+        if (catalogue.Parts.Count == 0)
+            return false;
+
+        var body = FindBody(World, PadBodyId);
+        if (body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
+            return false;
+
+        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var effectiveParts = ConvertStockPartMassesToSi(catalogue);
+        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+        var maxIstg = 0;
+        foreach (var part in assembly.Parts)
+        {
+            if (part.Stage is int stage && stage > maxIstg)
+                maxIstg = stage;
+        }
+
+        var orbitRadius = radius + altitudeMetres;
+        var meanAnomalyOffset = separationMetres / orbitRadius;
+        var ut = UniversalTime;
+        _unpacked.Clear();
+
+        var primary = CraftSpawn.ToCircularOrbit(
+            craft, effectiveParts, body, altitudeMetres, ut,
+            allowMissingParts: true, useAssemblyCom: true,
+            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
+        var target = CraftSpawn.ToCircularOrbit(
+            craft, effectiveParts, body, altitudeMetres, ut,
+            allowMissingParts: true, useAssemblyCom: true,
+            resourceDensities: resourceDensities, currentStage: maxIstg,
+            meanAnomalyRadians: meanAnomalyOffset);
+
+        while (World.Vessels.Count > 0)
+            World.RemoveVessel(World.Vessels.Count - 1);
+
+        var rel0 = primary.Vessel.RelativeState(body.Mu);
+        var rel1 = target.Vessel.RelativeState(body.Mu);
+        var toTarget = rel1.Position - rel0.Position;
+        var att0 = FlightControls.LookRotation(toTarget, rel0.Position);
+        var att1 = FlightControls.LookRotation(toTarget * -1.0, rel1.Position);
+
+        World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
+            assemblyParts: assembly.Parts, attitude: att0);
+        World.AddVessel(target.Vessel, target.Inventory, partNames, sit: null,
+            assemblyParts: assembly.Parts, attitude: att1);
+
+        var mass = primary.Inventory?.TotalMass ?? 1.0;
+        var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
+        // A slow closing rate so the pair is not a dead hover — below the 2 m/s dock gate.
+        const double closingMetresPerSecond = 0.8;
+        if (toTarget.SqrMagnitude > 1e-12)
+            phys = phys with { Velocity = phys.Velocity + toTarget.Normalized * closingMetresPerSecond };
+        var seeded = att0;
+        var seededState = new AttitudeState(seeded, Vec3.Zero);
+        _flight = FlightSession.FromPhysics(phys, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+            .WithAttitude(seededState);
+        _attitude = seededState;
+        _controls = new FlightControls(0, seeded);
+        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
+            _thruster = DemoEngineModule.ToThruster(spec);
+        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stock))
+            _thruster = stock;
+        CraftSource = absoluteCraftPath;
+        AftClearance = assembly.AftClearance;
+        SpawnedOnPad = false;
+        _standingOnPadDeck = false;
+        IsLanded = false;
+        IsCrashed = false;
+        Frozen = false;
+        RcsEnabled = true;
+        TargetVesselIndex = 1;
+        LastDockFailureReason = null;
+        // Docking camera uses craft-up as screen-up, so IJKL matches the instrument.
+        // Orbit chase uses a different up; vessel-relative RCS then feels rolled 90°.
+        SetViewMode(FlightViewMode.Docking);
+        return true;
+    }
+
+    /// <summary>Cycle the target among non-primary vessels. No-op when none exist.</summary>
+    public void CycleTarget()
+    {
+        if (World.Vessels.Count <= 1)
+        {
+            TargetVesselIndex = null;
+            return;
+        }
+
+        var start = TargetVesselIndex ?? PrimaryVesselIndex;
+        for (var step = 1; step < World.Vessels.Count; step++)
+        {
+            var i = (start + step) % World.Vessels.Count;
+            if (i != PrimaryVesselIndex)
+            {
+                TargetVesselIndex = i;
+                return;
+            }
+        }
+
+        TargetVesselIndex = null;
+    }
+
+    /// <summary>Drop the current target without removing the vessel.</summary>
+    public void ClearTarget() => TargetVesselIndex = null;
+
+    /// <summary>
+    /// Bookkeeping dock against the current target using <see cref="DockMaxDistanceMetres"/> /
+    /// <see cref="DockMaxRelSpeedMetresPerSecond"/>. On success the target index is cleared.
+    /// </summary>
+    public bool TryDockWithTarget()
+    {
+        LastDockFailureReason = null;
+        if (TargetVesselIndex is not int target || target == PrimaryVesselIndex)
+        {
+            LastDockFailureReason = "no target";
+            return false;
+        }
+
+        World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
+        // Merge reads rails. Auto-capture runs before this step's CommitFlightToWorld,
+        // so write the live physics CoMs first or the snap uses last-frame (or worse)
+        // Kepler state and leaves a multi-metre gap between the ports.
+        if (_flight?.ActivePhysics is { } live)
+        {
+            var body = FindBody(World, live.DominantBodyId);
+            World.ReplaceVessel(PrimaryVesselIndex, RailsFromPhysics(live, body, _flight.Name));
+            if (_unpacked.TryGetValue(target, out var otherLive))
+                World.ReplaceVessel(target, otherLive.ToRails(body.Mu, World.Vessels[target].Vessel.Name));
+        }
+
+        var result = World.TryDock(
+            PrimaryVesselIndex, target, DockMaxDistanceMetres, DockMaxRelSpeedMetresPerSecond);
+        if (!result.Success)
+        {
+            LastDockFailureReason = result.Reason;
+            return false;
+        }
+
+        TargetVesselIndex = null;
+        _unpacked.Clear();
+        LastDockFailureReason = null;
+        SyncPhysicsAfterDock();
+        return true;
+    }
+
+    /// <summary>
+    /// After a bookkeeping merge the survivor's rails origin and inventory mass have changed.
+    /// Copy those onto the live physics state so the next render/step does not keep flying
+    /// the pre-dock CoM.
+    /// </summary>
+    private void SyncPhysicsAfterDock()
+    {
+        if (_flight?.ActivePhysics is not { } phys || World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+
+        var body = FindBody(World, phys.DominantBodyId);
+        var survivor = World.Vessels[PrimaryVesselIndex];
+        var rel = survivor.Vessel.RelativeState(body.Mu);
+        var mass = survivor.Inventory?.TotalMass ?? phys.Mass;
+        if (mass <= 0)
+            mass = phys.Mass;
+        phys = phys with { Position = rel.Position, Velocity = rel.Velocity, Mass = mass };
+        _flight = FlightSession.FromPhysics(phys, _flight.Policy, _flight.Name)
+            .WithAttitude(_flight.Attitude ?? _attitude);
+    }
+
+    /// <summary>Relative state of the targeted vessel, if any, in the same frame as the primary.</summary>
+    public bool TryGetTargetRelativeState(out StateVector state, out BodyRecord body)
+    {
+        state = default;
+        body = default;
+        if (TargetVesselIndex is not int i || i < 0 || i >= World.Vessels.Count || i == PrimaryVesselIndex)
+            return false;
+
+        var vessel = World.Vessels[i].Vessel;
+        body = FindBody(World, vessel.DominantBodyId);
+        state = vessel.RelativeState(body.Mu);
+        return true;
+    }
+
+    private Vec3? TryTargetWorldDirection()
+    {
+        if (!TryGetPrimaryRelativeState(out var self, out _) ||
+            !TryGetTargetRelativeState(out var other, out _))
+            return null;
+        var delta = other.Position - self.Position;
+        if (delta.SqrMagnitude < 1e-18)
+            return null;
+        return delta.Normalized;
+    }
+
+    private bool TryTargetRelativeKinematics(
+        out double? distanceMetres,
+        out double? relSpeedMetresPerSecond,
+        out Vec3? directionBodyFrame)
+    {
+        distanceMetres = null;
+        relSpeedMetresPerSecond = null;
+        directionBodyFrame = null;
+        if (!TryGetPrimaryRelativeState(out var self, out _) ||
+            !TryGetTargetRelativeState(out var other, out _))
+            return false;
+
+        var delta = other.Position - self.Position;
+        distanceMetres = delta.Magnitude;
+        relSpeedMetresPerSecond = (other.Velocity - self.Velocity).Magnitude;
+        if (delta.SqrMagnitude > 1e-18)
+            directionBodyFrame = EffectiveAttitude.Inverse.Rotate(delta.Normalized);
+        return true;
+    }
 
     /// <summary>
     /// Player-facing stability-assist toggle, <b>on at spawn</b>. While off, reaction wheels and RCS
@@ -1778,7 +2095,7 @@ public sealed class DemoFreePlaySession
                 ? default
                 : Data.Parts.ReactionWheelData.SumForParts(
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
-            var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass);
+            var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName);
 
             // The total the mount shares are apportioned out of MUST be the thrust this step will
             // actually apply — `_thruster.ThrustForceNewtons` — and not the sum of the catalogue's
@@ -1815,8 +2132,9 @@ public sealed class DemoFreePlaySession
             //
             // The same mistake, in the same shape, as 024's gimbal arms — see the seam table in
             // docs/plans/how-to-implement-a-plan.md. MomentOfInertia gets away with the CoM
-            // subtraction alone because it needs only |r|, and the gimbal and RCS builders already
-            // do both steps; this path was the one left out.
+            // subtraction alone because it needs only |r|. The gimbal builder already did both
+            // steps; the RCS builder did not (021d known defect) until 023c. This aero path was
+            // the one 027 Block 3a caught.
             var aeroBodyParts = ToBodyFrameAboutCom(assemblyParts, centreOfMass);
 
             // Resolve the stability hold target. Three cases:
@@ -1891,11 +2209,167 @@ public sealed class DemoFreePlaySession
                 thrustDirectionOverride: _controls.Forward);
         }
 
-        World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+        var skipRails = MaintainNearbyPhysics(deltaTime);
+        skipRails.Add(PrimaryVesselIndex);
+        World.AdvanceRailsSkipping(skipRails, deltaTime, RailsMaxStep);
 
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
         World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+    }
+
+    /// <summary>
+    /// Unpack other vessels inside the orbit bubble, step them as point masses, and bounce
+    /// overlapping bounding spheres. Returns the indices that must not be Kepler-stepped.
+    /// </summary>
+    private HashSet<int> MaintainNearbyPhysics(double deltaTime)
+    {
+        var skip = new HashSet<int>();
+        if (World.Vessels.Count <= 1 || !TryGetPrimaryRelativeState(out var self, out var body))
+        {
+            _unpacked.Clear();
+            return skip;
+        }
+
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i == PrimaryVesselIndex)
+                continue;
+
+            var entry = World.Vessels[i];
+            var pos = _unpacked.TryGetValue(i, out var existing)
+                ? existing.Position
+                : entry.Vessel.RelativeState(body.Mu).Position;
+            var dist = (pos - self.Position).Magnitude;
+
+            if (dist <= VesselActivationRanges.OrbitUnpackMetres)
+            {
+                if (!_unpacked.ContainsKey(i))
+                {
+                    var mass = entry.Inventory?.TotalMass ?? 1.0;
+                    if (mass <= 0)
+                        mass = 1.0;
+                    _unpacked[i] = PhysicsState.FromRails(entry.Vessel, body.Mu, mass);
+                }
+            }
+            else if (dist >= VesselActivationRanges.OrbitPackMetres)
+            {
+                _unpacked.Remove(i);
+            }
+        }
+
+        var stale = new List<int>();
+        foreach (var key in _unpacked.Keys)
+        {
+            if (key <= PrimaryVesselIndex || key >= World.Vessels.Count)
+                stale.Add(key);
+        }
+        foreach (var key in stale)
+            _unpacked.Remove(key);
+
+        foreach (var index in new List<int>(_unpacked.Keys))
+        {
+            var phys = _unpacked[index];
+            var remaining = deltaTime;
+            while (remaining > 0)
+            {
+                var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
+                phys = PhysicsIntegrator.Step(phys, body.Mu, dt);
+                remaining -= dt;
+            }
+
+            _unpacked[index] = phys;
+            World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
+            skip.Add(index);
+        }
+
+        ApplyDockingMagnet(body, deltaTime);
+        ResolveUnpackedCollisions(body);
+        foreach (var index in skip)
+        {
+            if (!_unpacked.TryGetValue(index, out var phys))
+                continue;
+            World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
+        }
+
+        if (_pendingAutoCaptureIndex is int capture)
+        {
+            _pendingAutoCaptureIndex = null;
+            TargetVesselIndex = capture;
+            TryDockWithTarget();
+        }
+
+        return skip;
+    }
+
+    private void ApplyDockingMagnet(BodyRecord body, double deltaTime)
+    {
+        if (_flight?.ActivePhysics is not { } primary || _unpacked.Count == 0)
+            return;
+
+        var attA = EffectiveAttitude;
+        var portsA = DockingMagnet.PortsOn(World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        if (portsA.Count == 0)
+            return;
+
+        var changedPrimary = false;
+        foreach (var index in new List<int>(_unpacked.Keys))
+        {
+            var other = _unpacked[index];
+            var attB = World.Vessels[index].Attitude ?? attA;
+            var portsB = DockingMagnet.PortsOn(World.Vessels[index].AssemblyParts);
+            if (portsB.Count == 0)
+                continue;
+            if (!DockingMagnet.TryBestPair(
+                    portsA, attA, primary.Position, portsB, attB, other.Position,
+                    out var fromAtoB, out var dist))
+                continue;
+
+            var force = DockingMagnet.AttractiveForceOnA(fromAtoB, dist);
+            if (primary.Mass > 0)
+                primary = primary with { Velocity = primary.Velocity + force * (deltaTime / primary.Mass) };
+            if (other.Mass > 0)
+                other = other with { Velocity = other.Velocity - force * (deltaTime / other.Mass) };
+            _unpacked[index] = other;
+            changedPrimary = true;
+
+            if (dist <= DockingMagnet.CaptureRangeMetres)
+                _pendingAutoCaptureIndex = index;
+        }
+
+        if (changedPrimary)
+        {
+            _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
+                .WithAttitude(_flight.Attitude ?? _attitude);
+        }
+    }
+
+    private void ResolveUnpackedCollisions(BodyRecord body)
+    {
+        if (_flight?.ActivePhysics is not { } primary || _unpacked.Count == 0)
+            return;
+
+        var primaryRadius = VesselActivationRanges.CollisionRadius(
+            World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var changedPrimary = false;
+
+        foreach (var index in new List<int>(_unpacked.Keys))
+        {
+            var other = _unpacked[index];
+            var otherRadius = VesselActivationRanges.CollisionRadius(World.Vessels[index].AssemblyParts);
+            var before = primary.Position;
+            VesselActivationRanges.ResolveSphereCollision(
+                ref primary, ref other, primaryRadius, otherRadius);
+            if ((primary.Position - before).SqrMagnitude > 0)
+                changedPrimary = true;
+            _unpacked[index] = other;
+        }
+
+        if (changedPrimary)
+        {
+            _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
+                .WithAttitude(_flight.Attitude ?? _attitude);
+        }
     }
 
     /// <summary>
@@ -1938,23 +2412,32 @@ public sealed class DemoFreePlaySession
 
     /// <summary>
     /// Join this vessel's parts against the catalogue's RCS data, converting each matched part's
-    /// assembly-frame pose into a CoM-relative lever arm. Parts with no RCS module are skipped;
-    /// a craft with none yields an empty list and therefore no RCS authority.
+    /// assembly-frame pose into a CoM-relative lever arm in the vessel BODY frame.
+    /// <para>
+    /// The conversion is the same one <see cref="BuildGimbalMounts"/> already applies:
+    /// subtract CoM, then <see cref="CraftAssembly.AssemblyToBodyPosition"/>. Without it a
+    /// centreline block's arm stays <c>(0, −L, 0)</c> in the hangar frame, so yaw capacity is
+    /// exactly zero and roll is invented — 021d's known defect, identical in shape to the
+    /// gimbal join 024 had to fix. Public so a test can go through this join rather than
+    /// around it.
+    /// </para>
     /// </summary>
-    private IReadOnlyList<FlightControls.RcsThruster> BuildRcsThrusters(
+    public static IReadOnlyList<FlightControls.RcsThruster> BuildRcsThrusters(
         IReadOnlyList<CraftAssemblyPart> parts,
-        Vec3 centreOfMass)
+        Vec3 centreOfMass,
+        IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName)
     {
-        if (_rcsByPartName is not { Count: > 0 })
+        if (rcsByPartName is not { Count: > 0 })
             return System.Array.Empty<FlightControls.RcsThruster>();
 
         var thrusters = new List<FlightControls.RcsThruster>();
         foreach (var part in parts)
         {
-            if (part.PartName is null || !_rcsByPartName.TryGetValue(part.PartName, out var rcs))
+            if (part.PartName is null || !rcsByPartName.TryGetValue(part.PartName, out var rcs))
                 continue;
+            var assemblyArm = part.LocalPose.Position - centreOfMass;
             thrusters.Add(new FlightControls.RcsThruster(
-                part.LocalPose.Position - centreOfMass,
+                CraftAssembly.AssemblyToBodyPosition(assemblyArm),
                 rcs.ThrustNewtons,
                 rcs.VacuumIspSeconds,
                 rcs.ResourceName));

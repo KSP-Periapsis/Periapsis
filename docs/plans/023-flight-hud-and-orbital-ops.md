@@ -1,7 +1,7 @@
 # 023-flight-hud-and-orbital-ops.md — Flight HUD, Hold Modes, Docking and Transfer Planning (umbrella)
 
-**Status: in progress** — `023a` implemented (see its plan for what shipped and what verification
-is still open); `023b`–`023e` not started. Architecture and shared decisions for the five parts.
+**Status: in progress** — `023a`, `023f`, `023b`, and `023c` implemented; `023d`–`023e` not started.
+Architecture and shared decisions for the five parts.
 This file has no task doc; nothing is implemented *directly* from it. Each part (`023a`–`023e`) has
 its own plan and task doc and cites this file instead of repeating it.
 **Correction, 2026-09-02:** the line above used to read "nothing is implemented from it", which
@@ -140,9 +140,9 @@ gap.
 | Part | Delivers | Depends on |
 |---|---|---|
 | **023a** | Navball + player flight HUD + numbered stage blocks + fuel bar (real drain; spawn reads editor `istg`) — **implemented**, `f46c9d9` | — |
-| **023f** | **Corrections to 023a:** Ball orientation (mesh-axis remap; one value must work for both zenith and level flight), marker frame conversion (inertial → frame-local), marker geometry (quads with procedural symbols, billboarded occlusion). Vessel-forward marker deleted; screen-space nose reticle added | 023a. **Blocks** 023b (hold modes depend on correct ball orientation and marker placement) |
-| **023b** | Hold targets (current, prograde/retro, normal, radial, target, anti-target). Click-marker to select. `T` still the master switch | 023a + 023f |
-| **023c** | Craft target, distance/direction/relative-speed readout, IJKL+HN translation, dock when proximity allows | 023a + 023f (023b’s target-hold is optional and wires when both exist) |
+| **023f** | **Corrections to 023a:** Ball orientation (mesh-axis remap; one value must work for both zenith and level flight), marker frame conversion (inertial → frame-local), marker geometry (quads with procedural symbols, billboarded occlusion). Vessel-forward marker deleted; screen-space nose reticle added — **implemented** | 023a. **Blocks** 023b (hold modes depend on correct ball orientation and marker placement) |
+| **023b** | Hold targets (current, prograde/retro, normal, radial, target, anti-target). Click-marker to select. `T` still the master switch — **implemented** | 023a + 023f |
+| **023c** | Craft target, distance/direction/relative-speed readout, IJKL+HN translation, dock when proximity allows — **implemented** | 023a + 023f (023b’s target-hold is optional and wires when both exist) |
 | **023d** | Place / edit / delete manoeuvre nodes, ghost orbit, rails execute | 023a + 023f (map line). 023b adds a “hold to burn” mode once a node exists |
 | **023e** | Pick a same-parent body, plan Hohmann, emit two nodes | 023d |
 

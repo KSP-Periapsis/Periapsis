@@ -1,0 +1,246 @@
+using System.Collections.Generic;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Physics;
+
+/// <summary>
+/// Short-range attractive force between facing docking ports. Synthetic acquire
+/// numbers (not decoded stock <c>acquireForce</c> — those keys are absent from
+/// the current part files); range is a couple of metres so the last bit of an
+/// approach does not have to be flown by hand.
+/// </summary>
+public static class DockingMagnet
+{
+    public const double AcquireRangeMetres = 2.5;
+    public const double CaptureRangeMetres = 1.0;
+    public const double AcquireForceNewtons = 600.0;
+    public const double MinForwardDot = 0.5;
+
+    public readonly record struct Port(Vec3 BodyPosition, Vec3 BodyOut);
+
+    public static IReadOnlyList<Port> PortsOn(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (parts is null || parts.Count == 0)
+            return Array.Empty<Port>();
+
+        var com = CraftAssembly.ComputeCom(parts);
+        var ports = new List<Port>();
+        foreach (var part in parts)
+        {
+            if (!IsDockingPort(part.PartName))
+                continue;
+            var assemblyArm = part.LocalPose.Position - com;
+            var bodyPos = CraftAssembly.AssemblyToBodyPosition(assemblyArm);
+            // Stock stack node_stack_top is +Y in part space; identity rot → assembly +Y → body +Z.
+            var assemblyOut = part.LocalPose.Rotation.Rotate(Vec3.UnitY);
+            var bodyOut = CraftAssembly.AssemblyToBodyPosition(assemblyOut);
+            if (bodyOut.SqrMagnitude < 1e-18)
+                bodyOut = Vec3.UnitZ;
+            ports.Add(new Port(bodyPos, bodyOut.Normalized));
+        }
+
+        return ports;
+    }
+
+    public static bool IsDockingPort(string? partName) =>
+        partName is not null &&
+        partName.Contains("dockingPort", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Best facing pair within <paramref name="maxRange"/> metres. Magnet callers pass
+    /// <see cref="AcquireRangeMetres"/>; dock merge passes a wider cap so capture still
+    /// snaps when rails lag the live physics positions.
+    /// </summary>
+    public static bool TryBestPair(
+        IReadOnlyList<Port> portsA,
+        Quat attA,
+        Vec3 worldPosA,
+        IReadOnlyList<Port> portsB,
+        Quat attB,
+        Vec3 worldPosB,
+        out Vec3 fromAtoB,
+        out double distance) =>
+        TryBestPair(portsA, attA, worldPosA, portsB, attB, worldPosB,
+            out fromAtoB, out distance, out _, out _);
+
+    public static bool TryBestPair(
+        IReadOnlyList<Port> portsA,
+        Quat attA,
+        Vec3 worldPosA,
+        IReadOnlyList<Port> portsB,
+        Quat attB,
+        Vec3 worldPosB,
+        out Vec3 fromAtoB,
+        out double distance,
+        out Port portA,
+        out Port portB,
+        double maxRange = AcquireRangeMetres)
+    {
+        fromAtoB = Vec3.Zero;
+        distance = 0;
+        portA = default;
+        portB = default;
+        if (maxRange <= 0)
+            maxRange = AcquireRangeMetres;
+        var best = maxRange + 1.0;
+        var found = false;
+
+        foreach (var a in portsA)
+        {
+            var worldA = worldPosA + attA.Rotate(a.BodyPosition);
+            var outA = attA.Rotate(a.BodyOut);
+            foreach (var b in portsB)
+            {
+                var worldB = worldPosB + attB.Rotate(b.BodyPosition);
+                var outB = attB.Rotate(b.BodyOut);
+                var delta = worldB - worldA;
+                var dist = delta.Magnitude;
+                if (dist > maxRange)
+                    continue;
+                var hat = dist > 1e-9 ? delta / dist : outA;
+                if (Vec3.Dot(outA, hat) < MinForwardDot)
+                    continue;
+                if (Vec3.Dot(outB, hat * -1.0) < MinForwardDot)
+                    continue;
+                if (dist < best)
+                {
+                    best = dist;
+                    fromAtoB = delta;
+                    distance = dist;
+                    portA = a;
+                    portB = b;
+                    found = true;
+                }
+            }
+        }
+
+        return found;
+    }
+
+    public static Vec3 AttractiveForceOnA(Vec3 fromAtoB, double distance)
+    {
+        if (distance <= 0 || distance >= AcquireRangeMetres)
+            return Vec3.Zero;
+        var scale = 1.0 - distance / AcquireRangeMetres;
+        return fromAtoB.Normalized * (AcquireForceNewtons * scale);
+    }
+
+    /// <summary>
+    /// Re-express <paramref name="target"/>'s assembly parts in the host's assembly frame
+    /// so the two crafts keep their world geometry. A facing port pair is always
+    /// snapped together on merge (the magnet's 2.5 m acquire cap is not used here —
+    /// dock is allowed out to the session gate, and rails can lag live physics).
+    /// </summary>
+    public static IReadOnlyList<CraftAssemblyPart>? MergeTargetIntoHost(
+        IReadOnlyList<CraftAssemblyPart>? host,
+        Quat hostAttitude,
+        Vec3 hostWorldCom,
+        IReadOnlyList<CraftAssemblyPart>? target,
+        Quat targetAttitude,
+        Vec3 targetWorldCom)
+    {
+        if (host is null || host.Count == 0)
+            return target;
+        if (target is null || target.Count == 0)
+            return host;
+
+        // Snap any facing pair inside the dock proximity gate (20 m), not just magnet
+        // acquire range. Otherwise a successful Enter/auto-capture with stale rails
+        // leaves the ships 10+ m apart, the combined CoM jumps to the midpoint, and
+        // the chase camera hides the host craft behind the viewer.
+        var snap = TryBestPair(
+            PortsOn(host), hostAttitude, hostWorldCom,
+            PortsOn(target), targetAttitude, targetWorldCom,
+            out _, out _, out var portA, out var portB,
+            maxRange: 50.0);
+
+        Quat snapR;
+        Vec3 pivotFrom;
+        Vec3 pivotTo;
+        if (snap)
+        {
+            var outA = hostAttitude.Rotate(portA.BodyOut);
+            var outB = targetAttitude.Rotate(portB.BodyOut);
+            snapR = RotationFromTo(outB, outA * -1.0);
+            pivotFrom = targetWorldCom + targetAttitude.Rotate(portB.BodyPosition);
+            pivotTo = hostWorldCom + hostAttitude.Rotate(portA.BodyPosition);
+        }
+        else
+        {
+            snapR = Quat.Identity;
+            pivotFrom = targetWorldCom;
+            pivotTo = targetWorldCom;
+        }
+
+        var hostCom = CraftAssembly.ComputeCom(host);
+        var targetCom = CraftAssembly.ComputeCom(target);
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var h in host)
+            usedIds.Add(h.PartInstanceId);
+
+        var merged = new List<CraftAssemblyPart>(host.Count + target.Count);
+        merged.AddRange(host);
+
+        foreach (var part in target)
+        {
+            var bodyPos = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - targetCom);
+            var bodyRot = CraftAssembly.AssemblyToBodyOrientation(part.LocalPose.Rotation);
+            var worldPos = targetWorldCom + targetAttitude.Rotate(bodyPos);
+            var worldRot = (targetAttitude * bodyRot).Normalized;
+            if (snap)
+            {
+                worldPos = pivotTo + snapR.Rotate(worldPos - pivotFrom);
+                worldRot = (snapR * worldRot).Normalized;
+            }
+
+            var hostBodyPos = hostAttitude.Inverse.Rotate(worldPos - hostWorldCom);
+            var hostBodyRot = (hostAttitude.Inverse * worldRot).Normalized;
+            var asmPos = CraftAssembly.BodyToAssemblyPosition(hostBodyPos) + hostCom;
+            var asmRot = CraftAssembly.BodyToAssemblyOrientation(hostBodyRot);
+            var id = part.PartInstanceId;
+            if (!usedIds.Add(id))
+            {
+                id += "#dock";
+                var n = 2;
+                while (!usedIds.Add(id))
+                {
+                    id = part.PartInstanceId + "#dock" + n;
+                    n++;
+                }
+            }
+
+            merged.Add(new CraftAssemblyPart(
+                id,
+                part.PartName,
+                new Pose(asmPos, asmRot),
+                part.Mass,
+                part.Stage,
+                part.AftExtentBelowOrigin));
+        }
+
+        return merged;
+    }
+
+    /// <summary>Shortest rotation taking <paramref name="from"/> onto <paramref name="to"/>.</summary>
+    public static Quat RotationFromTo(Vec3 from, Vec3 to)
+    {
+        var f = from.Normalized;
+        var t = to.Normalized;
+        if (f.SqrMagnitude < 1e-18 || t.SqrMagnitude < 1e-18)
+            return Quat.Identity;
+
+        var dot = Vec3.Dot(f, t);
+        if (dot > 0.999999)
+            return Quat.Identity;
+        if (dot < -0.999999)
+        {
+            var hint = System.Math.Abs(f.X) < 0.9 ? Vec3.UnitX : Vec3.UnitY;
+            var axis = Vec3.Cross(f, hint).Normalized;
+            return Quat.FromAxisAngle(axis, System.Math.PI);
+        }
+
+        var angle = System.Math.Acos(System.Math.Clamp(dot, -1.0, 1.0));
+        return Quat.FromAxisAngle(Vec3.Cross(f, t).Normalized, angle);
+    }
+}

@@ -60,7 +60,8 @@ public static class CraftSpawn
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        int currentStage = 0)
+        int currentStage = 0,
+        double meanAnomalyRadians = 0)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -78,7 +79,8 @@ public static class CraftSpawn
             allowMissingParts,
             useAssemblyCom,
             resourceDensities,
-            currentStage);
+            currentStage,
+            meanAnomalyRadians);
     }
 
     /// <summary>Circular orbit at absolute radius from body centre.</summary>
@@ -91,7 +93,8 @@ public static class CraftSpawn
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        int currentStage = 0)
+        int currentStage = 0,
+        double meanAnomalyRadians = 0)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -125,7 +128,7 @@ public static class CraftSpawn
             Inclination: 0,
             ArgumentOfPeriapsis: 0,
             LongitudeOfAscendingNode: 0,
-            MeanAnomaly: 0,
+            MeanAnomaly: meanAnomalyRadians,
             Epoch: universalTime,
             BodyRefId: body.Id);
 
@@ -144,12 +147,13 @@ public static class CraftSpawn
         bool allowMissingParts = false,
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        int currentStage = 0)
+        int currentStage = 0,
+        double meanAnomalyRadians = 0)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
             craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
-            allowMissingParts, useAssemblyCom, resourceDensities, currentStage);
+            allowMissingParts, useAssemblyCom, resourceDensities, currentStage, meanAnomalyRadians);
     }
 
     /// <summary>

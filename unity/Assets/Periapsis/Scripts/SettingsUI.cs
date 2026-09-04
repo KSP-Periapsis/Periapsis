@@ -29,6 +29,7 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _cacheStatsText;
         private Button _returnHubButton;
         private Button _returnEditorButton;
+        private Button _revertPadButton;
 
         void Start()
         {
@@ -82,7 +83,7 @@ namespace Periapsis.UnityIntegration
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Panel (centered)
-            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(600, 500));
+            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(600, 560));
             var layout = _panel.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(20, 20, 20, 20);
             layout.spacing = 10;
@@ -130,11 +131,13 @@ namespace Periapsis.UnityIntegration
             _cacheStatsText.alignment = TextAlignmentOptions.Left;
             _cacheStatsText.color = Color.gray;
 
-            // Flight → hub (plan 022d). Hidden unless this is the world scene in Flight.
+            // Flight exits (plan 022d, revised): return keeps the vessels; revert ends them.
             _returnHubButton = CreateButton(layout.transform, "ReturnHubButton", "Return to Space Center");
             _returnHubButton.onClick.AddListener(OnReturnToSpaceCenter);
-            _returnEditorButton = CreateButton(layout.transform, "ReturnEditorButton", "Return to Assembly Building");
+            _returnEditorButton = CreateButton(layout.transform, "ReturnEditorButton", "Revert to VAB");
             _returnEditorButton.onClick.AddListener(OnReturnToAssemblyBuilding);
+            _revertPadButton = CreateButton(layout.transform, "RevertPadButton", "Revert to pad");
+            _revertPadButton.onClick.AddListener(OnRevertToPad);
 
             // Button row
             var buttonRow = new GameObject("ButtonRow");
@@ -172,6 +175,8 @@ namespace Periapsis.UnityIntegration
                 _returnHubButton.gameObject.SetActive(inFlight);
             if (_returnEditorButton != null)
                 _returnEditorButton.gameObject.SetActive(inFlight);
+            if (_revertPadButton != null)
+                _revertPadButton.gameObject.SetActive(inFlight);
         }
 
         private void OnReturnToSpaceCenter()
@@ -179,15 +184,25 @@ namespace Periapsis.UnityIntegration
             var host = FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null)
                 return;
-            host.TearDownVesselAndReturnToHub();
+            host.ReturnToHubKeepingFlight();
             if (_isVisible)
                 Toggle();
         }
 
         private void OnReturnToAssemblyBuilding()
         {
-            Debug.Log("[Periapsis] Returning to assembly building (loads last autosave)");
+            Debug.Log("[Periapsis] Revert to VAB (loads last autosave)");
             SceneManager.LoadScene("VesselEditor");
+        }
+
+        private void OnRevertToPad()
+        {
+            var host = FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null)
+                return;
+            host.RevertToPad();
+            if (_isVisible)
+                Toggle();
         }
 
         private void UpdateCacheStats()

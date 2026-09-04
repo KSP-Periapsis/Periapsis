@@ -1,6 +1,6 @@
 # 023c-docking-and-translation-rcs.md — Craft target, docking readout, translation RCS
 
-**Status: READY.** Full plan, ready to delegate. See companion
+**Status: implemented.** See companion
 `023c-docking-and-translation-rcs-task.md`.
 **Created:** 2026-09-01
 **Part of:** `docs/plans/023-flight-hud-and-orbital-ops.md` (read it first)
@@ -133,3 +133,5 @@ otherwise skip.
 1. Port-to-port alignment and capture colliders.
 2. Per-nozzle RCS.
 3. Target a body for intercept readout (not dock).
+
+**Nearby physics (added while testing 023c).** Orbit `unpack`/`pack` from docs/09 §1.4.7 (200 m / 350 m) now pulls other vessels off rails inside that bubble and resolves **bounding-sphere** collisions. Part mesh colliders are still Future Enhancement 1.

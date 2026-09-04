@@ -128,7 +128,8 @@ Thresholds are design constants, not stock.
 - `AdvanceRails(Δt, maxStep)` — propagate every vessel to `UT+Δt`; vessel UTs match world UT.
 - `FromFlightSave(text, bodies)` — load via `FlightSave`; skip unknown REF; UT = max EPH.
 - `ToFlightStateTree` / `ToFlightSaveText` — **partial** `FLIGHTSTATE` write-back: `UT`, `VESSEL` { name, sit?, ORBIT (§12.5), PART names or placeholder }. Not full career `GAME`.
-- `TryDock(i,j,maxD,maxV)` — on success: merge inventories (sum dry mass, concat tanks), remove B, **keep A's orbit**.
+- `TryDock(i,j,maxD,maxV)` — on success: merge inventories, rebase B's parts into A's assembly at
+  the facing ports (snap), remove B, shift A's origin to the combined CoM, **keep A's velocity**.
 - `Undock(i, fractionMass, separationDistance)` — split inventory (dry + proportional tank amounts); B offset radially and re-elementised; A keeps state. Works without inventory.
 - `TailSplit(i, tailCount, separationDistance)` — FreePlay staging: drop the last N parts as a `-debris` vessel. Both sides rebased so their first remaining part sits at local origin.
 - `FindDockablePairs` — all `i<j` with `CanDock`.

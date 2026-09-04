@@ -174,14 +174,15 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Block 8: the <c>L</c> key toggles both marker kinds' visibility together, across every
-        /// vessel. Matches the <c>Keyboard.current</c>/<c>wasPressedThisFrame</c> pattern already used
-        /// in <c>DemoFreePlayHost.ApplyFlightInput</c>/<c>HandleWarpKeys</c>.
+        /// Block 8: <c>F9</c> toggles both marker kinds' visibility together, across every
+        /// vessel. <c>L</c> is translate-right (plan 023c). Matches the
+        /// <c>Keyboard.current</c>/<c>wasPressedThisFrame</c> pattern already used in
+        /// <c>DemoFreePlayHost.ApplyFlightInput</c>/<c>HandleWarpKeys</c>.
         /// </summary>
         private void UpdateDebugMarkerToggle()
         {
             var keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.lKey.wasPressedThisFrame)
+            if (keyboard == null || !keyboard.f9Key.wasPressedThisFrame)
                 return;
 
             _debugMarkersVisible = !_debugMarkersVisible;

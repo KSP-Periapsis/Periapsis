@@ -155,9 +155,9 @@ Two new torque sources, then the wiring that finally makes them (and `021a`/`021
 
 ## Known defect, found 2026-09-03: RCS lever arms are in the wrong frame
 
-**Not fixed.** Recorded here rather than repaired on the spot because RCS has not been exercised
-yet, so nothing is known to depend on the current behaviour, and changing torque authority is not a
-change to make blind. Whoever next touches RCS should start here.
+**Fixed in 023c.** `BuildRcsThrusters` now applies `CraftAssembly.AssemblyToBodyPosition` after
+the CoM subtraction, matching the gimbal join, and `RcsThrusterBuildTests` goes through that
+join. Left on the record so the next RCS change does not re-introduce it.
 
 `DemoFreePlaySession.BuildRcsThrusters` builds each thruster's lever arm as
 `part.LocalPose.Position - centreOfMass`. `CraftAssemblyPart.LocalPose` is in the **assembly**
