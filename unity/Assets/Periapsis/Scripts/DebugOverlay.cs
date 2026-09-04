@@ -83,7 +83,74 @@ namespace Periapsis.UnityIntegration
                 GUILayout.Label("reached space");
             if (!string.IsNullOrEmpty(TerrainPatchLine))
                 GUILayout.Label(TerrainPatchLine);
+            AppendControlAuthorityLines(session, frame);
             GUILayout.EndArea();
+        }
+
+        /// <summary>
+        /// Control authority against aerodynamic disturbance, as raw numbers.
+        /// <para>
+        /// Added while diagnosing a report that a pod + FL-T100 + LV-T45 could not be brought back
+        /// from about 10 degrees off prograde at 100-200 m/s, where the original game recovers. The
+        /// controller was cleared by headless measurement — full stick reaches the craft's declared
+        /// wheel torque, and a gimbal-only craft converges from 5, 10 and 30 degrees on this exact
+        /// craft's figures (215 kN, 3 degree cone, 0.533 m arm = 5998 N.m). What no test can settle
+        /// is whether the AERO MOMENT the sim applies in flight is the moment it should be, because
+        /// nothing independent says what that number ought to be at a given speed and angle.
+        /// </para>
+        /// <para>
+        /// So the numbers go on screen instead, where they can be read against the same craft in the
+        /// original. Authority is what the craft can produce; aero moment is <c>r x F</c> for drag
+        /// and lift about the centre of mass, from the same application points the 025 overlay draws
+        /// its arrows at. If the ratio is well under 1 the craft genuinely cannot win and the aero
+        /// figure is the thing to check; if it is comfortably above 1 and the craft still will not
+        /// respond, the fault is downstream of both.
+        /// </para>
+        /// </summary>
+        private static void AppendControlAuthorityLines(
+            Periapsis.Sim.Presentation.DemoFreePlaySession session,
+            Periapsis.Sim.Presentation.RenderFrameSnapshot frame)
+        {
+            var inertia = session.MomentOfInertiaAboutCom;
+            if (inertia <= 0)
+                return;
+
+            // ForceSnapshot hangs off the PER-VESSEL snapshot, not off the frame — the frame carries
+            // a list of vessels and each one owns its own forces. Find the primary by its Index, the
+            // same way ForceVectorOverlay walks frame.Vessels.
+            Periapsis.Sim.Presentation.VesselForceSnapshot? found = null;
+            foreach (var vessel in frame.Vessels)
+            {
+                if (vessel.Index != DemoFreePlaySession.PrimaryVesselIndex)
+                    continue;
+                found = vessel.ForceSnapshot;
+                break;
+            }
+
+            if (found is not { } f)
+            {
+                GUILayout.Label($"I {inertia:F0} kg.m2   (no force snapshot this frame)");
+                return;
+            }
+
+            // Aero moment about the centre of mass. Application points are already body-frame and
+            // CoM-relative (025), so this is a direct cross product, no re-basing.
+            var dragMoment = Periapsis.Sim.Math.Vec3.Cross(f.DragApplicationPointBodyFrame, f.DragForce);
+            var liftMoment = Periapsis.Sim.Math.Vec3.Cross(f.LiftApplicationPointBodyFrame, f.LiftForce);
+            var aero = (dragMoment + liftMoment).Magnitude;
+
+            var wheels = f.ReactionWheelTorque.Magnitude;
+            var gimbal = f.GimbalTorque.Magnitude;
+            var rcs = f.RcsTorque.Magnitude;
+            var authority = wheels + gimbal + rcs;
+
+            GUILayout.Label(
+                $"I {inertia:F0} kg.m2   aero moment {aero:F0} N.m   " +
+                $"control {authority:F0} (wheel {wheels:F0} + gimbal {gimbal:F0} + rcs {rcs:F0})");
+            GUILayout.Label(
+                $"authority/aero {(aero > 1e-6 ? (authority / aero).ToString("F2") : "inf")}   " +
+                $"alpha {(authority / inertia):F2} rad/s2   drag {f.DragMagnitudeNewtons:F0} N   " +
+                $"lift {f.LiftMagnitudeNewtons:F0} N");
         }
 
         /// <summary>Optional one-line close-range terrain status from BodyRenderer (plan 014).</summary>

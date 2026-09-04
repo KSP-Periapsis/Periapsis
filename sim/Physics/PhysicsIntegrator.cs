@@ -211,7 +211,7 @@ public static class PhysicsIntegrator
     /// The control contribution, e.g. from <see cref="FlightControls.ControlTorque"/> — added to the
     /// aerodynamic torque (if any) before <see cref="Physics.AttitudeState.Integrate"/>.
     /// </param>
-    public static (PhysicsState State, AttitudeState Attitude) StepWithAttitude(
+    public static (PhysicsState State, AttitudeState Attitude, Aero.VesselAeroResult Aero) StepWithAttitude(
         PhysicsState state,
         AttitudeState attitude,
         double mu,
@@ -235,6 +235,13 @@ public static class PhysicsIntegrator
 
         var netAeroTorque = Vec3.Zero;
         var torqueCaptured = false;
+
+        // The drag/lift breakdown is captured from THE SAME sample whose NetTorque is applied below
+        // (plan 027 Block 1). It must not be recomputed anywhere else: a second, independently
+        // sampled figure can disagree with the force the craft actually felt, which is the failure
+        // 025's Risk table names and the reason its overlay could have shown a plausible-looking
+        // arrow that was not the applied force.
+        var netAero = Aero.VesselAeroResult.Zero;
         var aeroReady = atmosphere is not null && bodyFrameParts is not null
             && dragCubesByPartName is not null && physics is not null;
 
@@ -273,6 +280,7 @@ public static class PhysicsIntegrator
                 // Already body frame (orientation was Identity in the Sample call above) — exactly
                 // what AttitudeState.Integrate's netTorque parameter expects.
                 netAeroTorque = result.NetTorque;
+                netAero = result;
                 torqueCaptured = true;
             }
 
@@ -285,11 +293,11 @@ public static class PhysicsIntegrator
         var afterTorque = AttitudeState.Integrate(attitude, totalTorque, momentOfInertia, deltaTime);
 
         if (deltaTime == 0)
-            return (newState, afterTorque);
+            return (newState, afterTorque, netAero);
 
         var dampingFactor = System.Math.Max(0.0, 1.0 - angularDragMultiplier * deltaTime);
         var damped = afterTorque with { AngularVelocity = afterTorque.AngularVelocity * dampingFactor };
-        return (newState, damped);
+        return (newState, damped, netAero);
     }
 
     /// <summary>

@@ -147,7 +147,8 @@ public static class TestCraftHelper
         int bodyId = 2,
         double altitudeAboveSurface = DemoFreePlaySession.DefaultAltitudeMetres,
         BodyElevationSampler? elevationSampler = null,
-        string? bodiesConfigText = null)
+        string? bodiesConfigText = null,
+        Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null)
     {
         var catalogue = PartCatalogue.FromText(TestPartsText);
         var densities = CraftResourceBuilder.DensityMap(
@@ -167,7 +168,8 @@ public static class TestCraftHelper
             elevationSampler: elevationSampler,
             externalCraftPath: craftPath,
             externalPartCatalogue: catalogue,
-            externalResourceDensities: densities);
+            externalResourceDensities: densities,
+            physicsConfig: physicsConfig);
     }
 
     /// <summary>

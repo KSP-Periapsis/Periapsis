@@ -1,5 +1,6 @@
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -109,4 +110,17 @@ public readonly record struct FlightHudSnapshot
     /// depicts the surrounding frame as seen from the craft.
     /// </summary>
     public Vec3 VesselUpInFrame { get; init; }
+
+    /// <summary>
+    /// The active stability assist hold mode (plan 023b). Used by the selector panel to highlight
+    /// the currently armed mode and to update when the player clicks a button.
+    /// </summary>
+    public StabilityHoldMode ActiveHoldMode { get; init; }
+
+    /// <summary>
+    /// True when a directional hold (any mode other than Current) can produce a hold quaternion
+    /// this frame — i.e. when the resolver would not decline. Used by the selector panel to grey
+    /// the directional buttons when no direction is available (e.g. on the pad, or at zero speed).
+    /// </summary>
+    public bool DirectionalHoldAvailable { get; init; }
 }

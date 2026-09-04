@@ -122,3 +122,58 @@ gravity needs anyway, do the extra subtraction.
 Any change to gravity itself (patched conics is a confirmed design decision, not a gap — see above).
 Non-spherical/oblate gravity or multi-body perturbation — patched conics is this project's chosen
 model, not an oversight this plan corrects.
+
+---
+
+## Open observation, 2026-09-04: apparent sideways drift on launch (PARKED)
+
+**Reported by the player**, deliberately parked as low priority ("not very important as it is not
+very much anyways"), and recorded here rather than in conversation so the investigation is not
+repeated from scratch.
+
+**Symptom.** Launching from the pad, the craft appears to drift sideways. Visible on the navball too,
+with the nose held straight up.
+
+**What was proved, and is therefore NOT the cause.** `tests/Periapsis.Sim.Tests/PadCorotationTests.cs`
+was written for this and is green:
+
+- `BodyFixedFrame.SurfaceVelocity` is the exact time-derivative of `BodyFixedFrame.ToInertial`,
+  verified by finite difference (independent of `SurfaceVelocity`'s own algebra), with magnitude
+  `2πR/T`. **An inverted sign here was the leading hypothesis** — it would hand a pad-pinned craft a
+  velocity pointing the wrong way round the planet and drift it at *twice* surface speed. It is
+  correct.
+- A craft spawned on the pad reads < 1 m/s relative to the ground and a non-zero inertial speed, the
+  two differing by the surface speed. **Co-rotation is applied at spawn.** `PinToPad` / `PinToRadius`
+  both set `Velocity = SurfaceVelocity(...)`, and both track the rotating pad through
+  `BodyRecord.RotationAngleAt`.
+- Physics and rendering agree on the rotation sense. `ToInertial` rotates a body-fixed point by
+  `−θ` about `+Z`; `BodyRenderer` applies `Quaternion.Euler(0, +θ·Rad2Deg, 0)`. Worked through
+  numerically on an equatorial point, both move it the same way, so the rendered surface does not
+  counter-rotate under a correctly co-rotating craft.
+- The pad rides the body mesh (`LaunchPad` → `BodyRenderer.TryPlaceOnSessionPad`), and its fallback
+  path uses `ToInertial(pad, θ(UT))`. It does not sit still in inertial space.
+
+**The two remaining candidate explanations, neither yet distinguished.**
+
+1. **Not a bug — the navball is in the orbit frame.** There prograde is *inertial* velocity, which on
+   a vertical climb is the climb rate plus the body's ~175 m/s equatorial carry: at 150 m/s up,
+   prograde sits about 49° off vertical. Correct, and it reads exactly like drift. Note the original
+   auto-switches surface→orbit at altitude while `DemoFreePlaySession.EffectiveViewMode` resolves
+   `Auto` to Surface while periapsis is inside the atmosphere, so the two games can legitimately be
+   showing different frames at the same moment.
+2. **Not a bug — genuine ascent lag.** Climbing vertically the craft keeps the tangential speed it
+   had at the pad (`ω·r₀`) while ground and air at its new altitude move at `ω·r`, so it falls behind
+   westward by `ω·h`: 0.29 m/s at 1 km, 2.9 m/s at 10 km. Against 150 m/s of climb that is ~1° on the
+   ball. The original does the same.
+
+**How to settle it in one flight**, without further code archaeology: during a vertical climb read
+the HUD's surface speed, orbital speed and view-mode line. If surface ≈ climb rate and orbital ≈
+`√(climb² + 175²)`, the physics is right and only the display frame is in question. If surface speed
+itself carries a large lateral component — or surface and orbital read nearly equal on the pad — it
+is a real defect and the frames above are already cleared, so look further downstream.
+
+**Fixture blind spot found while investigating, and worth fixing independently of this symptom:**
+`TestCraftHelper.TestBodiesText` declares no `rotPeriod`, so **every pad-spawn test in the suite runs
+on a non-rotating planet.** No existing test could have caught a co-rotation error at all.
+`PadCorotationTests` declares its own rotating body; the shared fixture was deliberately left alone
+rather than changed under the other tests' expectations mid-investigation.

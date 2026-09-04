@@ -116,7 +116,7 @@ public static class PoweredPhysics
     /// un-gimballed-engine direction — callers that want to bypass attitude entirely for thrust
     /// aiming (e.g. tests) can still do so.
     /// </param>
-    public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration, AttitudeState Attitude, Vec3 ThrustAcceleration, Vec3 AeroAcceleration)
+    public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration, AttitudeState Attitude, Vec3 ThrustAcceleration, Vec3 AeroAcceleration, Aero.VesselAeroResult AeroBreakdown)
         StepWithAttitude(
             PhysicsState state,
             ResourceInventory inventory,
@@ -150,7 +150,7 @@ public static class PoweredPhysics
         if (throttle < 0 || throttle > 1)
             throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
         if (deltaTime == 0)
-            return (state, inventory, Vec3.Zero, attitude, Vec3.Zero, Vec3.Zero);
+            return (state, inventory, Vec3.Zero, attitude, Vec3.Zero, Vec3.Zero, Aero.VesselAeroResult.Zero);
 
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
 
@@ -188,11 +188,11 @@ public static class PoweredPhysics
                 state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var aExtra = thrustAcc + aeroAcc;
-            var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
+            var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
                 vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
-            return (coast, inventory, aExtra, newAttitude, thrustAcc, aeroAcc);
+            return (coast, inventory, aExtra, newAttitude, thrustAcc, aeroAcc, coastAero);
         }
 
         return StepWithThrusterAttitude(
@@ -331,7 +331,7 @@ public static class PoweredPhysics
     /// double-counting) but advances via <see cref="PhysicsIntegrator.StepWithAttitude"/> so attitude
     /// and per-part aero apply through both the burn and coast-remainder segments.
     /// </summary>
-    private static (PhysicsState, ResourceInventory, Vec3, AttitudeState, Vec3, Vec3) StepWithThrusterAttitude(
+    private static (PhysicsState, ResourceInventory, Vec3, AttitudeState, Vec3, Vec3, Aero.VesselAeroResult) StepWithThrusterAttitude(
         PhysicsState state,
         ResourceInventory inventory,
         double mu,
@@ -367,11 +367,11 @@ public static class PoweredPhysics
                 state.Position, state.Velocity, mass, Vec3.Zero, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
             var aEmpty = thrustAcc + aeroAcc;
-            var (coast, newAttitude) = PhysicsIntegrator.StepWithAttitude(
+            var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, Vec3.Zero, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
                 vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
-            return (coast, inventory, aEmpty, newAttitude, thrustAcc, aeroAcc);
+            return (coast, inventory, aEmpty, newAttitude, thrustAcc, aeroAcc, coastAero);
         }
 
         var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
@@ -387,7 +387,7 @@ public static class PoweredPhysics
         var aBurn = thrustBurn + aeroBurn;
 
         // Burn segment
-        var (afterBurnState, attitudeAfterBurn) = PhysicsIntegrator.StepWithAttitude(
+        var (afterBurnState, attitudeAfterBurn, burnAero) = PhysicsIntegrator.StepWithAttitude(
             state, attitude, mu, tFire, mass0, aThrust, controlTorque, momentOfInertia,
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
@@ -399,7 +399,7 @@ public static class PoweredPhysics
         afterBurnState = afterBurnState with { Mass = invAfter.TotalMass };
 
         if (tFire >= deltaTime)
-            return (afterBurnState, invAfter, aBurn, attitudeAfterBurn, thrustBurn, aeroBurn);
+            return (afterBurnState, invAfter, aBurn, attitudeAfterBurn, thrustBurn, aeroBurn, burnAero);
 
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
@@ -408,12 +408,17 @@ public static class PoweredPhysics
             attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
             liftingSurfacesByPartName);
         var aCoast = thrustCoast + aeroCoast;
-        var (afterCoastState, attitudeAfterCoast) = PhysicsIntegrator.StepWithAttitude(
+        var (afterCoastState, attitudeAfterCoast, coastPhaseAero) = PhysicsIntegrator.StepWithAttitude(
             afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, controlTorque,
             momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
             dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
         afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };
-        return (afterCoastState, invAfter, aCoast, attitudeAfterCoast, thrustCoast, aeroCoast);
+        // Burn phase first, coast phase second within one step. Report whichever actually sampled
+        // aero: the coast phase's figure is the later one and normally the right answer, but a step
+        // that was almost entirely burn leaves it zero, and reporting zero there would blink the
+        // drag arrow off for that frame.
+        var reportedAero = coastPhaseAero.NetForce.SqrMagnitude > 0 ? coastPhaseAero : burnAero;
+        return (afterCoastState, invAfter, aCoast, attitudeAfterCoast, thrustCoast, aeroCoast, reportedAero);
     }
 
     /// <summary>

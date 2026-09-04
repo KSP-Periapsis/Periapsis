@@ -11,7 +11,7 @@ stopped being true when `023a` shipped.
 (multi-vessel render), 021d (stability-assist and RCS *torque* toggles), 022 (hub loop —
 HUD is flight-only, hidden in Space Center).
 
-**Update 2026-09-03.** `024` (engine gimbal) and `025` (force vector overlay) are implemented, and `023b`'s hold-current mode landed early inside them because `T` was unusable without it. `023b` is now **NEEDS REVISION**: its error-to-rate cascade already exists, its mode selector is a button panel left of the navball rather than navball clicks (so the census row for that click is struck below), and everything past stability assist is deferred. It is also blocked on `026`, which fixes a control-authority defect that caps angular acceleration at a flat 0.125 rad/s^2 regardless of the craft's real torque — every hold mode built before that would feel equally feeble. The umbrella's unchanged-flight check remains only part done.
+**Update 2026-09-03.** `024` (engine gimbal) and `025` (force vector overlay) are implemented, and `023b`'s hold-current mode landed early inside them because `T` was unusable without it. `023b` is now **NEEDS REVISION**: its error-to-rate cascade already exists, its mode selector is a button panel left of the navball rather than navball clicks (so the census row for that click is struck below), and everything past stability assist is deferred. It is also blocked on `026`, which fixes a control-authority defect that caps angular acceleration at a flat 0.125 rad/s^2 regardless of the craft's real torque — every hold mode built before that would feel equally feeble. The umbrella's unchanged-flight check remains only part done. **Also 2026-09-03:** player testing of 023a revealed three independent faults in the navball instrument: ball orientation (mesh-axis remap), marker frame conversion, and marker geometry/occlusion. These are split out as `023f` (a correction, not a feature), which blocks `023b`.  The faults and their root causes are recorded as corrections in 023a's problem statement.
 
 > This is the **umbrella**: it holds the architecture and the decisions that all five parts
 > share.
@@ -140,9 +140,10 @@ gap.
 | Part | Delivers | Depends on |
 |---|---|---|
 | **023a** | Navball + player flight HUD + numbered stage blocks + fuel bar (real drain; spawn reads editor `istg`) — **implemented**, `f46c9d9` | — |
-| **023b** | Hold targets (current, prograde/retro, normal, radial, target, anti-target). Click-marker to select. `T` still the master switch | 023a |
-| **023c** | Craft target, distance/direction/relative-speed readout, IJKL+HN translation, dock when proximity allows | 023a (023b’s target-hold is optional and wires when both exist) |
-| **023d** | Place / edit / delete manoeuvre nodes, ghost orbit, rails execute | 023a (map line). 023b adds a “hold to burn” mode once a node exists |
+| **023f** | **Corrections to 023a:** Ball orientation (mesh-axis remap; one value must work for both zenith and level flight), marker frame conversion (inertial → frame-local), marker geometry (quads with procedural symbols, billboarded occlusion). Vessel-forward marker deleted; screen-space nose reticle added | 023a. **Blocks** 023b (hold modes depend on correct ball orientation and marker placement) |
+| **023b** | Hold targets (current, prograde/retro, normal, radial, target, anti-target). Click-marker to select. `T` still the master switch | 023a + 023f |
+| **023c** | Craft target, distance/direction/relative-speed readout, IJKL+HN translation, dock when proximity allows | 023a + 023f (023b’s target-hold is optional and wires when both exist) |
+| **023d** | Place / edit / delete manoeuvre nodes, ghost orbit, rails execute | 023a + 023f (map line). 023b adds a “hold to burn” mode once a node exists |
 | **023e** | Pick a same-parent body, plan Hohmann, emit two nodes | 023d |
 
 Implement in that order. 023b and 023c both touch `FlightControls` / the host input

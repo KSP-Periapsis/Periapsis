@@ -705,7 +705,8 @@ public sealed class FlightSession
                     }
                 }
 
-                (phys, inv, lastAExtra, currentAttitude, lastThrustAccelWorldFrame, lastAeroAccelWorldFrame) = PoweredPhysics.StepWithAttitude(
+                Aero.VesselAeroResult aeroBreakdown;
+                (phys, inv, lastAExtra, currentAttitude, lastThrustAccelWorldFrame, lastAeroAccelWorldFrame, aeroBreakdown) = PoweredPhysics.StepWithAttitude(
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
@@ -716,9 +717,24 @@ public sealed class FlightSession
                 lastGimbalTorqueBodyFrame = gimbalTorque_Captured;
                 lastRcsTorqueBodyFrame = rcsTorque_Captured;
 
-                // Aero forces (drag/lift breakdown) would be recalculated from VesselAeroSampler,
-                // but the computation is expensive and belongs in SimPresentationAdapter where forces
-                // are computed from accelerations. Leave zero here; the adapter builds the full snapshot.
+                // Aero forces (drag/lift breakdown), plan 027 Block 1.
+                //
+                // These were previously left at Vec3.Zero here, with a comment saying the breakdown
+                // "would be recalculated from VesselAeroSampler, but the computation is expensive"
+                // and that the adapter would build it. The adapter never did, and nothing else wrote
+                // them either — so drag and lift were reported as exactly zero at every speed, for
+                // the whole life of the feature. The 025 overlay therefore drew no drag or lift arrow
+                // ever, and its unrun in-Editor check was literally "drag growing with speed".
+                //
+                // Nothing is recomputed now: VesselAeroSampler already returns this breakdown, and
+                // PhysicsIntegrator hands out the very sample whose NetTorque it applied. Reported
+                // aero and applied aero are one number, which is the property AeroReportingTests
+                // pins — a second, separately sampled figure could disagree with the force the craft
+                // actually felt.
+                lastDragForceBodyFrame = aeroBreakdown.DragForce;
+                lastDragTorqueBodyFrame = aeroBreakdown.DragTorque;
+                lastLiftForceBodyFrame = aeroBreakdown.LiftForce;
+                lastLiftTorqueBodyFrame = aeroBreakdown.LiftTorque;
 
                 // Thrust application point: the center of the gimbal mounts (or zero if none).
                 // For now use the aggregate gimbal position if available.

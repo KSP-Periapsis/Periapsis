@@ -95,6 +95,12 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Start parked on the launch pad instead of in a circular orbit.")]
         public bool spawnOnPad = true;
 
+        [Tooltip("DEVELOPER CHEAT: never consume propellant. Also toggleable in flight with F8.")]
+        public bool unlimitedPropellant;
+
+        [Tooltip("Record per-frame flight/force data to a CSV in persistentDataPath. F6 toggles in flight.")]
+        public bool logFlightData;
+
         /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
         public static int DefaultBodyId => 5;
 
@@ -252,8 +258,14 @@ namespace Periapsis.UnityIntegration
                 physicsConfig: physicsConfig,
                 dragCubes: dragCubes,
                 suppressProbeFallback: isSpaceCenter);
+            // Carry the cheat flag onto the session. Set here rather than passed to Create so the
+            // F8 toggle and this field write the same one property, and so a session rebuilt by the
+            // hub round-trip picks the field up again.
+            Session.UnlimitedPropellant = unlimitedPropellant;
+
             Debug.Log($"[Periapsis] Session created: {Session.VesselCount} vessel(s), " +
-                      $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}");
+                      $"UT={Session.UniversalTime:F1}, bodies={Session.BodiesSource}" +
+                      (unlimitedPropellant ? ", CHEAT: infinite propellant ON" : ""));
 
             // #region 022a Track whether a vessel was actually spawned
             _vesselSpawned = Session.VesselCount > 0;
@@ -467,6 +479,17 @@ namespace Periapsis.UnityIntegration
 
             // Capture pre-step UT + body/vessel inertial positions for interpolation.
             // Doubles, not float32: solar-system metres (~1e10) lose kilometres in a float.
+            // Rails-only warp is refused below the space boundary (player's rule: at 10x+, hitting
+            // "not in space" drops to 1x, on every body). The session owns the rule because it knows
+            // the altitude and the body; the host just obeys it, and writing it back to timeScale
+            // means the HUD's warp readout and the next frame both see the clamped value.
+            var clampedWarp = Session.ClampWarpRate(timeScale);
+            if (clampedWarp != timeScale)
+            {
+                Debug.Log($"[Periapsis] warp {timeScale:F0}x -> {clampedWarp:F0}x (below the space boundary)");
+                timeScale = (float)clampedWarp;
+            }
+
             var prevUt = Session.UniversalTime;
             var prevBodies = SnapshotBodyPositions(Session);
             var prevVessels = SnapshotVesselInertial(Session);
@@ -519,6 +542,11 @@ namespace Periapsis.UnityIntegration
             var origin = DisplayScale.InterpolatedOrigin
                 ?? (solarCam != null ? solarCam.CameraOriginInertial : (Periapsis.Sim.Math.Vec3?)null);
             LastFrame = Session.CaptureFrame(origin);
+
+            // Per-frame CSV, appended after LastFrame so the forces logged are the ones this frame
+            // actually published (the row would otherwise trail the state by a frame).
+            if (logFlightData)
+                AppendFlightLogRow();
         }
 
         static Dictionary<int, Periapsis.Sim.Math.Vec3> SnapshotBodyPositions(DemoFreePlaySession session)
@@ -599,6 +627,43 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Stability assist {(enabled ? "enabled" : "disabled")}");
             }
 
+            // F8: infinite propellant, a DEVELOPER CHEAT and not a game feature.
+            //
+            // DemoFreePlaySession.UnlimitedPropellant has existed since the session was written and
+            // DebugOverlay has always printed "fuel inf" for it, but nothing ever set it — there was
+            // no key and no field, so the flag was unreachable from a running game. Added so the
+            // orbital hold modes (prograde / normal / radial) can actually be flown to and tested;
+            // reaching orbit by hand on every iteration is not a test loop.
+            //
+            // F8 because the 023 key census (docs/plans/023-flight-hud-and-orbital-ops.md, shared
+            // decision 3) records every letter as spoken for, F10 is the 025 force overlay, and F9 is
+            // reserved for 023c's move of the CoM/CoT debug-marker toggle off L.
+            if (keyboard.f8Key.wasPressedThisFrame)
+            {
+                Session.UnlimitedPropellant = !Session.UnlimitedPropellant;
+                Debug.Log($"[Periapsis] CHEAT: infinite propellant " +
+                          $"{(Session.UnlimitedPropellant ? "ON" : "off")}");
+            }
+
+            // F6: start / stop the per-frame CSV recorder.
+            if (keyboard.f6Key.wasPressedThisFrame)
+            {
+                logFlightData = !logFlightData;
+                if (!logFlightData)
+                    CloseFlightLog();
+                Debug.Log("[Periapsis] flight data log " + (logFlightData ? "STARTED -> " + FlightLogPath : "stopped"));
+            }
+
+            // F7: one-shot torque-balance dump to the console.
+            //
+            // Exists because the numbers that distinguish "the craft is unbalanced" from "a torque is
+            // being applied in the wrong frame" cannot be read off the screen, and neither the Editor
+            // command sandbox (no Periapsis.Sim reference) nor reflection (blocked) can reach them
+            // from outside. Logging is the one channel that gets a running flight's per-axis figures
+            // out intact.
+            if (keyboard.f7Key.wasPressedThisFrame)
+                LogTorqueBalance();
+
             Session.SetControls(new FlightControls(
                 throttle,
                 prev.Attitude,
@@ -651,6 +716,289 @@ namespace Periapsis.UnityIntegration
         /// clicks the pad marker from the hub). Reuses the existing CraftSpawn path via
         /// <see cref="Session"/> internals — do not duplicate the craft-loading logic here.
         /// </summary>
+        /// <summary>
+        /// One-shot per-axis torque balance for the primary vessel, to the console (F7).
+        /// <para>
+        /// The question this answers is "is a persistent rotation the craft's own imbalance, or a
+        /// torque applied in the wrong frame?" — and it needs the moments broken out per axis with
+        /// their application points, which no on-screen readout carries. Body-frame axes throughout:
+        /// X = pitch, Y = yaw, Z = roll, matching FlightControls' convention.
+        /// </para>
+        /// <para>
+        /// Read it like this. A persistent rotation about a BODY axis that tracks thrust magnitude is
+        /// a thrust line that misses the centre of mass — real imbalance. One that stays fixed in the
+        /// WORLD while the craft turns cannot be imbalance at all, and points at a body/world frame
+        /// confusion in whichever term is largest here.
+        /// </para>
+        /// </summary>
+        private void LogTorqueBalance() => Debug.Log(DescribeTorqueBalance());
+
+        /// <summary>
+        /// The same dump as a returned string, so it can be pulled from outside the game.
+        /// <para>
+        /// <b>Signature deliberately mentions no <c>Periapsis.Sim</c> type.</b> The Editor's command
+        /// sandbox compiles against Unity plus this assembly but NOT against <c>Periapsis.Sim</c>, and
+        /// it forbids <c>System.Reflection</c> — so any member whose signature exposes a sim type
+        /// (<c>Session</c>, <c>LastFrame</c>) is unreachable from there, while a <c>string</c>-returning
+        /// method that touches those types internally is fine. That is the whole reason this exists
+        /// separately from the F7 path: it lets a live flight be inspected without asking the player
+        /// to press a key, which is worth the one extra method.
+        /// </para>
+        /// </summary>
+        public string DescribeTorqueBalance()
+        {
+            if (Session == null)
+                return "[Periapsis] no session (not in flight?)";
+
+            var c = Session.CurrentControls;
+            var omega = Session.AngularVelocity;
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("[Periapsis] ==== torque balance (body frame: X=pitch Y=yaw Z=roll) ====");
+            sb.AppendLine($"  assist={Session.StabilityAssistEnabled} rcs={Session.RcsEnabled} " +
+                          $"hold={Session.StabilityHoldMode} dynamics={Session.AttitudeDynamicsActive} " +
+                          $"landed={Session.IsLanded}");
+            sb.AppendLine($"  stick pitch={c.PitchRate:F4} yaw={c.YawRate:F4} roll={c.RollRate:F4} " +
+                          $"throttle={c.Throttle:F2}");
+            sb.AppendLine($"  omega=({omega.X:F5}, {omega.Y:F5}, {omega.Z:F5}) rad/s  |{omega.Magnitude:F5}|");
+            sb.AppendLine($"  I={Session.MomentOfInertiaAboutCom:F0} kg.m2");
+
+            var frame = LastFrame;
+            var found = false;
+            if (frame != null)
+            {
+                foreach (var v in frame.Vessels)
+                {
+                    if (v.Index != DemoFreePlaySession.PrimaryVesselIndex || v.ForceSnapshot == null)
+                        continue;
+                    found = true;
+                    var f = v.ForceSnapshot.Value;
+
+                    var thrustForce = f.ThrustAcceleration.SqrMagnitude > 0
+                        ? f.ThrustAcceleration.Normalized * f.ThrustMagnitudeNewtons
+                        : Periapsis.Sim.Math.Vec3.Zero;
+
+                    var thrustM = Periapsis.Sim.Math.Vec3.Cross(f.ThrustApplicationPointBodyFrame, thrustForce);
+                    var dragM = Periapsis.Sim.Math.Vec3.Cross(f.DragApplicationPointBodyFrame, f.DragForce);
+                    var liftM = Periapsis.Sim.Math.Vec3.Cross(f.LiftApplicationPointBodyFrame, f.LiftForce);
+
+                    sb.AppendLine($"  thrust {f.ThrustMagnitudeNewtons:F0} N at " +
+                                  $"({f.ThrustApplicationPointBodyFrame.X:F4}, {f.ThrustApplicationPointBodyFrame.Y:F4}, {f.ThrustApplicationPointBodyFrame.Z:F4})");
+                    sb.AppendLine($"  drag   {f.DragMagnitudeNewtons:F0} N at " +
+                                  $"({f.DragApplicationPointBodyFrame.X:F4}, {f.DragApplicationPointBodyFrame.Y:F4}, {f.DragApplicationPointBodyFrame.Z:F4})");
+                    sb.AppendLine($"  lift   {f.LiftMagnitudeNewtons:F0} N at " +
+                                  $"({f.LiftApplicationPointBodyFrame.X:F4}, {f.LiftApplicationPointBodyFrame.Y:F4}, {f.LiftApplicationPointBodyFrame.Z:F4})");
+                    sb.AppendLine($"  MOMENT thrust=({thrustM.X:F1}, {thrustM.Y:F1}, {thrustM.Z:F1}) |{thrustM.Magnitude:F1}|");
+                    sb.AppendLine($"  MOMENT drag  =({dragM.X:F1}, {dragM.Y:F1}, {dragM.Z:F1}) |{dragM.Magnitude:F1}|");
+                    sb.AppendLine($"  MOMENT lift  =({liftM.X:F1}, {liftM.Y:F1}, {liftM.Z:F1}) |{liftM.Magnitude:F1}|");
+                    sb.AppendLine($"  CONTROL wheels=({f.ReactionWheelTorque.X:F1}, {f.ReactionWheelTorque.Y:F1}, {f.ReactionWheelTorque.Z:F1}) |{f.ReactionWheelTorque.Magnitude:F1}|");
+                    sb.AppendLine($"  CONTROL gimbal=({f.GimbalTorque.X:F1}, {f.GimbalTorque.Y:F1}, {f.GimbalTorque.Z:F1}) |{f.GimbalTorque.Magnitude:F1}|");
+                    sb.AppendLine($"  CONTROL rcs   =({f.RcsTorque.X:F1}, {f.RcsTorque.Y:F1}, {f.RcsTorque.Z:F1}) |{f.RcsTorque.Magnitude:F1}|");
+                    sb.AppendLine($"  gimbal deflection pitch={v.GimbalPitchRadians:F5} yaw={v.GimbalYawRadians:F5} rad");
+                    break;
+                }
+            }
+
+            if (!found)
+                sb.AppendLine("  (no force snapshot for the primary vessel this frame)");
+
+            return sb.ToString();
+        }
+
+        // ---- per-frame flight data recorder -------------------------------------------------
+        //
+        // Written as a CSV rather than to the console on purpose: a spin-out is a time series, and
+        // the question "what torque appears, in which frame, at which moment" cannot be answered
+        // from a handful of sampled lines. The console also truncates and is awkward to pull out
+        // whole. A file can be read and analysed directly.
+        //
+        // Body-frame convention throughout, matching FlightControls: X = pitch, Y = yaw, Z = roll.
+
+        private System.IO.StreamWriter _flightLog;
+
+        /// <summary>Where the CSV lands. Sits beside the editor's saved craft files.</summary>
+        public string FlightLogPath =>
+            System.IO.Path.Combine(Application.persistentDataPath, "flight-log.csv");
+
+        private void CloseFlightLog()
+        {
+            if (_flightLog == null)
+                return;
+            _flightLog.Flush();
+            _flightLog.Dispose();
+            _flightLog = null;
+        }
+
+        void OnDisable() => CloseFlightLog();
+
+        private void AppendFlightLogRow()
+        {
+            if (Session == null)
+                return;
+
+            var snapshot = Session.BuildFlightHudSnapshot();
+            if (snapshot == null)
+                return;
+            var hud = snapshot.Value;
+
+            if (_flightLog == null)
+            {
+                try
+                {
+                    _flightLog = new System.IO.StreamWriter(FlightLogPath, false);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError("[Periapsis] cannot open flight log: " + ex.Message);
+                    logFlightData = false;
+                    return;
+                }
+
+                _flightLog.WriteLine(string.Join(",", new[]
+                {
+                    "ut", "aslAlt", "radarAlt", "surfSpeed", "orbSpeed",
+                    "heading", "pitch", "roll", "aoaDeg",
+                    "omegaX", "omegaY", "omegaZ", "omegaMag", "inertia",
+                    "stickPitch", "stickYaw", "stickRoll", "throttle", "assist", "hold", "dynActive", "holdResolved", "holdErrDeg",
+                    "thrustN", "thrustPtX", "thrustPtY", "thrustPtZ",
+                    "dragN", "dragFX", "dragFY", "dragFZ", "dragPtX", "dragPtY", "dragPtZ",
+                    "liftN", "liftFX", "liftFY", "liftFZ", "liftPtX", "liftPtY", "liftPtZ",
+                    "thrustAccX", "thrustAccY", "thrustAccZ",
+                    "mDragX", "mDragY", "mDragZ",
+                    "mLiftX", "mLiftY", "mLiftZ",
+                    "wheelX", "wheelY", "wheelZ",
+                    "gimbalX", "gimbalY", "gimbalZ",
+                    "rcsX", "rcsY", "rcsZ",
+                    "gimbalDefPitch", "gimbalDefYaw"
+                }));
+            }
+
+            var c = Session.CurrentControls;
+            var omega = Session.AngularVelocity;
+
+            // Angle of attack: between the nose and the surface-relative flight path. Zero on a
+            // clean vertical climb, and the driver of any aerodynamic moment.
+            var aoa = 0.0;
+            if (Session.TryGetPrimaryRelativeState(out var rel, out var relBody))
+            {
+                var surfVel = rel.Velocity - Periapsis.Sim.Frames.BodyFixedFrame.SurfaceVelocity(
+                    rel.Position, relBody.RotationPeriod);
+                if (surfVel.Magnitude > 1.0)
+                {
+                    var nose = Session.EffectiveAttitude.Rotate(Periapsis.Sim.Math.Vec3.UnitZ).Normalized;
+                    var dot = Periapsis.Sim.Math.Vec3.Dot(nose, surfVel.Normalized);
+                    dot = System.Math.Max(-1.0, System.Math.Min(1.0, dot));
+                    aoa = System.Math.Acos(dot) * 180.0 / System.Math.PI;
+                }
+            }
+
+            var thrustPt = Periapsis.Sim.Math.Vec3.Zero;
+            var dragF = Periapsis.Sim.Math.Vec3.Zero;
+            var dragPt = Periapsis.Sim.Math.Vec3.Zero;
+            var liftF = Periapsis.Sim.Math.Vec3.Zero;
+            var liftPt = Periapsis.Sim.Math.Vec3.Zero;
+            var thrustAcc = Periapsis.Sim.Math.Vec3.Zero;
+            var mDrag = Periapsis.Sim.Math.Vec3.Zero;
+            var mLift = Periapsis.Sim.Math.Vec3.Zero;
+            var wheel = Periapsis.Sim.Math.Vec3.Zero;
+            var gimbal = Periapsis.Sim.Math.Vec3.Zero;
+            var rcs = Periapsis.Sim.Math.Vec3.Zero;
+            var thrustN = 0.0;
+            var dragN = 0.0;
+            var liftN = 0.0;
+            var defPitch = 0.0;
+            var defYaw = 0.0;
+
+            if (LastFrame != null)
+            {
+                foreach (var v in LastFrame.Vessels)
+                {
+                    if (v.Index != DemoFreePlaySession.PrimaryVesselIndex || v.ForceSnapshot == null)
+                        continue;
+                    var f = v.ForceSnapshot.Value;
+                    thrustN = f.ThrustMagnitudeNewtons;
+                    dragN = f.DragMagnitudeNewtons;
+                    liftN = f.LiftMagnitudeNewtons;
+                    thrustPt = f.ThrustApplicationPointBodyFrame;
+                    dragF = f.DragForce;
+                    dragPt = f.DragApplicationPointBodyFrame;
+                    liftF = f.LiftForce;
+                    liftPt = f.LiftApplicationPointBodyFrame;
+                    wheel = f.ReactionWheelTorque;
+                    gimbal = f.GimbalTorque;
+                    rcs = f.RcsTorque;
+                    defPitch = v.GimbalPitchRadians;
+                    defYaw = v.GimbalYawRadians;
+
+                    // ThrustAcceleration is logged RAW, not crossed with the application point.
+                    // The first version of this recorder computed a thrust moment as
+                    // Cross(ThrustApplicationPointBodyFrame, ThrustAcceleration) and produced a
+                    // constant -35,422 N.m that was pure artefact: the point is explicitly body
+                    // frame, the acceleration is not, so the cross product mixed two frames and
+                    // reported a huge moment for a thrust that is exactly on the centreline. Logging
+                    // the vector and leaving the algebra to analysis avoids inventing a moment.
+                    thrustAcc = f.ThrustAcceleration;
+                    mDrag = Periapsis.Sim.Math.Vec3.Cross(dragPt, dragF);
+                    mLift = Periapsis.Sim.Math.Vec3.Cross(liftPt, liftF);
+                    break;
+                }
+            }
+
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var row = new System.Text.StringBuilder(700);
+            row.Append(Session.UniversalTime.ToString("F3", inv)).Append(',');
+            row.Append(hud.SeaLevelAltitudeMetres.ToString("F1", inv)).Append(',');
+            row.Append(hud.RadarAltitudeMetres.ToString("F1", inv)).Append(',');
+            row.Append(hud.SurfaceSpeedMetresPerSecond.ToString("F2", inv)).Append(',');
+            row.Append(hud.OrbitalSpeedMetresPerSecond.ToString("F2", inv)).Append(',');
+            row.Append(hud.HeadingDegrees.ToString("F2", inv)).Append(',');
+            row.Append(hud.PitchDegrees.ToString("F2", inv)).Append(',');
+            row.Append(hud.RollDegrees.ToString("F2", inv)).Append(',');
+            row.Append(aoa.ToString("F2", inv)).Append(',');
+            AppendVec(row, omega, "F6", inv);
+            row.Append(omega.Magnitude.ToString("F6", inv)).Append(',');
+            row.Append(Session.MomentOfInertiaAboutCom.ToString("F1", inv)).Append(',');
+            row.Append(c.PitchRate.ToString("F4", inv)).Append(',');
+            row.Append(c.YawRate.ToString("F4", inv)).Append(',');
+            row.Append(c.RollRate.ToString("F4", inv)).Append(',');
+            row.Append(c.Throttle.ToString("F3", inv)).Append(',');
+            row.Append(Session.StabilityAssistEnabled ? "1" : "0").Append(',');
+            row.Append(Session.StabilityHoldMode.ToString()).Append(',');
+            row.Append(Session.AttitudeDynamicsActive ? "1" : "0").Append(',');
+            row.Append(Session.DirectionalHoldResolved ? "1" : "0").Append(',');
+            row.Append(Session.HoldAttitudeErrorDegrees.ToString("F3", inv)).Append(',');
+            row.Append(thrustN.ToString("F1", inv)).Append(',');
+            AppendVec(row, thrustPt, "F4", inv);
+            row.Append(dragN.ToString("F1", inv)).Append(',');
+            AppendVec(row, dragF, "F2", inv);
+            AppendVec(row, dragPt, "F4", inv);
+            row.Append(liftN.ToString("F1", inv)).Append(',');
+            AppendVec(row, liftF, "F2", inv);
+            AppendVec(row, liftPt, "F4", inv);
+            AppendVec(row, thrustAcc, "F4", inv);
+            AppendVec(row, mDrag, "F2", inv);
+            AppendVec(row, mLift, "F2", inv);
+            AppendVec(row, wheel, "F2", inv);
+            AppendVec(row, gimbal, "F2", inv);
+            AppendVec(row, rcs, "F2", inv);
+            row.Append(defPitch.ToString("F6", inv)).Append(',');
+            row.Append(defYaw.ToString("F6", inv));
+
+            _flightLog.WriteLine(row.ToString());
+            _flightLog.Flush();   // flushed every row: a spin-out often ends in a stop, and a
+                                  // buffered tail is exactly the part worth reading.
+        }
+
+        private static void AppendVec(
+            System.Text.StringBuilder sb,
+            Periapsis.Sim.Math.Vec3 v,
+            string fmt,
+            System.Globalization.CultureInfo inv)
+        {
+            sb.Append(v.X.ToString(fmt, inv)).Append(',');
+            sb.Append(v.Y.ToString(fmt, inv)).Append(',');
+            sb.Append(v.Z.ToString(fmt, inv)).Append(',');
+        }
+
         public void SpawnVesselFromPath(string absoluteCraftPath)
         {
             if (string.IsNullOrEmpty(absoluteCraftPath))

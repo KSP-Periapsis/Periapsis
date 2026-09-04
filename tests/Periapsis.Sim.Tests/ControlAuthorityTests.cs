@@ -494,4 +494,245 @@ public sealed class ControlAuthorityTests
         var on = HoldAt(PodInertia, PodWheelTorque, FortyFiveDegreesOffAboutX, tumbling);
         Assert.True(on.Torque.Magnitude > 1e-6, "assist on produced no torque either");
     }
+
+    // ---- capacity-resolution seam (plan 023b) ----
+    //
+    // The hold modes in 023b command large mixed-axis slews with full roll, and a real craft's
+    // roll capacity differs sharply from pitch and yaw. The capacity-resolution weighting (026)
+    // squares each axis's component in the error direction to resolve per-axis capacities onto
+    // the error axis. These tests run an anisotropic fixture through the mixed-axis scenarios
+    // the hold modes create, asserted against per-axis capacity figures known independently.
+
+    [Fact]
+    public void Roll_capacity_does_not_leak_into_pure_pitch_slew()
+    {
+        // A craft with strong roll and weak pitch commands the *same* torque as one with that weak
+        // pitch and zero roll. The square-weighting must give zero weight to the off-axis roll.
+        const double weakPitch = 200;
+        const double strongRoll = 5000;
+        const double zeroRoll = 0;
+
+        var weakPitchStrongRoll = new ReactionWheelData.TorquePerAxis(weakPitch, weakPitch, strongRoll);
+        var weakPitchZeroRoll = new ReactionWheelData.TorquePerAxis(weakPitch, weakPitch, zeroRoll);
+
+        var hold = Quat.FromAxisAngle(Vec3.UnitX, 45 * System.Math.PI / 180);
+
+        // Create explicit fixtures with different per-axis capacities.
+        var strongRollResult = FlightControls.ControlTorque(
+            new FlightControls(Throttle: 0, Attitude: AtRest.Orientation),
+            AtRest,
+            PodInertia,
+            weakPitchStrongRoll,
+            rcsThrusters: null,
+            rcsEnabled: false,
+            stabilityAssist: true,
+            holdAttitude: hold);
+
+        var zeroRollResult = FlightControls.ControlTorque(
+            new FlightControls(Throttle: 0, Attitude: AtRest.Orientation),
+            AtRest,
+            PodInertia,
+            weakPitchZeroRoll,
+            rcsThrusters: null,
+            rcsEnabled: false,
+            stabilityAssist: true,
+            holdAttitude: hold);
+
+        // X-axis torque (pitch) should be the same; roll capacity should not increase it.
+        Assert.True(
+            System.Math.Abs(strongRollResult.Torque.X - zeroRollResult.Torque.X) < 1.0,
+            $"pitch torque leaked roll capacity: strong-roll {strongRollResult.Torque.X:F1} vs " +
+            $"zero-roll {zeroRollResult.Torque.X:F1}");
+    }
+
+    [Fact]
+    public void Mixed_axis_error_settles_without_overshoot_on_weak_axis()
+    {
+        // A 45° mixed pitch-and-roll error on an anisotropic craft (weak pitch, strong roll) settles
+        // without the weak axis overshooting (error crossing zero).
+        const double dt = 0.05;
+        const double weakPitch = 200;
+        const double strongRoll = 5000;
+        var holdAngle = Quat.FromAxisAngle(Vec3.UnitX, 45.0 * System.Math.PI / 180.0) *
+                        Quat.FromAxisAngle(Vec3.UnitZ, 45.0 * System.Math.PI / 180.0);
+        var state = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var wheels = new ReactionWheelData.TorquePerAxis(weakPitch, weakPitch, strongRoll);
+
+        var pitchOvershoot = 0.0;   // Most negative (past target) signed pitch error seen
+
+        for (var i = 0; i < 1_200; i++)   // 60 s
+        {
+            var result = FlightControls.ControlTorque(
+                new FlightControls(Throttle: 0, Attitude: state.Orientation),
+                state,
+                PodInertia,
+                wheels,
+                rcsThrusters: null,
+                rcsEnabled: false,
+                stabilityAssist: true,
+                holdAttitude: holdAngle);
+            state = AttitudeState.Integrate(state, result.Torque, PodInertia, dt);
+
+            // Signed pitch error: positive before target, negative after.
+            var error = (state.Orientation.Inverse * holdAngle).Normalized;
+            var signedPitch = 2.0 * System.Math.Atan2(error.X, System.Math.Abs(error.W));
+            if (signedPitch < pitchOvershoot)
+                pitchOvershoot = signedPitch;
+        }
+
+        Assert.True(
+            pitchOvershoot > -5.0 * System.Math.PI / 180.0,
+            $"weak pitch axis overshot by {-pitchOvershoot * 180.0 / System.Math.PI:F2}° " +
+            "(capacity weighting is not protecting weak axes)");
+    }
+
+    // ---- NEGATIVE RESULT: the capacity-resolution weighting is not observable from outside -------
+    //
+    // 023b's Verification table asked for a fourth property here: "resolved capacity for any error
+    // direction lies between the smallest and largest per-axis capacity", asserted against the
+    // fixture's declared figures. It cannot be written against the public API, and the reason is
+    // worth recording so the next person does not spend the afternoon rediscovering it.
+    //
+    // ControlTorque exposes the commanded TORQUE. The square-weighted resolution governs the
+    // commanded RATE, one loop further in, and between the two sits the per-axis clamp. That clamp
+    // is a CUBE, not a sphere, so a craft with equal capacity C about all three axes genuinely
+    // produces C*sqrt(3) about its body diagonal. Both observables anyone reaches for first are
+    // dominated by that factor rather than by the weighting:
+    //
+    //   * Torque magnitude. Isotropic craft, same 45-degree error: 2000 N.m about X, 3464 N.m about
+    //     the diagonal. Exactly C*sqrt(3), and correct — the craft really can push that hard that
+    //     way. An equality assertion here fails against correct code.
+    //   * Settle time. Isotropic, weak (200 N.m) and heavy (20,000 kg.m2), 90-degree error: 445
+    //     steps about X against 398 about the diagonal, ratio 0.894. The diagonal arrives sooner
+    //     because the clamp lets it accelerate at 346/20000 rather than 200/20000, while the
+    //     conservative resolution had promised only the latter.
+    //
+    // The regime where the weighting WOULD be visible — braking term binding, inner loop tracking
+    // the commanded rate rather than saturating — does not exist. Braking binds only while
+    // capacity/inertia is below roughly 0.1-0.4 (angle-dependent); the inner loop is unsaturated
+    // only above 17-100. The two bands are four to five orders of magnitude apart at every error
+    // angle, because DefaultResponseTimeSeconds = 0.25 s is far stiffer than anything the braking
+    // limit hands it. So the commanded rate is always clamp-limited before it reaches the
+    // integrator, and the resolution's contribution never survives to an observable.
+    //
+    // What that leaves, and what the two tests above actually pin: no off-axis leak on a
+    // single-axis error, and the right ORDERING between strong-axis, mixed and weak-axis slews.
+    // Both discriminate against a weighting that sums capacities or takes their minimum. Neither
+    // distinguishes the square weights from raw dot products — nothing reachable from here does.
+    // Verifying that distinction needs the resolution made visible on purpose (returning alphaMax
+    // on ControlTorqueResult, say), which is a change to production code for a test's benefit and
+    // was not worth making unprompted. Flagged in 023b's Verification table instead.
+
+
+    [Fact]
+    public void A_slew_about_a_strong_axis_arrives_sooner_than_about_a_weak_one()
+    {
+        // The behavioural half of the same property, on an ANISOTROPIC craft: the resolution must
+        // actually track which axis the error is about. Asserted as an ordering between three runs,
+        // which is independent of how the capacity is combined.
+        const double dt = 0.05;
+        const double weak = 200;
+        const double strong = 5_000;
+        var wheels = new ReactionWheelData.TorquePerAxis(weak, weak, strong);
+        var angle = 45.0 * System.Math.PI / 180.0;
+
+        var aboutWeakPitch = StepsToSettle(wheels, Quat.FromAxisAngle(Vec3.UnitX, angle), dt);
+        var aboutStrongRoll = StepsToSettle(wheels, Quat.FromAxisAngle(Vec3.UnitZ, angle), dt);
+        var aboutMixed = StepsToSettle(wheels, Quat.FromAxisAngle(new Vec3(1, 0, 1), angle), dt);
+
+        Assert.True(
+            aboutStrongRoll < aboutMixed && aboutMixed < aboutWeakPitch,
+            $"settle times were roll {aboutStrongRoll}, mixed {aboutMixed}, pitch {aboutWeakPitch} " +
+            "steps. The mixed-axis slew must fall between the two single-axis ones: outside that " +
+            "band, the error axis is not selecting the capacity that brakes it.");
+    }
+
+    /// <summary>
+    /// Steps for a hold to bring the attitude error within 1 degree, capped so a craft that never
+    /// arrives returns the cap rather than looping forever.
+    /// </summary>
+    private static int StepsToSettle(
+        ReactionWheelData.TorquePerAxis wheels,
+        Quat hold,
+        double dt,
+        double momentOfInertia = PodInertia,
+        int maxSteps = 20_000)
+    {
+        var state = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var tolerance = 1.0 * System.Math.PI / 180.0;
+
+        for (var i = 0; i < maxSteps; i++)
+        {
+            var result = FlightControls.ControlTorque(
+                new FlightControls(Throttle: 0, Attitude: state.Orientation),
+                state,
+                momentOfInertia,
+                wheels,
+                rcsThrusters: null,
+                rcsEnabled: false,
+                stabilityAssist: true,
+                holdAttitude: hold);
+            state = AttitudeState.Integrate(state, result.Torque, momentOfInertia, dt);
+
+            var error = (state.Orientation.Inverse * hold).Normalized;
+            var errorAngle = 2.0 * System.Math.Acos(System.Math.Min(1.0, System.Math.Abs(error.W)));
+            if (errorAngle < tolerance)
+                return i;
+        }
+
+        return maxSteps;
+    }
+
+    [Fact]
+    public void Mixed_axis_holds_settle_without_limit_cycle()
+    {
+        // A large mixed-axis error (45° pitch + roll) on an anisotropic craft (weak pitch, strong
+        // roll) settles in 60 s without the torque alternating sign in the settled state. This is
+        // the same test as the existing limit-cycle property, but on a mixed axis and anisotropic
+        // capacity — the hold modes create scenarios the existing tests never saw.
+        const double dt = 0.05;
+        const double steps = 1_200;  // 60 s
+        const double weakPitch = 200;
+        const double strongRoll = 5000;
+
+        var hold = Quat.FromAxisAngle(Vec3.UnitX, 45.0 * System.Math.PI / 180.0) *
+                   Quat.FromAxisAngle(Vec3.UnitZ, 45.0 * System.Math.PI / 180.0);
+        var state = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var wheels = new ReactionWheelData.TorquePerAxis(weakPitch, weakPitch, strongRoll);
+
+        var lastSign = 0;
+        var alternations = 0;
+        var settledAlternations = 0;
+
+        for (var i = 0; i < steps; i++)
+        {
+            var result = FlightControls.ControlTorque(
+                new FlightControls(Throttle: 0, Attitude: state.Orientation),
+                state,
+                PodInertia,
+                wheels,
+                rcsThrusters: null,
+                rcsEnabled: false,
+                stabilityAssist: true,
+                holdAttitude: hold);
+
+            state = AttitudeState.Integrate(state, result.Torque, PodInertia, dt);
+
+            var mag = result.Torque.Magnitude;
+            var sign = mag < 1e-9 ? 0 : System.Math.Sign(result.Torque.X + result.Torque.Z);
+            if (sign != 0 && lastSign != 0 && sign != lastSign)
+            {
+                alternations++;
+                if (i > steps / 2)
+                    settledAlternations++;
+            }
+            if (sign != 0)
+                lastSign = sign;
+        }
+
+        Assert.True(
+            settledAlternations < 10,
+            $"commanded torque reversed sign {settledAlternations} times in the last 30 s " +
+            "({alternations} over 60 s). That is a limit cycle on a mixed axis.");
+    }
 }

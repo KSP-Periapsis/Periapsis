@@ -59,7 +59,7 @@ public class GimbalThrustRotationTests
         var inventory = Fuelled();
         var attitude = new AttitudeState(Quat.Identity, Vec3.Zero);
 
-        var (after, _, _, _, _, _) = PoweredPhysics.StepWithAttitude(
+        var (after, _, _, _, _, _, _) = PoweredPhysics.StepWithAttitude(
             state,
             inventory,
             mu: 0,

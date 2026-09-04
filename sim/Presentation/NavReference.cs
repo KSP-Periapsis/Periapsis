@@ -21,6 +21,67 @@ public static class NavReference
     public static double DegenerateAngularMomentumEpsilon => OrbitalBasis.DegenerateAngularMomentumEpsilon;
 
     /// <summary>
+    /// True when the orbital basis (r × v) is well-defined for the given state vectors.
+    /// Returns false when <see cref="OrbitalBasis.FromState"/> would throw: zero velocity or
+    /// a radial trajectory where <c>|r × v|</c> is below the degeneracy threshold.
+    /// </summary>
+    public static bool OrbitalBasisDefined(Vec3 positionRelative, Vec3 velocityRelative) =>
+        !IsDegenerate(positionRelative, velocityRelative);
+
+    /// <summary>
+    /// Speed below which the velocity that <see cref="Compute"/> derives prograde from is treated as
+    /// numerical noise rather than a direction. A craft parked on the deck co-rotates with the
+    /// surface, so its speed-frame velocity is ~1e-12 m/s and its *direction* is meaningless.
+    /// </summary>
+    public const double MinimumProgradeSpeedMetresPerSecond = 0.1;
+
+    /// <summary>
+    /// True when the prograde/retrograde markers for this view mode are derived from a real velocity
+    /// rather than from numerical noise.
+    /// <para>
+    /// <b>Why this exists as its own predicate.</b> The prograde vector on
+    /// <see cref="NavReferenceFrame"/> is always normalised, so its magnitude carries no information
+    /// and a caller cannot tell a genuine direction from a normalised 1e-12 m/s residue. The first
+    /// implementation of the hold resolver tried to gate on <c>frame.Prograde.SqrMagnitude</c> and
+    /// was therefore dead code that could never fire — a craft on the pad would have been slewed
+    /// toward the normalised direction of its own rounding error. The speed has to be tested
+    /// <i>before</i> normalisation, which means here, next to the branch that chooses which velocity
+    /// prograde comes from.
+    /// </para>
+    /// <para>
+    /// The view-mode branch deliberately mirrors <see cref="Compute"/>'s: a second, independently
+    /// written copy of "which velocity does this view use" is exactly how the marker and the hold
+    /// would come to disagree.
+    /// </para>
+    /// </summary>
+    public static bool ProgradeDefined(
+        Vec3 positionRelative,
+        Vec3 velocityRelative,
+        FlightViewMode viewMode,
+        double? bodyRotationPeriodSeconds,
+        double minimumSpeedMetresPerSecond = MinimumProgradeSpeedMetresPerSecond) =>
+        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds)
+            .Magnitude >= minimumSpeedMetresPerSecond;
+
+    /// <summary>
+    /// The velocity that prograde is derived from for this view mode: surface-relative in the surface
+    /// frame when a rotation period is known, inertial otherwise. Single source of truth for both
+    /// <see cref="Compute"/> and <see cref="ProgradeDefined"/>.
+    /// </summary>
+    private static Vec3 ProgradeSourceVelocity(
+        Vec3 positionRelative,
+        Vec3 velocityRelative,
+        FlightViewMode viewMode,
+        double? bodyRotationPeriodSeconds)
+    {
+        var useOrbitFrame = viewMode == FlightViewMode.Orbit || viewMode == FlightViewMode.Docking;
+        if (useOrbitFrame || bodyRotationPeriodSeconds is not { } period)
+            return velocityRelative;
+
+        return velocityRelative - BodyFixedFrame.SurfaceVelocity(positionRelative, period);
+    }
+
+    /// <summary>
     /// Build the navball frame and marker set for one instant.
     /// </summary>
     /// <param name="positionRelative">
@@ -40,11 +101,22 @@ public static class NavReference
     /// already resolves Auto to Surface or Orbit before this method is called, but this method must not
     /// throw if handed Auto directly (e.g. a test, or a caller that forgot to resolve it).
     /// </param>
+    /// <param name="bodyRotationPeriodSeconds">
+    /// Optional body rotation period in seconds. When provided in Surface/Auto view, prograde and retrograde
+    /// are calculated from speed-frame velocity (inertial velocity minus the body's surface rotation).
+    /// In Orbit/Docking view, this parameter is unused and prograde is always orbital (inertial).
+    /// Omit or pass null to use orbital prograde in both branches (unchanged from 023a).
+    /// <b>Correction 2026-09-03:</b> during atmospheric flight the craft is held back by surface rotation
+    /// while rising, so surface-relative prograde is the gravity turn as actually flown. Orbital prograde
+    /// points east at liftoff and would pitch the rocket flat. This split fixes both the hold mode and
+    /// the marker — they must agree or the nose and the ball disagree about which direction is up.
+    /// </param>
     public static NavReferenceFrame Compute(
         Vec3 positionRelative,
         Vec3 velocityRelative,
         Quat vesselOrientation,
-        FlightViewMode viewMode)
+        FlightViewMode viewMode,
+        double? bodyRotationPeriodSeconds = null)
     {
         var radialOut = SafeRadialOut(positionRelative);
         var vesselForward = vesselOrientation.Rotate(Vec3.UnitZ).Normalized;
@@ -52,48 +124,56 @@ public static class NavReference
         Vec3 right, up, forward;
         Vec3 prograde, normal;
 
-        var useOrbitFrame = (viewMode == FlightViewMode.Orbit || viewMode == FlightViewMode.Docking)
-            && !IsDegenerate(positionRelative, velocityRelative);
+        // THE BALL IS ALWAYS DRAWN IN THE LOCAL-HORIZON FRAME. The view mode selects which velocity
+        // the prograde/retrograde markers point along, and nothing else.
+        //
+        // Corrected 2026-09-04, on the player's report: "when we orbit the axis of where prograde is
+        // (and the others) should rotate, it does not — prograde should be along the orbit path".
+        // Exactly right, and the cause was this method building a DIFFERENT TRIAD per view mode. In
+        // Orbit view it set up = radial and forward = prograde, so prograde's frame-local coordinates
+        // were the constant (0, 0, 1): the marker was nailed to one painted spot on the ball and could
+        // not travel along the orbit path however far the craft flew. The same applied to normal and
+        // radial, which are also frame axes there.
+        //
+        // The reference instrument does not switch frames either: its ball is a heading/pitch sphere
+        // against the local horizon in every mode, and the mode toggle changes only the velocity the
+        // markers are computed from. Keeping one frame therefore fixes the player's complaint and
+        // matches the original at the same time — and it keeps HeadingPitchRoll meaningful in orbit,
+        // where "heading" against a prograde-forward triad was not a heading at all.
+        //
+        // What each marker then does, which is the behaviour being restored: prograde walks around
+        // the ball as the velocity direction rotates through the orbit; radial out sits at the ball's
+        // up pole (it IS the frame's up); normal is fixed in inertial space, so it too travels across
+        // the ball as the local horizon rotates underneath it.
+        up = radialOut;
+        forward = SurfaceNorthOnHorizon(positionRelative, radialOut);
+        // Right = Up x Forward, then Forward re-derived as Right x Up, so the triad is exactly
+        // orthonormal and Cross(Right, Up) == Forward.
+        right = Vec3.Cross(up, forward).Normalized;
+        forward = Vec3.Cross(right, up).Normalized;
 
-        if (useOrbitFrame)
         {
-            // Orbit / Docking (Docking is identical to Orbit in this block — 023c adds the target
-            // vector, which stays a reserved null slot below until then).
-            var basis = OrbitalBasis.FromState(positionRelative, velocityRelative);
-            prograde = basis.Prograde;
-            normal = basis.Normal;
-
-            up = basis.Radial;
-            forward = basis.Prograde;
-            right = Vec3.Cross(up, forward).Normalized;
-            // Re-derive forward so the triad is exactly orthonormal even after the Cross/Normalized
-            // above (Radial and Prograde are already orthonormal from OrbitalBasis, but this keeps
-            // the invariant local rather than relying on that upstream guarantee). Right x Up == Forward
-            // for this construction (Right = Up x Forward), matching the surface branch below.
-            forward = Vec3.Cross(right, up).Normalized;
-        }
-        else
-        {
-            // Surface, Auto (treated as Surface — see the Compute doc comment), and any Orbit/Docking
-            // request whose r × v is degenerate (sitting on the pad, radial trajectory, or v == 0):
-            // fall back to the surface frame rather than throwing.
-            up = radialOut;
-            forward = SurfaceNorthOnHorizon(positionRelative, radialOut);
-            // Same construction as the orbit branch above (Right = Up x Forward, then Forward
-            // re-derived as Right x Up) so both branches agree on handedness: Cross(Right, Up) ==
-            // Forward in either case.
-            right = Vec3.Cross(up, forward).Normalized;
-            forward = Vec3.Cross(right, up).Normalized;
-
-            // Prograde/normal are still reported using the orbital definition when they exist (a
-            // grounded vessel's navball still shows a prograde marker once it starts moving), but fall
-            // back to the display frame's own axes when the orbital basis is undefined so every marker
-            // stays a well-defined unit vector.
+            // Prograde and normal use the orbital definitions when they exist (a craft on the deck
+            // still shows a prograde marker once it is moving), and fall back to the frame's own axes
+            // when the orbital basis is undefined, so every marker stays a well-defined unit vector.
             if (!IsDegenerate(positionRelative, velocityRelative))
             {
                 var basis = OrbitalBasis.FromState(positionRelative, velocityRelative);
-                prograde = basis.Prograde;
                 normal = basis.Normal;
+
+                // Prograde follows the active speed frame: surface-relative below, inertial above.
+                //
+                // The speed is tested BEFORE normalising, against the same threshold ProgradeDefined
+                // uses: a craft parked on the deck co-rotates with the surface, so its speed-frame
+                // velocity is numerical noise whose normalised direction is arbitrary. Falling back to
+                // orbital prograde there keeps the marker stable rather than letting it chase rounding
+                // error around the ball.
+                var speedFrameVel = ProgradeSourceVelocity(
+                    positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds);
+
+                prograde = speedFrameVel.Magnitude >= MinimumProgradeSpeedMetresPerSecond
+                    ? speedFrameVel.Normalized
+                    : basis.Prograde;
             }
             else
             {

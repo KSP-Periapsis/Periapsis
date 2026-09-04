@@ -213,3 +213,50 @@ it always, draw it only when asked.
 3. Magnitudes streamed to a CSV for offline plots.
 4. Showing the same vectors in the map view at map scale.
 5. Toggling individual vector kinds rather than the whole overlay.
+
+---
+
+## Confirmed defect, 2026-09-04: aero force and torque are never reported (the unrun check would have caught it)
+
+025 shipped with three in-Editor checks unrun, one of them **"drag growing with speed"**. It would have
+failed immediately: **no drag or lift is reported at all, at any speed.**
+
+**Location.** `sim/Physics/FlightSession.cs`. `lastDragForceBodyFrame`, `lastDragTorqueBodyFrame`,
+`lastLiftForceBodyFrame` and `lastLiftTorqueBodyFrame` are declared (~640–643) and assigned
+`Vec3.Zero` (~750–753) — and **never assigned anything else.** The comment beside them says the
+breakdown "would be recalculated from VesselAeroSampler, but the computation is expensive… Leave zero
+here; the adapter builds the full snapshot", and the adapter does not do so either.
+
+**Consequences.** Every consumer is told aero is zero:
+`DemoFreePlaySession.BuildForceSnapshot` derives `DragApplicationPointBodyFrame` /
+`LiftApplicationPointBodyFrame` from those zeros via `ComputeApplicationPoint`, so the 025 overlay
+draws **no drag or lift arrow ever**, and any diagnostic reading the snapshot sees an aero-free
+flight.
+
+**The physics is unaffected** — aero *is* applied. Measured on a pod + FL-T100 + LV-T45 launched
+straight up at TWR 2.4, SAS on, no stick input, from `flight-log.csv`: with the snapshot reporting
+`dragN = liftN = 0.000` for all 2,319 frames, the aero pitch moment inferred as
+`I·alpha − controlTorque` grows exactly with dynamic pressure —
+
+| surface speed | inferred aero pitch moment |
+|---|---|
+| 18 m/s | 97 N·m |
+| 55 m/s | 908 N·m |
+| 91 m/s | 2,603 N·m |
+| 125 m/s | 4,856 N·m |
+| 142 m/s | 6,043 N·m |
+| 158 m/s | **7,046 N·m** |
+
+— while control torque mirrors it almost exactly (net `I·alpha` under 15 N·m for most of the run),
+saturating at 6,923 N·m (wheels 5,000 + gimbal 1,923 at 31 % throttle). At ~158 m/s the aero moment
+overtakes available authority and the craft departs.
+
+**Why this matters beyond the missing arrows.** It makes aerodynamic behaviour undiagnosable from
+inside the game: the one number that would say whether that 7,046 N·m is right — the drag force and
+its application point — is the number being zeroed. Whether our aero moment is *correct* is still
+open (an implied centre-of-pressure arm of roughly 1.5 m on a ~3.3 m rocket looks too long), and it
+cannot be settled until this is fixed.
+
+**Not a snapshot-only fix.** The values have to come from the same `VesselAeroSampler` pass the
+physics already runs, or the reported figure will be a second, independently-computed number that can
+disagree with the applied one — which is the failure mode 025's own Risk table warns about.

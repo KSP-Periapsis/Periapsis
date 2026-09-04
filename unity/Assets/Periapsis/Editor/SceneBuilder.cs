@@ -164,7 +164,23 @@ namespace Periapsis.Editor
             // them. FlightHud owns the heading/pitch/roll text; Navball owns the ball and its
             // markers, on its own overlay camera and culling layer.
             simHostGo.AddComponent<FlightHud>();
-            simHostGo.AddComponent<Navball>();
+            var navball = simHostGo.AddComponent<Navball>();
+
+            // Set the navball's two corrected tuning fields EXPLICITLY (plan 023f).
+            //
+            // This is not belt-and-braces, it is the fix for how 023f's corrections failed to reach
+            // the player at all. `AddComponent` serialises whatever the C# field initialiser happened
+            // to be at the moment the component was added, and from then on the SCENE's copy is
+            // authoritative: correcting the initialiser in code does nothing to a component that
+            // already exists. WorldScene carried `ballLocalCorrectionEulerDegrees: {x: -90}` and
+            // `showDirectionMarkers: 0` long after both defaults had been corrected in the source, so
+            // the ball still rendered side-on and the markers stayed hidden while the source said
+            // otherwise. Writing them here means a rebuilt scene states its values on purpose rather
+            // than inheriting them silently.
+            var navballFields = new UnityEditor.SerializedObject(navball);
+            navballFields.FindProperty("ballLocalCorrectionEulerDegrees").vector3Value = Vector3.zero;
+            navballFields.FindProperty("showDirectionMarkers").boolValue = true;
+            navballFields.ApplyModifiedPropertiesWithoutUndo();
 
             // Force and torque vector overlay (plan 025). Toggle via F10; log-scaled arrow lengths.
             simHostGo.AddComponent<ForceVectorOverlay>();

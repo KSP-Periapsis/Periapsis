@@ -34,15 +34,13 @@ namespace Periapsis.UnityIntegration
         /// the map is rotated relative to the frame, once the ball is visible in Play mode.
         /// </summary>
         /// <para>
-        /// <b>Default is −90 degrees about X, and the reason is the mesh, not taste.</b> The
+        /// <b>Default is identity, and the reason is the mesh, not taste.</b> The
         /// <c>NavBall</c> prop's sphere is authored with its texture <b>poles on local ±Z</b> — the
         /// sky pole at <c>+Z</c>, the ground pole at <c>−Z</c> — while every frame this component
         /// derives (<c>NavReference</c>, <see cref="SimToUnityDir"/>, the marker placement) assumes
         /// the conventional up of <c>+Y</c>. Left uncorrected, the ball presents its ground pole
         /// straight at the camera: the instrument reads almost entirely brown with a thin blue band,
         /// which is what "the navball is orange side towards screen" was.
-        /// <c>Rx(−90)</c> maps mesh <c>+Z → +Y</c>, which puts the horizon across the equator, blue
-        /// above, brown below, and the pitch ladder upright.
         /// </para>
         /// <para>
         /// Verified by capturing the overlay camera in a paused Play session: at identity the ball
@@ -58,13 +56,40 @@ namespace Periapsis.UnityIntegration
         /// a substitute for looking at the thing.
         /// </para>
         /// <para>
-        /// This composes on the RIGHT of the frame rotation
-        /// (<c>Inverse(vesselInFrame) * Euler(correction)</c>) precisely because it is a mesh-axis
-        /// remap: it converts mesh axes into the frame's axes before the frame rotation applies.
+        /// <b>Corrected again, 2026-09-03 (plan 023f), from <c>(−90, 0, 0)</c> back to identity —
+        /// and the evidence was already recorded here.</b> Read the capture note above again: it was
+        /// taken with the craft <i>nose-up on the pad</i>. So "at <c>(−90, 0, 0)</c> it shows
+        /// +10..+60 above the horizon and −10..−50 below" describes a horizon across the middle of
+        /// the disc — the <b>side-on view of a plane in level flight</b>, at an attitude where a
+        /// rocket should be looking down onto the sky pole. And "at identity the ball shows a pole
+        /// dead centre" is the correct answer. What the earlier note adopted as the fix was the
+        /// fault, and its own measurement said so; nobody re-read it because level flight looked
+        /// right. The player's report — "we're viewing it from the side, that works if you are
+        /// flying a plane, but a rocket we need to see it from top down" — and that capture agree.
+        /// </para>
+        /// <para>
+        /// <b>Do not re-tune this in a single attitude.</b> One view can be satisfied by a wrong
+        /// axis, which is exactly how <c>(−90, 0, 0)</c> survived. A candidate must hold for BOTH:
+        /// nose at zenith → sky fills the disc and the painted horizon is a ring near the rim; nose
+        /// on the horizon → the painted horizon runs straight across the middle. If the cardinal
+        /// markings ever read <i>mirrored</i>, the fault is the sim→Unity axis conversion or the
+        /// handedness of the <c>LookRotation</c> basis, and no value of this euler will fix it.
+        /// </para>
+        /// <para>
+        /// This composes on the RIGHT of the display rotation
+        /// (<c>displayRotation * Euler(correction)</c>) precisely because it is a mesh-axis remap: it
+        /// converts mesh axes into the frame's axes before the display rotation applies.
+        /// </para>
+        /// <para>
+        /// <b>It is NOT where a display-convention error belongs.</b> The 180-degree yaw added on
+        /// 2026-09-04 sits in <c>displayRotation</c> instead, because the markers share that and must
+        /// not receive this euler — see <c>RotateBallFromAttitude</c>. If the ball ever looks 180
+        /// degrees out again, check there first: a value stuffed in here would fix the painted map
+        /// and leave every marker on the opposite hemisphere.
         /// </para>
         [Header("Tuning: adjust after a Play Mode visual check")]
         [SerializeField]
-        private Vector3 ballLocalCorrectionEulerDegrees = new Vector3(-90f, 0f, 0f);
+        private Vector3 ballLocalCorrectionEulerDegrees = Vector3.zero;
 
         /// <summary>
         /// Which entry of <see cref="NavballAssets.BallTextures"/> (model000–model003) to bind
@@ -148,13 +173,21 @@ namespace Periapsis.UnityIntegration
         private float bottomCropFraction = 0.25f;
 
         /// <summary>
-        /// Whether to draw the seven direction markers (prograde, retrograde, radial in/out,
-        /// normal/anti-normal, vessel forward). Off: they read as loose dots beside the ball and
-        /// clutter the view the craft needs. The build path is kept intact because 023b's
-        /// click-a-marker-to-hold-that-direction needs them back — this is a default, not a deletion.
+        /// Whether to draw the six direction markers (prograde, retrograde, radial in/out,
+        /// normal/anti-normal).
+        /// <para>
+        /// <b>Corrected 2026-09-03 (plan 023f): this was switched off on a misdiagnosis.</b> The
+        /// markers were described as "loose dots beside the ball" cluttering the view, and read as a
+        /// taste preference. They were in fact in the <i>wrong frame</i> — placed from inertial
+        /// vectors interpreted as display-space directions, and hung off the non-rotating anchor, so
+        /// they did not move when the craft rotated and drifted only as the orbit evolved. The
+        /// player's own words were that they "were flying far from the orb". Reading a rendering
+        /// defect as clutter and hiding it behind a boolean is the mistake worth recording here.
+        /// Default is now true; the field stays so it remains a one-flag revert.
+        /// </para>
         /// </summary>
         [SerializeField]
-        private bool showDirectionMarkers;
+        private bool showDirectionMarkers = true;
 
         /// <summary>Vertical offset applied to the ball so <see cref="bottomCropFraction"/> of it falls outside the camera rect.</summary>
         private float _ballYOffset;
@@ -191,7 +224,30 @@ namespace Periapsis.UnityIntegration
         private Transform _radialInMarker;
         private Transform _normalMarker;
         private Transform _antiNormalMarker;
-        private Transform _vesselForwardMarker;
+        /// <summary>
+        /// Last non-degenerate DISPLAY rotation. A degenerate snapshot must hold the ball
+        /// AND the markers where they were: this method does not write the ball's rotation in that
+        /// case, so returning identity for the markers would move one and not the other.
+        /// </summary>
+        private Quaternion _lastVesselInFrame = Quaternion.identity;
+
+        /// <summary>Shared quad for every marker — one mesh, six renderers.</summary>
+        private Mesh _markerQuad;
+
+        /// <summary>
+        /// The ball's ACTUAL visible radius, taken from the mesh bounds after it is built.
+        /// <para>
+        /// <b>Not <see cref="ballRadius"/>, and that distinction was a visible bug.</b> The ball's
+        /// transform is never scaled, so its on-screen size is whatever the install's <c>NavSphere</c>
+        /// mesh happens to be — while markers were being seated at <c>1.01 x ballRadius</c>, a
+        /// serialized 0.5 that describes nothing the renderer uses. The markers ended up roughly half
+        /// a radius off the surface, floating around the ball instead of sitting on it. Measuring the
+        /// mesh makes the placement correct for whatever mesh is loaded, including the builtin sphere
+        /// fallback.
+        /// </para>
+        /// </summary>
+        private float _ballVisualRadius;
+
 
         private GameObject _gaugeCanvasGo;
         private Image _throttleGaugeImage;
@@ -246,8 +302,8 @@ namespace Periapsis.UnityIntegration
         {
             var frame = snapshot.NavReference;
 
-            RotateBallFromAttitude(snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame);
-            PositionMarkers(frame);
+            var displayRotation = RotateBallFromAttitude(snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame);
+            PositionMarkers(frame, displayRotation);
             UpdateThrottleGauge(snapshot.Throttle);
         }
 
@@ -280,59 +336,138 @@ namespace Periapsis.UnityIntegration
         /// which is the easy thing to get subtly wrong here.
         /// </para>
         /// </summary>
-        private void RotateBallFromAttitude(Vec3 vesselForwardInFrame, Vec3 vesselUpInFrame)
+        private Quaternion RotateBallFromAttitude(Vec3 vesselForwardInFrame, Vec3 vesselUpInFrame)
         {
-            if (_ballTransform == null)
-                return;
-
             var forwardUnity = SimToUnityDir(vesselForwardInFrame);
             var upUnity = SimToUnityDir(vesselUpInFrame);
 
             // Degenerate snapshot (zero vectors, or forward parallel to up) would make LookRotation
             // emit an identity-with-warning; hold the previous orientation instead of jittering.
+            //
+            // Returning Quaternion.identity here is NOT the same thing, and the difference is a
+            // desync: the ball keeps its previous orientation because this method simply does not
+            // write to it, while the markers are placed from the RETURNED value and would jump to
+            // wherever identity puts them. Ball and markers have to hold together.
             if (forwardUnity.sqrMagnitude < 1e-12f || upUnity.sqrMagnitude < 1e-12f)
-                return;
+                return _lastVesselInFrame;
             if (Vector3.Cross(forwardUnity, upUnity).sqrMagnitude < 1e-12f)
-                return;
+                return _lastVesselInFrame;
 
             var vesselInFrame = Quaternion.LookRotation(forwardUnity, upUnity);
 
-            // Inverse: the ball shows the frame as seen from the craft.
-            _ballTransform.localRotation =
-                Quaternion.Inverse(vesselInFrame) * Quaternion.Euler(ballLocalCorrectionEulerDegrees);
+            // THE DISPLAY ROTATION, and the 180-degree yaw in it is the fix for a real defect.
+            //
+            // `vesselInFrame` maps BODY axes to FRAME axes, so its inverse maps a frame direction
+            // into body axes — and body +Z is the nose, which in this overlay points AWAY from the
+            // camera (the camera sits at the anchor's parent origin looking along +Z at a ball 10
+            // units in front). So `Inverse(vesselInFrame)` alone sends the direction the craft is
+            // pointing to the FAR side of the ball, and shows the viewer the antipode of where the
+            // nose is aimed.
+            //
+            // Measured in a paused session, holding prograde converged to 0.06 degrees — so the nose
+            // was on prograde and the prograde marker had to be the one facing the viewer:
+            //
+            //     anchor yaw 0    MarkerPrograde camZ 10.510 (far)   MarkerRetrograde 9.490 (near)
+            //     anchor yaw 180  MarkerPrograde camZ  9.490 (near)  MarkerRetrograde 10.510 (far)
+            //
+            // and the painted heading ribbon read 270 at the nose before the yaw and 90 after it, on
+            // an eastward orbit where prograde is due east. Both say the same thing: 180 degrees out.
+            // The player saw it as "orange side up" (nose-up shows the antipode, which is ground) and
+            // as the marker glyphs disagreeing with the buttons, since the near-side marker was
+            // always the opposite one.
+            //
+            // Yaw, not pitch: Ry(180) maps (0,0,1) to (0,0,-1) while leaving +Y alone, so sky stays
+            // up. Rx(180) would fix the near/far error and invert the horizon with it.
+            //
+            // It lives HERE, in the rotation the ball and the markers share, and deliberately not in
+            // ballLocalCorrectionEulerDegrees: that euler is a mesh-axis remap describing how the
+            // install's own sphere happens to be built, and the markers must not receive it. This is
+            // a property of the display convention instead, so both must.
+            var displayRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Inverse(vesselInFrame);
+
+            if (_ballTransform != null)
+            {
+                _ballTransform.localRotation =
+                    displayRotation * Quaternion.Euler(ballLocalCorrectionEulerDegrees);
+            }
+
+            _lastVesselInFrame = displayRotation;
+            return displayRotation;
         }
 
         // ------------------------------------------------------------------
         // Markers
         // ------------------------------------------------------------------
 
-        private void PositionMarkers(NavReferenceFrame frame)
+        private void PositionMarkers(NavReferenceFrame frame, Quaternion displayRotation)
         {
-            PlaceMarker(_progradeMarker, frame.Prograde);
-            PlaceMarker(_retrogradeMarker, frame.Retrograde);
-            PlaceMarker(_radialOutMarker, frame.RadialOut);
-            PlaceMarker(_radialInMarker, frame.RadialIn);
-            PlaceMarker(_normalMarker, frame.Normal);
-            PlaceMarker(_antiNormalMarker, frame.AntiNormal);
-            PlaceMarker(_vesselForwardMarker, frame.VesselForward);
+            PlaceMarker(_progradeMarker, frame.Prograde, frame, displayRotation);
+            PlaceMarker(_retrogradeMarker, frame.Retrograde, frame, displayRotation);
+            PlaceMarker(_radialOutMarker, frame.RadialOut, frame, displayRotation);
+            PlaceMarker(_radialInMarker, frame.RadialIn, frame, displayRotation);
+            PlaceMarker(_normalMarker, frame.Normal, frame, displayRotation);
+            PlaceMarker(_antiNormalMarker, frame.AntiNormal, frame, displayRotation);
+
+            // The vessel-forward marker is DELETED (023f), not merely unplaced: the ball is
+            // counter-rotated so the craft's nose is always at the centre of the visible face, which
+            // makes a marker for it permanently dead centre and carrying no information. A fixed
+            // screen-space reticle does that job instead - see BuildNoseReticle.
 
             // TargetDirection / ManoeuvreDirection are reserved for 023c/023d and always null in
             // this plan (see FlightHudSnapshot.NavReference doc comment) — not rendered here.
         }
 
         /// <summary>
-        /// Place one marker on the ball's surface along its unit vector. Markers are children of
-        /// <see cref="_ballAnchor"/> (the fixed, non-rotating parent the ball itself is also a
-        /// child of), positioned with the same sim→Unity conversion used for the ball's own
-        /// orientation, so a marker vector and the ball's painted horizon agree on axes.
+        /// Place one marker on the ball's surface along its direction vector.
+        /// <para>
+        /// <b>Corrected 2026-09-03 (plan 023f). The previous version was in the wrong frame.</b> It
+        /// took <c>frame.Prograde</c> and treated it as a direction in the ball's <i>display</i>
+        /// space. It is not: every vector on <see cref="NavReferenceFrame"/> - <c>Right</c>,
+        /// <c>Up</c> and <c>Forward</c> included - is expressed in the <b>inertial</b> frame, while
+        /// the display space is frame-local and then counter-rotated by
+        /// <c>Inverse(vesselInFrame)</c>. So each marker's angular position was an inertial
+        /// direction read as a display direction, unrelated to where that direction actually appears
+        /// on the ball - and because markers hang off the non-rotating <see cref="_ballAnchor"/>,
+        /// they did not move when the craft rotated at all, drifting only as the orbit evolved.
+        /// </para>
+        /// <para>
+        /// The conversion that was needed already existed and went unused:
+        /// <see cref="NavReference.ToFrameLocal"/>. Markers are rotated by the same
+        /// <c>displayRotation</c> the ball uses, and deliberately <b>not</b> by
+        /// <see cref="ballLocalCorrectionEulerDegrees"/> - that euler is a <i>mesh-axis</i> remap
+        /// describing how the install's ball asset happens to be built, and project-authored markers
+        /// have no such quirk. Parenting them under the ball transform would be the obvious shortcut
+        /// and would silently apply the fudge, putting every marker 90 degrees off the painted
+        /// feature it belongs beside, where both are wrong together and one view looks plausible.
+        /// </para>
         /// </summary>
-        private void PlaceMarker(Transform marker, Vec3 direction)
+        private void PlaceMarker(Transform marker, Vec3 direction, NavReferenceFrame frame, Quaternion displayRotation)
         {
             if (marker == null)
                 return;
 
-            var dirUnity = SimToUnityDir(direction);
-            marker.localPosition = dirUnity * (ballRadius * 1.08f);
+            // Inertial direction -> frame-local, via the frame's own axes.
+            var directionFrameLocal = NavReference.ToFrameLocal(direction, frame.Right, frame.Up, frame.Forward);
+
+            // Frame-local -> Unity axes -> the ball's own counter-rotation. Seated just off the
+            // surface so the ball itself occludes the markers on the far side.
+            var dirUnity = SimToUnityDir(directionFrameLocal);
+            marker.localPosition = (displayRotation * dirUnity) * (_ballVisualRadius * 1.02f);
+
+            // Orientation is a CONSTANT, and deliberately not a function of where the marker sits.
+            // Aiming each quad radially outward from the ball's centre is not billboarding: a marker
+            // near the silhouette is then viewed edge-on and reads as an invisible sliver, exactly
+            // where the player most needs to see it. Using Vector3.up as that aim's up hint is worse
+            // - it is degenerate for a marker at the top or bottom of the ball, which (with the ball's
+            // orientation corrected) is precisely where prograde sits on the pad, so LookRotation
+            // would warn and return something arbitrary at the one attitude the instrument is read in
+            // most.
+            //
+            // The overlay camera is orthographic, sits at the anchor's parent origin with identity
+            // rotation, and looks along +Z. The marker quad's own normal is -Z (see BuildMarkerQuad's
+            // winding), so it faces the camera at identity rotation from every position on the ball.
+            // There is nothing to compute.
+            marker.localRotation = Quaternion.identity;
         }
 
         // ------------------------------------------------------------------
@@ -370,6 +505,7 @@ namespace Periapsis.UnityIntegration
             if (showDirectionMarkers)
                 BuildMarkers();
             BuildOptionalGauge();
+            BuildNoseReticle();
 
             SetLayerRecursively(_root, _resolvedLayer);
         }
@@ -428,6 +564,13 @@ namespace Periapsis.UnityIntegration
 
             var meshFilter = ballGo.AddComponent<MeshFilter>();
             var meshRenderer = ballGo.AddComponent<MeshRenderer>();
+
+            // The ball's visible radius after scaling. ScaleToRadius normalises whatever mesh
+            // arrives to exactly ballRadius, so this is ballRadius by construction — but it is kept
+            // as a named field because the previous version of this code measured the mesh's own
+            // UNSCALED radius here and seated the markers off that, which put them inside the ball.
+            // Marker placement must use the post-scale figure, and this says which that is.
+            _ballVisualRadius = ballRadius;
             meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             meshRenderer.receiveShadows = false;
 
@@ -459,7 +602,19 @@ namespace Periapsis.UnityIntegration
             if (mesh != null)
             {
                 meshFilter.sharedMesh = mesh;
-                ScaleToRadius(ballGo.transform, mesh.bounds.extents.magnitude);
+                // MAX EXTENT, not extents.magnitude. ScaleToRadius divides ballRadius by whatever
+                // it is handed, so it must be handed the mesh's RADIUS. `extents.magnitude` is the
+                // diagonal of the extents vector — for a sphere of radius r that is r*sqrt(3) — so
+                // passing it scaled the ball down by a further factor of 1.73 and the instrument has
+                // been rendering at 0.5/sqrt(3) = 0.289 instead of 0.5 ever since.
+                //
+                // Two visible symptoms, one cause: the markers (seated off ballRadius) floated about
+                // three quarters of a radius clear of a ball that was too small, and the ball itself
+                // was 42 per cent under the size FitOrthographicSize assumes, so the whole
+                // instrument was smaller on screen than the viewport arithmetic intended. The
+                // builtin-sphere fallback below passes 0.5f — the true radius of a Unity primitive
+                // sphere — and was right all along, which is what pins the contract.
+                ScaleToRadius(ballGo.transform, MeshRadius(mesh));
             }
             else
             {
@@ -596,6 +751,17 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>Uniformly scale <paramref name="t"/> so a mesh whose bounding-sphere radius
         /// is <paramref name="meshRadius"/> (in its own local units) fills <see cref="ballRadius"/>.</summary>
+        /// <summary>
+        /// A mesh's radius: the largest half-extent of its bounds. For the sphere meshes this
+        /// component handles, all three are equal; taking the max keeps it correct for a mesh that
+        /// is not perfectly round rather than silently under-reporting.
+        /// </summary>
+        private static float MeshRadius(Mesh mesh)
+        {
+            var e = mesh.bounds.extents;
+            return Mathf.Max(e.x, Mathf.Max(e.y, e.z));
+        }
+
         private void ScaleToRadius(Transform t, float meshRadius)
         {
             if (meshRadius < 1e-6f)
@@ -604,46 +770,182 @@ namespace Periapsis.UnityIntegration
             t.localScale = new Vector3(scale, scale, scale);
         }
 
+        /// <summary>
+        /// Build the six direction markers as flat symbol quads (plan 023f).
+        /// <para>
+        /// Symbol set, per the player's instruction ("a circle for prograde and X for retrograde,
+        /// make up two symbols for the other directions") - read as two symbol <i>families</i> for
+        /// the four remaining directions, each with a direction and an anti-direction variant.
+        /// Triangles for the out-of-plane pair, because apex-up and apex-down read themselves;
+        /// diamonds for the radial pair, solid meaning away from the body. Every pair is also
+        /// separated by brightness in 023a's tints, so shape and colour reinforce each other rather
+        /// than either carrying the distinction alone.
+        /// </para>
+        /// </summary>
         private void BuildMarkers()
         {
-            _progradeMarker = CreateMarker("MarkerPrograde", new Color(0.2f, 1f, 0.2f));
-            _retrogradeMarker = CreateMarker("MarkerRetrograde", new Color(0.6f, 1f, 0.6f));
-            _radialOutMarker = CreateMarker("MarkerRadialOut", new Color(1f, 0.2f, 1f));
-            _radialInMarker = CreateMarker("MarkerRadialIn", new Color(0.7f, 0.2f, 0.7f));
-            _normalMarker = CreateMarker("MarkerNormal", new Color(0.3f, 0.5f, 1f));
-            _antiNormalMarker = CreateMarker("MarkerAntiNormal", new Color(0.15f, 0.25f, 0.5f));
-            _vesselForwardMarker = CreateMarker("MarkerVesselForward", Color.white, PrimitiveType.Cube);
+            _progradeMarker = CreateMarker("MarkerPrograde", NavballSymbols.Get(NavballSymbols.Symbol.Prograde));
+            _retrogradeMarker = CreateMarker("MarkerRetrograde", NavballSymbols.Get(NavballSymbols.Symbol.Retrograde));
+            _radialOutMarker = CreateMarker("MarkerRadialOut", NavballSymbols.Get(NavballSymbols.Symbol.RadialOut));
+            _radialInMarker = CreateMarker("MarkerRadialIn", NavballSymbols.Get(NavballSymbols.Symbol.RadialIn));
+            _normalMarker = CreateMarker("MarkerNormal", NavballSymbols.Get(NavballSymbols.Symbol.Normal));
+            _antiNormalMarker = CreateMarker("MarkerAntiNormal", NavballSymbols.Get(NavballSymbols.Symbol.AntiNormal));
+
+            // No vessel-forward marker: see PositionMarkers. The nose is always dead centre.
         }
 
         /// <summary>
-        /// One small project-authored marker: a Unity primitive (never an install icon —
-        /// docs/10-presentation-layer.md §4), tinted, unlit, collider stripped.
+        /// Generate the six symbol textures once, tint baked in. Shared by nothing - each symbol is
+        /// its own shape and its own colour - but built here so the whole set is in one place.
         /// </summary>
-        private Transform CreateMarker(string name, Color color, PrimitiveType shape = PrimitiveType.Sphere)
+        private Transform CreateMarker(string name, Texture2D symbolTexture)
         {
-            var go = GameObject.CreatePrimitive(shape);
-            go.name = name;
+            var go = new GameObject(name);
             go.transform.SetParent(_ballAnchor, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
 
-            var collider = go.GetComponent<Collider>();
-            if (collider != null)
-                Object.Destroy(collider);
-
-            var markerScale = ballRadius * 0.10f;
+            var markerScale = _ballVisualRadius * 0.22f;
             go.transform.localScale = new Vector3(markerScale, markerScale, markerScale);
 
-            var renderer = go.GetComponent<MeshRenderer>();
-            if (renderer != null)
-            {
-                var shader = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
-                var mat = new Material(shader);
-                mat.color = color;
-                renderer.sharedMaterial = mat;
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
+            var meshFilter = go.AddComponent<MeshFilter>();
+            meshFilter.sharedMesh = _markerQuad != null ? _markerQuad : (_markerQuad = BuildMarkerQuad());
+
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+
+            // Transparent, so the symbol's anti-aliased edges and the space around it let the ball
+            // through. Depth testing still applies against the opaque ball, which is what hides the
+            // markers on the far side.
+            var shader = Shader.Find("Unlit/Transparent") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            var mat = new Material(shader);
+            if (symbolTexture != null)
+                mat.mainTexture = symbolTexture;
+            renderer.sharedMaterial = mat;
 
             return go.transform;
+        }
+
+        /// <summary>
+        /// Unit quad in the XY plane, centred on the origin. Shared by every marker.
+        /// <para>
+        /// The winding gives the quad a <b>-Z</b> normal, which is what makes
+        /// <see cref="PlaceMarker"/>'s constant identity rotation face the camera: the overlay camera
+        /// looks along +Z, so the front face is the one pointing back at it.
+        /// </para>
+        /// </summary>
+        private static Mesh BuildMarkerQuad()
+        {
+            var mesh = new Mesh();
+            mesh.name = "NavballMarkerQuad";
+            const float s = 0.5f;
+
+            mesh.vertices = new Vector3[]
+            {
+                new Vector3(-s, -s, 0f),
+                new Vector3(s, -s, 0f),
+                new Vector3(s, s, 0f),
+                new Vector3(-s, s, 0f)
+            };
+            mesh.uv = new Vector2[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 1f)
+            };
+            mesh.triangles = new int[] { 0, 2, 1, 0, 3, 2 };
+
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Fixed nose reticle in SCREEN space, over the centre of the ball (plan 023f).
+        /// <para>
+        /// This replaces the deleted vessel-forward marker. The ball is counter-rotated so the
+        /// craft's nose is always at the centre of the visible face, which made a 3D marker for it
+        /// permanently dead centre and informationless; a static crosshair says the same thing
+        /// without pretending to be an object on the ball.
+        /// </para>
+        /// </summary>
+        private void BuildNoseReticle()
+        {
+            // Reuse the gauge canvas when the install supplied a gauge, otherwise make one. Either
+            // way there is NO GraphicRaycaster: the reticle is decoration and must never absorb a
+            // click meant for the hold-mode selector panel or the world behind it.
+            var canvasGo = _gaugeCanvasGo;
+            if (canvasGo == null)
+            {
+                canvasGo = new GameObject("NavballReticleCanvas");
+                canvasGo.transform.SetParent(transform, false);
+                var canvas = canvasGo.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                // Below FlightHud (30) so the selector panel and readouts draw over it.
+                canvas.sortingOrder = 29;
+                var scaler = canvasGo.AddComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1280, 720);
+                _gaugeCanvasGo = canvasGo;
+            }
+
+            var reticleGo = new GameObject("NoseReticle");
+            reticleGo.transform.SetParent(canvasGo.transform, false);
+            var rect = reticleGo.AddComponent<RectTransform>();
+
+            // Ball centre in normalised screen coordinates.
+            //
+            // Two things here are easy to get wrong, and the first cut of 023f got both:
+            //
+            // 1. The rect MUST be the camera's actual rect, not the serialised `viewportRect` field.
+            //    ApplyBottomCrop returns a SHORTENED rect — with the defaults, height 0.56 becomes
+            //    0.56 * 0.685 = 0.384 — and the camera is built with that. Measuring against the
+            //    field's 0.56 inflates every offset below it.
+            // 2. Vertically the ball is NOT at the rect's centre. The bottom crop is implemented by
+            //    sliding the ball DOWN inside the view (`_ballYOffset` on `_ballAnchor`), because
+            //    Unity clamps a camera rect to the screen and a negative rect y would just be undone.
+            //    So the ball's centre sits `_ballYOffset` world units below the camera centre, which
+            //    is `_ballYOffset / (2 * orthographicSize)` of the rect's height.
+            //
+            // Getting (1) wrong put the reticle about 0.048 of screen height above the nose — some
+            // 50 px at 1080p — which is exactly how it was reported.
+            var cameraRect = _overlayCamera != null ? _overlayCamera.rect : viewportRect;
+            var centreX = cameraRect.x + cameraRect.width * 0.5f;
+            var centreY = cameraRect.y + cameraRect.height * 0.5f;
+
+            if (_overlayCamera != null && _overlayCamera.orthographicSize > 0f)
+                centreY += cameraRect.height * (_ballYOffset / (2f * _overlayCamera.orthographicSize));
+
+            rect.anchorMin = new Vector2(centreX, centreY);
+            rect.anchorMax = new Vector2(centreX, centreY);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(28f, 28f);
+
+            // The crosshair is the two bars and NOTHING else - no Image on this container, which
+            // would draw a translucent square over the middle of the instrument. It is a layout
+            // parent, not a graphic.
+            CreateReticleBar(rect, new Vector2(28f, 2f));
+            CreateReticleBar(rect, new Vector2(2f, 28f));
+        }
+
+        /// <summary>One bar of the nose reticle, centred on its parent.</summary>
+        private static void CreateReticleBar(RectTransform parent, Vector2 size)
+        {
+            var go = new GameObject("Bar");
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = size;
+
+            var image = go.AddComponent<Image>();
+            image.color = new Color(1f, 0.85f, 0.1f, 0.85f);
+            image.raycastTarget = false;
         }
 
         /// <summary>

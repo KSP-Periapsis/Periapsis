@@ -394,6 +394,32 @@ attitude. The target follows the craft while the player is steering, so releasin
 the new heading rather than snapping back to the old one, and assist being switched off drops the
 target so re-engaging holds the current attitude rather than a stale one.
 
+**Hold targets (plan 023b).** Beyond "hold current," stability assist can hold directional targets,
+read from the navball frame computed for the active view mode. Each mode uses
+`FlightControls.LookRotation(forward, upHint)` to build the hold quaternion from a pair of vectors:
+forward is the direction to slew to, and upHint guides the roll component. Four orbital modes
+(normal, anti-normal, radial out, radial in) hold fixed directions in the orbital basis and decline
+when the orbital basis is undefined (on the pad or at zero velocity). Prograde and retrograde hold
+the vessel's velocity direction in the *active speed frame*: in surface view, velocity relative to
+the body's surface rotation; in orbit/docking view, inertial velocity. This is a correction to 023a's
+navball marker, which was orbital even in surface view — the marker and the nose now agree. When
+velocity is near zero (on the pad or in a radial trajectory) these modes decline. Reserved modes
+`Target`, `AntiTarget`, and `Manoeuvre` (for 023c/023d) remain inert until their vectors are supplied.
+
+| Mode | Forward | Up hint | Why this pair |
+|---|---|---|---|
+| Prograde | speed-frame velocity direction | radial out | belly toward body; only pair with obvious meaning to player |
+| Retrograde | opposite of prograde | radial out | same |
+| Normal | orbital normal | radial out | exactly orthogonal; normal is `r × v` normalised |
+| AntiNormal | opposite of normal | radial out | same |
+| RadialOut | radial out (away from body) | orbital normal | radial becomes forward; hint falls to other orthogonal axis |
+| RadialIn | radial in (toward body) | orbital normal | same |
+
+When the hint is nearly parallel to the desired forward (e.g. vertical ascent where surface prograde
+and radial out both point up), LookRotation's fallback hint would produce arbitrary roll. Instead,
+substitute the vessel's current up axis, so pitch and yaw are commanded but roll is not. This is
+caught by checking if the hint's dot product with forward exceeds cos(0.1 rad) ≈ 0.995 in magnitude.
+
 **Stability assist is a toggle, not a permanent state.** With assist off, reaction wheels and RCS
 produce torque only on axes the player is actively commanding.
 **Corrected, 2026-09-03:** this sentence used to read "with assist off — *the state a craft launches

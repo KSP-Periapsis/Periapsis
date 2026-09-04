@@ -538,7 +538,8 @@ public sealed class DemoFreePlaySession
         // attitude dynamics is unavailable EffectiveAttitude already falls back to _controls itself.
         // The navball must show where the craft actually points.
         var attitude = EffectiveAttitude;
-        var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective);
+        var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective,
+            body.RotationPeriod);
 
         // Heading / pitch / roll against the navball frame. The math is pure and lives in
         // NavReference so it is directly testable — see NavReference.HeadingPitchRoll for the sign
@@ -634,6 +635,14 @@ public sealed class DemoFreePlaySession
             surfaceSpeed = (relState.Velocity - surfaceVel).Magnitude;
         }
 
+        // Check if a directional hold is available (any mode except Current can produce a quaternion).
+        var orbitalBasisDef = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
+        var progradeDef = NavReference.ProgradeDefined(
+            relState.Position, relState.Velocity, effective, body.RotationPeriod);
+        var directionalAvailable = _holdMode != StabilityHoldMode.Current &&
+                                   StabilityHold.TryResolve(
+                                       _holdMode, navRef, orbitalBasisDef, progradeDef, attitude) is not null;
+
         return new FlightHudSnapshot
         {
             RadarAltitudeMetres = radarM,
@@ -656,7 +665,9 @@ public sealed class DemoFreePlaySession
             CurrentStageFuelFraction = fuelFraction,
             NavReference = navRef,
             VesselForwardInFrame = vesselForwardInFrame,
-            VesselUpInFrame = vesselUpInFrame
+            VesselUpInFrame = vesselUpInFrame,
+            ActiveHoldMode = _holdMode,
+            DirectionalHoldAvailable = directionalAvailable
         };
     }
 
@@ -1052,6 +1063,7 @@ public sealed class DemoFreePlaySession
         if (Frozen)
             return;
 
+        _currentWarpRate = warpRate;
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
 
         // Kinematic attitude override — only for vessels that are NOT on the attitude-dynamics path.
@@ -1116,6 +1128,58 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Decide what stability assist is holding this step, for whichever path is advancing attitude.
+    /// <para>
+    /// <b>Shared deliberately.</b> This logic used to live inline in <see cref="StepPowered"/>, and
+    /// <c>AdvanceAttitudeOnly</c> — the path taken while coasting on rails — had no hold support at
+    /// all: it called <c>ControlTorque</c> with <c>stabilityAssist</c> set but no
+    /// <c>holdAttitude</c>, so it damped rates and obeyed the stick and nothing else. The visible
+    /// consequence was that every directional hold mode worked while the engine was firing and did
+    /// nothing whatsoever while coasting in orbit, which is where prograde/normal/radial are
+    /// actually useful. Measured: 34 degrees off prograde, wheels commanding 0.0 N.m, angular
+    /// velocity exactly zero. One owner for this decision means a new mode cannot reach one path and
+    /// miss the other again.
+    /// </para>
+    /// </summary>
+    private void MaintainHoldAttitude(Quat currentOrientation)
+    {
+        if (!StabilityAssistEnabled)
+        {
+            _holdAttitude = null;
+            DirectionalHoldResolved = false;
+            return;
+        }
+
+        Quat? resolvedHold = null;
+        if (TryGetPrimaryRelativeState(out var relState, out var resolverBody) &&
+            RelativeStateToNavRef(relState, currentOrientation, resolverBody) is { } frame)
+        {
+            var orbitalBasisDefined = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
+            var progradeDefined = NavReference.ProgradeDefined(
+                relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
+            resolvedHold = StabilityHold.TryResolve(
+                _holdMode, frame, orbitalBasisDefined, progradeDefined, currentOrientation);
+        }
+
+        if (resolvedHold is null)
+        {
+            // Resolver declined (Current, a reserved mode, or a degenerate frame): hold-current
+            // bookkeeping. Follow the craft while the player steers, stand still when they let go.
+            var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0;
+            if (steering || _holdAttitude is null)
+                _holdAttitude = currentOrientation;
+        }
+        else
+        {
+            // A directional hold is a moving target; recompute it every step and do NOT let stick
+            // input re-seat it, or the first nudge would turn the mode back into hold-current.
+            _holdAttitude = resolvedHold;
+        }
+
+        DirectionalHoldResolved = resolvedHold is not null;
+    }
+
+    /// <summary>
     /// Advance rotation alone under real control torque — the rails-coast counterpart to the
     /// attitude integration <see cref="StepPowered"/> gets from <c>AdvancePowered</c>. No
     /// aerodynamic torque here: a vessel on rails is by definition not in atmosphere thick enough
@@ -1135,6 +1199,10 @@ public sealed class DemoFreePlaySession
         _momentOfInertia = momentOfInertia;
         _attitudeDynamicsActive = true;
 
+        // Same hold decision the powered path makes — see MaintainHoldAttitude for why this must not
+        // be a second, independent copy.
+        MaintainHoldAttitude(attitude.Orientation);
+
         var reactionWheelTorque = _reactionWheelsByPartName is null
             ? default
             : Data.Parts.ReactionWheelData.SumForParts(
@@ -1147,7 +1215,8 @@ public sealed class DemoFreePlaySession
             reactionWheelTorque,
             BuildRcsThrusters(assemblyParts, centreOfMass),
             RcsEnabled,
-            stabilityAssist: StabilityAssistEnabled);
+            stabilityAssist: StabilityAssistEnabled,
+            holdAttitude: _holdAttitude);
 
         var torque = result.Torque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
@@ -1308,8 +1377,73 @@ public sealed class DemoFreePlaySession
     /// </summary>
     private Quat? _holdAttitude;
 
+    /// <summary>
+    /// What stability assist is currently holding, or null when it holds nothing.
+    /// <para>
+    /// Exposed for diagnosis: with a directional mode selected in orbit the craft produced exactly
+    /// zero wheel torque and never rotated, and the two candidate explanations — the resolver
+    /// declining (so the hold silently reverts to "hold current", giving a zero error) versus a real
+    /// error whose torque is not reaching the wheels — are indistinguishable from outside without
+    /// seeing this value.
+    /// </para>
+    /// </summary>
+    public Quat? HoldAttitude => _holdAttitude;
+
+    /// <summary>
+    /// Angle in degrees between the craft's attitude and what assist is holding; 0 when nothing is
+    /// held. This is the quantity the outer loop turns into commanded torque, so a near-zero reading
+    /// beside a visibly wrong attitude means the hold TARGET is wrong, not the controller.
+    /// </summary>
+    public double HoldAttitudeErrorDegrees
+    {
+        get
+        {
+            if (_holdAttitude is not { } hold)
+                return 0;
+            var error = (EffectiveAttitude.Inverse * hold).Normalized;
+            var w = System.Math.Min(1.0, System.Math.Abs(error.W));
+            return 2.0 * System.Math.Acos(w) * 180.0 / System.Math.PI;
+        }
+    }
+
+    /// <summary>True when the selected mode produced a directional hold this step.</summary>
+    public bool DirectionalHoldResolved { get; private set; }
+
+    /// <summary>
+    /// Which direction stability assist should hold: current attitude, prograde, retrograde, orbital
+    /// directions, or a reserved hold-to-target (023c) or hold-to-manoeuvre (023d). Defaults to
+    /// <see cref="StabilityHoldMode.Current"/>.
+    /// </summary>
+    private StabilityHoldMode _holdMode = StabilityHoldMode.Current;
+
+    /// <summary>
+    /// The direction stability assist is currently trying to hold.
+    /// Changing this clears the stored hold attitude, so switching TO <see cref="StabilityHoldMode.Current"/>
+    /// stores the attitude right now, and switching AWAY leaves nothing stale.
+    /// </summary>
+    public StabilityHoldMode StabilityHoldMode
+    {
+        get => _holdMode;
+        set
+        {
+            _holdMode = value;
+            _holdAttitude = null;  // Clear stored attitude on any mode change
+        }
+    }
+
     /// <summary>Flip <see cref="StabilityAssistEnabled"/> and return the new state.</summary>
     public bool ToggleStabilityAssist() => StabilityAssistEnabled = !StabilityAssistEnabled;
+
+    /// <summary>
+    /// Build the NavReferenceFrame from a relative state, using the same view mode, attitude, and
+    /// rotation period as BuildFlightHudSnapshot, so hold targets and markers agree on the frame.
+    /// Returns null if the body is not found or other preconditions fail.
+    /// </summary>
+    private NavReferenceFrame? RelativeStateToNavRef(StateVector relState, Quat attitude, BodyRecord body)
+    {
+        var effective = EffectiveViewMode;
+        return NavReference.Compute(relState.Position, relState.Velocity, attitude, effective, body.RotationPeriod);
+    }
 
     /// <summary>
     /// Build a force snapshot from the last captured physics state, converting accelerations to forces.
@@ -1475,10 +1609,75 @@ public sealed class DemoFreePlaySession
     /// probe fallback (no <c>CraftAssembly</c>) keeps the kinematic path, an accepted degradation
     /// per 021d's plan.
     /// </summary>
+    /// <summary>
+    /// Whether this session can run attitude dynamics at all — it needs a <c>PhysicsConfig</c> and a
+    /// real assembly. Exposed so a test can tell "the hold logic is wrong" apart from "this fixture
+    /// has no reference install and the attitude path cannot run", which are otherwise the same
+    /// failure.
+    /// </summary>
+    public bool AttitudeDynamicsAvailableForTests => AttitudeDynamicsAvailable();
+
     private bool AttitudeDynamicsAvailable() =>
         _physicsConfig is not null
         && World.Vessels.Count > PrimaryVesselIndex
         && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: > 0 };
+
+    /// <summary>
+    /// Clamp a requested warp rate to what the vessel's altitude allows: <b>rails-only warp is
+    /// refused below the space boundary</b>, dropping to 1x.
+    /// <para>
+    /// The player's rule, and it applies to every body: "if we are at 10x+ and hit (not in space) it
+    /// should drop to 1x… the rule is for all planets, both atmosphere and not".
+    /// <see cref="SpaceBoundary.AltitudeMetres"/> already encodes that distinction — 70 km where
+    /// there is an atmosphere, 20 km for an airless moon — so this needs no separate notion of "has
+    /// air": being below that line is what "not in space" means, whatever the body.
+    /// </para>
+    /// <para>
+    /// Measured against CURRENT altitude, not periapsis. <see cref="SpaceBoundary.UseRadialCameraUp"/>
+    /// uses periapsis because it is choosing a camera frame for an entire orbit; this is answering
+    /// "are we there now", and a craft in a high orbit with a low periapsis is still in space.
+    /// </para>
+    /// <para>
+    /// Clamped continuously rather than only on the way down, so warp cannot be raised while already
+    /// low either — the same protection, and it removes any dependence on catching a transition.
+    /// </para>
+    /// </summary>
+    public double ClampWarpRate(double requestedRate)
+    {
+        if (TimeWarp.AllowsPhysics(requestedRate))
+            return requestedRate;
+
+        if (!TryGetPrimaryRelativeState(out var state, out var body))
+            return requestedRate;
+        if (body.EquatorialRadius is not double radius || radius <= 0)
+            return requestedRate;
+
+        var altitude = state.Position.Magnitude - radius;
+        return altitude <= SpaceBoundary.AltitudeMetres(body) ? 1.0 : requestedRate;
+    }
+
+    /// <summary>
+    /// True when the vessel may be handed off to rails at all this step.
+    /// <para>
+    /// <b>Rails is a time-warp mechanism, not a coasting mechanism</b> — the player's ruling, and
+    /// the right shape: "as long as the speed is below 10x and we have actively flying the craft, it
+    /// should not be on rails, at least keep SAS working". <see cref="TimeWarp.PhysicsMaxRate"/> is
+    /// 5, and <see cref="TimeWarp.AllowsPhysics"/> already draws exactly that line ("10x and above
+    /// are rails-only").
+    /// </para>
+    /// <para>
+    /// Before this, an unthrottled craft coasting at 1x was handed to rails the moment its extra
+    /// acceleration fell to zero. That silently moved attitude onto
+    /// <see cref="AdvanceAttitudeOnly"/>, a path that had no hold-attitude support, so stability
+    /// assist quietly stopped holding anything the instant the engine cut. Keeping physics while
+    /// physics warp is selected means the craft a player is actually flying stays on the path that
+    /// can steer it.
+    /// </para>
+    /// </summary>
+    private bool RailsHandoffAllowed() => !TimeWarp.AllowsPhysics(_currentWarpRate);
+
+    /// <summary>Warp rate for the step in progress, so the handoff rule above can see it.</summary>
+    private double _currentWarpRate = 1.0;
 
     private void StepPowered(double deltaTime)
     {
@@ -1494,7 +1693,7 @@ public sealed class DemoFreePlaySession
         {
             if (_flight is { Mode: FlightMode.Physics })
             {
-                var allowHandoff = CanHandoffFromSurface(_flight.ActivePhysics);
+                var allowHandoff = RailsHandoffAllowed() && CanHandoffFromSurface(_flight.ActivePhysics);
                 _flight = _flight.Advance(
                     deltaTime,
                     PhysicsMaxStep,
@@ -1516,7 +1715,7 @@ public sealed class DemoFreePlaySession
             _flight = FlightSession.FromRails(entry.Vessel);
 
         var inventoryBefore = inventory;
-        var tryHandoff = CanHandoffFromSurface(_flight.ActivePhysics);
+        var tryHandoff = RailsHandoffAllowed() && CanHandoffFromSurface(_flight.ActivePhysics);
         if (_flight.ActivePhysics is not { } phys)
         {
             // No physics state yet — nothing to advance with real aero/torque.
@@ -1553,7 +1752,17 @@ public sealed class DemoFreePlaySession
             ? new AttitudeState(_controls.Attitude, Vec3.Zero)
             : (AttitudeState?)null);
 
-        if (attitude is { } att && assemblyParts.Count > 0 && _physicsConfig is not null)
+        // A moment of inertia of zero means no part on this assembly has usable mass — which happens
+        // legitimately, e.g. immediately after a tail split leaves a stub with no mass data.
+        // ControlTorque THROWS on a non-positive inertia, so entering the attitude path with one
+        // takes the whole sim down; AdvanceAttitudeOnly already guards this and StepPowered did not.
+        // Found when a leaked environment variable gave an unrelated test a physics config and it
+        // died with "Moment of inertia must be > 0" — a real hole, exposed by accident.
+        var inertiaUsable = assemblyParts.Count > 0
+            && MomentOfInertia.Compute(
+                assemblyParts, CraftAssembly.ComputeCom(assemblyParts), _partExtentsByPartName) > 0;
+
+        if (attitude is { } att && assemblyParts.Count > 0 && _physicsConfig is not null && inertiaUsable)
         {
             // Centre of mass in the ASSEMBLY frame. Every lever arm below — the moment of inertia,
             // the RCS torque arms, VesselAeroSampler's per-part aero — is measured from here.
@@ -1587,16 +1796,37 @@ public sealed class DemoFreePlaySession
             var gimbalMounts = BuildGimbalMountsForVessel(
                 assemblyParts, centreOfMass, _thruster.ThrustForceNewtons);
 
-            // Maintain what assist is holding. While the player is steering, the target follows the
-            // craft, so letting go holds wherever they stopped rather than snapping back to where
-            // they started. While they are not, the target stands still and the craft is flown back
-            // to it. Assist off drops the target entirely, so re-engaging holds the CURRENT
-            // attitude rather than resurrecting a stale one.
-            var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0;
-            if (!StabilityAssistEnabled)
-                _holdAttitude = null;
-            else if (steering || _holdAttitude is null)
-                _holdAttitude = att.Orientation;
+            // AERO WANTS CoM-RELATIVE PARTS IN THE VESSEL BODY FRAME, and `assemblyParts` are
+            // neither. VesselAeroSampler's parameter is literally named `comRelativeParts` and its
+            // doc says "the output of CraftAssembly.RebaseToCentreOfMass … used directly as the
+            // CoM-relative lever arm"; PhysicsIntegrator rotates the airstream into the body frame
+            // before sampling, so the poses must share that frame. Assembly poses have their origin
+            // at the ROOT PART and run the stack along +Y.
+            //
+            // Passing them raw was wrong on both counts at once, and measurably so. On a pod +
+            // FL-T100 + LV-T45 at 152 m/s and 11 degrees AoA the flight reported a 5,042 N.m drag
+            // moment with an application point of (0.000, -0.597, 0.101) — a Y-dominant lever arm,
+            // which is the signature of an assembly-frame position read as a body-frame one — while
+            // sampling the same craft, speed and density with CoM-relative body-frame poses gives
+            // about 300 N.m at an arm of 0.025 m. Sixteen times too much moment, from an offset that
+            // is just the distance from the root part to the centre of mass. Drag MAGNITUDE was
+            // unaffected (12,763 N against ~12,000 sampled), which is why this survived: only the
+            // lever arm was wrong, so nothing about the craft's speed or altitude looked off.
+            //
+            // The same mistake, in the same shape, as 024's gimbal arms — see the seam table in
+            // docs/plans/how-to-implement-a-plan.md. MomentOfInertia gets away with the CoM
+            // subtraction alone because it needs only |r|, and the gimbal and RCS builders already
+            // do both steps; this path was the one left out.
+            var aeroBodyParts = ToBodyFrameAboutCom(assemblyParts, centreOfMass);
+
+            // Resolve the stability hold target. Three cases:
+            // 1. Assist off → no hold attitude at all.
+            // 2. Resolver declines (Current mode, reserved modes, or undefined orbital basis) → today's
+            //    hold-current bookkeeping: follow the craft while steering, hold when releasing.
+            // 3. Resolver produces a quaternion → recompute it every step and do NOT apply the
+            //    follow-while-steering rule (directional holds are moving targets; re-seating them would
+            //    turn them back into hold-current on the first stick nudge).
+            MaintainHoldAttitude(att.Orientation);
 
             _attitudeDynamicsActive = true;
 
@@ -1619,7 +1849,7 @@ public sealed class DemoFreePlaySession
                 // vessel visibly rotates one way and accelerates another.
                 thrustDirectionOverride: att.Orientation.Rotate(Vec3.UnitZ),
                 attitude: attitude,
-                bodyFrameParts: assemblyParts,
+                bodyFrameParts: aeroBodyParts,
                 dragCubesByPartName: _dragCubesByPartName,
                 vesselPhysics: _physicsConfig,
                 momentOfInertia: momentOfInertia,
@@ -1666,6 +1896,44 @@ public sealed class DemoFreePlaySession
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
         World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+    }
+
+    /// <summary>
+    /// Re-express assembly-frame parts as CoM-relative poses in the vessel BODY frame — the frame
+    /// <see cref="Aero.VesselAeroSampler.Sample"/> documents for its <c>comRelativeParts</c>
+    /// parameter, and the one <c>PhysicsIntegrator</c> rotates the airstream into before sampling.
+    /// <para>
+    /// Two steps, and both matter: subtract the centre of mass (assembly poses are measured from the
+    /// root part) and rotate assembly axes into body axes (the assembly stack runs along +Y, the body
+    /// frame's thruster axis is +Z). Doing only the first leaves the moment about the wrong axes;
+    /// doing neither inflates every aerodynamic lever arm by the root-to-CoM distance.
+    /// </para>
+    /// </summary>
+    /// <remarks>
+    /// <b>Public deliberately, so the frame contract can be tested.</b> This conversion being absent
+    /// was a live defect that every one of 1,178 tests passed through, because the wiring that feeds
+    /// the aero sampler is not reachable from any test fixture (the synthetic craft has no drag
+    /// cubes). Exposing the pure function makes the property assertable —
+    /// <c>AeroFrameConversionTests</c> — rather than resting on a flight nobody will repeat.
+    /// </remarks>
+    public static IReadOnlyList<CraftAssemblyPart> ToBodyFrameAboutCom(
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        Vec3 centreOfMass)
+    {
+        var converted = new List<CraftAssemblyPart>(assemblyParts.Count);
+        foreach (var part in assemblyParts)
+        {
+            var comRelative = new Pose(part.LocalPose.Position - centreOfMass, part.LocalPose.Rotation);
+            converted.Add(new CraftAssemblyPart(
+                part.PartInstanceId,
+                part.PartName,
+                CraftAssembly.AssemblyToBodyPose(comRelative),
+                part.Mass,
+                part.Stage,
+                part.AftExtentBelowOrigin));
+        }
+
+        return converted;
     }
 
     /// <summary>

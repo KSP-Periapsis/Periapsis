@@ -1,6 +1,7 @@
 // csc warnings: CS8632 — Unity does not enable nullable ref types by default;
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -31,6 +32,13 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _warpText;
         private Image _fuelBarImage;
         private Transform _stageStackContainer;
+        private GameObject _stabilityHoldPanel;
+        private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage> _holdModeButtonIcons =
+            new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage>();
+        private TextMeshProUGUI _holdModeHoverLabel;
+
+        private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Image> _holdModeButtonImages =
+            new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Image>();
         private bool _built;
 
         void Start()
@@ -69,6 +77,9 @@ namespace Periapsis.UnityIntegration
             }
 
             _canvasGo.SetActive(true);
+
+            // Refresh stability hold panel state
+            RefreshStabilityHoldPanel(snapshot.Value);
 
             // Update altitude display
             var altDiff = System.Math.Abs(snapshot.Value.RadarAltitudeMetres - snapshot.Value.SeaLevelAltitudeMetres);
@@ -301,6 +312,9 @@ namespace Periapsis.UnityIntegration
             stackRect.sizeDelta = new Vector2(0f, 0f);
             _stageStackContainer = stackContainerGo.transform;
 
+            // Stability hold mode selector panel (between stage stack and navball)
+            BuildStabilityHoldPanel(mainPanelGo.transform);
+
             // Right side: instruments (altitude, speed, Ap/Pe, throttle, TWR, attitude)
             var rightPanelGo = new GameObject("RightPanel");
             rightPanelGo.transform.SetParent(mainPanelGo.transform, false);
@@ -345,6 +359,216 @@ namespace Periapsis.UnityIntegration
 
             _lastStageBlockCount = -1;
         }
+
+        private void BuildStabilityHoldPanel(Transform parent)
+        {
+            // Placement calculation (plan 023b, Block 4, Selector panel):
+            // - Reference resolution: 1280x720 (CanvasScaler.referenceResolution)
+            // - Navball viewportRect: (x=0.30, width=0.40), so navball spans 30%-70% of screen
+            // - Navball left edge: 0.30 × 1280 = 384px screen, 384-140=244px within mainPanel
+            // - Main panel left: (1280-1000)/2 = 140px
+            // - Stage stack: 80px wide at mainPanel left (0-80px)
+            // - Stability panel: 80px to 200px within mainPanel (120px wide)
+            // - Clearance to navball: 244-200 = 44px at reference resolution
+            // Both edges are aspect-dependent through mainPanel positioning and screen size.
+
+            const float PanelLeftPx = 80f;  // Starts after the 80px stage stack
+            const float PanelWidthPx = 120f;  // Width of the column
+            const float ButtonHeightPx = 18f;
+            const float ButtonSpacingPx = 2f;
+
+            _stabilityHoldPanel = new GameObject("StabilityHoldPanel");
+            _stabilityHoldPanel.transform.SetParent(parent, false);
+            var panelRect = _stabilityHoldPanel.AddComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0f, 0f);
+            panelRect.anchorMax = new Vector2(0f, 1f);
+            panelRect.pivot = new Vector2(0f, 0f);
+            panelRect.anchoredPosition = new Vector2(PanelLeftPx, 0f);
+            panelRect.sizeDelta = new Vector2(PanelWidthPx, 150f);
+
+            // Shared hover label, above the column: one line naming whichever button the pointer is
+            // over. The buttons show only glyphs now, so this is where the words live.
+            _holdModeHoverLabel = CreateTextLabel(_stabilityHoldPanel.transform, "HoverLabel", "", 11f,
+                new Vector2(0f, 1f), new Vector2(0f, 16f), new Color(0.85f, 0.9f, 1f));
+            _holdModeHoverLabel.raycastTarget = false;
+
+            // Kept OUT of the vertical layout: the panel's VerticalLayoutGroup manages every child,
+            // so without this the label would be laid out as a column item and push the buttons down.
+            var hoverLayout = _holdModeHoverLabel.gameObject.AddComponent<LayoutElement>();
+            hoverLayout.ignoreLayout = true;
+
+            var layout = _stabilityHoldPanel.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(2, 2, 2, 2);
+            layout.spacing = ButtonSpacingPx;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            // Build assist button
+            AddHoldModeButton(_stabilityHoldPanel.transform, "assist",
+                Periapsis.Sim.Physics.StabilityHoldMode.Current, ButtonHeightPx);
+
+            // Build directional mode buttons
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold prograde",
+                Periapsis.Sim.Physics.StabilityHoldMode.Prograde, ButtonHeightPx, NavballSymbols.Symbol.Prograde);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold retrograde",
+                Periapsis.Sim.Physics.StabilityHoldMode.Retrograde, ButtonHeightPx, NavballSymbols.Symbol.Retrograde);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold normal",
+                Periapsis.Sim.Physics.StabilityHoldMode.Normal, ButtonHeightPx, NavballSymbols.Symbol.Normal);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold anti-normal",
+                Periapsis.Sim.Physics.StabilityHoldMode.AntiNormal, ButtonHeightPx, NavballSymbols.Symbol.AntiNormal);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold radial out",
+                Periapsis.Sim.Physics.StabilityHoldMode.RadialOut, ButtonHeightPx, NavballSymbols.Symbol.RadialOut);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold radial in",
+                Periapsis.Sim.Physics.StabilityHoldMode.RadialIn, ButtonHeightPx, NavballSymbols.Symbol.RadialIn);
+
+            // Reserved inert buttons (for Target, AntiTarget, Manoeuvre)
+            AddHoldModeButton(_stabilityHoldPanel.transform, "(target)",
+                Periapsis.Sim.Physics.StabilityHoldMode.Target, ButtonHeightPx);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "(anti-target)",
+                Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget, ButtonHeightPx);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "(manoeuvre)",
+                Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre, ButtonHeightPx);
+        }
+
+        /// <summary>
+        /// One selector button: a symbol, and its name on hover.
+        /// <para>
+        /// Icons rather than words on player request ("if possible also add the symbols to the
+        /// buttons, maybe only have symbols with hover text"). The glyph comes from
+        /// <see cref="NavballSymbols"/> — the same texture the marker on the ball uses — so a button
+        /// cannot drift out of step with the marker it selects. Modes with no glyph (assist, and the
+        /// three reserved ones) keep their text label.
+        /// </para>
+        /// </summary>
+        private void AddHoldModeButton(Transform parent, string label,
+            Periapsis.Sim.Physics.StabilityHoldMode mode, float height,
+            NavballSymbols.Symbol? symbol = null)
+        {
+            var go = new GameObject(mode.ToString());
+            go.transform.SetParent(parent, false);
+
+            var img = go.AddComponent<Image>();
+            img.color = IdleTint;
+
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = img;
+            button.onClick.AddListener(delegate { SetHoldMode(mode); });
+
+            // The three reserved modes are inert, not merely greyed. Without this they stay
+            // clickable: the click sets Target (say), the resolver declines it and falls back to
+            // hold-current bookkeeping, and the player has silently left "assist" for a mode that
+            // does nothing and cannot be told apart from one that does. 023c/023d make these live
+            // by supplying their vectors, at which point this guard goes.
+            if (mode >= Periapsis.Sim.Physics.StabilityHoldMode.Target)
+                button.interactable = false;
+
+            var le = go.AddComponent<LayoutElement>();
+            le.preferredHeight = height;
+
+            if (symbol.HasValue)
+            {
+                // Glyph, inset so the button's tint still reads as a frame around it.
+                var iconGo = new GameObject("Icon");
+                iconGo.transform.SetParent(go.transform, false);
+                var iconRect = iconGo.AddComponent<RectTransform>();
+                iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+                iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+                iconRect.pivot = new Vector2(0.5f, 0.5f);
+                iconRect.anchoredPosition = Vector2.zero;
+                iconRect.sizeDelta = new Vector2(height - 6f, height - 6f);
+
+                var icon = iconGo.AddComponent<RawImage>();
+                icon.texture = NavballSymbols.Get(symbol.Value);
+                icon.raycastTarget = false;
+                _holdModeButtonIcons[mode] = icon;
+            }
+            else
+            {
+                var text = CreateTextLabel(go.transform, "Text", label, 10f,
+                    new Vector2(0.5f, 0.5f), Vector2.zero, Color.white);
+                var textRect = text.GetComponent<RectTransform>();
+                textRect.anchorMin = Vector2.zero;
+                textRect.anchorMax = Vector2.one;
+                textRect.offsetMin = Vector2.zero;
+                textRect.offsetMax = Vector2.zero;
+                text.raycastTarget = false;
+            }
+
+            // Hover text. Unity UI has no tooltip, so this is an EventTrigger writing into one
+            // shared label beside the column — cheaper than a label per button and it cannot show
+            // two names at once.
+            var trigger = go.AddComponent<UnityEngine.EventSystems.EventTrigger>();
+            var enter = new UnityEngine.EventSystems.EventTrigger.Entry();
+            enter.eventID = UnityEngine.EventSystems.EventTriggerType.PointerEnter;
+            enter.callback.AddListener(delegate { ShowHoldModeHover(label); });
+            trigger.triggers.Add(enter);
+
+            var exit = new UnityEngine.EventSystems.EventTrigger.Entry();
+            exit.eventID = UnityEngine.EventSystems.EventTriggerType.PointerExit;
+            exit.callback.AddListener(delegate { ShowHoldModeHover(null); });
+            trigger.triggers.Add(exit);
+
+            _holdModeButtonImages[mode] = img;
+        }
+
+        /// <summary>Write (or clear) the shared hover label above the selector column.</summary>
+        private void ShowHoldModeHover(string label)
+        {
+            if (_holdModeHoverLabel == null)
+                return;
+            _holdModeHoverLabel.text = label ?? "";
+        }
+
+        private void SetHoldMode(Periapsis.Sim.Physics.StabilityHoldMode mode)
+        {
+            if (_host?.Session != null)
+            {
+                _host.Session.StabilityHoldMode = mode;
+            }
+        }
+
+        private void RefreshStabilityHoldPanel(FlightHudSnapshot snapshot)
+        {
+            if (_stabilityHoldPanel == null)
+                return;
+
+            bool assistOn = snapshot.StabilityAssistEnabled;
+            bool directionalAvailable = snapshot.DirectionalHoldAvailable;
+            var activeMode = snapshot.ActiveHoldMode;
+
+            // Update each button's state
+            foreach (var kvp in _holdModeButtonImages)
+            {
+                var mode = kvp.Key;
+                var img = kvp.Value;
+                bool isActive = mode == activeMode;
+
+                // Determine if button should be greyed out
+                bool isDirectional = mode != Periapsis.Sim.Physics.StabilityHoldMode.Current &&
+                                     mode < Periapsis.Sim.Physics.StabilityHoldMode.Target;
+                bool isReserved = mode >= Periapsis.Sim.Physics.StabilityHoldMode.Target;
+                bool shouldBeGreyed = !assistOn && !isActive;  // Dim when assist off, except active mode
+                shouldBeGreyed = shouldBeGreyed || (isDirectional && !directionalAvailable);  // Grey directional when unavailable
+                shouldBeGreyed = shouldBeGreyed || isReserved;  // Always grey reserved modes
+
+                // Set the tint based on button state
+                if (shouldBeGreyed)
+                {
+                    img.color = new Color(0.15f, 0.15f, 0.15f, 1f);  // Very dim grey
+                }
+                else if (isActive)
+                {
+                    img.color = OnTint;  // Bright green for active
+                }
+                else
+                {
+                    img.color = IdleTint;  // Normal tint for inactive
+                }
+            }
+        }
+
+        private static readonly Color IdleTint = new Color(0.25f, 0.25f, 0.25f, 1f);
+        private static readonly Color OnTint = new Color(0.2f, 0.5f, 0.32f, 1f);
 
         private static TextMeshProUGUI CreateTextLabel(
             Transform parent,

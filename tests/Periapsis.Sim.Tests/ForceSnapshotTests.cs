@@ -268,7 +268,7 @@ public class ForceSnapshotTests
             ["splitpart"] = new PartDragCubes("test://splitpart", new[] { XOnlyCube(4.0) }),
         };
 
-        var (_, _, extra, _, thrust, aero) = PoweredPhysics.StepWithAttitude(
+        var (_, _, extra, _, thrust, aero, _) = PoweredPhysics.StepWithAttitude(
             SplitState(velocity),
             SplitInventory(),
             mu: 0,

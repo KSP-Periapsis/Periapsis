@@ -91,6 +91,31 @@ swap the bound texture; (2) rotate `NavSphere` until the painted horizon matches
 (sim `+Z` forward / `+Y` up vs the prop’s authored axes). Same class of fix as
 `PartLoader`’s existing rotation overrides. Do not scan the corpus for this.
 
+**Correction (023f):** The ball’s authored axes are poles-on-±Z, not the conventional ±Y.
+An ad-hoc mesh-axis remap (Euler pitch) was applied to the ball transform during Block 7
+(2026-09-03) to map the mesh into frame coordinates. However, the remap was tuned in
+level-flight and showed the ball’s equator-front at zenith-nose, where a rocket spends most
+of its ascent. This fault and the misdiagnosis it escaped (tuning in one attitude without
+checking the other) are explained in the 023f plan’s problem statement. The remap value and
+its evidence are now in `Navball.ballLocalCorrectionEulerDegrees`’s doc comment.
+
+**Corrections (023f):** Direction markers had two issues:
+
+1. **Wrong frame.** `PlaceMarker` received inertial directions (every vector on `NavReferenceFrame`
+   is expressed inertially) and treated them as frame-local display coordinates. The markers
+   were positioned with no frame conversion, so they floated off the ball’s surface as the orbit
+   evolved, but did not move when the craft rotated. This was misdiagnosed as clutter and the
+   flag was turned off. The fix: `NavReference.ToFrameLocal` was already written for exactly
+   this task. Markers now convert, apply the same frame rotation the ball uses, and track the
+   craft’s rotation correctly.
+
+2. **Geometry.** The original markers were 3D Unity primitives (spheres and a cube) scaled to
+   10% of the ball radius and positioned 8% beyond its surface. Under the overlay camera, these
+   read as floating beads rather than painted symbols, and the ones on the far hemisphere were
+   not occluded. The fix: flat billboarded quads at 1% beyond the surface, with procedurally
+   generated symbol textures (circle, cross, triangles, diamonds), and depth-tested against the
+   ball for correct occlusion.
+
 **Instrument strip** is Canvas + TMP, same construction style as `SpaceCenterUI` /
 `ThrustHUD`, built at runtime, registered from `SceneBuilder` onto SimHost. Bottom of the
 screen, navball centre, numbers around it. Visible only in `WorldMode.Flight`. Hidden in
