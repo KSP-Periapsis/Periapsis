@@ -1,6 +1,6 @@
 # 027-ascent-controllability.md — Make an ascent flyable: report aero, then fix what the numbers indict
 
-**Status: READY**
+**Status: DONE.** Ascent is flyable. Block 3b (14-degree walk) was resolved by the aero-frame correction. The hold-loop softness at small errors (Fault 3) was judged acceptable. No autopilot-to-orbit planned.
 **Created:** 2026-09-04
 **Depends on:** 019 (drag cubes), 020 (per-part aero torque), 025 (force reporting), 026 (control authority)
 **Blocks:** all remaining in-Editor verification on the `stability-hold-modes` branch — 023b's orbital

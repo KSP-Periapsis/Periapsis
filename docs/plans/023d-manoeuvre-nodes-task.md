@@ -61,6 +61,9 @@ culling is hiding the front half despite large bounds. The issue appears when th
 zooming in map view, suggesting it's related to camera state or LOD tier changes. Needs deeper
 investigation into the rendering pipeline or orbit position calculation.
 
+**Deferred to plan 028** (2026-09-06). The ghost line and transfer arc work correctly; this
+visual bug on the live orbit line is a separate rendering investigation.
+
 ## Future optimization — Ghost line preview (noted 2026-09-05)
 
 **Problem:** The current ghost line preview propagates the full post-burn orbit, which is expensive
