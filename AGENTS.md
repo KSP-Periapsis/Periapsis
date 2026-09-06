@@ -7,6 +7,8 @@ file is rules and workflow, not setup.
 
 ## Hard rules
 
+- **Always work on a feature branch, never on `main`.** Create the branch before any edit — plan
+  docs, code, config, anything. No exceptions. `main` is always clean and merge-ready.
 - Never modify anything under `Kerbal Space Program/` (the reference install). Read-only corpus.
 - Never redistribute game content — no texture, icon, or asset in any commit or release artifact.
 - `sim/` has **zero references to `UnityEngine`** (ADR-002). Presentation-only in `unity/`.
@@ -21,6 +23,10 @@ file is rules and workflow, not setup.
   strings a loader must byte-match (shader names, `.mbm` magic bytes, asset paths) are quoted data
   literals, not prose.
 - No hardcoded install path in tooling — always a runtime argument/setting.
+- **Never compare floats/doubles with `==`.** Always use epsilon comparison: `Math.Abs(a - b) < epsilon`
+  or a helper like `Numeric.EpsilonEquals`. Floating-point arithmetic accumulates rounding errors,
+  so exact equality checks fail unpredictably. Choose epsilon based on context (e.g., 1e-9 for angles,
+  1e-6 for orbital elements).
 
 ## Docs
 

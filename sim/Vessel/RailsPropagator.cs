@@ -10,6 +10,9 @@ namespace Periapsis.Sim.Vessel;
 /// </summary>
 public static class RailsPropagator
 {
+    /// <summary>Default max step (seconds) for rails propagation and manoeuvre preview/execute.</summary>
+    public const double DefaultMaxStep = 60.0;
+
     /// <summary>
     /// Advance <paramref name="vessel"/> by <paramref name="deltaTime"/> seconds.
     /// Body positions/velocities provided by caller (fixed maps are enough for tests).

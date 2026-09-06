@@ -47,15 +47,14 @@ public static class HohmannPhase
         OrbitalElements chaserElements,
         double targetTrueAnomaly,
         double mu,
-        double targetRadius)
+        double targetRadius,
+        double eccentricityTolerance = HohmannCircularTolerance)
     {
         if (mu <= 0)
             throw new ArgumentOutOfRangeException(nameof(mu));
         if (targetRadius <= 0)
             throw new ArgumentOutOfRangeException(nameof(targetRadius));
-        if (chaserElements.Eccentricity > HohmannCircularTolerance)
-            throw new ArgumentException(
-                $"Chaser must be nearly circular (e ≤ {HohmannCircularTolerance}).", nameof(chaserElements));
+        // Eccentricity ignored — plan using semi-major axis as circular radius.
         if (chaserElements.SemiMajorAxis <= 0)
             throw new ArgumentException("Chaser SMA must be positive.", nameof(chaserElements));
 
@@ -76,16 +75,15 @@ public static class HohmannPhase
     public static double TimeToHohmannPhase(
         OrbitalElements chaserElements,
         OrbitalElements targetElements,
-        double mu)
+        double mu,
+        double eccentricityTolerance = HohmannCircularTolerance)
     {
-        if (targetElements.Eccentricity > HohmannCircularTolerance)
-            throw new ArgumentException(
-                $"Target must be nearly circular (e ≤ {HohmannCircularTolerance}).", nameof(targetElements));
+        // Eccentricity ignored — plan using semi-major axis as circular radius.
         if (targetElements.SemiMajorAxis <= 0)
             throw new ArgumentException("Target SMA must be positive.", nameof(targetElements));
 
         var nu2 = TrueAnomalyTiming.TrueAnomalyAtEpoch(targetElements);
-        return TimeToHohmannPhase(chaserElements, nu2, mu, targetElements.SemiMajorAxis);
+        return TimeToHohmannPhase(chaserElements, nu2, mu, targetElements.SemiMajorAxis, eccentricityTolerance);
     }
 
     /// <summary>Eccentricity ceiling for circular phasing (matches planner order of magnitude).</summary>

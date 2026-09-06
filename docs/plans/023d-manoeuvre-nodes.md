@@ -47,14 +47,11 @@ keeps `_vesselPatchLines` alongside `_vesselLines` — a per-vessel-index dictio
 width-clamp policy (`maxOrbitWorldWidth`). The ghost is a third dictionary of exactly that
 form. Reuse the shape-caching / rebuild logic rather than writing a parallel one.
 
-**Execute.** HUD “execute” (or a confirm key that is not Space):
-- Rails session: `ExecuteManoeuvre`, replace primary, drop the node.
-- Physics session: do **not** impulse-teleport. Show remaining Δv vs the burn; the player
-  flies it. A later plan may auto-burn. Optional: “warp to node” on rails using existing
-  warp, clamped so we do not skip past the UT without executing — if that is fiddly, skip
-  warp-to-node and document it as follow-on.
+**Execute.** ~~Removed 2026-09-05.~~ Not in the original game — the player burns manually toward the node. The `Execute` method was removed from `ManoeuvrePlan` and `DemoFreePlaySession` as dead code. The HUD "exec" button was removed.
 
-**023b hook.** `StabilityHoldMode.Manoeuvre` uses the node’s burn direction (inertial Δv
+**Time editing.** The player can adjust the node's UT (move it along the orbit). This is a slider or +/- buttons that change the node's true anomaly or UT. The ghost orbit updates in real-time.
+
+**023b hook.** `StabilityHoldMode.Manoeuvre` uses the node's burn direction (inertial Δv
 via `OrbitalBasis.ToInertial`) as desired forward when a node exists.
 
 **Delete** clears the selected node.

@@ -32,12 +32,16 @@ public static class ForwardOrbitPath
             IReadOnlyList<Point> current,
             IReadOnlyList<Point> next,
             int? nextBodyId,
-            bool loop)
+            bool loop,
+            IReadOnlyList<Point>? transfer = null,
+            int? transferAttractorId = null)
         {
             Current = current;
             Next = next;
             NextBodyId = nextBodyId;
             Loop = loop;
+            Transfer = transfer ?? Array.Empty<Point>();
+            TransferAttractorId = transferAttractorId;
         }
 
         /// <summary>Samples about the vessel's current dominant body, from now to the first SOI hit (or one period).</summary>
@@ -50,6 +54,12 @@ public static class ForwardOrbitPath
 
         /// <summary>True only for a bound ellipse that never hits an SOI in the walk.</summary>
         public bool Loop { get; }
+
+        /// <summary>Heliocentric (parent-body) transfer arc for interplanetary departures. Empty for intra-SOI or non-transfer previews.</summary>
+        public IReadOnlyList<Point> Transfer { get; }
+
+        /// <summary>Attractor id for the <see cref="Transfer"/> segment (the parent body whose SOI was exited to). Null when no transfer.</summary>
+        public int? TransferAttractorId { get; }
     }
 
     /// <summary>
@@ -74,7 +84,7 @@ public static class ForwardOrbitPath
 
         var current = FindBody(bodies, vessel.DominantBodyId);
         var el = vessel.Elements;
-        if (!TrySpan(current.Mu, el, out var span, out var bound))
+        if (!TrySpan(current.Mu, el, current.SphereOfInfluenceRadius, out var span, out var bound))
             return empty;
 
         var currentPts = new List<Point>(maxSamples);
@@ -84,9 +94,49 @@ public static class ForwardOrbitPath
         StateVector? inertialCross = null;
 
         var denom = maxSamples - 1;
+
+        // For elliptical orbits, sample in true-anomaly space (uniform dNu steps)
+        // and convert each Nu to time via Kepler's equation. This clusters points
+        // near periapsis where the vessel moves fastest, giving better spatial
+        // resolution there. For hyperbolic orbits, keep uniform time sampling.
+        var n = bound ? TwoBody.MeanMotion(current.Mu, el.SemiMajorAxis) : 0;
+        var nuStart = 0.0;
+        var dNu = 0.0;
+        var M_now = 0.0;
+        if (bound)
+        {
+            M_now = OrbitalMath.WrapTwoPi(el.MeanAnomaly + n * (startUt - el.Epoch));
+            var E_start = TwoBody.SolveKeplerElliptical(M_now, el.Eccentricity);
+            nuStart = TrueAnomalyTiming.TrueAnomalyFromEccentricAnomaly(E_start, el.Eccentricity);
+            dNu = OrbitalMath.TwoPi / denom;
+        }
+
+        double prevT = startUt;
         for (var i = 0; i < maxSamples; i++)
         {
-            var t = startUt + span * i / denom;
+            double t;
+            if (!bound)
+            {
+                t = startUt + span * i / denom;
+            }
+            else if (i == 0)
+            {
+                t = startUt;
+            }
+            else
+            {
+                // Convert uniform nu step to time via Kepler's equation.
+                var nu = nuStart + dNu * i;
+                var nuW = OrbitalMath.WrapTwoPi(nu);
+                var M_target = TrueAnomalyTiming.MeanAnomalyFromTrueAnomaly(nuW, el.Eccentricity);
+                var dM = OrbitalMath.WrapTwoPi(M_target - M_now);
+                t = startUt + dM / n;
+                // Ensure monotonicity: if wrapping caused t to drop, add a period.
+                if (t <= prevT + 1e-12)
+                    t += span;
+            }
+            prevT = t;
+
             PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
             if (!pos.TryGetValue(current.Id, out var centre))
                 break;
@@ -167,17 +217,24 @@ public static class ForwardOrbitPath
             return Array.Empty<Point>();
         }
 
-        if (!TrySpan(newBody.Mu, elNew, out var span, out var bound))
+        if (!TrySpan(newBody.Mu, elNew, newBody.SphereOfInfluenceRadius, out var span, out var bound))
             return Array.Empty<Point>();
 
-        // A captured ellipse (apoapsis inside the new SOI) gets a full period.
+        // A captured ellipse (apoapsis inside the new SOI) is limited to half the
+        // period — showing a full orbit is visually misleading (the "transfer arc"
+        // should indicate where the vessel is heading, not a complete loop).
         // A fly-by would leave again — walk a chord-scale span and cut at the exit
         // so the orange stub is actually visible instead of one sample then gone.
         var soi = newBody.SphereOfInfluenceRadius;
         var captured = bound
             && soi > 0
             && TwoBody.ApoapsisRadius(elNew.SemiMajorAxis, elNew.Eccentricity) < soi;
-        if (!captured)
+        if (captured)
+        {
+            // Limit to half the orbital period for a transfer arc preview.
+            span *= 0.5;
+        }
+        else
         {
             var vRel = (inertial.Velocity - VelAt(vel0, newBodyId)).Magnitude;
             var chord = 2.0 * soi / System.Math.Max(vRel, 1.0);
@@ -293,7 +350,7 @@ public static class ForwardOrbitPath
         return pos.TryGetValue(id, out var c) ? c : Vec3.Zero;
     }
 
-    private static bool TrySpan(double mu, OrbitalElements el, out double span, out bool bound)
+    private static bool TrySpan(double mu, OrbitalElements el, double soiRadius, out double span, out bool bound)
     {
         span = 0;
         bound = false;
@@ -317,6 +374,32 @@ public static class ForwardOrbitPath
                 if (n <= 0 || !double.IsFinite(n))
                     return false;
                 span = 8.0 / n;
+
+                // For hyperbolic orbits, ensure the span reaches the SOI boundary.
+                // The default 8/n can be far too short for energetic escapes where
+                // the vessel crosses the SOI at a large hyperbolic anomaly.
+                if (soiRadius > 0)
+                {
+                    var p = a * (1.0 - e * e); // semi-latus rectum (negative for hyperbola)
+                    var cosNuAtSoi = (p - soiRadius) / (soiRadius * e);
+                    if (cosNuAtSoi <= 1.0) // orbit does reach SOI radius
+                    {
+                        var nuAtSoi = System.Math.Acos(cosNuAtSoi);
+                        var sinNu = System.Math.Sin(nuAtSoi);
+                        var coshF = (e + cosNuAtSoi) / (1.0 + e * cosNuAtSoi);
+                        if (coshF >= 1.0)
+                        {
+                            var F = System.Math.Acosh(coshF);
+                            var Mh = e * System.Math.Sinh(F) - F;
+                            var tToSoi = Mh / n;
+                            // Add 50% margin for start-offset from periapsis.
+                            var required = tToSoi * 1.5;
+                            if (required > span && double.IsFinite(required))
+                                span = required;
+                        }
+                    }
+                }
+
                 return double.IsFinite(span) && span > 0;
             }
         }

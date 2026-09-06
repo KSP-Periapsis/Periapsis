@@ -29,6 +29,7 @@ namespace Periapsis.UnityIntegration
             RadialOut,
             RadialIn,
             Target,
+            Manoeuvre,
         }
 
         // 023a's marker tints, kept so shape and brightness reinforce each other.
@@ -39,6 +40,7 @@ namespace Periapsis.UnityIntegration
         public static readonly Color RadialOutTint = new Color(1f, 0.3f, 1f);
         public static readonly Color RadialInTint = new Color(1f, 0.3f, 1f);
         public static readonly Color TargetTint = new Color(1f, 0.85f, 0.2f);
+        public static readonly Color ManoeuvreTint = new Color(1f, 0f, 1f); // magenta
 
         private const int TexSize = 96;
         private const float Radius = 34f;
@@ -54,7 +56,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private const float Stroke = 11f;
 
-        private static readonly Texture2D[] _cache = new Texture2D[7];
+        private static readonly Texture2D[] _cache = new Texture2D[8];
 
         /// <summary>The glyph for one direction, tinted and cached.</summary>
         public static Texture2D Get(Symbol symbol)
@@ -79,6 +81,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.RadialOut: return "hold radial out";
                 case Symbol.RadialIn: return "hold radial in";
                 case Symbol.Target: return "hold target";
+                case Symbol.Manoeuvre: return "manoeuvre";
                 default: return "hold";
             }
         }
@@ -120,6 +123,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.RadialOut: return RadialOutTint;
                 case Symbol.RadialIn: return RadialInTint;
                 case Symbol.Target: return TargetTint;
+                case Symbol.Manoeuvre: return ManoeuvreTint;
                 default: return Color.white;
             }
         }
@@ -179,6 +183,16 @@ namespace Periapsis.UnityIntegration
                 {
                     var d = Mathf.Sqrt(dx * dx + dy * dy);
                     return Mathf.Clamp01(Radius * 0.55f - d + 0.5f);
+                }
+
+                case Symbol.Manoeuvre:
+                {
+                    // Hollow square outline: outer square minus inset inner square.
+                    // Chebyshev distance (max of |dx|, |dy|) gives an axis-aligned square boundary.
+                    var cheby = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+                    var outer = Mathf.Clamp01(Radius - cheby + 0.5f);
+                    var inner = Mathf.Clamp01(Radius - Stroke - cheby + 0.5f);
+                    return Mathf.Clamp01(outer - inner);
                 }
 
                 default:

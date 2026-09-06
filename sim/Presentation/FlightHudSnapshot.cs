@@ -136,4 +136,19 @@ public readonly record struct FlightHudSnapshot
     /// the directional buttons when no direction is available (e.g. on the pad, or at zero speed).
     /// </summary>
     public bool DirectionalHoldAvailable { get; init; }
+
+    /// <summary>
+    /// Selected manoeuvre node's Δv components (prograde, normal, radial) in m/s,
+    /// or null when no node is selected.
+    /// </summary>
+    public (double Prograde, double Normal, double Radial)? ManoeuvreNodeDeltaV { get; init; }
+
+    /// <summary>Selected manoeuvre node's burn epoch (seconds), or null when no node is selected.</summary>
+    public double? ManoeuvreNodeUt { get; init; }
+
+    /// <summary>
+    /// Selected manoeuvre node's remaining Δv magnitude (m/s). Equals |Δv| for an unburned node;
+    /// null when no node is selected.
+    /// </summary>
+    public double? ManoeuvreNodeRemainingDeltaV { get; init; }
 }

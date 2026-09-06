@@ -61,7 +61,7 @@ namespace Periapsis.UnityIntegration
             var entries = _controller.Draft.Entries;
             if (entries.Count == 0)
             {
-                _textMesh.text = "TWR —\nΔv —";
+                _textMesh.text = "TWR —\nDv —";
                 return;
             }
 
@@ -84,14 +84,14 @@ namespace Periapsis.UnityIntegration
                 twrStr = $"TWR {twrVac:F2}\n{twrSL:F2} SL";
             }
 
-            string dvStr = "Δv —";
+            string dvStr = "Dv —";
             if (thrustN > 0 && ispS > 0 && propMassKg > 0 && !string.IsNullOrEmpty(propResource))
             {
                 var dryAfterBurn = wetMass - propMassKg;
                 if (dryAfterBurn > 0 && wetMass > 0)
                 {
                     var dvVac = ispS * G0 * Mathf.Log((float)(wetMass / dryAfterBurn));
-                    dvStr = $"Δv {(int)dvVac:F0}";
+                    dvStr = $"Dv {(int)dvVac:F0}";
                 }
             }
 
@@ -259,7 +259,7 @@ namespace Periapsis.UnityIntegration
             _textMesh.alignment = TextAlignmentOptions.BottomRight;
             _textMesh.color = Color.white;
             _textMesh.raycastTarget = false;
-            _textMesh.text = "TWR —\nΔv —";
+            _textMesh.text = "TWR —\nDv —";
         }
     }
 }

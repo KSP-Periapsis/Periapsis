@@ -59,8 +59,27 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, LineRenderer> _bodyLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselLines = new();
         private readonly Dictionary<int, LineRenderer> _vesselPatchLines = new();
+        private readonly Dictionary<int, LineRenderer> _ghostLines = new();
+        private readonly Dictionary<int, LineRenderer> _ghostPatchLines = new();
+        private readonly Dictionary<int, LineRenderer> _ghostTransferLines = new();
         private readonly Dictionary<int, CachedOrbit> _bodyCache = new();
         private readonly Dictionary<int, CachedVesselPath> _vesselPathCache = new();
+
+        // Cache for ghost line preview to avoid expensive recalculation every frame
+        private int _cachedNodeCount = -1;
+        private double _cachedNodeUt = -1;
+        private ForwardOrbitPath.Result? _cachedPreview;
+        private int _cachedVesselIndex = -1;
+        private float _lastPreviewCalcTime = -1f; // Real time of last calculation
+
+        // Manoeuvre node marker — small sphere on the ghost line at the burn location.
+        private GameObject _nodeMarker;
+        
+        // Async preview calculation
+        private System.Threading.Tasks.Task<ForwardOrbitPath.Result?>? _previewTask;
+        private int _previewTaskVesselIndex = -1;
+        private int _previewTaskNodeCount = -1;
+        private double _previewTaskNodeUt = -1;
 
         /// <summary>
         /// Reused SetPositions buffer. Grown as needed; never allocated on a cache-hit
@@ -136,9 +155,11 @@ namespace Periapsis.UnityIntegration
                 && Eccentricity == el.Eccentricity
                 && Inclination == el.Inclination
                 && Lan == el.LongitudeOfAscendingNode
-                && Aop == el.ArgumentOfPeriapsis
-                && Epoch == el.Epoch
-                && MeanAnomaly == el.MeanAnomaly;
+                && Aop == el.ArgumentOfPeriapsis;
+                // Epoch and MeanAnomaly excluded: the path shape depends only on the
+                // orbital elements, not the current position. DrawForwardSegment selects
+                // the portion to draw based on UT. Including them caused the cache to miss
+                // every frame in physics mode (elements change by tiny amounts each step).
         }
 
         void Awake()
@@ -177,6 +198,91 @@ namespace Periapsis.UnityIntegration
                 && bodyDisplayRadius > 0f
                 && cameraDistance < bodyDisplayRadius * 1.25f;
             UpdateVesselOrbits(world, origin, displayCache, cameraDistance, hideVesselOrbit, tier);
+
+            // Update ghost (preview) line for the primary vessel's manoeuvre plan.
+            UpdatePrimaryGhostLine(world, origin);
+        }
+
+        private void UpdatePrimaryGhostLine(Sim.World.World world, Vec3 origin)
+        {
+            var plan = _host?.Session?.ManoeuvrePlan;
+            if (plan == null || plan.Count == 0)
+            {
+                // Hide all ghost lines when no plan exists.
+                foreach (var kv in _ghostLines)
+                    if (kv.Value != null)
+                        kv.Value.gameObject.SetActive(false);
+                foreach (var kv in _ghostPatchLines)
+                    if (kv.Value != null)
+                        kv.Value.gameObject.SetActive(false);
+                foreach (var kv in _ghostTransferLines)
+                    if (kv.Value != null)
+                        kv.Value.gameObject.SetActive(false);
+                _cachedNodeCount = -1; // Invalidate cache
+                _previewTask = null; // Cancel any pending async calculation
+                if (_nodeMarker != null)
+                    _nodeMarker.SetActive(false);
+                return;
+            }
+
+            var vesselIndex = DemoFreePlaySession.PrimaryVesselIndex;
+            if (vesselIndex < 0 || vesselIndex >= world.Vessels.Count)
+                return;
+
+            var vessel = world.Vessels[vesselIndex].Vessel;
+            var selectedNode = plan.SelectedNode;
+
+            // Check if we have a pending async calculation that just completed
+            if (_previewTask != null && _previewTask.IsCompleted)
+            {
+                try
+                {
+                    _cachedPreview = _previewTask.Result;
+                    _cachedVesselIndex = _previewTaskVesselIndex;
+                    _cachedNodeCount = _previewTaskNodeCount;
+                    _cachedNodeUt = _previewTaskNodeUt;
+                    _lastPreviewCalcTime = UnityEngine.Time.realtimeSinceStartup;
+                }
+                catch
+                {
+                    _cachedPreview = null;
+                }
+                _previewTask = null;
+            }
+
+            // Check if cache is still valid
+            bool cacheValid = _cachedPreview != null
+                && _cachedVesselIndex == vesselIndex
+                && _cachedNodeCount == plan.Count
+                && selectedNode.HasValue
+                && _cachedNodeUt == selectedNode.Value.UniversalTime;
+
+            var nodeUt = selectedNode.HasValue ? selectedNode.Value.UniversalTime : -1.0;
+
+            if (!cacheValid && _previewTask == null)
+            {
+                // Start async calculation on background thread
+                _previewTaskVesselIndex = vesselIndex;
+                _previewTaskNodeCount = plan.Count;
+                _previewTaskNodeUt = nodeUt;
+                
+                // Capture data needed for calculation (must be done on main thread)
+                var bodies = world.Bodies;
+                var bodyPositions = world.BodyPositions;
+                var bodyVelocities = world.BodyVelocities;
+                var ut = world.UniversalTime;
+                
+                _previewTask = System.Threading.Tasks.Task.Run(() =>
+                    plan.Preview(vessel, bodies, bodyPositions, bodyVelocities, ut));
+            }
+
+            var attractorId = vessel.DominantBodyId;
+            var currentUt = world.UniversalTime;
+
+            UpdateGhostLine(vesselIndex, _cachedPreview, attractorId, world, origin, currentUt);
+
+            // Position the node marker on the ghost line at the burn location.
+            UpdateNodeMarker(_cachedPreview, nodeUt, attractorId, world, origin);
         }
 
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
@@ -266,11 +372,21 @@ namespace Periapsis.UnityIntegration
             var seen = new HashSet<int>();
             var samples = Mathf.Max(3, samplesPerOrbit);
             var lineWidth = PixelConstantWorldWidth(vesselOrbitWidth, cameraDistance);
-            var burning = _host.Session.FlightMode == FlightMode.Physics
-                || _host.Session.CurrentControls.Throttle > 0;
+            var primaryIndex = DemoFreePlaySession.PrimaryVesselIndex;
 
             for (var i = 0; i < world.Vessels.Count; i++)
             {
+                // Only draw orbit lines for the primary (controlled) vessel.
+                if (i != primaryIndex)
+                {
+                    seen.Add(i);
+                    if (_vesselLines.TryGetValue(i, out var otherLine))
+                        otherLine.gameObject.SetActive(false);
+                    if (_vesselPatchLines.TryGetValue(i, out var otherPatch))
+                        otherPatch.gameObject.SetActive(false);
+                    continue;
+                }
+
                 var vessel = world.Vessels[i].Vessel;
 
                 // A vessel resting on its pad has fake circular-bookkeeping elements (the only
@@ -290,7 +406,12 @@ namespace Periapsis.UnityIntegration
                 }
 
                 var isSunOrbit = VesselDisplay.IsSolarOrbit(vessel.DominantBodyId);
+                // Show orbit line in map view or when camera is far enough to see it.
+                // The ghost line (manoeuvre preview) is always visible when a node exists,
+                // so the orbit line should match that behavior.
+                var inMapView = _camera != null && _camera.IsMapView;
                 var visible = isSunOrbit
+                    || inMapView
                     || (tier != BodyLodTier.System
                         && cameraDistance <= DisplayScale.ScaleLegacyDisplay(120f));
 
@@ -311,7 +432,7 @@ namespace Periapsis.UnityIntegration
                 patch.endWidth = lineWidth;
                 patch.material.SetColor("_Color", vesselSoiColor);
 
-                var path = GetOrRebuildVesselPath(world, i, vessel, samples, burning);
+                var path = GetOrRebuildVesselPath(world, i, vessel, samples);
                 if (path == null || path.Current.Count < 2)
                 {
                     line.gameObject.SetActive(false);
@@ -342,6 +463,78 @@ namespace Periapsis.UnityIntegration
             }
             foreach (var id in stalePaths)
                 _vesselPathCache.Remove(id);
+            RemoveStale(_ghostLines, seen);
+            RemoveStale(_ghostPatchLines, seen);
+            RemoveStale(_ghostTransferLines, seen);
+        }
+
+        /// <summary>
+        /// Update the ghost (preview) line for a vessel's manoeuvre plan.
+        /// Called by the host when a manoeuvre node preview is available.
+        /// Pass <c>null</c> for <paramref name="previewPath"/> to hide the line.
+        /// </summary>
+        public void UpdateGhostLine(int vesselIndex, ForwardOrbitPath.Result previewPath,
+            int attractorId, Sim.World.World world, Vec3 origin, double ut)
+        {
+            if (previewPath == null || previewPath.Current.Count < 2)
+            {
+                if (_ghostLines.TryGetValue(vesselIndex, out var existing) && existing != null)
+                    existing.gameObject.SetActive(false);
+                if (_ghostPatchLines.TryGetValue(vesselIndex, out var existingPatch) && existingPatch != null)
+                    existingPatch.gameObject.SetActive(false);
+                if (_nodeMarker != null)
+                    _nodeMarker.SetActive(false);
+                if (_ghostTransferLines.TryGetValue(vesselIndex, out var existingTransfer) && existingTransfer != null)
+                    existingTransfer.gameObject.SetActive(false);
+                return;
+            }
+
+            var ghostColor = new Color(0f, 1f, 1f, 0.8f); // Cyan for current SOI
+            var ghostSoiColor = new Color(0f, 0.7f, 0.7f, 0.6f); // Darker cyan for next SOI
+            var ghostTransferColor = new Color(0.5f, 1f, 1f, 0.7f); // Bright cyan for transfer arc
+
+            var line = GetOrCreateLine(_ghostLines, vesselIndex, vesselOrbitWidth, ghostColor);
+            line.gameObject.SetActive(true);
+
+            var cameraDistance = _camera != null ? _camera.distance : float.MaxValue;
+            var lineWidth = PixelConstantWorldWidth(vesselOrbitWidth, cameraDistance);
+            line.startWidth = lineWidth;
+            line.endWidth = lineWidth;
+            line.material.SetColor("_Color", ghostColor);
+
+            DrawForwardSegment(line, previewPath.Current, attractorId, world, origin, ut, loop: false);
+
+            // Draw the next SOI segment if available (intra-SOI patch after SOI change)
+            if (previewPath.Next.Count >= 2 && previewPath.NextBodyId is int nextId)
+            {
+                var patch = GetOrCreateLine(_ghostPatchLines, vesselIndex, vesselOrbitWidth, ghostSoiColor);
+                patch.gameObject.SetActive(true);
+                patch.startWidth = lineWidth;
+                patch.endWidth = lineWidth;
+                patch.material.SetColor("_Color", ghostSoiColor);
+                DrawForwardSegment(patch, previewPath.Next, nextId, world, origin, ut, loop: false);
+            }
+            else
+            {
+                if (_ghostPatchLines.TryGetValue(vesselIndex, out var patch) && patch != null)
+                    patch.gameObject.SetActive(false);
+            }
+
+            // Draw the heliocentric transfer arc for interplanetary departures
+            if (previewPath.Transfer.Count >= 2 && previewPath.TransferAttractorId is int transferAttractorId)
+            {
+                var transfer = GetOrCreateLine(_ghostTransferLines, vesselIndex, vesselOrbitWidth, ghostTransferColor);
+                transfer.gameObject.SetActive(true);
+                transfer.startWidth = lineWidth;
+                transfer.endWidth = lineWidth;
+                transfer.material.SetColor("_Color", ghostTransferColor);
+                DrawForwardSegment(transfer, previewPath.Transfer, transferAttractorId, world, origin, ut, loop: false);
+            }
+            else
+            {
+                if (_ghostTransferLines.TryGetValue(vesselIndex, out var transfer) && transfer != null)
+                    transfer.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>
@@ -414,12 +607,14 @@ namespace Periapsis.UnityIntegration
         }
 
         private ForwardOrbitPath.Result GetOrRebuildVesselPath(
-            Sim.World.World world, int key, RailsVessel vessel, int samples, bool burning)
+            Sim.World.World world, int key, RailsVessel vessel, int samples)
         {
             var el = vessel.Elements;
             CachedVesselPath cached;
-            if (!burning
-                && _vesselPathCache.TryGetValue(key, out cached)
+            // The element comparison in Matches already handles staleness from
+            // burns — the old !burning guard caused 70K body propagations per
+            // frame for coasting crafts in physics mode.
+            if (_vesselPathCache.TryGetValue(key, out cached)
                 && cached.Matches(el, vessel.DominantBodyId, samples)
                 && PathStillValid(cached.Path, world.UniversalTime))
                 return cached.Path;
@@ -594,23 +789,154 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
+            // Look up the attractor body's equatorial radius for surface clipping.
+            // Points inside the body radius are skipped so the line does not pass
+            // through the planet sphere.
+            var bodyRadius = GetBodyEquatorialRadius(attractorId, world);
+
             if (_projectBuffer.Length < n)
                 _projectBuffer = new Vector3[n];
 
             var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
             var origin = DisplayScale.ResolveOrigin(originFallback);
+            var writeIdx = 0;
             for (var i = 0; i < n; i++)
             {
                 var src = loop ? pts[(start + i) % pts.Count] : pts[start + i];
-                _projectBuffer[i] = DisplayScale.SimToDisplay((parent + src.Relative) - origin);
+
+                // Skip points inside the attracting body's radius.
+                if (bodyRadius > 0 && src.Relative.SqrMagnitude < bodyRadius * bodyRadius)
+                    continue;
+
+                _projectBuffer[writeIdx] = DisplayScale.SimToDisplay((parent + src.Relative) - origin);
+                writeIdx++;
+            }
+
+            if (writeIdx < 2)
+            {
+                line.gameObject.SetActive(false);
+                return;
             }
 
             line.loop = loop;
-            line.positionCount = n;
+            line.positionCount = writeIdx;
             line.SetPositions(_projectBuffer);
         }
 
+        /// <summary>
+        /// Look up a body's equatorial radius (sim metres). Returns 0 when unknown.
+        /// </summary>
+        private static double GetBodyEquatorialRadius(int bodyId, Sim.World.World world)
+        {
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id == bodyId && b.EquatorialRadius is double r && r > 0)
+                    return r;
+            }
+            return 0;
+        }
+
         private static int StartIndex(IReadOnlyList<ForwardOrbitPath.Point> pts, double ut)
+        {
+            for (var i = 0; i < pts.Count; i++)
+            {
+                if (pts[i].Ut >= ut - 1e-6)
+                    return i;
+            }
+            return pts.Count;
+        }
+
+        /// <summary>
+        /// Lazily create the manoeuvre node marker — a small sphere using the
+        /// <c>Periapsis/DebugMarker</c> shader (ZTest Always) so it is visible
+        /// through planet geometry.
+        /// </summary>
+        private GameObject GetOrCreateNodeMarker()
+        {
+            if (_nodeMarker != null)
+                return _nodeMarker;
+
+            _nodeMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _nodeMarker.name = "ManoeuvreNodeMarker";
+            _nodeMarker.transform.SetParent(transform, false);
+
+            // Remove the default collider — it is a visual-only marker.
+            var collider = _nodeMarker.GetComponent<Collider>();
+            if (collider != null)
+                Object.Destroy(collider);
+
+            // Use the DebugMarker shader (ZTest Always) so the sphere is visible
+            // through planet geometry. The shader fragment returns _Color and
+            // ignores vertex colour, so the colour must be set on the material.
+            var markerShader = Shader.Find("Periapsis/DebugMarker");
+            var mat = new Material(markerShader ?? Shader.Find("Standard"));
+            mat.color = new Color(0.2f, 0.5f, 1f, 1f); // Bright blue
+            _nodeMarker.GetComponent<Renderer>().sharedMaterial = mat;
+
+            return _nodeMarker;
+        }
+
+        /// <summary>
+        /// Position and show the node marker at the manoeuvre node's location on
+        /// the ghost (preview) line. Hides the marker when the preview is null or
+        /// the node UT is outside the sample range.
+        /// </summary>
+        private void UpdateNodeMarker(ForwardOrbitPath.Result preview, double nodeUt,
+            int attractorId, Sim.World.World world, Vec3 originFallback)
+        {
+            if (preview == null || preview.Current.Count < 2 || nodeUt < 0)
+            {
+                if (_nodeMarker != null)
+                    _nodeMarker.SetActive(false);
+                return;
+            }
+
+            var pts = preview.Current;
+
+            // Find the two samples bracketing the node UT and interpolate.
+            int idx = FindSampleIndexAtUt(pts, nodeUt);
+            Vec3 relPos;
+            if (idx <= 0)
+            {
+                relPos = pts[0].Relative;
+            }
+            else if (idx >= pts.Count)
+            {
+                relPos = pts[pts.Count - 1].Relative;
+            }
+            else
+            {
+                var p0 = pts[idx - 1];
+                var p1 = pts[idx];
+                var span = p1.Ut - p0.Ut;
+                var t = span > 1e-9 ? (nodeUt - p0.Ut) / span : 0.0;
+                t = System.Math.Max(0.0, System.Math.Min(1.0, t));
+                relPos = new Vec3(
+                    p0.Relative.X + (p1.Relative.X - p0.Relative.X) * t,
+                    p0.Relative.Y + (p1.Relative.Y - p0.Relative.Y) * t,
+                    p0.Relative.Z + (p1.Relative.Z - p0.Relative.Z) * t);
+            }
+
+            // Convert sim → display (same projection as the ghost line).
+            var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
+            var origin = DisplayScale.ResolveOrigin(originFallback);
+            var displayPos = DisplayScale.SimToDisplay((parent + relPos) - origin);
+
+            var marker = GetOrCreateNodeMarker();
+            marker.SetActive(true);
+            marker.transform.position = displayPos;
+
+            // Small dot — pixel-constant like orbit lines, slightly smaller than the vessel line.
+            var cameraDistance = _camera != null ? _camera.distance : float.MaxValue;
+            var dotSize = PixelConstantWorldWidth(4f, cameraDistance);
+            marker.transform.localScale = Vector3.one * dotSize;
+        }
+
+        /// <summary>
+        /// Find the index of the first sample at or after <paramref name="ut"/>.
+        /// Returns 0 when the UT is before all samples, <c>count</c> when after all.
+        /// </summary>
+        private static int FindSampleIndexAtUt(IReadOnlyList<ForwardOrbitPath.Point> pts, double ut)
         {
             for (var i = 0; i < pts.Count; i++)
             {
@@ -650,6 +976,9 @@ namespace Periapsis.UnityIntegration
             lr.numCapVertices = 2;
             lr.startColor = Color.white;
             lr.endColor = Color.white;
+            // Transparent orbit lines must not cast shadows — they are overlay
+            // polylines, not solid geometry.
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // Use Periapsis/OrbitLine shader — supports tint + alpha blend.
             Shader orbitShader = Shader.Find("Periapsis/OrbitLine");

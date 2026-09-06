@@ -225,6 +225,12 @@ public sealed class DemoFreePlaySession
     public double UniversalTime => World.UniversalTime;
     public int VesselCount => World.Vessels.Count;
 
+    /// <summary>
+    /// Ordered plan of impulsive manoeuvre nodes for the primary vessel (plan 023d).
+    /// Created once in the constructor; the HUD and orbit-line renderer read it each frame.
+    /// </summary>
+    public ManoeuvrePlan ManoeuvrePlan { get; } = new();
+
     /// <summary>Last commanded / integrated controls (seeded at create, updated by <see cref="Step"/>).</summary>
     public FlightControls CurrentControls => _controls;
 
@@ -473,6 +479,215 @@ public sealed class DemoFreePlaySession
     /// <summary>Lock or return to Auto. Used by tests and a future UI control.</summary>
     public void SetViewMode(FlightViewMode mode) => ViewMode = mode;
 
+    // ── Manoeuvre plan convenience (plan 023d, Block 2) ──────────────
+
+    /// <summary>
+    /// Place a manoeuvre node a quarter orbital period ahead of the primary vessel's current
+    /// position with the given Δv components (m/s, orbital local frame). The node is auto-selected.
+    /// </summary>
+    /// <returns>True when the node was added; false with a human-readable reason otherwise.</returns>
+    public bool TryAddManoeuvreNode(
+        double deltaVPrograde,
+        double deltaVNormal,
+        double deltaVRadial,
+        out string? reason)
+    {
+        reason = null;
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+        {
+            reason = "No primary vessel.";
+            return false;
+        }
+
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        var body = FindBody(World, vessel.DominantBodyId);
+
+        if (OrbitSituationClassifier.Classify(vessel.Elements) != OrbitSituation.BoundEllipse)
+        {
+            reason = "Cannot place a node on a non-elliptical orbit.";
+            return false;
+        }
+
+        // Quarter-period ahead: a natural default placement (KSP convention).
+        var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
+        var nodeUt = vessel.UniversalTime + period * 0.25;
+
+        return ManoeuvrePlan.TryAddNode(
+            nodeUt, deltaVPrograde, deltaVNormal, deltaVRadial,
+            vessel.UniversalTime, vessel.Elements, out reason);
+    }
+
+    /// <summary>
+    /// Adjust the selected manoeuvre node's UT by <paramref name="deltaSeconds"/>.
+    /// Clamped so the node never moves before the vessel's current time.
+    /// </summary>
+    public void AdjustManoeuvreNodeTime(double deltaSeconds)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        ManoeuvrePlan.AdjustSelectedTime(deltaSeconds, vessel.UniversalTime);
+    }
+
+    /// <summary>Remove the selected manoeuvre node from the plan.</summary>
+    public void RemoveSelectedManoeuvre() => ManoeuvrePlan.RemoveSelected();
+
+    // ── Hohmann transfer to another body (plan 023e, Block 2) ────────
+
+    /// <summary>
+    /// Bodies reachable by a Hohmann transfer from the primary vessel's current orbit.
+    /// Rule: share the primary vessel's dominant body as parent — moons of the current
+    /// planet when inside a planet's SOI, other planets when inside the star's SOI.
+    /// Excludes the dominant body itself and bodies without an ephemeris.
+    /// Returns an empty list when the vessel has no dominant body or is landed/crashed.
+    ///
+    /// Eligible targets:
+    /// - Bodies whose parent is the dominant body (e.g., moons when orbiting a planet)
+    /// - Bodies whose parent is the same as the dominant body's parent (e.g., other planets when orbiting a planet)
+    /// This allows both intra-SOI transfers (moon-to-moon) and interplanetary transfers (planet-to-planet).
+    /// </summary>
+    public IReadOnlyList<BodyRecord> GetEligibleHohmannTargets()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return Array.Empty<BodyRecord>();
+
+        if (IsLanded || IsCrashed)
+            return Array.Empty<BodyRecord>();
+
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        var dominantBodyId = vessel.DominantBodyId;
+
+        // Vessel must have a dominant body (i.e. be orbiting something).
+        if (dominantBodyId < 0)
+            return Array.Empty<BodyRecord>();
+
+        // Find the dominant body to get its parent.
+        BodyRecord? dominantBody = null;
+        foreach (var body in World.Bodies)
+        {
+            if (body.Id == dominantBodyId)
+            {
+                dominantBody = body;
+                break;
+            }
+        }
+
+        if (dominantBody == null)
+            return Array.Empty<BodyRecord>();
+
+        var dominantParentId = dominantBody.Value.ParentId;
+
+        var results = new List<BodyRecord>();
+        foreach (var candidate in World.Bodies)
+        {
+            // Must not be the dominant body itself.
+            if (candidate.Id == dominantBodyId)
+                continue;
+
+            // Must have an ephemeris (orbital elements for the transfer calculation).
+            if (candidate.Ephemeris is null)
+                continue;
+
+            // Eligible if:
+            // 1. Parent is the dominant body (e.g., moons when orbiting a planet), OR
+            // 2. Parent is the same as the dominant body's parent (e.g., other planets when orbiting a planet)
+            bool isChildOfDominant = candidate.ParentId == dominantBodyId;
+            bool isSiblingOfDominant = dominantParentId.HasValue && candidate.ParentId == dominantParentId.Value;
+
+            if (!isChildOfDominant && !isSiblingOfDominant)
+                continue;
+
+            results.Add(candidate);
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Plan a Hohmann transfer from the primary vessel's current orbit to <paramref name="targetBodyId"/>
+    /// and add both manoeuvre nodes (departure burn + arrival burn) to the plan.
+    /// The first node (departure) is auto-selected.
+    /// </summary>
+    /// <param name="targetBodyId">Target body to transfer to.</param>
+    /// <param name="failureReason">Reason for failure, or null on success.</param>
+    /// <param name="waitTime">Wait time in seconds until departure burn (0 on failure).</param>
+    /// <param name="totalDeltaV">Total Δv in m/s for both burns (0 on failure).</param>
+    /// <returns>True when both nodes were added; false with a reason otherwise.</returns>
+    public bool TryPlanHohmannTo(int targetBodyId, out string? failureReason,
+        out double waitTime, out double totalDeltaV)
+    {
+        failureReason = null;
+        waitTime = 0;
+        totalDeltaV = 0;
+
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+        {
+            failureReason = "No primary vessel.";
+            return false;
+        }
+
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+
+        if (!HohmannPlanner.TryPlanToBody(
+                vessel, World.Bodies, targetBodyId,
+                out var result, out failureReason))
+        {
+            return false;
+        }
+
+        // result is non-null when TryPlanToBody returns true.
+        var plan = result!.Value;
+
+        // Add departure burn (node 1).
+        if (!ManoeuvrePlan.TryAddNode(
+                plan.Node1.UniversalTime,
+                plan.Node1.DeltaVPrograde,
+                plan.Node1.DeltaVNormal,
+                plan.Node1.DeltaVRadial,
+                vessel.UniversalTime,
+                vessel.Elements,
+                out failureReason))
+        {
+            return false;
+        }
+
+        // Add arrival burn (node 2).
+        if (!ManoeuvrePlan.TryAddNode(
+                plan.Node2.UniversalTime,
+                plan.Node2.DeltaVPrograde,
+                plan.Node2.DeltaVNormal,
+                plan.Node2.DeltaVRadial,
+                vessel.UniversalTime,
+                vessel.Elements,
+                out var _))
+        {
+            // Node 1 was added but node 2 failed — still return false.
+            failureReason ??= "Failed to add arrival burn node.";
+            return false;
+        }
+
+        // Select the first node (departure burn) — it has the earlier UT.
+        // Nodes are sorted by UT after each add. Find node 1 by identity and cycle to it.
+        var node1Ut = plan.Node1.UniversalTime;
+        var nodeCount = ManoeuvrePlan.Count;
+        for (int i = 0; i < nodeCount; i++)
+        {
+            if (ManoeuvrePlan.SelectedIndex >= 0
+                && System.Math.Abs(ManoeuvrePlan.SelectedNode!.Value.UniversalTime - node1Ut) < double.Epsilon
+                && ManoeuvrePlan.SelectedNode.Value.DeltaVPrograde == plan.Node1.DeltaVPrograde
+                && ManoeuvrePlan.SelectedNode.Value.DeltaVNormal == plan.Node1.DeltaVNormal
+                && ManoeuvrePlan.SelectedNode.Value.DeltaVRadial == plan.Node1.DeltaVRadial)
+            {
+                break;
+            }
+            ManoeuvrePlan.SelectNext();
+        }
+
+        waitTime = plan.WaitTime;
+        totalDeltaV = plan.Transfer.TotalDeltaVMagnitude;
+        return true;
+    }
+
     /// <summary>
     /// Speed in the current view frame: surface-relative, orbital (inertial about
     /// the attractor), or target-relative. Docking has no target yet, so it
@@ -569,6 +784,17 @@ public sealed class DemoFreePlaySession
             body.RotationPeriod);
         if (TryTargetWorldDirection() is { } targetDir)
             navRef = navRef with { TargetDirection = targetDir };
+
+        // Manoeuvre burn direction (plan 023d): convert the selected node's local-frame Δv to an
+        // inertial unit vector so the navball can show where to burn.
+        if (ManoeuvrePlan.SelectedNode is { } mn
+            && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
+        {
+            var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
+            var burnInertial = basis.ToInertial(mn.DeltaVPrograde, mn.DeltaVNormal, mn.DeltaVRadial);
+            if (burnInertial.SqrMagnitude > 0)
+                navRef = navRef with { ManoeuvreDirection = burnInertial.Normalized };
+        }
 
         // Heading / pitch / roll against the navball frame. The math is pure and lives in
         // NavReference so it is directly testable — see NavReference.HeadingPitchRoll for the sign
@@ -675,6 +901,20 @@ public sealed class DemoFreePlaySession
 
         TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
 
+        // Manoeuvre node info (plan 023d, Block 2).
+        (double Prograde, double Normal, double Radial)? mnDv = null;
+        double? mnUt = null;
+        double? mnRemaining = null;
+        if (ManoeuvrePlan.SelectedNode is { } selNode)
+        {
+            mnDv = (selNode.DeltaVPrograde, selNode.DeltaVNormal, selNode.DeltaVRadial);
+            mnUt = selNode.UniversalTime;
+            mnRemaining = System.Math.Sqrt(
+                selNode.DeltaVPrograde * selNode.DeltaVPrograde
+                + selNode.DeltaVNormal * selNode.DeltaVNormal
+                + selNode.DeltaVRadial * selNode.DeltaVRadial);
+        }
+
         return new FlightHudSnapshot
         {
             RadarAltitudeMetres = radarM,
@@ -705,7 +945,10 @@ public sealed class DemoFreePlaySession
             VesselForwardInFrame = vesselForwardInFrame,
             VesselUpInFrame = vesselUpInFrame,
             ActiveHoldMode = _holdMode,
-            DirectionalHoldAvailable = directionalAvailable
+            DirectionalHoldAvailable = directionalAvailable,
+            ManoeuvreNodeDeltaV = mnDv,
+            ManoeuvreNodeUt = mnUt,
+            ManoeuvreNodeRemainingDeltaV = mnRemaining
         };
     }
 
@@ -1961,6 +2204,15 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public double ClampWarpRate(double requestedRate)
     {
+        // Auto-stop warp when approaching a manoeuvre node (within 10 seconds).
+        // This applies to all warp rates, including physics warp.
+        if (ManoeuvrePlan.SelectedNode is { } node)
+        {
+            var timeToNode = node.UniversalTime - World.UniversalTime;
+            if (timeToNode >= 0 && timeToNode < 10.0)
+                return 1.0;
+        }
+
         if (TimeWarp.AllowsPhysics(requestedRate))
             return requestedRate;
 
@@ -1970,7 +2222,10 @@ public sealed class DemoFreePlaySession
             return requestedRate;
 
         var altitude = state.Position.Magnitude - radius;
-        return altitude <= SpaceBoundary.AltitudeMetres(body) ? 1.0 : requestedRate;
+        if (altitude <= SpaceBoundary.AltitudeMetres(body))
+            return 1.0;
+
+        return requestedRate;
     }
 
     /// <summary>

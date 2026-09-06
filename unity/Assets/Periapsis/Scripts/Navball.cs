@@ -225,6 +225,7 @@ namespace Periapsis.UnityIntegration
         private Transform _normalMarker;
         private Transform _antiNormalMarker;
         private Transform _targetMarker;
+        private Transform _manoeuvreMarker;
         /// <summary>
         /// Last non-degenerate DISPLAY rotation. A degenerate snapshot must hold the ball
         /// AND the markers where they were: this method does not write the ball's rotation in that
@@ -422,6 +423,16 @@ namespace Periapsis.UnityIntegration
             else if (_targetMarker != null)
             {
                 _targetMarker.gameObject.SetActive(false);
+            }
+
+            if (frame.ManoeuvreDirection.HasValue && _manoeuvreMarker != null)
+            {
+                _manoeuvreMarker.gameObject.SetActive(true);
+                PlaceMarker(_manoeuvreMarker, frame.ManoeuvreDirection.Value, frame, displayRotation);
+            }
+            else if (_manoeuvreMarker != null)
+            {
+                _manoeuvreMarker.gameObject.SetActive(false);
             }
         }
 
@@ -800,6 +811,8 @@ namespace Periapsis.UnityIntegration
             _antiNormalMarker = CreateMarker("MarkerAntiNormal", NavballSymbols.Get(NavballSymbols.Symbol.AntiNormal));
             _targetMarker = CreateMarker("MarkerTarget", NavballSymbols.Get(NavballSymbols.Symbol.Target));
             _targetMarker.gameObject.SetActive(false);
+            _manoeuvreMarker = CreateMarker("MarkerManoeuvre", NavballSymbols.Get(NavballSymbols.Symbol.Manoeuvre));
+            _manoeuvreMarker.gameObject.SetActive(false);
 
             // No vessel-forward marker: see PositionMarkers. The nose is always dead centre.
         }
