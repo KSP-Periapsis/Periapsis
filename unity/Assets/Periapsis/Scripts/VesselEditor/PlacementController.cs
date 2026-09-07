@@ -961,12 +961,44 @@ namespace Periapsis.UnityIntegration
             }
             else if (_hasCandidate)
             {
+                // Recompute the child pose from the node geometry rather than using the ghost's
+                // raw transform. The ghost position can drift from the mathematically correct
+                // node-aligned pose because the parent's rendered transform is CoM-relative and
+                // shifts whenever a new part is added, causing the snap to land at a slightly
+                // wrong position (e.g. engine ending up inside a longer fuel tank).
+                //
+                // For surface attachments (node_attach), ComputeChildPose gives the wrong
+                // orientation because the node's direction vector is the local attachment axis
+                // (e.g. +X for a side mount), not the actual surface normal at the hit point.
+                // The ghost's orientation correctly faces the surface normal, so use it for
+                // rotation while still using ComputeChildPose for position.
+                SimPose computedPose;
+                if (_controller.Draft.TryGetEntry(_candidateParentEntryId, out var parentEntry))
+                {
+                    var nodePose = EditorAssemblyDraft.ComputeChildPose(
+                        parentEntry.AssemblyPose, _candidateParentNode, _candidateChildNode);
+                    if (_surfaceAttach)
+                    {
+                        // Use ghost's orientation (correct surface-normal alignment) with
+                        // ComputeChildPose's position (correct node alignment).
+                        computedPose = new SimPose(nodePose.Position, assemblyPose.Rotation);
+                    }
+                    else
+                    {
+                        computedPose = nodePose;
+                    }
+                }
+                else
+                {
+                    computedPose = assemblyPose;
+                }
+
                 newRootId = _controller.Draft.AttachAt(
                     parentEntryId: _candidateParentEntryId,
                     parentNode: _candidateParentNode,
                     childPartName: _inHandPart.Name,
                     childNode: _candidateChildNode,
-                    childAssemblyPose: assemblyPose,
+                    childAssemblyPose: computedPose,
                     childMass: _inHandSubtree != null && _inHandSubtree.Length > 0
                         ? _inHandSubtree[0].Mass
                         : null);
@@ -1441,13 +1473,28 @@ namespace Periapsis.UnityIntegration
                         continue;
                     }
 
-                    var extra = FindCloneIn(descendantClones, e.EntryId);
-                    var childAssemblyPose = extra != null
-                        ? UnityTransformToAssemblyPose(extra.transform)
-                        : e.AssemblyPose;
+                    // Compute the descendant's pose from the node geometry rather than
+                    // reading the clone's Unity transform. The clone's world position is
+                    // in the CoM-rebased render frame and drifts as parts are added, so
+                    // using it directly causes descendants to land at wrong positions
+                    // (e.g. jumping into the centre of the parent part).
+                    var newParentId = idMap[e.ParentEntryId];
+                    SimPose childAssemblyPose;
+                    if (_controller.Draft.TryGetEntry(newParentId, out var newParentEntry))
+                    {
+                        childAssemblyPose = EditorAssemblyDraft.ComputeChildPose(
+                            newParentEntry.AssemblyPose, parentNode, childNode);
+                    }
+                    else
+                    {
+                        var extra = FindCloneIn(descendantClones, e.EntryId);
+                        childAssemblyPose = extra != null
+                            ? UnityTransformToAssemblyPose(extra.transform)
+                            : e.AssemblyPose;
+                    }
 
                     var newId = _controller.Draft.AttachAt(
-                        parentEntryId: idMap[e.ParentEntryId],
+                        parentEntryId: newParentId,
                         parentNode: parentNode,
                         childPartName: e.PartName,
                         childNode: childNode,
@@ -1543,6 +1590,9 @@ namespace Periapsis.UnityIntegration
         {
             public SimPose Pose;
             public string DestParentId;
+            /// <summary>Orbit angle in degrees around the parent's +Y axis (VAB up).
+            /// Zero for non-orbit symmetry (mirror, sibling).</summary>
+            public double AngleDegrees;
         }
 
         private void UpdateSymmetryGhosts()
@@ -1728,7 +1778,8 @@ namespace Periapsis.UnityIntegration
                 copies.Add(new PendingSymmetryCopy
                 {
                     Pose = UnityWorldToAssemblyPose(pos, rot),
-                    DestParentId = _candidateParentEntryId
+                    DestParentId = _candidateParentEntryId,
+                    AngleDegrees = yaw
                 });
                 return;
             }
@@ -1743,7 +1794,8 @@ namespace Periapsis.UnityIntegration
                 copies.Add(new PendingSymmetryCopy
                 {
                     Pose = UnityWorldToAssemblyPose(pos, rot),
-                    DestParentId = _candidateParentEntryId
+                    DestParentId = _candidateParentEntryId,
+                    AngleDegrees = angle
                 });
             }
         }
@@ -1903,9 +1955,6 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < copies.Count; i++)
             {
                 var tree = i < _symmetryGhosts.Count ? _symmetryGhosts[i] : null;
-                var copyPose = tree != null && tree.Root != null
-                    ? UnityTransformToAssemblyPose(tree.Root.transform)
-                    : copies[i].Pose;
 
                 var destParentId = copies[i].DestParentId;
                 if (string.IsNullOrEmpty(destParentId) && _hasCandidate)
@@ -1933,6 +1982,47 @@ namespace Periapsis.UnityIntegration
                     continue;
                 if (!TrySymmetryAttachLegal(destParentId, destNode, destChild))
                     continue;
+
+                // Compute the copy's pose from the node geometry rather than reading the
+                // symmetry ghost's Unity transform. The ghost's world position is in the
+                // CoM-rebased render frame, which causes radial copies to land at wrong
+                // positions (upside-down, offset from the parent).
+                //
+                // For radial symmetry, all copies share the same surface/stack node, so
+                // ComputeChildPose alone would place them all at the same position. The
+                // angular variation comes from orbiting the primary's computed pose around
+                // the parent's symmetry axis.
+                SimPose copyPose;
+                if (draft.TryGetEntry(destParentId, out var parentForPose)
+                    && draft.TryGetEntry(primaryId, out var primaryEntry))
+                {
+                    // Start from the primary's correctly-computed assembly pose and orbit
+                    // its POSITION around the parent's +Y axis (VAB up). The orientation
+                    // is kept identical to the primary — radial copies should all face the
+                    // same direction (e.g. all upright), only their positions differ.
+                    var basePose = primaryEntry.AssemblyPose;
+                    var angle = copies[i].AngleDegrees;
+                    if (System.Math.Abs(angle) > 1e-6)
+                    {
+                        var yaw = Quat.FromAxisAngle(
+                            new Vec3(0, 1, 0), angle * System.Math.PI / 180.0);
+                        var rel = basePose.Position - parentForPose.AssemblyPose.Position;
+                        var rotated = yaw.Rotate(rel);
+                        copyPose = new SimPose(
+                            parentForPose.AssemblyPose.Position + rotated,
+                            basePose.Rotation);
+                    }
+                    else
+                    {
+                        copyPose = basePose;
+                    }
+                }
+                else
+                {
+                    copyPose = tree != null && tree.Root != null
+                        ? UnityTransformToAssemblyPose(tree.Root.transform)
+                        : copies[i].Pose;
+                }
 
                 var id = draft.AttachAt(
                     destParentId,

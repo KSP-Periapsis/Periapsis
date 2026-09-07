@@ -138,13 +138,36 @@ public static class EditorAssemblyDraftCraftLoader
             }
 
             var childAttachNodes = AttachmentNode.ParseAll(childDef);
-            if (!InferChildNode(parentEntry, parentNodeValue, partPose, childAttachNodes, out var childNode))
+
+            // For surface attachments, the child node is always node_attach — don't
+            // infer it from proximity, because node_stack_bottom might be closer to
+            // the parent's mate point and would incorrectly claim the stack node.
+            AttachmentNode childNode;
+            if (AttachmentNode.IsSurfaceKey(parentNodeKey))
+            {
+                var found = false;
+                childNode = default;
+                foreach (var n in childAttachNodes)
+                {
+                    if (AttachmentNode.IsSurfaceKey(n.Key))
+                    {
+                        childNode = n;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                {
+                    unresolvedProblems.Add($"Part '{part.PartValue}': surface attachment requires node_attach on child part.");
+                    continue;
+                }
+            }
+            else if (!InferChildNode(parentEntry, parentNodeValue, partPose, childAttachNodes, out childNode))
             {
                 unresolvedProblems.Add($"Part '{part.PartValue}': no suitable attach node found on child part.");
                 continue;
             }
 
-            // Attach the part at its pre-computed pose from the file.
             var entryId = draft.AttachAt(parentEntryId, parentNodeValue, partName, childNode, partPose, partMass);
             entryIdByPartValue[part.PartValue] = entryId;
             entryIdByPartIndex[i] = entryId;
