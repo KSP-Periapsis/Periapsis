@@ -191,7 +191,10 @@ public static class RcsData
     private static IReadOnlyList<Vec3d>? TryResolveDirections(RcsEntry entry, string installRoot)
     {
         if (string.IsNullOrEmpty(entry.ModelPath) || string.IsNullOrEmpty(entry.ThrusterTransformName))
+        {
+            System.Console.WriteLine($"[RCS dir] {entry.PartName}: modelPath={entry.ModelPath ?? "<null>"}, transformName={entry.ThrusterTransformName ?? "<null>"}");
             return null;
+        }
 
         // Build the full .mu file path. The model key may or may not include the .mu extension.
         var modelPath = entry.ModelPath!;
@@ -200,7 +203,10 @@ public static class RcsData
         var fullPath = Path.Combine(installRoot, "GameData", modelPath);
 
         if (!File.Exists(fullPath))
+        {
+            System.Console.WriteLine($"[RCS dir] {entry.PartName}: file not found: {fullPath}");
             return null;
+        }
 
         ModelExtract extract;
         try
@@ -218,7 +224,10 @@ public static class RcsData
         // Find the named transform in the hierarchy.
         var found = FindTransform(extract.RootObject, entry.ThrusterTransformName!);
         if (found is null)
+        {
+            System.Console.WriteLine($"[RCS dir] {entry.PartName}: transform '{entry.ThrusterTransformName}' not found in {fullPath}");
             return null;
+        }
 
         // Collect directions from the transform and its children.
         // The accumulated rotation from root to the found transform is computed during the search.
@@ -235,6 +244,7 @@ public static class RcsData
             directions.Add(ConvertAssemblyToBodyFrame(worldDir));
         }
 
+        System.Console.WriteLine($"[RCS dir] {entry.PartName}: resolved {directions.Count} direction(s)");
         return directions;
     }
 
