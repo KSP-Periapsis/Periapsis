@@ -1049,14 +1049,27 @@ public sealed class DemoFreePlaySession
             var rcsInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
             if (!string.IsNullOrEmpty(rcsInstallRoot) && rcsByPartName is { Count: > 0 })
             {
+                // Log pre-resolution state for diagnostics.
+                foreach (var kv in rcsByPartName)
+                    System.Console.WriteLine($"[RCS resolve] {kv.Key}: model={kv.Value.ModelPath ?? "<null>"}, transform={kv.Value.ThrusterTransformName ?? "<null>"}");
+
                 try
                 {
                     rcsByPartName = Data.Parts.RcsData.ResolveDirections(rcsByPartName, rcsInstallRoot);
+
+                    // Log post-resolution state.
+                    foreach (var kv in rcsByPartName)
+                        System.Console.WriteLine($"[RCS resolve] {kv.Key}: directions={kv.Value.Directions?.Count ?? 0}");
                 }
-                catch
+                catch (Exception ex)
                 {
+                    System.Console.WriteLine($"[RCS resolve] EXCEPTION: {ex.GetType().Name}: {ex.Message}");
                     // Graceful fallback: directions remain empty, omnidirectional behaviour.
                 }
+            }
+            else
+            {
+                System.Console.WriteLine($"[RCS resolve] skipped: installRoot={rcsInstallRoot ?? "<null>"}, entries={rcsByPartName?.Count ?? 0}");
             }
 
             gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
