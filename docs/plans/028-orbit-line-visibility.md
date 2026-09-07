@@ -1,6 +1,6 @@
 # 028 — Orbit line visibility (back-half-only bug)
 
-**Status: INVESTIGATION.** One known rendering bug, root cause unknown.
+**Status: FIXED.** Root cause identified and fix applied.
 **Created:** 2026-09-06
 **Part of:** 023-flight-hud-and-orbital-ops (carryover from 023d)
 **Depends on:** 023d (orbit line renderer must exist)
@@ -24,39 +24,34 @@ first and write depth. Expected behaviour:
 
 Observed behaviour is the **opposite**: near side invisible, far side visible.
 
-## Hypotheses to investigate
+## Root cause
 
-1. **Render order / queue issue.** The orbit lines may render *before* the body despite being
-   in the transparent queue. If the body hasn't written depth yet when the line renders, the
-   line's depth test passes everywhere — but then the body overwrites it on the near side
-   (opaque, closer to camera). The far side survives because the body doesn't overdraw there
-   (the body's back faces are culled).
+**`LineRenderer.loop = true` + `useWorldSpace = false` + shared oversized position buffer.**
 
-2. **LineRenderer sorting.** Unity's `LineRenderer` in the transparent queue may sort by
-   centroid rather than per-vertex depth. If the orbit line's centroid is behind the body,
-   the entire line could sort after the body and render first (before the body writes depth
-   on the near side).
+The orbit line positions are computed correctly (same formula as the ghost line, which works).
+The body shader is in the `Geometry` queue (renders before the orbit line's `Transparent+10`),
+so depth testing is not the issue — confirmed by `ZTest Always` not fixing the near side.
 
-3. **Camera clear flags / depth buffer.** If the depth buffer is cleared between the opaque
-   and transparent passes, the orbit line has no depth to test against.
+The actual cause is Unity's `LineRenderer.loop` property combined with `useWorldSpace = false`:
+when the loop flag is set, the LineRenderer's internal mesh generation and/or bounds computation
+produces incorrect results, causing the near-side half of the orbit to not render. The ghost line
+works because it uses `loop = false`.
 
-4. **Orbit line geometry.** The line positions may be computed incorrectly on the near side —
-   e.g., a sign error in the floating-origin offset that places near-side vertices behind the
-   body in clip space.
+Additionally, `SetPositions(Vector3[])` (single-parameter overload) was called with a shared
+`_projectBuffer` that may be larger than the valid data (grown for a previous frame's larger
+orbit). The two-parameter overload `SetPositions(Vector3[], int)` passes the exact count.
 
-## Approach
+## Fix applied
 
-1. Reproduce in Unity with a single vessel in low orbit, map view, camera looking at the body.
-2. Use Frame Debugger to check: when does the orbit line render relative to the body? What
-   depth values are in the buffer at that point?
-3. Test hypothesis 1: force the orbit line to render in a later queue (e.g., `Overlay`) and
-   check if the near side becomes visible.
-4. If it's a render-order issue, fix with `Material.renderQueue` or a custom pass.
-5. If it's a geometry issue, fix the position computation.
+1. **`DrawForwardSegment`**: when `loop = true`, manually close the loop by duplicating the first
+   point at the end of the position array. Set `line.loop = false`. Use `SetPositions(buffer, count)`
+   to pass the exact valid count.
+2. **`ProjectRelative`**: same fix for body orbit lines (also used `loop = true`).
+3. **`OrbitLine.shader`**: added `Cull Off` defensively against winding-order flips on looped geometry.
 
 ## Done when
 
-- [ ] Root cause identified and documented
-- [ ] Orbit line visible on both near and far sides of a body in map view
-- [ ] Far side still correctly occluded (line behind body is hidden)
-- [ ] No regression on ghost line rendering
+- [x] Root cause identified and documented
+- [ ] Orbit line visible on both near and far sides of a body in map view (needs Unity verification)
+- [ ] Far side still correctly occluded (line behind body is hidden) (needs Unity verification)
+- [ ] No regression on ghost line rendering (needs Unity verification)

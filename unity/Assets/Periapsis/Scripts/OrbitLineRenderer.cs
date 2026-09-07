@@ -753,9 +753,19 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < count; i++)
                 _projectBuffer[i] = DisplayScale.SimToDisplay((parent + src[i]) - origin);
 
-            line.loop = loop;
-            line.positionCount = count;
+            // Close the loop manually — see DrawForwardSegment (plan 028).
+            var writeCount = count;
+            if (loop && writeCount > 0)
+            {
+                if (_projectBuffer.Length < writeCount + 1)
+                    _projectBuffer = new Vector3[writeCount + 1];
+                _projectBuffer[writeCount] = _projectBuffer[0];
+                writeCount++;
+            }
+
+            line.loop = false;
             line.SetPositions(_projectBuffer);
+            line.positionCount = writeCount;
         }
 
         private void DrawForwardSegment(
@@ -818,9 +828,21 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            line.loop = loop;
-            line.positionCount = writeIdx;
+            // Close the loop manually instead of using line.loop = true.
+            // Unity's LineRenderer.loop + useWorldSpace=false causes the near-side
+            // half of the orbit to vanish (plan 028). Duplicating the first point
+            // at the end produces the same visual loop without the bug.
+            if (loop && writeIdx > 0)
+            {
+                if (_projectBuffer.Length < writeIdx + 1)
+                    _projectBuffer = new Vector3[writeIdx + 1];
+                _projectBuffer[writeIdx] = _projectBuffer[0];
+                writeIdx++;
+            }
+
+            line.loop = false;
             line.SetPositions(_projectBuffer);
+            line.positionCount = writeIdx;
         }
 
         /// <summary>
