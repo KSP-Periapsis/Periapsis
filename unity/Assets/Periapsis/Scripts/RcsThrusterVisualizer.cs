@@ -75,6 +75,9 @@ namespace Periapsis.UnityIntegration
             CreatePuffMaterial();
         }
 
+        private bool _loggedStartup;
+        private bool _loggedFiring;
+
         private void LateUpdate()
         {
             if (_host == null || _vesselRenderer == null) return;
@@ -88,9 +91,17 @@ namespace Periapsis.UnityIntegration
 
             // Get the thruster list from the session
             var thrusters = session.LastRcsThrusters;
+
+            if (!_loggedStartup)
+            {
+                Debug.Log($"[RcsViz] thrusters={thrusters?.Count ?? -1} " +
+                    $"trans={translationFiring?.Length ?? -1} " +
+                    $"torque={torqueFiring?.Length ?? -1}");
+                _loggedStartup = true;
+            }
+
             if (thrusters == null || thrusters.Count == 0)
             {
-                // No thrusters — fade out all active puffs
                 FadeOutAllPuffs();
                 return;
             }
@@ -115,6 +126,12 @@ namespace Periapsis.UnityIntegration
                 var thruster = thrusters[i];
                 var thrusterPos = thruster.ComRelativePosition;
                 var thrusterDir = thruster.Direction;
+
+                if (!_loggedFiring)
+                {
+                    Debug.Log($"[RcsViz] puff i={i} duty={duty:F3} pos=({thrusterPos.X:F2},{thrusterPos.Y:F2},{thrusterPos.Z:F2}) dir=({thrusterDir.X:F2},{thrusterDir.Y:F2},{thrusterDir.Z:F2})");
+                    _loggedFiring = true;
+                }
 
                 // Convert sim coordinates (right-handed, Y-up) to Unity coordinates (left-handed, Z-forward)
                 // The vessel root transform already handles the vessel's world position and orientation,
