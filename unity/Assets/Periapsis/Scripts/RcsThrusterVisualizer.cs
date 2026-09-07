@@ -166,22 +166,22 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Convert sim body-frame position (right-handed, Y-up) to Unity local space (left-handed, Z-forward).
+        /// Convert sim body-frame position to Unity vessel-local space.
+        /// Per PartVesselRenderer convention: (X, Y, Z) directly, no swap.
+        /// The vessel root's local space IS the sim body frame.
         /// </summary>
         private Vector3 SimToUnityPosition(Periapsis.Sim.Math.Vec3 simPos)
         {
-            // Sim: X-right, Y-up, Z-forward (right-handed)
-            // Unity: X-right, Y-up, Z-forward (left-handed)
-            // The conversion is: Unity_X = Sim_X, Unity_Y = Sim_Y, Unity_Z = -Sim_Z
-            return new Vector3((float)simPos.X, (float)simPos.Y, -(float)simPos.Z);
+            return new Vector3((float)simPos.X, (float)simPos.Y, (float)simPos.Z);
         }
 
         /// <summary>
-        /// Convert sim body-frame direction (right-handed, Y-up) to Unity local space (left-handed, Z-forward).
+        /// Convert sim body-frame direction to Unity vessel-local direction.
+        /// Same convention as positions: direct mapping, no axis swap.
         /// </summary>
         private Vector3 SimToUnityDirection(Periapsis.Sim.Math.Vec3 simDir)
         {
-            return new Vector3((float)simDir.X, (float)simDir.Y, -(float)simDir.Z);
+            return new Vector3((float)simDir.X, (float)simDir.Y, (float)simDir.Z);
         }
 
         /// <summary>
