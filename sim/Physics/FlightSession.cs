@@ -35,7 +35,9 @@ public sealed class FlightSession
         Vec3 lastReactionWheelTorqueBodyFrame = default,
         Vec3 lastGimbalTorqueBodyFrame = default,
         Vec3 lastRcsTorqueBodyFrame = default,
-        Vec3 lastThrustApplicationPointBodyFrame = default)
+        Vec3 lastThrustApplicationPointBodyFrame = default,
+        double[]? lastRcsTranslationFiringThrusters = null,
+        double[]? lastRcsTorqueFiringThrusters = null)
     {
         Mode = mode;
         Rails = rails;
@@ -56,6 +58,8 @@ public sealed class FlightSession
         LastGimbalTorqueBodyFrame = lastGimbalTorqueBodyFrame;
         LastRcsTorqueBodyFrame = lastRcsTorqueBodyFrame;
         LastThrustApplicationPointBodyFrame = lastThrustApplicationPointBodyFrame;
+        LastRcsTranslationFiringThrusters = lastRcsTranslationFiringThrusters;
+        LastRcsTorqueFiringThrusters = lastRcsTorqueFiringThrusters;
     }
 
     public FlightMode Mode { get; }
@@ -157,6 +161,18 @@ public sealed class FlightSession
     public Vec3 LastThrustApplicationPointBodyFrame { get; }
 
     /// <summary>
+    /// Per-thruster duty cycle (0.0–1.0) from the most recent RCS translation computation (plan 029).
+    /// Same length as the input RCS thruster list. Null when RCS translation was not computed.
+    /// </summary>
+    public double[]? LastRcsTranslationFiringThrusters { get; }
+
+    /// <summary>
+    /// Per-thruster duty cycle (0.0–1.0) from the most recent RCS torque computation (plan 029).
+    /// Same length as the input RCS thruster list. Null when RCS torque was not computed.
+    /// </summary>
+    public double[]? LastRcsTorqueFiringThrusters { get; }
+
+    /// <summary>
     /// This session with <paramref name="attitude"/> substituted and everything else carried over.
     /// Used to seed rotational state onto a session created before an attitude was known, and to
     /// re-attach it across the surface-pinning rebuilds that would otherwise drop it.
@@ -168,7 +184,8 @@ public sealed class FlightSession
             LastDragForceBodyFrame, LastDragTorqueBodyFrame,
             LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
             LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
-            LastThrustApplicationPointBodyFrame);
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
 
     public double UniversalTime => Mode == FlightMode.Rails
         ? Rails!.UniversalTime
@@ -203,7 +220,9 @@ public sealed class FlightSession
             lastReactionWheelTorqueBodyFrame: default,
             lastGimbalTorqueBodyFrame: default,
             lastRcsTorqueBodyFrame: default,
-            lastThrustApplicationPointBodyFrame: default);
+            lastThrustApplicationPointBodyFrame: default,
+            lastRcsTranslationFiringThrusters: null,
+            lastRcsTorqueFiringThrusters: null);
     }
 
     /// <summary>
@@ -236,7 +255,9 @@ public sealed class FlightSession
             lastReactionWheelTorqueBodyFrame: default,
             lastGimbalTorqueBodyFrame: default,
             lastRcsTorqueBodyFrame: default,
-            lastThrustApplicationPointBodyFrame: default);
+            lastThrustApplicationPointBodyFrame: default,
+            lastRcsTranslationFiringThrusters: null,
+            lastRcsTorqueFiringThrusters: null);
     }
 
     /// <summary>
@@ -270,7 +291,9 @@ public sealed class FlightSession
             LastReactionWheelTorqueBodyFrame,
             LastGimbalTorqueBodyFrame,
             LastRcsTorqueBodyFrame,
-            LastThrustApplicationPointBodyFrame);
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters,
+            LastRcsTorqueFiringThrusters);
     }
 
     /// <summary>
@@ -319,7 +342,9 @@ public sealed class FlightSession
             LastReactionWheelTorqueBodyFrame,
             LastGimbalTorqueBodyFrame,
             LastRcsTorqueBodyFrame,
-            LastThrustApplicationPointBodyFrame);
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters,
+            LastRcsTorqueFiringThrusters);
     }
 
     /// <summary>Force rails mode by re-elementising (ignores coast counters; still checks altitude if R set).</summary>
@@ -340,7 +365,8 @@ public sealed class FlightSession
             LastDragForceBodyFrame, LastDragTorqueBodyFrame,
             LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
             LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
-            LastThrustApplicationPointBodyFrame);
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
     }
 
     public bool CanHandoffToRails(IReadOnlyList<BodyRecord> bodies, Vec3 extraAcceleration)
@@ -420,7 +446,9 @@ public sealed class FlightSession
                 bodyVelocitiesInertial);
             return new FlightSession(
                 FlightMode.Rails, rails, null, session.Policy, 0, session.Name, session.Attitude,
-                session.LastGimbalPitchRadians, session.LastGimbalYawRadians);
+                session.LastGimbalPitchRadians, session.LastGimbalYawRadians,
+                lastRcsTranslationFiringThrusters: null,
+                lastRcsTorqueFiringThrusters: null);
         }
 
         var remaining = deltaTime;
@@ -454,7 +482,9 @@ public sealed class FlightSession
             session.Policy,
             coastSteps,
             session.Name,
-            session.Attitude);
+            session.Attitude,
+            lastRcsTranslationFiringThrusters: null,
+            lastRcsTorqueFiringThrusters: null);
 
         if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
             session = session.TryHandoffToRails(bodies, lastAExtra);
@@ -645,6 +675,8 @@ public sealed class FlightSession
         var lastGimbalTorqueBodyFrame = Vec3.Zero;
         var lastRcsTorqueBodyFrame = Vec3.Zero;
         var lastThrustApplicationPointBodyFrame = Vec3.Zero;
+        double[]? lastRcsTranslationFiringThrusters = null;
+        double[]? lastRcsTorqueFiringThrusters = null;
 
         while (remaining > 0)
         {
@@ -664,6 +696,7 @@ public sealed class FlightSession
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
                     var translation = FlightControls.TranslationForce(
                         c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
+                    lastRcsTranslationFiringThrusters = translation.FiringThrusters;
                     if (useRealCapacity)
                     {
                         // Recomputed per sub-step: the rate error shrinks as the vessel spins up, so
@@ -689,6 +722,12 @@ public sealed class FlightSession
                         reactionWheelTorque_Captured = result.ReactionWheelTorque;
                         gimbalTorque_Captured = result.GimbalTorque;
                         rcsTorque_Captured = result.RcsTorque;
+                        lastRcsTorqueFiringThrusters = result.RcsFiringThrusters;
+
+                        // Plan 029 coupling terms: off-CoM translation creates torque, and
+                        // torque thrusters create residual translation. Both are body-frame.
+                        controlTorque = controlTorque + translation.CoupledTorque;
+                        var residualWorldForce = currentAttitude.Orientation.Rotate(result.ResidualTranslationForce);
 
                         // Torque and translation share the same RCS parts. Sum the mass flows
                         // (plan 023c documented simplification) and scale both if the tank is short.
@@ -706,7 +745,7 @@ public sealed class FlightSession
                         }
 
                         if (phys.Mass > 0)
-                            rcsTranslationAccel = translation.WorldForce * (rcsScale / phys.Mass);
+                            rcsTranslationAccel = (translation.WorldForce + residualWorldForce) * (rcsScale / phys.Mass);
                     }
                     else
                     {
@@ -814,7 +853,9 @@ public sealed class FlightSession
             lastReactionWheelTorqueBodyFrame,
             lastGimbalTorqueBodyFrame,
             lastRcsTorqueBodyFrame,
-            lastThrustApplicationPointBodyFrame);
+            lastThrustApplicationPointBodyFrame,
+            lastRcsTranslationFiringThrusters,
+            lastRcsTorqueFiringThrusters);
 
         if (tryRailsHandoffWhenCoasting && session.Policy.IsCoasting(lastAExtra.Magnitude))
             session = session.TryHandoffToRails(bodies, lastAExtra);

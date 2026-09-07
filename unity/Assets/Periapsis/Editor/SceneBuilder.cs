@@ -185,6 +185,9 @@ namespace Periapsis.Editor
             // Force and torque vector overlay (plan 025). Toggle via F10; log-scaled arrow lengths.
             simHostGo.AddComponent<ForceVectorOverlay>();
 
+            // RCS thruster firing visualizer (plan 029). Cyan puffs at firing thruster positions.
+            simHostGo.AddComponent<RcsThrusterVisualizer>();
+
             // Without a real skybox, Unity's flat default background gives no visual feedback
             // when the free-look camera rotates — it looks the same wherever you point it.
             simHostGo.AddComponent<StarfieldSkybox>();

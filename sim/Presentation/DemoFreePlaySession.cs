@@ -154,6 +154,9 @@ public sealed class DemoFreePlaySession
     /// <summary>Moment of inertia (kg·m²) from the last physics step, about the vessel CoM.</summary>
     private double _momentOfInertia;
 
+    /// <summary>RCS thrusters from the last physics step (plan 029). Used by the presentation layer for visualization.</summary>
+    private IReadOnlyList<FlightControls.RcsThruster>? _lastRcsThrusters;
+
     /// <summary>True when the last physics step ran the real attitude-dynamics path.</summary>
     private bool _attitudeDynamicsActive;
 
@@ -237,6 +240,24 @@ public sealed class DemoFreePlaySession
     /// <summary>Rails unless a live physics session is in progress.</summary>
     public FlightMode FlightMode =>
         _flight is { Mode: FlightMode.Physics } ? FlightMode.Physics : FlightMode.Rails;
+
+    /// <summary>
+    /// Per-thruster duty cycle (0.0–1.0) from the most recent RCS translation computation (plan 029).
+    /// Same length as the RCS thruster list. Null when RCS translation was not computed.
+    /// </summary>
+    public double[]? LastRcsTranslationFiringThrusters => _flight?.LastRcsTranslationFiringThrusters;
+
+    /// <summary>
+    /// Per-thruster duty cycle (0.0–1.0) from the most recent RCS torque computation (plan 029).
+    /// Same length as the RCS thruster list. Null when RCS torque was not computed.
+    /// </summary>
+    public double[]? LastRcsTorqueFiringThrusters => _flight?.LastRcsTorqueFiringThrusters;
+
+    /// <summary>
+    /// RCS thrusters from the most recent physics step (plan 029).
+    /// Null when no physics step has been completed or when the vessel is on rails.
+    /// </summary>
+    public IReadOnlyList<FlightControls.RcsThruster>? LastRcsThrusters => _lastRcsThrusters;
 
     /// <summary>Primary vessel inventory, or null when the probe fallback has no tanks.</summary>
     public ResourceInventory? PrimaryInventory =>
@@ -1023,6 +1044,21 @@ public sealed class DemoFreePlaySession
                 .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
             reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
+
+            // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
+            var rcsInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
+            if (!string.IsNullOrEmpty(rcsInstallRoot) && rcsByPartName is { Count: > 0 })
+            {
+                try
+                {
+                    rcsByPartName = Data.Parts.RcsData.ResolveDirections(rcsByPartName, rcsInstallRoot);
+                }
+                catch
+                {
+                    // Graceful fallback: directions remain empty, omnidirectional behaviour.
+                }
+            }
+
             gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
 
             // Max thrust per engine part, for apportioning gimbal mount thrust shares.
@@ -2351,6 +2387,7 @@ public sealed class DemoFreePlaySession
                 : Data.Parts.ReactionWheelData.SumForParts(
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
             var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName);
+            _lastRcsThrusters = rcsThrusters;
 
             // The total the mount shares are apportioned out of MUST be the thrust this step will
             // actually apply — `_thruster.ThrustForceNewtons` — and not the sum of the catalogue's
@@ -2691,11 +2728,33 @@ public sealed class DemoFreePlaySession
             if (part.PartName is null || !rcsByPartName.TryGetValue(part.PartName, out var rcs))
                 continue;
             var assemblyArm = part.LocalPose.Position - centreOfMass;
-            thrusters.Add(new FlightControls.RcsThruster(
-                CraftAssembly.AssemblyToBodyPosition(assemblyArm),
-                rcs.ThrustNewtons,
-                rcs.VacuumIspSeconds,
-                rcs.ResourceName));
+            var bodyPos = CraftAssembly.AssemblyToBodyPosition(assemblyArm);
+
+            var directions = rcs.ResolvedDirections;
+            if (directions.Count > 0)
+            {
+                // One thruster per nozzle direction. Thrust is divided equally among nozzles
+                // since the config's thrusterPower is per-part total.
+                var perNozzleThrust = rcs.ThrustNewtons / directions.Count;
+                foreach (var dir in directions)
+                {
+                    thrusters.Add(new FlightControls.RcsThruster(
+                        bodyPos,
+                        perNozzleThrust,
+                        rcs.VacuumIspSeconds,
+                        rcs.ResourceName,
+                        Direction: new Vec3(dir.X, dir.Y, dir.Z)));
+                }
+            }
+            else
+            {
+                // Fallback: omnidirectional thruster (Direction = zero vector).
+                thrusters.Add(new FlightControls.RcsThruster(
+                    bodyPos,
+                    rcs.ThrustNewtons,
+                    rcs.VacuumIspSeconds,
+                    rcs.ResourceName));
+            }
         }
 
         return thrusters;

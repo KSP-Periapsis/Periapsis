@@ -198,6 +198,80 @@ public sealed class ControlAuthorityTests
             FlightControls.ControlTorque(RollCommand(1), AtRest, 0, default, null, false));
     }
 
+    // ---- Plan 029: directional RCS torque coupling ----
+
+    /// <summary>Helper: directional thruster for torque tests.</summary>
+    private static FlightControls.RcsThruster DirectionalThruster(
+        Vec3 position, Vec3 direction, double thrust = 1000) =>
+        new(position, thrust, 240, "MonoPropellant", Direction: direction);
+
+    [Fact]
+    public void Balanced_torque_pair_produces_zero_residual_translation()
+    {
+        // Two thrusters at (0,1,0) and (0,-1,0) pushing in opposite directions (+X and -X).
+        // They produce roll torque but their forces cancel → zero residual translation.
+        var thrusters = new[]
+        {
+            DirectionalThruster(new Vec3(0, 1, 0), Vec3.UnitX),
+            DirectionalThruster(new Vec3(0, -1, 0), new Vec3(-1, 0, 0)),
+        };
+
+        var result = FlightControls.ControlTorque(
+            RollCommand(1.0), AtRest, 1000, default, thrusters, rcsEnabled: true);
+
+        // Torque should be produced (roll from the pair).
+        Assert.True(result.Torque.Z > 0, "balanced pair should produce roll torque");
+
+        // Residual force should be zero (forces cancel).
+        Assert.Equal(0, result.ResidualTranslationForce.Magnitude, 3);
+    }
+
+    [Fact]
+    public void Unbalanced_torque_pair_produces_nonzero_residual()
+    {
+        // Two thrusters at (0,1,0) and (0,0,1) pushing +X. They produce torque but their
+        // forces don't cancel (both push +X) → non-zero residual translation.
+        var thrusters = new[]
+        {
+            DirectionalThruster(new Vec3(0, 1, 0), Vec3.UnitX),
+            DirectionalThruster(new Vec3(0, 0, 1), Vec3.UnitX),
+        };
+
+        var result = FlightControls.ControlTorque(
+            RollCommand(1.0), AtRest, 1000, default, thrusters, rcsEnabled: true);
+
+        // Both thrusters push +X, so residual should be along +X.
+        Assert.True(result.ResidualTranslationForce.Magnitude > 0,
+            "unbalanced pair should produce residual translation");
+    }
+
+    [Fact]
+    public void Rcs_firing_thrusters_output_has_correct_length()
+    {
+        var thrusters = FourBlocks();
+        var result = FlightControls.ControlTorque(
+            RollCommand(1.0), AtRest, 5000, default, thrusters, rcsEnabled: true);
+
+        Assert.NotNull(result.RcsFiringThrusters);
+        Assert.Equal(4, result.RcsFiringThrusters!.Length);
+    }
+
+    [Fact]
+    public void Directional_capacity_uses_cross_product_formula()
+    {
+        // A single directional thruster at (1,0,0) pushing +Y.
+        // Torque axis = cross((1,0,0), (0,1,0)) = (0,0,1). Capacity for roll = |1| * 1000 = 1000.
+        var thruster = DirectionalThruster(new Vec3(1, 0, 0), Vec3.UnitY, 1000);
+
+        var result = FlightControls.ControlTorque(
+            RollCommand(10.0), AtRest, 1000, default, new[] { thruster }, rcsEnabled: true);
+
+        // Roll capacity = 1000 N·m. Demand = 1000 * 10 / 0.25 = 40000, clamped to 1000.
+        Assert.True(result.Torque.Z <= 1000 + 1e-6,
+            $"torque {result.Torque.Z} should not exceed directional capacity 1000");
+        Assert.True(result.Torque.Z > 0, "should produce some roll torque");
+    }
+
     // ---- corpus reader counts --------------------------------------------------------------
 
     private static PartCatalogue? StockParts()

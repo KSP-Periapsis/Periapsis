@@ -1,4 +1,6 @@
 using Periapsis.Data.Config;
+using Periapsis.Data.Geometry;
+using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 
 namespace Periapsis.Data.Parts;
@@ -56,6 +58,7 @@ public static class RcsData
             string? resource = null;
             var isp = 0.0;
             var found = false;
+            string? thrusterTransformName = null;
 
             foreach (var node in def.SourceNode.Nodes)
             {
@@ -82,19 +85,34 @@ public static class RcsData
 
                 if (isp == 0)
                     isp = ReadVacuumIsp(node);
+
+                // Block 1: parse the thruster transform name from the module node.
+                thrusterTransformName ??= FirstValue(node, "thrusterTransformName");
             }
 
             if (found)
             {
+                // Block 1: parse the model path from the PART node itself.
+                var modelPath = FirstValue(def.SourceNode, "model");
+
                 byName[def.JoinKey] = new RcsEntry(
                     def.JoinKey,
                     thrust,
                     resource ?? "MonoPropellant",
-                    isp > 0 ? isp : DefaultVacuumIspSeconds);
+                    isp > 0 ? isp : DefaultVacuumIspSeconds,
+                    ThrusterTransformName: thrusterTransformName,
+                    ModelPath: modelPath);
             }
         }
 
         return byName;
+    }
+
+    /// <summary>First value for a key from a config node, or null when absent.</summary>
+    private static string? FirstValue(ConfigNode node, string key)
+    {
+        var vals = node.GetValues(key);
+        return vals.Count > 0 ? vals[0] : null;
     }
 
     /// <summary>
@@ -126,6 +144,230 @@ public static class RcsData
         return 0;
     }
 
+    /// <summary>
+    /// Resolve per-nozzle push directions from .mu models (plan 029, Block 2).
+    /// Returns a new dictionary with the same keys but with <see cref="RcsEntry.Directions"/>
+    /// populated for entries whose models could be loaded and whose transforms were found.
+    /// Entries without both <see cref="RcsEntry.ModelPath"/> and
+    /// <see cref="RcsEntry.ThrusterTransformName"/> are returned unchanged (empty directions).
+    /// Missing model files or missing transforms are handled gracefully — the entry's directions
+    /// remain empty, and the caller falls back to omnidirectional behaviour.
+    /// </summary>
+    /// <param name="entries">The dictionary from <see cref="BuildByPartName"/>.</param>
+    /// <param name="installRoot">
+    /// Root of the game install (e.g. from PERIAPSIS_KSP_INSTALL env var).
+    /// The .mu file path is <c>Path.Combine(installRoot, "GameData", modelPath)</c>.
+    /// </param>
+    public static IReadOnlyDictionary<string, RcsEntry> ResolveDirections(
+        IReadOnlyDictionary<string, RcsEntry> entries,
+        string installRoot)
+    {
+        Guard.ThrowIfNull(entries);
+        Guard.ThrowIfNullOrEmpty(installRoot);
+
+        var result = new Dictionary<string, RcsEntry>(entries.Count, StringComparer.Ordinal);
+
+        foreach (var kvp in entries)
+        {
+            var entry = kvp.Value;
+            var directions = TryResolveDirections(entry, installRoot);
+            if (directions is { Count: > 0 })
+            {
+                result[kvp.Key] = entry with { Directions = directions };
+            }
+            else
+            {
+                result[kvp.Key] = entry;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Try to resolve directions for a single entry. Returns null when the model cannot be loaded
+    /// or the transform is not found.
+    /// </summary>
+    private static IReadOnlyList<Vec3d>? TryResolveDirections(RcsEntry entry, string installRoot)
+    {
+        if (string.IsNullOrEmpty(entry.ModelPath) || string.IsNullOrEmpty(entry.ThrusterTransformName))
+            return null;
+
+        // Build the full .mu file path. The model key may or may not include the .mu extension.
+        var modelPath = entry.ModelPath!;
+        if (!modelPath.EndsWith(".mu", StringComparison.OrdinalIgnoreCase))
+            modelPath += ".mu";
+        var fullPath = Path.Combine(installRoot, "GameData", modelPath);
+
+        if (!File.Exists(fullPath))
+            return null;
+
+        ModelExtract extract;
+        try
+        {
+            extract = MuMeshExtractor.ExtractFile(fullPath);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (extract.RootObject is null)
+            return null;
+
+        // Find the named transform in the hierarchy.
+        var found = FindTransform(extract.RootObject, entry.ThrusterTransformName!);
+        if (found is null)
+            return null;
+
+        // Collect directions from the transform and its children.
+        // The accumulated rotation from root to the found transform is computed during the search.
+        var accumRot = AccumulateRotation(extract.RootObject, entry.ThrusterTransformName!);
+
+        var directions = new List<Vec3d>();
+        CollectDirections(found, accumRot, directions);
+
+        if (directions.Count == 0)
+        {
+            // If the named transform itself has no children, use its own forward direction.
+            var localForward = new Vec3d(0, 0, 1);
+            var worldDir = RotateByQuaternion(accumRot, localForward);
+            directions.Add(ConvertAssemblyToBodyFrame(worldDir));
+        }
+
+        return directions;
+    }
+
+    /// <summary>
+    /// Find a named transform in the hierarchy. Returns the node or null.
+    /// </summary>
+    private static ObjectNode? FindTransform(ObjectNode root, string name)
+    {
+        if (string.Equals(root.Name, name, StringComparison.Ordinal))
+            return root;
+        foreach (var child in root.Children)
+        {
+            var found = FindTransform(child, name);
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Accumulate rotation (as quaternion xyzw doubles) from root to the named transform.
+    /// Returns the accumulated rotation as (x, y, z, w).
+    /// </summary>
+    private static (double x, double y, double z, double w) AccumulateRotation(
+        ObjectNode root, string targetName)
+    {
+        // BFS/DFS to find the path from root to target, accumulating rotations.
+        return AccumulateRotationRecursive(root, targetName, (0, 0, 0, 1));
+    }
+
+    private static (double x, double y, double z, double w) AccumulateRotationRecursive(
+        ObjectNode node, string targetName, (double x, double y, double z, double w) parentRot)
+    {
+        // Combine parent rotation with this node's local rotation.
+        var localRot = NodeToQuaternion(node);
+        var combined = MultiplyQuaternions(parentRot, localRot);
+
+        if (string.Equals(node.Name, targetName, StringComparison.Ordinal))
+            return combined;
+
+        foreach (var child in node.Children)
+        {
+            var result = AccumulateRotationRecursive(child, targetName, combined);
+            // If we found the target, the result will differ from identity-only propagation.
+            // We can't easily signal "not found" with a quaternion, so we use a different approach.
+            if (ContainsTarget(child, targetName))
+                return result;
+        }
+
+        // Target not in this subtree — return identity (caller will ignore this).
+        return (0, 0, 0, 1);
+    }
+
+    private static bool ContainsTarget(ObjectNode node, string name)
+    {
+        if (string.Equals(node.Name, name, StringComparison.Ordinal))
+            return true;
+        foreach (var child in node.Children)
+            if (ContainsTarget(child, name))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Collect push directions from a transform and its children recursively.
+    /// If the node has children, collect from children (not from the node itself).
+    /// If the node has no children, use its own forward direction.
+    /// </summary>
+    private static void CollectDirections(
+        ObjectNode node,
+        (double x, double y, double z, double w) parentRotation,
+        List<Vec3d> directions)
+    {
+        if (node.Children.Count > 0)
+        {
+            // Accumulate this node's rotation and recurse into children.
+            var localRot = NodeToQuaternion(node);
+            var combined = MultiplyQuaternions(parentRotation, localRot);
+            foreach (var child in node.Children)
+                CollectDirections(child, combined, directions);
+        }
+        else
+        {
+            // Leaf node: extract its forward direction.
+            var localRot = NodeToQuaternion(node);
+            var worldRot = MultiplyQuaternions(parentRotation, localRot);
+            var localForward = new Vec3d(0, 0, 1);
+            var worldDir = RotateByQuaternion(worldRot, localForward);
+            directions.Add(ConvertAssemblyToBodyFrame(worldDir));
+        }
+    }
+
+    /// <summary>Convert an ObjectNode's float rotation (xyzw) to a double quaternion tuple.</summary>
+    private static (double x, double y, double z, double w) NodeToQuaternion(ObjectNode node)
+    {
+        var r = node.Rotation;
+        if (r.Length >= 4)
+            return (r[0], r[1], r[2], r[3]);
+        return (0, 0, 0, 1); // identity
+    }
+
+    /// <summary>Hamilton product of two quaternions (a * b): apply b first, then a.</summary>
+    private static (double x, double y, double z, double w) MultiplyQuaternions(
+        (double x, double y, double z, double w) a,
+        (double x, double y, double z, double w) b)
+    {
+        return (
+            a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
+    }
+
+    /// <summary>Rotate a vector by a quaternion (xyzw tuple).</summary>
+    private static Vec3d RotateByQuaternion((double x, double y, double z, double w) q, Vec3d v)
+    {
+        // t = 2 * cross(q.xyz, v); v' = v + q.w * t + cross(q.xyz, t)
+        var qv = new Vec3d(q.x, q.y, q.z);
+        var t = qv.Cross(v) * 2.0;
+        return v + t * q.w + qv.Cross(t);
+    }
+
+    /// <summary>
+    /// Convert a direction from assembly frame (.mu root space) to body frame.
+    /// Same conversion as CraftAssembly.AssemblyToBodyPosition: 90° rotation about +X.
+    /// Assembly +Y → body +Z, assembly +Z → body −Y, assembly +X → body +X.
+    /// </summary>
+    private static Vec3d ConvertAssemblyToBodyFrame(Vec3d assemblyDir)
+    {
+        // 90° about +X: (x, y, z) → (x, -z, y)
+        return new Vec3d(assemblyDir.X, -assemblyDir.Z, assemblyDir.Y);
+    }
+
     /// <summary>RCS thruster data for a single part.</summary>
     public readonly record struct RcsEntry(
         /// <summary>Part name — used to join with CraftAssemblyPart.PartName at runtime.</summary>
@@ -135,5 +377,30 @@ public static class RcsData
         /// <summary>Propellant resource name, e.g. <c>MonoPropellant</c>.</summary>
         string ResourceName,
         /// <summary>Vacuum specific impulse in seconds, for the propellant-drain mass flow.</summary>
-        double VacuumIspSeconds);
+        double VacuumIspSeconds,
+        /// <summary>
+        /// Name of the transform in the .mu model that holds the nozzle direction(s)
+        /// (from <c>thrusterTransformName</c> in the ModuleRCSFX node). Null when not parsed.
+        /// </summary>
+        string? ThrusterTransformName = null,
+        /// <summary>
+        /// Path to the .mu model file (from the <c>model</c> key on the PART node).
+        /// Null when not parsed.
+        /// </summary>
+        string? ModelPath = null,
+        /// <summary>
+        /// Per-nozzle push directions resolved from the .mu model (plan 029).
+        /// Empty when the model could not be loaded or the transform was not found;
+        /// the caller falls back to omnidirectional behaviour in that case.
+        /// Directions are in the BODY frame (same as ComRelativePosition), after
+        /// handedness conversion from the .mu (Unity left-handed) model.
+        /// </summary>
+        IReadOnlyList<Vec3d>? Directions = null)
+    {
+        /// <summary>Directions, never null — empty list when unresolved.</summary>
+        public IReadOnlyList<Vec3d> ResolvedDirections => Directions ?? EmptyDirections;
+    }
+
+    /// <summary>Shared empty list for entries with no resolved directions.</summary>
+    private static readonly IReadOnlyList<Vec3d> EmptyDirections = Array.Empty<Vec3d>();
 }

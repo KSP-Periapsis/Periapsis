@@ -77,8 +77,8 @@ public readonly record struct FlightControls(
     }
 
     /// <summary>
-    /// One RCS thruster part reduced to what the torque model needs: where it sits relative to the
-    /// vessel centre of mass, how hard it pushes, and what it burns to do so.
+    /// One RCS thruster nozzle reduced to what the force/torque model needs: where it sits relative
+    /// to the vessel centre of mass, which way it pushes, how hard, and what it burns.
     /// </summary>
     /// <param name="ComRelativePosition">
     /// Part position in the body frame, measured <b>from the centre of mass</b> — the same frame and
@@ -87,21 +87,40 @@ public readonly record struct FlightControls(
     /// <param name="ThrustNewtons">Total thrust the part can produce, in newtons.</param>
     /// <param name="VacuumIspSeconds">Vacuum specific impulse, for the propellant mass flow.</param>
     /// <param name="ResourceName">Propellant resource drained when this thruster fires.</param>
+    /// <param name="Direction">
+    /// Body-frame unit vector indicating the direction this thruster PUSHES (force direction, not
+    /// exhaust). Zero vector = omnidirectional fallback (pooled, as before plan 029).
+    /// </param>
     public readonly record struct RcsThruster(
         Vec3 ComRelativePosition,
         double ThrustNewtons,
         double VacuumIspSeconds,
-        string ResourceName);
+        string ResourceName,
+        Vec3 Direction = default);
 
     /// <summary>
-    /// RCS translation force for one step (plan 023c): omnidirectional parts fire as a pooled
-    /// force along the commanded body direction. Not a torque. Reaction wheels never contribute.
+    /// RCS translation force for one step (plan 023c, extended by plan 029): directional thruster
+    /// selection with off-CoM torque coupling. Reaction wheels never contribute.
     /// </summary>
+    /// <param name="BodyForce">Net body-frame force from RCS translation, in newtons.</param>
+    /// <param name="WorldForce">Net world-frame force from RCS translation, in newtons.</param>
+    /// <param name="MassFlowKgPerSec">Propellant mass flow for the firing thrusters.</param>
+    /// <param name="ResourceName">Propellant resource name, or null when nothing fired.</param>
+    /// <param name="CoupledTorque">
+    /// Torque from off-CoM translation thruster firing (τ = Σ r × F). Body frame, N·m.
+    /// Zero when all firing thrusters pass through the CoM or no directional thrusters fire.
+    /// </param>
+    /// <param name="FiringThrusters">
+    /// Per-thruster duty cycle (0.0 = not firing, 1.0 = full blast). Same length as the input
+    /// thruster list. Null when no thrusters were provided.
+    /// </param>
     public readonly record struct RcsTranslationResult(
         Vec3 BodyForce,
         Vec3 WorldForce,
         double MassFlowKgPerSec,
-        string? ResourceName);
+        string? ResourceName,
+        Vec3 CoupledTorque = default,
+        double[]? FiringThrusters = null);
 
     /// <summary>
     /// One gimballed engine mount: position relative to the vessel's centre of mass, cone half-angle,
@@ -156,7 +175,17 @@ public readonly record struct FlightControls(
         double GimbalYawRadians = 0.0,
         Vec3 ReactionWheelTorque = default,
         Vec3 GimbalTorque = default,
-        Vec3 RcsTorque = default);
+        Vec3 RcsTorque = default,
+        /// <summary>
+        /// Residual body-frame translation force from RCS thrusters that fired for torque (plan 029).
+        /// Non-zero when torque thrusters are unbalanced around the CoM.
+        /// </summary>
+        Vec3 ResidualTranslationForce = default,
+        /// <summary>
+        /// Per-thruster duty cycle for RCS thrusters that fired for torque (plan 029).
+        /// Same length as the input RCS thruster list. Null when no RCS thrusters provided.
+        /// </summary>
+        double[]? RcsFiringThrusters = null);
 
     /// <summary>
     /// Default time constant for the rate controller: the time it would take to null a body-rate
@@ -372,7 +401,9 @@ public readonly record struct FlightControls(
                 armSign = 1.0;
         }
 
-        // RCS capacity. Idealised per part, not per nozzle — see the RCS remarks below for why.
+        // RCS capacity. Directional thrusters (plan 029): torque axis = cross(r, direction),
+        // capacity per axis = |dot(torqueAxis, axis)| * thrust. Zero-direction thrusters
+        // (fallback): use the omnidirectional perpendicular-distance formula.
         var rcsCapacity = Vec3.Zero;
         var totalRcsThrust = 0.0;
         var ispWeightedThrust = 0.0;
@@ -388,10 +419,21 @@ public readonly record struct FlightControls(
                     continue;
                 var r = thruster.ComRelativePosition;
 
-                // Perpendicular distance from each body axis (idealised omnidirectional part).
-                capPitch += f * System.Math.Sqrt(r.Y * r.Y + r.Z * r.Z);
-                capYaw += f * System.Math.Sqrt(r.X * r.X + r.Z * r.Z);
-                capRoll += f * System.Math.Sqrt(r.X * r.X + r.Y * r.Y);
+                if (thruster.Direction.SqrMagnitude > 0)
+                {
+                    // Directional: torque axis = cross(r, direction).
+                    var torqueAxis = Vec3.Cross(r, thruster.Direction);
+                    capPitch += f * System.Math.Abs(torqueAxis.X);
+                    capYaw += f * System.Math.Abs(torqueAxis.Y);
+                    capRoll += f * System.Math.Abs(torqueAxis.Z);
+                }
+                else
+                {
+                    // Fallback: perpendicular distance from each body axis (omnidirectional).
+                    capPitch += f * System.Math.Sqrt(r.Y * r.Y + r.Z * r.Z);
+                    capYaw += f * System.Math.Sqrt(r.X * r.X + r.Z * r.Z);
+                    capRoll += f * System.Math.Sqrt(r.X * r.X + r.Y * r.Y);
+                }
 
                 totalRcsThrust += f;
                 ispWeightedThrust += f * (thruster.VacuumIspSeconds > 0
@@ -602,6 +644,50 @@ public readonly record struct FlightControls(
             massFlow = duty * totalRcsThrust / (meanIsp * SimpleThruster.StandardGravity);
         }
 
+        // Rotation→translation coupling and per-thruster firing state (plan 029).
+        // Each RCS thruster fires at the aggregate duty. The force direction depends on whether
+        // the thruster produces positive or negative torque relative to the demand.
+        var residualForce = Vec3.Zero;
+        double[]? rcsFiringThrusters = null;
+        if (duty > 0 && rcsThrusters is { Count: > 0 })
+        {
+            rcsFiringThrusters = new double[rcsThrusters.Count];
+            for (var i = 0; i < rcsThrusters.Count; i++)
+            {
+                var t = rcsThrusters[i];
+                if (t.ThrustNewtons <= 0)
+                    continue;
+
+                double thrusterDuty;
+                Vec3 forceDir;
+
+                if (t.Direction.SqrMagnitude > 0)
+                {
+                    // Directional: determine firing direction from torque demand.
+                    var torqueAxis = Vec3.Cross(t.ComRelativePosition, t.Direction);
+                    // Fire in the direction that produces torque along the demand.
+                    var alignment = Vec3.Dot(torqueAxis, rcs);
+                    if (System.Math.Abs(alignment) < 1e-12)
+                        continue; // This thruster doesn't contribute to the demanded torque.
+
+                    thrusterDuty = duty;
+                    // Force direction: +Direction if alignment > 0, -Direction if < 0.
+                    forceDir = alignment > 0 ? t.Direction : -t.Direction;
+                }
+                else
+                {
+                    // Fallback: omnidirectional, use the same aggregate duty.
+                    thrusterDuty = duty;
+                    // For omnidirectional, assume it pushes in the direction that helps.
+                    // This is an approximation — the actual direction depends on the axis.
+                    forceDir = Vec3.Zero; // No residual from omnidirectional fallback.
+                }
+
+                rcsFiringThrusters[i] = thrusterDuty;
+                residualForce = residualForce + forceDir * (t.ThrustNewtons * thrusterDuty);
+            }
+        }
+
         return new ControlTorqueResult(
             rw + gimbal + rcs,
             massFlow,
@@ -610,7 +696,9 @@ public readonly record struct FlightControls(
             gimbalYawRadians,
             rw,
             gimbal,
-            rcs);
+            rcs,
+            residualForce,
+            rcsFiringThrusters);
     }
 
     /// <summary>Clamp <paramref name="value"/> into [−<paramref name="limit"/>, +<paramref name="limit"/>].</summary>
@@ -626,10 +714,11 @@ public readonly record struct FlightControls(
     }
 
     /// <summary>
-    /// World-frame translation force from omnidirectional RCS parts (plan 023c).
+    /// World-frame translation force from RCS thrusters (plan 023c, rewritten for plan 029).
+    /// Directional thrusters fire only when their direction has a positive projection onto the
+    /// commanded direction. Zero-direction thrusters (fallback) pool as before.
+    /// Off-CoM firing produces a coupled torque (τ = Σ r × F).
     /// <c>RCS off</c>, no parts, empty command, or zero total thrust → zero force and no drain.
-    /// Duty is the clamped magnitude of the body command, matching the torque path's
-    /// <c>used / capacity</c> fraction so analog input scales both force and mass flow.
     /// </summary>
     public static RcsTranslationResult TranslationForce(
         FlightControls controls,
@@ -648,26 +737,62 @@ public readonly record struct FlightControls(
         var duty = mag > 1.0 ? 1.0 : mag;
         var unit = command / mag;
 
-        var totalThrust = 0.0;
+        // Per-thruster firing state output (plan 029).
+        var firingState = new double[thrusters.Count];
+
+        var bodyForce = Vec3.Zero;
+        var coupledTorque = Vec3.Zero;
+        var totalMassFlowThrust = 0.0; // thrust weighted for mass flow calculation
         var ispWeighted = 0.0;
         string? resource = null;
-        foreach (var t in thrusters)
+
+        for (var i = 0; i < thrusters.Count; i++)
         {
+            var t = thrusters[i];
             if (t.ThrustNewtons <= 0 || t.VacuumIspSeconds <= 0)
                 continue;
-            totalThrust += t.ThrustNewtons;
-            ispWeighted += t.VacuumIspSeconds * t.ThrustNewtons;
+
             resource ??= t.ResourceName;
+
+            double thrusterDuty;
+            Vec3 forceDir;
+
+            if (t.Direction.SqrMagnitude > 0)
+            {
+                // Directional thruster: fire only if projection onto command is positive.
+                var projection = Vec3.Dot(t.Direction, unit);
+                if (projection <= 0)
+                    continue;
+                thrusterDuty = projection * duty;
+                forceDir = t.Direction;
+            }
+            else
+            {
+                // Zero-direction fallback: omnidirectional, contributes along command direction.
+                thrusterDuty = duty;
+                forceDir = unit;
+            }
+
+            firingState[i] = thrusterDuty;
+            var force = forceDir * (t.ThrustNewtons * thrusterDuty);
+            bodyForce = bodyForce + force;
+
+            // Translation→torque coupling: τ = r × F for off-CoM thrusters.
+            if (t.ComRelativePosition.SqrMagnitude > 0)
+                coupledTorque = coupledTorque + Vec3.Cross(t.ComRelativePosition, force);
+
+            // Mass flow contribution.
+            ispWeighted += t.VacuumIspSeconds * t.ThrustNewtons * thrusterDuty;
+            totalMassFlowThrust += t.ThrustNewtons * thrusterDuty;
         }
 
-        if (totalThrust <= 0 || resource is null)
+        if (bodyForce.SqrMagnitude == 0 || resource is null)
             return default;
 
-        var bodyForce = unit * (totalThrust * duty);
         var worldForce = orientation.Rotate(bodyForce);
-        var meanIsp = ispWeighted / totalThrust;
-        var massFlow = duty * totalThrust / (meanIsp * SimpleThruster.StandardGravity);
-        return new RcsTranslationResult(bodyForce, worldForce, massFlow, resource);
+        var meanIsp = totalMassFlowThrust > 0 ? ispWeighted / totalMassFlowThrust : SimpleThruster.StandardGravity;
+        var massFlow = totalMassFlowThrust / (meanIsp * SimpleThruster.StandardGravity);
+        return new RcsTranslationResult(bodyForce, worldForce, massFlow, resource, coupledTorque, firingState);
     }
 
     /// <summary>
