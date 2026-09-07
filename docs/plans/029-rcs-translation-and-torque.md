@@ -1,6 +1,6 @@
 # 029 — RCS translation and torque modeling
 
-**Status: APPROVED.** Ready for implementation.
+**Status: COMPLETE.** Merged to main 2026-09-07.
 **Created:** 2026-09-06
 **Depends on:** 024 (gimbal), 023c (docking RCS translation — current pooled model)
 

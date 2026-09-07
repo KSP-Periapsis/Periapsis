@@ -295,7 +295,23 @@ public static class PhysicsIntegrator
         if (deltaTime == 0)
             return (newState, afterTorque, netAero);
 
-        var dampingFactor = System.Math.Max(0.0, 1.0 - angularDragMultiplier * deltaTime);
+        // Angular drag scales with atmospheric density — no air, no drag.
+        // In vacuum the damping factor is 1.0 (no effect); at sea level it matches
+        // the configured angularDragMultiplier.
+        var densityRatio = 1.0;
+        if (atmosphere is not null)
+        {
+            var altitude = atmosphere.Value.Altitude(state.Position.Magnitude);
+            var density = atmosphere.Value.SampleAltitude(altitude).Density;
+            var seaLevelDensity = atmosphere.Value.SeaLevelDensity;
+            densityRatio = seaLevelDensity > 0 ? density / seaLevelDensity : 0.0;
+        }
+        else
+        {
+            densityRatio = 0.0;
+        }
+
+        var dampingFactor = System.Math.Max(0.0, 1.0 - angularDragMultiplier * densityRatio * deltaTime);
         var damped = afterTorque with { AngularVelocity = afterTorque.AngularVelocity * dampingFactor };
         return (newState, damped, netAero);
     }
