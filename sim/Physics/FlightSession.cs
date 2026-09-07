@@ -16,6 +16,8 @@ namespace Periapsis.Sim.Physics;
 /// </summary>
 public sealed class FlightSession
 {
+    private static bool _loggedCoupledTorque;
+
     private FlightSession(
         FlightMode mode,
         RailsVessel? rails,
@@ -726,7 +728,23 @@ public sealed class FlightSession
 
                         // Plan 029 coupling terms: off-CoM translation creates torque, and
                         // torque thrusters create residual translation. Both are body-frame.
+                        // Include coupled torque in the captured RCS torque so the overlay
+                        // shows the full picture (previously the coupled torque was invisible).
                         controlTorque = controlTorque + translation.CoupledTorque;
+                        rcsTorque_Captured = rcsTorque_Captured + translation.CoupledTorque;
+
+                        // Diagnostic: log once if coupled torque is unexpectedly non-zero.
+                        if (translation.CoupledTorque.SqrMagnitude > 1e-6 && !_loggedCoupledTorque)
+                        {
+                            var cmd = new Vec3(c.TranslateRight, c.TranslateUp, c.TranslateForward);
+                            System.Console.WriteLine(
+                                $"[RCS coupling] cmd=({cmd.X:F3},{cmd.Y:F3},{cmd.Z:F3}) " +
+                                $"coupledTorque=({translation.CoupledTorque.X:F2},{translation.CoupledTorque.Y:F2},{translation.CoupledTorque.Z:F2}) " +
+                                $"omega=({currentAttitude.AngularVelocity.X:F3},{currentAttitude.AngularVelocity.Y:F3},{currentAttitude.AngularVelocity.Z:F3}) " +
+                                $"rcsTorque=({result.RcsTorque.X:F2},{result.RcsTorque.Y:F2},{result.RcsTorque.Z:F2})");
+                            _loggedCoupledTorque = true;
+                        }
+
                         var residualWorldForce = currentAttitude.Orientation.Rotate(result.ResidualTranslationForce);
 
                         // Torque and translation share the same RCS parts. Sum the mass flows
