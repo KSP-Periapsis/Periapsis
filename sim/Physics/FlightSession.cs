@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Physics;
 public sealed class FlightSession
 {
     private static bool _loggedCoupledTorque;
+    private static bool _loggedRcsBraking;
 
     private FlightSession(
         FlightMode mode,
@@ -771,6 +772,24 @@ public sealed class FlightSession
                         if (phys.Mass > 0)
                             rcsTranslationAccel = translation.WorldForce / phys.Mass;
                     }
+                }
+
+                // Diagnostic: log once when RCS is on, craft is rotating, but no player input.
+                // This catches the "braking to zero" bug — if controlTorque is non-zero here,
+                // something is applying unwanted torque.
+                if (controls is { } diag && rcsEnabled && !_loggedRcsBraking
+                    && currentAttitude.AngularVelocity.SqrMagnitude > 0.01
+                    && diag.PitchRate == 0 && diag.YawRate == 0 && diag.RollRate == 0
+                    && diag.TranslateRight == 0 && diag.TranslateUp == 0 && diag.TranslateForward == 0)
+                {
+                    System.Console.WriteLine(
+                        $"[RCS braking] torque=({controlTorque.X:F4},{controlTorque.Y:F4},{controlTorque.Z:F4}) " +
+                        $"omega=({currentAttitude.AngularVelocity.X:F3},{currentAttitude.AngularVelocity.Y:F3},{currentAttitude.AngularVelocity.Z:F3}) " +
+                        $"rw=({lastReactionWheelTorqueBodyFrame.X:F2},{lastReactionWheelTorqueBodyFrame.Y:F2},{lastReactionWheelTorqueBodyFrame.Z:F2}) " +
+                        $"gimbal=({lastGimbalTorqueBodyFrame.X:F2},{lastGimbalTorqueBodyFrame.Y:F2},{lastGimbalTorqueBodyFrame.Z:F2}) " +
+                        $"rcs=({lastRcsTorqueBodyFrame.X:F2},{lastRcsTorqueBodyFrame.Y:F2},{lastRcsTorqueBodyFrame.Z:F2}) " +
+                        $"stabilityAssist={stabilityAssist}");
+                    _loggedRcsBraking = true;
                 }
 
                 Aero.VesselAeroResult aeroBreakdown;
