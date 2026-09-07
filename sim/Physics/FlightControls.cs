@@ -615,22 +615,36 @@ public readonly record struct FlightControls(
         if (gimbalCapacity.Y > 0)
             gimbalYawRadians = armSign * (gimbal.Y / gimbalCapacity.Y) * maxGimbalCone;
 
-        // Wheels take the remainder — including all of roll, which the gimbal never contributes to.
+        // Blending after gimbal (plan 029): when RCS is enabled and has capacity, it takes
+        // the remainder before wheels — matching the original game where RCS fires for player
+        // input and wheels are reserved for SAS damping. When RCS is off or has no thrusters,
+        // wheels take the remainder as before.
         var afterGimbal = demand - gimbal;
-        var rw = new Vec3(
-            ClampSymmetric(afterGimbal.X, reactionWheelTorque.Pitch),
-            ClampSymmetric(afterGimbal.Y, reactionWheelTorque.Yaw),
-            ClampSymmetric(afterGimbal.Z, reactionWheelTorque.Roll));
+        Vec3 rw;
+        Vec3 rcs;
 
-        var shortfallAfterGimbal = afterGimbal - rw;
-
-        // RCS last — costs propellant. rcsCapacity, totalRcsThrust, ispWeightedThrust and
-        // resourceName were computed above (docs/plans/026 Block 1), ahead of the attitude-hold
-        // block, so this step and that one read the same figures.
-        var rcs = new Vec3(
-            ClampSymmetric(shortfallAfterGimbal.X, rcsCapacity.X),
-            ClampSymmetric(shortfallAfterGimbal.Y, rcsCapacity.Y),
-            ClampSymmetric(shortfallAfterGimbal.Z, rcsCapacity.Z));
+        if (rcsEnabled && rcsThrusters is { Count: > 0 } && rcsCapacity.SqrMagnitude > 0)
+        {
+            // RCS before wheels: RCS handles the post-gimbal shortfall, wheels idle.
+            rcs = new Vec3(
+                ClampSymmetric(afterGimbal.X, rcsCapacity.X),
+                ClampSymmetric(afterGimbal.Y, rcsCapacity.Y),
+                ClampSymmetric(afterGimbal.Z, rcsCapacity.Z));
+            var afterRcs = afterGimbal - rcs;
+            rw = new Vec3(
+                ClampSymmetric(afterRcs.X, reactionWheelTorque.Pitch),
+                ClampSymmetric(afterRcs.Y, reactionWheelTorque.Yaw),
+                ClampSymmetric(afterRcs.Z, reactionWheelTorque.Roll));
+        }
+        else
+        {
+            // RCS off: wheels take the remainder, RCS idle.
+            rw = new Vec3(
+                ClampSymmetric(afterGimbal.X, reactionWheelTorque.Pitch),
+                ClampSymmetric(afterGimbal.Y, reactionWheelTorque.Yaw),
+                ClampSymmetric(afterGimbal.Z, reactionWheelTorque.Roll));
+            rcs = Vec3.Zero;
+        }
 
         // Aggregate duty cycle across the three axes, for the propellant cost of the RCS share.
         var capacitySum = rcsCapacity.X + rcsCapacity.Y + rcsCapacity.Z;

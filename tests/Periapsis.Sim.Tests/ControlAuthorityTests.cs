@@ -118,13 +118,28 @@ public sealed class ControlAuthorityTests
     }
 
     [Fact]
-    public void Wheels_are_used_before_rcs_so_small_corrections_are_free()
+    public void Rcs_is_used_before_wheels_when_rcs_is_enabled()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(1e6, 1e6, 1e6);
 
-        // Wheels alone cover the whole demand, so RCS should stay dry.
+        // With RCS enabled, RCS fires first and wheels stay idle — matching the original
+        // game where RCS handles player input and wheels are reserved for SAS damping.
         var result = FlightControls.ControlTorque(
             RollCommand(0.01), AtRest, 1000, wheels, FourBlocks(), rcsEnabled: true);
+
+        Assert.True(result.Torque.Magnitude > 0);
+        Assert.True(result.RcsPropellantMassFlowKgPerSec > 0, "RCS should fire when enabled");
+        Assert.Equal(0, result.ReactionWheelTorque.Magnitude, 6);
+    }
+
+    [Fact]
+    public void Wheels_are_used_when_rcs_is_disabled()
+    {
+        var wheels = new ReactionWheelData.TorquePerAxis(1e6, 1e6, 1e6);
+
+        // With RCS disabled, wheels take the demand as before.
+        var result = FlightControls.ControlTorque(
+            RollCommand(0.01), AtRest, 1000, wheels, FourBlocks(), rcsEnabled: false);
 
         Assert.True(result.Torque.Magnitude > 0);
         Assert.Equal(0, result.RcsPropellantMassFlowKgPerSec);
