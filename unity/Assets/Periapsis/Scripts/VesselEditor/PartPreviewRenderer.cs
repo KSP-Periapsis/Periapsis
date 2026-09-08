@@ -1,3 +1,6 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -28,8 +31,10 @@ namespace Periapsis.UnityIntegration
     ///
     /// Results are cached in a static <see cref="ConcurrentDictionary{TKey,TValue}"/> keyed
     /// by part name (in-memory, so re-opening the catalogue within the same Editor session is
-    /// free), and also on disk under <c>PreviewCache/&lt;partName&gt;.png</c> next to the Unity
-    /// project — that PNG write already existed (originally added "for debugging"), but nothing
+    /// free), and also on disk as a PNG under the derived-cache root's <c>previews/</c> folder,
+    /// resolved through <c>CacheLayout</c> (it used to sit in <c>PreviewCache/</c> beside the Unity
+    /// project; plan 030 moved it, to keep rendered game content out of the repository tree)
+    /// — that PNG write already existed (originally added "for debugging"), but nothing
     /// read it back; a session restart re-rendered every part from its mesh from scratch every
     /// time. <see cref="RenderPreview"/> now checks that file before doing any of the expensive
     /// clone/camera/render work, so only a part's *first* render (ever, across sessions) pays the

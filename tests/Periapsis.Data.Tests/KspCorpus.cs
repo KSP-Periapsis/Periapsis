@@ -21,6 +21,30 @@ public static class KspCorpus
     /// <summary>The install's <c>KSP_x64_Data</c> directory, or <c>null</c> when no install is present.</summary>
     public static string? KspDataDirectory => Located.Value;
 
+    /// <summary>
+    /// The install root — the directory holding <c>GameData</c>, <c>Physics.cfg</c> and friends — or
+    /// <c>null</c> when no install is present.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Qualify"/> accepts either an install root containing <c>KSP_x64_Data</c> or a
+    /// <c>KSP_x64_Data</c> directory given directly, so this steps up one level only in the first
+    /// case rather than assuming a fixed shape.
+    /// </remarks>
+    public static string? InstallRoot
+    {
+        get
+        {
+            var data = Located.Value;
+            if (data == null)
+                return null;
+
+            var name = new DirectoryInfo(data).Name;
+            return string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetDirectoryName(data)
+                : data;
+        }
+    }
+
     private static string? Locate()
     {
         var fromEnv = Environment.GetEnvironmentVariable(InstallEnvironmentVariable);

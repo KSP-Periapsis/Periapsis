@@ -46,11 +46,11 @@ A free-play session can:
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **done** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | **done** |
 | F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **done** |
-| — | Stock µ, full flow, joints, Unity presentation, career, science, missions | After free-play sandbox | **after** → see `UNITY.md` |
+| — | Stock µ, full flow, joints, Unity presentation, career, science, missions | After free-play sandbox | **after** → see `docs/plans/UNITY.md` |
 
 **Sandbox free-play complete (F1–F5).**
 
-**Next track:** Unity integration & content root — **`UNITY.md`** (read install in place; no wholesale copy).
+**Next track:** Unity integration & content root — **`docs/plans/UNITY.md`** (read install in place; no wholesale copy).
 
 Definition of done check:
 
@@ -68,7 +68,7 @@ Definition of done check:
 
 Demo bodies/parts/craft/resources, wet inventory, thruster MODULE, flowMode subset, staging bookkeeping, dual-mode flight, atmo/drag/thermal CLI, impulsive Δv, Hohmann, multi-vessel dock/undock, SOI body-change print, FLIGHTSTATE save/load, patch needs/forbids, mesh extract, Validate, surface spawn, rails warp, decouple, multi-body layout, session status.
 
-**Tests:** see latest `STATUS.md`.
+**Tests:** run `dotnet test Periapsis.sln`.
 
 Headless is a free-play **tool** (flags only). No mission content.
 

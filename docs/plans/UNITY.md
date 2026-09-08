@@ -4,8 +4,8 @@
 work continued **after** this plan in `docs/plans/004`–`009` (solar lighting, scaled-space normal maps,
 async loading scene, real per-body elevation/quadsphere terrain, bicubic terrain filtering, terrain
 colour + water shader) and `docs/plans/007` (walking surface character) — none of that is tracked in this
-file's own status table below; check those plans and `STATUS.md`'s latest entry instead.  
-**Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `SANDBOX.md` (free-play complete).
+file's own status table below; check those plans and `docs/00-project-plan.md` instead.  
+**Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `docs/plans/SANDBOX.md` (free-play complete).
 
 ## Product model
 
@@ -36,7 +36,7 @@ Demo / free-play content works **without** an install (already true).
 | F4 | Multi-body free flight (moon SOI) | **done** |
 | F5 | Session status telemetry | **done** |
 
-See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
+See `docs/plans/SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 
 ### Unity & stock-in-place (this plan)
 
@@ -68,7 +68,7 @@ See `SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 
 ### U0 — Policy (docs)
 
-- [x] `UNITY.md` plan  
+- [x] `docs/plans/UNITY.md` plan  
 - [x] ADR-015 content root  
 
 ### U1 — Content root service **[done]**
@@ -108,7 +108,7 @@ Engine-agnostic (lives in `data/Content/` — **not** Unity-required):
 - [x] `PartRegistry` MonoBehaviour: caches loaded parts, handles load/unload.
 - [x] `PartDemoBootstrap`: demo script for testing part load.
 - [x] Uses existing `data/` loaders (MuMeshExtractor, PartCatalogue, ConfigParser).
-- [x] **Textures now load too** (closed the U4 gap, see `STATUS.md`): `TextureLoader` (PNG/TGA via
+- [x] **Textures now load too** (closed the U4 gap): `TextureLoader` (PNG/TGA via
       `ImageConversion.LoadImage`, DDS skipped with a warning) + `MaterialBuilder` (binds `_MainTex`,
       magenta fallback for unsupported/missing textures) — parts render with their real textures, not gray.
 

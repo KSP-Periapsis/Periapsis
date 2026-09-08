@@ -194,7 +194,7 @@ exists:
 - **Persistence.** The character's position is not saved to `FLIGHTSTATE` (`sim/Save/FlightSave.cs`) or
   anything else. Leaving Surface mode forgets where the character was standing.
 - **Any inventory, EVA report, science, or other Kerbal-specific gameplay system.** This is locomotion
-  only — pure sandbox, consistent with `SANDBOX.md`'s existing "no missions/career/science" boundary,
+  only — pure sandbox, consistent with `docs/plans/SANDBOX.md`'s existing "no missions/career/science" boundary,
   which this plan does not reopen or violate; it adds a new *kind* of free-play object, not a new
   game-progression system.
 

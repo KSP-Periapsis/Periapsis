@@ -129,7 +129,7 @@ it directly to `Session.Step` ensures 1 real second = 1 sim second (when
 ## Scope
 
 **Demo free-play + path picker (U3) + stock part loader (U4) + texture loading.**
-See `NEXT.md` for the roadmap.
+Roadmap: `docs/00-project-plan.md` for the standing plan, `docs/plans/` for per-feature plans.
 
 ## Stock part loader (U4)
 

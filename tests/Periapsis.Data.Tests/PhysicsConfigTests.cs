@@ -12,17 +12,27 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public class PhysicsConfigTests
 {
-    // Reference install path — machine-local, read-only corpus (never modified by this project).
-    private const string PhysicsCfgPath =
-        @"C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program\Physics.cfg";
+    // Resolved through KspCorpus, never hardcoded (CLAUDE.md): PERIAPSIS_KSP_INSTALL when set,
+    // otherwise discovered by walking up from the test binary. The previous version of this file
+    // hardcoded an absolute path containing one developer's user name, so this test silently skipped
+    // for everyone else — and would have skipped here too the moment the install moved.
+    private static string? PhysicsCfgPath
+    {
+        get
+        {
+            var root = KspCorpus.InstallRoot;
+            return root == null ? null : Path.Combine(root, "Physics.cfg");
+        }
+    }
 
     [Fact]
     public void ParseFile_real_PhysicsCfg_has_all_scalars_and_curves_with_zero_failures()
     {
-        if (!File.Exists(PhysicsCfgPath))
+        var physicsCfgPath = PhysicsCfgPath;
+        if (physicsCfgPath == null || !File.Exists(physicsCfgPath))
             return; // Reference install not present in this environment; nothing to validate.
 
-        var config = PhysicsConfig.ParseFile(PhysicsCfgPath);
+        var config = PhysicsConfig.ParseFile(physicsCfgPath);
 
         // §1.4.1 aerodynamic force scalars — exact values transcribed from the reference file.
         Assert.Equal(8, config.DragMultiplier);

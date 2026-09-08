@@ -4,7 +4,7 @@ Clean-room **format loaders** (config container, textures, `.mu`). No engine typ
 
 ## Content roots (U1)
 
-`Content/` — engine-agnostic **content root** service (no Unity references). Policy: ADR-015 / `UNITY.md`.
+`Content/` — engine-agnostic **content root** service (no Unity references). Policy: ADR-015 / `docs/plans/UNITY.md`.
 
 | Type | Role |
 |---|---|

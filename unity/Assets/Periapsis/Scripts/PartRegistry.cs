@@ -1,3 +1,6 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
 using UnityEngine;
 using System.Collections.Generic;
 using System.Linq;
@@ -115,7 +118,11 @@ namespace Periapsis.UnityIntegration
                 var loaded = PartLoader.LoadPart(partName, _gameDataPath);
                 if (loaded?.GameObject == null)
                 {
-                    Debug.LogWarning($"[PartRegistry] PartLoader.LoadPart returned null for '{partName}'");
+                    // Info, not a warning: PartLoader has already logged the specific reason
+                    // (missing model reference, model file not found, …) and the stack trace
+                    // shows this call site. Warning twice for one failure tripled the console
+                    // noise from the parts that currently fail to resolve a model.
+                    Debug.Log($"[PartRegistry] LoadPart returned null for '{partName}' — see the preceding warning for the reason");
                     return null;
                 }
                 loaded.GameObject.SetActive(false);

@@ -35,8 +35,8 @@ TagManager:
   - 
   - 
   - 
-  - 
-  - 
+  - Navball
+  - PartPreview
   m_SortingLayers:
   - name: Default
     uniqueID: 0

@@ -381,7 +381,7 @@ inside Unity `SerializedFile` assets under `KSP_x64_Data/`:
 **Update:** pixel data extraction is no longer blocked — docs/14 §7.3–§7.4 now specify and
 corpus-validate `Texture2D`'s field layout and the `.resS`/`.resource` read, at zero anomalies.
 Implementing the reader/decoder and wiring it into `BodyRenderer` is real work, not a spec gap —
-see `PLANETARY-DATA.md` Part 1 for the task breakdown (this doc's procedural-texture fallback,
+see `docs/plans/PLANETARY-DATA.md` Part 1 for the task breakdown (this doc's procedural-texture fallback,
 item 2 below, is what's currently wired up while that work is pending).
 1. A `SerializedFile` Texture2D reader (extends the `assetprobe` tool from docs/assetprobe/)
 2. Fall back to procedural textures (solid colours, noise) for the initial demo — **current state**

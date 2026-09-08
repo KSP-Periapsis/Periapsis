@@ -1,3 +1,6 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Sim.Bodies;

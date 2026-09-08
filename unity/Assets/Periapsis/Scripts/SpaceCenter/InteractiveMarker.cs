@@ -191,7 +191,7 @@ namespace Periapsis.UnityIntegration
             _label.text = labelText;
             _label.fontSize = labelFontSize;
             _label.alignment = TextAlignmentOptions.Center;
-            _label.enableWordWrapping = false;
+            _label.textWrappingMode = TextWrappingModes.NoWrap;
             _label.overflowMode = TextOverflowModes.Overflow;
             _label.rectTransform.sizeDelta = new Vector2(40f, 8f);
             _label.color = Color.white;

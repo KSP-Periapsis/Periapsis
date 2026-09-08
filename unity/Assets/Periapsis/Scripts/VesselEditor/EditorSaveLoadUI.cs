@@ -283,7 +283,7 @@ namespace Periapsis.UnityIntegration
             _errorText.color = new Color(1f, 0.4f, 0.4f, 1f);
             _errorText.alignment = TextAlignmentOptions.TopLeft;
             _errorText.raycastTarget = false;
-            _errorText.enableWordWrapping = true;
+            _errorText.textWrappingMode = TextWrappingModes.Normal;
             // Bottom strip of the panel, stretched horizontally — anchorMin/anchorMax already
             // pin this to the panel's bottom edge (y=0 in this anchor frame), so anchoredPosition
             // stays at the origin; sizeDelta.y is the only thing giving it height (extending

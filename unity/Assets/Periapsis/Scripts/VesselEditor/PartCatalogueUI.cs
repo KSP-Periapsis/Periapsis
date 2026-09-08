@@ -727,7 +727,7 @@ namespace Periapsis.UnityIntegration
                 tmpText.fontSize = 16;
                 tmpText.color = Color.white;
                 tmpText.alignment = TextAlignmentOptions.Top;
-                tmpText.enableWordWrapping = true;
+                tmpText.textWrappingMode = TextWrappingModes.Normal;
                 tmpText.overflowMode = TextOverflowModes.Truncate;
                 tmpText.raycastTarget = false;
             }

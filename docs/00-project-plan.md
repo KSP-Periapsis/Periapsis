@@ -105,7 +105,7 @@ intent and not licence.
 
 - [ ] Game refuses to start without a user-supplied path to an original-game install. **Design evolved,
       not merely unimplemented**: the product repo deliberately offers a "demo only" bypass (synthetic
-      content, no install needed) alongside the install path, per `SANDBOX.md`'s free-play-without-install
+      content, no install needed) alongside the install path, per `docs/plans/SANDBOX.md`'s free-play-without-install
       goal — a discrete product decision, not an oversight.
 - [x] First-run flow locates the install, validates it, reports what was found. **Confirmed in the product
       repo** — `PathPickerUI` (browse/validate/save/skip-to-demo-only), `ContentRootService`, and
@@ -435,8 +435,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       properties `_Opacity` / `_TemperatureColor` / `_BurnColor` / `_UnderwaterFogFactor` called out: `10` §1.4.
 - [x] Verify UV vertical orientation against mesh data **before** building on it (`03` §4, `10` P1). **De
       facto settled**: real stock parts render correctly-oriented (not mirrored/flipped) with real textures
-      in `PartsViewer`/`FreePlay` (confirmed in the product repo, `STATUS.md`'s "Texture Loading" /
-      "Textured Parts in FreePlay" entries) — not a dedicated falsification test document, but the
+      in `PartsViewer`/`FreePlay` (confirmed in the product repo; the contemporaneous report was in a
+      `STATUS.md` since removed as stale — see the git log for it) — not a dedicated falsification test document, but the
       practical question P1 asked is answered by working output.
 - [ ] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
       `Emissive/Specular`. **Not yet** — `MaterialBuilder.cs` currently builds a generic Unity material
@@ -538,7 +538,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced — **confirmed zero `UnityEngine` references under `sim/` in the product repo, though not yet CI-enforced** |
 | Provenance challenge | low-but-severe | §1.3 discipline; documented derivation in every spec |
 | Behavioural observations not yet **run** (§6 method exists) | medium | Execute `observations/QUEUE.md` P0 items; blocks attachRules / flowMode / stock aero claims |
-| **This plan drifts from the product repo's actual implementation state** if not refreshed alongside it | medium, recurring | As of 2026-08-16: `sim/` (14 subsystems), `tools/Headless` (full rails+physics CLI — staging, docking, multi-body SOI, warp, save/load), and `unity/` (real part rendering, quadsphere terrain, walking character) are all substantially ahead of what this document tracked before this pass. Re-check against the product repo's own `README.md`/`STATUS.md`/git log before relying on a stale checkbox here for anything implementation-related |
+| **This plan drifts from the product repo's actual implementation state** if not refreshed alongside it | medium, recurring | As of 2026-08-16: `sim/` (14 subsystems), `tools/Headless` (full rails+physics CLI — staging, docking, multi-body SOI, warp, save/load), and `unity/` (real part rendering, quadsphere terrain, walking character) are all substantially ahead of what this document tracked before this pass. Re-check against the product repo's own `README.md`, `docs/plans/`, and the git log before relying on a stale checkbox here for anything implementation-related |
 
 ---
 
