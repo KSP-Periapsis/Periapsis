@@ -1,11 +1,17 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.UI;
+using Periapsis.Data.Cache;
+using Periapsis.Data.Parts;
+// System.Diagnostics is needed for Stopwatch, which collides with UnityEngine.Debug.
+// Alias rather than dropping the using: every Debug call in this file is a Unity log.
+using Debug = UnityEngine.Debug;
 
 namespace Periapsis.UnityIntegration
 {
@@ -18,11 +24,34 @@ namespace Periapsis.UnityIntegration
         private Image _progressBarFill;
         private TextMeshProUGUI _statusText;
         private TextMeshProUGUI _percentText;
+        private TextMeshProUGUI _runMessageText;
         private float _lastPercent = -1f;
         private string _lastStatus = null;
 
         private int _textureCount;
         private bool _started;
+
+        /// <summary>
+        /// Max number of tasks to maintain in flight during parallel phases.
+        /// Defaults from Environment.ProcessorCount, clamped to reasonable range.
+        /// </summary>
+        private int _maxInFlightDegree = -1;
+
+        /// <summary>
+        /// Tracks the overall progress bar position (0 to 1) across all phases.
+        /// </summary>
+        private float _currentProgress = 0f;
+
+        /// <summary>
+        /// Defines the phases and their weights in the overall progress bar.
+        /// Each phase reports 0-1 completion within its allocated bar segment.
+        /// </summary>
+        private List<PhaseInfo> _phases;
+
+        /// <summary>
+        /// The index of the currently active phase, for mapping phase-local progress to bar position.
+        /// </summary>
+        private int _currentPhaseIndex = 0;
 
         #region MonoBehaviour lifecycle
 
@@ -33,6 +62,14 @@ namespace Periapsis.UnityIntegration
             // Read install root directly from ContentRootService singleton.
             // It should exist (created by SceneBuilder for LoadingScene).
             var svc = ContentRootService.Instance;
+
+            // Defensive: the service resolves its roots in Awake(), which Unity runs before any
+            // Start(), so they should already be populated. Ask anyway — the call is idempotent,
+            // and routing to PathPicker for a configured install is a much worse failure than a
+            // redundant check.
+            if (svc != null)
+                svc.EnsureInitialized();
+
             if (svc == null || string.IsNullOrEmpty(svc.Roots?.InstallRoot))
             {
                 // No install path — route to PathPicker for setup.
@@ -50,82 +87,595 @@ namespace Periapsis.UnityIntegration
             if (_started) return;
             _started = true;
 
-            UpdateProgress(0f, "Preparing…");
+            // Clamp max-in-flight degree to reasonable range (2 to processor count).
+            _maxInFlightDegree = Mathf.Max(2, Mathf.Min(Environment.ProcessorCount, 32));
+            Debug.Log($"[Loading] Parallel degree: {_maxInFlightDegree} (ProcessorCount={Environment.ProcessorCount})");
+
+            // Initialize the phase model: each phase with its weight on the bar.
+            // Weights must sum to 1.0; each phase reports 0-1 completion within its segment.
+            _phases = new List<PhaseInfo>
+            {
+                // Weights are apportioned from a MEASURED warm run, not guessed: index 163ms,
+                // decode 840ms, apply 424ms, warming 344ms, construction 9232ms. Construction
+                // dominates a warm load, and the preview phase is 516 offscreen camera passes,
+                // so those two carry most of the bar. Previews' share is provisional until its
+                // duration is measured — tune it once, from a real run.
+                //
+                // A static apportionment cannot be right for both a cold and a warm run: cold
+                // decode is ~68s and warm decode is under 1s. Driving weights from the previous
+                // run's measured durations is the proper fix and is a recorded follow-up.
+                new PhaseInfo { Name = "Preparing", Weight = 0.02f },      // 0-2%
+                new PhaseInfo { Name = "Index", Weight = 0.03f },          // 2-5%
+                new PhaseInfo { Name = "Decoding", Weight = 0.15f },       // 5-20%
+                new PhaseInfo { Name = "Applying", Weight = 0.05f },       // 20-25%
+                new PhaseInfo { Name = "Warming", Weight = 0.05f },        // 25-30% (worker phase, parallel)
+                new PhaseInfo { Name = "Constructing", Weight = 0.35f },   // 30-65% (main-thread, dominates warm)
+                new PhaseInfo { Name = "Previews", Weight = 0.30f },       // 65-95% (516 camera passes)
+                new PhaseInfo { Name = "Navball", Weight = 0.03f },        // 95-98%
+                new PhaseInfo { Name = "Finishing", Weight = 0.02f },      // 98-100%
+            };
+            _currentPhaseIndex = 0;
+
+            UpdatePhaseProgress(0f, "Preparing…");
 
             // Ensure the catalogue is built exactly once (EnsureCatalog is a no-op if already loaded).
             var contentService = ContentRootService.Instance;
             if (contentService?.Roots?.InstallRoot != null)
                 BodyTextureLoader.EnsureCatalog(contentService.Roots.InstallRoot);
 
+            // Create PartRegistry early, mark DontDestroyOnLoad, set GameData path
+            var registry = CreatePartRegistry(installRoot);
+
+            // Compute fingerprint and classify the run
+            var fingerprint = ComputeAndClassifyRun(contentService?.Roots?.InstallRoot);
+
+            // Set the run message once, before the long phases begin
+            SetRunMessage(fingerprint.classification);
+
             var textureNames = CollectTextureNames();
             _textureCount = textureNames.Count;
             Debug.Log($"[Loading] Found {_textureCount} textures to decode.");
 
-            if (_textureCount == 0)
+            // Launch index build phase, which chains to decode
+            StartCoroutine(RunIndexPhase(fingerprint, textureNames, registry));
+        }
+
+        /// <summary>
+        /// Creates and initializes a PartRegistry for the session.
+        /// Marks it DontDestroyOnLoad and sets the GameData path.
+        /// Returns the registry, or null if initialization fails.
+        /// </summary>
+        private PartRegistry CreatePartRegistry(string installRoot)
+        {
+            if (string.IsNullOrEmpty(installRoot))
+                return null;
+
+            var registry = new GameObject("PartRegistry").AddComponent<PartRegistry>();
+            DontDestroyOnLoad(registry.gameObject);
+            var gameDataPath = System.IO.Path.Combine(installRoot, "GameData");
+            registry.SetGameDataPath(gameDataPath);
+            Debug.Log($"[Loading] PartRegistry created and configured with GameData path: {gameDataPath}");
+            return registry;
+        }
+
+        /// <summary>
+        /// Computes install fingerprint and classifies the run.
+        /// Returns both the fingerprint and classification for player messaging.
+        /// </summary>
+        private (InstallFingerprint current, RunStatus classification) ComputeAndClassifyRun(string installRoot)
+        {
+            if (string.IsNullOrEmpty(installRoot))
+                return (null, null);
+
+            var gameDataPath = System.IO.Path.Combine(installRoot, "GameData");
+            var currentFingerprint = InstallFingerprint.ComputeFingerprint(gameDataPath);
+            Debug.Log($"[Loading] Fingerprint computed: hash={currentFingerprint.Hash.Substring(0, 8)}..., " +
+                      $"fileCount={currentFingerprint.FileCount}, status={currentFingerprint.Status}");
+
+            // Load stored fingerprint
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+            InstallFingerprint storedFingerprint = null;
+            if (cacheManager != null)
             {
-                Debug.LogWarning("[Loading] No textures found — skipping decode.");
-                StartCoroutine(ApplyPhase());
-                return;
+                try
+                {
+                    var fingerprintPath = cacheManager.GetCacheRootPath();
+                    var layout = new CacheLayout(new UnityCachePathProvider());
+                    var storedPath = layout.GetFingerprintPath();
+                    storedFingerprint = InstallFingerprint.LoadFromFile(storedPath);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Failed to load stored fingerprint: {ex.Message}");
+                }
             }
 
-            // Launch decoding batches via coroutine.
-            StartCoroutine(RunDecodingBatches(textureNames));
+            var classification = currentFingerprint.ClassifyRun(storedFingerprint);
+            Debug.Log($"[Loading] Run classification: {classification.Classification}, " +
+                      $"filesAdded={classification.FilesAdded}, filesRemoved={classification.FilesRemoved}");
+
+            return (currentFingerprint, classification);
         }
 
         #endregion
 
-        #region Batch decoding — fully coroutine-based
+        #region Index phase — parallel config index build
 
-        private IEnumerator RunDecodingBatches(List<string> textureNames)
+        /// <summary>
+        /// Build or load the persistent part config index.
+        /// On matching fingerprint, deserialize from disk (zero parses).
+        /// On mismatch or Indeterminate, build in memory (will not persist).
+        /// Chains to decoding phase when done.
+        /// </summary>
+        private IEnumerator RunIndexPhase((InstallFingerprint current, RunStatus classification) fingerprintInfo, List<string> textureNames, PartRegistry registry)
         {
-            const int BatchSize = 8;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+            var installRoot = ContentRootService.Instance?.Roots?.InstallRoot;
+            var gameDataPath = installRoot != null ? System.IO.Path.Combine(installRoot, "GameData") : null;
 
-            for (var i = 0; i < textureNames.Count; i += BatchSize)
+            _currentPhaseIndex = 1; // Index phase
+
+            PartConfigIndex index = null;
+            int parseCount = 0;
+
+            // Try to load from cache if fingerprint matches
+            if (fingerprintInfo.classification?.Classification == RunClassification.Warm &&
+                fingerprintInfo.current != null && cacheManager != null)
             {
-                var end = Math.Min(i + BatchSize, textureNames.Count);
-                var batch = textureNames.GetRange(i, end - i);
-
-                // Status update BEFORE launching so user sees what's happening.
-                var remaining = textureNames.Count - i;
-                UpdateProgress(0.1f, $"Decoding textures… ({remaining} remaining)");
-                Debug.Log($"[Loading] Decoding {batch.Count} textures");
-
-                var batchTasks = BodyTextureLoader.PreheatTextures(batch).ToList();
-
-                // Wait for this batch to finish (tasks started on ThreadPool).
-                yield return new WaitUntil(() => batchTasks.TrueForAll(t => t.IsCompleted || t.IsFaulted));
-
-                if (batchTasks.Any(t => t.Exception != null))
-                    Debug.LogWarning($"[Loading] Decode error: {batchTasks.First(t => t.Exception != null)?.Exception.Message}");
+                try
+                {
+                    UpdatePhaseProgressWithinPhase("Loading index…", 0, 1);
+                    var layout = new CacheLayout(new UnityCachePathProvider());
+                    var indexPath = layout.GetPartConfigIndexPath(fingerprintInfo.current.Hash);
+                    index = PartConfigIndex.LoadFromFile(indexPath, fingerprintInfo.current.Hash);
+                    if (index != null)
+                    {
+                        parseCount = 0; // Zero parses on warm load
+                        UpdatePhaseProgressWithinPhase("Loading index…", 1, 1);
+                        Debug.Log($"[Loading] Index loaded from cache: 0 parses, {index.KeySet.Count} parts found");
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Failed to load cached index: {ex.Message}");
+                    index = null;
+                }
             }
 
-            Debug.Log("[Loading] All textures decoded. Applying…");
-            yield return ApplyPhase();
+            // Build index if not loaded from cache
+            if (index == null && gameDataPath != null)
+            {
+                UpdatePhaseProgressWithinPhase("Building index…", 0, 1);
+
+                // Collect .cfg files
+                var cfgFiles = new List<string>();
+                try
+                {
+                    cfgFiles.AddRange(System.IO.Directory.EnumerateFiles(gameDataPath, "*.cfg", System.IO.SearchOption.AllDirectories));
+                }
+                catch
+                {
+                    // If enumeration fails, skip index building
+                }
+
+                if (cfgFiles.Count > 0)
+                {
+                    // Build index using parallel scheduler
+                    index = new PartConfigIndex();
+                    var completedCount = 0;
+
+                    yield return RunParallelPhase(
+                        cfgFiles,
+                        cfgPath => index.ParseFileAsync(cfgPath),
+                        (completed, total) =>
+                        {
+                            completedCount = completed;
+                            UpdatePhaseProgressWithinPhase($"Building index… ({completed}/{total})", completed, total);
+                        },
+                        onFaulted: ex =>
+                        {
+                            Debug.LogWarning($"[Loading] Index parse task failed: {ex?.InnerException?.Message}");
+                        }
+                    );
+
+                    parseCount = cfgFiles.Count;
+                    UpdatePhaseProgressWithinPhase("Building index…", 1, 1);
+                }
+                else
+                {
+                    index = new PartConfigIndex();
+                    UpdatePhaseProgressWithinPhase("Building index…", 1, 1);
+                }
+
+                // Persist index only if the run is not Indeterminate
+                if (fingerprintInfo.classification?.Classification != RunClassification.Indeterminate &&
+                    fingerprintInfo.current != null && cacheManager != null)
+                {
+                    try
+                    {
+                        var layout = new CacheLayout(new UnityCachePathProvider());
+                        var indexPath = layout.GetPartConfigIndexPath(fingerprintInfo.current.Hash);
+                        index.SaveToFile(indexPath, fingerprintInfo.current.Hash);
+                        Debug.Log($"[Loading] Index persisted: {indexPath}");
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[Loading] Failed to persist index: {ex.Message}");
+                    }
+                }
+            }
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Index phase complete: {parseCount} parses, {index?.KeySet.Count ?? 0} parts in {elapsed} ms");
+
+            // Hand index to PartLoader
+            if (index != null)
+            {
+                PartLoader.SetCachedIndex(index);
+            }
+
+            // Chain to decoding phase
+            if (_textureCount == 0)
+            {
+                Debug.LogWarning("[Loading] No textures found — skipping decode.");
+                yield return ApplyPhase(fingerprintInfo, registry);
+            }
+            else
+            {
+                yield return RunDecodingPhase(textureNames, fingerprintInfo, registry);
+            }
+        }
+
+        #endregion
+
+        #region Decoding phase — rolling scheduler
+
+        private IEnumerator RunDecodingPhase(List<string> textureNames, (InstallFingerprint current, RunStatus classification) fingerprintInfo, PartRegistry registry)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+            BodyTextureLoader.ResetCacheStats();
+
+            _currentPhaseIndex = 2; // Decoding phase
+            var completedCount = 0;
+            var faultedCount = 0;
+
+            // Use the generic parallel scheduler for texture decoding
+            yield return RunParallelPhase(
+                textureNames,
+                textureName => BodyTextureLoader.PreheatTextureAsync(textureName, cacheManager),
+                (completed, total) =>
+                {
+                    completedCount = completed;
+                    var remaining = total - completed;
+                    UpdatePhaseProgressWithinPhase($"Decoding textures… ({remaining} remaining)", completed, total);
+                },
+                onFaulted: ex =>
+                {
+                    faultedCount++;
+                    Debug.LogWarning($"[Loading] Decode task failed: {ex?.InnerException?.Message}");
+                }
+            );
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            var cacheHits = BodyTextureLoader.GetCacheHits();
+            var cacheTotal = BodyTextureLoader.GetCacheTotal();
+            Debug.Log($"[Loading] Decode complete: {completedCount} succeeded, {faultedCount} failed, " +
+                      $"{cacheHits}/{cacheTotal} cache hits in {elapsed} ms");
+
+            // Flush the manifest after all registrations
+            if (cacheManager != null)
+                cacheManager.FlushManifest();
+
+            yield return ApplyPhase(fingerprintInfo, registry);
         }
 
         #endregion
 
         #region Apply phase — main thread
 
-        private IEnumerator ApplyPhase()
+        private IEnumerator ApplyPhase((InstallFingerprint current, RunStatus classification) fingerprintInfo, PartRegistry registry)
         {
-            UpdateProgress(0.85f, "Applying textures…");
+            var stopwatch = Stopwatch.StartNew();
+
+            // Apply phase: main thread work on preheated textures
+            _currentPhaseIndex = 3; // Applying phase
+            UpdatePhaseProgressWithinPhase("Applying textures…", 0, 1);
             BodyTextureLoader.ApplyPreheatedTextures();
+            UpdatePhaseProgressWithinPhase("Applying textures…", 1, 1);
+            yield return null; // Let frame render
 
-            yield return new WaitForSeconds(0.3f);
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Apply phase complete in {stopwatch.ElapsedMilliseconds} ms");
 
-            UpdateProgress(0.9f, "Loading navball…");
+            // Part warming phase: pre-warm mesh/texture caches on worker threads
+            stopwatch.Restart();
+            yield return RunPartWarmingPhase(registry);
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Part warming phase complete in {stopwatch.ElapsedMilliseconds} ms");
+
+            // Part construction phase: build templates on main thread
+            stopwatch.Restart();
+            yield return RunPartConstructionPhase(registry);
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Part construction phase complete in {stopwatch.ElapsedMilliseconds} ms");
+
+            // Preview pre-render phase: render all previews at the shared size
+            stopwatch.Restart();
+            yield return RunPreviewPreRenderPhase(registry);
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Preview pre-render phase complete in {stopwatch.ElapsedMilliseconds} ms");
+
+            // Navball phase: parse the .mu file
+            stopwatch.Restart();
+            _currentPhaseIndex = 7; // Navball phase
+            UpdatePhaseProgressWithinPhase("Loading navball…", 0, 1);
             // Yield once so this status line actually paints: EnsureLoaded parses the .mu
             // synchronously and would otherwise block through the very frame meant to show it.
             yield return null;
             var installRoot = ContentRootService.Instance?.Roots?.InstallRoot;
             NavballAssets.EnsureLoaded(installRoot);
+            UpdatePhaseProgressWithinPhase("Loading navball…", 1, 1);
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Navball phase complete in {stopwatch.ElapsedMilliseconds} ms");
 
-            UpdateProgress(1f, "Launching…");
-            yield return new WaitForSeconds(0.5f);
+            // Final phase: handoff to WorldScene
+            _currentPhaseIndex = 8; // Finishing phase
+            UpdatePhaseProgressWithinPhase("Launching…", 0, 1);
+            yield return null;
 
+            // Save fingerprint only if the run was classified (not Indeterminate)
+            if (fingerprintInfo.classification?.Classification != RunClassification.Indeterminate &&
+                fingerprintInfo.current != null)
+            {
+                try
+                {
+                    var cacheManager = ContentRootService.Instance?.CacheManager;
+                    if (cacheManager != null)
+                    {
+                        var layout = new CacheLayout(new UnityCachePathProvider());
+                        var fingerprintPath = layout.GetFingerprintPath();
+                        fingerprintInfo.current.SaveToFile(fingerprintPath);
+                        Debug.Log($"[Loading] Fingerprint saved: {fingerprintPath}");
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Failed to save fingerprint: {ex.Message}");
+                }
+            }
+
+            UpdatePhaseProgressWithinPhase("Launching…", 1, 1);
             EditorLaunchHandoff.RequestSpaceCenter();
             SceneManager.LoadScene("WorldScene");
+        }
+
+        #endregion
+
+        #region Part warming phase — worker threads for mesh/texture blob caching
+
+        /// <summary>
+        /// Pre-warm mesh and texture caches for all parts on worker threads.
+        /// Per part: resolve model path from index, ensure mesh and texture blobs exist on disk.
+        /// Nothing on these threads may touch UnityEngine types, including Debug.Log.
+        /// </summary>
+        private IEnumerator RunPartWarmingPhase(PartRegistry registry)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+            var index = PartLoader.GetCachedIndex();
+
+            _currentPhaseIndex = 4; // Warming phase
+            UpdatePhaseProgressWithinPhase("Warming part caches…", 0, 1);
+
+            if (registry == null || index == null || cacheManager == null)
+            {
+                Debug.LogWarning("[Loading] Registry, index, or cache manager not available — skipping part warming");
+                UpdatePhaseProgressWithinPhase("Warming part caches…", 1, 1);
+                yield break;
+            }
+
+            var partNames = new List<string>(index.KeySet);
+            var completedCount = 0;
+            var faultedCount = 0;
+            var failedParts = new List<string>();
+
+            // Use the generic parallel scheduler for warming work
+            yield return RunParallelPhase(
+                partNames,
+                partName =>
+                {
+                    return System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            PartLoader.WarmPartCaches(partName, registry.GameDataPath, cacheManager);
+                        }
+                        catch (System.Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[Loading] Part warming failed for {partName}: {ex.Message}");
+                            lock (failedParts)
+                            {
+                                failedParts.Add(partName);
+                            }
+                        }
+                    });
+                },
+                (completed, total) =>
+                {
+                    completedCount = completed;
+                    var remaining = total - completed;
+                    UpdatePhaseProgressWithinPhase($"Warming part caches… ({remaining} remaining)", completed, total);
+                },
+                onFaulted: ex =>
+                {
+                    faultedCount++;
+                }
+            );
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Part warming complete: {completedCount} succeeded, {failedParts.Count} failed in {elapsed} ms");
+            if (failedParts.Count > 0)
+                Debug.LogWarning($"[Loading] Failed parts: {string.Join(", ", failedParts)}");
+
+            // No manifest flush here — warming phase does not register any meshes.
+            // Manifest is flushed after construction phase when actual mesh blobs are written.
+
+            UpdatePhaseProgressWithinPhase("Warming part caches…", 1, 1);
+        }
+
+        #endregion
+
+        #region Part construction phase — main thread with per-frame millisecond budget
+
+        /// <summary>
+        /// Construct all part templates on the main thread with a per-frame millisecond budget.
+        /// Calls PartLoader.LoadPart for each part, accumulating templates in PartRegistry.
+        /// Per-part failures do not abort the phase; they are logged and skipped.
+        /// </summary>
+        private IEnumerator RunPartConstructionPhase(PartRegistry registry)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var index = PartLoader.GetCachedIndex();
+            const float MillisecondsPerFrame = 5f; // Budget per frame
+
+            _currentPhaseIndex = 5; // Constructing phase
+
+            if (registry == null || index == null)
+            {
+                Debug.LogWarning("[Loading] Registry or index not available — skipping part construction");
+                UpdatePhaseProgressWithinPhase("Constructing parts…", 0, 1);
+                UpdatePhaseProgressWithinPhase("Constructing parts…", 1, 1);
+                yield break;
+            }
+
+            var partNames = new List<string>(index.KeySet);
+            var completedCount = 0;
+            var failedParts = new List<string>();
+            var frameStopwatch = Stopwatch.StartNew();
+
+            foreach (var partName in partNames)
+            {
+                // Check per-frame budget
+                if (frameStopwatch.ElapsedMilliseconds > MillisecondsPerFrame)
+                {
+                    frameStopwatch.Restart();
+                    yield return null; // Let the frame render
+                }
+
+                try
+                {
+                    // Try to get prewarmed model to skip re-parsing
+                    var prewarmedModel = PartLoader.TakePrewarmedModel(partName);
+                    var instance = PartLoader.LoadPart(partName, registry.GameDataPath, prewarmedModel);
+                    if (instance != null)
+                    {
+                        // Keep the template inactive
+                        instance.GameObject.SetActive(false);
+                        registry.StoreTemplate(partName, instance);
+                        completedCount++;
+                    }
+                    else
+                    {
+                        failedParts.Add(partName);
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Part construction failed for {partName}: {ex.Message}");
+                    failedParts.Add(partName);
+                }
+
+                UpdatePhaseProgressWithinPhase($"Constructing parts… ({completedCount}/{partNames.Count})", completedCount, partNames.Count);
+            }
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Part construction complete: {completedCount}/{partNames.Count} succeeded in {elapsed} ms");
+            if (failedParts.Count > 0)
+                Debug.LogWarning($"[Loading] Failed parts: {string.Join(", ", failedParts)}");
+
+            // Clear prewarmed models to free memory
+            PartLoader.ClearPrewarmedModels();
+
+            // Flush the manifest after all mesh blobs are written to cache
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+            if (cacheManager != null)
+                cacheManager.FlushManifest();
+
+            UpdatePhaseProgressWithinPhase("Constructing parts…", partNames.Count, partNames.Count);
+        }
+
+        #endregion
+
+        #region Preview pre-render phase — main thread with per-frame millisecond budget
+
+        /// <summary>
+        /// Pre-render all part previews at the shared size, populating both the in-memory cache
+        /// and the on-disk PNGs under the cache root.
+        /// Strictly one render in flight, main thread, with per-frame millisecond budget.
+        /// Per-part failures (unsafe names, load failures) are caught and logged;
+        /// one failed part must not abort the entire phase.
+        /// </summary>
+        private IEnumerator RunPreviewPreRenderPhase(PartRegistry registry)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var index = PartLoader.GetCachedIndex();
+            const float MillisecondsPerFrame = 16f; // Budget per frame for preview rendering
+
+            _currentPhaseIndex = 6; // Previews phase
+
+            if (registry == null || index == null)
+            {
+                Debug.LogWarning("[Loading] Registry or index not available — skipping preview pre-render");
+                UpdatePhaseProgressWithinPhase("Rendering previews…", 0, 1);
+                UpdatePhaseProgressWithinPhase("Rendering previews…", 1, 1);
+                yield break;
+            }
+
+            var partNames = new List<string>(index.KeySet);
+            var completedCount = 0;
+            var failedParts = new List<string>();
+            var frameStopwatch = Stopwatch.StartNew();
+
+            foreach (var partName in partNames)
+            {
+                // Check per-frame budget
+                if (frameStopwatch.ElapsedMilliseconds > MillisecondsPerFrame)
+                {
+                    frameStopwatch.Restart();
+                    yield return null; // Let the frame render
+                }
+
+                try
+                {
+                    // Render the preview at the shared size
+                    var texture = PartPreviewRenderer.RenderPreview(partName, PartPreviewRenderer.PreviewSize);
+                    if (texture != null)
+                    {
+                        completedCount++;
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Preview pre-render failed for {partName}: {ex.Message}");
+                    failedParts.Add(partName);
+                }
+
+                UpdatePhaseProgressWithinPhase($"Rendering previews… ({completedCount}/{partNames.Count})", completedCount, partNames.Count);
+            }
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Preview pre-render complete: {completedCount}/{partNames.Count} succeeded in {elapsed} ms");
+            if (failedParts.Count > 0)
+                Debug.LogWarning($"[Loading] Failed preview renders: {string.Join(", ", failedParts)}");
+
+            UpdatePhaseProgressWithinPhase("Rendering previews…", partNames.Count, partNames.Count);
         }
 
         #endregion
@@ -164,10 +714,10 @@ namespace Periapsis.UnityIntegration
             containerRect.anchorMin = new Vector2(0.5f, 0.45f);
             containerRect.anchorMax = new Vector2(0.5f, 0.45f);
             containerRect.anchoredPosition = Vector2.zero;
-            containerRect.sizeDelta = new Vector2(600, 120);
+            containerRect.sizeDelta = new Vector2(600, 150);
             var containerLayout = containerGo.AddComponent<VerticalLayoutGroup>();
             containerLayout.padding = new RectOffset(40, 40, 20, 20);
-            containerLayout.spacing = 15;
+            containerLayout.spacing = 12;
             containerLayout.childForceExpandWidth = true;
 
             var bgGo = new GameObject("ProgressBarBg");
@@ -184,6 +734,18 @@ namespace Periapsis.UnityIntegration
             _progressBarFill = fillGo.AddComponent<UnityEngine.UI.Image>();
             _progressBarFill.color = new Color(0.2f, 0.8f, 0.3f, 1f);
             _progressBarFill.raycastTarget = false;
+
+            var runMessageGo = new GameObject("RunMessageText");
+            runMessageGo.transform.SetParent(containerGo.transform, false);
+            var runMessageRect = runMessageGo.AddComponent<UnityEngine.RectTransform>();
+            runMessageRect.sizeDelta = new Vector2(0, 20);
+            _runMessageText = runMessageGo.AddComponent<TextMeshProUGUI>();
+            _runMessageText.text = "";
+            _runMessageText.font = TMP_Settings.defaultFontAsset;
+            _runMessageText.fontSize = 11;
+            _runMessageText.alignment = TextAlignmentOptions.Center;
+            _runMessageText.color = new Color(0.6f, 0.7f, 0.6f);
+            _runMessageText.raycastTarget = false;
 
             var statusGo = new GameObject("StatusText");
             statusGo.transform.SetParent(containerGo.transform, false);
@@ -211,9 +773,21 @@ namespace Periapsis.UnityIntegration
             _percentText.raycastTarget = false;
         }
 
-        private void UpdateProgress(float pct, string stage)
+        /// <summary>
+        /// Updates the progress bar with an absolute bar percentage.
+        /// Used during initialization and non-phased operations.
+        /// The progress must never jump backwards; this method enforces monotonicity.
+        /// </summary>
+        private void UpdatePhaseProgress(float pct, string stage)
         {
             pct = Mathf.Clamp01(pct);
+
+            // Enforce monotonicity — never jump backwards
+            if (pct < _currentProgress)
+                pct = _currentProgress;
+
+            _currentProgress = pct;
+
             if (Mathf.Abs(pct - _lastPercent) < 0.001f && stage == _lastStatus) return;
             _lastPercent = pct;
             _lastStatus = stage;
@@ -223,9 +797,146 @@ namespace Periapsis.UnityIntegration
             _percentText.text = $"{Mathf.RoundToInt(pct * 100f)}%";
         }
 
+        /// <summary>
+        /// Updates progress within the current phase's allocated bar segment.
+        /// Converts phase-local 0-1 progress to absolute bar position based on phase weights.
+        /// </summary>
+        private void UpdatePhaseProgressWithinPhase(string stage, int completed, int total)
+        {
+            if (_currentPhaseIndex < 0 || _currentPhaseIndex >= _phases.Count)
+                return;
+
+            var phase = _phases[_currentPhaseIndex];
+
+            // Calculate the bar position for this phase
+            float phaseStart = 0f;
+            for (int i = 0; i < _currentPhaseIndex; i++)
+            {
+                phaseStart += _phases[i].Weight;
+            }
+
+            float phaseProgress = total > 0 ? (float)completed / total : 0f;
+            phaseProgress = Mathf.Clamp01(phaseProgress);
+
+            float barPosition = phaseStart + (phaseProgress * phase.Weight);
+            barPosition = Mathf.Clamp01(barPosition);
+
+            // Enforce monotonicity
+            if (barPosition < _currentProgress)
+                barPosition = _currentProgress;
+
+            _currentProgress = barPosition;
+
+            if (Mathf.Abs(barPosition - _lastPercent) < 0.001f && stage == _lastStatus) return;
+            _lastPercent = barPosition;
+            _lastStatus = stage;
+
+            _progressBarFill.rectTransform.anchorMax = new Vector2(barPosition, 1f);
+            _statusText.text = stage;
+            _percentText.text = $"{Mathf.RoundToInt(barPosition * 100f)}%";
+        }
+
+        /// <summary>
+        /// Sets the persistent run classification message, shown while waiting.
+        /// On Warm or Indeterminate runs, the message remains empty (no gap).
+        /// </summary>
+        private void SetRunMessage(RunStatus classification)
+        {
+            if (classification == null || classification.Classification == RunClassification.Indeterminate)
+            {
+                _runMessageText.text = "";
+                return;
+            }
+
+            if (classification.Classification == RunClassification.Warm)
+            {
+                _runMessageText.text = "";
+                return;
+            }
+
+            if (classification.Classification == RunClassification.Cold)
+            {
+                _runMessageText.text = "Parts are being prepared — this happens once";
+                return;
+            }
+
+            if (classification.Classification == RunClassification.Changed)
+            {
+                var added = classification.FilesAdded;
+                var removed = classification.FilesRemoved;
+                var net = added - removed;
+
+                string changeMsg;
+                if (net > 0)
+                    changeMsg = $"{net} new part{(net != 1 ? "s" : "")} found";
+                else if (net < 0)
+                    changeMsg = $"{-net} part{(net != -1 ? "s" : "")} removed";
+                else if (added > 0 || removed > 0)
+                    changeMsg = $"{added} part{(added != 1 ? "s" : "")} added and {removed} removed";
+                else
+                    changeMsg = "install changed";
+
+                _runMessageText.text = $"{changeMsg} — this start will be slow";
+                return;
+            }
+        }
+
         #endregion
 
         #region Helpers
+
+        /// <summary>
+        /// Generic parallel scheduler maintaining a fixed max-in-flight degree.
+        /// Given a list of work items and a task factory, processes items concurrently
+        /// with a configurable degree of parallelism. No group boundaries — freed slots
+        /// are refilled immediately. Faulted tasks are logged and counted but do not stall.
+        /// Invokes a progress callback after each task retirement with (completed, total).
+        /// </summary>
+        private IEnumerator RunParallelPhase<T>(
+            List<T> workItems,
+            System.Func<T, System.Threading.Tasks.Task> taskFactory,
+            System.Action<int, int> onProgress,
+            System.Action<System.Exception> onFaulted = null)
+        {
+            var inFlightTasks = new List<System.Threading.Tasks.Task>();
+            var completedCount = 0;
+            var workIndex = 0;
+
+            while (workIndex < workItems.Count || inFlightTasks.Count > 0)
+            {
+                // Retire completed or faulted tasks
+                for (int i = inFlightTasks.Count - 1; i >= 0; i--)
+                {
+                    var task = inFlightTasks[i];
+                    if (task.IsCompleted)
+                    {
+                        if (task.IsFaulted)
+                        {
+                            onFaulted?.Invoke(task.Exception);
+                        }
+                        else
+                        {
+                            completedCount++;
+                        }
+                        inFlightTasks.RemoveAt(i);
+                    }
+                }
+
+                // Launch new tasks to fill available slots
+                while (workIndex < workItems.Count && inFlightTasks.Count < _maxInFlightDegree)
+                {
+                    var workItem = workItems[workIndex];
+                    var task = taskFactory(workItem);
+                    inFlightTasks.Add(task);
+                    workIndex++;
+                }
+
+                // Report progress after each slot update
+                onProgress(completedCount, workItems.Count);
+
+                yield return null; // Let frame render
+            }
+        }
 
         private static List<string> CollectTextureNames()
         {
@@ -255,5 +966,14 @@ namespace Periapsis.UnityIntegration
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// Describes a phase in the loading pipeline: its name and weight as a fraction of the total bar.
+    /// </summary>
+    public struct PhaseInfo
+    {
+        public string Name;
+        public float Weight; // 0-1, should sum to 1.0 across all phases
     }
 }

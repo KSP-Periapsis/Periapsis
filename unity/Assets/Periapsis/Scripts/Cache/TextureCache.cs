@@ -4,13 +4,23 @@ using System.IO;
 namespace Periapsis.UnityIntegration.Cache
 {
     /// <summary>
-    /// Handles serialization and deserialization of Texture2D objects to PNG cache files.
+    /// DEPRECATED: Texture PNG cache. Retired in favor of DecodedTextureCache (Block 7).
+    ///
+    /// The PNG round-trip cache (EncodeToPNG + LoadImage) has been replaced with a raw-blob
+    /// cache that stores decoded RGBA32 data. This eliminates the decode cost on cache hits
+    /// and enables worker-thread reading of cached texture data.
+    ///
+    /// This class is kept for backward compatibility but should not be used for new code.
+    /// All part texture caching now goes through DecodedTextureCache.SaveTexture() and
+    /// DecodedTextureCache.LoadTexture() via TextureLoader.
     /// </summary>
     public static class TextureCache
     {
         /// <summary>
-        /// Saves a Texture2D to a PNG cache file.
+        /// DEPRECATED: Use DecodedTextureCache instead.
+        /// Saves a Texture2D to a PNG cache file (no longer used).
         /// </summary>
+        [System.Obsolete("Use DecodedTextureCache.SaveTexture instead")]
         public static bool SaveTexture(string cachePath, Texture2D texture)
         {
             if (texture == null || string.IsNullOrEmpty(cachePath))
@@ -41,8 +51,10 @@ namespace Periapsis.UnityIntegration.Cache
         }
 
         /// <summary>
-        /// Loads a Texture2D from a PNG cache file.
+        /// DEPRECATED: Use DecodedTextureCache instead.
+        /// Loads a Texture2D from a PNG cache file (no longer used).
         /// </summary>
+        [System.Obsolete("Use DecodedTextureCache.LoadTexture instead")]
         public static Texture2D LoadTexture(string cachePath)
         {
             if (string.IsNullOrEmpty(cachePath) || !File.Exists(cachePath))
@@ -61,7 +73,7 @@ namespace Periapsis.UnityIntegration.Cache
                 if (!texture.LoadImage(pngData))
                 {
                     Debug.LogError("[TextureCache] Failed to load PNG data");
-                    Object.Destroy(texture);
+                    UnityEngine.Object.Destroy(texture);
                     return null;
                 }
 

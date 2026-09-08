@@ -86,6 +86,18 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Store a pre-loaded part template (internal use by loader).
+        /// Called by the loading scene to cache constructed templates.
+        /// </summary>
+        public void StoreTemplate(string partName, PartInstance instance)
+        {
+            if (!string.IsNullOrEmpty(partName) && instance?.GameObject != null)
+            {
+                _templates[partName] = instance;
+            }
+        }
+
+        /// <summary>
         /// Instantiate a new clone from the template for <paramref name="partName"/>.
         /// The clone is active and parented to nothing (caller should reparent).
         /// Returns null when the part type is unknown or failed to load.
@@ -163,6 +175,28 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Destroy a clone **within the current frame**, for a caller that renders more than one
+        /// clone per frame.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="ReleaseClone"/> uses <c>Destroy</c>, which Unity defers to the end of the
+        /// frame. That is fine for callers that touch one clone per frame, and it is what the
+        /// catalogue UI relied on when it rendered a single preview per frame. The loader's preview
+        /// pre-render phase packs several renders into one frame under a millisecond budget, so a
+        /// deferred destroy leaves the previous clone alive — and still isolated on the preview
+        /// layer — while the next one renders, putting two parts in one thumbnail.
+        ///
+        /// Kept as a separate method rather than changing <see cref="ReleaseClone"/>: other callers
+        /// (the placement controller, the editor preview renderer) release clones while iterating
+        /// collections, where immediate destruction is the more dangerous choice.
+        /// </remarks>
+        public void ReleaseCloneImmediate(GameObject clone)
+        {
+            if (clone != null)
+                DestroyImmediate(clone);
+        }
+
+        /// <summary>
         /// Unload a specific part template by name.  Destroys the template GameObject.
         /// Existing clones are NOT affected (they are independent Instantiates).
         /// </summary>
@@ -205,6 +239,7 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Scan GameData for available parts and cache the list.
+        /// Uses the part config index if available; otherwise performs a full scan.
         /// Returns the count of available parts found.
         /// </summary>
         public int ScanAvailableParts()
@@ -222,6 +257,30 @@ namespace Periapsis.UnityIntegration
 
             if (!System.IO.Directory.Exists(_gameDataPath))
                 return 0;
+
+            // Try to use the cached index first (populated by loading scene or on-demand)
+            // The index has all part names keyed; we just need the key set.
+            // If not available, fall back to full scan.
+            var index = PartLoader.GetCachedIndex();
+            if (index != null)
+            {
+                _availableParts = new List<string>(index.KeySet);
+                Debug.Log($"[Periapsis] Found {_availableParts.Count} available parts from index");
+                return _availableParts.Count;
+            }
+
+            // Fallback: full scan (should rarely happen if index was built)
+            Debug.Log("[Periapsis] Index not available; performing full scan for available parts");
+            return ScanAvailablePartsFullScan();
+        }
+
+        /// <summary>
+        /// Performs a full scan of GameData for available parts (fallback when index is unavailable).
+        /// Quadratic in part count due to Contains checks, but only used when index is unavailable.
+        /// </summary>
+        private int ScanAvailablePartsFullScan()
+        {
+            _availableParts = new List<string>();
 
             foreach (var cfgPath in System.IO.Directory.EnumerateFiles(_gameDataPath, "*.cfg", System.IO.SearchOption.AllDirectories))
             {

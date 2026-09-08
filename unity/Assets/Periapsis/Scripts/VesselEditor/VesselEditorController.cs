@@ -113,6 +113,10 @@ namespace Periapsis.UnityIntegration
                         var gameDataPath = System.IO.Path.Combine(installRoot, "GameData");
                         registry.SetGameDataPath(gameDataPath);
                     }
+                    else
+                    {
+                        Debug.LogWarning("[VesselEditor] PartRegistry.Instance is null — part loading will fail");
+                    }
                 }
             }
 

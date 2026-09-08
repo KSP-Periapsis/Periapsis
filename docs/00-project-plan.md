@@ -393,6 +393,15 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       product repo**: `sim/Presentation/` (`RenderFrameSnapshot`, `SimPresentationAdapter`,
       `DemoFreePlaySession`), `unity/…/DisplayScale.cs` (1e-6 world-scale compression), `BodyRenderer.cs`
       (LOD-tiered textured/quadsphere body rendering).
+- [x] **Loader: derived-data cache and part pre-warm** (plan `030`, blocks 1-9). All expensive
+      conversion happens in the loading scene and is cached to disk under one product-named root
+      (`%LOCALAPPDATA%/Periapsis/Cache`), in a form a worker thread can read back. Measured on the
+      reference install: body-texture decode **72.0 s cold → 0.4-1.0 s warm** (30/30 blobs), part config
+      index **753 parses cold → 0 warm** (163 ms, 516 parts), 516 part templates warmed before hand-off
+      (`.mu` parse threaded, 344 ms; main-thread construction 9.2 s), catalogue previews pre-rendered.
+      The install is fingerprinted so the player is told when a slow start is due to changed parts.
+      Cache ~1.5 GB, accepted. **Open**: 24 of 516 parts fail model resolution (pre-existing, own plan);
+      settings cache panel moved to `032`.
 - [x]/[ ] Scene-graph construction from loaded `.mu` hierarchies. **Single part only.** `PartLoader`/
       `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
       renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts

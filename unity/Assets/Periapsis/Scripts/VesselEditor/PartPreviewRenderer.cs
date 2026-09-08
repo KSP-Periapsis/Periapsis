@@ -1,6 +1,10 @@
+using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Periapsis.Data.Cache;
+using Debug = UnityEngine.Debug;
 
 namespace Periapsis.UnityIntegration
 {
@@ -47,20 +51,30 @@ namespace Periapsis.UnityIntegration
         private const int PreviewLayer = 31;
 
         /// <summary>
+        /// Shared preview size constant used by the loader and the catalogue.
+        /// The loader pre-renders all previews at this size, and the catalogue requests them at this size.
+        /// This must be consistent to avoid the catalogue rejecting cached entries on size mismatch.
+        /// </summary>
+        public const int PreviewSize = 130;
+
+        /// <summary>
         /// Get (or render) the catalogue preview for <paramref name="partName"/>.
         /// Returns <c>null</c> when <see cref="PartRegistry"/> is missing, the part model
         /// cannot be loaded, or it has no renderable geometry — the caller shows a placeholder.
         /// </summary>
-        public static Texture? RenderPreview(string partName, int size = 128)
+        public static Texture? RenderPreview(string partName, int size = -1)
         {
+            // Default to the shared preview size if not specified
+            if (size <= 0)
+                size = PreviewSize;
+
             if (string.IsNullOrEmpty(partName))
                 return null;
 
             if (_cache.TryGetValue(partName, out var cached) && cached != null)
                 return cached;
 
-            var saveDir = System.IO.Path.Combine(Application.dataPath, "..", "PreviewCache");
-            var savePath = System.IO.Path.Combine(saveDir, $"{partName}.png");
+            var savePath = GetPreviewCachePath(partName);
 
             // File.Exists check up front, not just letting LoadTexture report the miss — a cold
             // cache is the normal first-ever-render case for every part, not a warning-worthy one.
@@ -76,7 +90,7 @@ namespace Periapsis.UnityIntegration
                 // Stale size (e.g. the catalogue's requested preview size changed) — the disk
                 // cache entry doesn't match what the caller asked for; fall through and re-render,
                 // discarding this texture rather than caching or returning a mismatched size.
-                Object.DestroyImmediate(fromDisk);
+                UnityEngine.Object.DestroyImmediate(fromDisk);
             }
 
             var registry = PartRegistry.Instance;
@@ -105,7 +119,7 @@ namespace Periapsis.UnityIntegration
             var renderers = clone.GetComponentsInChildren<Renderer>();
             if (renderers.Length == 0)
             {
-                registry.ReleaseClone(clone);
+                registry.ReleaseCloneImmediate(clone);
                 return null;
             }
 
@@ -181,27 +195,59 @@ namespace Periapsis.UnityIntegration
             // Clear camera target before releasing render texture
             cam.targetTexture = null;
             rt.Release();
-            Object.DestroyImmediate(rt);
+            UnityEngine.Object.DestroyImmediate(rt);
 
-            // Persist to the disk cache (saveDir/savePath computed up front, before the render,
-            // so the fast path above could check for this file) so the next session's first
-            // request for this part skips the render entirely.
-            if (!System.IO.Directory.Exists(saveDir))
-                System.IO.Directory.CreateDirectory(saveDir);
+            // Persist to the disk cache so the next session's first request for this part
+            // skips the render entirely.
+            try
+            {
+                var saveDir = System.IO.Path.GetDirectoryName(savePath);
+                if (!System.IO.Directory.Exists(saveDir))
+                    System.IO.Directory.CreateDirectory(saveDir);
 
-            var pngData = tex2d.EncodeToPNG();
-            System.IO.File.WriteAllBytes(savePath, pngData);
-            Debug.Log($"[PartPreviewRenderer] Saved preview to: {savePath}");
+                var pngData = tex2d.EncodeToPNG();
+                System.IO.File.WriteAllBytes(savePath, pngData);
+                Debug.Log($"[PartPreviewRenderer] Saved preview to: {savePath}");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[PartPreviewRenderer] Failed to save preview to disk: {ex.Message}");
+            }
 
-            Object.DestroyImmediate(camGo);
-            Object.DestroyImmediate(lightGo);
+            UnityEngine.Object.DestroyImmediate(camGo);
+            UnityEngine.Object.DestroyImmediate(lightGo);
             if (registry != null)
             {
-                registry.ReleaseClone(clone);
+                registry.ReleaseCloneImmediate(clone);
             }
 
             _cache[partName] = tex2d;
             return tex2d;
+        }
+
+        /// <summary>
+        /// Gets the path where a preview should be cached, using CacheLayout if available,
+        /// otherwise falling back to the legacy location.
+        /// </summary>
+        private static CacheLayout _layout;
+
+        private static string GetPreviewCachePath(string partName)
+        {
+            try
+            {
+                // One shared instance. A new CacheLayout per call would re-run its lazy
+                // directory/README initialisation for every resolution — 516 times in the
+                // pre-render phase, plus once per catalogue cell — reintroducing exactly the
+                // per-call filesystem I/O that block 1 removed from the path getters.
+                if (_layout == null)
+                    _layout = new CacheLayout(new UnityCachePathProvider());
+                return _layout.GetPreviewCachePath(partName);
+            }
+            catch
+            {
+                // Fall back to legacy location if CacheLayout fails
+                return System.IO.Path.Combine(Application.dataPath, "..", "PreviewCache", $"{partName}.png");
+            }
         }
 
         private static void SetLayerRecursive(Transform root, int layer)
@@ -225,7 +271,7 @@ namespace Periapsis.UnityIntegration
                 if (tex is RenderTexture rtx)
                 {
                     rtx.Release();
-                    Object.DestroyImmediate(rtx);
+                    UnityEngine.Object.DestroyImmediate(rtx);
                 }
             }
             _cache.Clear();

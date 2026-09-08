@@ -193,17 +193,20 @@ public sealed class BodyTextureCatalog
         if (entry.TextureFormat == UnityTextureFormat.BC4)
         {
             var rgba = BlockDecoders.DecodeBC4(rawBytes, entry.Width, entry.Height);
-            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat);
+            // Decoded BC4 is always base level only (no mips)
+            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat, mipCount: 1);
         }
 
         if (entry.TextureFormat == UnityTextureFormat.BC7)
         {
             var rgba = BlockDecoders.DecodeBC7(rawBytes, entry.Width, entry.Height);
-            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat);
+            // Decoded BC7 is always base level only (no mips)
+            return new DecodedTexture(rgba, entry.Width, entry.Height, DecodedFormat.RGBA32, entry.TextureFormat, mipCount: 1);
         }
 
         // All other formats: pass through raw bytes, let the Unity layer handle them
-        return new DecodedTexture(rawBytes, entry.Width, entry.Height, DecodedFormat.RawBlockData, entry.TextureFormat);
+        // For RawBlockData, mipCount comes from payload size inference in BodyTextureLoader.CreateUnityTexture
+        return new DecodedTexture(rawBytes, entry.Width, entry.Height, DecodedFormat.RawBlockData, entry.TextureFormat, mipCount: entry.MipCount);
     }
 }
 
@@ -238,14 +241,16 @@ public sealed class DecodedTexture
     public int Height { get; }
     public DecodedFormat Format { get; }
     public int SourceFormat { get; }
+    public int MipCount { get; }
 
-    public DecodedTexture(byte[] pixelData, int width, int height, DecodedFormat format, int sourceFormat)
+    public DecodedTexture(byte[] pixelData, int width, int height, DecodedFormat format, int sourceFormat, int mipCount = 1)
     {
         PixelData = pixelData;
         Width = width;
         Height = height;
         Format = format;
         SourceFormat = sourceFormat;
+        MipCount = mipCount;
     }
 }
 

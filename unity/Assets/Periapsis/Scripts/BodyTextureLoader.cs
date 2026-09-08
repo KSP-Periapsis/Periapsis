@@ -1,12 +1,14 @@
 // csc warnings: CS8632 — Unity does not enable nullable ref types by default;
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
 using Periapsis.Data.Scene;
+using Periapsis.Data.Cache;
 
 namespace Periapsis.UnityIntegration
 {
@@ -14,6 +16,7 @@ namespace Periapsis.UnityIntegration
     /// Loads celestial body textures from the reference install's KSP_x64_Data/ scene assets
     /// (docs/14 §7). Builds a <see cref="BodyTextureCatalog"/> from the SerializedFile .assets
     /// files and converts decoded texture data into Unity Texture2D objects for BodyRenderer.
+    /// Integrates with blob cache for worker-thread-safe preheating.
     /// </summary>
     public static class BodyTextureLoader
     {
@@ -22,6 +25,12 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>Parallel dictionary: decoded byte[] stored during background loading.</summary>
         private static readonly ConcurrentDictionary<string, DecodedTexture> _preheatCache = new();
+
+        /// <summary>Tracks cache hits during preheat phase. Access is thread-safe.</summary>
+        private static int _cacheHits = 0;
+
+        /// <summary>Tracks total textures processed during preheat phase. Access is thread-safe.</summary>
+        private static int _cacheTotal = 0;
 
         /// <summary>
         /// Initialise the catalogue from a KSP_x64_Data directory. Safe to call multiple times;
@@ -96,36 +105,142 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Preheat a single texture by name. Returns a Task that completes when the texture
+        /// is decoded and cached (or determined to be missing). Thread-safe worker entry point
+        /// for the rolling scheduler. No UnityEngine calls on the worker thread.
+        /// Populates _preheatCache on hit or miss; caller must await completion before calling
+        /// ApplyPreheatedTextures() on the main thread.
+        /// </summary>
+        /// <param name="textureName">Name of the body texture to preheat.</param>
+        /// <param name="cacheManager">Cache manager (from ContentRootService) for blob cache access.</param>
+        /// <returns>Task that completes after preheat (success or miss).</returns>
+        public static Task PreheatTextureAsync(string textureName, CacheManager cacheManager)
+        {
+            return Task.Run(() => PreheatTextureWorker(textureName, cacheManager));
+        }
+
+        /// <summary>
+        /// Worker-thread entry point for PreheatTextureAsync. Consults blob cache,
+        /// reads from cache on hit, or decodes and writes blob on miss.
+        /// No UnityEngine calls; all logging uses System.Diagnostics.Debug.
+        /// </summary>
+        private static void PreheatTextureWorker(string textureName, CacheManager cacheManager)
+        {
+            if (_catalog == null || string.IsNullOrEmpty(textureName))
+            {
+                System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat: catalog or name missing for '{textureName}'");
+                return;
+            }
+
+            try
+            {
+                var entry = _catalog.FindFirst(textureName);
+                if (entry == null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat: texture not found '{textureName}'");
+                    return;
+                }
+
+                // Build full container path from entry's source directory and file name
+                var containerPath = Path.Combine(entry.SourceDirectory, entry.SourceFile);
+
+                // Check blob cache first
+                DecodedTexture decoded = null;
+                bool fromCache = false;
+
+                if (cacheManager != null && cacheManager.IsBodyTextureBlobCached(containerPath, textureName, out var cachePath))
+                {
+                    // Cache hit: load blob from disk
+                    decoded = DecodedTextureCache.LoadTexture(cachePath);
+                    if (decoded != null)
+                    {
+                        fromCache = true;
+                        System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat: cache hit for '{textureName}'");
+                    }
+                }
+
+                // Cache miss: decode and write blob
+                if (decoded == null)
+                {
+                    decoded = _catalog.ReadDecoded(entry);
+                    if (decoded == null)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat: decode failed for '{textureName}'");
+                        return;
+                    }
+
+                    // Write blob to cache
+                    if (cacheManager != null)
+                    {
+                        var blobCachePath = cacheManager.GetBodyTextureBlobCachePath(
+                            cacheManager.GenerateCacheKeyForNamedEntry(containerPath, textureName));
+                        if (DecodedTextureCache.SaveTexture(blobCachePath, decoded))
+                        {
+                            cacheManager.RegisterBodyTextureBlob(containerPath, textureName, blobCachePath);
+                        }
+                    }
+
+                    System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat: decoded and cached '{textureName}'");
+                }
+
+                // Store in preheat cache for main thread to apply
+                _preheatCache[textureName] = decoded;
+
+                // Track hit/miss (thread-safe increment)
+                if (fromCache)
+                    System.Threading.Interlocked.Increment(ref _cacheHits);
+                System.Threading.Interlocked.Increment(ref _cacheTotal);
+            }
+            catch (System.Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[BodyTextureLoader] Preheat exception for '{textureName}': {ex.Message}");
+            }
+        }
+
+        /// <summary>
         /// Preheat textures for background loading. Reads .assets files, decodes block data,
         /// and stores raw pixel byte arrays in _preheatCache — no Texture2D creation.
         /// Safe to call on background threads; each texture name is processed independently.
+        /// Wrapper over PreheatTextureAsync for collection-based loading. Block 5's scheduler
+        /// uses PreheatTextureAsync directly for per-name granularity.
         /// Must be followed by ApplyPreheatedTextures() on the main thread after all tasks complete.
         /// </summary>
         public static IEnumerable<Task> PreheatTextures(IEnumerable<string> textureNames)
         {
             if (_catalog == null) return System.Array.Empty<Task>();
 
+            // Get CacheManager from ContentRootService if available
+            var cacheManager = ContentRootService.Instance?.CacheManager;
+
             var tasks = new List<Task>();
             foreach (var name in textureNames)
             {
-                tasks.Add(Task.Run(() =>
-                {
-                    try
-                    {
-                        if (string.IsNullOrEmpty(name)) return;
-                        var entry = _catalog.FindFirst(name);
-                        if (entry == null) return;
-                        var decoded = _catalog.ReadDecoded(entry);
-                        if (decoded == null) return;
-                        _preheatCache[name] = decoded;
-                    }
-                    catch (System.Exception ex)
-                    {
-                        Debug.LogWarning($"[Periapsis] Preheat failed for '{name}': {ex.Message}");
-                    }
-                }));
+                // Capture the name in the closure
+                var texName = name;
+                tasks.Add(PreheatTextureAsync(texName, cacheManager));
             }
             return tasks;
+        }
+
+        /// <summary>
+        /// Get the number of cache hits during the current preheat session.
+        /// Must be called after all preheat tasks complete.
+        /// </summary>
+        public static int GetCacheHits() => _cacheHits;
+
+        /// <summary>
+        /// Get the total number of textures processed in the current preheat session.
+        /// Must be called after all preheat tasks complete.
+        /// </summary>
+        public static int GetCacheTotal() => _cacheTotal;
+
+        /// <summary>
+        /// Reset cache hit/miss counters. Called at the start of a new preheat session.
+        /// </summary>
+        public static void ResetCacheStats()
+        {
+            _cacheHits = 0;
+            _cacheTotal = 0;
         }
 
         /// <summary>
@@ -158,7 +273,7 @@ namespace Periapsis.UnityIntegration
             foreach (var tex in _cache.Values)
             {
                 if (tex != null)
-                    Object.Destroy(tex);
+                    UnityEngine.Object.Destroy(tex);
             }
             _cache.Clear();
             _preheatCache.Clear();

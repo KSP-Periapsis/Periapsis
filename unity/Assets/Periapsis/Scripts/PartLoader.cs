@@ -37,12 +37,36 @@ namespace Periapsis.UnityIntegration
         public static CacheManager CacheManager { get; set; }
 
         /// <summary>
+        /// On-demand-built part config index, cached for the lifetime of the app.
+        /// Used when entering the Editor without going through the loading scene.
+        /// Built once and reused.
+        /// </summary>
+        private static PartConfigIndex _cachedIndex = null;
+
+        /// <summary>
+        /// Total config files parsed, for diagnostics.
+        /// Updated whenever the index is built or used from cache.
+        /// </summary>
+        private static int _totalParseCount = 0;
+
+        /// <summary>
+        /// Thread-safe map of pre-parsed models from the warming phase.
+        /// Key: part name (normalized); Value: parsed ModelExtract.
+        /// The construction phase can retrieve and use these to skip re-parsing.
+        /// Cleared after construction is complete.
+        /// </summary>
+        private static System.Collections.Concurrent.ConcurrentDictionary<string, Periapsis.Data.Model.ModelExtract> _prewarmedModels =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, Periapsis.Data.Model.ModelExtract>();
+
+        /// <summary>
         /// Load a part by name from the GameData folder.
+        /// Optionally accepts a pre-parsed model (from warming phase) to skip re-parsing.
         /// </summary>
         /// <param name="partName">Part type name (e.g., "probe-stack-point")</param>
         /// <param name="gameDataPath">Absolute path to GameData folder</param>
+        /// <param name="prewarmedModel">Optional pre-parsed ModelExtract to skip parsing</param>
         /// <returns>PartInstance with loaded mesh, or null if not found</returns>
-        public static PartInstance LoadPart(string partName, string gameDataPath)
+        public static PartInstance LoadPart(string partName, string gameDataPath, Periapsis.Data.Model.ModelExtract prewarmedModel = null)
         {
             if (string.IsNullOrEmpty(partName) || string.IsNullOrEmpty(gameDataPath))
                 return null;
@@ -83,9 +107,9 @@ namespace Periapsis.UnityIntegration
                 return null;
             }
 
-            // Try to load from cache first
+            // Try to use prewarmed model first (from warming phase)
             Mesh mesh = null;
-            ModelExtract model = null;
+            ModelExtract model = prewarmedModel;
             bool cacheHit = false;
 
             if (CacheManager != null && CacheManager.IsMeshCached(modelPath, out var cachePath))
@@ -95,17 +119,20 @@ namespace Periapsis.UnityIntegration
                 {
                     cacheHit = true;
                     Debug.Log($"[Periapsis] Mesh cache hit: {partName}");
-                    // Still need to load ModelExtract for PartInstance metadata
-                    try
+                    // If no prewarmed model, still need to load ModelExtract for PartInstance metadata
+                    if (model == null)
                     {
-                        model = MuMeshExtractor.ExtractFile(modelPath);
-                    }
-                    catch (System.Exception ex)
-                    {
-                        Debug.LogWarning($"[Periapsis] Failed to load model metadata: {ex.Message}");
-                        // Create minimal ModelExtract for PartInstance
-                        model = new ModelExtract(partName, 0, new System.Collections.Generic.List<MeshData>(), 
-                            new System.Collections.Generic.List<MaterialData>(), new System.Collections.Generic.List<string>());
+                        try
+                        {
+                            model = MuMeshExtractor.ExtractFile(modelPath);
+                        }
+                        catch (System.Exception ex)
+                        {
+                            Debug.LogWarning($"[Periapsis] Failed to load model metadata: {ex.Message}");
+                            // Create minimal ModelExtract for PartInstance
+                            model = new ModelExtract(partName, 0, new System.Collections.Generic.List<MeshData>(),
+                                new System.Collections.Generic.List<MaterialData>(), new System.Collections.Generic.List<string>());
+                        }
                     }
                 }
             }
@@ -113,14 +140,18 @@ namespace Periapsis.UnityIntegration
             // If cache miss or load failed, parse and convert
             if (!cacheHit || mesh == null)
             {
-                try
+                // Use prewarmed model if available; otherwise parse
+                if (model == null)
                 {
-                    model = MuMeshExtractor.ExtractFile(modelPath);
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogError($"[Periapsis] Failed to load model {modelPath}: {ex.Message}");
-                    return null;
+                    try
+                    {
+                        model = MuMeshExtractor.ExtractFile(modelPath);
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogError($"[Periapsis] Failed to load model {modelPath}: {ex.Message}");
+                        return null;
+                    }
                 }
 
                 mesh = MeshConverter.ConvertToUnityMesh(model);
@@ -573,10 +604,35 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Find a part config file by name in GameData.
+        /// Uses a cached index if available; otherwise performs a full scan.
         /// Searches recursively for *.cfg files containing a PART node with matching name.
         /// Returns both the parsed ConfigFile and the path to the config file.
         /// </summary>
         private static (ConfigFile File, string Path, string MatchedName)? FindPartConfig(string partName, string gameDataPath)
+        {
+            if (!System.IO.Directory.Exists(gameDataPath))
+                return null;
+
+            // Ensure the index is built (on-demand fallback for Editor scenarios)
+            EnsureIndexBuilt(gameDataPath);
+
+            if (_cachedIndex != null && _cachedIndex.TryGetPart(partName, out var entry))
+            {
+                // Index has this part; determine the matched name form
+                var normalizedName = partName.Replace('.', '_');
+                var matchedName = entry.File != null ? partName : null;
+                return (entry.File, entry.Path, matchedName ?? normalizedName);
+            }
+
+            // Fallback: full scan (should rarely happen if index was built)
+            Debug.LogWarning($"[Periapsis] Part '{partName}' not found in index; falling back to full scan");
+            return FindPartConfigFullScan(partName, gameDataPath);
+        }
+
+        /// <summary>
+        /// Performs a full scan of GameData for a part config (fallback when index is unavailable).
+        /// </summary>
+        private static (ConfigFile File, string Path, string MatchedName)? FindPartConfigFullScan(string partName, string gameDataPath)
         {
             if (!System.IO.Directory.Exists(gameDataPath))
                 return null;
@@ -607,6 +663,125 @@ namespace Periapsis.UnityIntegration
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Ensures the part config index is built and cached.
+        /// On-demand building for Editor scenarios (no loading scene).
+        /// Called automatically by FindPartConfig if the index is null.
+        /// </summary>
+        private static void EnsureIndexBuilt(string gameDataPath)
+        {
+            if (_cachedIndex != null)
+                return;
+
+            _cachedIndex = PartConfigIndex.BuildFromGameData(gameDataPath, out int parseCount);
+            _totalParseCount += parseCount;
+            Debug.Log($"[Periapsis] Built part index on-demand: {parseCount} files parsed, {_cachedIndex.KeySet.Count} parts found");
+        }
+
+        /// <summary>
+        /// Gets the total number of config files parsed to build the current index.
+        /// For diagnostics: on a warm run this should be 0 (loaded from disk),
+        /// on a cold run it should be 753.
+        /// </summary>
+        public static int GetTotalParseCount()
+        {
+            return _totalParseCount;
+        }
+
+        /// <summary>
+        /// Resets the cached index. Called when the install path changes.
+        /// </summary>
+        public static void ResetCachedIndex()
+        {
+            _cachedIndex = null;
+            _totalParseCount = 0;
+        }
+
+        /// <summary>
+        /// Sets the index directly (used by the loading scene).
+        /// </summary>
+        public static void SetCachedIndex(PartConfigIndex index)
+        {
+            _cachedIndex = index;
+        }
+
+        /// <summary>
+        /// Gets the cached index (used by PartRegistry and other consumers).
+        /// </summary>
+        public static PartConfigIndex GetCachedIndex()
+        {
+            return _cachedIndex;
+        }
+
+        /// <summary>
+        /// Retrieves a prewarmed model for a part, removing it from the map.
+        /// Returns null if not found. For consumption by the construction phase.
+        /// </summary>
+        public static Periapsis.Data.Model.ModelExtract TakePrewarmedModel(string partName)
+        {
+            var key = partName.Replace('.', '_');
+            _prewarmedModels.TryRemove(key, out var model);
+            return model;
+        }
+
+        /// <summary>
+        /// Clears all prewarmed models. Called after construction phase completes
+        /// to free memory.
+        /// </summary>
+        public static void ClearPrewarmedModels()
+        {
+            _prewarmedModels.Clear();
+        }
+
+        /// <summary>
+        /// Worker-thread entry point for pre-warming mesh caches.
+        /// Parses the .mu file and stores the result in the prewarm dictionary.
+        /// The actual mesh blob write happens on the main thread during LoadPart.
+        /// This is pure data work with no UnityEngine calls — safe for worker threads.
+        /// Failures are logged to System.Diagnostics.Debug, not UnityEngine.Debug.
+        /// </summary>
+        public static void WarmPartCaches(string partName, string gameDataPath, CacheManager cacheManager)
+        {
+            if (cacheManager == null)
+                return;
+
+            // Get the part config from the index
+            var index = GetCachedIndex();
+            if (index == null || !index.Entries.TryGetValue(partName.Replace('.', '_'), out var entry))
+                return;
+
+            var configFile = entry.File;
+            if (configFile == null)
+                return;
+
+            // Extract model path
+            var modelPath = ExtractModelPath(configFile, partName, gameDataPath, entry.Path);
+            if (string.IsNullOrEmpty(modelPath) || !System.IO.File.Exists(modelPath))
+                return;
+
+            // Check if mesh is already cached — if so, nothing to warm (already have a blob on disk)
+            if (cacheManager.IsMeshCached(modelPath, out var _))
+                return;
+
+            // Parse the .mu file (worker-thread safe, pure data work).
+            // Store the parsed model in the prewarm dictionary so the construction phase
+            // can use it without re-parsing. Never write to disk here — that happens on main thread.
+            try
+            {
+                var model = Periapsis.Data.Model.MuMeshExtractor.ExtractFile(modelPath);
+                if (model != null)
+                {
+                    // Store for construction phase; normalize key to match part name form
+                    var key = partName.Replace('.', '_');
+                    _prewarmedModels.TryAdd(key, model);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Loading] Failed to parse model {modelPath}: {ex.Message}");
+            }
         }
 
         /// <summary>

@@ -797,7 +797,7 @@ namespace Periapsis.UnityIntegration
             if (placeholder != null)
                 DestroyImmediate(placeholder);
 
-            var tex = PartPreviewRenderer.RenderPreview(partName, 130);
+            var tex = PartPreviewRenderer.RenderPreview(partName, PartPreviewRenderer.PreviewSize);
             if (tex != null)
             {
                 var raw = iconTrans.gameObject.AddComponent<UnityEngine.UI.RawImage>();
