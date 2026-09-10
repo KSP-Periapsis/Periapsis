@@ -27,6 +27,28 @@ trusted.)*
   ordering race that routed a configured install to the path picker). Anything new that reads its state
   must not reintroduce that race.
 
+### Removed from the ESC menu (plan 031) — needs a new home
+
+Plan 031 stripped the following controls from `SettingsUI.cs` because they did not belong in a flight
+pause menu. They are **not deleted** — the underlying `ContentRootService` API is unchanged — but the
+UI surface that exposed them is gone and this plan must provide a replacement:
+
+- **Install path display** — showed the current reference install path (or "demo-only" when empty).
+- **Browse button** — opened a folder picker to change the install root.
+- **Path input field** — allowed manual editing of the install path.
+- **Validate button** — ran `ContentRootService.ValidatePath()` and showed the result.
+- **Validation status text** — showed "Valid (path)" or an error code.
+- **Save / Clear buttons** — called `SaveAndReload()` / `ClearAndReload()` to persist or reset the
+  install path setting.
+- **Cache statistics** — showed mesh count, texture count, and total cache size from
+  `CacheManager.GetStatistics()`.
+- **Clear Cache button** — called `CacheManager.ClearCache()`.
+
+These were previously accessible from the ESC menu in both `WorldScene` and `StartMenu`. The pause
+menu now only has flight exits, save game, exit-to-menu, and exit-game. A dedicated settings pane
+(reachable from the start menu's Settings button and possibly from the ESC menu via a separate affordance)
+is where these controls belong.
+
 ## Solution
 
 ### A. Cache panel — **specified; arrived from plan 030 as its block 10**
