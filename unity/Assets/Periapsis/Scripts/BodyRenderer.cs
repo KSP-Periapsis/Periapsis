@@ -270,7 +270,7 @@ namespace Periapsis.UnityIntegration
         private static readonly Color QuadsphereInterimColor = new Color(0.8f, 0.8f, 0.8f);
 
         /// <summary>Distinct flat colours for every known body, keyed by body ID.</summary>
-        private static readonly Dictionary<int, Color> BodyColors = new()
+        internal static readonly Dictionary<int, Color> BodyColors = new()
         {
             { 1, new Color(1f, 0.85f, 0.4f) },     // Sun — warm yellow
             { 2, new Color(0.55f, 0.47f, 0.35f) }, // Moho — dark tan

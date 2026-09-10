@@ -25,6 +25,7 @@ namespace Periapsis.Editor
 
             BuildPathPickerScene();
             BuildLoadingScene();
+            BuildStartMenuScene();
             BuildPartsViewerScene();
             BuildWorldScene();
             BuildVesselEditorScene();
@@ -253,7 +254,7 @@ namespace Periapsis.Editor
 
         /// <summary>
         /// Loading: pre-loads textures on background threads while showing a progress bar,
-        /// then transitions to WorldScene with assets already available.
+        /// then transitions to StartMenu with assets already available.
         /// </summary>
         private static void BuildLoadingScene()
         {
@@ -274,19 +275,71 @@ namespace Periapsis.Editor
             Debug.Log($"[Periapsis] Created LoadingScene: {path}");
         }
 
+        /// <summary>
+        /// Start Menu: product name header, subtitle, five buttons (Resume, New Game, Load,
+        /// Settings, Exit). The home-body globe rotates on the right via MenuBackdrop.
+        /// Reached after LoadingScene completes and textures are warm.
+        /// </summary>
+        private static void BuildStartMenuScene()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            var path = Path.Combine(ScenesDir, "StartMenu.unity");
+
+            EnsureEventSystem();
+
+            var serviceGo = new GameObject("ContentRootService");
+            serviceGo.AddComponent<ContentRootService>();
+
+            var backdropGo = new GameObject("MenuBackdrop");
+            var backdrop = backdropGo.AddComponent<MenuBackdrop>();
+
+            // State the framing and lighting EXPLICITLY, for the same reason BuildWorldScene states
+            // the navball's two fields (see its remarks). AddComponent serialises whatever the field
+            // initialisers happen to be at the moment the component is added, and from then on the
+            // SCENE's copy is authoritative — correcting a default in the source does nothing to a
+            // scene that already exists. These values were tuned against a real capture of the menu
+            // (globe filling the right side, bleeding off the right and bottom edges, terminator on
+            // the upper-left limb); writing them here means a rebuilt scene adopts them on purpose
+            // rather than inheriting whatever was current when it was first generated.
+            var backdropFields = new UnityEditor.SerializedObject(backdrop);
+            backdropFields.FindProperty("scale").floatValue = 7f;
+            backdropFields.FindProperty("rotationRateDegPerSec").floatValue = 1f;
+            backdropFields.FindProperty("axialTiltDegrees").floatValue = 15f;
+            backdropFields.FindProperty("offset").vector3Value = new Vector3(2.9f, -1.5f, 0f);
+            backdropFields.FindProperty("keyLightIntensity").floatValue = 2.7f;
+            backdropFields.FindProperty("keyLightYawDegrees").floatValue = 230f;
+            backdropFields.FindProperty("keyLightPitchDegrees").floatValue = -8f;
+            backdropFields.FindProperty("fillLightIntensity").floatValue = 0.2f;
+            backdropFields.FindProperty("ambientLevel").floatValue = 0.07f;
+            backdropFields.FindProperty("saturation").floatValue = 1.1f;
+            backdropFields.FindProperty("contrast").floatValue = 1.16f;
+            backdropFields.FindProperty("albedoTint").colorValue = new Color(0.80f, 0.85f, 0.92f, 1f);
+            backdropFields.ApplyModifiedPropertiesWithoutUndo();
+
+            var menuGo = new GameObject("StartMenuUI");
+            menuGo.AddComponent<StartMenuUI>();
+
+            var settingsGo = new GameObject("SettingsUI");
+            settingsGo.AddComponent<SettingsUI>();
+
+            EditorSceneManager.SaveScene(scene, path);
+            Debug.Log($"[Periapsis] Created StartMenu scene: {path}");
+        }
+
         private static void UpdateBuildSettings()
         {
             var buildScenes = new[]
             {
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PathPicker.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "LoadingScene.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "StartMenu.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "WorldScene.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditor.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → WorldScene → PartsViewer → VesselEditor");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → StartMenu → WorldScene → PartsViewer → VesselEditor");
         }
 
         static void EnsureEventSystem()
@@ -301,9 +354,10 @@ namespace Periapsis.Editor
     }
 
     /// <summary>
-    /// After every domain reload, Play starts in LoadingScene when WorldScene is the
-    /// active scene (otherwise a script compile while WorldScene is focused keeps you
-    /// there). Other scenes (PartsViewer, etc.) play directly.
+    /// After every domain reload, Play starts in LoadingScene when WorldScene or StartMenu is the
+    /// active scene (otherwise a script compile while either is focused keeps you there). This ensures
+    /// the backdrop's textures are warm before the menu loads. Other scenes (PartsViewer, etc.)
+    /// play directly.
     /// </summary>
     [InitializeOnLoad]
     static class EditorStartScene
@@ -318,9 +372,9 @@ namespace Periapsis.Editor
             var activeScene = EditorSceneManager.GetActiveScene();
             var activeSceneName = System.IO.Path.GetFileNameWithoutExtension(activeScene.path);
 
-            // Only force LoadingScene when WorldScene is active — let other scenes
+            // Only force LoadingScene when WorldScene or StartMenu is active — let other scenes
             // (like PartsViewer) play directly.
-            if (activeSceneName != "WorldScene")
+            if (activeSceneName != "WorldScene" && activeSceneName != "StartMenu")
             {
                 EditorSceneManager.playModeStartScene = null;
                 return;

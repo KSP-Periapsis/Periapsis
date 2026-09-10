@@ -8,7 +8,8 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Single payload value describing how the world scene should come up.
     /// Returned by ConsumePendingRequest; written by editors and boot flow scripts
-    /// that need the world scene to enter a specific mode and optionally load a craft.
+    /// that need the world scene to enter a specific mode and optionally load a craft
+    /// or resume a saved game.
     /// </summary>
     public struct WorldEntryIntent
     {
@@ -21,14 +22,42 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public readonly string CraftPath;
 
+        /// <summary>
+        /// Save slot to resume when Mode is Flight and IsResume is true.
+        /// Null when Mode is SpaceCenter or no save is associated with this intent.
+        /// </summary>
+        public readonly GameSaveService.SaveSlot SaveSlot;
+
+        /// <summary>
+        /// True when this intent represents a resume operation (loading a saved game)
+        /// rather than launching a craft or entering the space center.
+        /// </summary>
+        public readonly bool IsResume;
+
         public WorldEntryIntent(WorldMode mode, string craftPath)
         {
             Mode = mode;
             CraftPath = craftPath;
+            SaveSlot = null;
+            IsResume = false;
+        }
+
+        private WorldEntryIntent(WorldMode mode, GameSaveService.SaveSlot saveSlot)
+        {
+            Mode = mode;
+            CraftPath = null;
+            SaveSlot = saveSlot;
+            IsResume = true;
         }
 
         /// <summary>True when an intent exists and has a non-empty craft path.</summary>
         public bool HasCraft => !string.IsNullOrEmpty(CraftPath);
+
+        /// <summary>Create a resume intent for the given save slot.</summary>
+        public static WorldEntryIntent CreateResume(GameSaveService.SaveSlot slot)
+        {
+            return new WorldEntryIntent(WorldMode.Flight, slot);
+        }
     }
 
     /// <summary>
@@ -60,6 +89,16 @@ namespace Periapsis.UnityIntegration
         public static void RequestSpaceCenter()
         {
             _pending = new WorldEntryIntent(WorldMode.SpaceCenter, null);
+        }
+
+        /// <summary>
+        /// Prepare a resume intent to load a saved game from the given slot.
+        /// The world scene will reconstruct the vessels and world state from the save.
+        /// Call before loading the world scene.
+        /// </summary>
+        public static void RequestResume(GameSaveService.SaveSlot slot)
+        {
+            _pending = WorldEntryIntent.CreateResume(slot);
         }
 
         /// <summary>

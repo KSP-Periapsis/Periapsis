@@ -449,8 +449,7 @@ namespace Periapsis.UnityIntegration
             }
 
             UpdatePhaseProgressWithinPhase("Launching…", 1, 1);
-            EditorLaunchHandoff.RequestSpaceCenter();
-            SceneManager.LoadScene("WorldScene");
+            SceneManager.LoadScene("StartMenu");
         }
 
         #endregion

@@ -132,6 +132,7 @@ namespace Periapsis.UnityIntegration
             // #region 022a Consume world-entry intent
             _entryIntent = EditorLaunchHandoff.ConsumePendingRequest();
             var isSpaceCenter = _entryIntent.Mode == WorldMode.SpaceCenter;
+            var isResume = _entryIntent.IsResume;
             // #endregion
 
             // Build stock body catalogue from install (required)
@@ -250,7 +251,11 @@ namespace Periapsis.UnityIntegration
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
                 bodiesConfigText: stockConfigText,
-                spawnOnPad: spawnOnPad,
+                // When resuming a saved game the resume block below loads vessels from the save
+                // directly — spawning a default pad vessel first would leave stale presentation
+                // state (SpawnedOnPad, PrimaryInventory) pointing at a vessel the world no longer
+                // contains, which is what made the craft appear sitting on the pad after load.
+                spawnOnPad: isResume ? false : spawnOnPad,
                 elevationSampler: BodyHeightMapLoader.GetElevationSampler(),
                 externalCraftPath: isSpaceCenter ? null : resolvedCraftPath,
                 externalPartCatalogue: partCatalogue,
@@ -262,6 +267,84 @@ namespace Periapsis.UnityIntegration
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
+
+            // Handle resume intent: load vessels from the saved game
+            if (isResume && _entryIntent.SaveSlot != null)
+            {
+                var saveSlot = _entryIntent.SaveSlot;
+                var persistentText = GameSaveService.ReadPersistentSave(saveSlot);
+                if (!string.IsNullOrEmpty(persistentText))
+                {
+                    try
+                    {
+                        var loadedWorld = Periapsis.Sim.World.World.FromFlightSave(
+                            persistentText,
+                            Session.World.Bodies,
+                            Session.World.BodyPositions,
+                            Session.World.BodyVelocities);
+
+                        // Log any skipped vessels due to unknown references
+                        if (loadedWorld.SkippedUnknownRef != null && loadedWorld.SkippedUnknownRef.Count > 0)
+                        {
+                            Debug.LogWarning($"[Periapsis] Resume: {loadedWorld.SkippedUnknownRef.Count} vessel(s) " +
+                                           $"skipped due to unknown body references:");
+                            foreach (var skipped in loadedWorld.SkippedUnknownRef)
+                                Debug.LogWarning($"[Periapsis]   - {skipped}");
+                        }
+
+                        // Clear the default vessels from the newly created session
+                        while (Session.World.Vessels.Count > 0)
+                            Session.World.RemoveVessel(Session.World.Vessels.Count - 1);
+
+                        // Load all vessels from the saved world
+                        foreach (var loadedVessel in loadedWorld.Vessels)
+                        {
+                            // Every field the save round-trips is forwarded, OnRails included.
+                            // AddVessel's onRails parameter defaults to true, so omitting it would
+                            // silently mark a resumed physics-mode vessel as on rails — the save
+                            // stores the mode correctly and the loss would happen here, in the one
+                            // consumer. Passing it explicitly is what makes block 5's flight-mode
+                            // fidelity actually reach the player.
+                            Session.World.AddVessel(
+                                loadedVessel.Vessel,
+                                loadedVessel.Inventory,
+                                loadedVessel.PartNames,
+                                loadedVessel.Sit,
+                                loadedVessel.AssemblyParts,
+                                loadedVessel.Attitude,
+                                loadedVessel.OnRails);
+                        }
+
+                        // Set the mission clock to the save's UT. SetUniversalTime is the right call
+                        // here precisely because it "does not re-propagate vessels": the loaded
+                        // vessels already carry the orbital elements they had at the save epoch, so
+                        // they are correct where they stand.
+                        //
+                        // AdvanceRails must NOT be used for this, even though it also moves the
+                        // clock. It Kepler-propagates every rails vessel by deltaTime and syncs
+                        // their UTs to the new clock — so seeding the clock with
+                        // (savedUt - freshUt) would advance the just-loaded vessels by the entire
+                        // save UT and silently restore them to the wrong positions. That failure
+                        // looks like a working resume, which is what makes it expensive.
+                        Session.World.SetUniversalTime(loadedWorld.UniversalTime);
+
+                        Debug.Log($"[Periapsis] Resume: Loaded {Session.World.Vessels.Count} vessel(s) " +
+                                $"from save at UT={Session.World.UniversalTime:F1}");
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogError($"[Periapsis] Resume failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+                        Debug.LogWarning("[Periapsis] Falling back to fresh space-centre session");
+                        // Fall through: leave the session as-is, which will be empty or default
+                    }
+                }
+                else
+                {
+                    Debug.LogError($"[Periapsis] Resume: Could not read persistent.sfs from save slot");
+                    Debug.LogWarning("[Periapsis] Falling back to fresh space-centre session");
+                }
+            }
+
             if (!string.IsNullOrEmpty(resolvedCraftPath))
                 WorldState.SelectedCraftPath = resolvedCraftPath;
 

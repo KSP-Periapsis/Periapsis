@@ -1,7 +1,11 @@
 using Periapsis.Data.Config;
 using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Resources;
 
 namespace Periapsis.Sim.Save;
 
@@ -98,7 +102,14 @@ public static class FlightSave
         var name = FirstPair(vessel, "name");
         var sit = FirstPair(vessel, "sit");
         var partNames = ExtractPartNames(vessel);
-        snapshot = new FlightVesselSnapshot(name, sit, orbit, partNames);
+        var inventory = ExtractInventory(vessel);
+        var attitude = ExtractAttitude(vessel);
+        var stagingIndex = ExtractStagingIndex(vessel);
+        var onRails = ExtractOnRails(vessel);
+        var assemblyParts = ExtractAssemblyParts(vessel);
+
+        snapshot = new FlightVesselSnapshot(
+            name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts);
         return true;
     }
 
@@ -131,6 +142,159 @@ public static class FlightSave
     {
         var v = node.GetValues(key);
         return v.Count > 0 ? v[0] : null;
+    }
+
+    private static ResourceInventory? ExtractInventory(ConfigNode vessel)
+    {
+        ConfigNode? inventoryNode = null;
+        foreach (var child in vessel.Nodes)
+        {
+            if (string.Equals(child.Name, "INVENTORY", StringComparison.Ordinal))
+            {
+                inventoryNode = child;
+                break;
+            }
+        }
+
+        if (inventoryNode is null)
+            return null;
+
+        var dryMassStr = FirstPair(inventoryNode, "dryMass");
+        if (!double.TryParse(dryMassStr, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var dryMass) || dryMass <= 0)
+            return null;
+
+        var currentStageStr = FirstPair(inventoryNode, "currentStage");
+        var currentStage = 0;
+        if (currentStageStr != null && int.TryParse(currentStageStr,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var stage))
+            currentStage = stage;
+
+        var tanks = new List<ResourceTank>();
+        foreach (var tankNode in inventoryNode.Nodes)
+        {
+            if (!string.Equals(tankNode.Name, "TANK", StringComparison.Ordinal))
+                continue;
+
+            var resourceName = FirstPair(tankNode, "name");
+            var densityStr = FirstPair(tankNode, "density");
+            var amountStr = FirstPair(tankNode, "amount");
+            var maxAmountStr = FirstPair(tankNode, "maxAmount");
+            var tankStageStr = FirstPair(tankNode, "stage");
+            var flowModeStr = FirstPair(tankNode, "flowMode");
+
+            if (string.IsNullOrWhiteSpace(resourceName) ||
+                !double.TryParse(densityStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var density) ||
+                !double.TryParse(amountStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
+                !double.TryParse(maxAmountStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var maxAmount))
+                continue;
+
+            var tankStage = 0;
+            if (tankStageStr != null && int.TryParse(tankStageStr,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var ts))
+                tankStage = ts;
+
+            var flowMode = ResourceFlowMode.AllVessel;
+            if (flowModeStr != null && Enum.TryParse<ResourceFlowMode>(flowModeStr, out var fm))
+                flowMode = fm;
+
+            var def = new ResourceDefinition(resourceName, density);
+            tanks.Add(new ResourceTank(def, amount, maxAmount, tankStage, flowMode));
+        }
+
+        return new ResourceInventory(dryMass, tanks, currentStage);
+    }
+
+    private static Quat? ExtractAttitude(ConfigNode vessel)
+    {
+        var attitudeStr = FirstPair(vessel, "attitude");
+        if (string.IsNullOrWhiteSpace(attitudeStr))
+            return null;
+        return Quat.TryParseCraft(attitudeStr);
+    }
+
+    private static int? ExtractStagingIndex(ConfigNode vessel)
+    {
+        var stagingStr = FirstPair(vessel, "stagingIndex");
+        if (stagingStr != null && int.TryParse(stagingStr,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var idx))
+            return idx;
+        return null;
+    }
+
+    private static bool ExtractOnRails(ConfigNode vessel)
+    {
+        var modeStr = FirstPair(vessel, "mode");
+        if (modeStr != null && string.Equals(modeStr, "Physics", StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private static IReadOnlyList<CraftAssemblyPart> ExtractAssemblyParts(ConfigNode vessel)
+    {
+        var parts = new List<CraftAssemblyPart>();
+        foreach (var child in vessel.Nodes)
+        {
+            if (!string.Equals(child.Name, PartNodeName, StringComparison.Ordinal))
+                continue;
+
+            var instanceId = FirstPair(child, "partInstanceId");
+            var partName = FirstPair(child, "partName");
+            var posStr = FirstPair(child, "pos");
+            var rotStr = FirstPair(child, "rot");
+            var massStr = FirstPair(child, "mass");
+            var stageStr = FirstPair(child, "stage");
+
+            if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(partName))
+                continue;
+
+            var pos = Vec3.Zero;
+            if (!string.IsNullOrWhiteSpace(posStr))
+                pos = TryParseVec3(posStr) ?? Vec3.Zero;
+
+            var rot = Quat.Identity;
+            if (!string.IsNullOrWhiteSpace(rotStr))
+                rot = Quat.TryParseCraft(rotStr) ?? Quat.Identity;
+
+            var mass = (double?)null;
+            if (massStr != null && double.TryParse(massStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var m))
+                mass = m;
+
+            var stage = (int?)null;
+            if (stageStr != null && int.TryParse(stageStr,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var s))
+                stage = s;
+
+            var pose = new Pose(pos, rot);
+            parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage));
+        }
+
+        return parts;
+    }
+
+    private static Vec3? TryParseVec3(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var parts = raw.Split(',');
+        if (parts.Length != 3)
+            return null;
+        if (!double.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+            !double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var y) ||
+            !double.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var z))
+            return null;
+        return new Vec3(x, y, z);
     }
 }
 

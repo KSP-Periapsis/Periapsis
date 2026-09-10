@@ -7,18 +7,21 @@ EditorBuildSettings:
   m_Scenes:
   - enabled: 1
     path: Assets/Periapsis/Scenes/PathPicker.unity
-    guid: b09c9ce15c757af4788f328e6b432a59
+    guid: 579319e522222094ab7dce5629d804a7
   - enabled: 1
     path: Assets/Periapsis/Scenes/LoadingScene.unity
-    guid: 5b2f0a38d945c57438f5da5d1317003e
+    guid: 8f04beb44764b3e45902e18d4a458a13
+  - enabled: 1
+    path: Assets/Periapsis/Scenes/StartMenu.unity
+    guid: 7695312c181136d4b9c0662f1a5a8a4c
   - enabled: 1
     path: Assets/Periapsis/Scenes/WorldScene.unity
-    guid: 2d996c3ad1e3ef04687e0d78a76727e1
+    guid: 99247f0b8739ff94c93e3229beedc62b
   - enabled: 1
     path: Assets/Periapsis/Scenes/PartsViewer.unity
-    guid: d2601bf7360e2cd4ab750ee5f2aed8d0
+    guid: c257ca9b86fd1994eb545bac08feb2b5
   - enabled: 1
     path: Assets/Periapsis/Scenes/VesselEditor.unity
-    guid: 139eafab1d480d346ac94f6a102ceb3f
+    guid: c9d3eaa342dbe744eb517f147ad8ad8d
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

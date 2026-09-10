@@ -3,45 +3,34 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.InputSystem;
-using Periapsis.Data.Content;
-using Periapsis.Data.Cache;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// In-game settings overlay (pause menu). Accessible from WorldScene via ESC or button.
-    /// Provides install path config: browse, validate, save, clear, demo-only fallback.
-    /// Also displays cache statistics and provides cache clear functionality.
+    /// In-game pause menu overlay. Accessible from WorldScene via ESC.
+    /// Provides flight exits, save game, exit-to-menu, and exit-game.
+    /// Install-path configuration lives elsewhere (separate panel, not in-flight).
     /// </summary>
     public class SettingsUI : MonoBehaviour
     {
-        private ContentRootService _service;
-        private CacheManager _cacheManager;
-        private string _currentPath = "";
-        private InstallValidationResult _lastValidation;
         private bool _isVisible;
 
         // UI references
         private GameObject _panel;
-        private TextMeshProUGUI _pathLabel;
-        private TMP_InputField _pathInput;
-        private TextMeshProUGUI _statusText;
-        private TextMeshProUGUI _cacheStatsText;
         private Button _returnHubButton;
         private Button _returnEditorButton;
         private Button _revertPadButton;
+        private Button _saveGameButton;
+        private Button _exitToMenuButton;
+        private Button _exitGameButton;
+
+        // Quit confirmation panel
+        private GameObject _quitConfirmPanel;
+        // 0 = none, 1 = exit to menu, 2 = exit game
+        private int _pendingExitAction;
 
         void Start()
         {
-            _service = ContentRootService.Instance;
-            if (_service == null)
-            {
-                Debug.LogWarning("[Periapsis] SettingsUI requires ContentRootService in scene.");
-                return;
-            }
-
-            _cacheManager = _service.CacheManager;
-
             BuildUI();
             _panel.SetActive(false);
             RefreshFromSettings();
@@ -82,54 +71,19 @@ namespace Periapsis.UnityIntegration
             canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
             canvasGo.AddComponent<GraphicRaycaster>();
 
-            // Panel (centered)
-            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(600, 560));
+            // Panel (centered) — compact, only pause-menu controls
+            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(320, 0));
             var layout = _panel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(20, 20, 20, 20);
-            layout.spacing = 10;
+            layout.padding = new RectOffset(12, 12, 12, 12);
+            layout.spacing = 6;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
+            // Let the panel shrink-wrap its content height
+            var fitter = _panel.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             // Title
-            var titleText = CreateText(layout.transform, "Title", "Settings - Reference Install", 24, FontStyles.Bold);
-
-            // Path label
-            _pathLabel = CreateText(layout.transform, "PathLabel", "Current: (none)", 14, FontStyles.Normal);
-            _pathLabel.color = Color.gray;
-
-            // Browse button
-            var browseButton = CreateButton(layout.transform, "BrowseButton", "Browse...");
-            browseButton.onClick.AddListener(OnBrowse);
-
-            // Path input (TMP_InputField)
-            var inputGo = new GameObject("PathInput");
-            inputGo.transform.SetParent(layout.transform, false);
-            var inputRect = inputGo.AddComponent<RectTransform>();
-            inputRect.sizeDelta = new Vector2(0, 30);
-            var inputImage = inputGo.AddComponent<Image>();
-            inputImage.color = new Color(0.2f, 0.2f, 0.2f);
-            _pathInput = inputGo.AddComponent<TMP_InputField>();
-            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", 14, FontStyles.Normal);
-            _pathInput.textComponent.color = Color.white;
-            _pathInput.textComponent.alignment = TextAlignmentOptions.Left;
-            _pathInput.onValueChanged.AddListener(OnPathChanged);
-
-            // Validate button
-            var validateButton = CreateButton(layout.transform, "ValidateButton", "Validate");
-            validateButton.onClick.AddListener(PerformValidation);
-
-            // Status text
-            _statusText = CreateText(layout.transform, "StatusText", "", 14, FontStyles.Normal);
-            _statusText.alignment = TextAlignmentOptions.Left;
-
-            // Cache section title
-            var cacheTitle = CreateText(layout.transform, "CacheTitle", "Derived Cache", 18, FontStyles.Bold);
-            cacheTitle.alignment = TextAlignmentOptions.Left;
-
-            // Cache statistics text
-            _cacheStatsText = CreateText(layout.transform, "CacheStatsText", "Cache: (not initialized)", 14, FontStyles.Normal);
-            _cacheStatsText.alignment = TextAlignmentOptions.Left;
-            _cacheStatsText.color = Color.gray;
+            CreateText(layout.transform, "Title", "Menu", 20, FontStyles.Bold);
 
             // Flight exits (plan 022d, revised): return keeps the vessels; revert ends them.
             _returnHubButton = CreateButton(layout.transform, "ReturnHubButton", "Return to Space Center");
@@ -139,36 +93,35 @@ namespace Periapsis.UnityIntegration
             _revertPadButton = CreateButton(layout.transform, "RevertPadButton", "Revert to pad");
             _revertPadButton.onClick.AddListener(OnRevertToPad);
 
-            // Button row
+            // Save game
+            _saveGameButton = CreateButton(layout.transform, "SaveGameButton", "Save Game");
+            _saveGameButton.onClick.AddListener(OnSaveGame);
+
+            // Scene exits
+            _exitToMenuButton = CreateButton(layout.transform, "ExitToMenuButton", "Exit to Main Menu");
+            _exitToMenuButton.onClick.AddListener(OnExitToMainMenu);
+            _exitGameButton = CreateButton(layout.transform, "ExitGameButton", "Exit Game");
+            _exitGameButton.onClick.AddListener(OnExitGame);
+
+            // Quit confirmation overlay (hidden initially)
+            BuildQuitConfirmPanel(canvasGo.transform);
+
+            // Close button row
             var buttonRow = new GameObject("ButtonRow");
             buttonRow.transform.SetParent(layout.transform, false);
             var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 40);
+            rowRect.sizeDelta = new Vector2(0, 32);
             var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
             rowLayout.spacing = 10;
             rowLayout.childForceExpandWidth = true;
             rowLayout.childForceExpandHeight = true;
 
-            var saveButton = CreateButton(rowLayout.transform, "SaveButton", "Save");
-            saveButton.onClick.AddListener(OnSave);
-            var clearButton = CreateButton(rowLayout.transform, "ClearButton", "Clear");
-            clearButton.onClick.AddListener(OnClear);
-            var clearCacheButton = CreateButton(rowLayout.transform, "ClearCacheButton", "Clear Cache");
-            clearCacheButton.onClick.AddListener(OnClearCache);
             var closeButton = CreateButton(rowLayout.transform, "CloseButton", "Close");
             closeButton.onClick.AddListener(() => Toggle());
         }
 
         private void RefreshFromSettings()
         {
-            if (_service.Settings == null) return;
-            _currentPath = _service.Settings.InstallPath ?? "";
-            _pathInput.text = _currentPath;
-            _pathLabel.text = string.IsNullOrEmpty(_currentPath)
-                ? "Current: (demo-only)"
-                : $"Current: {_currentPath}";
-            PerformValidation();
-            UpdateCacheStats();
             var host = FindFirstObjectByType<DemoFreePlayHost>();
             var inFlight = host != null && WorldState.CurrentMode == WorldMode.Flight;
             if (_returnHubButton != null)
@@ -177,6 +130,20 @@ namespace Periapsis.UnityIntegration
                 _returnEditorButton.gameObject.SetActive(inFlight);
             if (_revertPadButton != null)
                 _revertPadButton.gameObject.SetActive(inFlight);
+            if (_saveGameButton != null)
+            {
+                // Save is available whenever a host exists — the world with active vessels
+                // persists in both Flight and SpaceCentre modes, so saving from either is valid.
+                var hasWorld = host != null;
+                _saveGameButton.gameObject.SetActive(hasWorld);
+                _saveGameButton.interactable = hasWorld;
+            }
+            // Exit buttons are always visible — the player must never be trapped
+            // in a scene with no way out, regardless of world mode.
+            if (_exitToMenuButton != null)
+                _exitToMenuButton.gameObject.SetActive(true);
+            if (_exitGameButton != null)
+                _exitGameButton.gameObject.SetActive(true);
         }
 
         private void OnReturnToSpaceCenter()
@@ -205,122 +172,166 @@ namespace Periapsis.UnityIntegration
                 Toggle();
         }
 
-        private void UpdateCacheStats()
+        private void OnSaveGame()
         {
-            if (_cacheManager == null)
+            Debug.Log("[Periapsis] SettingsUI: OnSaveGame clicked");
+            var host = FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null)
             {
-                _cacheStatsText.text = "Cache: (not initialized)";
+                Debug.LogWarning("[Periapsis] DemoFreePlayHost not found — cannot save.");
                 return;
             }
 
-            var stats = _cacheManager.GetStatistics();
-            _cacheStatsText.text = $"Cache: {stats.MeshCount} meshes, {stats.TextureCount} textures ({stats.TotalSizeMB:F1} MB)";
-        }
-
-        private void OnBrowse()
-        {
-            Debug.Log("[Periapsis] SettingsUI: OnBrowse clicked");
             try
             {
-                var path = FolderPicker.OpenFolderPanel("Select Reference Install", _currentPath);
-                if (!string.IsNullOrEmpty(path))
+                var session = host.Session;
+                if (session == null)
                 {
-                    _pathInput.text = path;
-                    _currentPath = path;
-                    PerformValidation();
+                    Debug.LogError("[Periapsis] Session not available for saving.");
+                    return;
                 }
+
+                var world = session.World;
+                if (world == null)
+                {
+                    Debug.LogError("[Periapsis] World not available for saving.");
+                    return;
+                }
+
+                // Auto-create a slot when the player reached flight without going through the
+                // start menu (e.g. editor handoff or playing the scene directly in the Editor).
+                var slot = WorldState.ActiveSaveSlot;
+                if (slot == null)
+                {
+                    Debug.Log("[Periapsis] No active save slot — creating default.");
+                    slot = GameSaveService.CreateSlot(
+                        "Quick Save",
+                        world.UniversalTime,
+                        world.Vessels.Count,
+                        WorldState.CurrentMode.ToString());
+                    WorldState.ActiveSaveSlot = slot;
+                }
+
+                var saveText = world.ToFlightSaveText();
+                GameSaveService.WritePersistentSave(slot, saveText);
+
+                var meta = new Periapsis.Sim.Save.GameSave(
+                    slot.DisplayName,
+                    world.UniversalTime,
+                    world.Vessels.Count,
+                    WorldState.CurrentMode.ToString());
+                GameSaveService.UpdateSlotMetadata(slot, meta);
+
+                Debug.Log($"[Periapsis] Game saved to slot '{slot.DisplayName}'");
             }
             catch (System.Exception ex)
             {
-                Debug.LogError($"[Periapsis] OnBrowse error: {ex.Message}\n{ex.StackTrace}");
+                Debug.LogError($"[Periapsis] OnSaveGame error: {ex.Message}\n{ex.StackTrace}");
             }
         }
 
-        private void OnPathChanged(string newPath)
+        private void OnExitToMainMenu()
         {
-            _currentPath = newPath;
+            Debug.Log("[Periapsis] SettingsUI: Exit to Main Menu — prompting save");
+            _pendingExitAction = 1;
+            _quitConfirmPanel.SetActive(true);
         }
 
-        private void PerformValidation()
+        private void OnExitGame()
         {
-            Debug.Log("[Periapsis] SettingsUI: PerformValidation called");
-            if (_service == null)
-            {
-                Debug.LogWarning("[Periapsis] SettingsUI: Service not initialized yet.");
-                return;
-            }
-
-            try
-            {
-                _lastValidation = _service.ValidatePath(_currentPath);
-                UpdateStatusText();
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError($"[Periapsis] PerformValidation error: {ex.Message}\n{ex.StackTrace}");
-            }
+            Debug.Log("[Periapsis] SettingsUI: Exit Game — prompting save");
+            _pendingExitAction = 2;
+            _quitConfirmPanel.SetActive(true);
         }
 
-        private void UpdateStatusText()
+        private void OnQuitSaveAndExit()
         {
-            if (_lastValidation == null)
-            {
-                _statusText.text = "";
-                return;
-            }
-            if (_lastValidation.IsValid)
-            {
-                _statusText.text = $"Valid ({_lastValidation.GameDataPath})";
-                _statusText.color = Color.green;
-            }
-            else
-            {
-                _statusText.text = $"{_lastValidation.Code}: {_lastValidation.Message}";
-                _statusText.color = Color.red;
-            }
+            _quitConfirmPanel.SetActive(false);
+            OnSaveGame();
+            PerformPendingExit();
         }
 
-        private void OnSave()
+        private void OnQuitExitWithoutSaving()
         {
-            Debug.Log("[Periapsis] SettingsUI: OnSave clicked");
-            if (_lastValidation == null || !_lastValidation.IsValid)
+            _quitConfirmPanel.SetActive(false);
+            PerformPendingExit();
+        }
+
+        private void OnQuitCancel()
+        {
+            _quitConfirmPanel.SetActive(false);
+            _pendingExitAction = 0;
+        }
+
+        private void PerformPendingExit()
+        {
+            var action = _pendingExitAction;
+            _pendingExitAction = 0;
+            if (_isVisible)
+                Toggle();
+
+            if (action == 1)
             {
-                Debug.LogWarning("[Periapsis] Cannot save invalid path.");
-                return;
+                Debug.Log("[Periapsis] SettingsUI: Exiting to Main Menu");
+                WorldState.ActiveSaveSlot = null;
+                EditorLaunchHandoff.RequestSpaceCenter();
+                SceneManager.LoadScene("StartMenu");
             }
-            try
+            else if (action == 2)
             {
-                var newSettings = ContentRootSettings.WithInstall(_currentPath);
-                _service.SaveAndReload(newSettings);
-                Debug.Log("[Periapsis] Settings saved. Restart or reload scene to apply.");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError($"[Periapsis] OnSave error: {ex.Message}\n{ex.StackTrace}");
+                Debug.Log("[Periapsis] SettingsUI: Exiting Game");
+#if UNITY_EDITOR
+                UnityEditor.EditorApplication.isPlaying = false;
+#else
+                Application.Quit();
+#endif
             }
         }
 
-        private void OnClear()
+        private void BuildQuitConfirmPanel(Transform canvasTransform)
         {
-            Debug.Log("[Periapsis] SettingsUI: OnClear clicked");
-            _service.ClearAndReload();
-            _pathInput.text = "";
-            _currentPath = "";
-            RefreshFromSettings();
-        }
+            _quitConfirmPanel = new GameObject("QuitConfirmPanel");
+            _quitConfirmPanel.transform.SetParent(canvasTransform, false);
+            var panelRect = _quitConfirmPanel.AddComponent<RectTransform>();
+            panelRect.sizeDelta = new Vector2(300, 130);
+            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRect.anchoredPosition = Vector2.zero;
 
-        private void OnClearCache()
-        {
-            Debug.Log("[Periapsis] SettingsUI: OnClearCache clicked");
-            if (_cacheManager == null)
-            {
-                Debug.LogWarning("[Periapsis] CacheManager not available.");
-                return;
-            }
+            var panelImage = _quitConfirmPanel.AddComponent<Image>();
+            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
 
-            _cacheManager.ClearCache();
-            Debug.Log("[Periapsis] Cache cleared.");
-            UpdateCacheStats();
+            var panelLayout = _quitConfirmPanel.AddComponent<VerticalLayoutGroup>();
+            panelLayout.padding = new RectOffset(14, 14, 14, 14);
+            panelLayout.spacing = 8;
+            panelLayout.childForceExpandWidth = true;
+            panelLayout.childForceExpandHeight = false;
+            panelLayout.childControlWidth = true;
+            panelLayout.childControlHeight = true;
+
+            var promptText = CreateText(
+                panelLayout.transform, "PromptText", "Save before exiting?", 14, FontStyles.Normal);
+            promptText.alignment = TextAlignmentOptions.Center;
+
+            var buttonRow = new GameObject("ButtonRow");
+            buttonRow.transform.SetParent(panelLayout.transform, false);
+            var rowRect = buttonRow.AddComponent<RectTransform>();
+            rowRect.sizeDelta = new Vector2(0, 32);
+            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 8;
+            rowLayout.childForceExpandWidth = true;
+            rowLayout.childForceExpandHeight = false;
+
+            var saveExitBtn = CreateButton(rowLayout.transform, "SaveExitButton", "Save & Exit");
+            saveExitBtn.onClick.AddListener(OnQuitSaveAndExit);
+
+            var dontSaveBtn = CreateButton(rowLayout.transform, "DontSaveButton", "Don't Save");
+            dontSaveBtn.onClick.AddListener(OnQuitExitWithoutSaving);
+
+            var cancelBtn = CreateButton(rowLayout.transform, "CancelButton", "Cancel");
+            cancelBtn.onClick.AddListener(OnQuitCancel);
+
+            _quitConfirmPanel.SetActive(false);
         }
 
         // UI helpers
@@ -352,25 +363,6 @@ namespace Periapsis.UnityIntegration
             text.fontStyle = style;
             text.color = Color.white;
             text.alignment = TextAlignmentOptions.Center;
-            return text;
-        }
-
-        private TextMeshProUGUI CreateTextMeshPro(Transform parent, string content, float fontSize, FontStyles style)
-        {
-            var go = new GameObject("TMP_Text");
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(5, 0);
-            rect.offsetMax = new Vector2(-5, 0);
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.text = content;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.Left;
             return text;
         }
 

@@ -402,6 +402,32 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       The install is fingerprinted so the player is told when a slow start is due to changed parts.
       Cache ~1.5 GB, accepted. **Open**: 24 of 516 parts fail model resolution (pre-existing, own plan);
       settings cache panel moved to `032`.
+- [x]/[ ] **Start menu, and saving/loading a game** (plan `031`). **Menu done (blocks 1-4, `64a753c`);
+      save fidelity in progress (blocks 5-7).** Entry flow is now `PathPicker` (first run only) →
+      `LoadingScene` → `StartMenu` → `WorldScene`; the loader no longer chooses a world mode and the
+      menu is the sole producer of a world-entry intent, so each scene has exactly one successor.
+      The loader deliberately runs *before* the menu: `CollectTextureNames` already warms exactly the
+      `BodyRenderer.BodyTextureNames` map the backdrop samples, making the globe's texture a
+      static-cache hit by construction. Menu offers Resume / New Game / Load / Settings / Exit, with
+      Resume and Load greyed (not hidden) when no readable save exists. **New Game verified working
+      in the Editor.** Save slots live under `persistentDataPath/Saves/<slug>/` as `persistent.sfs`
+      + `meta.json` — deliberately not the cache root, which advertises itself as deletable — and
+      listing reads only `meta.json`; an unknown *newer* format version is refused with a message
+      rather than guessed at.
+      **Open**: the save format is lossy until blocks 5-7 land — `World.FromFlightSave` passes
+      `Inventory: null` and keeps only flat part names, so a resumed vessel has wrong fuel and no
+      assembly geometry. `docs/plans/031-…` block 6's round-trip test is the acceptance bar and is
+      written to fail against the current format by design.
+      **Backdrop findings worth not relearning**: Unity's primitive sphere is 768 triangles and
+      visibly faceted at this framing (now a generated 36,864-tri UV sphere); `Standard` is PBR and
+      samples the environment reflection cubemap for ambient specular, a broad directionless term
+      that lifted the whole globe and read as a grey night side and a bland surface (now
+      `Periapsis/MenuGlobe`, no specular term, grading applied to the *albedo* before lighting);
+      and the shipped 8192×4096 albedo has `mipmapCount == 1`, so one screen pixel spanned ~13
+      texels and shorelines crawled under rotation — MSAA was already on at 2× and cannot touch
+      texture-interior aliasing, so the globe now samples a downsampled mipmapped copy.
+      **Also found, tracked separately**: `BodyLOD`'s `ForwardAdd` pass returns untinted white on its
+      textured branch, ignoring `_MainTex`, so any body lit by more than one light washes out.
 - [x]/[ ] Scene-graph construction from loaded `.mu` hierarchies. **Single part only.** `PartLoader`/
       `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
       renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts

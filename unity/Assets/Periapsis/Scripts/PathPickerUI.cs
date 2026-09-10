@@ -223,8 +223,7 @@ namespace Periapsis.UnityIntegration
         private void OnDemoOnly()
         {
             Debug.Log("[Periapsis] PathPickerUI: Demo-only mode — skipping loading scene.");
-            EditorLaunchHandoff.RequestSpaceCenter();
-            SceneManager.LoadScene("WorldScene");
+            SceneManager.LoadScene("StartMenu");
         }
 
         private void OnClear()
@@ -243,7 +242,6 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning("[Periapsis] No next scene configured.");
                 return;
             }
-            EditorLaunchHandoff.RequestSpaceCenter();
             SceneManager.LoadScene(nextSceneName);
         }
 

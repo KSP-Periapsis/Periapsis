@@ -1,12 +1,16 @@
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Resources;
 using Periapsis.Sim.Vessel;
 
 namespace Periapsis.Sim.Save;
 
 /// <summary>
-/// Partial flight-save vessel extract (docs/01 §12.4): name/sit, ORBIT, part type names.
+/// Partial flight-save vessel extract (docs/01 §12.4): name/sit, ORBIT, part type names,
+/// plus optional inventory, attitude, staging index, assembly tree, and flight mode.
 /// Not a full career <c>GAME</c> load.
 /// </summary>
 public sealed class FlightVesselSnapshot
@@ -15,12 +19,22 @@ public sealed class FlightVesselSnapshot
         string? name,
         string? sit,
         OrbitalElements orbit,
-        IReadOnlyList<string> partNames)
+        IReadOnlyList<string> partNames,
+        ResourceInventory? inventory = null,
+        Quat? attitude = null,
+        int? stagingIndex = null,
+        bool onRails = true,
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
     {
         Name = name;
         Sit = sit;
         Orbit = orbit;
         PartNames = partNames ?? throw new ArgumentNullException(nameof(partNames));
+        Inventory = inventory;
+        Attitude = attitude;
+        StagingIndex = stagingIndex;
+        OnRails = onRails;
+        AssemblyParts = assemblyParts ?? Array.Empty<CraftAssemblyPart>();
     }
 
     public string? Name { get; }
@@ -35,6 +49,21 @@ public sealed class FlightVesselSnapshot
     /// (stripped of trailing <c>_digits</c> when that pattern matches).
     /// </summary>
     public IReadOnlyList<string> PartNames { get; }
+
+    /// <summary>Resource inventory, or null if not stored.</summary>
+    public ResourceInventory? Inventory { get; }
+
+    /// <summary>Vessel attitude (orientation), or null if not stored.</summary>
+    public Quat? Attitude { get; }
+
+    /// <summary>Staging index, or null if not stored.</summary>
+    public int? StagingIndex { get; }
+
+    /// <summary>True if vessel is on rails, false if in physics. Default true.</summary>
+    public bool OnRails { get; }
+
+    /// <summary>Part attachment tree (assembly geometry), or empty if not stored.</summary>
+    public IReadOnlyList<CraftAssemblyPart> AssemblyParts { get; }
 
     /// <summary>
     /// Map to on-rails vessel. <c>REF</c> must match a body id with μ.

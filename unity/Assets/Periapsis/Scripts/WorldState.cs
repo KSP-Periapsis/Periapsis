@@ -43,6 +43,7 @@ namespace Periapsis.UnityIntegration
         private static WorldMode _currentMode = WorldMode.Flight;
         private static string _selectedCraftPath;
         private static LaunchSiteType _launchSite = LaunchSiteType.Pad;
+        private static GameSaveService.SaveSlot _activeSaveSlot;
 
         /// <summary>
         /// Current world mode. Changed when entering/exiting the space center hub.
@@ -71,6 +72,18 @@ namespace Periapsis.UnityIntegration
         {
             get => _launchSite;
             set => _launchSite = value;
+        }
+
+        /// <summary>
+        /// The active save slot, set by every start-menu choice — New Game included, since a new
+        /// game creates its slot up front. Used by in-game save operations to know where to write
+        /// back. Null only when the world scene is reached without going through the menu: a craft
+        /// launched straight from the vessel editor, or a scene played directly in the Editor.
+        /// </summary>
+        public static GameSaveService.SaveSlot ActiveSaveSlot
+        {
+            get => _activeSaveSlot;
+            set => _activeSaveSlot = value;
         }
     }
 }

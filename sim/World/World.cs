@@ -67,10 +67,11 @@ public sealed class World
         IReadOnlyList<string>? partNames = null,
         string? sit = null,
         IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
-        Quat? attitude = null)
+        Quat? attitude = null,
+        bool onRails = true)
     {
         Guard.ThrowIfNull(vessel);
-        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude));
+        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude, onRails));
     }
 
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
@@ -228,7 +229,14 @@ public sealed class World
             }
 
             var vessel = snap.ToRailsVessel(bodies);
-            loaded.Add(new WorldVessel(vessel, Inventory: null, PartNames: snap.PartNames, Sit: snap.Sit));
+            loaded.Add(new WorldVessel(
+                vessel,
+                Inventory: snap.Inventory,
+                PartNames: snap.PartNames,
+                Sit: snap.Sit,
+                AssemblyParts: snap.AssemblyParts,
+                Attitude: snap.Attitude,
+                OnRails: snap.OnRails));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -314,7 +322,7 @@ public sealed class World
             a.AssemblyParts, attA, stateA.Position,
             b.AssemblyParts, attB, stateB.Position);
         var railsA = ShiftRailsToCombinedCom(a.Vessel, a.AssemblyParts, asmParts, attA, mu);
-        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA);
+        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -412,8 +420,8 @@ public sealed class World
         // Split and rebase assembly parts the same way
         var (asmA, asmB) = SplitAssemblyParts(parent.AssemblyParts, fractionMass);
 
-        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit, asmA);
-        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB));
+        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit, asmA, OnRails: parent.OnRails);
+        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, OnRails: parent.OnRails));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -464,8 +472,8 @@ public sealed class World
         var (asmA, asmB) = SplitTailAssemblyParts(parent.AssemblyParts, tailCount);
 
         // Split inventory: debris gets no inventory (stage jettison, not mass-fraction)
-        _vessels[vesselIndex] = new WorldVessel(vesselA, parent.Inventory, namesA, parent.Sit, asmA);
-        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB));
+        _vessels[vesselIndex] = new WorldVessel(vesselA, parent.Inventory, namesA, parent.Sit, asmA, OnRails: parent.OnRails);
+        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, OnRails: parent.OnRails));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -521,26 +529,116 @@ public sealed class World
         var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: aligned.DominantBodyId);
         kids.Add(OrbitConfigMap.ToNode(el));
 
-        var parts = entry.PartNames;
-        if (parts is null || parts.Count == 0)
+        // Serialize resource inventory if present
+        if (entry.Inventory is ResourceInventory inv)
+            kids.Add(BuildInventoryNode(inv));
+
+        // Serialize attitude if present
+        if (entry.Attitude.HasValue)
+            kids.Add(new ConfigPair("attitude", BuildQuatString(entry.Attitude.Value)));
+
+        // Serialize staging index if present
+        if (entry.Inventory != null)
+            kids.Add(new ConfigPair("stagingIndex", ConfigWriter.FormatInt(entry.Inventory.CurrentStage)));
+
+        // Flight mode: rails (true) or physics (false)
+        kids.Add(new ConfigPair("mode", entry.OnRails ? "Rails" : "Physics"));
+
+        // Serialize assembly parts as PART nodes if present
+        var asmParts = entry.AssemblyParts;
+        if (asmParts != null && asmParts.Count > 0)
         {
-            kids.Add(new ConfigNode("PART", new ConfigElement[]
-            {
-                new ConfigPair("name", "placeholder"),
-            }));
+            foreach (var part in asmParts)
+                kids.Add(BuildAssemblyPartNode(part));
         }
         else
         {
-            foreach (var pn in parts)
+            // Fallback: preserve old-style part names for backward compatibility
+            var parts = entry.PartNames;
+            if (parts is null || parts.Count == 0)
             {
                 kids.Add(new ConfigNode("PART", new ConfigElement[]
                 {
-                    new ConfigPair("name", pn),
+                    new ConfigPair("name", "placeholder"),
                 }));
+            }
+            else
+            {
+                foreach (var pn in parts)
+                {
+                    kids.Add(new ConfigNode("PART", new ConfigElement[]
+                    {
+                        new ConfigPair("name", pn),
+                    }));
+                }
             }
         }
 
         return new ConfigNode("VESSEL", kids);
+    }
+
+    private ConfigNode BuildInventoryNode(ResourceInventory inventory)
+    {
+        var kids = new List<ConfigElement>
+        {
+            new ConfigPair("dryMass", ConfigWriter.FormatFloat(inventory.DryMass)),
+            new ConfigPair("currentStage", ConfigWriter.FormatInt(inventory.CurrentStage)),
+        };
+
+        foreach (var tank in inventory.Tanks)
+        {
+            var tankKids = new List<ConfigElement>
+            {
+                new ConfigPair("name", tank.Definition.Name),
+                new ConfigPair("density", ConfigWriter.FormatFloat(tank.Definition.Density)),
+                new ConfigPair("amount", ConfigWriter.FormatFloat(tank.Amount)),
+                new ConfigPair("maxAmount", ConfigWriter.FormatFloat(tank.MaxAmount)),
+                new ConfigPair("stage", ConfigWriter.FormatInt(tank.Stage)),
+                new ConfigPair("flowMode", tank.FlowMode.ToString()),
+            };
+            kids.Add(new ConfigNode("TANK", tankKids));
+        }
+
+        return new ConfigNode("INVENTORY", kids);
+    }
+
+    private ConfigNode BuildAssemblyPartNode(CraftAssemblyPart part)
+    {
+        var kids = new List<ConfigElement>
+        {
+            new ConfigPair("partInstanceId", part.PartInstanceId),
+            new ConfigPair("partName", part.PartName),
+            new ConfigPair("pos", BuildVec3String(part.LocalPose.Position)),
+            new ConfigPair("rot", BuildQuatString(part.LocalPose.Rotation)),
+        };
+
+        if (part.Mass.HasValue)
+            kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.Mass.Value)));
+        if (part.Stage.HasValue)
+            kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
+
+        return new ConfigNode("PART", kids);
+    }
+
+    private string BuildVec3String(Vec3 v)
+    {
+        return System.String.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "{0}, {1}, {2}",
+            ConfigWriter.FormatFloat(v.X),
+            ConfigWriter.FormatFloat(v.Y),
+            ConfigWriter.FormatFloat(v.Z));
+    }
+
+    private string BuildQuatString(Quat q)
+    {
+        return System.String.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "{0}, {1}, {2}, {3}",
+            ConfigWriter.FormatFloat(q.X),
+            ConfigWriter.FormatFloat(q.Y),
+            ConfigWriter.FormatFloat(q.Z),
+            ConfigWriter.FormatFloat(q.W));
     }
 
     private RailsVessel AlignToUt(RailsVessel vessel, double ut)
@@ -747,7 +845,8 @@ public readonly record struct WorldVessel(
     IReadOnlyList<string>? PartNames = null,
     string? Sit = null,
     IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null,
-    Quat? Attitude = null);
+    Quat? Attitude = null,
+    bool OnRails = true);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)
