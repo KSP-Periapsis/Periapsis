@@ -160,10 +160,16 @@ namespace Periapsis.UnityIntegration
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
 
-            // 'G' is free: SolarSystemCamera binds WASD/arrows (aim), Q/E/PageUp/PageDown (zoom),
-            // Tab/[/] (cycle focus), 0 (follow vessel), and mouse right-drag/scroll/double-click.
-            // Nothing else in unity/Assets reads the keyboard at all.
-            if (!keyboard.gKey.wasPressedThisFrame) return;
+            // G is safe to bind HERE — it is not free globally. SolarSystemCamera, the component this
+            // mode suspends, binds Tab/Shift+Tab (cycle focus), [ / ] (cycle craft), Backspace (clear
+            // focus), 0 (primary craft), V (view mode), M (map) and PageUp/PageDown (zoom), plus mouse
+            // right-drag/scroll/double-click. Its WASD/arrow aim keys were removed in plan 010 S7, so
+            // G has never been one of its bindings and suspending it is not what makes G usable.
+            // Plenty else in unity/Assets reads the keyboard (plan 032d's audit counts 14 scripts), and
+            // EnginePartsViewer also defaults to G for toggle-shrouds — but that runs in a different
+            // scene, and the two are separate actions in the binding table
+            // (eva.toggle_surface_mode vs debug.toggle_shrouds), so each remaps independently.
+            if (!keyboard[InputBindings.Eva.ToggleSurfaceMode].wasPressedThisFrame) return;
 
             if (IsActive)
                 ExitSurfaceMode();

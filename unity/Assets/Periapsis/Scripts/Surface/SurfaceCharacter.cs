@@ -123,18 +123,20 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            // WASD only — no arrow-key alias. SolarSystemCamera's WASD/arrow bindings are inert while
-            // Surface mode is active (SurfaceModeController disables that component), so there is no
-            // conflict, but leaving the arrows free keeps a future "look around" binding available.
+            // Move/strafe come from the eva.* bindings (WASD by default), with no arrow-key alias.
+            // SolarSystemCamera is disabled while Surface mode is active (SurfaceModeController does
+            // that), so none of its camera bindings can conflict here — and it has had no WASD/arrow
+            // aim keys of its own since plan 010 S7 anyway. Leaving the arrows unbound also keeps a
+            // future "look around" binding available.
             var x = 0f;
             var y = 0f;
-            if (keyboard.aKey.isPressed) x -= 1f;
-            if (keyboard.dKey.isPressed) x += 1f;
-            if (keyboard.wKey.isPressed) y += 1f;
-            if (keyboard.sKey.isPressed) y -= 1f;
+            if (keyboard[InputBindings.Eva.StrafeLeft].isPressed) x -= 1f;
+            if (keyboard[InputBindings.Eva.StrafeRight].isPressed) x += 1f;
+            if (keyboard[InputBindings.Eva.MoveForward].isPressed) y += 1f;
+            if (keyboard[InputBindings.Eva.MoveBack].isPressed) y -= 1f;
             _moveInput = new Vector2(x, y);
 
-            if (keyboard.spaceKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Eva.Jump].wasPressedThisFrame)
                 _jumpQueued = true;
         }
 

@@ -92,7 +92,7 @@ namespace Periapsis.UnityIntegration
         private void UpdateOverlayToggle()
         {
             var keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.f10Key.wasPressedThisFrame)
+            if (keyboard == null || !keyboard[InputBindings.DebugToggles.ToggleForceOverlay].wasPressedThisFrame)
                 return;
 
             _overlayVisible = !_overlayVisible;

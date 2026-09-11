@@ -70,7 +70,7 @@ namespace Periapsis.UnityIntegration
         [Tooltip("1 = real-time. 1–5× may run physics; 10–1000× is on-rails Kepler only.")]
         public float timeScale = 1f;
 
-        [Tooltip("Throttle ramp per second (Shift / Ctrl).")]
+        [Tooltip("Throttle ramp per second (Left Shift / Left Ctrl by default, both remappable in Settings → Controls).")]
         public float throttleRampPerSecond = 1f;
 
         [Tooltip("Pitch / yaw / roll rate while a key is held, degrees per second.")]
@@ -95,10 +95,10 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Start parked on the launch pad instead of in a circular orbit.")]
         public bool spawnOnPad = true;
 
-        [Tooltip("DEVELOPER CHEAT: never consume propellant. Also toggleable in flight with F8.")]
+        [Tooltip("DEVELOPER CHEAT: never consume propellant. Also toggleable in flight (F8 by default, remappable).")]
         public bool unlimitedPropellant;
 
-        [Tooltip("Record per-frame flight/force data to a CSV in persistentDataPath. F6 toggles in flight.")]
+        [Tooltip("Record per-frame flight/force data to a CSV in persistentDataPath. Toggleable in flight (F6 by default, remappable).")]
         public bool logFlightData;
 
         /// <summary>Default body id: 5 for stock (the home body), 2 for demo.</summary>
@@ -545,7 +545,7 @@ namespace Periapsis.UnityIntegration
             if (Session == null) return;
 
             var keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.f5Key.wasPressedThisFrame)
+            if (keyboard != null && keyboard[InputBindings.Flight.DevSpawnDockingPair].wasPressedThisFrame)
                 SpawnOrbitalDockingPair();
 
             var solarCam = GetComponent<SolarSystemCamera>();
@@ -668,7 +668,7 @@ namespace Periapsis.UnityIntegration
             var keyboard = Keyboard.current;
             if (keyboard == null || Session == null) return;
 
-            if (keyboard.enterKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.DockWithTarget].wasPressedThisFrame)
                 Session.TryDockWithTarget();
 
             var canBurn = solarCam != null && solarCam.focusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
@@ -681,45 +681,46 @@ namespace Periapsis.UnityIntegration
 
             var throttle = prev.Throttle;
             var dt = Time.deltaTime;
-            if (keyboard.leftShiftKey.isPressed)
+            if (keyboard[InputBindings.Flight.ThrottleUp].isPressed)
                 throttle += throttleRampPerSecond * dt;
-            if (keyboard.leftCtrlKey.isPressed)
+            if (keyboard[InputBindings.Flight.ThrottleDown].isPressed)
                 throttle -= throttleRampPerSecond * dt;
-            if (keyboard.zKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.ThrottleMax].wasPressedThisFrame)
                 throttle = 1;
-            if (keyboard.xKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.ThrottleCut].wasPressedThisFrame)
                 throttle = 0;
             if (throttle < 0) throttle = 0;
             if (throttle > 1) throttle = 1;
 
             var rate = attitudeRateDegrees * Mathf.Deg2Rad;
-            // W = nose down (positive pitch about +right), S = nose up.
+            // Defaults (remappable): W = nose down (positive pitch about +right), S = nose up.
             var pitch = 0.0;
-            if (keyboard.wKey.isPressed) pitch += rate;
-            if (keyboard.sKey.isPressed) pitch -= rate;
+            if (keyboard[InputBindings.Flight.PitchNoseDown].isPressed) pitch += rate;
+            if (keyboard[InputBindings.Flight.PitchNoseUp].isPressed) pitch -= rate;
             var yaw = 0.0;
-            if (keyboard.dKey.isPressed) yaw += rate;
-            if (keyboard.aKey.isPressed) yaw -= rate;
+            if (keyboard[InputBindings.Flight.YawPositive].isPressed) yaw += rate;
+            if (keyboard[InputBindings.Flight.YawNegative].isPressed) yaw -= rate;
             var roll = 0.0;
-            if (keyboard.eKey.isPressed) roll += rate;
-            if (keyboard.qKey.isPressed) roll -= rate;
+            if (keyboard[InputBindings.Flight.RollPositive].isPressed) roll += rate;
+            if (keyboard[InputBindings.Flight.RollNegative].isPressed) roll -= rate;
 
-            // R toggles RCS, T toggles stability assist — both mirroring the original's bindings,
-            // and both off at spawn. Without SAS the wheels only act on axes you are commanding, so
-            // a craft holds whatever rotation it has and an aerodynamic flip is free to build.
-            if (keyboard.rKey.wasPressedThisFrame)
+            // R toggles RCS, T toggles stability assist — both mirroring the original's default
+            // bindings (remappable), and both off at spawn. Without SAS the wheels only act on axes
+            // you are commanding, so a craft holds whatever rotation it has and an aerodynamic flip
+            // is free to build.
+            if (keyboard[InputBindings.Flight.ToggleRcs].wasPressedThisFrame)
             {
                 var enabled = Session.ToggleRcs();
                 Debug.Log($"[Periapsis] RCS {(enabled ? "enabled" : "disabled")}");
             }
 
-            if (keyboard.tKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.ToggleStabilityAssist].wasPressedThisFrame)
             {
                 var enabled = Session.ToggleStabilityAssist();
                 Debug.Log($"[Periapsis] Stability assist {(enabled ? "enabled" : "disabled")}");
             }
 
-            // F8: infinite propellant, a DEVELOPER CHEAT and not a game feature.
+            // F8 (remappable): infinite propellant, a DEVELOPER CHEAT and not a game feature.
             //
             // DemoFreePlaySession.UnlimitedPropellant has existed since the session was written and
             // DebugOverlay has always printed "fuel inf" for it, but nothing ever set it — there was
@@ -730,15 +731,15 @@ namespace Periapsis.UnityIntegration
             // F8 because the 023 key census (docs/plans/023-flight-hud-and-orbital-ops.md, shared
             // decision 3) records every letter as spoken for, F10 is the 025 force overlay, and F9 is
             // reserved for 023c's move of the CoM/CoT debug-marker toggle off L.
-            if (keyboard.f8Key.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.DevInfinitePropellant].wasPressedThisFrame)
             {
                 Session.UnlimitedPropellant = !Session.UnlimitedPropellant;
                 Debug.Log($"[Periapsis] CHEAT: infinite propellant " +
                           $"{(Session.UnlimitedPropellant ? "ON" : "off")}");
             }
 
-            // F6: start / stop the per-frame CSV recorder.
-            if (keyboard.f6Key.wasPressedThisFrame)
+            // F6 (remappable): start / stop the per-frame CSV recorder.
+            if (keyboard[InputBindings.Flight.DevToggleCsvLog].wasPressedThisFrame)
             {
                 logFlightData = !logFlightData;
                 if (!logFlightData)
@@ -746,17 +747,17 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] flight data log " + (logFlightData ? "STARTED -> " + FlightLogPath : "stopped"));
             }
 
-            // F7: one-shot torque-balance dump to the console.
+            // F7 (remappable): one-shot torque-balance dump to the console.
             //
             // Exists because the numbers that distinguish "the craft is unbalanced" from "a torque is
             // being applied in the wrong frame" cannot be read off the screen, and neither the Editor
             // command sandbox (no Periapsis.Sim reference) nor reflection (blocked) can reach them
             // from outside. Logging is the one channel that gets a running flight's per-axis figures
             // out intact.
-            if (keyboard.f7Key.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.DevDumpTorque].wasPressedThisFrame)
                 LogTorqueBalance();
 
-            if (keyboard.yKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Flight.CycleTarget].wasPressedThisFrame)
             {
                 if (keyboard.leftShiftKey.isPressed)
                     Session.ClearTarget();
@@ -765,14 +766,14 @@ namespace Periapsis.UnityIntegration
             }
 
             var translateRight = 0.0;
-            if (keyboard.lKey.isPressed) translateRight += 1.0;
-            if (keyboard.jKey.isPressed) translateRight -= 1.0;
+            if (keyboard[InputBindings.Flight.TranslateRightPositive].isPressed) translateRight += 1.0;
+            if (keyboard[InputBindings.Flight.TranslateRightNegative].isPressed) translateRight -= 1.0;
             var translateUp = 0.0;
-            if (keyboard.iKey.isPressed) translateUp += 1.0;
-            if (keyboard.kKey.isPressed) translateUp -= 1.0;
+            if (keyboard[InputBindings.Flight.TranslateUpPositive].isPressed) translateUp += 1.0;
+            if (keyboard[InputBindings.Flight.TranslateUpNegative].isPressed) translateUp -= 1.0;
             var translateForward = 0.0;
-            if (keyboard.hKey.isPressed) translateForward += 1.0;
-            if (keyboard.nKey.isPressed) translateForward -= 1.0;
+            if (keyboard[InputBindings.Flight.TranslateForwardPositive].isPressed) translateForward += 1.0;
+            if (keyboard[InputBindings.Flight.TranslateForwardNegative].isPressed) translateForward -= 1.0;
 
             Session.SetControls(new FlightControls(
                 throttle,
@@ -780,14 +781,14 @@ namespace Periapsis.UnityIntegration
                 pitch,
                 yaw,
                 roll,
-                StageRequested: keyboard.spaceKey.wasPressedThisFrame,
+                StageRequested: keyboard[InputBindings.Flight.Stage].wasPressedThisFrame,
                 TranslateRight: translateRight,
                 TranslateUp: translateUp,
                 TranslateForward: translateForward));
         }
 
         /// <summary>
-        /// Original-game warp keys: . faster, , slower, / reset.
+        /// Original-game default warp keys (remappable): . faster, , slower, / reset.
         /// Ladder is <see cref="TimeWarp.Steps"/> (1–5 physics, 10–1000 rails).
         /// Independent of craft focus.
         /// </summary>
@@ -796,9 +797,9 @@ namespace Periapsis.UnityIntegration
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
 
-            var up = Pressed(keyboard, Key.Period) || Pressed(keyboard, Key.NumpadPeriod);
-            var down = Pressed(keyboard, Key.Comma);
-            var reset = Pressed(keyboard, Key.Slash) || Pressed(keyboard, Key.NumpadDivide);
+            var up = Pressed(keyboard, InputBindings.Flight.WarpFaster) || Pressed(keyboard, InputBindings.Flight.WarpFasterAlt);
+            var down = Pressed(keyboard, InputBindings.Flight.WarpSlower);
+            var reset = Pressed(keyboard, InputBindings.Flight.WarpReset) || Pressed(keyboard, InputBindings.Flight.WarpResetAlt);
             if (!up && !down && !reset) return;
 
             if (reset)

@@ -45,19 +45,19 @@ namespace Periapsis.UnityIntegration
             var keyboard = Keyboard.current;
             if (keyboard == null)
                 return;
-            if (keyboard.xKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.SymmetryCycleCount].wasPressedThisFrame)
             {
                 _controller.Draft.CycleCount();
                 RefreshLabel();
             }
 
-            if (keyboard.rKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.SymmetryToggleMethod].wasPressedThisFrame)
             {
                 _controller.Draft.ToggleMethod();
                 RefreshLabel();
             }
 
-            if (keyboard.cKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.ToggleSurfaceSnap].wasPressedThisFrame)
             {
                 _controller.Draft.ToggleSurfaceSnap();
                 RefreshLabel();

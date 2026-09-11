@@ -231,7 +231,7 @@ namespace Periapsis.UnityIntegration
 
             if (_state == State.Idle)
             {
-                if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && OffsetGizmo != null)
+                if (keyboard != null && keyboard[InputBindings.Editor.ClearGizmoSelection].wasPressedThisFrame && OffsetGizmo != null)
                     OffsetGizmo.ClearSelection();
 
                 // Hangar tool (017c): Place picks up; Move/Rotate select an attached child.
@@ -251,7 +251,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // _state == State.Placing
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (keyboard != null && keyboard[InputBindings.Editor.CancelPlacement].wasPressedThisFrame)
             {
                 CancelPlacement();
                 return;
@@ -825,17 +825,17 @@ namespace Periapsis.UnityIntegration
                 ? 180f
                 : 90f;
 
-            if (keyboard.wKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateXPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.right) * _inHandRotation;
-            if (keyboard.sKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateXNegative].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.right) * _inHandRotation;
-            if (keyboard.dKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateZPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.forward) * _inHandRotation;
-            if (keyboard.aKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.forward) * _inHandRotation;
-            if (keyboard.eKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.up) * _inHandRotation;
-            if (keyboard.qKey.wasPressedThisFrame)
+            if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.up) * _inHandRotation;
         }
 

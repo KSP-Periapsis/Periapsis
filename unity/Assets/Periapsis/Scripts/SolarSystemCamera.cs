@@ -310,30 +310,30 @@ namespace Periapsis.UnityIntegration
             {
                 // Tab / Shift+Tab: bodies, then crafts, then none (plan 010 S3).
                 // [ / ]: crafts only. Backspace: clear. 0: primary craft.
-                if (keyboard.tabKey.wasPressedThisFrame)
+                if (keyboard[InputBindings.Camera.CycleFocus].wasPressedThisFrame)
                     CycleFocusAll(keyboard.shiftKey.isPressed ? -1 : +1);
-                if (keyboard.rightBracketKey.wasPressedThisFrame)
+                if (keyboard[InputBindings.Camera.CycleCraftNext].wasPressedThisFrame)
                     CycleFocusVessel(+1);
-                if (keyboard.leftBracketKey.wasPressedThisFrame)
+                if (keyboard[InputBindings.Camera.CycleCraftPrevious].wasPressedThisFrame)
                     CycleFocusVessel(-1);
-                if (keyboard.backspaceKey.wasPressedThisFrame)
+                if (keyboard[InputBindings.Camera.ClearFocus].wasPressedThisFrame)
                     ClearFocus();
-                if (keyboard.digit0Key.wasPressedThisFrame)
+                if (keyboard[InputBindings.Camera.FocusPrimaryCraft].wasPressedThisFrame)
                     FocusVessel(0);
                 // V: Surface / Orbit / Docking (plan 010 reserved this key).
                 // Map view is always orbit framing — don't let V switch it mid-map.
-                if (keyboard.vKey.wasPressedThisFrame && _host.Session != null && !_mapView)
+                if (keyboard[InputBindings.Camera.CycleViewMode].wasPressedThisFrame && _host.Session != null && !_mapView)
                     _host.Session.CycleViewMode(keyboard.shiftKey.isPressed ? -1 : +1);
 
                 // M: map / orbit framing lerp (plan 013). Do not touch V.
-                if (keyboard.mKey.wasPressedThisFrame && !HubMode)
+                if (keyboard[InputBindings.Camera.ToggleMap].wasPressedThisFrame && !HubMode)
                     ToggleMapView();
 
                 // Look/zoom keys that collided with flight binds are gone (plan 010 S7).
                 // Right-drag still orbits; scroll still zooms. Page Up/Down remain zoom.
                 var zoomDir = 0f;
-                if (keyboard.pageUpKey.isPressed) zoomDir -= 1f;
-                if (keyboard.pageDownKey.isPressed) zoomDir += 1f;
+                if (keyboard[InputBindings.Camera.ZoomIn].isPressed) zoomDir -= 1f;
+                if (keyboard[InputBindings.Camera.ZoomOut].isPressed) zoomDir += 1f;
                 if (zoomDir != 0f)
                 {
                     var rate = HasCraftFocus ? 1f : Mathf.Min(distance / 5f, 1f);

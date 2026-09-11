@@ -125,9 +125,10 @@ namespace Periapsis.UnityIntegration
         private readonly HashSet<int> _cotAvailable = new HashSet<int>();
 
         /// <summary>
-        /// Shared visibility flag for every vessel's CoM/CoT markers, toggled by the <c>L</c> key
-        /// (<see cref="UpdateDebugMarkerToggle"/>). Defaults to hidden — a debug overlay should not be
-        /// on by default.
+        /// Shared visibility flag for every vessel's CoM/CoT markers, toggled by the
+        /// <c>debug.toggle_com_markers</c> binding (<see cref="UpdateDebugMarkerToggle"/> — F9 by
+        /// default, player-remappable since plan 032d). Defaults to hidden — a debug overlay should
+        /// not be on by default.
         /// </summary>
         private bool _debugMarkersVisible;
 
@@ -174,15 +175,16 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Block 8: <c>F9</c> toggles both marker kinds' visibility together, across every
-        /// vessel. <c>L</c> is translate-right (plan 023c). Matches the
-        /// <c>Keyboard.current</c>/<c>wasPressedThisFrame</c> pattern already used in
+        /// Block 8: the <c>debug.toggle_com_markers</c> binding (F9 by default, remappable since plan
+        /// 032d) toggles both marker kinds' visibility together, across every vessel. This was once
+        /// <c>L</c>, which plan 023c reassigned to translate-right. Edge-triggered, matching the
+        /// <c>wasPressedThisFrame</c> pattern already used in
         /// <c>DemoFreePlayHost.ApplyFlightInput</c>/<c>HandleWarpKeys</c>.
         /// </summary>
         private void UpdateDebugMarkerToggle()
         {
             var keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.f9Key.wasPressedThisFrame)
+            if (keyboard == null || !keyboard[InputBindings.DebugToggles.ToggleComMarkers].wasPressedThisFrame)
                 return;
 
             _debugMarkersVisible = !_debugMarkersVisible;

@@ -90,7 +90,7 @@ namespace Periapsis.UnityIntegration
         void Update()
         {
             if (!_servicesReady) return;
-            if (Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current[InputBindings.DebugToggles.LoadRandomPart].wasPressedThisFrame)
             {
                 var nextName = _registry.GetRandomPartName();
                 if (!string.IsNullOrEmpty(nextName))

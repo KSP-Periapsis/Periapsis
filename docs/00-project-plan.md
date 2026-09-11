@@ -428,6 +428,78 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       texture-interior aliasing, so the globe now samples a downsampled mipmapped copy.
       **Also found, tracked separately**: `BodyLOD`'s `ForwardAdd` pass returns untinted white on its
       textured branch, ignoring `_MainTex`, so any body lit by more than one light washes out.
+- [x]/[ ] **Unified settings surface** (plan `032`, sub-plans a-d). **All four sub-plans implemented;
+      in-Editor visual verification still outstanding.** One scrollable code-built pane
+      (`unity/…/SettingsPaneUI.cs`) with four sections — Install Path, Cache, Graphics, Controls —
+      reached from the start menu's Settings button. `SettingsUI` stays the in-flight ESC pause menu and
+      `PathPickerUI` stays the first-run flow; neither changed role.
+      **New persistence layer** in `data/Settings/`: `GameSettingsStore` (`%AppData%/Periapsis/settings.json`,
+      atomic temp+move, env-overridable path for tests, corrupt file → defaults rather than a failed
+      launch), `GameSettingsFile`, `GraphicsSettings`, `ControlsSettings`, `InputActionCatalog`. Deliberately
+      separate from `ContentRootSettingsStore`/`content-root.json`, which must stay readable before anything
+      else can start. Because `data/` carries no UnityEngine reference, **the models are pure data and every
+      Unity call lives in `unity/`** — `GraphicsSettingsApplier` (the only writer of display state) and
+      `InputBindings` (the only string→`Key` parser). Plans 032c/032d as drafted put `Apply()` and `Key`
+      returns in `data/`, which cannot compile there.
+      **71 bindings migrated across 14 scripts.** Action IDs are namespaced per context
+      (`flight.`/`camera.`/`freecam.`/`eva.`/`editor.`/`debug.`/`ui.`), which is what makes the four real
+      cross-context key collisions safe: `G` is both `debug.toggle_shrouds` and `eva.toggle_surface_mode`,
+      `N` both `flight.translate_forward_negative` (held) and `debug.load_random_part` (edge), `R` and `X`
+      likewise flight-vs-editor. A flat table would have turned all four into live conflicts.
+      **Findings worth not relearning:**
+      - `GameSettingsStore.Save` writes the *whole* file, so the moment graphics and controls shared it,
+        any caller wrapping its own category in a fresh `GameSettingsFile` silently erased the other — a
+        player changing resolution would have lost every keybinding. `WithGraphics`/`WithControls` carry the
+        other category across, pinned by `SavingGraphicsAfterControls_DoesNotEraseTheBindings`.
+      - `CacheManager.GetStatistics()` **under-reported the cache by 97%**. It scanned `textures/`
+        non-recursively, but the blobs live in `textures/bodies/` and `textures/parts/`. Measured on a real
+        install: it returned `481 meshes, 0 textures, 31.2 MB` for a cache that is actually **1.08 GB**
+        (1067.7 MB of body blobs alone). Now per-category, with `TotalSizeBytes` a recursive walk of the
+        whole root so it cannot silently under-report again if `CacheLayout` grows a category. It had zero
+        callers before 032b, which is why nobody had noticed.
+      - **Never cast the settings integers onto Unity enums.** `UnityEngine.FullScreenMode` is
+        `ExclusiveFullScreen=0, FullScreenWindow=1, MaximizedWindow=2, Windowed=3` (note the capital S — it
+        is not `ExclusiveFullscreen`), while this format is `0=windowed, 1=fullscreen, 2=borderless`. The
+        cast plan 032c asked for would have made *every* mode wrong and thrown nothing: choosing "Windowed"
+        would have launched into exclusive fullscreen. The mapping is a named switch in both directions and
+        its round trip was verified live in the Editor.
+      - `Key.AltGr` and `Key.RightAlt` are **both value 54**, so `Key`→name is ambiguous (normalised to
+        `RightAlt`) and listing both in one `switch` is a duplicate case label (CS0152). `Key.None` is 0 and
+        must never reach a call site — an unparseable stored name falls back to the catalog default.
+      - **Triggers stay at the call site, always.** `InputBindings` returns a bare `Key` and has no
+        `WasPressed`/`IsHeld` helper on purpose: W/A/S/D/E/Q are `isPressed` (held) in flight, free-cam and
+        EVA but `wasPressedThisFrame` (edge) in editor rotation, so any centralised trigger would convert
+        held axes into one-shot taps. Final tally: 27 `isPressed`, 39 `wasPressedThisFrame`, and 6 modifier
+        reads left hardcoded because "either shift"/"either alt" has no single `Key` value.
+      - The Escape handshake now spans three classes. `SettingsPaneUI.EscapeConsumedFrame` mirrors
+        `CraftPickerUI`'s exactly **including the `-1` initialiser** — the consumer test is
+        `== Time.frameCount`, so a `0` default is spuriously true on frame 0. `SettingsUI` yields on both.
+      - 032d's plan was **rewritten from a source audit** (`b90b424`) after the draft proved wrong in nine
+        places: `F5` is `SpawnOrbitalDockingPair()`, a dev fixture, *not* "quickload" — there is no
+        quicksave or quickload key anywhere in the codebase; the flight key list omitted F6/F7/F8/Y, the six
+        translation keys and both numpad warp alternatives; three scripts were missing entirely
+        (`CraftPickerUI`, `SurfaceModeController`, `InteractiveMarker`); `SurfaceCharacter.cs` is under
+        `Surface/`. Most consequentially, the draft called the migration "mechanical" via
+        `Key.X` → `InputBindings.Y`, but ~40 of ~45 sites use the property form `keyboard.wKey`, which
+        contains no `Key.X` token to replace — it is a structural rewrite to indexer form.
+      **Open / needs a human at the screen:** the StartMenu scene does not yet contain `SettingsPaneUI`
+      (scenes are gitignored and generated; `StartMenuUI` lazy-creates one, so the button works, but
+      `Periapsis/Build Scenes` should be rerun). The Graphics dropdowns are the first `TMP_Dropdown` in the
+      repo and their popups are cloned inside the scroll viewport's `RectMask2D`, so **Quality/VSync may clip
+      at some scroll positions** — `overrideSorting` fixes draw order, not geometric clipping. Also
+      pre-existing and untouched: `SolarSystemCamera`'s class doc says "V is camera-up (do not bind here)"
+      while `:325` binds V to `CycleViewMode`.
+      **Tooling correction to AGENTS.md:** Unity-side C# *can* be compile-checked without the Editor, and
+      when the Editor is running the `unity-mcp` relay compiles it for real. A throwaway csproj referencing
+      `<UnityInstall>/Managed/UnityEngine/*.dll`, `Managed/UnityEditor/*.dll` (not the aggregate
+      `UnityEditor.dll` — CS0433 on every attribute), the project's own `Library/ScriptAssemblies`
+      (TMP/UI/InputSystem) and `Plugins/Periapsis.{Data,Sim}.dll`, at `LangVersion 9` with `UNITY_EDITOR`
+      defined, catches wrong API names, C# 10+ slips and — because it references the plugin DLLs — a stale
+      `Plugins/`. `Unity_RunCommand` then executes against the live Editor, which is how the
+      `FullScreenMode` values and all 71 catalog key names were verified; note it blocks
+      `System.Reflection`, so use direct type references instead. Verified state: harness 0 errors (1
+      pre-existing warning), Unity `scriptCompilationFailed=False`, 454 data tests green, and the 2
+      `CoastingHoldTests` failures are pre-existing on pristine `main` (attitude/warp, unrelated).
 - [x]/[ ] Scene-graph construction from loaded `.mu` hierarchies. **Single part only.** `PartLoader`/
       `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
       renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts

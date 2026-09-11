@@ -25,7 +25,9 @@ namespace Periapsis.UnityIntegration
         private const string ProductName = "Periapsis";
         private const string SubtitleText = "Your lowest point. Mathematically speaking.";
 
-        private SettingsUI _settingsUI;
+        // Plan 032a: the start menu's Settings button opens the dedicated settings pane, NOT the
+        // in-flight pause menu (SettingsUI) — that one belongs to WorldScene's ESC.
+        private SettingsPaneUI _settingsPane;
         private Button _resumeButton;
         private Button _newGameButton;
         private Button _loadButton;
@@ -48,14 +50,51 @@ namespace Periapsis.UnityIntegration
 
         void Start()
         {
-            _settingsUI = FindFirstObjectByType<SettingsUI>();
-            if (_settingsUI == null)
+            _settingsPane = FindFirstObjectByType<SettingsPaneUI>();
+            if (_settingsPane == null)
             {
-                Debug.LogWarning("[Periapsis.StartMenuUI] SettingsUI not found in scene.");
+                // Scenes are generated per-checkout (and gitignored), so a StartMenu scene built
+                // before plan 032a has no SettingsPaneUI in it. Create one rather than leaving the
+                // Settings button dead until the user reruns Periapsis → Build Scenes.
+                Debug.LogWarning("[Periapsis.StartMenuUI] SettingsPaneUI not found in scene — creating one at runtime.");
+                var paneGo = new GameObject("SettingsPaneUI");
+                _settingsPane = paneGo.AddComponent<SettingsPaneUI>();
             }
 
             BuildUI();
+            ApplySavedGraphicsSettings();
             RefreshResumeButton();
+        }
+
+        /// <summary>
+        /// Apply the persisted graphics settings before the menu is on screen (plan 032c).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Goes through <see cref="GraphicsSettingsApplier"/>, which is the only writer of display
+        /// state in the project — nothing here calls <c>Screen</c> or <c>QualitySettings</c> directly.
+        /// <c>ApplyOnStartup</c> rather than <c>ApplyAll</c> is deliberate: it skips the resolution
+        /// change when <c>Application.isEditor</c>, because in the Editor <c>Screen.SetResolution</c>
+        /// resizes the Game view instead of a display, and doing that on every Play would fight the
+        /// user's own Editor layout and look like a bug. Quality and vsync still apply everywhere.
+        /// </para>
+        /// <para>
+        /// Wrapped so that a failure to read or apply display state cannot stop the menu from
+        /// building: a start menu at the wrong quality is usable, and no start menu is not. The
+        /// applier's own load path already swallows store failures, so this catch is the backstop for
+        /// anything Unity itself throws while changing the display.
+        /// </para>
+        /// </remarks>
+        private void ApplySavedGraphicsSettings()
+        {
+            try
+            {
+                GraphicsSettingsApplier.ApplyOnStartup(GraphicsSettingsApplier.LoadOrDefaults());
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[Periapsis.StartMenuUI] Could not apply saved graphics settings: {ex.Message}\n{ex.StackTrace}");
+            }
         }
 
         private void BuildUI()
@@ -740,13 +779,13 @@ namespace Periapsis.UnityIntegration
 
         private void OnSettings()
         {
-            if (_settingsUI != null)
+            if (_settingsPane != null)
             {
-                _settingsUI.Toggle();
+                _settingsPane.Toggle();
             }
             else
             {
-                Debug.LogWarning("[Periapsis.StartMenuUI] SettingsUI not available.");
+                Debug.LogWarning("[Periapsis.StartMenuUI] SettingsPaneUI not available.");
             }
         }
 

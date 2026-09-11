@@ -131,7 +131,7 @@ namespace Periapsis.UnityIntegration
 
             var mouse = Mouse.current;
             var keyboard = Keyboard.current;
-            if (_dragging && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (_dragging && keyboard != null && keyboard[InputBindings.Editor.CancelGizmoDrag].wasPressedThisFrame)
             {
                 CancelDrag();
                 return;

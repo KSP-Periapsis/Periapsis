@@ -32,7 +32,7 @@ namespace Periapsis.UnityIntegration
         void Update()
         {
             // Toggle fairing visibility with F key
-            if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current[InputBindings.DebugToggles.ToggleFairings].wasPressedThisFrame)
             {
                 _fairingsVisible = !_fairingsVisible;
                 ToggleFairings(_fairingsVisible);
@@ -40,7 +40,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Toggle shroud visibility with G key
-            if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current[InputBindings.DebugToggles.ToggleShrouds].wasPressedThisFrame)
             {
                 _shroudsVisible = !_shroudsVisible;
                 ToggleMeshVisibility("shroud", _shroudsVisible);

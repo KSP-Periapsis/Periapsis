@@ -298,6 +298,139 @@ public class CacheManagerTests
 
     #endregion
 
+    #region GetStatistics tests
+
+    /// <summary>
+    /// Writes a file of exactly <paramref name="sizeBytes"/> bytes under the test cache root,
+    /// creating parent directories as needed. Sizes are literals at the call site so the assertions
+    /// below compare against quantities known independently of <c>GetStatistics</c>.
+    /// </summary>
+    private void WriteExactFile(string relativePath, int sizeBytes)
+    {
+        var path = Path.Combine(_testCacheRoot, relativePath);
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+        File.WriteAllBytes(path, new byte[sizeBytes]);
+    }
+
+    [Fact]
+    public void GetStatistics_CountsTextureBlobsInSubdirectories_NotJustTopLevelTextures()
+    {
+        // Regression guard. Texture blobs live in textures/bodies/ and textures/parts/; the previous
+        // implementation scanned textures/ non-recursively, so it reported zero textures and missed
+        // ~97% of a real cache (~1.07 GB of ~1.08 GB measured on a reference install).
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+
+        WriteExactFile(Path.Combine("textures", "bodies", "body_a.blob"), 1000000);
+        WriteExactFile(Path.Combine("textures", "bodies", "body_b.blob"), 2000);
+        WriteExactFile(Path.Combine("textures", "parts", "part_a.blob"), 250);
+
+        var stats = manager.GetStatistics();
+
+        Assert.Equal(2, stats.BodyTextureCount);
+        Assert.Equal(1002000, stats.BodyTextureSizeBytes);
+        Assert.Equal(1, stats.PartTextureCount);
+        Assert.Equal(250, stats.PartTextureSizeBytes);
+        Assert.Equal(3, stats.TextureCount);
+        Assert.Equal(1002250, stats.TextureSizeBytes);
+    }
+
+    [Fact]
+    public void GetStatistics_ReportsEveryCategory_AndATotalCoveringTheWholeRoot()
+    {
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+
+        WriteExactFile(Path.Combine("meshes", "a.mesh.bin"), 1000);
+        WriteExactFile(Path.Combine("meshes", "b.mesh.bin"), 500);
+        WriteExactFile(Path.Combine("textures", "bodies", "x.blob"), 1000000);
+        WriteExactFile(Path.Combine("textures", "parts", "y.blob"), 250);
+        WriteExactFile(Path.Combine("textures", "loose.png"), 100);
+        WriteExactFile(Path.Combine("previews", "p.png"), 64);
+        WriteExactFile(Path.Combine("index", "i.bin"), 32);
+
+        var stats = manager.GetStatistics();
+
+        Assert.Equal(2, stats.MeshCount);
+        Assert.Equal(1500, stats.MeshSizeBytes);
+        Assert.Equal(1, stats.BodyTextureCount);
+        Assert.Equal(1000000, stats.BodyTextureSizeBytes);
+        Assert.Equal(1, stats.PartTextureCount);
+        Assert.Equal(250, stats.PartTextureSizeBytes);
+        Assert.Equal(1, stats.LooseTextureCount);
+        Assert.Equal(100, stats.LooseTextureSizeBytes);
+        Assert.Equal(1, stats.PreviewCount);
+        Assert.Equal(64, stats.PreviewSizeBytes);
+        Assert.Equal(1, stats.IndexCount);
+        Assert.Equal(32, stats.IndexSizeBytes);
+
+        // The total covers the whole root, which includes files this test did not write: CacheLayout
+        // creates README.txt there on first access and may leave a manifest. Measure those here
+        // rather than assuming them, so the total is checked against an independent enumeration
+        // instead of against GetStatistics' own arithmetic.
+        const long knownCategoryBytes = 1000 + 500 + 1000000 + 250 + 100 + 64 + 32;
+        long rootFileBytes = 0;
+        var rootFileCount = 0;
+        foreach (var file in Directory.GetFiles(_testCacheRoot))
+        {
+            rootFileBytes += new FileInfo(file).Length;
+            rootFileCount++;
+        }
+
+        Assert.Equal(knownCategoryBytes + rootFileBytes, stats.TotalSizeBytes);
+        Assert.Equal(7 + rootFileCount, stats.TotalFileCount);
+    }
+
+    [Fact]
+    public void GetStatistics_OnFreshCache_ReportsZeroForEveryCategory()
+    {
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+
+        var stats = manager.GetStatistics();
+
+        Assert.Equal(0, stats.MeshCount);
+        Assert.Equal(0, stats.MeshSizeBytes);
+        Assert.Equal(0, stats.BodyTextureCount);
+        Assert.Equal(0, stats.PartTextureCount);
+        Assert.Equal(0, stats.LooseTextureCount);
+        Assert.Equal(0, stats.PreviewCount);
+        Assert.Equal(0, stats.IndexCount);
+        Assert.Equal(0, stats.TextureCount);
+        Assert.Equal(0, stats.TextureSizeBytes);
+    }
+
+    [Fact]
+    public void GetStatistics_AfterClearCache_ReportsZeroCategoryEntries()
+    {
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+
+        WriteExactFile(Path.Combine("meshes", "a.mesh.bin"), 1000);
+        WriteExactFile(Path.Combine("textures", "bodies", "x.blob"), 1000000);
+        WriteExactFile(Path.Combine("previews", "p.png"), 64);
+
+        manager.ClearCache();
+        var stats = manager.GetStatistics();
+
+        Assert.Equal(0, stats.MeshCount);
+        Assert.Equal(0, stats.BodyTextureCount);
+        Assert.Equal(0, stats.PreviewCount);
+        Assert.Equal(0, stats.TextureCount);
+
+        // Deliberately not asserting TotalSizeBytes == 0. ClearAllCache spares README.txt and
+        // ClearCache then rewrites cache.manifest.json into the root it just emptied, and the total
+        // is defined as a walk of the whole root — so a small remainder is correct, not a leak.
+        // What must hold is that the ~1 MB of written content is actually gone.
+        Assert.True(
+            stats.TotalSizeBytes < 1000000,
+            $"Cleared cache should not still count the deleted blobs, got {stats.TotalSizeBytes} bytes.");
+    }
+
+    #endregion
+
     #region IDisposable tests
 
     [Fact]

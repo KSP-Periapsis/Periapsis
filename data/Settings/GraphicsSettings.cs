@@ -1,0 +1,88 @@
+namespace Periapsis.Data.Settings;
+
+/// <summary>
+/// Persisted display settings.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Pure data. This assembly carries no <c>UnityEngine</c> reference, so nothing here calls
+/// <c>Screen.SetResolution</c> or <c>QualitySettings</c> — applying these values belongs to the Unity
+/// side (<c>GraphicsSettingsApplier</c>, under <c>unity/Assets/Periapsis/Scripts/</c>).
+/// </para>
+/// <para>
+/// <b>Do not cast these integers onto Unity enums.</b> <see cref="FullscreenMode"/> uses codes owned
+/// by this file format — 0 windowed, 1 fullscreen, 2 borderless — and they disagree with
+/// <c>UnityEngine.FullScreenMode</c> in the worst possible way: Unity 6000.3 defines
+/// <c>ExclusiveFullScreen=0, FullScreenWindow=1, MaximizedWindow=2, Windowed=3</c>. A cast would turn
+/// every value into a different wrong one, silently: asking for windowed would give exclusive
+/// fullscreen. Unity also has a <c>MaximizedWindow</c> this format does not represent. The named
+/// mapping lives in <c>GraphicsSettingsApplier</c>, which is the only place that should know what
+/// Unity calls any of these. <see cref="QualityLevel"/> and <see cref="VSyncCount"/> are the
+/// exceptions: Unity defines both as a plain index and a plain value, with no enum between.
+/// </para>
+/// <para>
+/// Resolution defaults to 0x0 rather than to a guessed 1920x1080: the only correct default is the
+/// display the player is actually using, which is knowable only from Unity. <see cref="HasResolution"/>
+/// is how a consumer tells "never chosen" from "chosen", and <see cref="WithResolution"/> is how the
+/// Unity side fills it in before the first save.
+/// </para>
+/// </remarks>
+public sealed class GraphicsSettings
+{
+    /// <summary>Fullscreen mode code: windowed, with decorations.</summary>
+    public const int FullscreenModeWindowed = 0;
+
+    /// <summary>Fullscreen mode code: exclusive fullscreen.</summary>
+    public const int FullscreenModeFullscreen = 1;
+
+    /// <summary>Fullscreen mode code: borderless fullscreen window.</summary>
+    public const int FullscreenModeBorderless = 2;
+
+    /// <summary>
+    /// Borderless, matching the "Full Screen Window" mode <c>ProjectSettings.asset</c> ships with.
+    /// Corresponds to <c>UnityEngine.FullScreenMode.FullScreenWindow</c> — read the type remarks
+    /// before assuming anything about the numeric value.
+    /// </summary>
+    public const int DefaultFullscreenMode = FullscreenModeBorderless;
+
+    /// <summary>Index into <c>QualitySettings.names</c>; 5 is Ultra in this project's quality asset.</summary>
+    public const int DefaultQualityLevel = 5;
+
+    /// <summary>Mirrors <c>QualitySettings.vSyncCount</c>: 1 = sync every vblank.</summary>
+    public const int DefaultVSyncCount = 1;
+
+    /// <summary>Horizontal pixels, or 0 when no resolution has been chosen yet.</summary>
+    public int ResolutionWidth { get; init; }
+
+    /// <summary>Vertical pixels, or 0 when no resolution has been chosen yet.</summary>
+    public int ResolutionHeight { get; init; }
+
+    /// <summary>
+    /// One of <see cref="FullscreenModeWindowed"/>, <see cref="FullscreenModeFullscreen"/> or
+    /// <see cref="FullscreenModeBorderless"/>. Not a <c>UnityEngine.FullScreenMode</c> value — see the
+    /// type remarks.
+    /// </summary>
+    public int FullscreenMode { get; init; } = DefaultFullscreenMode;
+
+    /// <summary>Index into <c>QualitySettings.names</c>, 0-5.</summary>
+    public int QualityLevel { get; init; } = DefaultQualityLevel;
+
+    /// <summary>0 = off, 1 = every vblank, 2 = every second vblank.</summary>
+    public int VSyncCount { get; init; } = DefaultVSyncCount;
+
+    /// <summary>True once a resolution has actually been chosen.</summary>
+    public bool HasResolution => ResolutionWidth > 0 && ResolutionHeight > 0;
+
+    /// <summary>Defaults with no resolution chosen.</summary>
+    public static GraphicsSettings CreateDefault() => new();
+
+    /// <summary>A copy of this settings object with the resolution filled in.</summary>
+    public GraphicsSettings WithResolution(int width, int height) => new()
+    {
+        ResolutionWidth = width,
+        ResolutionHeight = height,
+        FullscreenMode = FullscreenMode,
+        QualityLevel = QualityLevel,
+        VSyncCount = VSyncCount,
+    };
+}

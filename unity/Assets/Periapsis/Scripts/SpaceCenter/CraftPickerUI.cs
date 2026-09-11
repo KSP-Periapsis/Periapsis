@@ -70,7 +70,7 @@ namespace Periapsis.UnityIntegration
             if (_isOpen)
             {
                 var keyboard = Keyboard.current;
-                if (keyboard != null && keyboard[Key.Escape].wasPressedThisFrame)
+                if (keyboard != null && keyboard[InputBindings.Ui.CloseCraftPicker].wasPressedThisFrame)
                 {
                     // Record before hiding: Hide() clears IsOpen, and another listener whose Update
                     // runs later this frame needs to know the keystroke was already spent.

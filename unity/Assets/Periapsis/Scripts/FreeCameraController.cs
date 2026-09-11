@@ -51,16 +51,16 @@ namespace Periapsis.UnityIntegration
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.wKey.isPressed) forward += 1;
-                if (kb.sKey.isPressed) forward -= 1;
-                if (kb.dKey.isPressed) right += 1;
-                if (kb.aKey.isPressed) right -= 1;
-                if (kb.eKey.isPressed) up += 1;
-                if (kb.qKey.isPressed) up -= 1;
+                if (kb[InputBindings.FreeCam.MoveForward].isPressed) forward += 1;
+                if (kb[InputBindings.FreeCam.MoveBack].isPressed) forward -= 1;
+                if (kb[InputBindings.FreeCam.MoveRight].isPressed) right += 1;
+                if (kb[InputBindings.FreeCam.MoveLeft].isPressed) right -= 1;
+                if (kb[InputBindings.FreeCam.MoveUp].isPressed) up += 1;
+                if (kb[InputBindings.FreeCam.MoveDown].isPressed) up -= 1;
             }
 
             var speed = moveSpeed;
-            if (kb != null && kb.leftShiftKey.isPressed)
+            if (kb != null && kb[InputBindings.FreeCam.FastMove].isPressed)
                 speed *= fastMultiplier;
 
             var movement = (transform.forward * forward + transform.right * right + Vector3.up * up) * speed * Time.deltaTime;

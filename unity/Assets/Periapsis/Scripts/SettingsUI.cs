@@ -38,7 +38,7 @@ namespace Periapsis.UnityIntegration
 
         void Update()
         {
-            if (Keyboard.current != null && Keyboard.current[Key.Escape].wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current[InputBindings.Ui.TogglePause].wasPressedThisFrame)
             {
                 // The craft picker is modal and owns Escape while it is up. Both conditions are
                 // required: IsOpen covers the picker's Update not having run yet this frame, and
@@ -46,6 +46,15 @@ namespace Periapsis.UnityIntegration
                 // Update order is undefined, so either one alone leaves a race that opens settings
                 // on top of the picker.
                 if (CraftPickerUI.IsOpen || CraftPickerUI.EscapeConsumedFrame == Time.frameCount)
+                    return;
+
+                // The settings pane's remap flow uses Escape to cancel a rebind, so it owns the key
+                // while listening and for the frame in which it swallowed the press. This is the
+                // same undefined-Update-order race as the picker above, needing the same two
+                // conditions: IsListeningForBinding covers the pane's Update not having run yet
+                // this frame, EscapeConsumedFrame covers it having run and already cancelled.
+                if (SettingsPaneUI.IsListeningForBinding
+                    || SettingsPaneUI.EscapeConsumedFrame == Time.frameCount)
                     return;
 
                 Toggle();

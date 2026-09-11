@@ -1,0 +1,272 @@
+namespace Periapsis.Data.Settings;
+
+/// <summary>
+/// One input action the game binds a key to.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The action ID is namespaced by context (<c>flight.</c>, <c>camera.</c>, <c>editor.</c>, …) and
+/// <see cref="Context"/> is derived from that prefix rather than stored separately, so the two cannot
+/// disagree. Namespacing is what makes the cross-context key sharing safe: <c>G</c> is both
+/// <c>debug.toggle_shrouds</c> and <c>eva.toggle_surface_mode</c>, and because those are different
+/// actions they can be remapped independently instead of colliding in one global table.
+/// </para>
+/// <para>
+/// There is deliberately no trigger field (held vs edge). The same physical key is
+/// <c>isPressed</c> in flight and <c>wasPressedThisFrame</c> in editor rotation, and the trigger must
+/// stay at the call site that knows which it needs. Recording it here would invite someone to build a
+/// lookup that returns "was pressed" and silently convert held axes into one-shot edges.
+/// </para>
+/// </remarks>
+public sealed class InputActionDefinition
+{
+    internal InputActionDefinition(
+        string id,
+        string displayName,
+        string defaultKeyName,
+        bool remappable,
+        string? notRemappableReason,
+        bool isDeveloperAction)
+    {
+        Id = id;
+        DisplayName = displayName;
+        DefaultKeyName = defaultKeyName;
+        Remappable = remappable;
+        NotRemappableReason = notRemappableReason;
+        IsDeveloperAction = isDeveloperAction;
+
+        var dot = id.IndexOf('.');
+        Context = dot > 0 ? id.Substring(0, dot) : string.Empty;
+    }
+
+    /// <summary>Stable, namespaced identifier, e.g. <c>flight.pitch_nose_down</c>.</summary>
+    public string Id { get; }
+
+    /// <summary>The namespace prefix of <see cref="Id"/>, e.g. <c>flight</c>.</summary>
+    public string Context { get; }
+
+    /// <summary>Player-facing label.</summary>
+    public string DisplayName { get; }
+
+    /// <summary>
+    /// Default key, spelled as a <c>UnityEngine.InputSystem.Key</c> member name. Parsed on the Unity
+    /// side; this assembly cannot validate it because it has no UnityEngine reference (ADR-002).
+    /// </summary>
+    public string DefaultKeyName { get; }
+
+    /// <summary>Whether the settings pane offers a Remap button for this action.</summary>
+    public bool Remappable { get; }
+
+    /// <summary>Why a non-remappable action is frozen, shown to the player instead of a dead button.</summary>
+    public string? NotRemappableReason { get; }
+
+    /// <summary>
+    /// True for developer fixtures and cheats. The pane groups these under their own heading so they
+    /// are not presented as player controls.
+    /// </summary>
+    public bool IsDeveloperAction { get; }
+}
+
+/// <summary>
+/// Every input action the game binds, with its default key. The authoritative catalog; player
+/// overrides live separately in <see cref="ControlsSettings"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Defaults were read out of the source at the call sites, not copied from the previous draft of plan
+/// 032d — that draft was wrong in nine places, including labelling <c>F5</c> "quickload" when
+/// <c>DemoFreePlayHost.cs:548</c> binds it to <c>SpawnOrbitalDockingPair()</c>, a developer fixture.
+/// There is no quicksave or quickload key anywhere in this codebase.
+/// </para>
+/// <para>
+/// Direction words in the display names follow the sign convention stated in the source itself
+/// (<c>DemoFreePlayHost.cs:697</c>: "W = nose down (positive pitch about +right)"), so a positive axis
+/// is right/up/forward and a negative axis is left/down/back.
+/// </para>
+/// </remarks>
+public static class InputActionCatalog
+{
+    public const string ContextFlight = "flight";
+    public const string ContextCamera = "camera";
+    public const string ContextFreeCamera = "freecam";
+    public const string ContextEva = "eva";
+    public const string ContextEditor = "editor";
+    public const string ContextDebug = "debug";
+    public const string ContextUserInterface = "ui";
+
+    /// <summary>Reason shown for bindings frozen because a modifier has no single Key value.</summary>
+    public const string ReasonModifier = "Modifier — not remappable yet";
+
+    /// <summary>Reason shown for the Escape bindings frozen to protect the frame-count handshake.</summary>
+    public const string ReasonEscapeProtocol = "Shared cancel key — not remappable yet";
+
+    /// <summary>Contexts in the order the settings pane should list them.</summary>
+    public static IReadOnlyList<string> Contexts { get; } = new[]
+    {
+        ContextFlight,
+        ContextCamera,
+        ContextFreeCamera,
+        ContextEva,
+        ContextEditor,
+        ContextDebug,
+        ContextUserInterface,
+    };
+
+    /// <summary>Every action, grouped in <see cref="Contexts"/> order.</summary>
+    public static IReadOnlyList<InputActionDefinition> All { get; } = Build();
+
+    private static readonly Dictionary<string, InputActionDefinition> ById = BuildIndex();
+
+    /// <summary>Look an action up by ID. Null when the ID is unknown.</summary>
+    public static InputActionDefinition? Find(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+        return ById.TryGetValue(id, out var definition) ? definition : null;
+    }
+
+    /// <summary>The actions belonging to one context, in catalog order.</summary>
+    public static IEnumerable<InputActionDefinition> ByContext(string context)
+    {
+        foreach (var definition in All)
+        {
+            if (definition.Context == context)
+                yield return definition;
+        }
+    }
+
+    /// <summary>
+    /// The default key name for an action, or null when the ID is unknown. Callers that also consult
+    /// <see cref="ControlsSettings"/> should prefer the override and fall back to this.
+    /// </summary>
+    public static string? DefaultKeyNameFor(string? id) => Find(id)?.DefaultKeyName;
+
+    private static Dictionary<string, InputActionDefinition> BuildIndex()
+    {
+        var index = new Dictionary<string, InputActionDefinition>(StringComparer.Ordinal);
+        foreach (var definition in All)
+        {
+            // A duplicate ID would make one action silently unremappable, so fail loudly at type
+            // initialisation rather than let the last entry win.
+            if (index.ContainsKey(definition.Id))
+                throw new InvalidOperationException($"Duplicate input action id: {definition.Id}");
+            index[definition.Id] = definition;
+        }
+        return index;
+    }
+
+    private static IReadOnlyList<InputActionDefinition> Build()
+    {
+        var list = new List<InputActionDefinition>();
+
+        // ---- Flight (DemoFreePlayHost). Held axes are continuous; the rest are edge triggers. ----
+        // The canBurn focus guard at DemoFreePlayHost.cs:673 gates all of these and must survive
+        // migration, or flight keys start firing in hub and map view.
+        list.Add(Action("flight.pitch_nose_down", "Pitch nose down", "W"));
+        list.Add(Action("flight.pitch_nose_up", "Pitch nose up", "S"));
+        list.Add(Action("flight.yaw_positive", "Yaw right", "D"));
+        list.Add(Action("flight.yaw_negative", "Yaw left", "A"));
+        list.Add(Action("flight.roll_positive", "Roll right", "E"));
+        list.Add(Action("flight.roll_negative", "Roll left", "Q"));
+        list.Add(Action("flight.translate_right_positive", "Translate right", "L"));
+        list.Add(Action("flight.translate_right_negative", "Translate left", "J"));
+        list.Add(Action("flight.translate_up_positive", "Translate up", "I"));
+        list.Add(Action("flight.translate_up_negative", "Translate down", "K"));
+        list.Add(Action("flight.translate_forward_positive", "Translate forward", "H"));
+        list.Add(Action("flight.translate_forward_negative", "Translate backward", "N"));
+        // Throttle up is a primary continuous action that happens to default to LeftShift, so unlike
+        // the modifiers it IS remappable. Moving it off LeftShift leaves the Shift uses at :761
+        // (target-clear qualifier) and in FreeCameraController untouched — separate call sites.
+        list.Add(Action("flight.throttle_up", "Throttle up", "LeftShift"));
+        list.Add(Action("flight.throttle_down", "Throttle down", "LeftCtrl"));
+        list.Add(Action("flight.throttle_max", "Throttle to max", "Z"));
+        list.Add(Action("flight.throttle_cut", "Throttle cut", "X"));
+        list.Add(Action("flight.stage", "Stage", "Space"));
+        list.Add(Action("flight.toggle_rcs", "Toggle RCS", "R"));
+        list.Add(Action("flight.toggle_stability_assist", "Toggle stability assist", "T"));
+        list.Add(Action("flight.cycle_target", "Cycle target", "Y"));
+        list.Add(Action("flight.dock_with_target", "Dock with target", "Enter"));
+        // Warp up and warp reset each accept two physical keys today (:799 and :801). A single-Key
+        // lookup would have dropped the numpad alternatives silently, so each is its own action and
+        // the call site keeps polling both with ||.
+        list.Add(Action("flight.warp_faster", "Warp faster", "Period"));
+        list.Add(Action("flight.warp_faster_alt", "Warp faster (numpad)", "NumpadPeriod"));
+        list.Add(Action("flight.warp_slower", "Warp slower", "Comma"));
+        list.Add(Action("flight.warp_reset", "Warp reset to 1x", "Slash"));
+        list.Add(Action("flight.warp_reset_alt", "Warp reset (numpad)", "NumpadDivide"));
+        list.Add(Dev("flight.dev_spawn_docking_pair", "Spawn orbital docking pair", "F5"));
+        list.Add(Dev("flight.dev_toggle_csv_log", "Toggle flight-data CSV log", "F6"));
+        list.Add(Dev("flight.dev_dump_torque", "Dump torque balance to console", "F7"));
+        list.Add(Dev("flight.dev_infinite_propellant", "Infinite propellant (cheat)", "F8"));
+
+        // ---- Camera (SolarSystemCamera). Every one of these is read in LateUpdate, not Update. ----
+        list.Add(Action("camera.cycle_focus", "Cycle focus", "Tab"));
+        list.Add(Action("camera.cycle_craft_next", "Cycle craft next", "RightBracket"));
+        list.Add(Action("camera.cycle_craft_previous", "Cycle craft previous", "LeftBracket"));
+        list.Add(Action("camera.clear_focus", "Clear focus", "Backspace"));
+        list.Add(Action("camera.focus_primary_craft", "Focus primary craft", "Digit0"));
+        list.Add(Action("camera.cycle_view_mode", "Cycle view mode", "V"));
+        list.Add(Action("camera.toggle_map", "Toggle map view", "M"));
+        list.Add(Action("camera.zoom_in", "Zoom in", "PageUp"));
+        list.Add(Action("camera.zoom_out", "Zoom out", "PageDown"));
+
+        // ---- Free camera (FreeCameraController) ----
+        list.Add(Action("freecam.move_forward", "Move forward", "W"));
+        list.Add(Action("freecam.move_back", "Move back", "S"));
+        list.Add(Action("freecam.move_right", "Move right", "D"));
+        list.Add(Action("freecam.move_left", "Move left", "A"));
+        list.Add(Action("freecam.move_up", "Move up", "E"));
+        list.Add(Action("freecam.move_down", "Move down", "Q"));
+        list.Add(Frozen("freecam.fast_move", "Fast move", "LeftShift", ReasonModifier));
+
+        // ---- EVA (Surface/SurfaceCharacter, Surface/SurfaceModeController) ----
+        list.Add(Action("eva.move_forward", "Move forward", "W"));
+        list.Add(Action("eva.move_back", "Move back", "S"));
+        list.Add(Action("eva.strafe_right", "Strafe right", "D"));
+        list.Add(Action("eva.strafe_left", "Strafe left", "A"));
+        list.Add(Action("eva.jump", "Jump", "Space"));
+        list.Add(Action("eva.toggle_surface_mode", "Toggle surface mode", "G"));
+
+        // ---- Vessel editor (PlacementController, SymmetryToolbar, EditorOffsetGizmo) ----
+        // Rotation here is EDGE-triggered, unlike the held flight axes on the same physical keys.
+        list.Add(Action("editor.rotate_x_positive", "Rotate +X", "W"));
+        list.Add(Action("editor.rotate_x_negative", "Rotate -X", "S"));
+        list.Add(Action("editor.rotate_z_positive", "Rotate +Z", "D"));
+        list.Add(Action("editor.rotate_z_negative", "Rotate -Z", "A"));
+        list.Add(Action("editor.rotate_y_positive", "Rotate +Y", "E"));
+        list.Add(Action("editor.rotate_y_negative", "Rotate -Y", "Q"));
+        list.Add(Action("editor.symmetry_cycle_count", "Cycle symmetry count", "X"));
+        list.Add(Action("editor.symmetry_toggle_method", "Toggle symmetry method", "R"));
+        list.Add(Action("editor.toggle_surface_snap", "Toggle surface snap", "C"));
+        // Two of these are the same physical Escape polled twice in PlacementController, split by
+        // _state (:234 Idle, :254 Placing). They stay separate actions so the display is honest about
+        // both, but both are frozen: see ReasonEscapeProtocol.
+        list.Add(Frozen("editor.clear_gizmo_selection", "Clear gizmo selection", "Escape", ReasonEscapeProtocol));
+        list.Add(Frozen("editor.cancel_placement", "Cancel placement", "Escape", ReasonEscapeProtocol));
+        list.Add(Frozen("editor.cancel_gizmo_drag", "Cancel gizmo drag", "Escape", ReasonEscapeProtocol));
+
+        // ---- Debug and viewer toggles ----
+        list.Add(Action("debug.toggle_fairings", "Toggle fairings", "F"));
+        list.Add(Action("debug.toggle_shrouds", "Toggle shrouds", "G"));
+        list.Add(Action("debug.toggle_com_markers", "Toggle CoM/CoT markers", "F9"));
+        list.Add(Action("debug.toggle_force_overlay", "Toggle force-vector overlay", "F10"));
+        list.Add(Action("debug.load_random_part", "Load random part", "N"));
+
+        // ---- UI. Frozen: CraftPickerUI sets EscapeConsumedFrame (:73) and SettingsUI yields on it
+        // (:41). That handshake coordinates on frame count, not on the key, so remapping one side
+        // desyncs it. Unfreezing needs the protocol made key-aware, which is its own change. ----
+        list.Add(Frozen("ui.toggle_pause", "Toggle pause menu", "Escape", ReasonEscapeProtocol));
+        list.Add(Frozen("ui.close_craft_picker", "Close craft picker", "Escape", ReasonEscapeProtocol));
+
+        return list;
+    }
+
+    private static InputActionDefinition Action(string id, string displayName, string defaultKeyName) =>
+        new(id, displayName, defaultKeyName, remappable: true, notRemappableReason: null, isDeveloperAction: false);
+
+    private static InputActionDefinition Dev(string id, string displayName, string defaultKeyName) =>
+        new(id, displayName, defaultKeyName, remappable: true, notRemappableReason: null, isDeveloperAction: true);
+
+    private static InputActionDefinition Frozen(string id, string displayName, string defaultKeyName, string reason) =>
+        new(id, displayName, defaultKeyName, remappable: false, notRemappableReason: reason, isDeveloperAction: false);
+}

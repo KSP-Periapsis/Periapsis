@@ -304,44 +304,102 @@ public class CacheManager : IDisposable
     }
 
     /// <summary>
-    /// Gets cache statistics.
+    /// Gets cache statistics, broken down by cache category.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Texture blobs live in <c>textures/bodies/</c> and <c>textures/parts/</c> — subdirectories of
+    /// <c>textures/</c> — and dominate the footprint (measured on a reference install: ~1.07 GB of
+    /// ~1.08 GB). A non-recursive scan of <c>textures/</c> therefore reports zero textures and misses
+    /// almost the entire cache, which is what this method used to do.
+    /// </para>
+    /// <para>
+    /// <see cref="CacheStatistics.TotalSizeBytes"/> is a recursive walk of the whole cache root and is
+    /// the authoritative figure: it stays correct if <see cref="CacheLayout"/> grows a category this
+    /// method is not updated to name. The per-category counts explain where that total goes, so they
+    /// may legitimately sum to slightly less than it — the root also holds
+    /// <c>cache.manifest.json</c>, <c>fingerprint.json</c> and <c>README.txt</c>. For the same reason
+    /// a freshly cleared cache reports zero meshes and textures but a small non-zero total.
+    /// </para>
+    /// </remarks>
     public CacheStatistics GetStatistics()
     {
         var root = GetCacheRootPath();
-        var meshCount = 0;
-        var textureCount = 0;
-        long totalSize = 0;
+        var texturesRoot = Path.Combine(root, CacheLayout.TexturesSubdir);
 
-        if (Directory.Exists(root))
-        {
-            var meshDir = Path.Combine(root, CacheLayout.MeshesSubdir);
-            if (Directory.Exists(meshDir))
-            {
-                foreach (var file in Directory.GetFiles(meshDir))
-                {
-                    meshCount++;
-                    totalSize += new FileInfo(file).Length;
-                }
-            }
-
-            var texDir = Path.Combine(root, CacheLayout.TexturesSubdir);
-            if (Directory.Exists(texDir))
-            {
-                foreach (var file in Directory.GetFiles(texDir))
-                {
-                    textureCount++;
-                    totalSize += new FileInfo(file).Length;
-                }
-            }
-        }
+        var meshes = MeasureDirectory(Path.Combine(root, CacheLayout.MeshesSubdir), recursive: true);
+        var bodies = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.BodiesSubdir), recursive: true);
+        var parts = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.PartsSubdir), recursive: true);
+        // Non-recursive on purpose: bodies/ and parts/ are measured separately above, so this picks up
+        // only the loose entries GetTextureCachePath writes directly into textures/.
+        var loose = MeasureDirectory(texturesRoot, recursive: false);
+        var previews = MeasureDirectory(Path.Combine(root, CacheLayout.PreviewsSubdir), recursive: true);
+        var index = MeasureDirectory(Path.Combine(root, CacheLayout.IndexSubdir), recursive: true);
+        var total = MeasureDirectory(root, recursive: true);
 
         return new CacheStatistics
         {
-            MeshCount = meshCount,
-            TextureCount = textureCount,
-            TotalSizeBytes = totalSize
+            MeshCount = meshes.Count,
+            MeshSizeBytes = meshes.Bytes,
+            BodyTextureCount = bodies.Count,
+            BodyTextureSizeBytes = bodies.Bytes,
+            PartTextureCount = parts.Count,
+            PartTextureSizeBytes = parts.Bytes,
+            LooseTextureCount = loose.Count,
+            LooseTextureSizeBytes = loose.Bytes,
+            PreviewCount = previews.Count,
+            PreviewSizeBytes = previews.Bytes,
+            IndexCount = index.Count,
+            IndexSizeBytes = index.Bytes,
+            TotalFileCount = total.Count,
+            TotalSizeBytes = total.Bytes,
         };
+    }
+
+    /// <summary>
+    /// Count and size the files under <paramref name="directory"/>. A missing directory yields
+    /// (0, 0) rather than an error — a never-populated cache is a normal state. Files that vanish or
+    /// deny access mid-walk are skipped instead of aborting the measurement.
+    /// </summary>
+    private static (int Count, long Bytes) MeasureDirectory(string directory, bool recursive)
+    {
+        var count = 0;
+        long bytes = 0;
+
+        if (!Directory.Exists(directory))
+            return (count, bytes);
+
+        try
+        {
+            var files = recursive
+                ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                : Directory.EnumerateFiles(directory);
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    bytes += new FileInfo(file).Length;
+                    count++;
+                }
+                catch (IOException)
+                {
+                    // Raced away or unreadable; skip this one file and keep measuring.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // Enumeration itself failed part-way. Report what was measured rather than throwing.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return (count, bytes);
     }
 
     /// <summary>
@@ -463,13 +521,48 @@ public class CacheManager : IDisposable
 }
 
 /// <summary>
-/// Cache statistics.
+/// Cache statistics, broken down by cache category.
 /// </summary>
+/// <remarks>
+/// Sizes are measured on disk. <see cref="TotalSizeBytes"/> covers the whole cache root recursively and
+/// is authoritative; the per-category figures explain where it goes and may sum to slightly less than
+/// it, because the root also holds the manifest, fingerprint and README.
+/// </remarks>
 public class CacheStatistics
 {
+    /// <summary>Converted meshes under <c>meshes/</c>.</summary>
     public int MeshCount { get; init; }
-    public int TextureCount { get; init; }
+    public long MeshSizeBytes { get; init; }
+
+    /// <summary>Decoded body texture blobs under <c>textures/bodies/</c>. Dominates the footprint.</summary>
+    public int BodyTextureCount { get; init; }
+    public long BodyTextureSizeBytes { get; init; }
+
+    /// <summary>Decoded part texture blobs under <c>textures/parts/</c>.</summary>
+    public int PartTextureCount { get; init; }
+    public long PartTextureSizeBytes { get; init; }
+
+    /// <summary>Loose entries written directly into <c>textures/</c>, outside the blob subdirectories.</summary>
+    public int LooseTextureCount { get; init; }
+    public long LooseTextureSizeBytes { get; init; }
+
+    /// <summary>Rendered catalogue previews under <c>previews/</c>.</summary>
+    public int PreviewCount { get; init; }
+    public long PreviewSizeBytes { get; init; }
+
+    /// <summary>Persisted part config index under <c>index/</c>.</summary>
+    public int IndexCount { get; init; }
+    public long IndexSizeBytes { get; init; }
+
+    /// <summary>Every file under the cache root, including the manifest, fingerprint and README.</summary>
+    public int TotalFileCount { get; init; }
     public long TotalSizeBytes { get; init; }
+
+    /// <summary>All texture entries, wherever under <c>textures/</c> they live.</summary>
+    public int TextureCount => BodyTextureCount + PartTextureCount + LooseTextureCount;
+
+    /// <summary>All texture bytes, wherever under <c>textures/</c> they live.</summary>
+    public long TextureSizeBytes => BodyTextureSizeBytes + PartTextureSizeBytes + LooseTextureSizeBytes;
 
     public double TotalSizeMB => TotalSizeBytes / (1024.0 * 1024.0);
 }

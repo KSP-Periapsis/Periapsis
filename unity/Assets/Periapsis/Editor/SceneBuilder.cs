@@ -322,6 +322,12 @@ namespace Periapsis.Editor
             var settingsGo = new GameObject("SettingsUI");
             settingsGo.AddComponent<SettingsUI>();
 
+            // Plan 032a: the start menu's Settings button opens this pane, not SettingsUI above.
+            // StartMenuUI creates one at runtime if the scene predates this line, so a rebuild is
+            // not required for the button to work — but a regenerated scene should carry it.
+            var settingsPaneGo = new GameObject("SettingsPaneUI");
+            settingsPaneGo.AddComponent<SettingsPaneUI>();
+
             EditorSceneManager.SaveScene(scene, path);
             Debug.Log($"[Periapsis] Created StartMenu scene: {path}");
         }

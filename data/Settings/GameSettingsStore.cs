@@ -1,0 +1,259 @@
+using Newtonsoft.Json;
+
+namespace Periapsis.Data.Settings;
+
+/// <summary>
+/// Load/save player preferences under the user config directory (never the git repo, never the
+/// reference install).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Default path: <c>%AppData%/Periapsis/settings.json</c> on Windows
+/// (<see cref="Environment.SpecialFolder.ApplicationData"/>), equivalent on other OSes. Missing or
+/// corrupt file → <see cref="GameSettingsFile.Default"/>. Pass an explicit path for tests, or set the
+/// <c>PERIAPSIS_GAME_SETTINGS</c> environment variable — the same override shape
+/// <see cref="Periapsis.Data.Content.ContentRootSettingsStore"/> uses.
+/// </para>
+/// <para>
+/// <see cref="Save"/> writes the whole file, so a caller changing one category must load first and
+/// carry the others across (<c>Load().WithGraphics(g)</c>), or it will erase them. That is why the
+/// model exposes <c>With…</c> copies rather than mutable setters.
+/// </para>
+/// </remarks>
+public static class GameSettingsStore
+{
+    public const string EnvSettingsPath = "PERIAPSIS_GAME_SETTINGS";
+    public const string FileName = "settings.json";
+    public const string AppFolderName = "Periapsis";
+
+    private static readonly JsonSerializerSettings JsonSettings = new()
+    {
+        Formatting = Formatting.Indented,
+        NullValueHandling = NullValueHandling.Ignore,
+    };
+
+    /// <summary>
+    /// Default user-local preferences path (<c>ApplicationData/Periapsis/settings.json</c>).
+    /// </summary>
+    public static string DefaultSettingsPath =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            AppFolderName,
+            FileName);
+
+    /// <summary>
+    /// Resolve the preferences path: explicit argument, else env <see cref="EnvSettingsPath"/>,
+    /// else <see cref="DefaultSettingsPath"/>.
+    /// </summary>
+    public static string ResolveSettingsPath(string? explicitPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+            return Path.GetFullPath(explicitPath.Trim());
+
+        var env = Environment.GetEnvironmentVariable(EnvSettingsPath);
+        if (!string.IsNullOrWhiteSpace(env))
+            return Path.GetFullPath(env.Trim());
+
+        return DefaultSettingsPath;
+    }
+
+    /// <summary>
+    /// Load preferences. Missing, unreadable or corrupt file → <see cref="GameSettingsFile.Default"/>.
+    /// Never writes, and never throws for a damaged file: losing preferences must not stop a launch.
+    /// </summary>
+    public static GameSettingsFile Load(string? settingsPath = null)
+    {
+        var path = ResolveSettingsPath(settingsPath);
+        if (!File.Exists(path))
+            return GameSettingsFile.Default;
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            var dto = JsonConvert.DeserializeObject<FileDto>(json, JsonSettings);
+            if (dto is null)
+                return GameSettingsFile.Default;
+
+            return new GameSettingsFile
+            {
+                SchemaVersion = dto.SchemaVersion > 0
+                    ? dto.SchemaVersion
+                    : GameSettingsFile.CurrentSchemaVersion,
+                Graphics = ToModel(dto.Graphics),
+                Controls = ToModel(dto.Controls),
+            };
+        }
+        catch (JsonException)
+        {
+            return GameSettingsFile.Default;
+        }
+        catch (IOException)
+        {
+            return GameSettingsFile.Default;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return GameSettingsFile.Default;
+        }
+    }
+
+    /// <summary>
+    /// Persist preferences to the user config path, creating parent directories as needed.
+    /// </summary>
+    /// <remarks>
+    /// The write is atomic — temp file in the same directory, then move, the pattern
+    /// <c>CacheManager.SaveManifest</c> uses. A move within one volume is atomic, so a crash or a
+    /// concurrent reader can never observe a half-written file that every later launch would then
+    /// silently discard as corrupt. Unlike <c>SaveManifest</c> this rethrows: a preference the player
+    /// just set and that failed to persist is worth surfacing, not swallowing.
+    /// </remarks>
+    public static void Save(GameSettingsFile settings, string? settingsPath = null)
+    {
+        Guard.ThrowIfNull(settings);
+
+        var path = ResolveSettingsPath(settingsPath);
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        var dto = new FileDto
+        {
+            SchemaVersion = settings.SchemaVersion > 0
+                ? settings.SchemaVersion
+                : GameSettingsFile.CurrentSchemaVersion,
+            Graphics = ToDto(settings.Graphics),
+            Controls = ToDto(settings.Controls),
+        };
+
+        var json = JsonConvert.SerializeObject(dto, JsonSettings);
+        var tempPath = path + ".tmp";
+
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            if (File.Exists(path))
+                File.Delete(path);
+            File.Move(tempPath, path);
+        }
+        catch
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
+    /// <summary>Delete the preferences file if present. Returns false when there was nothing to delete.</summary>
+    public static bool Clear(string? settingsPath = null)
+    {
+        var path = ResolveSettingsPath(settingsPath);
+        if (!File.Exists(path))
+            return false;
+
+        File.Delete(path);
+        return true;
+    }
+
+    private static GraphicsSettings? ToModel(GraphicsDto? dto)
+    {
+        if (dto is null)
+            return null;
+
+        return new GraphicsSettings
+        {
+            ResolutionWidth = dto.ResolutionWidth,
+            ResolutionHeight = dto.ResolutionHeight,
+            FullscreenMode = dto.FullscreenMode,
+            QualityLevel = dto.QualityLevel,
+            VSyncCount = dto.VSyncCount,
+        };
+    }
+
+    private static GraphicsDto? ToDto(GraphicsSettings? model)
+    {
+        if (model is null)
+            return null;
+
+        return new GraphicsDto
+        {
+            ResolutionWidth = model.ResolutionWidth,
+            ResolutionHeight = model.ResolutionHeight,
+            FullscreenMode = model.FullscreenMode,
+            QualityLevel = model.QualityLevel,
+            VSyncCount = model.VSyncCount,
+        };
+    }
+
+    /// <summary>
+    /// Controls come back null when the file has no <c>controls</c> key at all, and as
+    /// <see cref="ControlsSettings.Empty"/> when the key is present but holds no overrides. Callers
+    /// treat both as "every action uses its default", but the distinction is preserved so a round trip
+    /// does not invent a category the player never had.
+    /// </summary>
+    private static ControlsSettings? ToModel(ControlsDto? dto)
+    {
+        if (dto is null)
+            return null;
+
+        return ControlsSettings.FromBindings(dto.Bindings);
+    }
+
+    private static ControlsDto? ToDto(ControlsSettings? model)
+    {
+        if (model is null)
+            return null;
+
+        Dictionary<string, string>? bindings = null;
+        if (model.Bindings.Count > 0)
+        {
+            // Copied rather than handed over: the DTO is about to be serialised, and the model's map is
+            // the live backing store of an object callers may still be holding.
+            bindings = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var pair in model.Bindings)
+                bindings[pair.Key] = pair.Value;
+        }
+
+        return new ControlsDto { Bindings = bindings };
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // A leftover .tmp next to the real file is harmless; the next save overwrites it.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    // Mutable DTOs, mapped to and from the init-only public models by hand. Deserialising straight
+    // into init-only properties is not something to rely on across Newtonsoft versions, and
+    // ContentRootSettingsStore already established this shape — keeping the wire format in a private
+    // type also means the public model can change without silently orphaning saved files.
+    private sealed class FileDto
+    {
+        public int SchemaVersion { get; set; } = GameSettingsFile.CurrentSchemaVersion;
+        public GraphicsDto? Graphics { get; set; }
+        public ControlsDto? Controls { get; set; }
+    }
+
+    private sealed class ControlsDto
+    {
+        /// <summary>Action id → key name. Null or empty when nothing is overridden.</summary>
+        public Dictionary<string, string>? Bindings { get; set; }
+    }
+
+    private sealed class GraphicsDto
+    {
+        public int ResolutionWidth { get; set; }
+        public int ResolutionHeight { get; set; }
+        public int FullscreenMode { get; set; } = GraphicsSettings.DefaultFullscreenMode;
+        public int QualityLevel { get; set; } = GraphicsSettings.DefaultQualityLevel;
+        public int VSyncCount { get; set; } = GraphicsSettings.DefaultVSyncCount;
+    }
+}
