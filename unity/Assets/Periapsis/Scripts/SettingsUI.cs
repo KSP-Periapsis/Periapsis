@@ -57,6 +57,15 @@ namespace Periapsis.UnityIntegration
                     || SettingsPaneUI.EscapeConsumedFrame == Time.frameCount)
                     return;
 
+                // Manoeuvre node / Δv drag cancel owns Escape for the frame it fires.
+                // Two conditions, same race coverage as the craft picker above:
+                // IsAnyDragActive covers ManoeuvreNodeInteraction.Update() not having
+                // run yet this frame; EscapeConsumedFrame covers it having run and
+                // already cancelled the drag.
+                if (ManoeuvreNodeInteraction.IsAnyDragActive
+                    || ManoeuvreNodeInteraction.EscapeConsumedFrame == Time.frameCount)
+                    return;
+
                 Toggle();
             }
         }

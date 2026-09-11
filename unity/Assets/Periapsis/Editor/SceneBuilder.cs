@@ -165,6 +165,12 @@ namespace Periapsis.Editor
             // them. FlightHud owns the heading/pitch/roll text; Navball owns the ball and its
             // markers, on its own overlay camera and culling layer.
             simHostGo.AddComponent<FlightHud>();
+
+            // Manoeuvre node editing (plan 033): map-side interaction plus the
+            // fixed-orientation Δv panel. DemoFreePlayHost.EnsureRenderer also adds these
+            // lazily, so a stale generated scene still gets them.
+            simHostGo.AddComponent<ManoeuvreNodeInteraction>();
+            simHostGo.AddComponent<ManoeuvreDeltaVPanel>();
             var navball = simHostGo.AddComponent<Navball>();
 
             // Set the navball's two corrected tuning fields EXPLICITLY (plan 023f).

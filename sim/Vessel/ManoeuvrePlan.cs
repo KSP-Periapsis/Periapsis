@@ -7,9 +7,13 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.Sim.Vessel;
 
 /// <summary>
-/// Ordered plan of impulsive manoeuvre nodes for a vessel (plan 023d, Block 1).
+/// Ordered plan of impulsive manoeuvre nodes for a vessel (plan 023d, Block 1; plan 033, Blocks 1–2).
 /// Pure sim type — no Unity references. The plan owns the node list and selection;
 /// preview/execute delegate to <see cref="RailsPropagator"/>.
+///
+/// <b>Chained evaluation (plan 033):</b> Nodes store no parent links. The chain is derived by folding
+/// <see cref="RailsPropagator.PreviewManoeuvre"/> over the UT-ordered node list, starting from the live
+/// vessel. Node <i>i</i>'s originating state is the accumulator after nodes 0…<i>i−1</i>.
 /// </summary>
 public sealed class ManoeuvrePlan
 {
@@ -66,7 +70,8 @@ public sealed class ManoeuvrePlan
         // Keep sorted by UT for predictable selection cycling.
         _nodes.Sort((a, b) => a.UniversalTime.CompareTo(b.UniversalTime));
 
-        // Auto-select the newly added node if nothing was selected.
+        // Always select the newly added node so the player can edit it immediately.
+        _selectedIndex = FindNodeExact(deltaVPrograde, deltaVNormal, deltaVRadial, universalTime);
         if (_selectedIndex < 0)
             _selectedIndex = 0;
 
@@ -130,11 +135,187 @@ public sealed class ManoeuvrePlan
         _nodes.Sort((a, b) => a.UniversalTime.CompareTo(b.UniversalTime));
 
         // Track the moved node so selection stays on it.
-        _selectedIndex = _nodes.FindIndex(n =>
-            System.Math.Abs(n.UniversalTime - newUt) < double.Epsilon &&
-            n.DeltaVPrograde == old.DeltaVPrograde &&
-            n.DeltaVNormal == old.DeltaVNormal &&
-            n.DeltaVRadial == old.DeltaVRadial);
+        _selectedIndex = FindNodeExact(old.DeltaVPrograde, old.DeltaVNormal, old.DeltaVRadial, newUt);
+    }
+
+    /// <summary>
+    /// Set the selected node's Δv to the given absolute values (m/s, orbital local frame).
+    /// Replaces the node with a new one carrying the given components.
+    /// No-op when nothing is selected.
+    /// </summary>
+    public void SetSelectedDeltaV(double deltaVPrograde, double deltaVNormal, double deltaVRadial)
+    {
+        if (_selectedIndex < 0 || _selectedIndex >= _nodes.Count)
+            return;
+
+        var old = _nodes[_selectedIndex];
+        _nodes[_selectedIndex] = new ManoeuvreNode(
+            old.UniversalTime, deltaVPrograde, deltaVNormal, deltaVRadial);
+    }
+
+    /// <summary>
+    /// Set node at <paramref name="index"/>'s Δv to the given absolute values (m/s, orbital local frame).
+    /// No-op when <paramref name="index"/> is out of range.
+    /// </summary>
+    public void SetNodeDeltaVByIndex(int index, double deltaVPrograde, double deltaVNormal, double deltaVRadial)
+    {
+        if (index < 0 || index >= _nodes.Count)
+            return;
+
+        var old = _nodes[index];
+        _nodes[index] = new ManoeuvreNode(
+            old.UniversalTime, deltaVPrograde, deltaVNormal, deltaVRadial);
+    }
+
+    /// <summary>
+    /// Set the selected node's UT to the given absolute value (seconds).
+    /// Clamped so it never goes below <paramref name="currentUt"/>.
+    /// Preserves UT ordering; selection follows the moved node.
+    /// No-op when nothing is selected.
+    /// </summary>
+    public void SetSelectedTime(double universalTime, double currentUt)
+    {
+        if (_selectedIndex < 0 || _selectedIndex >= _nodes.Count)
+            return;
+
+        var old = _nodes[_selectedIndex];
+        var newUt = System.Math.Max(universalTime, currentUt);
+        _nodes[_selectedIndex] = new ManoeuvreNode(
+            newUt, old.DeltaVPrograde, old.DeltaVNormal, old.DeltaVRadial);
+
+        // Re-sort to maintain UT ordering.
+        _nodes.Sort((a, b) => a.UniversalTime.CompareTo(b.UniversalTime));
+
+        // Track the moved node so selection stays on it.
+        _selectedIndex = FindNodeExact(old.DeltaVPrograde, old.DeltaVNormal, old.DeltaVRadial, newUt);
+    }
+
+    /// <summary>
+    /// Select a node by its index in the ordered list (0 to Count-1).
+    /// Out-of-range indices are clamped to the valid range.
+    /// No-op when the plan is empty.
+    /// </summary>
+    public void SelectIndex(int index)
+    {
+        if (_nodes.Count == 0)
+        {
+            _selectedIndex = -1;
+            return;
+        }
+
+        if (index < 0)
+            _selectedIndex = 0;
+        else if (index >= _nodes.Count)
+            _selectedIndex = _nodes.Count - 1;
+        else
+            _selectedIndex = index;
+    }
+
+    /// <summary>
+    /// Relative tolerance for comparing node fields (UT in seconds, Δv in m/s) across a re-find
+    /// after sorting. Per AGENTS.md, doubles are never compared with <c>==</c>.
+    /// <para>
+    /// This used <c>&lt; double.Epsilon</c> for UT and plain <c>==</c> for the three Δv
+    /// components. <c>double.Epsilon</c> is ~4.9e-324 — the smallest representable positive
+    /// double — so that comparison was, for any practical purpose, still exact equality; it
+    /// looked like a tolerance without being one. A UT that has been sorted, re-added to a list,
+    /// or passed through any arithmetic can differ from itself by far more than that and still
+    /// be the same node.
+    /// </para>
+    /// </summary>
+    private const double NodeFieldRelativeTolerance = 1e-9;
+
+    private static bool NodeFieldsNearlyEqual(double a, double b) =>
+        System.Math.Abs(a - b)
+            <= NodeFieldRelativeTolerance * System.Math.Max(1.0, System.Math.Max(System.Math.Abs(a), System.Math.Abs(b)));
+
+    /// <summary>
+    /// Helper to find a node by its Δv components and UT, used to track selection after reordering.
+    /// Returns -1 if no match is found.
+    /// </summary>
+    private int FindNodeExact(double prograde, double normal, double radial, double ut)
+    {
+        for (int i = 0; i < _nodes.Count; i++)
+        {
+            var n = _nodes[i];
+            if (NodeFieldsNearlyEqual(n.UniversalTime, ut) &&
+                NodeFieldsNearlyEqual(n.DeltaVPrograde, prograde) &&
+                NodeFieldsNearlyEqual(n.DeltaVNormal, normal) &&
+                NodeFieldsNearlyEqual(n.DeltaVRadial, radial))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Find a node by its full field set (UT and all three Δv components), the same
+    /// tolerance-based match <see cref="FindNodeExact"/> uses internally. Public so callers
+    /// that add a node and then need to re-find or re-select it (e.g. after the list resorts)
+    /// use the same comparison as the plan itself, rather than hand-rolling their own — which is
+    /// how the pre-existing Hohmann-planning call site ended up with plain <c>==</c> on doubles.
+    /// </summary>
+    public int IndexOfNode(in ManoeuvreNode target) =>
+        FindNodeExact(target.DeltaVPrograde, target.DeltaVNormal, target.DeltaVRadial, target.UniversalTime);
+
+    /// <summary>
+    /// Advance any node whose burn epoch has slipped into the past by whole orbital periods,
+    /// so it lands at the same point on a later orbit rather than being stranded behind the
+    /// vessel. A coasted-past node is a missed burn opportunity, not a cancelled plan: it stays
+    /// in the plan, keeps its Δv, and comes round again.
+    /// </summary>
+    /// <param name="currentUt">The vessel's current epoch.</param>
+    /// <param name="period">Orbital period in seconds; ignored when not positive and finite.</param>
+    /// <returns>True when at least one node moved.</returns>
+    public bool RollPassedNodesForward(double currentUt, double period)
+    {
+        if (_nodes.Count == 0)
+            return false;
+        if (!(period > 0) || double.IsNaN(period) || double.IsInfinity(period))
+            return false;
+
+        ManoeuvreNode? selected = SelectedNode;
+        var changed = false;
+
+        for (var i = 0; i < _nodes.Count; i++)
+        {
+            var n = _nodes[i];
+            if (n.UniversalTime >= currentUt)
+                continue;
+
+            // Whole periods only, so the node keeps its position on the orbit.
+            var periods = System.Math.Ceiling((currentUt - n.UniversalTime) / period);
+            if (periods <= 0)
+                continue;
+
+            var moved = new ManoeuvreNode(
+                n.UniversalTime + periods * period,
+                n.DeltaVPrograde, n.DeltaVNormal, n.DeltaVRadial);
+
+            if (selected.HasValue && i == _selectedIndex)
+                selected = moved;
+
+            _nodes[i] = moved;
+            changed = true;
+        }
+
+        if (!changed)
+            return false;
+
+        _nodes.Sort((a, b) => a.UniversalTime.CompareTo(b.UniversalTime));
+
+        // Rolling can reorder the plan, so re-find the node that was selected. Per AGENTS.md,
+        // doubles are never compared with ==; IndexOfNode uses the same tolerance-based match
+        // FindNodeExact uses for every other re-find in this class.
+        if (selected.HasValue)
+        {
+            _selectedIndex = IndexOfNode(selected.Value);
+            if (_selectedIndex < 0)
+                _selectedIndex = _nodes.Count > 0 ? 0 : -1;
+        }
+
+        return true;
     }
 
     /// <summary>Cycle selection forward (wraps). No-op when fewer than 2 nodes.</summary>
@@ -162,6 +343,210 @@ public sealed class ManoeuvrePlan
     }
 
     /// <summary>
+    /// Compute the chain of originating states by folding <see cref="RailsPropagator.PreviewManoeuvre"/>
+    /// over the UT-ordered node list, starting from <paramref name="vessel"/>.
+    /// Returns a list where index <i>i</i> is the vessel state after applying nodes 0…<i−1</i>.
+    /// The first entry is <paramref name="vessel"/> unchanged; the last entry is after all nodes.
+    /// Returns null if any manoeuvre fails to preview.
+    /// </summary>
+    private IReadOnlyList<RailsVessel>? ComputeChainedStates(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+    {
+        var states = new List<RailsVessel> { vessel };
+
+        for (int i = 0; i < _nodes.Count; i++)
+        {
+            var node = _nodes[i];
+            RailsVessel postBurn;
+            try
+            {
+                postBurn = RailsPropagator.PreviewManoeuvre(
+                    states[i], bodies, bodyPositions, node,
+                    maxStep: RailsPropagator.DefaultMaxStep,
+                    bodyVelocities);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Node epoch is in the past — the vessel has already passed it.
+                // Reconstruct the vessel's state AT the node's epoch via Keplerian
+                // back-propagation (same elements, different UT) and apply the burn
+                // there.  This keeps the ghost orbit anchored at the node's spatial
+                // position instead of sliding along with the craft.
+                var atEpoch = new RailsVessel(
+                    states[i].DominantBodyId, states[i].Elements,
+                    node.UniversalTime, states[i].Name);
+                postBurn = RailsPropagator.ApplyImpulsiveDeltaVLocal(
+                    atEpoch, bodies, bodyPositions,
+                    node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial,
+                    bodyVelocities);
+            }
+
+            states.Add(postBurn);
+        }
+
+        return states;
+    }
+
+    /// <summary>
+    /// Get the originating state for the node at <paramref name="nodeIndex"/>.
+    /// This is the vessel state that the node's burn is applied to — the result of folding
+    /// all prior nodes (0…<paramref name="nodeIndex"/>−1) from the live vessel.
+    /// Returns null if the chain cannot be computed.
+    /// </summary>
+    public RailsVessel? GetNodeOriginatingState(
+        int nodeIndex,
+        RailsVessel liveVessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+    {
+        if (nodeIndex < 0 || nodeIndex >= _nodes.Count)
+            return null;
+
+        var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
+        return states?[nodeIndex];
+    }
+
+    /// <summary>
+    /// Get the orbital basis at <paramref name="nodeIndex"/>'s burn epoch,
+    /// computed from the node's originating state on the chained trajectory.
+    /// Returns null if the chain cannot be computed or the basis degenerates.
+    /// </summary>
+    public OrbitalBasis? GetNodeBasisAtEpoch(
+        int nodeIndex,
+        RailsVessel liveVessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+    {
+        if (nodeIndex < 0 || nodeIndex >= _nodes.Count)
+            return null;
+
+        var originatingState = GetNodeOriginatingState(nodeIndex, liveVessel, bodies, bodyPositions, bodyVelocities);
+        if (originatingState is null)
+            return null;
+
+        var body = FindBody(bodies, originatingState.DominantBodyId);
+
+        // The originating state sits at the PRECEDING node's epoch (or the live vessel's, for
+        // node 0) — not at this node's. Propagate it forward to this node's burn epoch before
+        // building the basis, or the returned frame is the one the vessel had before the coast
+        // to the node, which is wrong by the true anomaly swept in between.
+        var nodeUt = _nodes[nodeIndex].UniversalTime;
+        StateVector relative;
+        try
+        {
+            relative = nodeUt > originatingState.UniversalTime
+                ? TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt)
+                : originatingState.RelativeState(body.Mu);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+
+        try
+        {
+            return OrbitalBasis.FromState(relative);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Get all per-node preview segments. Each segment runs from the node's epoch to the next
+    /// node's epoch (or to the sampling horizon for the last node).
+    /// Returns a list of Results, one per node, or null if the chain cannot be computed.
+    /// </summary>
+    public IReadOnlyList<ForwardOrbitPath.Result>? GetChainedSegments(
+        RailsVessel liveVessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities,
+        int maxSamplesPerSegment = 200)
+    {
+        if (_nodes.Count == 0)
+            return null;
+
+        var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
+        if (states is null)
+            return null;
+
+        var segments = new List<ForwardOrbitPath.Result>(_nodes.Count);
+
+        for (int i = 0; i < _nodes.Count; i++)
+        {
+            // Node i's segment starts from the post-burn state (states[i+1])
+            // and runs until the next node's epoch or the horizon.
+            var postBurnState = states[i + 1];
+            double endUt = (i + 1 < _nodes.Count) ? _nodes[i + 1].UniversalTime : double.MaxValue;
+
+            var segment = SampleSegment(
+                postBurnState, bodies, bodyPositions, bodyVelocities,
+                endUt, maxSamplesPerSegment);
+
+            if (segment is null)
+                return null;
+
+            segments.Add(segment);
+        }
+
+        return segments;
+    }
+
+    /// <summary>
+    /// Sample a single segment from <paramref name="vessel"/>, starting at its current UT,
+    /// up to <paramref name="endUt"/> or the natural sampling horizon.
+    /// Reuses the logic from the current Preview method.
+    /// </summary>
+    private ForwardOrbitPath.Result? SampleSegment(
+        RailsVessel vessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities,
+        double endUt,
+        int maxSamples)
+    {
+        var sampleResult = ForwardOrbitPath.Sample(
+            vessel, bodies, bodyPositions, bodyVelocities,
+            startUt: vessel.UniversalTime,
+            maxSamples);
+
+        // Detect interplanetary departure (reusing current Preview logic).
+        var currentBody = FindBody(bodies, vessel.DominantBodyId);
+        var parentId = currentBody.ParentId;
+        bool isInterplanetary = sampleResult.NextBodyId.HasValue
+            && parentId.HasValue
+            && sampleResult.NextBodyId.Value == parentId.Value
+            && sampleResult.Current.Count >= 2;
+
+        if (!isInterplanetary)
+            return sampleResult;
+
+        // Compute the heliocentric transfer arc from the SOI exit point.
+        var exitTime = sampleResult.Current[sampleResult.Current.Count - 1].Ut;
+        var transferPoints = ComputeTransferArc(
+            vessel, bodies, bodyPositions, bodyVelocities,
+            currentBody, exitTime, maxSamples / 2);
+
+        if (transferPoints.Count < 2)
+            return sampleResult;
+
+        return new ForwardOrbitPath.Result(
+            sampleResult.Current,
+            Array.Empty<ForwardOrbitPath.Point>(),
+            nextBodyId: null,
+            loop: false,
+            transfer: transferPoints,
+            transferAttractorId: parentId ?? 0);
+    }
+
+    /// <summary>
     /// Preview the selected node's post-burn orbit without mutating the vessel.
     /// Propagates to the node UT, applies the impulsive burn, then samples the forward path.
     /// For interplanetary departures, returns two segments: current-SOI arc and heliocentric
@@ -179,20 +564,33 @@ public sealed class ManoeuvrePlan
         if (SelectedNode is not { } node)
             return null;
 
-        if (node.UniversalTime < vessel.UniversalTime)
-            return null;
-
         RailsVessel postBurn;
-        try
+        if (node.UniversalTime < vessel.UniversalTime)
         {
-            postBurn = RailsPropagator.PreviewManoeuvre(
-                vessel, bodies, bodyPositions, node,
-                maxStep: RailsPropagator.DefaultMaxStep,
+            // Node epoch is in the past — reconstruct the vessel's state AT the
+            // node's epoch via Keplerian back-propagation and apply the burn there,
+            // so the preview stays anchored at the node's spatial position.
+            var atEpoch = new RailsVessel(
+                vessel.DominantBodyId, vessel.Elements,
+                node.UniversalTime, vessel.Name);
+            postBurn = RailsPropagator.ApplyImpulsiveDeltaVLocal(
+                atEpoch, bodies, bodyPositions,
+                node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial,
                 bodyVelocities);
         }
-        catch (ArgumentOutOfRangeException)
+        else
         {
-            return null;
+            try
+            {
+                postBurn = RailsPropagator.PreviewManoeuvre(
+                    vessel, bodies, bodyPositions, node,
+                    maxStep: RailsPropagator.DefaultMaxStep,
+                    bodyVelocities);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return null;
+            }
         }
 
         var sampleResult = ForwardOrbitPath.Sample(
@@ -227,7 +625,7 @@ public sealed class ManoeuvrePlan
             nextBodyId: null,
             loop: false,
             transfer: transferPoints,
-            transferAttractorId: parentId.Value);
+            transferAttractorId: parentId ?? 0);
     }
 
     /// <summary>

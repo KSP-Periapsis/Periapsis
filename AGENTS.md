@@ -37,6 +37,9 @@ file is rules and workflow, not setup.
   box, record the number and denominator, not just a checkmark.
 - `docs/plans/` — one plan (`NNN-<slug>.md`) + task doc (`NNN-<slug>-task.md`) per non-trivial
   feature.
+- `docs/plans/known-bugs.md` — running list of deferred bugs and performance issues collected
+  during implementation. Check before investigating a symptom that may already be diagnosed;
+  add to it when deferring a known issue rather than fixing it in the current branch.
 - `docs/plans/how-to-implement-a-plan.md` — **follow this for any non-trivial change** (>1 file, or
   any new file): branch → investigate → write plan+task doc, stop for approval → delegate
   implementation, stop before commit → review diff → commit only on explicit instruction. Check its

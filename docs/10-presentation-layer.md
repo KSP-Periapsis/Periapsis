@@ -571,12 +571,18 @@ FLIGHT→MENU (revert). Presentation owns mode; sim owns whether a vessel exists
 | Camera-local update | O(parts in render range); respect sim `VesselRanges` streaming (`09` §1.4.7) |
 | Texture upload | async preferred; DDS GPU-compressed paths avoid full decode where platform allows |
 | UI | rebuild view-models from snapshots; avoid per-widget sim queries |
+| Heavy recomputation | **throttle to ~20 Hz, prefer async.** Orbit sampling, manoeuvre preview, chained-state propagation, basis evaluation, and physics sub-steps do not need framerate coupling — 20 updates/second is visually indistinguishable from 60 for previews and readouts. Only the final display projection (SimToDisplay, LineRenderer upload, transform assignment) runs per-frame. Cache results between throttle ticks; never recompute a 2048-sample orbit path synchronously on the main thread inside a drag or hover handler. |
 
 ### 3.3 Threading
 
 Unity main thread owns GameObject mutation. Parsing and image decode may run off-thread; completion
 marshals to main. Sim may run on a worker if the adapter snapshots are immutable — design choice
 **[H]**, not mandated by data.
+
+Heavy sim-derived computations (orbit sampling, manoeuvre chain evaluation, basis computation) should
+run on background threads where possible. Capture immutable input snapshots on the main thread,
+compute off-thread, and marshal the result back. Accept slightly stale results rather than blocking
+the main thread — a one-frame-old preview is imperceptible; a frame drop from 250 to 8 FPS is not.
 
 ---
 

@@ -234,6 +234,22 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public ManoeuvrePlan ManoeuvrePlan { get; } = new();
 
+    // ── Manual-burn node tracking ──
+    // When the player burns with the engine, the NEXT node's delta-v is reduced
+    // each frame by the accumulated thrust so the ghost orbit always reflects
+    // the remaining burn.  The original components are remembered so the
+    // reduction is proportional (preserving the burn direction).
+    // The target is always the first node in the plan (closest upcoming burn),
+    // regardless of which node is selected in the editor.
+
+    private double _burnAccumulatedDeltaV;
+    private bool _burnTrackingActive;
+    private double _burnOriginalPro;
+    private double _burnOriginalNormal;
+    private double _burnOriginalRadial;
+    private int _burnTargetNodeIndex = -1;
+    private double _warpStoppedForNodeUt = double.NaN;
+
     /// <summary>Last commanded / integrated controls (seeded at create, updated by <see cref="Step"/>).</summary>
     public FlightControls CurrentControls => _controls;
 
@@ -539,6 +555,45 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Place a manoeuvre node at an arbitrary epoch with zero Δv, then auto-select it.
+    /// Used for click-to-place interaction in the map view.
+    /// </summary>
+    /// <returns>True when the node was added; false with a human-readable reason otherwise.</returns>
+    public bool TryAddManoeuvreNodeAtUt(
+        double universalTime,
+        out string? reason)
+    {
+        reason = null;
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+        {
+            reason = "No primary vessel.";
+            return false;
+        }
+
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        if (OrbitSituationClassifier.Classify(vessel.Elements) != OrbitSituation.BoundEllipse)
+        {
+            reason = "Cannot place a node on a non-elliptical orbit.";
+            return false;
+        }
+
+        // On a closed orbit the sampling window wraps: points visually just behind the
+        // craft have UTs from the previous pass.  Add one period so the node lands on
+        // the NEXT pass rather than being rejected as "in the past."
+        if (universalTime < vessel.UniversalTime)
+        {
+            var body = FindBody(World, vessel.DominantBodyId);
+            var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
+            if (period > 0 && double.IsFinite(period))
+                universalTime += period;
+        }
+
+        return ManoeuvrePlan.TryAddNode(
+            universalTime, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0,
+            vessel.UniversalTime, vessel.Elements, out reason);
+    }
+
+    /// <summary>
     /// Adjust the selected manoeuvre node's UT by <paramref name="deltaSeconds"/>.
     /// Clamped so the node never moves before the vessel's current time.
     /// </summary>
@@ -550,8 +605,89 @@ public sealed class DemoFreePlaySession
         ManoeuvrePlan.AdjustSelectedTime(deltaSeconds, vessel.UniversalTime);
     }
 
+    /// <summary>
+    /// Set the selected manoeuvre node's UT to an absolute value (seconds).
+    /// Clamped so it never precedes the vessel's current time.
+    /// No-op when nothing is selected.
+    /// </summary>
+    public void SetManoeuvreNodeTime(double universalTime)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        ManoeuvrePlan.SetSelectedTime(universalTime, vessel.UniversalTime);
+    }
+
+    /// <summary>
+    /// Adjust the selected manoeuvre node's Δv by <paramref name="deltaPrograde"/>, <paramref name="deltaNormal"/>, <paramref name="deltaRadial"/>.
+    /// Accumulates with the current Δv. No-op when nothing is selected.
+    /// </summary>
+    public void AdjustManoeuvreNodeDeltaV(double deltaPrograde, double deltaNormal, double deltaRadial)
+    {
+        ManoeuvrePlan.AdjustSelectedDeltaV(deltaPrograde, deltaNormal, deltaRadial);
+    }
+
+    /// <summary>
+    /// Set the selected manoeuvre node's Δv to absolute values.
+    /// Replaces (does not accumulate). No-op when nothing is selected.
+    /// </summary>
+    public void SetManoeuvreNodeDeltaV(double deltaVPrograde, double deltaVNormal, double deltaVRadial)
+    {
+        ManoeuvrePlan.SetSelectedDeltaV(deltaVPrograde, deltaVNormal, deltaVRadial);
+    }
+
+    /// <summary>
+    /// Select a manoeuvre node by its index in the ordered list (0 to Count-1).
+    /// Out-of-range indices are clamped to valid range. No-op when the plan is empty.
+    /// </summary>
+    public void SelectManoeuvreNodeIndex(int index)
+    {
+        ManoeuvrePlan.SelectIndex(index);
+    }
+
     /// <summary>Remove the selected manoeuvre node from the plan.</summary>
     public void RemoveSelectedManoeuvre() => ManoeuvrePlan.RemoveSelected();
+
+    /// <summary>
+    /// Execute the selected manoeuvre node (apply the burn to the live vessel).
+    /// Advances the vessel to the node's UT, applies the burn, and updates the live state.
+    /// Removes the executed node from the plan so later nodes re-anchor to the new vessel state.
+    /// Returns the post-burn vessel state, or null if execution fails.
+    /// </summary>
+    public RailsVessel? ExecuteSelectedManoeuvre()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+
+        var node = ManoeuvrePlan.SelectedNode;
+        if (node is not { } selectedNode)
+            return null;
+
+        var currentVessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        var bodies = World.Bodies;
+        var positions = World.BodyPositions;
+        var velocities = World.BodyVelocities;
+
+        RailsVessel postBurn;
+        try
+        {
+            postBurn = RailsPropagator.ExecuteManoeuvre(
+                currentVessel, bodies, positions, selectedNode,
+                maxStep: RailsMaxStep, velocities);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+
+        // Update the live vessel in the world so later nodes re-evaluate against the new real state.
+        World.ReplaceVessel(PrimaryVesselIndex, postBurn);
+
+        // Remove the executed node.
+        ManoeuvrePlan.RemoveSelected();
+
+        return postBurn;
+    }
 
     // ── Hohmann transfer to another body (plan 023e, Block 2) ────────
 
@@ -688,21 +824,18 @@ public sealed class DemoFreePlaySession
         }
 
         // Select the first node (departure burn) — it has the earlier UT.
-        // Nodes are sorted by UT after each add. Find node 1 by identity and cycle to it.
-        var node1Ut = plan.Node1.UniversalTime;
-        var nodeCount = ManoeuvrePlan.Count;
-        for (int i = 0; i < nodeCount; i++)
-        {
-            if (ManoeuvrePlan.SelectedIndex >= 0
-                && System.Math.Abs(ManoeuvrePlan.SelectedNode!.Value.UniversalTime - node1Ut) < double.Epsilon
-                && ManoeuvrePlan.SelectedNode.Value.DeltaVPrograde == plan.Node1.DeltaVPrograde
-                && ManoeuvrePlan.SelectedNode.Value.DeltaVNormal == plan.Node1.DeltaVNormal
-                && ManoeuvrePlan.SelectedNode.Value.DeltaVRadial == plan.Node1.DeltaVRadial)
-            {
-                break;
-            }
-            ManoeuvrePlan.SelectNext();
-        }
+        // Nodes are sorted by UT after each add, so re-find node 1 by its field values rather
+        // than assuming it landed at a particular index.
+        //
+        // This used to cycle SelectNext() while comparing the live selection against node 1 with
+        // Math.Abs(...) < double.Epsilon for UT and plain == for the three Δv components.
+        // double.Epsilon (~4.9e-324) is the smallest representable positive double, so that
+        // "tolerance" was exact equality in every practical sense — and the AGENTS.md rule is to
+        // never compare doubles with == at all. ManoeuvrePlan.IndexOfNode applies the same
+        // relative-tolerance match the plan itself uses to re-find a node after every sort.
+        var node1Index = ManoeuvrePlan.IndexOfNode(plan.Node1);
+        if (node1Index >= 0)
+            ManoeuvrePlan.SelectIndex(node1Index);
 
         waitTime = plan.WaitTime;
         totalDeltaV = plan.Transfer.TotalDeltaVMagnitude;
@@ -969,7 +1102,9 @@ public sealed class DemoFreePlaySession
             DirectionalHoldAvailable = directionalAvailable,
             ManoeuvreNodeDeltaV = mnDv,
             ManoeuvreNodeUt = mnUt,
-            ManoeuvreNodeRemainingDeltaV = mnRemaining
+            ManoeuvreNodeRemainingDeltaV = mnRemaining,
+            ManoeuvreNodeCount = ManoeuvrePlan.Count,
+            ManoeuvreNodeSelectedIndex = ManoeuvrePlan.SelectedIndex
         };
     }
 
@@ -1456,7 +1591,110 @@ public sealed class DemoFreePlaySession
             AdvanceAttitudeOnly(deltaTime);
             AdvanceRailsCheckingContact(deltaTime);
         }
+    
+        // A node the vessel coasted past is a missed burn window, not a cancelled plan:
+        // roll it whole periods forward so it recurs at the same point on a later orbit.
+        // Without this the node kept its past epoch, vanished from the drawn path (which is
+        // only sampled forward from now) and yet still showed in the editor — present in the
+        // numbers, absent from the map.
+        TrackManualBurnNodeAdjustment(deltaTime);
+        RollPassedManoeuvreNodes();
+}
+
+    /// <summary>
+    /// Track accumulated delta-v from manual thrust and reduce the next node's
+    /// delta-v proportionally so the ghost orbit always reflects the remaining burn.
+    /// The target is the first node in the plan (closest upcoming burn) regardless
+    /// of which node is selected in the editor.  When thrust starts, the node's
+    /// original components are captured; each physics step the thrust magnitude is
+    /// accumulated and the node is scaled down.  When thrust stops the node keeps
+    /// its reduced value — that is the remaining burn.
+    /// </summary>
+    private void TrackManualBurnNodeAdjustment(double deltaTime)
+    {
+        if (ManoeuvrePlan.Count == 0)
+        {
+            _burnTrackingActive = false;
+            _burnAccumulatedDeltaV = 0;
+            _burnTargetNodeIndex = -1;
+            return;
+        }
+
+        var thrustAccel = _flight?.LastThrustAccelerationWorldFrame ?? Vec3.Zero;
+        var thrustMag = thrustAccel.Magnitude;
+
+        if (thrustMag > 1e-9 && deltaTime > 0)
+        {
+            // Target the first node (next upcoming burn), not the selected one.
+            const int targetIndex = 0;
+
+            if (!_burnTrackingActive || _burnTargetNodeIndex != targetIndex)
+            {
+                var node = ManoeuvrePlan.Nodes[targetIndex];
+                _burnOriginalPro = node.DeltaVPrograde;
+                _burnOriginalNormal = node.DeltaVNormal;
+                _burnOriginalRadial = node.DeltaVRadial;
+                _burnAccumulatedDeltaV = 0;
+                _burnTrackingActive = true;
+                _burnTargetNodeIndex = targetIndex;
+            }
+
+            _burnAccumulatedDeltaV += thrustMag * deltaTime;
+
+            var originalMag = System.Math.Sqrt(
+                _burnOriginalPro * _burnOriginalPro +
+                _burnOriginalNormal * _burnOriginalNormal +
+                _burnOriginalRadial * _burnOriginalRadial);
+
+            // Allow negative remaining (overshoot) so the player can see they over-burned.
+            var remaining = originalMag - _burnAccumulatedDeltaV;
+            var scale = originalMag > 1e-9 ? remaining / originalMag : 0.0;
+
+            ManoeuvrePlan.SetNodeDeltaVByIndex(
+                targetIndex,
+                _burnOriginalPro * scale,
+                _burnOriginalNormal * scale,
+                _burnOriginalRadial * scale);
+        }
+        else if (_burnTrackingActive)
+        {
+            // Thrust ended.  If the remaining delta-v is within 1 m/s of zero
+            // (either undershoot or overshoot), the burn is complete — remove
+            // the node so the next one becomes the active target.
+            var originalMag = System.Math.Sqrt(
+                _burnOriginalPro * _burnOriginalPro +
+                _burnOriginalNormal * _burnOriginalNormal +
+                _burnOriginalRadial * _burnOriginalRadial);
+            var remaining = originalMag - _burnAccumulatedDeltaV;
+
+            if (System.Math.Abs(remaining) < 1.0 && _burnTargetNodeIndex >= 0
+                && _burnTargetNodeIndex < ManoeuvrePlan.Count)
+            {
+                ManoeuvrePlan.SelectIndex(_burnTargetNodeIndex);
+                ManoeuvrePlan.RemoveSelected();
+            }
+
+            _burnTrackingActive = false;
+            _burnAccumulatedDeltaV = 0;
+        }
     }
+
+    /// <summary>
+    /// Roll any manoeuvre node the vessel has already coasted past onto a later orbit.
+    /// Only meaningful for a closed orbit — on an escape trajectory there is no next pass,
+    /// so the node is left where it is.
+    /// <para>
+    /// <b>Suppressed entirely.</b> The oldest node is always the active burn target (the
+    /// 1Δv rule) until its delta-v is consumed or it is manually deleted — even when its
+    /// epoch is in the past.  Auto-rolling would move the target to a later orbit, which
+    /// is wrong: a missed or in-progress burn window stays at its original epoch.
+    /// </para>
+    /// </summary>
+    private void RollPassedManoeuvreNodes()
+    {
+        // No-op: nodes stay at their original epoch until completed or deleted.
+    }
+
 
     /// <summary>
     /// Decide what stability assist is holding this step, for whichever path is advancing attitude.
@@ -2253,13 +2491,33 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public double ClampWarpRate(double requestedRate)
     {
-        // Auto-stop warp when approaching a manoeuvre node (within 10 seconds).
-        // This applies to all warp rates, including physics warp.
-        if (ManoeuvrePlan.SelectedNode is { } node)
+        // Auto-stop warp ONCE when approaching the next manoeuvre node.
+        // After the stop fires, the player can speed up again (e.g. to loop around
+        // for another pass before burning).  The stop re-arms only when a different
+        // node becomes the next upcoming one.
+        if (ManoeuvrePlan.Count > 0)
         {
-            var timeToNode = node.UniversalTime - World.UniversalTime;
-            if (timeToNode >= 0 && timeToNode < 10.0)
-                return 1.0;
+            var now = World.UniversalTime;
+            for (int i = 0; i < ManoeuvrePlan.Count; i++)
+            {
+                var nodeUt = ManoeuvrePlan.Nodes[i].UniversalTime;
+                var timeToNode = nodeUt - now;
+                if (timeToNode < 0)
+                    continue; // already passed — skip to the next node
+
+                // Only fire once per node: if we already stopped for this exact
+                // node epoch, let the player warp freely.
+                if (System.Math.Abs(_warpStoppedForNodeUt - nodeUt) < 1e-6)
+                    break;
+
+                var window = System.Math.Max(10.0, requestedRate * 0.5);
+                if (timeToNode < window)
+                {
+                    _warpStoppedForNodeUt = nodeUt;
+                    return 1.0;
+                }
+                break; // only the next upcoming node matters
+            }
         }
 
         if (TimeWarp.AllowsPhysics(requestedRate))

@@ -45,9 +45,6 @@ namespace Periapsis.UnityIntegration
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Image>();
 
         // Manoeuvre node panel (Block 4)
-        private GameObject _manoeuvrePanel;
-        private TextMeshProUGUI _manoeuvreInfoText;
-        private TextMeshProUGUI _manoeuvreStatusText;
 
         // Hohmann transfer panel (Block 3 / plan 023e)
         private GameObject _hohmannPanel;
@@ -73,13 +70,6 @@ namespace Periapsis.UnityIntegration
             ApplyMode(WorldState.CurrentMode);
             UpdateHudDisplay();
 
-            // Fade out manoeuvre status text after a short delay
-            if (_statusFadeTimer > 0f)
-            {
-                _statusFadeTimer -= Time.deltaTime;
-                if (_statusFadeTimer <= 0f && _manoeuvreStatusText != null)
-                    _manoeuvreStatusText.text = "";
-            }
 
             // Fade out Hohmann status text after a short delay
             if (_hohmannStatusFadeTimer > 0f)
@@ -220,7 +210,6 @@ namespace Periapsis.UnityIntegration
             }
 
             // Update manoeuvre node panel (Block 4)
-            UpdateManoeuvrePanel(snapshot.Value);
 
             // Update Hohmann transfer panel (plan 023e, Block 3)
             UpdateHohmannPanel();
@@ -428,7 +417,6 @@ namespace Periapsis.UnityIntegration
             AddDockingButton(rightPanelGo.transform, "dock", new Vector2(-110f, 10f), DockClicked);
 
             // Manoeuvre node panel (Block 4): right side of screen, above the instrument panel
-            BuildManoeuvrePanel();
 
             // Hohmann transfer panel (plan 023e, Block 3): right side, above manoeuvre panel
             BuildHohmannPanel();
@@ -700,121 +688,8 @@ namespace Periapsis.UnityIntegration
 
         // ── Manoeuvre node panel (Block 4) ──────────────────────────────
 
-        private void BuildManoeuvrePanel()
-        {
-            // Panel anchored to the right side of the screen, above the instrument panel.
-            _manoeuvrePanel = new GameObject("ManoeuvrePanel");
-            _manoeuvrePanel.transform.SetParent(_canvasGo.transform, false);
-            var panelRect = _manoeuvrePanel.AddComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(1f, 0f);
-            panelRect.anchorMax = new Vector2(1f, 0f);
-            panelRect.pivot = new Vector2(1f, 0f);
-            panelRect.anchoredPosition = new Vector2(-10f, 180f);
-            panelRect.sizeDelta = new Vector2(160f, 140f);
 
-            // Semi-transparent background
-            var bg = _manoeuvrePanel.AddComponent<Image>();
-            bg.color = new Color(0.1f, 0.1f, 0.15f, 0.85f);
 
-            var layout = _manoeuvrePanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(6, 6, 4, 4);
-            layout.spacing = 2f;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-
-            // Title
-            var title = CreateManoeuvreLabel(_manoeuvrePanel.transform, "Title", "manoeuvre", 10f,
-                new Color(0.7f, 0.85f, 1f));
-            title.alignment = TextAlignmentOptions.Center;
-
-            // Status / info text (shows node details or "no node")
-            _manoeuvreInfoText = CreateManoeuvreLabel(_manoeuvrePanel.transform, "InfoText", "", 9f, Color.white);
-            _manoeuvreInfoText.alignment = TextAlignmentOptions.Left;
-
-            // Status message (for brief feedback like "cannot add node")
-            _manoeuvreStatusText = CreateManoeuvreLabel(_manoeuvrePanel.transform, "StatusText", "", 10f,
-                new Color(1f, 0.6f, 0.4f));
-            _manoeuvreStatusText.alignment = TextAlignmentOptions.Center;
-
-            // Δv component editors: prograde, normal, radial
-            BuildComponentRow(_manoeuvrePanel.transform, "prograde", 0);
-            BuildComponentRow(_manoeuvrePanel.transform, "normal", 1);
-            BuildComponentRow(_manoeuvrePanel.transform, "radial", 2);
-            BuildTimeRow(_manoeuvrePanel.transform);
-
-            // Button row: Add, Execute, Delete
-            var buttonRow = new GameObject("ButtonRow");
-            buttonRow.transform.SetParent(_manoeuvrePanel.transform, false);
-            var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0f, 18f);
-            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 4f;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childForceExpandHeight = true;
-
-            AddManoeuvreButton(buttonRow.transform, "add", OnAddNodeClicked);
-            AddManoeuvreButton(buttonRow.transform, "del", OnDeleteClicked);
-
-            _manoeuvrePanel.SetActive(false);
-        }
-
-        private void BuildComponentRow(Transform parent, string label, int componentIndex)
-        {
-            var row = new GameObject("Row_" + label);
-            row.transform.SetParent(parent, false);
-            var rowRect = row.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0f, 16f);
-
-            var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 2f;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
-
-            // Label
-            var lbl = CreateManoeuvreLabel(row.transform, "Label", label, 8f, new Color(0.7f, 0.7f, 0.7f));
-            lbl.alignment = TextAlignmentOptions.Left;
-            var lblLE = lbl.gameObject.AddComponent<LayoutElement>();
-            lblLE.preferredWidth = 45f;
-
-            // Minus button (-1 m/s, hold to repeat)
-            var minusBtn = AddRepeatButton(row.transform, "-", delegate { OnAdjustDeltaV(componentIndex, -1.0); });
-            var minusLE = minusBtn.gameObject.AddComponent<LayoutElement>();
-            minusLE.preferredWidth = 20f;
-
-            // Plus button (+1 m/s, hold to repeat)
-            var plusBtn = AddRepeatButton(row.transform, "+", delegate { OnAdjustDeltaV(componentIndex, 1.0); });
-            var plusLE = plusBtn.gameObject.AddComponent<LayoutElement>();
-            plusLE.preferredWidth = 20f;
-        }
-
-        private void BuildTimeRow(Transform parent)
-        {
-            var row = new GameObject("Row_time");
-            row.transform.SetParent(parent, false);
-            var rowRect = row.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0f, 16f);
-
-            var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 2f;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
-
-            // Label
-            var lbl = CreateManoeuvreLabel(row.transform, "Label", "time", 8f, new Color(0.7f, 0.7f, 0.7f));
-            lbl.alignment = TextAlignmentOptions.Left;
-            var lblLE = lbl.gameObject.AddComponent<LayoutElement>();
-            lblLE.preferredWidth = 45f;
-
-            // Minus button (-1 s, hold to repeat)
-            var minusBtn = AddRepeatButton(row.transform, "-", delegate { OnAdjustTime(-1.0); });
-            var minusLE = minusBtn.gameObject.AddComponent<LayoutElement>();
-            minusLE.preferredWidth = 20f;
-
-            // Plus button (+1 s, hold to repeat)
-            var plusBtn = AddRepeatButton(row.transform, "+", delegate { OnAdjustTime(1.0); });
-            var plusLE = plusBtn.gameObject.AddComponent<LayoutElement>();
-            plusLE.preferredWidth = 20f;
-        }
 
         private static TextMeshProUGUI CreateManoeuvreLabel(Transform parent, string name, string content,
             float fontSize, Color color)
@@ -861,129 +736,12 @@ namespace Periapsis.UnityIntegration
             return button;
         }
 
-        private Button AddRepeatButton(Transform parent, string label, UnityEngine.Events.UnityAction onRepeat)
-        {
-            var go = new GameObject("Btn_" + label);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(40f, 16f);
 
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.2f, 0.2f, 0.25f, 0.9f);
 
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
 
-            // Add repeat behavior via EventTrigger
-            var repeater = go.AddComponent<RepeatButton>();
-            repeater.onRepeat.AddListener(onRepeat);
 
-            var text = CreateManoeuvreLabel(go.transform, "Label", label, 9f, Color.white);
-            text.alignment = TextAlignmentOptions.Center;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            text.raycastTarget = false;
 
-            return button;
-        }
 
-        private void UpdateManoeuvrePanel(FlightHudSnapshot snapshot)
-        {
-            if (_manoeuvrePanel == null)
-                return;
-
-            // Panel is always visible so the player can add the first node.
-            // Node details (info, component rows) only show when a node exists.
-            _manoeuvrePanel.SetActive(true);
-            bool hasNode = snapshot.ManoeuvreNodeDeltaV.HasValue;
-            
-            // Hide/show node-detail children (info, status, component rows) but keep title and button row visible.
-            foreach (Transform child in _manoeuvrePanel.transform)
-            {
-                var childName = child.name;
-                // Keep title and button row always visible; hide the rest when no node.
-                if (childName == "Title" || childName == "ButtonRow")
-                    continue;
-                child.gameObject.SetActive(hasNode);
-            }
-            
-            if (!hasNode)
-                return;
-
-            var dv = snapshot.ManoeuvreNodeDeltaV.Value;
-            var remaining = snapshot.ManoeuvreNodeRemainingDeltaV ?? 0.0;
-
-            // Format UT as countdown to node
-            string utText;
-            if (snapshot.ManoeuvreNodeUt.HasValue && _host?.Session != null)
-            {
-                var vesselUt = _host.Session.World?.UniversalTime ?? 0.0;
-                var dt = snapshot.ManoeuvreNodeUt.Value - vesselUt;
-                if (dt < 0)
-                    utText = "NOW";
-                else if (dt < 60)
-                    utText = string.Format("T-{0:F1}s", dt);
-                else if (dt < 3600)
-                    utText = string.Format("T-{0:F0}m {1:F0}s", System.Math.Floor(dt / 60), dt % 60);
-                else
-                    utText = string.Format("T-{0:F0}h {1:F0}m", System.Math.Floor(dt / 3600), System.Math.Floor((dt % 3600) / 60));
-            }
-            else
-            {
-                utText = "T-?";
-            }
-
-            _manoeuvreInfoText.text = string.Format(
-                "{0}  |Dv| {1:F1}\n  pro {2:+0.0;-0.0;0}  nrm {3:+0.0;-0.0;0}  rad {4:+0.0;-0.0;0}",
-                utText, remaining,
-                dv.Prograde, dv.Normal, dv.Radial);
-        }
-
-        private void OnAddNodeClicked()
-        {
-            if (_host?.Session == null) return;
-            if (!_host.Session.TryAddManoeuvreNode(0, 0, 0, out var reason))
-            {
-                ShowManoeuvreStatus(reason ?? "cannot add node");
-            }
-            else
-            {
-                ShowManoeuvreStatus("node added");
-            }
-        }
-
-        private void OnDeleteClicked()
-        {
-            if (_host?.Session == null) return;
-            _host.Session.RemoveSelectedManoeuvre();
-            ShowManoeuvreStatus("deleted");
-        }
-
-        private void OnAdjustDeltaV(int componentIndex, double amount)
-        {
-            if (_host?.Session?.ManoeuvrePlan == null) return;
-            double pro = componentIndex == 0 ? amount : 0;
-            double nrm = componentIndex == 1 ? amount : 0;
-            double rad = componentIndex == 2 ? amount : 0;
-            _host.Session.ManoeuvrePlan.AdjustSelectedDeltaV(pro, nrm, rad);
-        }
-
-        private void OnAdjustTime(double deltaSeconds)
-        {
-            if (_host?.Session == null) return;
-            _host.Session.AdjustManoeuvreNodeTime(deltaSeconds);
-        }
-
-        private float _statusFadeTimer;
-        private void ShowManoeuvreStatus(string message)
-        {
-            if (_manoeuvreStatusText == null) return;
-            _manoeuvreStatusText.text = message;
-            _statusFadeTimer = 2.0f;
-        }
 
         // ── End manoeuvre node panel ────────────────────────────────────
 

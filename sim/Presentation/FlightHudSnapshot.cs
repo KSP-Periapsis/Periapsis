@@ -151,4 +151,14 @@ public readonly record struct FlightHudSnapshot
     /// null when no node is selected.
     /// </summary>
     public double? ManoeuvreNodeRemainingDeltaV { get; init; }
+
+    /// <summary>
+    /// Total number of nodes in the manoeuvre plan (plan 033, Block 2).
+    /// </summary>
+    public int ManoeuvreNodeCount { get; init; }
+
+    /// <summary>
+    /// Index of the selected manoeuvre node (0 to NodeCount-1), or −1 when none is selected (plan 033, Block 2).
+    /// </summary>
+    public int ManoeuvreNodeSelectedIndex { get; init; }
 }

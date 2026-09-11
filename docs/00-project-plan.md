@@ -402,8 +402,7 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       The install is fingerprinted so the player is told when a slow start is due to changed parts.
       Cache ~1.5 GB, accepted. **Open**: 24 of 516 parts fail model resolution (pre-existing, own plan);
       settings cache panel moved to `032`.
-- [x]/[ ] **Start menu, and saving/loading a game** (plan `031`). **Menu done (blocks 1-4, `64a753c`);
-      save fidelity in progress (blocks 5-7).** Entry flow is now `PathPicker` (first run only) →
+- [x] **Start menu, and saving/loading a game** (plan `031`). **Blocks 1-4 and 5-7 complete.** Entry flow is now `PathPicker` (first run only) →
       `LoadingScene` → `StartMenu` → `WorldScene`; the loader no longer chooses a world mode and the
       menu is the sole producer of a world-entry intent, so each scene has exactly one successor.
       The loader deliberately runs *before* the menu: `CollectTextureNames` already warms exactly the
@@ -414,10 +413,15 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       + `meta.json` — deliberately not the cache root, which advertises itself as deletable — and
       listing reads only `meta.json`; an unknown *newer* format version is refused with a message
       rather than guessed at.
-      **Open**: the save format is lossy until blocks 5-7 land — `World.FromFlightSave` passes
-      `Inventory: null` and keeps only flat part names, so a resumed vessel has wrong fuel and no
-      assembly geometry. `docs/plans/031-…` block 6's round-trip test is the acceptance bar and is
-      written to fail against the current format by design.
+      **Save fidelity now preserved (blocks 5-7)**: `FlightSave.ExtractInventory` (`sim/Save/FlightSave.cs`)
+      extracts the vessel's inventory, stored in `FlightVesselSnapshot.Inventory` (`sim/Save/FlightVesselSnapshot.cs`). `World.AddVessel` (`sim/World/World.cs:64-75`) accepts both
+      `assemblyParts` and `attitude` parameters, allowing resumed vessels to restore their assembly
+      structure and orientation. `GameSave.CurrentFormatVersion == 2` (`sim/Save/GameSave.cs:13`) records
+      the format bump. Round-trip test `tests/Periapsis.Sim.Tests/GameSaveRoundTripTests.cs` passes,
+      confirming the save format round-trips without loss — within a sim suite green at **1006 of 1006**.
+      **Correction:** the `Open` note this replaces said the format was lossy and that block 6's test was
+      written to fail by design. That was accurate when written; blocks 5-7 then landed without this entry
+      being refreshed — exactly the drift §8's risk register flags as recurring.
       **Backdrop findings worth not relearning**: Unity's primitive sphere is 768 triangles and
       visibly faceted at this framing (now a generated 36,864-tri UV sphere); `Standard` is PBR and
       samples the environment reflection cubemap for ambient specular, a broad directionless term
@@ -428,7 +432,7 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       texture-interior aliasing, so the globe now samples a downsampled mipmapped copy.
       **Also found, tracked separately**: `BodyLOD`'s `ForwardAdd` pass returns untinted white on its
       textured branch, ignoring `_MainTex`, so any body lit by more than one light washes out.
-- [x]/[ ] **Unified settings surface** (plan `032`, sub-plans a-d). **All four sub-plans implemented;
+- [x]/[ ] **Unified settings surface** (plan `032`, sub-plans a-d). **Code landed in commit `46ef964`;
       in-Editor visual verification still outstanding.** One scrollable code-built pane
       (`unity/…/SettingsPaneUI.cs`) with four sections — Install Path, Cache, Graphics, Controls —
       reached from the start menu's Settings button. `SettingsUI` stays the in-flight ESC pause menu and
@@ -549,10 +553,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 - [x] **Functional surface specified** — flight HUD, map, editor catalogue (`category` literals inventoried),
       craft fixtures (26 VAB + 33 SPH), explicit non-reproduction: `10` §1.6, §2.5.
 - [ ] Deliberately **not** a reproduction — function, not appearance — *implementation*.
-- [x]/[ ] Flight HUD: navball, altimeter, staging, resources. **023a–023c implemented** (navball,
-      hold modes, craft target, translation RCS, bookkeeping dock with port snap). Manoeuvre nodes
-      and intercept planning remain `023d`/`023e`.
-- [ ] Map view and manoeuvre editing.
+- [x] Flight HUD: navball, altimeter, staging, resources, manoeuvre nodes, and intercept planning. **023a–023e implemented** (navball,
+      hold modes, craft target, translation RCS, bookkeeping dock with port snap; manoeuvre nodes and Hohmann planning in `sim/Vessel/ManoeuvreNode.cs`, `ManoeuvrePlan.cs`, `HohmannPlanner.cs`; HUD panels in `unity/Assets/Periapsis/Scripts/FlightHud.cs`).
+- [ ] Map view and manoeuvre editing. **Plan `033` (chained manoeuvre plans, fixed-orientation Δv controls, map-side node interaction) is planned against this line.** Plan `035` (burn duration estimate, countdown, depleting execution bar) follows it; plan `034` (rails-propagation precision fix, below) was inserted ahead of it after a 033 perf investigation. All three planned, not implemented.
 - [ ] Editor (VAB/SPH equivalent): catalogue, attachment, symmetry, staging.
 
 ### 4.4 Localization
@@ -613,7 +616,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 |---|---|---|
 | [ ] **M0** | Foundations | Licence chosen, provenance policy published, CI green, asset gate working |
 | [x] **M1** | Data layer proven | Full stock part catalogue parses; one part renders with its real textures and materials. **Confirmed in the product repo**: `.mu`/config/craft parsing is corpus-validated (this workshop); a real stock part renders with real geometry, texture, and material in `PartsViewer`/`FreePlay` (`PartLoader`→`MeshConverter`→`TextureLoader`/`MaterialBuilder`), 515 tests passing |
-| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **in progress**: `015-multipart-vessel.md` (draw every part), `016-engine-part-rendering.md`, the `017-editor-catalogue-and-attach.md` family (017/017b/017c/017d — pick/snap/symmetry/offset/enhanced catalogue), and `018-editor-staging.md` (staging UI — drag-and-drop stage assignment/reorder, primary/secondary part eligibility, auto-staging with decoupler+engine pairing and a dedicated parachute stage, hover highlighting; committed on branch `editor-staging`, not yet merged) are done. Remaining: `018b-craft-writer.md` (`.craft` write), `018c-editor-launch.md` (editor→FreePlay handoff), `018d-craft-load.md` (`.craft`→editor import, closes the round trip) |
+| [ ] **M2** | Editor | Assemble a multi-part craft, save and reload it, read/write `.craft` — **in progress**: `015-multipart-vessel.md` (draw every part), `016-engine-part-rendering.md`, the `017-editor-catalogue-and-attach.md` family (017/017b/017c/017d — pick/snap/symmetry/offset/enhanced catalogue), and `018-editor-staging.md` (staging UI — drag-and-drop stage assignment/reorder, primary/secondary part eligibility, auto-staging with decoupler+engine pairing and a dedicated parachute stage, hover highlighting; committed on branch `editor-staging`, not yet merged) are done. **All three of `018b-craft-writer.md`, `018c-editor-launch.md`, and `018d-craft-load.md` have landed** — `sim/Craft/EditorAssemblyDraftCraftWriter.cs` and `EditorAssemblyDraftCraftLoader.cs` implement the craft I/O round-trip, `unity/Assets/Periapsis/Scripts/VesselEditor/EditorLaunchUI.cs` wires the editor→FreePlay handoff, and `EditorSaveLoadUI.cs` handles save/load in the editor. **Correction:** this line previously listed all three as remaining. That was stale rather than wrong when written — they landed without the entry being refreshed. M2's code-side criteria are met; the box stays unticked pending in-Editor confirmation of the whole assemble→save→reload→launch round trip. |
 | [ ] **M3** | **Flight** | Launch from the home body, reach stable orbit, time-warp, land. *The wall — see §0*. **Headless path already did this** (`tools/Headless`). **Interactive pad-to-orbit is now proven in FreePlay** (plan 011): parked on the real launch-site coordinate (or demo `+X` fallback), 6-hour home-body day, surface `ω × r` at liftoff, gravity turn with plan 010's controls, Ap/Pe overlay, time-warp. **Interactive landing is now proven in FreePlay** (plan 012): sim contact vs dry ground or sea level (no Unity collider), land vs crash from surface-relative speed, rails warp cannot tunnel, radar `alt` / sea-level `asl` overlay, landed craft co-rotate with the body. **Craft-focus camera uses radial-out up until periapsis is above that body's space line** (`atmTop` when present, otherwise 20 km when radius &lt; 400 km, 70 km for planet-scale bodies — not "has a parent", which would misfire on the home body), overridable with `V` through Auto / Surface / Orbit / Docking (navball can read the same frame later). **Close-up Factor is done (plan 013):** one camera, Factor log-lerps `1/6000`…`1` with zoom in metres, `M` express-lerps to orbit view; craft icons replace exaggeration; follow-ons (texture meridian, pad height vs mesh longitude) closed on the same branch. **Close-range terrain is done (plan 014):** local clipmap + space-centre 16-bit decal; 64-sub globe from ~100 km, rings below ~10 km. Full-planet LOD remains 006 Milestone 3. **Playable hub loop is done (plan 022):** cold boot to the space center in `WorldScene`, build, launch from the KSC pad, fly, return. Placeholder site (real terrain / ground-altitude clamp deferred). Next product work: M2 sketches 015–017 when wanted. |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
@@ -632,7 +635,7 @@ The legitimate channel for everything the data files don't state. Runs continuou
 | Terrain generation has no faithful-reproduction path (ADR-013) | **resolved — data question closed, implemented in product repo** | ~~Not a data gap — every place a heightmap could structurally live was checked and found empty~~. **That was wrong (`14` draft 11).** The earlier sweep searched exhaustively for a `Texture2D` and reported the result as if it covered every mechanism; stored per-body elevation maps exist as game-authored `ScriptableObject` byte arrays (`14` §7.13, 25 of 25 validated at zero anomalies), bound to bodies by `_Height` (`14` §7.14.5, 11 of 11). ADR-013 has been re-decided accordingly (`07`, corrected in place). **The product repo has since shipped quadsphere terrain with real per-body elevation, bicubic resampling, and elevation-coloured/water shading** (`docs/plans/006`, `008`, `009`). What remains genuinely absent from the data is the texel→metres scale rule (`14` §8 item 12) — a behavioural-observation task; the product repo's current scale/exaggeration constants are a placeholder pending that, not a final answer |
 | `.mu` residual **1** file (`decouplerRadialHDM`) | low–medium | Documented in `02` §8.9; only blocker to 702/702 |
 | Animation/skinning runtime (tags 2 & 9) harder than layout suggests | medium | Layout decoded; blocks gear/panels/crew until wired — schedule before M5 |
-| Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) — **515 tests pass in the product repo (195 data + 320 sim) but a seam-specific precision-regression suite distinct from the general suite was not confirmed** |
+| Precision bugs at the sim/render seam | medium | Dedicated precision suite (§3.1) — **515 tests pass in the product repo (195 data + 320 sim) but a seam-specific precision-regression suite distinct from the general suite was not confirmed**. **Found and planned, not yet fixed (`034-rails-elements-precision.md`):** `RailsPropagator.Step` re-derives orbital elements from a state-vector round trip on every coasting physics tick, even with no burn and no SOI transition. The round trip is not bit-exact, and on a circular orbit (e≈0) argument of periapsis is ill-conditioned (`dω/de → ∞`), so the noise produces per-tick swings up to 100% relative — confirmed by direct measurement (`OrbitLineRenderer`'s vessel-path cache missing every frame, 40-120 ms/frame) and a falsification test (giving the same fixture e=0.01 instead of e=0 eliminated the stall). Circular/near-circular orbits are the game's routine target state (post-launch circularisation, parking, docking), not an edge case. Fix: skip the round trip when the dominant body is unchanged, since shape is a constant of motion between SOI transitions and `TwoBody.StateFromElements` already propagates position correctly from the elements' own stored epoch. |
 | Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced — **confirmed zero `UnityEngine` references under `sim/` in the product repo, though not yet CI-enforced** |
 | Provenance challenge | low-but-severe | §1.3 discipline; documented derivation in every spec |
 | Behavioural observations not yet **run** (§6 method exists) | medium | Execute `observations/QUEUE.md` P0 items; blocks attachRules / flowMode / stock aero claims |

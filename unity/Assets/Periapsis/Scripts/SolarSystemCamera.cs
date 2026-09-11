@@ -264,7 +264,10 @@ namespace Periapsis.UnityIntegration
             if (mouse != null)
             {
                 // Right-click drag to orbit.
-                if (mouse.rightButton.isPressed)
+                // Suppress if a node drag or Δv-panel drag is in progress (map view only).
+                var dragSuppressed = IsMapView && ManoeuvreDragInProgress();
+
+                if (mouse.rightButton.isPressed && !dragSuppressed)
                 {
                     yaw += mouse.delta.x.ReadValue() * 0.1f * rotateSpeed;
                     pitch -= mouse.delta.y.ReadValue() * 0.1f * rotateSpeed;
@@ -907,6 +910,29 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Leave map compression when returning to 1:1 flight from the hub.</summary>
+        // Cached manoeuvre collaborators. Resolved lazily and re-attempted while still null,
+        // mirroring PlacementController.PreviewRenderer: MonoBehaviour Start order across scene
+        // objects is unspecified, so the first successful lookup wins regardless of ordering.
+        // Cached rather than looked up per frame — FindObjectOfType scans the scene, and this
+        // runs in Update.
+        private ManoeuvreNodeInteraction _nodeInteraction;
+        private ManoeuvreDeltaVPanel _deltaVPanel;
+
+        /// <summary>
+        /// True while the player is dragging a manoeuvre node or a Δv control, during which the
+        /// map camera must hold still rather than orbiting under the gesture.
+        /// </summary>
+        private bool ManoeuvreDragInProgress()
+        {
+            if (_nodeInteraction == null)
+                _nodeInteraction = FindObjectOfType<ManoeuvreNodeInteraction>();
+            if (_deltaVPanel == null)
+                _deltaVPanel = FindObjectOfType<ManoeuvreDeltaVPanel>();
+
+            return (_nodeInteraction != null && _nodeInteraction.IsDragging)
+                || (_deltaVPanel != null && _deltaVPanel.IsDragging);
+        }
+
         internal void CancelMapViewForFlight()
         {
             _mapView = false;

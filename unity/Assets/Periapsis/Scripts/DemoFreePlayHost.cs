@@ -497,6 +497,24 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added SolarSystemCamera");
             }
 
+            // Manoeuvre node editing (plan 033). Both are lazily added here as well as being
+            // baked by SceneBuilder: scenes are generated and gitignored, so a scene built
+            // before 033 landed would otherwise silently have no node interaction at all and
+            // the feature would look absent rather than broken.
+            var nodeInteraction = GetComponent<ManoeuvreNodeInteraction>();
+            if (nodeInteraction == null)
+            {
+                gameObject.AddComponent<ManoeuvreNodeInteraction>();
+                Debug.Log("[Periapsis] Added ManoeuvreNodeInteraction");
+            }
+
+            var deltaVPanel = GetComponent<ManoeuvreDeltaVPanel>();
+            if (deltaVPanel == null)
+            {
+                gameObject.AddComponent<ManoeuvreDeltaVPanel>();
+                Debug.Log("[Periapsis] Added ManoeuvreDeltaVPanel");
+            }
+
             // Surface mode (plan 007) — the G-key toggle that swaps the solar-system view for a
             // walking character on a body's terrain. SceneBuilder declares this at scene-build time
             // too; this is the same belt-and-braces the four components above already have, so the

@@ -74,8 +74,11 @@ public class ManoeuvrePlanTests
         plan.TryAddNode(200, 20, 0, 0, 0, CircularElements(), out _);
         plan.TryAddNode(300, 30, 0, 0, 0, CircularElements(), out _);
 
-        // Select the middle node (index 1 after sort by UT).
-        plan.SelectNext(); // 0 → 1
+        // Auto-select lands on the last added node (index 2).
+        Assert.Equal(2, plan.SelectedIndex);
+
+        // Select the middle node (index 1).
+        plan.SelectIndex(1);
         Assert.Equal(1, plan.SelectedIndex);
 
         plan.RemoveSelected();
@@ -92,6 +95,9 @@ public class ManoeuvrePlanTests
         plan.TryAddNode(200, 20, 0, 0, 0, CircularElements(), out _);
         plan.TryAddNode(300, 30, 0, 0, 0, CircularElements(), out _);
 
+        // Auto-select lands on the last added node (index 2).
+        Assert.Equal(2, plan.SelectedIndex);
+        plan.SelectIndex(0);
         Assert.Equal(0, plan.SelectedIndex);
         plan.SelectNext();
         Assert.Equal(1, plan.SelectedIndex);
@@ -228,4 +234,373 @@ public class ManoeuvrePlanTests
         var expected = System.Math.Sqrt(100.0 * 100.0 + 50.0 * 50.0);
         Assert.Equal(expected, snap1.Value.ManoeuvreNodeRemainingDeltaV!.Value, precision: 6);
     }
+
+    // ── Chained evaluation (plan 033, Block 1) ───────────────────────
+
+    [Fact]
+    public void ChainCorrectness_node1_originates_from_node0_result()
+    {
+        // CRITICAL TEST: verifies that node 1 is evaluated from node 0's POST-BURN state,
+        // not from the live vessel. This test MUST FAIL against pre-change code.
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        // Add two nodes, each with a distinct large prograde Δv so the error is unmissable.
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 500, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 300, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        // Get node 1's originating state: should be the result of applying node 0's burn to the live vessel.
+        var node1OriginatingState = plan.GetNodeOriginatingState(
+            nodeIndex: 1, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+        Assert.NotNull(node1OriginatingState);
+
+        // Apply node 0's burn manually to verify it matches node 1's originating state.
+        var node0 = plan.Nodes[0];
+        var node0Result = RailsPropagator.PreviewManoeuvre(
+            liveVessel, Catalogue, BodyPositions, node0, RailsPropagator.DefaultMaxStep, bodyVelocitiesInertial: null);
+
+        // Node 1's originating state must equal the result of applying node 0 to the live vessel.
+        Assert.NotNull(node0Result);
+        Assert.Equal(node0Result.UniversalTime, node1OriginatingState!.UniversalTime);
+        Assert.Equal(node0Result.DominantBodyId, node1OriginatingState!.DominantBodyId);
+        // Check semi-major axis is increased from node 0's burn (both prograde burns raise SMA).
+        Assert.True(node0Result.Elements.SemiMajorAxis > liveVessel.Elements.SemiMajorAxis);
+        Assert.Equal(node0Result.Elements.SemiMajorAxis, node1OriginatingState!.Elements.SemiMajorAxis, precision: 8);
+    }
+
+    [Fact]
+    public void DeleteNode_re_anchors_later_nodes_to_live_vessel()
+    {
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        // Add two nodes.
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 100, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 50, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        var node1UtBefore = plan.Nodes[1].UniversalTime;
+        var node1DvBefore = plan.Nodes[1].DeltaVPrograde;
+
+        // Delete node 0.
+        plan.SelectIndex(0);
+        plan.RemoveSelected();
+
+        // Node 1 should still exist with the same UT and Δv (stored values unchanged).
+        Assert.Equal(1, plan.Count);
+        Assert.Equal(node1UtBefore, plan.Nodes[0].UniversalTime);
+        Assert.Equal(node1DvBefore, plan.Nodes[0].DeltaVPrograde);
+
+        // Node 1's originating state should now be the live vessel (not node 0's post-burn).
+        var node1OriginatingState = plan.GetNodeOriginatingState(
+            nodeIndex: 0, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+        Assert.NotNull(node1OriginatingState);
+        // At t=0, live vessel and originating state should be at the same epoch.
+        Assert.Equal(liveVessel.UniversalTime, node1OriginatingState!.UniversalTime);
+        Assert.Equal(liveVessel.DominantBodyId, node1OriginatingState!.DominantBodyId);
+    }
+
+    [Fact]
+    public void SetSelectedDeltaV_replaces_components()
+    {
+        var plan = new ManoeuvrePlan();
+        plan.TryAddNode(100, 50, 30, 10, currentUt: 0, CircularElements(), out _);
+
+        // Set to new absolute values (should replace, not accumulate).
+        plan.SetSelectedDeltaV(deltaVPrograde: 200, deltaVNormal: 100, deltaVRadial: 50);
+
+        var node = plan.SelectedNode!.Value;
+        Assert.Equal(200, node.DeltaVPrograde);
+        Assert.Equal(100, node.DeltaVNormal);
+        Assert.Equal(50, node.DeltaVRadial);
+    }
+
+    [Fact]
+    public void SetSelectedTime_clamps_and_preserves_order()
+    {
+        var plan = new ManoeuvrePlan();
+        plan.TryAddNode(100, 10, 0, 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(200, 20, 0, 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(300, 30, 0, 0, currentUt: 0, CircularElements(), out _);
+
+        // Select middle node (UT 200) and move it to 250.
+        plan.SelectIndex(1);
+        plan.SetSelectedTime(250, currentUt: 0);
+
+        var uts = plan.Nodes.Select(n => n.UniversalTime).ToList();
+        Assert.Equal([100, 250, 300], uts);
+
+        // Selection should stay on the moved node.
+        Assert.Equal(1, plan.SelectedIndex);
+        Assert.Equal(250, plan.SelectedNode!.Value.UniversalTime);
+    }
+
+    [Fact]
+    public void SetSelectedTime_clamps_to_currentUt()
+    {
+        var plan = new ManoeuvrePlan();
+        plan.TryAddNode(100, 50, 0, 0, currentUt: 0, CircularElements(), out _);
+
+        // Try to set to UT before current (50), should clamp to 50.
+        plan.SetSelectedTime(30, currentUt: 50);
+
+        Assert.Equal(50, plan.SelectedNode!.Value.UniversalTime);
+    }
+
+    [Fact]
+    public void SelectIndex_clamps_out_of_range()
+    {
+        var plan = new ManoeuvrePlan();
+        plan.TryAddNode(100, 10, 0, 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(200, 20, 0, 0, currentUt: 0, CircularElements(), out _);
+
+        // Select out of range (should clamp).
+        plan.SelectIndex(10);
+        Assert.Equal(1, plan.SelectedIndex);
+
+        plan.SelectIndex(-5);
+        Assert.Equal(0, plan.SelectedIndex);
+    }
+
+    [Fact]
+    public void BasisAtChainedEpoch_circular_orbit_quarter_period_rotates_90_degrees()
+    {
+        // CRITICAL TEST: the accessor must build the basis at the NODE's burn epoch, not at the
+        // originating state's epoch. On a circular orbit the prograde direction rotates with true
+        // anomaly, so a node a quarter period ahead must report a prograde perpendicular to the
+        // live vessel's. 90 degrees comes from circular-orbit geometry — a quarter of the way round
+        // a circle — not from recomputing what the accessor does.
+        //
+        // An earlier version of this test built both bases with OrbitalBasis.FromState directly and
+        // never called GetNodeBasisAtEpoch at all, so it passed while the accessor ignored the node
+        // epoch entirely. It tested OrbitalBasis, which was already covered.
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        var liveBasis = OrbitalBasis.FromState(liveVessel.RelativeState(Mu));
+
+        var nodeBasis = plan.GetNodeBasisAtEpoch(
+            nodeIndex: 0, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+        Assert.NotNull(nodeBasis);
+
+        // Quarter of a circular orbit: prograde and radial each swing 90 degrees.
+        Assert.Equal(0.0, Vec3.Dot(liveBasis.Prograde, nodeBasis!.Value.Prograde), precision: 6);
+        Assert.Equal(0.0, Vec3.Dot(liveBasis.Radial, nodeBasis!.Value.Radial), precision: 6);
+
+        // ...and the live prograde has rotated onto the node's radial axis (or its negative),
+        // which is what "rotated 90 degrees about the normal" means concretely.
+        Assert.Equal(1.0, System.Math.Abs(Vec3.Dot(liveBasis.Prograde, nodeBasis!.Value.Radial)), precision: 6);
+
+        // The normal is the rotation axis, so it is unchanged.
+        Assert.Equal(1.0, Vec3.Dot(liveBasis.Normal, nodeBasis!.Value.Normal), precision: 8);
+    }
+
+    [Fact]
+    public void BasisAtChainedEpoch_uses_the_chained_trajectory_not_the_live_orbit()
+    {
+        // The basis must be built on the trajectory the PRECEDING node produces. A large prograde
+        // burn at node 0 raises the orbit, so node 1's basis differs from the one the live orbit
+        // alone would give at the same epoch.
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 800, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        var chainedBasis = plan.GetNodeBasisAtEpoch(
+            nodeIndex: 1, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+        Assert.NotNull(chainedBasis);
+
+        // What the basis would be at the same epoch on the UNBURNED orbit.
+        var unburned = OrbitalBasis.FromState(
+            TwoBody.StateFromElements(Mu, liveVessel.Elements, T / 2.0));
+
+        // They must differ: node 0's burn changed the trajectory node 1 is flown from.
+        Assert.True(
+            Vec3.Dot(unburned.Prograde, chainedBasis!.Value.Prograde) < 0.999,
+            "Node 1's basis matches the unburned orbit — the chain is not feeding the basis.");
+    }
+
+    [Fact]
+    public void BasisNormalInvariance_constant_on_keplerian_orbit()
+    {
+        // On a bound elliptical orbit (with zero eccentricity, a circle), the orbit normal
+        // should be invariant (constant) across all epochs on the same orbit.
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        // Add multiple nodes at different epochs.
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        // Get basis at node 0 and node 1 (both on the same live orbit, no burns).
+        var basis0 = plan.GetNodeBasisAtEpoch(
+            nodeIndex: 0, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+        var basis1 = plan.GetNodeBasisAtEpoch(
+            nodeIndex: 1, liveVessel, Catalogue, BodyPositions, bodyVelocities: null);
+
+        Assert.NotNull(basis0);
+        Assert.NotNull(basis1);
+
+        // Normals should be identical.
+        Assert.Equal(basis0.Value.Normal.X, basis1.Value.Normal.X, precision: 8);
+        Assert.Equal(basis0.Value.Normal.Y, basis1.Value.Normal.Y, precision: 8);
+        Assert.Equal(basis0.Value.Normal.Z, basis1.Value.Normal.Z, precision: 8);
+    }
+
+    [Fact]
+    public void SegmentBoundaries_node_segment_runs_to_next_node_epoch()
+    {
+        var plan = new ManoeuvrePlan();
+        var liveVessel = MakeVessel(ut: 0);
+        var T = TwoBody.Period(Mu, A);
+
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 100, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 50, deltaVNormal: 0, deltaVRadial: 0, currentUt: 0, CircularElements(), out _);
+
+        // Get the chained segments.
+        var segments = plan.GetChainedSegments(
+            liveVessel, Catalogue, BodyPositions, bodyVelocities: null, maxSamplesPerSegment: 50);
+
+        Assert.NotNull(segments);
+        Assert.Equal(2, segments!.Count);
+
+        // Node 0's segment should have samples starting after the burn (at node 0's UT ≈ T/4).
+        Assert.True(segments[0].Current.Count > 0);
+        Assert.True(segments[0].Current[0].Ut >= T / 4.0 - 1.0); // Allow small numerical margin
+
+        // Node 1's segment should have samples starting after the burn (at node 1's UT ≈ T/2).
+        Assert.True(segments[1].Current.Count > 0);
+        Assert.True(segments[1].Current[0].Ut >= T / 2.0 - 1.0);
+    }
+
+    [Fact]
+    public void ArbitraryEpochPlacement_places_at_requested_ut()
+    {
+        var plan = new ManoeuvrePlan();
+        var ok = plan.TryAddNode(1234.5, 0, 0, 0, currentUt: 0, CircularElements(), out _);
+        Assert.True(ok);
+        Assert.Equal(1234.5, plan.SelectedNode!.Value.UniversalTime);
+        Assert.Equal(0, plan.SelectedNode!.Value.DeltaVPrograde);
+        Assert.Equal(0, plan.SelectedNode!.Value.DeltaVNormal);
+        Assert.Equal(0, plan.SelectedNode!.Value.DeltaVRadial);
+    }
+
+    [Fact]
+    public void AdjustSelectedDeltaV_accumulates_while_SetSelectedDeltaV_replaces()
+    {
+        var plan = new ManoeuvrePlan();
+        plan.TryAddNode(100, 50, 30, 10, currentUt: 0, CircularElements(), out _);
+
+        // AdjustSelectedDeltaV should accumulate.
+        plan.AdjustSelectedDeltaV(10, 5, 2);
+        Assert.Equal(60, plan.SelectedNode!.Value.DeltaVPrograde);
+        Assert.Equal(35, plan.SelectedNode!.Value.DeltaVNormal);
+        Assert.Equal(12, plan.SelectedNode!.Value.DeltaVRadial);
+
+        // SetSelectedDeltaV should replace.
+        plan.SetSelectedDeltaV(100, 50, 25);
+        Assert.Equal(100, plan.SelectedNode!.Value.DeltaVPrograde);
+        Assert.Equal(50, plan.SelectedNode!.Value.DeltaVNormal);
+        Assert.Equal(25, plan.SelectedNode!.Value.DeltaVRadial);
+    }
+
+    [Fact]
+    public void RollPassedNodesForward_moves_a_passed_node_a_whole_period_ahead()
+    {
+        var plan = new ManoeuvrePlan();
+        var T = TwoBody.Period(Mu, A);
+
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 120, deltaVNormal: 7, deltaVRadial: -3,
+            currentUt: 0, CircularElements(), out _);
+
+        // The vessel has coasted past the node.
+        var now = T / 4.0 + 10.0;
+        var moved = plan.RollPassedNodesForward(now, T);
+
+        Assert.True(moved);
+        var n = plan.Nodes[0];
+
+        // One whole period on, so the node sits at the SAME point of the orbit.
+        Assert.Equal(T / 4.0 + T, n.UniversalTime, precision: 6);
+        Assert.True(n.UniversalTime > now);
+
+        // Δv is untouched — a missed window is not a cancelled burn.
+        Assert.Equal(120, n.DeltaVPrograde);
+        Assert.Equal(7, n.DeltaVNormal);
+        Assert.Equal(-3, n.DeltaVRadial);
+
+        // And the node is still there.
+        Assert.Equal(1, plan.Count);
+    }
+
+    [Fact]
+    public void RollPassedNodesForward_skips_nodes_still_ahead()
+    {
+        var plan = new ManoeuvrePlan();
+        var T = TwoBody.Period(Mu, A);
+        plan.TryAddNode(T / 2.0, deltaVPrograde: 10, deltaVNormal: 0, deltaVRadial: 0,
+            currentUt: 0, CircularElements(), out _);
+
+        Assert.False(plan.RollPassedNodesForward(T / 4.0, T));
+        Assert.Equal(T / 2.0, plan.Nodes[0].UniversalTime, precision: 6);
+    }
+
+    [Fact]
+    public void RollPassedNodesForward_crosses_many_periods_in_one_go()
+    {
+        var plan = new ManoeuvrePlan();
+        var T = TwoBody.Period(Mu, A);
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 1, deltaVNormal: 0, deltaVRadial: 0,
+            currentUt: 0, CircularElements(), out _);
+
+        // Warped far past the node — it must land ahead of now, not merely one period on.
+        var now = T / 4.0 + 5.5 * T;
+        Assert.True(plan.RollPassedNodesForward(now, T));
+        Assert.True(plan.Nodes[0].UniversalTime > now);
+        Assert.Equal(T / 4.0 + 6.0 * T, plan.Nodes[0].UniversalTime, precision: 6);
+    }
+
+    [Fact]
+    public void RollPassedNodesForward_keeps_the_selection_on_the_same_node()
+    {
+        var plan = new ManoeuvrePlan();
+        var T = TwoBody.Period(Mu, A);
+
+        plan.TryAddNode(T * 0.10, deltaVPrograde: 11, deltaVNormal: 0, deltaVRadial: 0,
+            currentUt: 0, CircularElements(), out _);
+        plan.TryAddNode(T * 0.90, deltaVPrograde: 22, deltaVNormal: 0, deltaVRadial: 0,
+            currentUt: 0, CircularElements(), out _);
+
+        plan.SelectIndex(0);
+        var selectedDv = plan.SelectedNode!.Value.DeltaVPrograde;
+
+        // Passing node 0 rolls it past node 1, which reorders the plan.
+        plan.RollPassedNodesForward(T * 0.20, T);
+
+        Assert.Equal(selectedDv, plan.SelectedNode!.Value.DeltaVPrograde);
+        Assert.Equal(2, plan.Count);
+    }
+
+    [Fact]
+    public void RollPassedNodesForward_ignores_a_non_positive_period()
+    {
+        var plan = new ManoeuvrePlan();
+        var T = TwoBody.Period(Mu, A);
+        plan.TryAddNode(T / 4.0, deltaVPrograde: 1, deltaVNormal: 0, deltaVRadial: 0,
+            currentUt: 0, CircularElements(), out _);
+
+        // An escape trajectory has no next pass; the node must not be moved or lost.
+        Assert.False(plan.RollPassedNodesForward(T, 0.0));
+        Assert.False(plan.RollPassedNodesForward(T, double.NaN));
+        Assert.Equal(1, plan.Count);
+        Assert.Equal(T / 4.0, plan.Nodes[0].UniversalTime, precision: 6);
+    }
 }
+
