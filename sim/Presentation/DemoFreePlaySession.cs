@@ -1966,6 +1966,78 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Wipe the current vessels and put one copy of <paramref name="absoluteCraftPath"/> in a
+    /// circular 100 km orbit. Developer fixture for quick flight testing.
+    /// </summary>
+    public bool TrySpawnSingleCraftOrbital(
+        string absoluteCraftPath,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        double altitudeMetres = OrbitalDockingPairAltitudeMetres)
+    {
+        if (string.IsNullOrEmpty(absoluteCraftPath) || !File.Exists(absoluteCraftPath))
+            return false;
+        if (catalogue.Parts.Count == 0)
+            return false;
+
+        var body = FindBody(World, PadBodyId);
+        if (body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
+            return false;
+
+        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var effectiveParts = ConvertStockPartMassesToSi(catalogue);
+        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+        var maxIstg = 0;
+        foreach (var part in assembly.Parts)
+        {
+            if (part.Stage is int stage && stage > maxIstg)
+                maxIstg = stage;
+        }
+
+        var ut = UniversalTime;
+        _unpacked.Clear();
+
+        var primary = CraftSpawn.ToCircularOrbit(
+            craft, effectiveParts, body, altitudeMetres, ut,
+            allowMissingParts: true, useAssemblyCom: true,
+            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
+
+        while (World.Vessels.Count > 0)
+            World.RemoveVessel(World.Vessels.Count - 1);
+
+        var att0 = FlightControls.LookRotation(primary.Vessel.RelativeState(body.Mu).Velocity, primary.Vessel.RelativeState(body.Mu).Position);
+
+        World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
+            assemblyParts: assembly.Parts, attitude: att0);
+
+        var mass = primary.Inventory?.TotalMass ?? 1.0;
+        var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
+        var seeded = att0;
+        var seededState = new AttitudeState(seeded, Vec3.Zero);
+        _flight = FlightSession.FromPhysics(phys, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+            .WithAttitude(seededState);
+        _attitude = seededState;
+        _controls = new FlightControls(0, seeded);
+        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
+            _thruster = DemoEngineModule.ToThruster(spec);
+        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stock))
+            _thruster = stock;
+        CraftSource = absoluteCraftPath;
+        AftClearance = assembly.AftClearance;
+        SpawnedOnPad = false;
+        _standingOnPadDeck = false;
+        IsLanded = false;
+        IsCrashed = false;
+        Frozen = false;
+        RcsEnabled = true;
+        TargetVesselIndex = null;
+        LastDockFailureReason = null;
+        SetViewMode(FlightViewMode.Orbit);
+        return true;
+    }
+
+    /// <summary>
     /// Wipe the current vessels and put two copies of <paramref name="absoluteCraftPath"/> in a
     /// circular 100 km orbit, <see cref="OrbitalDockingPairSeparationMetres"/> apart along-track,
     /// with the second already targeted. Primary is in physics so RCS translation works.
@@ -2029,7 +2101,6 @@ public sealed class DemoFreePlaySession
 
         var mass = primary.Inventory?.TotalMass ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
-        // A slow closing rate so the pair is not a dead hover — below the 2 m/s dock gate.
         const double closingMetresPerSecond = 0.8;
         if (toTarget.SqrMagnitude > 1e-12)
             phys = phys with { Velocity = phys.Velocity + toTarget.Normalized * closingMetresPerSecond };
@@ -2053,8 +2124,6 @@ public sealed class DemoFreePlaySession
         RcsEnabled = true;
         TargetVesselIndex = 1;
         LastDockFailureReason = null;
-        // Docking camera uses craft-up as screen-up, so IJKL matches the instrument.
-        // Orbit chase uses a different up; vessel-relative RCS then feels rolled 90°.
         SetViewMode(FlightViewMode.Docking);
         return true;
     }

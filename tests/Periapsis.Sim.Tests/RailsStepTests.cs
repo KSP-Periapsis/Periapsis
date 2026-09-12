@@ -171,6 +171,71 @@ public class RailsStepTests
         Assert.Equal(v.DominantBodyId, el.BodyRefId);
     }
 
+    [Fact]
+    public void Skip_path_preserves_elements_bit_identical_when_dominant_body_unchanged()
+    {
+        var el = new OrbitalElements(2e7, 0.3, 0.1, 0.5, 0.7, 1.2, Epoch: 0, BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, universalTime: 0);
+
+        var stepped = RailsPropagator.Step(vessel, Catalogue, BodyPositions, deltaTime: 60.0);
+
+        Assert.Equal(ParentId, stepped.DominantBodyId);
+        Assert.Equal(vessel.Elements.SemiMajorAxis, stepped.Elements.SemiMajorAxis);
+        Assert.Equal(vessel.Elements.Eccentricity, stepped.Elements.Eccentricity);
+        Assert.Equal(vessel.Elements.Inclination, stepped.Elements.Inclination);
+        Assert.Equal(vessel.Elements.ArgumentOfPeriapsis, stepped.Elements.ArgumentOfPeriapsis);
+        Assert.Equal(vessel.Elements.LongitudeOfAscendingNode, stepped.Elements.LongitudeOfAscendingNode);
+        Assert.Equal(vessel.Elements.MeanAnomaly, stepped.Elements.MeanAnomaly);
+        Assert.Equal(vessel.Elements.Epoch, stepped.Elements.Epoch);
+        Assert.Equal(60.0, stepped.UniversalTime, precision: 9);
+    }
+
+    [Fact]
+    public void Circular_orbit_no_omega_drift_over_many_ticks()
+    {
+        const double e = 1e-10;
+        var el = new OrbitalElements(2e7, e, 0, 0, 0, 0, Epoch: 0, BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, universalTime: 0);
+        var originalOmega = vessel.Elements.ArgumentOfPeriapsis;
+
+        var current = vessel;
+        for (int i = 0; i < 2000; i++)
+            current = RailsPropagator.Step(current, Catalogue, BodyPositions, deltaTime: 60.0);
+
+        Assert.Equal(originalOmega, current.Elements.ArgumentOfPeriapsis);
+    }
+
+    [Fact]
+    public void Position_velocity_unaffected_on_circular_orbit()
+    {
+        const double a = 2e7;
+        var el = new OrbitalElements(a, 1e-10, 0, 0, 0, 0, Epoch: 0, BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, universalTime: 0);
+        var T = TwoBody.Period(MuParent, a);
+
+        var stepped = RailsPropagator.Step(vessel, Catalogue, BodyPositions, T / 4.0);
+        var rel = stepped.RelativeState(MuParent);
+
+        Assert.Equal(a, rel.Position.Magnitude, precision: 3);
+        Assert.True(double.IsFinite(rel.Velocity.Magnitude));
+    }
+
+    [Fact]
+    public void Position_velocity_unaffected_on_eccentric_orbit()
+    {
+        const double a = 2e7;
+        const double e = 0.5;
+        var el = new OrbitalElements(a, e, 0.1, 0.2, 0.3, 0.4, Epoch: 0, BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, universalTime: 0);
+
+        var expected = TwoBody.StateFromElements(MuParent, el, 60.0);
+        var stepped = RailsPropagator.Step(vessel, Catalogue, BodyPositions, deltaTime: 60.0);
+        var actual = stepped.RelativeState(MuParent);
+
+        AssertRelativeClose(expected.Position, actual.Position, 1e-9);
+        AssertRelativeClose(expected.Velocity, actual.Velocity, 1e-9);
+    }
+
     private static void AssertRelativeClose(Vec3 expected, Vec3 actual, double relTol)
     {
         var scale = System.Math.Max(expected.Magnitude, 1.0);

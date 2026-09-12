@@ -3,6 +3,7 @@
 #pragma warning disable CS8632
 using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
@@ -121,6 +122,15 @@ namespace Periapsis.UnityIntegration
         private List<GameObject> _nodeMarkers = new();
         // Per-node arrows showing Δv direction from basis at that node's epoch.
         private List<GameObject> _burnDirectionArrows = new();
+
+        // Apoapsis / periapsis markers for the primary vessel's orbit.
+        private GameObject? _peMarker;
+        private GameObject? _apMarker;
+        private GameObject? _peLabel;
+        private GameObject? _apLabel;
+        private const float ApPeMarkerScale = 0.015f;
+        private static readonly Color PeColor = new Color(1f, 0.55f, 0.1f, 1f);
+        private static readonly Color ApColor = new Color(0.2f, 0.75f, 1f, 1f);
 
         // Async preview calculation for chained segments
         private System.Threading.Tasks.Task<IReadOnlyList<ForwardOrbitPath.Result>?>? _previewTask;
@@ -919,6 +929,158 @@ namespace Periapsis.UnityIntegration
                     arrow.SetActive(false);
         }
 
+        private GameObject CreateApPeMarker(string name, Color color)
+        {
+            var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            marker.name = name;
+            marker.transform.SetParent(transform, false);
+            marker.transform.localScale = Vector3.one * ApPeMarkerScale;
+
+            var collider = marker.GetComponent<Collider>();
+            if (collider != null)
+                Object.Destroy(collider);
+
+            var markerShader = Shader.Find("Periapsis/DebugMarker");
+            var mat = new Material(markerShader ?? Shader.Find("Standard"));
+            mat.color = color;
+            marker.GetComponent<Renderer>().sharedMaterial = mat;
+
+            marker.SetActive(false);
+            return marker;
+        }
+
+        private GameObject CreateApPeLabel(string name, string text, Color color)
+        {
+            var labelGo = new GameObject(name);
+            labelGo.transform.SetParent(transform, false);
+
+            var tmp = labelGo.AddComponent<TextMeshPro>();
+            tmp.text = text;
+            tmp.fontSize = 0.15f;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.Center;
+            if (TMP_Settings.defaultFontAsset != null)
+                tmp.font = TMP_Settings.defaultFontAsset;
+
+            var mat = tmp.fontMaterial;
+            if (mat != null && mat.HasProperty("_ZTestMode"))
+                mat.SetFloat("_ZTestMode", (float)UnityEngine.Rendering.CompareFunction.Always);
+
+            labelGo.SetActive(false);
+            return labelGo;
+        }
+
+        private void UpdateApPeMarkers(RailsVessel vessel, Sim.World.World world, Vec3 origin)
+        {
+            var elements = vessel.Elements;
+            var attractorId = vessel.DominantBodyId;
+
+            BodyRecord? attractor = null;
+            for (var b = 0; b < world.Bodies.Count; b++)
+            {
+                if (world.Bodies[b].Id == attractorId)
+                {
+                    attractor = world.Bodies[b];
+                    break;
+                }
+            }
+            if (attractor == null || attractor.Value.Mu <= 0)
+            {
+                HideApPeMarkers();
+                return;
+            }
+
+            var mu = attractor.Value.Mu;
+
+            Vec3? peInertial = null;
+            Vec3? apInertial = null;
+
+            if (elements.Eccentricity < 1.0 - 1e-10)
+            {
+                var peState = TwoBody.StateFromTrueAnomaly(mu, elements, 0.0);
+                peInertial = peState.Position;
+
+                var apState = TwoBody.StateFromTrueAnomaly(mu, elements, System.Math.PI);
+                apInertial = apState.Position;
+            }
+            else
+            {
+                var peState = TwoBody.StateFromTrueAnomaly(mu, elements, 0.0);
+                peInertial = peState.Position;
+            }
+
+            Vec3? attractorInertial = null;
+            if (world.BodyPositions != null)
+            {
+                foreach (var kv in world.BodyPositions)
+                {
+                    if (kv.Key == attractorId)
+                    {
+                        attractorInertial = kv.Value;
+                        break;
+                    }
+                }
+            }
+            if (attractorInertial == null)
+            {
+                HideApPeMarkers();
+                return;
+            }
+
+            if (_peMarker == null)
+                _peMarker = CreateApPeMarker("PeMarker", PeColor);
+            if (_apMarker == null)
+                _apMarker = CreateApPeMarker("ApMarker", ApColor);
+            if (_peLabel == null)
+                _peLabel = CreateApPeLabel("PeLabel", "PE", PeColor);
+            if (_apLabel == null)
+                _apLabel = CreateApPeLabel("ApLabel", "AP", ApColor);
+
+            if (peInertial.HasValue)
+            {
+                var peFull = peInertial.Value + attractorInertial.Value;
+                var peDisplay = DisplayScale.SimToDisplay(peFull - origin);
+                _peMarker!.transform.localPosition = peDisplay;
+                _peMarker.SetActive(true);
+                _peLabel!.transform.localPosition = peDisplay + Vector3.up * ApPeMarkerScale * 2f;
+                _peLabel.SetActive(true);
+            }
+            else
+            {
+                _peMarker!.SetActive(false);
+                _peLabel!.SetActive(false);
+            }
+
+            if (apInertial.HasValue)
+            {
+                var apFull = apInertial.Value + attractorInertial.Value;
+                var apDisplay = DisplayScale.SimToDisplay(apFull - origin);
+                _apMarker!.transform.localPosition = apDisplay;
+                _apMarker.SetActive(true);
+                _apLabel!.transform.localPosition = apDisplay + Vector3.up * ApPeMarkerScale * 2f;
+                _apLabel.SetActive(true);
+            }
+            else
+            {
+                _apMarker!.SetActive(false);
+                _apLabel!.SetActive(false);
+            }
+
+            if (_unityCamera != null)
+            {
+                _peLabel!.transform.rotation = _unityCamera.transform.rotation;
+                _apLabel!.transform.rotation = _unityCamera.transform.rotation;
+            }
+        }
+
+        private void HideApPeMarkers()
+        {
+            if (_peMarker != null) _peMarker.SetActive(false);
+            if (_apMarker != null) _apMarker.SetActive(false);
+            if (_peLabel != null) _peLabel.SetActive(false);
+            if (_apLabel != null) _apLabel.SetActive(false);
+        }
+
         private void UpdateBodyOrbits(Sim.World.World world, Vec3 origin,
             Dictionary<int, Vector3> displayCache, BodyLodTier tier, int focusBodyId, float cameraDistance)
         {
@@ -1036,6 +1198,7 @@ namespace Periapsis.UnityIntegration
                         restingLine.gameObject.SetActive(false);
                     if (_vesselPatchLines.TryGetValue(i, out var restingPatch))
                         restingPatch.gameObject.SetActive(false);
+                    HideApPeMarkers();
                     continue;
                 }
 
@@ -1066,6 +1229,7 @@ namespace Periapsis.UnityIntegration
                 if (!visible)
                 {
                     patch.gameObject.SetActive(false);
+                    HideApPeMarkers();
                     continue;
                 }
 
@@ -1081,6 +1245,7 @@ namespace Periapsis.UnityIntegration
                 {
                     line.gameObject.SetActive(false);
                     patch.gameObject.SetActive(false);
+                    HideApPeMarkers();
                     continue;
                 }
 
@@ -1098,6 +1263,8 @@ namespace Periapsis.UnityIntegration
                 {
                     patch.gameObject.SetActive(false);
                 }
+
+                UpdateApPeMarkers(vessel, world, origin);
             }
 
             RemoveStale(_vesselLines, seen);

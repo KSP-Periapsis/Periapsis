@@ -81,7 +81,7 @@ namespace Periapsis.UnityIntegration
         public int bodyId = DefaultBodyId;
 
         [Tooltip("Altitude above surface in metres.")]
-        public double altitudeMetres = DemoFreePlaySession.DefaultAltitudeMetres;
+        public double altitudeMetres = 100_000;
 
         [Tooltip("Load real part models for the vessel (PartVesselRenderer) instead of a " +
                  "plain placeholder cube (PlaceholderRenderer).")]
@@ -93,7 +93,7 @@ namespace Periapsis.UnityIntegration
         private string craftPath = "saves/test/Ships/VAB/demo.craft";
 
         [Tooltip("Start parked on the launch pad instead of in a circular orbit.")]
-        public bool spawnOnPad = true;
+        public bool spawnOnPad = false;
 
         [Tooltip("DEVELOPER CHEAT: never consume propellant. Also toggleable in flight (F8 by default, remappable).")]
         public bool unlimitedPropellant;
@@ -1301,7 +1301,7 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            if (!Session.TrySpawnOrbitalDockingPair(path, _partCatalogue, _resourceDensities))
+            if (!Session.TrySpawnSingleCraftOrbital(path, _partCatalogue, _resourceDensities))
             {
                 Debug.LogWarning("[Periapsis] Docking pair: spawn failed for " + path);
                 return;

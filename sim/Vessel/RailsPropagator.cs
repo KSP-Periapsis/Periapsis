@@ -43,6 +43,10 @@ public static class RailsPropagator
         var rel = TwoBody.StateFromElements(currentBody.Mu, vessel.Elements, ut1);
         var inertial = new StateVector(rel.Position + bodyPos, rel.Velocity + bodyVel);
 
+        var newDominantId = SphereOfInfluence.SelectDominant(bodies, inertial.Position, bodyPositionsInertial);
+        if (newDominantId == vessel.DominantBodyId)
+            return new RailsVessel(vessel.DominantBodyId, vessel.Elements, ut1, vessel.Name);
+
         return RebindAtInertial(
             vessel.Name,
             ut1,
