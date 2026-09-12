@@ -1,6 +1,6 @@
 # Configuration Container Format
 
-**Status:** draft 6 — lexical and structural layers complete, vocabulary census complete, semantics partial;
+**Status:** draft 7 — lexical and structural layers complete, vocabulary census complete, semantics partial;
 **read path validated** across `.cfg` / `.craft` / `.sfs` / `.loadmeta`; **write path specified** in §12;
 reader tolerances for authored mistakes expanded in §10.2–§10.3 after a clean-room implementer trial
 (`clean-room-implement/GAPS.md` G1–G5). Consumer-level completeness of every `SCENARIO` subtree is not claimed.
@@ -17,6 +17,14 @@ subsection is scored against **all 220** `.craft` files rather than §12.6.1's s
 rules fit the stock subset exactly and the wider corpus only to 92–99% — a gap §12.6.2.8 attributes to
 authored staleness, with a controlled near-duplicate as evidence. Draft 6 also **corrects §12.4** in place
 (§12.6.2.2): save and craft `PART` schemas are not disjoint, they share this seven-key run.
+**Draft 7 adds §12.6.3**: the geometry of `sym` groups' `pos`/`rot` values, closing the gap left by §12.6.1
+(*that* symmetry is stored) with *what the stored values actually satisfy*. `pos`/`rot` are shown to be
+literal values in one shared per-vessel frame — composing them through the part tree as parent-relative
+offsets is refuted (16.5% fit vs. 100% for the raw values, on an identical test). `Mirror` reflects `pos`
+through a plane at the root part's own coordinate on a per-craft axis (not through zero — refuted at 25.7%
+first), and `Radial` groups rotate `pos`/`rot` by an exact `k·360/N` about a per-group axis. `rot`'s exact
+transform under `Mirror`/2-way-`Radial` is left with a fully-characterised but uninterpreted 180° residual
+(`[H]` for cause, `[C]` for the residual's shape).
 **Derived from:** the shipped data files only — `GameData/**/*.cfg` (753 files), `**/*.craft` (220),
 `saves/**/*.sfs` (75), `.loadmeta` files under the install, plus stock `Ships/**/*.craft` and
 `saves/scenarios/*.sfs` formatting censuses for §12. Steam build 03190. Draft 4 also incorporates
@@ -671,6 +679,27 @@ stock `Ships/VAB` + `Ships/SPH` subset (59 files / 2,578 blocks) shown where it 
 Reproduce every row with `python3 format-docs/craftstagingfields.py <install-root> all`, and the stock
 column with `... <install-root> subtree=program/Ships all`.
 
+Symmetry geometry (§12.6.3), over the same stock **59** `Ships/**/*.craft` files / **2,578** `PART` blocks
+§12.6.1 audited:
+
+| Measurement | Value |
+|---|---|
+| Real symmetry groups (union-find over `sym`) | 829 (576 `Mirror`, 253 `Radial`) |
+| Groups not fully connected (member's `sym` != group − self) | 0 of 829 |
+| Groups with mixed `symMethod` across members | 0 of 829 |
+| `Mirror`/`Radial` groups sharing one immediate parent | 206 of 576 / 123 of 253 |
+| `pos` reflects through the shared origin (naive, best axis) | 148 of 576 (refuted) |
+| `pos` reflects through the plane at the root part's own coordinate, per-craft axis | 576 of 576 |
+| Same test, `pos`/`rot` composed through the part tree (parent-relative hypothesis) | 95 of 576 (refuted) |
+| `rot` mirror formula, best single global (sign-only / perm+sign) | 218 of 576 / 285 of 576 (both refuted) |
+| `rot` mirror formula, per-axis best (permutation + sign) | 334 of 576 exact |
+| `rot` mirror residual angle (all 242 non-exact pairs) | 180° in 242 of 242 |
+| `Radial` in-plane radius spread (max−min)/mean, across groups | mean 0.00015, worst 0.0119 (n=253) |
+| `Radial` `pos` angular gaps vs exact `k·360/N` | median dev. 0.000000°, p90 0.00012°, worst 0.68° |
+| `Radial` `rot` matches axis+angle, by group size | N≥3: 356 of 356 ; N=2: 234 of 326 |
+
+Reproduce every row with `python3 format-docs/craftsymmetrygeometry.py <install-root> all`.
+
 The zero-anomaly result (under a strict reading of ideal grammar) was the main correctness claim of early
 drafts: the rules in §2 and §3 are sufficient to parse the shipped corpus **once** §10.2–§10.3 reader
 tolerances are applied. With those tolerances, a clean-room parser reports **zero failures** across the
@@ -1317,6 +1346,169 @@ UI cannot be built from a flat part list.
    deliberately-inconsistent craft in the reference install — queued as `Q-01-staging-cache`.
 6. **`resPri`** (resource priority), which sits inside the run but was not investigated. It is `0` on the
    overwhelming majority of parts and is a resource-flow field, not a staging one.
+
+#### 12.6.3 Symmetry geometry — what `sym` groups actually share in `pos` / `rot`
+
+§12.6.1 established *that* `sym` records group membership and *that* `symMethod` is a per-part tool flag, not
+group-membership proof. It said nothing about geometry. This subsection asks: given a real group, what is the
+mathematical relationship between members' `pos` (§12.6, comma-separated `x,y,z`) and `rot` (`x,y,z,w`
+quaternion, §12.3) values — and is `pos`/`rot` parent-relative or vessel-relative in the first place?
+
+**Corpus: the same 59 stock `Ships/**/*.craft` files / 2,578 `PART` blocks §12.6.1 audited** — the right
+starting point since these are exactly the keys §12.6.1 already validated on this subset. Every finding below
+was checked corpus-wide on this set; nothing here needed the wider 220-file corpus. Reproduce every number
+with `python3 format-docs/craftsymmetrygeometry.py <install-root> all`.
+
+```
+pos       = x,y,z          -- per-part position, comma-separated floats
+rot       = x,y,z,w        -- per-part orientation quaternion, comma-separated floats
+sym       = <partName>_<id> -- group-membership reference (§12.6.1)
+symMethod = Mirror | Radial -- per-part tool-selection flag (§12.6.1)
+```
+
+##### 12.6.3.1 Real groups, built by union-find over `sym` **[C]**
+
+§12.6.1 checked reciprocity on individual pairs. Closing `sym` under union-find recovers **829 real groups**
+across the 59 files (576 `Mirror`, 253 `Radial`). Every group is **fully connected in the strict sense**: for
+all 829 groups, every member's own `sym` list equals exactly (group − itself) — **0 of 829 groups** have a
+member whose `sym` list disagrees with the transitive closure. `symMethod` is unanimous within a group in
+**829 of 829** cases (no group mixes `Mirror` and `Radial` members). Group sizes by winning `symMethod`:
+
+| `symMethod` | Sizes observed | Groups |
+|---|---|---|
+| `Mirror` | 2 only | 576 |
+| `Radial` | 2, 3, 4, 6, 8 | 163, 16, 70, 2, 2 (253 total) |
+
+This confirms §12.6.1's aggregate `{2,3,4,6,8}`-shaped size table holds when broken out by `symMethod`
+specifically, and sharpens it: **`Mirror` groups are always exactly pairs**; every larger group is `Radial`.
+
+**Refuted in the process: group members sharing an immediate parent.** It would be a reasonable assumption
+that a symmetry group hangs off one shared attachment point. It doesn't, in the majority of cases: using the
+same `link`/`srfN`-reciprocity parent oracle as §12.6.2.3, only **206 of 576 (35.8%) `Mirror`** groups and
+**123 of 253 (48.6%) `Radial`** groups share one immediate parent. A typical counter-example:
+`Aeris 3A.craft`'s `R8winglet_4294605330` / `R8winglet_4294815680` mirror pair sits on two *different*
+`deltaWing` parts (`_4294605372` and `_4294815718`) — themselves a mirror pair one level up. Whatever frame
+`pos`/`rot` are expressed in, it cannot be "relative to a shared symmetry anchor," because most groups have no
+such anchor at all.
+
+##### 12.6.3.2 The frame: one shared per-vessel frame, not parent-relative composition **[C]**
+
+Two hypotheses were tested against every one of the 576 `Mirror` pairs (common parent or not — 12.6.3.1 rules
+out restricting to the minority that share one):
+
+1. **Naive: `pos` reflects through the shared coordinate origin** (other two axes equal, the mirrored axis's
+   two values sum to zero). **Refuted**: on the best single axis this fits only **148 of 576 (25.7%)** —
+   nowhere near the corpus-wide bar, and not even a majority.
+2. **Corrected: `pos` reflects through a plane anchored at the first `PART` node's own coordinate on that
+   axis** (the two mirrored values sum to `2 × root.pos[axis]`, not zero). Testing this **per file**, since
+   the discriminating axis turns out to be a property of the craft, not a corpus-wide constant (below): **576
+   of 576 (100%) fit at tolerance 0.001** (one part in a thousand of a metre) — every stock `Mirror` pair,
+   with zero exceptions, once each craft's own root coordinate is used as the plane's anchor instead of zero.
+
+The winning axis is per-craft, not fixed: of the 39 stock files with any `Mirror` pairs, **33 mirror across
+local X** (32 `SPH`, 1 `VAB`) and **6 mirror across local Z** (all `VAB`) — no file needs Y, and no file's
+pairs are explained by more than one axis. This tracks the file's own `type` key loosely (SPH craft are built
+lying along one horizontal axis, VAB craft stand along a different one) but not exactly — the one `VAB`/X file
+carries only a single `Mirror` pair, too small a sample to say whether `type` predicts the axis or the axis
+is simply per-craft.
+
+**This settles the parent-relative-vs-vessel-relative question, and refutes the parent-relative
+hypothesis.** Composing `pos`/`rot` up the part tree from the first `PART` — the standard scene-graph
+convention (`worldPos = parentPos + parentRot × localPos`, `worldRot = parentRot × localRot`) — and re-running
+the *identical* per-file-axis, root-anchored-plane test on the composed values scores only **95 of 576
+(16.5%)**, worse than even the refuted naive hypothesis on the raw values. **`pos`/`rot` are stored directly
+in one frame shared by the whole vessel** (the frame in which the first `PART`'s own literal `pos`/`rot`
+values already sit), not as a chain of parent-local offsets that must be composed to be compared. This holds
+regardless of whether a group's members share a parent (12.6.3.1) — the shared vessel frame is exactly why
+they don't need to.
+
+##### 12.6.3.3 What a mirror does to `rot` **[C] for the residual's shape, [H] for its cause**
+
+No single fixed formula on `rot`'s four components explains the whole corpus. Brute-forcing every sign
+pattern alone (16 candidates) against all 576 pairs: best is **218 of 576 (37.8%)**. Brute-forcing every
+component permutation combined with every sign pattern (384 candidates): best is **285 of 576 (49.5%)**.
+Both are refuted by the same corpus-wide-fit bar `05` §4 sets — under half the corpus is not a rule with
+exceptions.
+
+Conditioning on the file's own winning position axis (12.6.3.2) and re-running the 384-candidate search
+**separately per axis** does better:
+
+| Axis | Pairs | Best formula (`x,y,z,w` → permuted, signed) | Exact fit |
+|---|---|---|---|
+| X | 456 | `(z, w, x, y)`, no sign changes | 267 of 456 (58.6%) |
+| Z | 120 | `(z, w, x, y)`, signs `(+,−,+,−)` | 67 of 120 (55.8%) |
+
+Applying each file's own axis-specific formula corpus-wide: **334 of 576 (58.0%) exact**, still short of the
+corpus-wide bar on its own.
+
+**The residual is not noise — it is a single discrete value.** For every one of the **242 pairs** that miss
+the formula's exact prediction, the quaternion that separates the predicted `rot` from the actual `rot` (the
+relative rotation `q2 × conj(predicted)`) has an angle of **exactly 180°, in 242 of 242 residual cases** — the
+entire residual-angle histogram is one bucket. Combining the exact matches and the always-180°-off cases: 334
++ 242 = **576 of 576 pairs are explained up to a single, discrete 180° ambiguity in `rot`**, with **zero**
+pairs falling anywhere else. This is a genuine structural finding at `[C]`: the *shape* of the residual (a
+spike at exactly 180°, not a spread) is measured, not assumed.
+
+**What causes the ambiguity is not settled by this data, and is held at `[H]`.** The natural candidate is that
+some parts have a mesh with 180°-rotational symmetry about their own mounting axis (a cylindrical fuel tank,
+gear bay, RCS block, or engine bell looks identical after an extra half-turn), so two literal quaternions are
+equally valid placements and whichever one the tool happened to keep is arbitrary. This is plausible but
+**not verified here** — doing so needs the part's mesh geometry (`.mu`, out of scope for this document; see
+`02`) the way item 31/35's drag-cube cross-reference used mesh data to verify a `.cfg`-only claim. A quick,
+inconclusive check was run against `mir` (§12.6.1, itself only `[H]`): of the 7 corpus-wide `mir = 1,1,-1`
+parts, 3 fall inside a `Mirror` pair tested here, and the pattern is not consistent — 2 of the 3 pairs fit the
+axis formula exactly (0° residual) despite `mir` *differing* between the two members, while the 1 pair with a
+180° residual has *matching* `mir` on both sides. Three data points cannot decide this either way; it is
+recorded so the next pass does not repeat the check expecting a different denominator.
+
+##### 12.6.3.4 Radial groups: axis, centre, and the `k·360/N` rotation **[C]**
+
+For every `Radial`-majority group, the candidate rotation axis is chosen from the three local basis axes by
+which one keeps each member's coordinate along that axis most nearly constant relative to the group's
+in-plane radius (a radial fan is planar, perpendicular to its axis) — centred on the group's own centroid.
+This is decisive: **mean in-plane radius spread across all 253 groups is 0.015%** of the mean radius (worst
+group 1.19%), i.e. these are near-exact circles, not an approximate pattern.
+
+**Axis is per-group, weighted toward Y**: `Y` wins in 217 of 253 groups (85.8%), `Z` in 27, `X` in 9. Like
+the `Mirror` axis, this correlates loosely with the file's `type` (`VAB` is 190 of 196 `Y`; `SPH` splits
+across all three) without being fully predicted by it.
+
+**Angular position confirms `k·360/N` at a level far tighter than a pass/fail tolerance would suggest.**
+Sorting each group's members by angle around the chosen axis and measuring the gap between angular neighbours
+against the expected `360°/N`: **253 of 253 groups fit within ±15°**, but the actual spread is far smaller —
+**median deviation from the exact value is 0.000000°** (floating-point noise) and the **90th percentile is
+0.00012°**; even the single worst group in the whole corpus deviates by only **0.68°**. This is an exact
+result, not a loose one. It also confirms, for `Radial` specifically, the legal size set `{2, 3, 4, 6, 8}`
+already given in the table at 12.6.3.1.
+
+**`rot` matches the same axis and the same `k·360/N` angle between angularly-adjacent members, with the
+identical N-dependent split seen for `Mirror`.** Measuring the relative rotation between each pair of
+angular neighbours (682 edges total across 253 groups): groups of size **N ≥ 3 fit 356 of 356 (100%)** —
+`N=3` 48/48, `N=4` 280/280, `N=6` 12/12, `N=8` 16/16, no exceptions anywhere. Groups of size **N = 2 fit only
+234 of 326 (71.8%)**. This is the same phenomenon as 12.6.3.3: a 2-member `Radial` group is geometrically a
+180° pair, indistinguishable in shape from a `Mirror` pair, and the residual is consistent with the same
+axisymmetric-mesh ambiguity (not independently re-verified here at the per-part level — see 12.6.3.3's
+caveat).
+
+##### 12.6.3.5 What this means for a writer
+
+- **`pos`/`rot` are literal, vessel-frame values — never compose them through the part tree.** A writer
+  placing a new part, symmetric copy, or subassembly must express `pos`/`rot` directly in the same frame the
+  rest of the vessel's parts already use (12.6.3.2); composing from a parent transform produces the wrong
+  answer even for parts that share a parent, because the frame is not parent-local to begin with.
+- **To generate a `Mirror` copy of a placed part**: determine the craft's own mirror axis (not a fixed global
+  choice — measure it from any existing `Mirror` group in the file, or default to `X` for a new `SPH`-type
+  craft and `Z` for `VAB`, per 12.6.3.2's correlation), reflect `pos` through the plane at the *root part's*
+  coordinate on that axis (not through zero), and apply this subsection's per-axis `rot` formula (12.6.3.3).
+  For a visually axisymmetric part, either of the two quaternions 180° apart is a legitimate placement; for
+  an asymmetric part (a wing, an antenna, anything with a visible "front"), the formula's exact prediction is
+  the one a stock-compatible writer should reproduce.
+- **To generate a `Radial` fan of N copies**: rotate `pos` around the chosen axis through the group's own
+  centroid by `k·360/N` for `k = 1..N−1`, and apply the identical rotation to `rot` via quaternion composition
+  about the same axis. This is exact for `N ≥ 3`; for `N = 2` the same 180°-ambiguity note applies.
+- **`sym`, not geometry, is still what the reader must preserve** (§12.6.1) — none of the above changes that a
+  round-trip must keep the fully-connected `sym` reference set intact; this subsection only supplies the
+  geometry a writer needs to *compute* new poses, not a substitute for storing group membership.
 
 ### 12.7 Round-trip acceptance tests
 

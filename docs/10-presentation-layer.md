@@ -327,7 +327,7 @@ Plan non-goal: no pixel-exact or skin-level clone of the original UI. Required *
 
 | Function | Primary data source |
 |---|---|
-| Navball / attitude | vessel \(q\), surface/orbit velocity frames from sim |
+| Navball / attitude | vessel \(q\), surface/orbit velocity frames from sim; asset location §1.6 IVA/interiors below |
 | Altimeter / radar altitude | \(\|r\| - R\), terrain height when available |
 | Vertical speed, surface/orbit speed | sim state |
 | Staging list + activate | vessel stage graph; input action `stage` family |
@@ -407,6 +407,20 @@ origin), both of which rest on unit tests instead.
 
 `INTERNAL` / `PROP` nodes (**27** / **56** depth-0 in census) and shader `KSP/InternalSpace`
 (5 refs) — after external flight rendering.
+
+**Navball asset location `[C]`** (a corpus lookup, not a format decode — every file below is
+already in a format this project fully specifies): `GameData/Squad/Props/NavBall/` holds the ball
+as a standard `PROP` (`prop.cfg`: `PROP { name = NavBall, MODULE { name = InternalNavBall,
+navBallName = NavSphere } }`, `01`'s general grammar) — `model.mu` (sphere mesh, `02`),
+`model000.dds`…`model003.dds` (ball face/marking textures, `03`), `GaugeGee.dds` /
+`GaugeThrottle.dds` (the G-meter and throttle gauges on the same prop). A second texture set —
+apparent glow/no-base variant — sits at `GameData/Squad/Props/IVANavBall/` and
+`IVANavBallNoBase/` (`.dds`/`.png`, includes `IVANavBall_Glow.dds`); which prop instance
+references which set is not traced here. The only navball-related asset embedded in the Unity
+`SerializedFile` bundles rather than loose `GameData` is a `Texture2D` named
+`NavBallSpeedGaugeFrame` in `sharedassets7.assets` (found via `assetprobe`'s `names` mode, classId
+28) — the flight-HUD speed-gauge frame graphic, not the ball itself.
+
 
 #### Input bindings
 

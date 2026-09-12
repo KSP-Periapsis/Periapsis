@@ -83,6 +83,61 @@ These are written so they can be run without further design. Each id maps to `01
 | **Procedure** | Build two crafts differing only in `RESOURCE` / `MODULE` order; compare drain order or FX if observable. |
 | **Priority** | P1 — harder; do after Q-01-04. |
 
+### Q-01-craft-root — Which part is the `.craft` vessel root
+
+| | |
+|---|---|
+| **Question** | `.craft` records no equivalent of `.sfs`'s `VESSEL/root`. Which part does the reference install treat as the root of a loaded `.craft`? |
+| **Hypothesis** | The first `PART` node in the file **[P]** — it satisfies §12.6.2.6's `dstg` root condition in 209 of 220 corpus files, and is the only rooting under which `Ships/SPH/Prospector Rover.craft` (whose `link`-tree root is a decoupler) makes sense. |
+| **Procedure** | 1. Take a stock craft and note which part is first in the file. 2. Launch it; read the root part from the flight scene (right-click / vessel info, or save a quicksave and read `VESSEL/root`, which is an index into the save's own `PART` list). 3. Reorder the `PART` blocks in a copy of the `.craft` so a different part comes first, without changing any `link`/`attN`/`srfN`. 4. Launch the reordered copy and read the root again. |
+| **Measure** | Whether the reported root follows file order or is invariant under reordering. |
+| **Promote to** | `01` §12.6.2.10 item 1 and §12.8 item 6. Settles whether `dstg`/`sepI` can be derived by a writer at all. |
+| **Priority** | **P0** — blocks the `.craft` writer's derivation of `dstg` and `sepI`. |
+
+### Q-01-staging-cache — Are the derived staging fields honoured or recomputed?
+
+| | |
+|---|---|
+| **Question** | Does the reference install use the stored `dstg` / `sepI` / `sqor` / `sidx` values, or recompute them from the part tree on load? |
+| **Hypothesis** | Recomputed **[H]** — §12.6.2.8 shows stored values go stale by a whole-file constant offset after staging edits, which a consumer that trusted them would have to visibly mis-handle. |
+| **Procedure** | 1. Copy a stock craft with at least two decouplers. 2. Corrupt only the derived fields: set every `sepI` to `-1` and every `dstg` to `0`, leaving `istg`, `attm`, `link`, `attN`, `srfN` untouched. 3. Load in the editor; inspect the stage list and the parts shown in each stage. 4. Save from the editor and diff the derived fields against the corrupted input. 5. Repeat with `sidx` scrambled and with `sqor` set to `-1` everywhere. |
+| **Measure** | Whether the stage list renders correctly from the corrupted file; whether an editor save restores the correct values. |
+| **Promote to** | `01` §12.6.2.10 item 5 and §12.8 item 7. If recomputed, W10 relaxes to "self-consistent" and the writer need not match stock. |
+| **Priority** | **P0** — decides how strict the `.craft` writer must be. |
+
+### Q-01-stage-order — Activation direction of `istg`
+
+| | |
+|---|---|
+| **Question** | Confirm that higher `istg` activates earlier and stage `0` activates last. |
+| **Hypothesis** | Higher first **[P]** — §12.6.2.5 argues it from 730 of 732 engines sitting at or above their decoupler's stage, but that rests on stock craft being functional, which is behavioural. |
+| **Procedure** | 1. Load a stock craft with at least three stages (e.g. `Ships/VAB/Kerbal X.craft`, max `istg` 7). 2. Note the editor stage list top-to-bottom against the `istg` values in the file. 3. Launch and activate stages one at a time, recording which parts fire in order. |
+| **Measure** | The mapping from activation order to `istg` value. |
+| **Promote to** | `01` §12.6.2.5, `[P]` → `[C]`. |
+| **Priority** | P1 — the `[P]` is strong enough to build on; this closes it. |
+
+### Q-01-staging-enabled — What `stagingEnabled` gates
+
+| | |
+|---|---|
+| **Question** | Every `MODULE` block in the `.craft` corpus carries `stagingEnabled = True`, including on modules that demonstrably earn no stage entry (reaction wheels 1 of 64, solar panels **0 of 118**, per §12.6.2.7). What does the key actually control? |
+| **Hypothesis** | Per-part opt-out of staging for modules that *could* be staged, defaulting to `True`, i.e. it can only ever remove an entry, never create one **[H]**. |
+| **Procedure** | 1. Take a craft with a staged engine and a staged parachute. 2. Set `stagingEnabled = False` on the engine's `ModuleEngines` block only. 3. Load the editor; check whether the engine's icon disappears from its stage. 4. Set `stagingEnabled = False` on a solar panel's module and confirm nothing changes. 5. Save from the editor and check what `sqor` / `sidx` become for the disabled engine. |
+| **Measure** | Whether the stage entry disappears; what the derived fields become. |
+| **Promote to** | `01` §12.6.2.7 and §12.8 item 8. |
+| **Priority** | P1 — affects the `sqor` predicate for a writer, not the read path. |
+
+### Q-01-symmetry-axis — Is the mirror/radial axis a craft property or an editor-session choice?
+
+| | |
+|---|---|
+| **Question** | §12.6.3.2/.4 measure that each stock craft's `Mirror` pairs and `Radial` groups consistently use one axis (X or Z for `Mirror`, mostly Y for `Radial`), correlating loosely with the craft's `type` (`VAB`/`SPH`) but not perfectly (one `VAB` file's lone `Mirror` pair uses X). Does the editor derive the mirror/radial axis from the craft's own orientation, or does the player choose a plane per symmetry operation, with the corpus's per-craft consistency just reflecting that players don't mix planes within one build? |
+| **Hypothesis** | Editor offers a small fixed set of planes tied to the current workspace orientation (so `VAB` and `SPH` naturally differ), rather than deriving one from craft geometry **[H]** — the data cannot distinguish "the tool enforces this" from "no stock author happened to mix planes." |
+| **Procedure** | 1. In the VAB, place a part off-centre and mirror it; note which axis/plane the tool uses and whether it is offered as a choice. 2. Repeat in the SPH. 3. Attempt to mirror across a different plane than the tool's default, if the UI allows it, and save the result; check whether the resulting `.craft` still fits this document's per-craft-single-axis rule or breaks it. |
+| **Measure** | Whether the axis is a UI-exposed choice, and whether a deliberately "wrong-axis" mirrored craft still round-trips through the editor without the tool silently reinterpreting it. |
+| **Promote to** | `01` §12.6.3.2 and §12.6.3.4 — resolves whether a writer may always default to the type-based axis or must recover it from any existing group in the file (the current guidance, §12.6.3.5, already does the latter, so this only affects whether that caution can be relaxed). |
+| **Priority** | P2 — the writer guidance already works either way; this only explains *why*. |
+
 ### Q-01-05 / Q-01-06 — Escape processing / `\c`
 
 | | |
@@ -90,6 +145,39 @@ These are written so they can be run without further design. Each id maps to `01
 | **Question** | Are `\n` escapes expanded for display? What does `\c` do? |
 | **Procedure** | Display dictionary strings known to contain `\n` in UI; find the single `\c` entry and view in-game. |
 | **Priority** | P2 for English; P1 if localization polish. |
+
+### Q-01-sym-axis — Reference axis/plane for live radial and mirror symmetry
+
+| | |
+|---|---|
+| **Question** | While placing a part with radial or mirror symmetry active in the vehicle assembly building, what axis (radial) or plane normal (mirror) does the reference install actually use — the current attach point's own local axis, or one fixed vessel-wide axis regardless of where the cursor is attaching? |
+| **Hypothesis** | `01` §12.6.3 (the corpus geometry pass, run after this question was first drafted) found the axis is a **per-craft** choice, not one fixed vessel-wide constant: 33 of 39 stock files with `Mirror` pairs use local X (32 `SPH`, 1 `VAB`), 6 use local Z (all `VAB`); `Radial` groups favour Y (217 of 253) but also use X and Z. This correlates loosely with the craft's `type` (`VAB`/`SPH`) but not perfectly — see `Q-01-symmetry-axis` for the narrower question of whether that correlation means the editor *derives* the axis from geometry/workspace, or the per-craft consistency is just "no stock author mixed planes." Either way, static analysis cannot tell us the axis chosen at an attach point the stock corpus never tried, which is what this procedure actually tests. Periapsis's `017b-editor-symmetry.md` (scope decision 3) currently guesses one fixed axis ("assembly +Y / assembly YZ plane") for the whole editor session regardless of attach point — the corpus finding already weighs against that being right *between* crafts, and this procedure is what would confirm or refute it *within* one placement. |
+| **Procedure** | 1. Build a stock-parts craft where a stack sub-assembly is mounted at a non-trivial angle to the vessel's main stack axis (e.g. a radially-attached side-booster stack, or a tilted adapter). 2. On a cylindrical tank that is part of that tilted sub-assembly, enable radial symmetry ×4 and surface-attach a small part (strut or fin). 3. Observe (and screenshot-describe, per `11` §3) whether the four copies wrap around *that tank's own* local axis or around the main vessel's vertical axis — visually distinguishable because the tank is tilted relative to vessel "up". 4. Repeat with mirror ×2 on an off-centreline surface, checking whether the reflection plane passes through the vessel's actual centreline or through the local part/attach point. 5. Save the craft after each step; record each copy's `pos`/`rot` as a cross-check against whichever axis/plane visually won. |
+| **Measure** | Which axis/plane (attach-point-local vs one fixed vessel-global axis) the copies actually orbit or reflect around; whether radial and mirror use the same reference or different ones. |
+| **Promote to** | `01` new §12.6.3 (symmetry geometry, pending the corpus-analysis pass) and Periapsis `docs/plans/017b-editor-symmetry.md` scope decision 3. |
+| **Priority** | **P0** — this is exactly 017b's currently-unverified placement assumption; blocks that plan's implementation from being more than a guess. |
+
+### Q-01-sym-center — Origin point for the mirror plane / radial rotation
+
+| | |
+|---|---|
+| **Question** | What point does the reference install use as the centre of a radial rotation or the point a mirror plane passes through — the vessel root's position, the immediate parent part's own origin, or the specific attach node/point being mounted to? |
+| **Hypothesis** | `01` §12.6.3 (corpus pass, complete) **refutes** "shared immediate parent" outright — only 206 of 576 `Mirror` and 123 of 253 `Radial` groups even share one, so most groups have no common-parent anchor at all. What the stored data *does* show: `Mirror` reflects `pos` through a plane at the *vessel root part's own coordinate* (576 of 576 exact), and `Radial` rotates about each group's own *centroid* (near-exact circles, 0.015% mean radius spread). Leading hypothesis for the live tool, then: **root-anchored for Mirror, group-centroid for Radial** — not the parent, and not the specific attach node clicked. A live test is still needed because the corpus only shows where stock craft *happened* to place symmetric parts, not what the editor computes at a attach point/part shape the stock corpus never exercised (e.g. off-centre on a large asymmetric part with multiple attach nodes, which is exactly where root-anchored and attach-point-anchored predictions diverge). |
+| **Procedure** | 1. Take a single large part with two or more surface attach points that are not equidistant from the part's own centre. 2. Surface-attach a small part near one of those points with radial ×3 active. 3. Compare the resulting circle's centre (visually, and via saved `pos` values) against: (a) the big part's own geometric centre, (b) the specific attach point clicked, (c) the vessel root's position. 4. Repeat mirror ×2 the same way, checking whether the reflected copy's distance from the big part's centreline matches the original's distance (consistent with a plane through the part) or from the vessel's actual centreline (consistent with a vessel-wide plane). |
+| **Measure** | Which of the three candidate centres/planes the placement actually uses; whether it changes between mirror and radial. |
+| **Promote to** | `01` new §12.6.3 and Periapsis `017b` scope decision 3. |
+| **Priority** | **P0** — same blocking reason as Q-01-sym-axis; the two together fully pin down 017b's operator. |
+
+### Q-01-sym-count — Legal radial symmetry count range and whether it is part-dependent
+
+| | |
+|---|---|
+| **Question** | Does the editor's radial-symmetry control offer every integer count, a fixed enumerated set, or a range that depends on the part being placed (e.g. its attach-node count or category)? |
+| **Hypothesis** | A fixed UI-offered range uniform across all parts **[H]** — refuted if any part's reachable maximum or step pattern differs from another's. `01` §12.6.1's `{2,3,4,6,8}` finding is a census of counts *used* in 59 stock ships, not a measurement of what the editor *permits*; 017b scope decision 1 currently hard-codes that used-set as the legal set, which is an untested leap from "observed" to "exhaustive." |
+| **Procedure** | 1. In the VAB, pick a small surface-attachable part and cycle the radial-symmetry count control through its full range (whatever stepper/hotkey/scroll the reference UI exposes); record the minimum, maximum, and whether every integer in between is reachable or only some are. 2. Repeat with a structurally different part (e.g. a large fuel tank, and a part with a native multi-node symmetry-relevant shape such as a docking port or a part with exactly 3 or 4 built-in radial attach nodes) to check for part-dependence. 3. Repeat once more attempting radial symmetry while **stack**-attaching rather than surface-attaching, to see whether it is offered at all in that mode and with what range. |
+| **Measure** | Min/max count and gap pattern per part; whether the range or its offering differs between surface- and stack-attach. |
+| **Promote to** | `01` §12.6.1 (as a correction/confirmation of what `{2,3,4,6,8}` actually represents) and Periapsis `017b` scope decision 1. |
+| **Priority** | **P0** — 017b currently ships only those five counts as a hard limit; this decides whether that is a correct reading of an editor rule or an accidental narrowing of what stock craft happened to use. |
 
 ---
 
@@ -126,6 +214,32 @@ Run in reference install; record UT, vessel, body, readouts:
 | N-heat | Peak skin temp or heating rate on a stated reentry | thermal / shaders |
 
 Procedures for N-* to be expanded when first flight observation is scheduled (need craft names and UT).
+
+---
+
+## Ready — atmosphere (`16`) — **P0 for Periapsis `019-atmosphere-and-drag`**
+
+### Q-16-pressure-model — What function actually produces in-game pressure vs. altitude?
+
+| | |
+|---|---|
+| **Question** | For an atmosphere-bearing body, what determines pressure at a given altitude in the reference install: (a) isothermal exponential decay from sea-level pressure with some fixed scale height, or (b) a function of the confirmed temperature curve (`16` §3, e.g. a barometric formula using the local temperature at each altitude)? |
+| **Hypothesis** | The corpus-only pass (`16` draft 2, §5/§6 Q1/Q4, complete) **refutes** the third candidate this question originally listed — `16` §5's second `AnimationCurve` read directly or scaled by sea-level pressure — on all 5 bodies (no common `value[0]`/pressure ratio; `Eve`'s is exactly zero) and its own fixed 0–90 time domain independent of `atmosphereDepth`, and instead narrows that curve to a probable **temperature-bias-by-latitude-or-solar-angle** function (§5.2/§5.3, `[H]`). That curve is therefore very likely irrelevant to *this* question and dropped as a candidate here; the live test below only needs to distinguish (a) from (b). |
+| **Procedure** | 1. Pick one atmosphere-bearing body with a well-characterised temperature curve (`Kerbin` is fully decoded, `16` §3.2 — 9 keyframes, ISA-exact). 2. In the reference install, launch to flight on that body and record the pressure readout (F3 flight-log overlay, or a part's `ModuleEnviroSensor`/atmosphere-condition tooltip if the stock UI exposes one directly) at a spread of altitudes covering the curve's own keyframe breakpoints (e.g. near 0 m, 8,815 m, 16,050 m, 25,729 m, 37,879 m, 57,440 m, 70,000 m for `Kerbin` — the temperature curve's own altitudes, so a temperature-driven model's inflection points would show up exactly there). 3. Record temperature at the same altitudes if the UI exposes it, to cross-check against `16` §3.2's known curve. 4. Fit the recorded pressure sequence against: (a) `P = P0 * exp(-h / H)` for a single constant `H` solved from two points, checking whether a *single* `H` fits all the other altitudes or the fit visibly breaks at the temperature curve's breakpoints; (b) the barometric formula using the *local* temperature from `16` §3.2 at each altitude instead of a constant. |
+| **Measure** | Which of the two candidate models the recorded pressure sequence actually matches; specifically whether a single fixed scale height fits everywhere or whether the fit only holds within one temperature-curve segment and breaks at the segment boundaries (the tell for temperature-dependence). |
+| **Promote to** | `16` §6 Q4 (redirected, not yet closed, by the corpus pass — a stored pressure curve elsewhere in the object is still possible per §6 Q4's update, but this procedure settles the *behavioural* model regardless of whether one is found) and Periapsis `docs/plans/019-atmosphere-and-drag.md`, replacing its currently-placeholder exponential-atmosphere scale-height convention with the confirmed model. |
+| **Priority** | **P0 for `019`** — that plan ships a documented placeholder specifically pending this answer. |
+
+### Q-16-curve2-variable — Which 0–90° variable does the second `AnimationCurve` follow?
+
+| | |
+|---|---|
+| **Question** | `16` §5.2/§5.3 narrows the second `AnimationCurve`'s meaning to a temperature-bias function over a fixed 0–90° domain, most likely latitude (equator → pole) or solar elevation/zenith angle (subsolar point → terminator), but the corpus cannot distinguish between them (or rule out local time or another 0–90°-ranging variable). |
+| **Hypothesis** | Exploratory — both leading candidates are equally consistent with the bytes. |
+| **Procedure** | 1. On one atmosphere-bearing body (`Kerbin` again, for the fully-decoded temperature curve as a baseline), measure surface/near-surface temperature at a fixed altitude and fixed local time, across a spread of latitudes (equator to as far poleward as the map allows). 2. Separately, measure temperature at a fixed altitude and fixed latitude, across different local times (dawn/noon/dusk/night) — this varies solar angle while holding latitude constant, isolating the two candidates. 3. Subtract curve 1's own altitude-based prediction (`16` §3.2) from each reading to isolate the bias; compare the shape of that residual against curve 2's own values as latitude vs. as solar angle. |
+| **Measure** | Whether the residual tracks latitude, solar angle, both (e.g. a combination), or neither. |
+| **Promote to** | `16` §5.4/§6 Q1, closing the `[H]` down to `[C]` or `[P]`. |
+| **Priority** | P1 — narrows an already-narrowed, non-blocking question; `019` does not depend on this the way it depends on Q-16-pressure-model. |
 
 ---
 
