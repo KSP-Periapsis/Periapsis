@@ -813,6 +813,11 @@ namespace Periapsis.UnityIntegration
             _targetMarker.gameObject.SetActive(false);
             _manoeuvreMarker = CreateMarker("MarkerManoeuvre", NavballSymbols.Get(NavballSymbols.Symbol.Manoeuvre));
             _manoeuvreMarker.gameObject.SetActive(false);
+            // Draw the manoeuvre ring on top of every other marker so it stays visible
+            // when it overlaps prograde/retrograde at the burn point.
+            var mnRenderer = _manoeuvreMarker.GetComponent<MeshRenderer>();
+            if (mnRenderer != null && mnRenderer.sharedMaterial != null)
+                mnRenderer.sharedMaterial.renderQueue = 3010;
 
             // No vessel-forward marker: see PositionMarkers. The nose is always dead centre.
         }

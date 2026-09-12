@@ -147,8 +147,9 @@ public readonly record struct FlightHudSnapshot
     public double? ManoeuvreNodeUt { get; init; }
 
     /// <summary>
-    /// Selected manoeuvre node's remaining Δv magnitude (m/s). Equals |Δv| for an unburned node;
-    /// null when no node is selected.
+    /// Selected manoeuvre node's remaining Δv magnitude (m/s).
+    /// During a burn this is the live value from <c>BurnExecution</c>; when no burn is active
+    /// it equals the planned |Δv|. Null when no node is selected.
     /// </summary>
     public double? ManoeuvreNodeRemainingDeltaV { get; init; }
 
@@ -161,4 +162,42 @@ public readonly record struct FlightHudSnapshot
     /// Index of the selected manoeuvre node (0 to NodeCount-1), or −1 when none is selected (plan 033, Block 2).
     /// </summary>
     public int ManoeuvreNodeSelectedIndex { get; init; }
+
+    // ── Burn execution (plan 035) ──
+
+    /// <summary>
+    /// Estimated burn duration at full throttle (seconds). Null when no node is selected or
+    /// no thruster/inventory data is available. When <see cref="BurnStagingRequired"/> is true
+    /// this is a lower bound covering only the active stage.
+    /// </summary>
+    public double? BurnDurationSeconds { get; init; }
+
+    /// <summary>
+    /// Countdown to burn start (seconds). Burn start is centred on the node: <c>t_node − t/2</c>.
+    /// Negative when the burn should have already started (i.e. the player is late).
+    /// Null when no node is selected or no burn estimate is available.
+    /// </summary>
+    public double? BurnCountdownSeconds { get; init; }
+
+    /// <summary>
+    /// Live remaining Δv magnitude from the burn execution tracker (m/s).
+    /// Null when no burn is active. The bar's fill ratio is this divided by the original.
+    /// </summary>
+    public double? BurnRemainingDeltaV { get; init; }
+
+    /// <summary>
+    /// Original Δv magnitude at burn start (m/s). The bar's full width.
+    /// Null when no burn is active.
+    /// </summary>
+    public double? BurnOriginalDeltaV { get; init; }
+
+    /// <summary>
+    /// True when the node's Δv exceeds the active stage's capacity. The duration is a lower bound.
+    /// </summary>
+    public bool BurnStagingRequired { get; init; }
+
+    /// <summary>
+    /// True when a burn is actively being executed (thrust is on and the tracker is live).
+    /// </summary>
+    public bool BurnActive { get; init; }
 }

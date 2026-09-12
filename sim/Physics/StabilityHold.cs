@@ -31,9 +31,11 @@ public static class StabilityHold
     /// Try to resolve a hold quaternion from the current mode, frame, and vessel orientation.
     /// Declines (returns null) for:
     /// - <see cref="StabilityHoldMode.Current"/> (position-based, not directional)
-    /// - Reserved modes without a supplied vector (<see cref="StabilityHoldMode.Manoeuvre"/>; also
+    /// - Reserved modes without a supplied vector (
     ///   <see cref="StabilityHoldMode.Target"/> / <see cref="StabilityHoldMode.AntiTarget"/> when
-    ///   <paramref name="targetWorldDirection"/> is null)
+    ///   <paramref name="targetWorldDirection"/> is null, or
+    ///   <see cref="StabilityHoldMode.Manoeuvre"/> when
+    ///   <paramref name="manoeuvreBurnDirection"/> is null)
     /// - Any orbital mode when <paramref name="orbitalBasisDefined"/> is false (undefined basis)
     /// - Prograde/Retrograde when the speed frame is degenerate (velocity near zero)
     /// </summary>
@@ -46,6 +48,12 @@ public static class StabilityHold
     /// normalised — see the note above on why this cannot be recovered from <paramref name="frame"/>.
     /// </param>
     /// <param name="vesselOrientation">The vessel's current attitude in the same inertial frame as <paramref name="frame"/>'s vectors.</param>
+    /// <param name="targetWorldDirection">Inertial direction to a target vessel (for Target/AntiTarget modes).</param>
+    /// <param name="manoeuvreBurnDirection">
+    /// Inertial direction of the manoeuvre burn (for <see cref="StabilityHoldMode.Manoeuvre"/>).
+    /// Supplied by the session from <c>BurnExecution.RemainingInertial</c> during an active burn,
+    /// or from the node's local-frame Δv converted via <c>OrbitalBasis</c> when no burn is active.
+    /// </param>
     /// <returns>A world-frame hold quaternion, or null if the mode cannot be resolved this frame.</returns>
     public static Quat? TryResolve(
         StabilityHoldMode mode,
@@ -53,14 +61,19 @@ public static class StabilityHold
         bool orbitalBasisDefined,
         bool progradeDefined,
         Quat vesselOrientation,
-        Vec3? targetWorldDirection = null)
+        Vec3? targetWorldDirection = null,
+        Vec3? manoeuvreBurnDirection = null)
     {
         // Modes that never produce a hold.
         if (mode == StabilityHoldMode.Current)
             return null;  // Positional hold is handled by the session's own bookkeeping
 
         if (mode == StabilityHoldMode.Manoeuvre)
-            return null;  // Reserved; 023d supplies the burn direction
+        {
+            if (manoeuvreBurnDirection is not { } burnDir || burnDir.SqrMagnitude < 1e-18)
+                return null;
+            return LookAt(burnDir, frame.RadialOut, vesselOrientation);
+        }
 
         if (mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget)
         {

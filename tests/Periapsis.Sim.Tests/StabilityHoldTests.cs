@@ -134,11 +134,22 @@ public sealed class StabilityHoldTests
     }
 
     [Fact]
-    public void Manoeuvre_mode_is_reserved_and_declines()
+    public void Manoeuvre_mode_declines_without_direction()
     {
         var frame = BuildTestFrame();
         var result = StabilityHold.TryResolve(StabilityHoldMode.Manoeuvre, frame, true, progradeDefined: true, Quat.Identity);
         Assert.Null(result);
+    }
+
+    [Fact]
+    public void Manoeuvre_mode_resolves_with_burn_direction()
+    {
+        var frame = BuildTestFrame();
+        var burnDir = new Vec3(1, 0, 0);
+        var result = StabilityHold.TryResolve(
+            StabilityHoldMode.Manoeuvre, frame, true, progradeDefined: true, Quat.Identity,
+            manoeuvreBurnDirection: burnDir);
+        Assert.NotNull(result);
     }
 
     [Fact]

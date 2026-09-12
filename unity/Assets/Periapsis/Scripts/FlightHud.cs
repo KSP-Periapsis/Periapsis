@@ -44,7 +44,11 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Image> _holdModeButtonImages =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Image>();
 
-        // Manoeuvre node panel (Block 4)
+        // ── Burn execution bar (plan 035) ──
+        private GameObject _burnBarPanel;
+        private Image _burnBarFill;
+        private TextMeshProUGUI _burnBarLabel;
+        private TextMeshProUGUI _burnBarStagingLabel;
 
         // Hohmann transfer panel (Block 3 / plan 023e)
         private GameObject _hohmannPanel;
@@ -209,7 +213,8 @@ namespace Periapsis.UnityIntegration
                 _lastStageBlockCount = snapshot.Value.RemainingStageBlockCount;
             }
 
-            // Update manoeuvre node panel (Block 4)
+            // Update burn execution bar (plan 035)
+            UpdateBurnBar(snapshot.Value);
 
             // Update Hohmann transfer panel (plan 023e, Block 3)
             UpdateHohmannPanel();
@@ -421,6 +426,9 @@ namespace Periapsis.UnityIntegration
             // Hohmann transfer panel (plan 023e, Block 3): right side, above manoeuvre panel
             BuildHohmannPanel();
 
+            // Burn execution bar (plan 035): left of navball
+            BuildBurnBar(mainPanelGo.transform);
+
             _lastStageBlockCount = -1;
         }
 
@@ -534,9 +542,9 @@ namespace Periapsis.UnityIntegration
             AddHoldModeButton(_stabilityHoldPanel.transform, "hold target",
                 Periapsis.Sim.Physics.StabilityHoldMode.Target, ButtonHeightPx, NavballSymbols.Symbol.Target);
             AddHoldModeButton(_stabilityHoldPanel.transform, "hold anti-target",
-                Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget, ButtonHeightPx);
-            AddHoldModeButton(_stabilityHoldPanel.transform, "(manoeuvre)",
-                Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre, ButtonHeightPx);
+                Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget, ButtonHeightPx, NavballSymbols.Symbol.AntiTarget);
+            AddHoldModeButton(_stabilityHoldPanel.transform, "hold manoeuvre",
+                Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre, ButtonHeightPx, NavballSymbols.Symbol.Manoeuvre);
         }
 
         /// <summary>
@@ -563,10 +571,8 @@ namespace Periapsis.UnityIntegration
             button.targetGraphic = img;
             button.onClick.AddListener(delegate { SetHoldMode(mode); });
 
-            // Manoeuvre stays inert until 023d supplies a burn direction. Target / anti-target
-            // become clickable once a target vessel exists (RefreshStabilityHoldPanel).
-            if (mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre)
-                button.interactable = false;
+            // Manoeuvre becomes clickable when a burn direction is available (plan 035).
+            // Target / anti-target become clickable once a target vessel exists.
             _holdModeButtons[mode] = button;
 
             var le = go.AddComponent<LayoutElement>();
@@ -656,15 +662,17 @@ namespace Periapsis.UnityIntegration
                                     mode == Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget;
                 bool isDirectional = mode != Periapsis.Sim.Physics.StabilityHoldMode.Current &&
                                      mode < Periapsis.Sim.Physics.StabilityHoldMode.Target;
-                bool isReserved = mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre ||
+                bool hasManoeuvreNodes = snapshot.ManoeuvreNodeCount > 0;
+                bool isManoeuvreReserved = mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre
+                                           && !hasManoeuvreNodes;
+                bool isReserved = isManoeuvreReserved ||
                                   (isTargetMode && !hasTarget);
                 bool shouldBeGreyed = !assistOn && !isActive;  // Dim when assist off, except active mode
                 shouldBeGreyed = shouldBeGreyed || (isDirectional && !directionalAvailable);
                 shouldBeGreyed = shouldBeGreyed || isReserved;
 
                 Button modeButton;
-                if (_holdModeButtons.TryGetValue(mode, out modeButton) &&
-                    mode != Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre)
+                if (_holdModeButtons.TryGetValue(mode, out modeButton))
                     modeButton.interactable = !isReserved;
 
                 // Set the tint based on button state
@@ -688,8 +696,132 @@ namespace Periapsis.UnityIntegration
 
         // ── Manoeuvre node panel (Block 4) ──────────────────────────────
 
+        /// <summary>
+        /// Build the burn execution bar (plan 035). A vertical bar to the left of the navball
+        /// showing countdown, burn progress, and staging-required flag.
+        /// Visible only when a node is selected.
+        /// </summary>
+        private void BuildBurnBar(Transform parent)
+        {
+            // Position: left of navball, bottom-aligned with the main instrument panel.
+            // The main panel is 150px tall with its bottom 20px above the screen edge.
+            // The navball viewport (y=0.02, h=0.56) has its visible ball centre around
+            // 250px from screen bottom — the bar track (36→194px above panel bottom)
+            // spans the lower two-thirds of the ball, which reads as "beside" it.
+            const float BarWidthPx = 18f;
+            const float BarHeightPx = 160f;
+            const float BarLeftPx = 220f;  // 24px gap to navball left edge
 
+            _burnBarPanel = new GameObject("BurnBar");
+            _burnBarPanel.transform.SetParent(parent, false);
+            var panelRect = _burnBarPanel.AddComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0f, 0f);
+            panelRect.anchorMax = new Vector2(0f, 0f);
+            panelRect.pivot = new Vector2(0f, 0f);
+            panelRect.anchoredPosition = new Vector2(BarLeftPx, 0f);
+            panelRect.sizeDelta = new Vector2(BarWidthPx + 80f, BarHeightPx + 40f);
 
+            // Vertical bar background — right side of the panel, above the text area
+            var bgGo = new GameObject("Bg");
+            bgGo.transform.SetParent(_burnBarPanel.transform, false);
+            var bgRect = bgGo.AddComponent<RectTransform>();
+            bgRect.anchorMin = new Vector2(1f, 0f);
+            bgRect.anchorMax = new Vector2(1f, 1f);
+            bgRect.pivot = new Vector2(1f, 0f);
+            bgRect.anchoredPosition = new Vector2(-2f, 5f);
+            bgRect.sizeDelta = new Vector2(BarWidthPx, -7f);
+            var bgImg = bgGo.AddComponent<Image>();
+            bgImg.color = new Color(0.15f, 0.15f, 0.18f);
+
+            // Vertical fill bar — height controlled via anchorMax.y (0 = empty, 1 = full)
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(bgGo.transform, false);
+            var fillRect = fillGo.AddComponent<RectTransform>();
+            fillRect.anchorMin = Vector2.zero;   // bottom-left of bg
+            fillRect.anchorMax = new Vector2(1f, 1f); // top-right of bg (full)
+            fillRect.offsetMin = Vector2.zero;
+            fillRect.offsetMax = Vector2.zero;
+            _burnBarFill = fillGo.AddComponent<Image>();
+            _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
+
+            // Label — bottom of the panel, left of the bar
+            _burnBarLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Label", "", 10f,
+                new Color(0.85f, 0.9f, 1f));
+            var labelRect = _burnBarLabel.GetComponent<RectTransform>();
+            labelRect.anchorMin = new Vector2(0f, 0f);
+            labelRect.anchorMax = new Vector2(0.75f, 1f);
+            labelRect.offsetMin = new Vector2(3f, 0f);
+            labelRect.offsetMax = new Vector2(0f, -2f);
+            _burnBarLabel.alignment = TextAlignmentOptions.BottomLeft;
+
+            // Staging-required label — above the main label at the bottom
+            _burnBarStagingLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Staging", "",
+                9f, new Color(1f, 0.6f, 0.2f));
+            var stagingRect = _burnBarStagingLabel.GetComponent<RectTransform>();
+            stagingRect.anchorMin = new Vector2(0f, 0f);
+            stagingRect.anchorMax = new Vector2(0.75f, 1f);
+            stagingRect.offsetMin = new Vector2(3f, 14f);
+            stagingRect.offsetMax = new Vector2(0f, 0f);
+            _burnBarStagingLabel.alignment = TextAlignmentOptions.BottomLeft;
+
+            _burnBarPanel.SetActive(false);
+        }
+
+        private void UpdateBurnBar(FlightHudSnapshot snapshot)
+        {
+            if (_burnBarPanel == null)
+                return;
+
+            var hasNode = snapshot.ManoeuvreNodeRemainingDeltaV.HasValue;
+            _burnBarPanel.SetActive(hasNode);
+            if (!hasNode)
+                return;
+
+            if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
+                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
+            {
+                // During burn: deplete the bar from top to bottom via anchor manipulation.
+                var fraction = (float)System.Math.Max(0, System.Math.Min(1,
+                    snapshot.BurnRemainingDeltaV.Value / snapshot.BurnOriginalDeltaV.Value));
+                var fillRect = _burnBarFill.GetComponent<RectTransform>();
+                fillRect.anchorMax = new Vector2(1f, fraction);
+                _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
+                _burnBarLabel.text = $"{snapshot.BurnRemainingDeltaV.Value:F0}\n/ {snapshot.BurnOriginalDeltaV.Value:F0} m/s";
+            }
+            else if (snapshot.BurnDurationSeconds.HasValue && snapshot.BurnCountdownSeconds.HasValue)
+            {
+                // Before burn: full bar, countdown text.
+                var countdown = snapshot.BurnCountdownSeconds.Value;
+                var duration = snapshot.BurnDurationSeconds.Value;
+                var fillRect = _burnBarFill.GetComponent<RectTransform>();
+                fillRect.anchorMax = new Vector2(1f, 1f);
+                _burnBarFill.color = countdown <= 0
+                    ? new Color(0.2f, 0.6f, 0.3f)
+                    : new Color(0.4f, 0.4f, 0.5f);
+
+                if (countdown > 0)
+                    _burnBarLabel.text = $"T-{FormatDuration(countdown)}\n({FormatDuration(duration)})";
+                else
+                    _burnBarLabel.text = $"BURN\n({FormatDuration(duration)})";
+            }
+            else
+            {
+                var fillRect = _burnBarFill.GetComponent<RectTransform>();
+                fillRect.anchorMax = new Vector2(1f, 0f);
+                _burnBarLabel.text = $"{snapshot.ManoeuvreNodeRemainingDeltaV.Value:F0} m/s";
+            }
+
+            _burnBarStagingLabel.text = snapshot.BurnStagingRequired ? "> STAGE" : "";
+        }
+
+        private static string FormatDuration(double seconds)
+        {
+            if (seconds < 0) seconds = 0;
+            if (seconds < 60) return $"{seconds:F1}s";
+            var m = (int)(seconds / 60);
+            var s = seconds - m * 60;
+            return $"{m}:{s:00.0}";
+        }
 
         private static TextMeshProUGUI CreateManoeuvreLabel(Transform parent, string name, string content,
             float fontSize, Color color)

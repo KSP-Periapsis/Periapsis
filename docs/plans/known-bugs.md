@@ -26,10 +26,6 @@ diagnosis so far. Fix or triage when the relevant area is next touched.
   live vessel. Should be computed once per throttle interval and cached alongside the chained
   segments.
 
-- **`StabilityHoldMode.Manoeuvre` is reserved but inert** (plan 023d) — The hold-to-manoeuvre mode
-  exists in the enum and HUD but `StabilityHold.TryResolve` returns null for it. Needs the burn
-  direction vector wired up from the selected node's basis.
-
 ## Warp / altitude
 
 - **Warp clamped to 1x at ~99.5 km altitude** (pre-033) — At 20x warp and ~99,500 m altitude,

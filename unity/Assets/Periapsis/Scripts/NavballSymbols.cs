@@ -29,6 +29,7 @@ namespace Periapsis.UnityIntegration
             RadialOut,
             RadialIn,
             Target,
+            AntiTarget,
             Manoeuvre,
         }
 
@@ -40,7 +41,8 @@ namespace Periapsis.UnityIntegration
         public static readonly Color RadialOutTint = new Color(1f, 0.3f, 1f);
         public static readonly Color RadialInTint = new Color(1f, 0.3f, 1f);
         public static readonly Color TargetTint = new Color(1f, 0.85f, 0.2f);
-        public static readonly Color ManoeuvreTint = new Color(1f, 0f, 1f); // magenta
+        public static readonly Color AntiTargetTint = new Color(0.1f, 0.25f, 0.7f); // dark blue, matches manoeuvre
+        public static readonly Color ManoeuvreTint = new Color(0.1f, 0.25f, 0.7f); // dark blue
 
         private const int TexSize = 96;
         private const float Radius = 34f;
@@ -56,7 +58,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private const float Stroke = 11f;
 
-        private static readonly Texture2D[] _cache = new Texture2D[8];
+        private static readonly Texture2D[] _cache = new Texture2D[9];
 
         /// <summary>The glyph for one direction, tinted and cached.</summary>
         public static Texture2D Get(Symbol symbol)
@@ -81,6 +83,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.RadialOut: return "hold radial out";
                 case Symbol.RadialIn: return "hold radial in";
                 case Symbol.Target: return "hold target";
+                case Symbol.AntiTarget: return "hold anti-target";
                 case Symbol.Manoeuvre: return "manoeuvre";
                 default: return "hold";
             }
@@ -123,6 +126,7 @@ namespace Periapsis.UnityIntegration
                 case Symbol.RadialOut: return RadialOutTint;
                 case Symbol.RadialIn: return RadialInTint;
                 case Symbol.Target: return TargetTint;
+                case Symbol.AntiTarget: return AntiTargetTint;
                 case Symbol.Manoeuvre: return ManoeuvreTint;
                 default: return Color.white;
             }
@@ -185,13 +189,22 @@ namespace Periapsis.UnityIntegration
                     return Mathf.Clamp01(Radius * 0.55f - d + 0.5f);
                 }
 
+                case Symbol.AntiTarget:
+                {
+                    // Same diagonal cross as retrograde, in target colour.
+                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) > Radius)
+                        return 0f;
+                    var d1 = Mathf.Abs(dy - dx) * 0.70710678f;
+                    var d2 = Mathf.Abs(dy + dx) * 0.70710678f;
+                    return Mathf.Clamp01(half - Mathf.Min(d1, d2) + 0.5f);
+                }
+
                 case Symbol.Manoeuvre:
                 {
-                    // Hollow square outline: outer square minus inset inner square.
-                    // Chebyshev distance (max of |dx|, |dy|) gives an axis-aligned square boundary.
-                    var cheby = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
-                    var outer = Mathf.Clamp01(Radius - cheby + 0.5f);
-                    var inner = Mathf.Clamp01(Radius - Stroke - cheby + 0.5f);
+                    // Hollow circle (ring), large.
+                    var d = Mathf.Sqrt(dx * dx + dy * dy);
+                    var outer = Mathf.Clamp01(Radius * 1.3f - d + 0.5f);
+                    var inner = Mathf.Clamp01(Radius * 1.3f - Stroke - d + 0.5f);
                     return Mathf.Clamp01(outer - inner);
                 }
 

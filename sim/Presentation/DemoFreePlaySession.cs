@@ -234,16 +234,15 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public ManoeuvrePlan ManoeuvrePlan { get; } = new();
 
-    // ── Manual-burn node tracking ──
-    // When the player burns with the engine, the NEXT node's delta-v is reduced
-    // each frame by the accumulated thrust so the ghost orbit always reflects
-    // the remaining burn.  The original components are remembered so the
-    // reduction is proportional (preserving the burn direction).
-    // The target is always the first node in the plan (closest upcoming burn),
-    // regardless of which node is selected in the editor.
+    // ── Burn execution tracking (plan 035) ──
+    // Tracks the active burn. The target is always the first node in the plan (closest
+    // upcoming burn), regardless of which node is selected in the editor. The inertial
+    // burn direction is fixed at burn start (for the manoeuvre hold mode). Remaining Δv
+    // is tracked by scalar accumulation — the node's components are scaled proportionally
+    // so the ghost orbit always reflects the remaining burn.
 
+    private BurnExecution _burnExecution;
     private double _burnAccumulatedDeltaV;
-    private bool _burnTrackingActive;
     private double _burnOriginalPro;
     private double _burnOriginalNormal;
     private double _burnOriginalRadial;
@@ -1048,25 +1047,69 @@ public sealed class DemoFreePlaySession
         var orbitalBasisDef = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
         var progradeDef = NavReference.ProgradeDefined(
             relState.Position, relState.Velocity, effective, body.RotationPeriod);
+
+        // Manoeuvre burn direction for stability hold (plan 035).
+        var manoeuvreDirection = GetManoeuvreBurnDirection(relState);
+
         var directionalAvailable = _holdMode != StabilityHoldMode.Current &&
                                    StabilityHold.TryResolve(
                                        _holdMode, navRef, orbitalBasisDef, progradeDef, attitude,
-                                       navRef.TargetDirection) is not null;
+                                       navRef.TargetDirection,
+                                       manoeuvreBurnDirection: manoeuvreDirection) is not null;
 
         TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
 
-        // Manoeuvre node info (plan 023d, Block 2).
+        // Manoeuvre node info (plan 023d, Block 2; burn estimate plan 035).
         (double Prograde, double Normal, double Radial)? mnDv = null;
         double? mnUt = null;
         double? mnRemaining = null;
+        double? burnDuration = null;
+        double? burnCountdown = null;
+        double? burnRemaining = null;
+        double? burnOriginal = null;
+        bool burnStagingRequired = false;
+        bool burnActive = false;
         if (ManoeuvrePlan.SelectedNode is { } selNode)
         {
             mnDv = (selNode.DeltaVPrograde, selNode.DeltaVNormal, selNode.DeltaVRadial);
             mnUt = selNode.UniversalTime;
+
+            // Remaining Δv: from the node's current (scaled) components — the same mechanism
+            // the node planner window uses. Always reflects the live remaining burn.
             mnRemaining = System.Math.Sqrt(
                 selNode.DeltaVPrograde * selNode.DeltaVPrograde
                 + selNode.DeltaVNormal * selNode.DeltaVNormal
                 + selNode.DeltaVRadial * selNode.DeltaVRadial);
+
+            // Burn estimate (plan 035, Block 1): duration, countdown, staging flag.
+            var plannedMag = System.Math.Sqrt(
+                selNode.DeltaVPrograde * selNode.DeltaVPrograde
+                + selNode.DeltaVNormal * selNode.DeltaVNormal
+                + selNode.DeltaVRadial * selNode.DeltaVRadial);
+            if (plannedMag > 1e-12
+                && World.Vessels.Count > PrimaryVesselIndex
+                && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory burnInv)
+            {
+                var estimate = BurnEstimate.Compute(_thruster, burnInv, plannedMag);
+                burnDuration = estimate.DurationSeconds;
+                burnStagingRequired = estimate.StagingRequired;
+                var burnStartUt = BurnEstimate.BurnStartUniversalTime(
+                    selNode.UniversalTime, estimate.DurationSeconds);
+                burnCountdown = burnStartUt - World.UniversalTime;
+            }
+        }
+
+        // Burn execution state (plan 035, Block 2).
+        // During an active burn, the bar reads from the node's scaled components (remaining)
+        // vs the stored original components (full width). Same mechanism as the node planner.
+        if (_burnExecution.IsActive)
+        {
+            burnActive = true;
+            burnRemaining = mnRemaining;
+            burnOriginal = System.Math.Sqrt(
+                _burnOriginalPro * _burnOriginalPro
+                + _burnOriginalNormal * _burnOriginalNormal
+                + _burnOriginalRadial * _burnOriginalRadial);
         }
 
         return new FlightHudSnapshot
@@ -1104,7 +1147,13 @@ public sealed class DemoFreePlaySession
             ManoeuvreNodeUt = mnUt,
             ManoeuvreNodeRemainingDeltaV = mnRemaining,
             ManoeuvreNodeCount = ManoeuvrePlan.Count,
-            ManoeuvreNodeSelectedIndex = ManoeuvrePlan.SelectedIndex
+            ManoeuvreNodeSelectedIndex = ManoeuvrePlan.SelectedIndex,
+            BurnDurationSeconds = burnDuration,
+            BurnCountdownSeconds = burnCountdown,
+            BurnRemainingDeltaV = burnRemaining,
+            BurnOriginalDeltaV = burnOriginal,
+            BurnStagingRequired = burnStagingRequired,
+            BurnActive = burnActive
         };
     }
 
@@ -1597,24 +1646,29 @@ public sealed class DemoFreePlaySession
         // Without this the node kept its past epoch, vanished from the drawn path (which is
         // only sampled forward from now) and yet still showed in the editor — present in the
         // numbers, absent from the map.
-        TrackManualBurnNodeAdjustment(deltaTime);
+        TrackBurnExecution(deltaTime);
         RollPassedManoeuvreNodes();
 }
 
     /// <summary>
-    /// Track accumulated delta-v from manual thrust and reduce the next node's
-    /// delta-v proportionally so the ghost orbit always reflects the remaining burn.
-    /// The target is the first node in the plan (closest upcoming burn) regardless
-    /// of which node is selected in the editor.  When thrust starts, the node's
-    /// original components are captured; each physics step the thrust magnitude is
-    /// accumulated and the node is scaled down.  When thrust stops the node keeps
-    /// its reduced value — that is the remaining burn.
+    /// Drive the burn tracker from the actually applied thrust (plan 035, Block 3).
+    /// <para>
+    /// When thrust is on and a node exists, the inertial burn direction is captured once and
+    /// the accumulated thrust magnitude is tracked as a scalar. The node's planned components
+    /// are scaled proportionally so the ghost orbit reflects the remaining burn — the same
+    /// mechanism the node planner window uses. When the remaining magnitude crosses below 1 m/s
+    /// the node is removed via the same path the context menu uses.
+    /// </para>
+    /// <para>
+    /// When thrust stops above the threshold the node keeps its reduced Δv — the burn is
+    /// abandoned, not removed. Removal happens only on crossing.
+    /// </para>
     /// </summary>
-    private void TrackManualBurnNodeAdjustment(double deltaTime)
+    private void TrackBurnExecution(double deltaTime)
     {
         if (ManoeuvrePlan.Count == 0)
         {
-            _burnTrackingActive = false;
+            _burnExecution.End();
             _burnAccumulatedDeltaV = 0;
             _burnTargetNodeIndex = -1;
             return;
@@ -1622,31 +1676,41 @@ public sealed class DemoFreePlaySession
 
         var thrustAccel = _flight?.LastThrustAccelerationWorldFrame ?? Vec3.Zero;
         var thrustMag = thrustAccel.Magnitude;
+        const int targetIndex = 0;
 
         if (thrustMag > 1e-9 && deltaTime > 0)
         {
-            // Target the first node (next upcoming burn), not the selected one.
-            const int targetIndex = 0;
-
-            if (!_burnTrackingActive || _burnTargetNodeIndex != targetIndex)
+            // Begin tracking if not already active or if the target node changed.
+            if (!_burnExecution.IsActive || _burnTargetNodeIndex != targetIndex)
             {
                 var node = ManoeuvrePlan.Nodes[targetIndex];
                 _burnOriginalPro = node.DeltaVPrograde;
                 _burnOriginalNormal = node.DeltaVNormal;
                 _burnOriginalRadial = node.DeltaVRadial;
                 _burnAccumulatedDeltaV = 0;
-                _burnTrackingActive = true;
                 _burnTargetNodeIndex = targetIndex;
+
+                // Capture inertial burn direction once at burn start (for hold mode).
+                if (TryGetPrimaryRelativeState(out var relState, out _)
+                    && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
+                {
+                    var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
+                    _burnExecution.Begin(node, basis);
+                }
+                else
+                {
+                    return;
+                }
             }
 
+            // Accumulate thrust magnitude (scalar).
             _burnAccumulatedDeltaV += thrustMag * deltaTime;
 
+            // Scale the node's planned components proportionally for the ghost orbit.
             var originalMag = System.Math.Sqrt(
-                _burnOriginalPro * _burnOriginalPro +
-                _burnOriginalNormal * _burnOriginalNormal +
-                _burnOriginalRadial * _burnOriginalRadial);
-
-            // Allow negative remaining (overshoot) so the player can see they over-burned.
+                _burnOriginalPro * _burnOriginalPro
+                + _burnOriginalNormal * _burnOriginalNormal
+                + _burnOriginalRadial * _burnOriginalRadial);
             var remaining = originalMag - _burnAccumulatedDeltaV;
             var scale = originalMag > 1e-9 ? remaining / originalMag : 0.0;
 
@@ -1655,26 +1719,23 @@ public sealed class DemoFreePlaySession
                 _burnOriginalPro * scale,
                 _burnOriginalNormal * scale,
                 _burnOriginalRadial * scale);
-        }
-        else if (_burnTrackingActive)
-        {
-            // Thrust ended.  If the remaining delta-v is within 1 m/s of zero
-            // (either undershoot or overshoot), the burn is complete — remove
-            // the node so the next one becomes the active target.
-            var originalMag = System.Math.Sqrt(
-                _burnOriginalPro * _burnOriginalPro +
-                _burnOriginalNormal * _burnOriginalNormal +
-                _burnOriginalRadial * _burnOriginalRadial);
-            var remaining = originalMag - _burnAccumulatedDeltaV;
 
-            if (System.Math.Abs(remaining) < 1.0 && _burnTargetNodeIndex >= 0
+            // Auto-remove when the remaining magnitude crosses below the threshold.
+            if (remaining < BurnExecution.RemovalThresholdMetresPerSecond
+                && _burnTargetNodeIndex >= 0
                 && _burnTargetNodeIndex < ManoeuvrePlan.Count)
             {
                 ManoeuvrePlan.SelectIndex(_burnTargetNodeIndex);
                 ManoeuvrePlan.RemoveSelected();
+                _burnExecution.End();
+                _burnAccumulatedDeltaV = 0;
+                _burnTargetNodeIndex = -1;
             }
-
-            _burnTrackingActive = false;
+        }
+        else if (_burnExecution.IsActive)
+        {
+            // Thrust ended above the threshold: the burn is abandoned, not removed.
+            _burnExecution.End();
             _burnAccumulatedDeltaV = 0;
         }
     }
@@ -1728,7 +1789,8 @@ public sealed class DemoFreePlaySession
                 relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
             resolvedHold = StabilityHold.TryResolve(
                 _holdMode, frame, orbitalBasisDefined, progradeDefined, currentOrientation,
-                TryTargetWorldDirection());
+                TryTargetWorldDirection(),
+                manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState));
         }
 
         if (resolvedHold is null)
@@ -1747,6 +1809,32 @@ public sealed class DemoFreePlaySession
         }
 
         DirectionalHoldResolved = resolvedHold is not null;
+    }
+
+    /// <summary>
+    /// Inertial direction for the manoeuvre hold mode (plan 035).
+    /// During an active burn, the fixed inertial direction from <see cref="BurnExecution"/> is
+    /// authoritative (captured once at burn start). When no burn is active but nodes exist, the
+    /// first node's local-frame Δv is converted via the current orbital basis.
+    /// Returns null when no direction is available.
+    /// </summary>
+    private Vec3? GetManoeuvreBurnDirection(StateVector relState)
+    {
+        if (_burnExecution.IsActive && _burnExecution.BurnDirection.SqrMagnitude > 1e-18)
+            return _burnExecution.BurnDirection;
+
+        if (ManoeuvrePlan.Count > 0
+            && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
+        {
+            var node = ManoeuvrePlan.Nodes[0];
+            var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
+            var burnInertial = basis.ToInertial(
+                node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
+            if (burnInertial.SqrMagnitude > 0)
+                return burnInertial.Normalized;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2560,29 +2648,48 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public double ClampWarpRate(double requestedRate)
     {
-        // Auto-stop warp ONCE when approaching the next manoeuvre node.
-        // After the stop fires, the player can speed up again (e.g. to loop around
-        // for another pass before burning).  The stop re-arms only when a different
-        // node becomes the next upcoming one.
+        // Auto-stop warp ONCE when approaching the burn start of the next manoeuvre node.
+        // Burn start is centred on the node: t_start = t_node − t/2. We stop 10s before
+        // t_start (not t_node), giving the player time to orient and throttle up before
+        // the burn window opens. After the stop fires, the player can speed up again.
+        // The stop re-arms only when a different node becomes the next upcoming one.
         if (ManoeuvrePlan.Count > 0)
         {
             var now = World.UniversalTime;
             for (int i = 0; i < ManoeuvrePlan.Count; i++)
             {
-                var nodeUt = ManoeuvrePlan.Nodes[i].UniversalTime;
-                var timeToNode = nodeUt - now;
+                var node = ManoeuvrePlan.Nodes[i];
+                var timeToNode = node.UniversalTime - now;
                 if (timeToNode < 0)
                     continue; // already passed — skip to the next node
 
                 // Only fire once per node: if we already stopped for this exact
                 // node epoch, let the player warp freely.
-                if (System.Math.Abs(_warpStoppedForNodeUt - nodeUt) < 1e-6)
+                if (System.Math.Abs(_warpStoppedForNodeUt - node.UniversalTime) < 1e-6)
                     break;
 
-                var window = System.Math.Max(10.0, requestedRate * 0.5);
-                if (timeToNode < window)
+                // Compute burn start from the burn duration estimate.
+                var burnStartUt = node.UniversalTime;
+                if (World.Vessels.Count > PrimaryVesselIndex
+                    && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory warpInv)
                 {
-                    _warpStoppedForNodeUt = nodeUt;
+                    var dvMag = System.Math.Sqrt(
+                        node.DeltaVPrograde * node.DeltaVPrograde
+                        + node.DeltaVNormal * node.DeltaVNormal
+                        + node.DeltaVRadial * node.DeltaVRadial);
+                    if (dvMag > 1e-12)
+                    {
+                        var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag);
+                        burnStartUt = BurnEstimate.BurnStartUniversalTime(
+                            node.UniversalTime, estimate.DurationSeconds);
+                    }
+                }
+
+                var timeToBurnStart = burnStartUt - now;
+                var window = System.Math.Max(10.0, requestedRate * 0.5);
+                if (timeToBurnStart < window)
+                {
+                    _warpStoppedForNodeUt = node.UniversalTime;
                     return 1.0;
                 }
                 break; // only the next upcoming node matters
