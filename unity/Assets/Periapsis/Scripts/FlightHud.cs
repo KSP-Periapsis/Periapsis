@@ -167,11 +167,14 @@ namespace Periapsis.UnityIntegration
                 snapshot.Value.RollDegrees);
 
             // Update RCS lamp
-            _rcsText.text = snapshot.Value.RcsEnabled ? "● RCS" : "◯ RCS";
+            // ASCII markers, not U+25CF/U+25EF: LiberationSans SDF has no geometric-shapes
+            // coverage, so those rendered as hollow squares and logged a missing-glyph warning
+            // every frame. Colour below already carries the on/off distinction.
+            _rcsText.text = snapshot.Value.RcsEnabled ? "[x] RCS" : "[ ] RCS";
             _rcsText.color = snapshot.Value.RcsEnabled ? Color.green : new Color(0.4f, 0.4f, 0.4f);
 
             // Update assist lamp
-            _assistText.text = snapshot.Value.StabilityAssistEnabled ? "● assist" : "◯ assist";
+            _assistText.text = snapshot.Value.StabilityAssistEnabled ? "[x] assist" : "[ ] assist";
             _assistText.color = snapshot.Value.StabilityAssistEnabled ? Color.green : new Color(0.4f, 0.4f, 0.4f);
 
             // Update view mode

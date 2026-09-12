@@ -459,6 +459,53 @@ public sealed class ManoeuvrePlan
     }
 
     /// <summary>
+    /// Batch version of <see cref="GetNodeBasisAtEpoch"/>: computes the chained states once
+    /// and returns the orbital basis at every node's burn epoch. O(N) instead of O(N²).
+    /// Returns null if the chain cannot be computed; individual entries may be null if a
+    /// node's basis degenerates.
+    /// </summary>
+    public OrbitalBasis?[]? GetAllNodeBasesAtEpoch(
+        RailsVessel liveVessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+    {
+        var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
+        if (states is null)
+            return null;
+
+        var results = new OrbitalBasis?[_nodes.Count];
+        for (int i = 0; i < _nodes.Count; i++)
+        {
+            var originatingState = states[i];
+            var body = FindBody(bodies, originatingState.DominantBodyId);
+            var nodeUt = _nodes[i].UniversalTime;
+            StateVector relative;
+            try
+            {
+                relative = nodeUt > originatingState.UniversalTime
+                    ? TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt)
+                    : originatingState.RelativeState(body.Mu);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                continue;
+            }
+
+            try
+            {
+                results[i] = OrbitalBasis.FromState(relative);
+            }
+            catch (ArgumentException)
+            {
+                // degenerate basis — leave null
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
     /// Get all per-node preview segments. Each segment runs from the node's epoch to the next
     /// node's epoch (or to the sampling horizon for the last node).
     /// Returns a list of Results, one per node, or null if the chain cannot be computed.

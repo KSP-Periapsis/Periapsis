@@ -60,7 +60,9 @@ Unity-side (`unity/Assets/**/*.cs`) has no equivalent automated check — `dotne
 it, and headless `Unity.exe -batchmode` typically can't be driven from an agent shell (licensing IPC
 handshake fails even when the install is fine). Don't burn time retrying that; ask the user to verify
 in the Editor themselves — this project already treats visual/Editor verification as something that
-can't be delegated.
+can't be delegated. Two caveats, both with recipes in "Verifying Unity-side changes" below:
+`unity/Assets/**/*.cs` **can** be compile-checked against the real Unity DLLs, and frame cost **can**
+be measured live over MCP. It is rendering/layout correctness that genuinely needs a human.
 
 **Unity never sees `sim/`/`data/` source directly** — it references the precompiled
 `Periapsis.Sim.dll`/`Periapsis.Data.dll` sitting in `unity/Assets/Periapsis/Plugins/` (gitignored,
@@ -113,6 +115,98 @@ Each of these cost a diagnosis round-trip at least once. Details in `docs/10-pre
   (see the scene rule below). A component absent from a scene entirely is the other half of this: it
   presents as a key that does nothing, indistinguishable from a broken binding — check the scene's
   GUID references, not the class name, since scenes reference scripts by GUID.
+
+## Presentation performance
+
+The sim is cheap; **drawing predictions of the sim is what costs frames.** Nearly every FPS
+regression in this repo has been orbit sampling, chain propagation, or basis evaluation running at
+framerate when it did not need to.
+
+- **Throttle to ~20 Hz, and prefer a background thread.** Previews, orbit sampling, chained-state
+  evaluation and basis computation do not need framerate — the difference between 60 Hz and 20 Hz is
+  imperceptible for an orbit line or a node marker. Only the final display projection
+  (`SimToDisplay`, `LineRenderer` upload, transform assignment) must be per-frame. Cache the
+  expensive result and reuse it across frames.
+- **Fidelity tracks *stability*, not a single global constant.** Approximations and lower resolution
+  are correct while state is changing; do the proper high-fidelity work once it settles. Expose both
+  levels as fields rather than hardcoding one number.
+  The measured case: a burning vessel's orbital elements change every tick, so its predicted path can
+  never be served from cache — it re-ran a full 2048-sample `ForwardOrbitPath.Sample` ~20×/sec at
+  **~22 ms each**, halving the frame rate (267→150 FPS). Sampling at 256 points while burning
+  recovered 253 FPS with no visible difference, because the orbit is a moving target mid-burn anyway.
+  Coasting still uses 2048 — the path is cached there, so full resolution is free. See
+  `OrbitLineRenderer.samplesPerOrbitWhileBurning` and `DemoFreePlaySession.IsThrusting`.
+- **When a cost appears in only one regime, fix the regime.** Burning vs coasting, map view vs
+  flight view, landed vs orbital — a cache that is free in one regime is a per-frame rebuild in
+  another. Do not lower the global quality knob to pay for the expensive regime.
+- **Suspect per-frame recomputation inside loops first.** `GetNodeBasisAtEpoch` folded the entire
+  chained trajectory once *per node per frame* — O(N²). A batch method that folds once and returns
+  every basis made it O(N).
+
+## Verifying Unity-side changes
+
+Two things the "no automated check" note above does *not* rule out. Both have saved a diagnosis
+round-trip.
+
+### Compile-checking without the Editor
+
+`unity/Assets/**/*.cs` can be compiled for real, with genuine references, without launching Unity —
+because the Editor has already been opened on this checkout, so `unity/Library/ScriptAssemblies/`
+holds built package DLLs and the Editor install holds the engine DLLs.
+
+Create the csproj **outside the repo** (e.g. `%TEMP%`) so `Periapsis.sln` cannot pick it up:
+
+- `TargetFramework` net8.0, `LangVersion` **9** — this is what actually enforces the C# 9 rule
+- `EnableDefaultCompileItems` false, `Nullable`/`ImplicitUsings` disable
+- `DefineConstants`: `UNITY_EDITOR;UNITY_STANDALONE_WIN`, so `#if UNITY_EDITOR` branches compile too
+- `Compile Include` the repo's `unity/Assets/Periapsis/Scripts/**/*.cs` and `.../Editor/**/*.cs` by
+  absolute path
+- References: `<UnityInstall>\Managed\UnityEngine\*.dll`; from `unity\Library\ScriptAssemblies\`:
+  `UnityEngine.UI.dll`, `Unity.TextMeshPro.dll`, `Unity.InputSystem.dll`,
+  `Unity.InputSystem.ForUI.dll`; Newtonsoft from
+  `unity\Library\PackageCache\com.unity.nuget.newtonsoft-json@<hash>\Runtime\`; and
+  `unity\Assets\Periapsis\Plugins\Periapsis.Data.dll` + `Periapsis.Sim.dll`
+
+Two traps:
+
+- **Do not reference both `Managed\UnityEditor.dll` and `Managed\UnityEditor\*.dll`.** They forward
+  the same types and every editor attribute becomes ambiguous (`CS0433`). In Unity 6.3 the modular
+  editor DLLs live *inside* `Managed\UnityEngine\`, so one glob picks up both.
+- **Referencing `Plugins\Periapsis.*.dll` makes the harness a stale-DLL detector.** Run
+  `unity/sync-plugins.ps1` after any `sim/`/`data/` change or the harness reports `CS0246` for types
+  that exist in source — the trap described above, surfaced as a build error instead of a mystery in
+  the Editor.
+
+It catches compilation only. Layout, rendering and runtime behaviour still need a human.
+
+### Measuring frame cost
+
+The obvious tools do not work:
+
+- The Unity profiler MCP tools are **broken against Unity 6.3** — `HierarchyFrameDataView` columns
+  are ints now (not strings), there is no `GetSampleName`, and `ProfilerDriver.GetFrameTime` is gone.
+  They fail with a bare "Exception has been thrown by the target of an invocation".
+- `Unity_RunCommand` **cannot reference `Periapsis.Sim.dll`** (`CS0234`), so you cannot call sim
+  types directly to time them. `System.Reflection` is also blocked, and `System.Diagnostics.Stopwatch`
+  is unavailable.
+
+What works — **bisect by toggling one serialized field at a time during the live repro**:
+
+1. Find the component without reflection: `Object.FindObjectsByType<MonoBehaviour>(...)` then match
+   `mb.GetType().Name == "OrbitLineRenderer"`.
+2. Read/write its fields through `UnityEditor.SerializedObject` + `FindProperty(...)` +
+   `ApplyModifiedPropertiesWithoutUndo()`. This needs no assembly reference, and being runtime-only it
+   never touches the committed `.unity` file.
+3. Read frame cost from `Time.smoothDeltaTime` (not `unscaledDeltaTime`, which is a single noisy
+   frame). Take the reading in a *separate* command call — `smoothDeltaTime` lags, so measuring in the
+   same call that changed the field reports the old value.
+4. If you do want profiler frames, get a valid range from `ProfilerDriver.firstFrameIndex` /
+   `lastFrameIndex` — it is a rolling window of absolute indices (e.g. `87105..89104`), **not**
+   zero-based. Enable capture first with `Profiler.enabled = true`; opening
+   `Window/Analysis/Profiler` alone is not enough.
+
+Recompiling exits play mode, so any runtime field override is lost — which is what you want, since it
+means the user then tests the real code path rather than your temporary tweak.
 
 ## Workflow notes
 

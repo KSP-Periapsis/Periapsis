@@ -17,7 +17,6 @@ namespace Periapsis.UnityIntegration
         public ContentRoots Roots { get; private set; }
         public CacheManager CacheManager { get; private set; }
 
-        private string _lastInstallPath;
         private bool _initialized;
 
         void Awake()

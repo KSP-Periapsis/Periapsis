@@ -72,7 +72,7 @@ namespace Periapsis.UnityIntegration
         {
             _host = GetComponent<DemoFreePlayHost>();
             if (_host == null)
-                _host = FindObjectOfType<DemoFreePlayHost>();
+                _host = FindFirstObjectByType<DemoFreePlayHost>();
             EnsureBuilt();
         }
 
@@ -98,7 +98,9 @@ namespace Periapsis.UnityIntegration
                 return;
 
             Canvas target = null;
-            foreach (var c in FindObjectsOfType<Canvas>())
+            // InstanceID order preserves the old FindObjectsOfType behaviour, which this loop
+            // depends on: the fallback below is "the first canvas seen".
+            foreach (var c in FindObjectsByType<Canvas>(FindObjectsSortMode.InstanceID))
             {
                 if (c == null) continue;
                 if (c.gameObject.name == FlightHudCanvasName)

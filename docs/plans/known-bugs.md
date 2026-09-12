@@ -3,34 +3,260 @@
 Collected during implementation. Each entry names the plan/feature, the symptom, and any
 diagnosis so far. Fix or triage when the relevant area is next touched.
 
+Entries are marked with how much confidence to place in them:
+
+- **[verified]** — read in the code, or observed in a log/profile during the session that recorded it.
+- **[reported]** — carried from a plan doc or a sweep; plausible and cited, but not independently
+  re-confirmed here. Verify before acting.
+- **[blocked]** — diagnosed, but the fix needs information nobody has measured yet.
+
 ---
 
-## Rendering / performance
+## Open
 
-- **Vessel orbit line choppy during burns** (plan 033) — FPS drops from ~250 to 70–90 when the
-  engine is firing. The 20 Hz rebuild throttle on `GetOrRebuildVesselPath` helped but did not
-  eliminate it. Suspects: 2048-sample `ForwardOrbitPath.Sample` still expensive at 20 Hz;
-  `GetNodeBasisAtEpoch` recomputes the full chained propagation per node per frame (O(N²));
-  LineRenderer buffer uploaded every frame even when the cached path is unchanged.
-  See `docs/plans/033-manoeuvre-node-editing-task.md` § Known issues.
+### Debug instrumentation left in shipped hot paths — [verified]
 
-- **Orbit lines disappear in map view** (pre-033) — Vessel orbit lines flash briefly then vanish
-  when pressing M to enter map view while in orbit. Noted in `docs/plans/023d-manoeuvre-nodes-task.md`
-  as a prerequisite investigation. May share a root cause with the ghost-orbit body-drift fix
-  (plan 033) — verify whether that fix resolved it.
+Investigation aids from three consecutive `debug:` commits (`3bcced2`, `00d92f6`, `992328b`) are
+still in the tree. None is behind a flag. Cheapest real win on this list: no design questions, and
+the loader cost is measurable.
 
-## Manoeuvre nodes
+| Location | Cost |
+|---|---|
+| `unity/…/PartRegistry.cs:132-166` | **Three** `GetComponentsInChildren<MeshFilter>()` calls plus an unconditional `Debug.Log` *per mesh filter*, on every part instantiation — the path that builds all 516 catalogue templates. One call is cache-miss-only; two run on every clone. |
+| `unity/…/PartLoader.cs:232-239` | Per-mesh `Debug.Log` loop after every `BuildObjectHierarchy`. |
+| `sim/Physics/FlightSession.cs:19` | `private static double _lastRcsDiagLogWall` — a **mutable static in the sim layer**, which is otherwise side-effect-free. |
+| `sim/Physics/FlightSession.cs:741,783` | `System.Console.WriteLine` diagnostics in the physics step. |
+| `sim/Presentation/DemoFreePlaySession.cs:1252-1270` | Four `Console.WriteLine` sites in RCS resolution. |
+| `data/Scene/OrbitReader.cs:52-60`, `data/Scene/CelestialBodyReader.cs:76-80` | `Debug.WriteLine` per body, per scene load. |
+| `unity/…/SpaceCenter/SpaceCenterController.cs:107-109` | Logs every 60 frames while waiting for anchor placement. |
 
-- **`GetNodeBasisAtEpoch` is O(N²) per frame** (plan 033) — Called once per node in
-  `UpdateNodeMarkersAndArrows`, each call recomputes the full chained state propagation from the
-  live vessel. Should be computed once per throttle interval and cached alongside the chained
-  segments.
+**Latent bug inside the leftover diagnostic:** `_lastRcsDiagLogWall` is a single `static` field
+shared as a throttle by two *independent* sites (`FlightSession.cs:738` and `:780`). Whichever fires
+first suppresses the other for 0.5 s, so neither diagnostic can be relied on to have logged.
 
-## Warp / altitude
+**Corroborated by direct observation, not just by reading:** every `dotnet test` run spams
+`[RCS resolve] skipped: installRoot=<null>, entries=0` dozens of times (that is
+`DemoFreePlaySession.cs:1270`), and the Editor console carries
+`[PartRegistry] Template mesh 6: 'RCSthruster', 130 vertices` from `PartRegistry.cs:154`.
 
-- **Warp clamped to 1x at ~99.5 km altitude** (pre-033) — At 20x warp and ~99,500 m altitude,
-  warp dropped to 1x with "below the space boundary" (boundary is 70 km). Likely cause: altitude
-  is measured above terrain rather than above the body's reference radius (`EquatorialRadius`),
-  so a terrain dip or mountain at orbital heights triggers the check incorrectly. At orbital
-  altitudes the space boundary should be measured against the reference ellipsoid, not terrain.
-  Code: `DemoFreePlaySession.ClampWarpRate` → `state.Position.Magnitude - radius`.
+### Hub camera has no ground clamp — [verified]
+
+`unity/…/SpaceCenter/SpaceCenterController.cs:475-484`. `ClampCameraDistance` is a placeholder that
+returns `currentDistance` unchanged, with the **only literal `TODO` in the entire `sim/` + `data/` +
+`unity/Assets/Periapsis/` tree** sitting above it. The player can scroll the hub camera through and
+under the ground. Deferred in `docs/plans/022b-space-center-site.md:4` and `docs/00-project-plan.md`
+§7 (*"real terrain, hub-camera altitude clamp, and screen-size floor remain deferred"*).
+
+### Atmospheric density profile is too fat at altitude — [blocked]
+
+`sim/Aero/StockAtmosphere.cs:65` — `TopDensityFraction = 1.0 / 1000.0`. The code comment is candid
+that this is *"a design choice, not a decoded stock value"*. Scale height is derived from it as
+`H = atmosphereDepth / ln(1/TopDensityFraction)` = **10,134 m** for a 70 km atmosphere.
+
+`docs/plans/027-ascent-controllability.md:268-296` measured the consequence: *"at 300+ m/s the craft
+fights drag comparable to its own weight, which is why it reached only 367 m/s by 17 km."* Implied Cd
+from the real drag cubes is 0.66–0.74 — sensible — so the fault is the density it multiplies, not the
+cube data.
+
+Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against the
+install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
+human at the reference install. No plan currently owns this — it is orphaned between 027 (closed)
+and the observation queue (unrun). Also flagged at `docs/plans/019-atmosphere-and-drag.md:342` and
+`docs/16-atmosphere-data.md` §6.1.
+
+### Terrain elevation scale is short by roughly 2× — [blocked]
+
+`elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known
+>6,700 m (`docs/plans/006-body-elevation-maps.md:242`, `:510`; `docs/14-planetary-scene-data.md` §8
+item 12 calls it *"the single highest-value open item for close-range terrain"*). The shipped
+scale/exaggeration values are placeholders — `docs/00-project-plan.md` §4.1 says so outright:
+*"a placeholder pending that task, not a final answer."* Downstream: a character near the real peak
+stands on ground that reads lower and smoother than it should
+(`docs/plans/007-surface-character-and-gravity.md:266`).
+
+Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
+reverse-engineered** — it is known to be short.
+
+### Stability assist drifts under load — [reported], knowingly accepted
+
+`docs/plans/027-ascent-controllability.md:262-265`: between ut 76 and 81.5 with **zero stick input**,
+pitch fell 88.4° → 74.1° and omega X grew to −0.194 rad/s while using only 226–1,748 N·m of the
+available 6,923. Called *"a real defect"* in the doc.
+
+**Block 3b was declined on 2026-09-04** (`:298-302`): the player judged the 14° walk already fixed by
+the aero-frame correction, so shortening `AttitudeHoldTimeConstantSeconds` was dropped. It stays
+**1.0 s** (`sim/Physics/FlightControls.cs:252`). Drift under load is recorded as acceptable; stick
+authority is unchanged. Re-open only if the drift becomes player-visible again — note the plan's
+header still says "Status: DONE".
+
+### Surface-mode slope grip does not hold — [reported], undiagnosed
+
+`docs/plans/007-surface-character-and-gravity.md:272`. `SurfaceCharacter` cancels the tangential
+component of `_fallVelocity` against the collision normal within `grippedSlopeLimitDegrees` (45°),
+but confirmed-in-Editor testing still shows creep on shallow inclines. **Root cause never found.**
+Candidates listed: `OnControllerColliderHit` reporting a normal from a different collision than the
+grip check assumes; the two-`Move()`-call split reintroducing a small uncancelled slide; or the
+per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
+the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
+
+### Manoeuvre ghost line: three visualisation faults — [reported], cosmetic
+
+`docs/plans/023d-manoeuvre-nodes-task.md:94-122`, marked *"Not fixed. Both issues are cosmetic and
+don't affect the actual manoeuvre execution."*
+
+1. **Low poly at periapsis** — uniform sampling (2048 points over the full orbit) leaves low polygon
+   density where the orbit moves fastest, so the line reads jagged near the node. *May have been
+   partially addressed by the adaptive-sampling fix below — worth re-checking; the doc was never
+   updated either way.*
+2. **Line may pass through the planet** — the post-burn trajectory is drawn in the current SOI
+   without accounting for the body's position at future times, so a low-periapsis transfer can draw
+   straight through the world.
+3. **Solar orbit shows a full orbit instead of the transfer arc** — after SOI exit the ghost line
+   draws a complete heliocentric orbit from the exit point rather than just the arc, cluttering
+   interplanetary transfers.
+
+### Vessel–vessel collision is a bounding sphere, not part geometry — [reported]
+
+`docs/plans/023c-docking-and-translation-rcs.md:138` and `sim/Physics/VesselActivationRanges.cs:8`
+(*"collision used while more than one vessel is unpacked. **Not part colliders.**"*). Orbit
+unpack/pack (200 m / 350 m) resolves sphere collisions, so two long docks can pass through each
+other, or a small probe can bounce off a sphere far larger than the target's visible hull. Part mesh
+colliders are Future Enhancement 1.
+
+### Smaller code-level wrongness — [reported]
+
+| Location | Issue |
+|---|---|
+| `unity/…/PartVesselRenderer.cs:813` | *"For now, just use the first jettison's first name"* — parts with multiple `ModuleJettison` blocks or multi-name fairings only toggle one shroud mesh. |
+| `unity/…/SolarSystemCamera.cs:21` vs `:328` | Class doc says *"V is camera-up (do not bind here)"*; `:328` binds V to `Session.CycleViewMode`. Contract violated in code. Recorded as *"pre-existing and untouched"* in `docs/00-project-plan.md` §4.1. |
+| `sim/Craft/EditorAssemblyDraftCraftWriter.cs:15,27-30,83` | `SizeStub = "1,1,1"` — every saved `.craft` carries a fabricated `size`; `missionFlag` and `vesselType` are stubs too. Breaks round-trip fidelity with the reference format. |
+| `sim/Craft/EditorAssemblyDraft.cs:111` | Re-Root button is inert chrome — present in the strip, deliberately unimplemented (`docs/plans/017c-editor-offset-and-rotate.md:5`). |
+| `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
+| `unity/…/LoadingSceneManager.cs:95-106` | Loading-bar phase weights are a static apportionment, so the bar lies: cold decode is ~68 s, warm under 1 s. Driving weights from the previous run's measured durations is a recorded follow-up. |
+| `docs/00-project-plan.md` §4.1 | Settings `TMP_Dropdown` popups are cloned inside the scroll viewport's `RectMask2D`, so Quality/VSync **may clip at some scroll positions**. `overrideSorting` fixes draw order, not geometric clipping. Unverified in-Editor. |
+| `docs/00-project-plan.md` §4.1 | StartMenu scene does not yet contain `SettingsPaneUI`; `Periapsis/Build Scenes` needs a rerun. |
+| `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
+
+### Manoeuvre plans are session-only — [reported]
+
+`docs/plans/033-manoeuvre-node-editing.md` Future Enhancement 5: nodes are not persisted in the save
+file, so the player loses the whole plan on save/load. Closest thing on this list to a defect rather
+than a missing feature.
+
+### Documentation status lines that contradict the code — [reported]
+
+These mislead the next person triaging, which is its own kind of bug. Several read as undone work
+that is actually done.
+
+- `docs/plans/033-manoeuvre-node-editing-task.md:217` still lists "Vessel orbit line choppy during
+  burns" under *Known issues (deferred)* — **fixed**, see below.
+- `docs/00-project-plan.md` §4.1 claims `PartVesselRenderer` renders only `PartNames[0]` and that
+  multi-part assembly is "not yet implemented". Stale: the file now has `_vesselChildren`,
+  `RebuildChildren`, `ReposeChildren`, `CreatePartPlaceholder` and per-part CoM/CoT markers.
+- `docs/00-project-plan.md` §8 (risk register) and §4.1 both cite "2 pre-existing
+  `CoastingHoldTests` failures" as unrelated noise — **fixed** (they were a missing corpus guard),
+  and the suite is green.
+- `docs/plans/026-control-authority-saturation.md:3` says "Status: READY" (never delegated) while
+  `docs/plans/023b-stability-hold-modes.md:6` says 026 landed as `8aedb77`. The code agrees with 023b.
+- `docs/plans/021d-reaction-wheels-and-rcs.md:3` says "Status: PLAN" although its own `:156` says
+  "Fixed in 023c" — and the fix is real. Its `:180` historical write-up still reads as a live claim.
+- `docs/plans/029-rcs-translation-and-torque.md:3` says "COMPLETE. Merged to main 2026-09-07" with
+  **all 13** "Done when" boxes unchecked.
+- `docs/plans/028-orbit-line-visibility.md:3` says "Status: FIXED" while 3 of 4 acceptance boxes are
+  unchecked, each tagged "(needs Unity verification)".
+- `docs/plans/023b…:3` says "READY", the umbrella `023-…:3` says 023d–023e "not started", and
+  `docs/00-project-plan.md` §4.3 says "023a–023e implemented". Three docs, three states.
+- `docs/plans/023d-manoeuvre-nodes.md:3` and `023e-body-hohmann-planner.md:3` both say "Status:
+  READY. Full plan, ready to delegate" despite dated implementation notes and both being shipped.
+- `docs/plans/015-multipart-vessel.md:3` says "Status: implementing."
+- `docs/plans/QUESTION.md` opens by calling part 2b "an unstarted one" — largely superseded:
+  `docs/15-celestial-body-data.md` §8 shows items 1, 4, 5, 6 closed and all six classical elements
+  decoded. Only SOI genuinely survives, and it is derivable.
+- `docs/10-presentation-layer.md` §5 lists **P1–P8 as open** with no status column, though P1 is "de
+  facto settled" (`docs/00-project-plan.md` §10 item 14) and P5 is decided in practice. It reads as eight
+  live blockers.
+- `docs/14-planetary-scene-data.md` §8 item 0: `docs/10-presentation-layer.md` §1.3 / ADR-013 *"rests
+  on a premise this document has withdrawn"*. `docs/07-architecture-decisions.md:234` carries the
+  correction inline; `docs/10` §1.3 apparently does not.
+
+### Unrun observation queue blocks several items above — [verified as a dependency]
+
+`docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
+risk row (*"Behavioural observations not yet **run** … blocks attachRules / flowMode / stock aero
+claims"*) and §6 records *"procedures not yet run"*. Note the queue has since **grown** (four `.craft`
+questions added: `Q-01-craft-root`, `Q-01-staging-cache`, `Q-01-stage-order`,
+`Q-01-staging-enabled`), not shrunk. This single
+gap is the upstream blocker for the atmosphere density profile, the terrain elevation scale, and the
+`attachRules` gate — `docs/00-project-plan.md` §10 item 32 records `attachRules` as *"narrowed by
+structural correlation, not closed"*, so the editor's attach gate is a guess and
+`docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
+game would reject (or vice versa)."*
+
+---
+
+## Resolved
+
+### Vessel orbit line choppy during burns (plan 033) — fixed
+
+FPS dropped from ~250 to 70–90 while the engine fired. Root cause, isolated by live bisection
+(toggling `samplesPerOrbit` at runtime via `SerializedObject` during a burn):
+
+| condition | fps | frame time |
+|---|---|---|
+| idle | 267 | 3.74 ms |
+| burning @ 2048 samples | 150 | 6.65 ms |
+| burning @ 128 samples | 253 | 3.96 ms |
+
+A burning vessel's elements change every tick, so `GetOrRebuildVesselPath` cannot serve from cache
+and re-runs the full `ForwardOrbitPath.Sample` up to 20×/sec. The 2.91 ms of overhead at 0.13
+rebuilds/frame implies **~22 ms per 2048-sample rebuild** on the main thread. Coasting was never
+affected — the path is cached, so 2048 samples cost nothing there.
+
+Fix: added `DemoFreePlaySession.IsThrusting` and a `samplesPerOrbitWhileBurning` field (256). The
+vessel path is sampled coarsely while burning and at full resolution while coasting — the orbit is a
+moving target mid-burn, so the coarser polyline is visually equivalent, and full detail returns the
+moment the orbit is stable. The other two original suspects were not the cause: `GetNodeBasisAtEpoch`'s
+O(N²) is fixed separately below, and the LineRenderer upload is not a bottleneck.
+
+See `AGENTS.md` § "Presentation performance" for the generalised rule and § "Measuring frame cost"
+for the bisection method.
+
+### `GetNodeBasisAtEpoch` was O(N²) per frame (plan 033) — fixed
+
+Each call recomputed the full chained state propagation from the live vessel. Added
+`GetAllNodeBasesAtEpoch`, a batch method that folds the chain once and returns every basis.
+`UpdateNodeMarkersAndArrows` now calls it once per frame instead of N times.
+
+### Orbit lines disappeared in map view (pre-033) — fixed
+
+Vessel orbit lines flashed briefly then vanished when pressing M to enter map view while in orbit.
+Confirmed fixed during plan 033 work. **If this recurs it is a regression, not this bug.**
+
+### Warp clamp log message was misleading (pre-033) — fixed
+
+The host logged "below the space boundary" for **all** warp clamps, but `ClampWarpRate` also clamps
+for manoeuvre node approach (plan 033) and burn start (plan 035). The reported ~99.5 km clamp was
+almost certainly the manoeuvre node stop, not the space boundary — the original diagnosis in this
+file (altitude measured against terrain rather than `EquatorialRadius`) was **wrong**; the code
+already used `EquatorialRadius`. Message now says "clamped" without attributing a reason.
+
+### `CoastingHoldTests` failed without a reference corpus — fixed
+
+Two of the three tests asserted attitude-dynamics behaviour without the no-corpus guard the first
+one had, so the suite was permanently red on any machine without the reference install. A red
+baseline hides real regressions, which matters because `AGENTS.md` makes "run `dotnet test`" the gate
+before declaring anything done. Fixed using the repo's existing corpus-skip convention (early return,
+as in `AeroMomentScaleTests`). Suite is now green: **1496 passed, 0 failed**.
+
+### Missing-glyph warnings and obsolete Unity APIs — fixed
+
+The RCS and assist lamps used U+25CF/U+25EF, which LiberationSans SDF does not cover, so they
+rendered as hollow squares and logged a missing-glyph warning every frame. Replaced with ASCII
+`[x]`/`[ ]`. Every other non-ASCII string in `unity/Assets/Periapsis/Scripts` was audited: the
+remaining hits are `[Tooltip]` attributes (Inspector IMGUI, not TMP) and comments, so that closes the
+whole class — including the U+2212 minus that rendered as a square in the burn bar countdown.
+
+Also replaced 6 deprecated `FindObjectOfType`/`FindObjectsOfType` calls and removed two dead fields
+(`OrbitLineRenderer._planDirtyDuringAsync`, written in three places and never read;
+`ContentRootService._lastInstallPath`, never used at all). The Unity compile harness now reports
+**zero warnings**, down from 8.

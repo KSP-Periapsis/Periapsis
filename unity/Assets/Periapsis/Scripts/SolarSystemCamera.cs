@@ -913,8 +913,8 @@ namespace Periapsis.UnityIntegration
         // Cached manoeuvre collaborators. Resolved lazily and re-attempted while still null,
         // mirroring PlacementController.PreviewRenderer: MonoBehaviour Start order across scene
         // objects is unspecified, so the first successful lookup wins regardless of ordering.
-        // Cached rather than looked up per frame — FindObjectOfType scans the scene, and this
-        // runs in Update.
+        // Cached rather than looked up per frame — FindFirstObjectByType scans the scene, and
+        // this runs in Update.
         private ManoeuvreNodeInteraction _nodeInteraction;
         private ManoeuvreDeltaVPanel _deltaVPanel;
 
@@ -925,9 +925,9 @@ namespace Periapsis.UnityIntegration
         private bool ManoeuvreDragInProgress()
         {
             if (_nodeInteraction == null)
-                _nodeInteraction = FindObjectOfType<ManoeuvreNodeInteraction>();
+                _nodeInteraction = FindFirstObjectByType<ManoeuvreNodeInteraction>();
             if (_deltaVPanel == null)
-                _deltaVPanel = FindObjectOfType<ManoeuvreDeltaVPanel>();
+                _deltaVPanel = FindFirstObjectByType<ManoeuvreDeltaVPanel>();
 
             return (_nodeInteraction != null && _nodeInteraction.IsDragging)
                 || (_deltaVPanel != null && _deltaVPanel.IsDragging);

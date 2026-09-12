@@ -70,7 +70,7 @@ namespace Periapsis.UnityIntegration
         void Start()
         {
             _host = GetComponent<DemoFreePlayHost>();
-            _camera = FindObjectOfType<SolarSystemCamera>();
+            _camera = FindFirstObjectByType<SolarSystemCamera>();
             _unityCamera = Camera.main;
         }
 
@@ -405,7 +405,9 @@ namespace Periapsis.UnityIntegration
         private Canvas FindHudCanvas()
         {
             Canvas fallback = null;
-            foreach (var c in FindObjectsOfType<Canvas>())
+            // InstanceID order preserves the old FindObjectsOfType behaviour: the fallback is
+            // "the first canvas seen", so the result must stay deterministic.
+            foreach (var c in FindObjectsByType<Canvas>(FindObjectsSortMode.InstanceID))
             {
                 if (c == null) continue;
                 if (c.gameObject.name == "FlightHudCanvas")

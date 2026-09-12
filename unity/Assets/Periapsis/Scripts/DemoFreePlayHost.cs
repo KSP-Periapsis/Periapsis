@@ -593,7 +593,7 @@ namespace Periapsis.UnityIntegration
             var clampedWarp = Session.ClampWarpRate(timeScale);
             if (clampedWarp != timeScale)
             {
-                Debug.Log($"[Periapsis] warp {timeScale:F0}x -> {clampedWarp:F0}x (below the space boundary)");
+                Debug.Log($"[Periapsis] warp {timeScale:F0}x -> {clampedWarp:F0}x (clamped)");
                 timeScale = (float)clampedWarp;
             }
 

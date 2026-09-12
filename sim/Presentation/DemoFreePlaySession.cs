@@ -429,6 +429,20 @@ public sealed class DemoFreePlaySession
     public double ThrustForceNewtons => _thruster.ThrustForceNewtons;
 
     /// <summary>
+    /// True when the primary vessel actually applied thrust on the last physics step.
+    /// <para>
+    /// Presentation reads this to decide how much prediction work is worth doing: a burning
+    /// vessel's orbital elements change every tick, so its predicted path cannot be served from
+    /// cache and must be rebuilt. Sampling that rebuild coarsely costs nothing visually — the
+    /// orbit is a moving target anyway — whereas a coasting vessel's cached path is free and can
+    /// afford full resolution.
+    /// </para>
+    /// </summary>
+    public bool IsThrusting =>
+        _flight is { } flight
+        && flight.LastThrustAccelerationWorldFrame.SqrMagnitude > 1e-18;
+
+    /// <summary>
     /// Thrust-to-weight ratio at full throttle on the primary body's surface.
     /// TWR = thrust / (mass * g). Returns 0 if mass or gravity is unknown.
     /// </summary>

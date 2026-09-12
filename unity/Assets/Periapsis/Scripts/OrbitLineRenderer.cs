@@ -51,6 +51,14 @@ namespace Periapsis.UnityIntegration
                  "thousands: 128 chords on a home-body year sit ~3 body-diameters inside the real path.")]
         public int samplesPerOrbit = 2048;
 
+        [Tooltip("Sample count for the active vessel's own path while it is under thrust. " +
+                 "A burning vessel's elements change every tick, so its path is rebuilt up to " +
+                 "20x/sec instead of served from cache; at 2048 samples each rebuild measured " +
+                 "~22 ms and cost half the frame rate (267 -> 150 fps). The orbit is a moving " +
+                 "target while burning, so a coarser polyline is visually equivalent. Coasting " +
+                 "vessels keep the full count — their path is cached and costs nothing.")]
+        public int samplesPerOrbitWhileBurning = 256;
+
         /// <summary>
         /// Floor for celestial-body ellipses. A 128-gon on the home-body year has
         /// sagitta ≈ 4100 km (the planet rides outside the polyline and "bounces"
@@ -138,15 +146,14 @@ namespace Periapsis.UnityIntegration
         private int _previewTaskNodeCount = -1;
         private int _cachedPlanHash;
         private int _previewTaskPlanHash;
+        private float _lastPreviewLaunchTime;
 
         /// <summary>
-        /// Set when the plan changes while an async preview is in flight.  When the task
-        /// completes, the stale result is discarded and a new task is started immediately
-        /// instead of waiting for the next cache-age expiry.  Without this, dragging a Δv
-        /// handle feels laggy: each edit has to wait for the previous computation to finish
-        /// before a new one starts, and the timer-based refresh adds another 250 ms on top.
+        /// Minimum interval between preview task launches. During a burn the node's Δv changes
+        /// every tick, which would otherwise launch a new async chain computation continuously.
+        /// 200 ms is visually indistinguishable from per-frame for a slowly-shrinking ghost orbit.
         /// </summary>
-        private bool _planDirtyDuringAsync;
+        private const float PreviewLaunchThrottle = 0.2f;
 
         private readonly List<ForwardOrbitPath.Result> _pickablePaths = new List<ForwardOrbitPath.Result>();
         private Vec3 _lastRenderOrigin;
@@ -425,7 +432,6 @@ namespace Periapsis.UnityIntegration
                     _cachedChainedSegments = null;
                     _cachedGhostInertial = null;
                 }
-                _planDirtyDuringAsync = false;
                 _previewTask = null;
             }
 
@@ -444,45 +450,50 @@ namespace Periapsis.UnityIntegration
 
             if (!cacheValid && _previewTask == null)
             {
-                // Only clear the displayed segments when the node count changed —
-                // that is the case where the marker loop could index past the new
-                // plan's count.  When only the delta-v changed (same count), keep
-                // the old segments visible so the ghost orbit and node markers
-                // don't vanish during the async recomputation.  The stale-result
-                // check on task completion (_planDirtyDuringAsync / hash mismatch)
-                // ensures the old data is replaced as soon as the new result lands.
-                if (_cachedNodeCount != plan.Count)
+                // Throttle: during a burn the hash changes every tick. Don't launch a new
+                // async chain computation more often than PreviewLaunchThrottle — the ghost
+                // orbit shape changes slowly enough that 200 ms is visually indistinguishable.
+                var now = UnityEngine.Time.realtimeSinceStartup;
+                if (now - _lastPreviewLaunchTime < PreviewLaunchThrottle
+                    && _cachedChainedSegments != null
+                    && _cachedNodeCount == plan.Count)
                 {
-                    _cachedChainedSegments = null;
-                    _cachedGhostInertial = null;
+                    // Keep stale segments visible; skip launch this frame.
                 }
+                else
+                {
+                    // Only clear the displayed segments when the node count changed —
+                    // that is the case where the marker loop could index past the new
+                    // plan's count.  When only the delta-v changed (same count), keep
+                    // the old segments visible so the ghost orbit and node markers
+                    // don't vanish during the async recomputation.  On completion the
+                    // task's own hash is stored, so the very next frame sees a mismatch
+                    // and queues a fresh task (subject to the throttle above) — that is
+                    // what keeps Δv handle drags responsive without a dirty flag.
+                    if (_cachedNodeCount != plan.Count)
+                    {
+                        _cachedChainedSegments = null;
+                        _cachedGhostInertial = null;
+                    }
 
-                // Start async calculation on background thread
-                _previewTaskVesselIndex = vesselIndex;
-                _previewTaskNodeCount = plan.Count;
-                _previewTaskPlanHash = planHash;
-                _planDirtyDuringAsync = false;
+                    // Start async calculation on background thread
+                    _previewTaskVesselIndex = vesselIndex;
+                    _previewTaskNodeCount = plan.Count;
+                    _previewTaskPlanHash = planHash;
+                    _lastPreviewLaunchTime = now;
 
-                // Capture data needed for calculation (must be done on main thread)
-                var bodies = world.Bodies;
-                var bodyPositions = world.BodyPositions;
-                var bodyVelocities = world.BodyVelocities;
+                    // Capture data needed for calculation (must be done on main thread)
+                    var bodies = world.Bodies;
+                    var bodyPositions = world.BodyPositions;
+                    var bodyVelocities = world.BodyVelocities;
 
-                // Snapshot the body positions so we can convert the result to inertial
-                // using the SAME positions the async task used (body-drift fix).
-                _capturedBodyPositions = new Dictionary<int, Vec3>(bodyPositions);
+                    // Snapshot the body positions so we can convert the result to inertial
+                    // using the SAME positions the async task used (body-drift fix).
+                    _capturedBodyPositions = new Dictionary<int, Vec3>(bodyPositions);
 
-                _previewTask = System.Threading.Tasks.Task.Run(() =>
-                    plan.GetChainedSegments(vessel, bodies, bodyPositions, bodyVelocities, maxSamplesPerSegment: 200));
-            }
-            else if (!cacheValid && _previewTask != null)
-            {
-                // Plan changed while an async preview is in flight — flag it so the
-                // stale result is discarded on completion and a fresh task starts
-                // immediately.  This is what makes Δv handle drags feel responsive:
-                // without it, each drag step waits for the previous computation to
-                // finish before a new one starts.
-                _planDirtyDuringAsync = true;
+                    _previewTask = System.Threading.Tasks.Task.Run(() =>
+                        plan.GetChainedSegments(vessel, bodies, bodyPositions, bodyVelocities, maxSamplesPerSegment: 200));
+                }
             }
 
             var attractorId = vessel.DominantBodyId;
@@ -683,6 +694,9 @@ namespace Periapsis.UnityIntegration
                 ? cbp2 : currentBodyPos;
             var markerDrift = currentBodyPos - capturedBodyPos;
 
+            // Compute all node bases once (O(N)) instead of per-node (O(N²)).
+            var allBases = plan.GetAllNodeBasesAtEpoch(liveVessel, bodies, bodyPositions, bodyVelocities);
+
             // Update each marker and arrow
             for (int i = 0; i < segments.Count; i++)
             {
@@ -736,7 +750,7 @@ namespace Periapsis.UnityIntegration
                 }
 
                 // Update burn-direction arrow at node epoch
-                var basis = plan.GetNodeBasisAtEpoch(i, liveVessel, bodies, bodyPositions, bodyVelocities);
+                var basis = allBases != null && i < allBases.Length ? allBases[i] : null;
                 if (basis.HasValue && markerWorldPos.Magnitude > 0.0)
                 {
                     arrowMarker.SetActive(true);
@@ -1166,7 +1180,12 @@ namespace Periapsis.UnityIntegration
         private void UpdateVesselOrbits(Sim.World.World world, Vec3 origin, Dictionary<int, Vector3> displayCache, float cameraDistance, bool hideForCloseCraft, BodyLodTier tier)
         {
             var seen = new HashSet<int>();
-            var samples = Mathf.Max(3, samplesPerOrbit);
+            // Only the primary vessel's path is drawn below, and IsThrusting describes that same
+            // vessel — so one sample count covers the loop. While burning, the elements change
+            // every tick and the path cannot be cached, so sample it coarsely; the orbit is a
+            // moving target and the visual difference is nil. Coasting keeps full resolution.
+            var burning = _host != null && _host.Session != null && _host.Session.IsThrusting;
+            var samples = Mathf.Max(3, burning ? samplesPerOrbitWhileBurning : samplesPerOrbit);
             var lineWidth = PixelConstantWorldWidth(vesselOrbitWidth, cameraDistance);
             var primaryIndex = DemoFreePlaySession.PrimaryVesselIndex;
 

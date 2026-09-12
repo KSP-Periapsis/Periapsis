@@ -82,10 +82,6 @@ public sealed class CoastingHoldTests
         session.StabilityHoldMode = StabilityHoldMode.Prograde;
         if (!session.AttitudeDynamicsAvailableForTests)
             return;   // no reference install on this machine: nothing to assert against
-        if (!session.AttitudeDynamicsAvailableForTests)
-            return;   // no reference install on this machine: nothing to assert against
-        if (!session.AttitudeDynamicsAvailableForTests)
-            return;   // no reference install on this machine: nothing to assert against
 
         // A few steps at 1x — physics warp, so per the rails ruling the craft must stay on a path
         // that can steer it.
@@ -106,6 +102,8 @@ public sealed class CoastingHoldTests
         // directional hold must differ from where the craft currently points when it is off target.
         var session = Coasting();
         session.StabilityHoldMode = StabilityHoldMode.Prograde;
+        if (!session.AttitudeDynamicsAvailableForTests)
+            return;   // no reference install on this machine: nothing to assert against
 
         for (var i = 0; i < 20; i++)
             session.Step(0.05, warpRate: 1.0);
@@ -126,6 +124,8 @@ public sealed class CoastingHoldTests
         // the property that actually matters to a pilot.
         var session = Coasting();
         session.StabilityHoldMode = StabilityHoldMode.Prograde;
+        if (!session.AttitudeDynamicsAvailableForTests)
+            return;   // no reference install on this machine: nothing to assert against
 
         for (var i = 0; i < 40; i++)
             session.Step(0.05, warpRate: 1.0);
