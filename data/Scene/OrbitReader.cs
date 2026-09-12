@@ -46,7 +46,7 @@ public static class OrbitReader
                 continue;
 
             // Resolve the owning GameObject name for identification
-            string ownerName = ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
+            string ownerName = ResolveGameObjectNameViaReader(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
 
             // Debug: log all orbit components found
             System.Diagnostics.Debug.WriteLine(
@@ -97,7 +97,7 @@ public static class OrbitReader
         return (inc, ecc, sma, lan, aop, mna);
     }
 
-    private static string ResolveGameObjectName(SerializedFile sf, int fileId, long pathId)
+    private static string ResolveGameObjectNameViaReader(SerializedFile sf, int fileId, long pathId)
     {
         if (fileId != 0 || pathId == 0) return "";
 
@@ -107,17 +107,8 @@ public static class OrbitReader
             if (obj.TypeId < 0 || obj.TypeId >= sf.Types.Count) continue;
             if (sf.Types[obj.TypeId].ClassId != 1) continue;
 
-            var objStart = sf.GetObjectOffset(obj);
-            var r = new LittleEndianReader(sf.RawBytes, (int)objStart);
-            int limit = (int)(objStart + obj.ByteSize);
-
-            int componentCount = r.ReadInt32();
-            if (componentCount < 0 || componentCount > 1000) continue;
-            r.Position += componentCount * 12;
-            r.ReadUInt32(); // m_Layer
-
-            try { return r.ReadAlignedString(limit); }
-            catch { continue; }
+            var bytes = sf.ReadObjectBytes(obj);
+            return SceneGameObject.Parse(bytes).Name;
         }
         return "";
     }

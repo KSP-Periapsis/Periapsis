@@ -71,6 +71,22 @@ internal ref struct LittleEndianReader
         return s;
     }
 
+    /// <summary>
+    /// Read a NUL-terminated C string (docs/14 §7.17.1). The metadata tail uses C strings, not the
+    /// int32-length-prefixed aligned strings that object payloads use — using <see cref="ReadAlignedString"/>
+    /// here would silently derail every subsequent field.
+    /// </summary>
+    public string ReadCString()
+    {
+        int start = Position;
+        while (Position < _data.Length && _data[Position] != 0)
+            Position++;
+        var s = System.Text.Encoding.ASCII.GetString(_data, start, Position - start);
+        if (Position < _data.Length)
+            Position++; // skip NUL
+        return s;
+    }
+
     public void Align4()
     {
         int rem = Position % 4;

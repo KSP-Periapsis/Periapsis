@@ -760,6 +760,19 @@ tagging a node with it means. Recorded because a loader will meet 217 of them an
 | 111 | `Animation` | 8 |
 | 198 | `ParticleSystem` | 7 |
 | 199 | `ParticleSystemRenderer` | 7 |
+
+> **The 616 `MeshFilter` vs. 603 `MeshRenderer` difference is resolved in `14` §7.19.8.** All **13**
+> are `MeshFilter`-without-`MeshRenderer`; there is **no** node with the reverse. Every one is an active
+> collision or effects node rather than drawn geometry — 8 carry only a `MeshCollider` (7 of them named
+> `*_collider_v4N`), 3 are `OxygenTank` nodes with a `CapsuleCollider`, one is `LP_main`, and one is
+> `PadFXReceiver` on layer 30. **Consequence for a loader:** iterate `MeshRenderer`s, not `MeshFilter`s —
+> a filter without a renderer is geometry the original does not draw.
+>
+> **The 12 `SkinnedMeshRenderer`s are reachable, per `14` §7.19.9.** A `SkinnedMeshRenderer` carries its mesh
+> reference itself (`m_Mesh`), not through a sibling `MeshFilter`, so it sits outside both rows above. All 12
+> resolve to a real `Mesh` — 8 `Flag` nodes (15 bones each), 4 `Rope` nodes (2 bones each) — with every
+> `m_Bones`/`m_RootBone` entry resolving to a `Transform`. A loader reaches these the same way it reaches
+> `MeshRenderer`-based geometry: iterate the renderer, not a `MeshFilter` that does not exist for this class.
 | 108 | `Light` | 1 |
 
 **Collision is real and it is mesh-based**: 425 `MeshCollider`s against 616 `MeshFilter`s across 1,556 nodes.

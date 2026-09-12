@@ -81,7 +81,7 @@ public static class CelestialBodyReader
             // Fall back to GameObject name if internal name is empty
             string bodyName = !string.IsNullOrEmpty(internalName)
                 ? internalName
-                : ResolveGameObjectName(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
+                : ResolveGameObjectNameViaReader(sf, mbBase.Value.GameObjectFileId, mbBase.Value.GameObjectPathId);
 
             if (string.IsNullOrEmpty(bodyName))
                 continue;
@@ -183,7 +183,7 @@ public static class CelestialBodyReader
         };
     }
 
-    private static string ResolveGameObjectName(SerializedFile sf, int fileId, long pathId)
+    private static string ResolveGameObjectNameViaReader(SerializedFile sf, int fileId, long pathId)
     {
         if (fileId != 0 || pathId == 0)
             return "";
@@ -193,24 +193,10 @@ public static class CelestialBodyReader
             if (obj.PathId != pathId) continue;
             if (obj.TypeId < 0 || obj.TypeId >= sf.Types.Count) continue;
             if (sf.Types[obj.TypeId].ClassId != 1) continue;
-            return ParseGameObjectName(sf.RawBytes, sf.GetObjectOffset(obj), sf.GetObjectOffset(obj) + obj.ByteSize);
+            var bytes = sf.ReadObjectBytes(obj);
+            return SceneGameObject.Parse(bytes).Name;
         }
         return "";
-    }
-
-    private static string ParseGameObjectName(byte[] data, long objStart, long objEnd)
-    {
-        var r = new LittleEndianReader(data, (int)objStart);
-        int limit = (int)objEnd;
-
-        int componentCount = r.ReadInt32();
-        if (componentCount < 0 || componentCount > 1000) return "";
-        r.Position += componentCount * 12;
-
-        r.ReadUInt32(); // m_Layer
-
-        try { return r.ReadAlignedString(limit); }
-        catch { return ""; }
     }
 
     private static CelestialBodyData? TryReadBodyData(byte[] data, long objStart, long objEnd, string name, long customDataStart)

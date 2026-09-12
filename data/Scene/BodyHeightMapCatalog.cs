@@ -73,7 +73,9 @@ public static class BodyHeightMapCatalog
 
         if (mapFileId != 0)
         {
-            // Cross-file reference — the externals table is undecoded (docs/14 §8 item 8).
+            // Cross-file reference — resolvable through AssetWorkspace (docs/14 §7.17).
+            // docs/14 §7.14.5 reports 11 of 11 elevation bindings resolving in-file, so this
+            // branch may never fire for elevation data.
             System.Diagnostics.Debug.WriteLine(
                 $"[BodyHeightMapCatalog] _Height at {objStart} references another file (fileId={mapFileId}) — not resolvable yet");
             return null;

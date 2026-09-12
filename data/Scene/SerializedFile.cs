@@ -3,24 +3,71 @@ using System.Text;
 namespace Periapsis.Data.Scene;
 
 /// <summary>
-/// Unity SerializedFile reader (docs/14 §3–§6). Parses the header, type table, and object table
-/// from KSP_x64_Data/*.assets files. Engine-agnostic — no Unity types.
+/// Unity SerializedFile reader (docs/14 §3–§6, §7.17). Parses the header, type table, object table
+/// and metadata tail from KSP_x64_Data/*.assets files. Engine-agnostic — no Unity types.
 /// Corpus: 39 files, Steam build 03190, Unity 2019.4.18f1, version 21.
+///
+/// Two open modes:
+/// <list type="bullet">
+/// <item><see cref="Parse(byte[])"/> — in-memory; the whole file is in <see cref="RawBytes"/>.
+/// <see cref="GetObjectData"/> returns a zero-copy span.</item>
+/// <item><see cref="Open(string)"/> — file-backed; only the metadata region is read. Object data is
+/// read on demand by seek via <see cref="ReadObjectBytes"/>. <see cref="GetObjectData"/> throws.</item>
+/// </list>
 /// </summary>
-public sealed class SerializedFile
+public sealed class SerializedFile : IDisposable
 {
     public SerializedFileHeader Header { get; }
     public IReadOnlyList<TypeEntry> Types { get; }
     public IReadOnlyList<ObjectEntry> Objects { get; }
 
+    /// <summary>Metadata tail (docs/14 §7.17.1). Non-null after <see cref="Parse(byte[])"/> or <see cref="Open(string)"/>.</summary>
+    public MetadataTail? Tail { get; }
+
+    /// <summary>Externals table from the metadata tail. Empty when no tail was parsed.</summary>
+    public IReadOnlyList<ExternalEntry> Externals => Tail?.Externals ?? Array.Empty<ExternalEntry>();
+
+    /// <summary>Script types from the metadata tail. Empty when no tail was parsed.</summary>
+    public IReadOnlyList<ScriptTypeEntry> ScriptTypes => Tail?.ScriptTypes ?? Array.Empty<ScriptTypeEntry>();
+
+    /// <summary>
+    /// Absolute byte position where the metadata region ends. Equals <c>20 + metadataSize</c>
+    /// (docs/14 §7.17.1). Zero when no tail was parsed.
+    /// </summary>
+    public long EndPos => Tail?.EndPos ?? 0;
+
+    /// <summary>Whether this instance was opened file-backed via <see cref="Open(string)"/>.</summary>
+    public bool IsFileBacked => _stream != null;
+
+    /// <summary>Number of bytes read from disk for metadata (header + type table + object table + tail).</summary>
+    public long MetadataBytesRead { get; }
+
     internal byte[] RawBytes { get; }
 
-    private SerializedFile(byte[] data, SerializedFileHeader header, List<TypeEntry> types, List<ObjectEntry> objects)
+    private readonly FileStream? _stream;
+    private readonly object _readLock = new();
+
+    private SerializedFile(byte[] data, SerializedFileHeader header, List<TypeEntry> types,
+        List<ObjectEntry> objects, MetadataTail? tail, long metadataBytesRead)
     {
         RawBytes = data;
         Header = header;
         Types = types;
         Objects = objects;
+        Tail = tail;
+        MetadataBytesRead = metadataBytesRead;
+    }
+
+    private SerializedFile(SerializedFileHeader header, List<TypeEntry> types,
+        List<ObjectEntry> objects, MetadataTail? tail, FileStream stream, long metadataBytesRead)
+    {
+        RawBytes = Array.Empty<byte>();
+        Header = header;
+        Types = types;
+        Objects = objects;
+        Tail = tail;
+        _stream = stream;
+        MetadataBytesRead = metadataBytesRead;
     }
 
     public static SerializedFile Parse(byte[] data)
@@ -76,7 +123,100 @@ public sealed class SerializedFile
             });
         }
 
-        return new SerializedFile(data, header, types, objects);
+        // Parse the metadata tail after the object table (docs/14 §7.17.1).
+        var tail = MetadataTailParser.Parse(data, le.Position, header.MetadataSize);
+
+        return new SerializedFile(data, header, types, objects, tail, data.Length);
+    }
+
+    /// <summary>
+    /// Open a SerializedFile without materialising its payload region (docs/14 §7.17).
+    /// Reads only the metadata region — header, type table, object table and tail — then keeps
+    /// a <see cref="FileStream"/> for on-demand object reads via <see cref="ReadObjectBytes"/>.
+    /// <paramref name="path"/> is the full path to the .assets file.
+    /// </summary>
+    public static SerializedFile Open(string path)
+    {
+        Guard.ThrowIfNullOrEmpty(path);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"SerializedFile not found: {path}", path);
+
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        try
+        {
+            // Read enough for the header. The Unity version string is variable-length, so read
+            // a generous chunk — 4 KB covers any realistic version string.
+            int headerProbeSize = (int)Math.Min(4096, stream.Length);
+            var probe = new byte[headerProbeSize];
+            stream.Read(probe, 0, headerProbeSize);
+
+            var header = SerializedFileHeader.Read(probe);
+
+            // The metadata region spans from byte 0 through 20 + metadataSize (docs/14 §7.17.1).
+            // This contains the header, type table, object table, and the tail.
+            long metadataRegionEnd = 20L + header.MetadataSize;
+            if (metadataRegionEnd > stream.Length)
+                throw new InvalidDataException(
+                    $"metadata region end {metadataRegionEnd} exceeds file length {stream.Length}");
+
+            // Read the entire metadata region
+            var metadataBytes = new byte[metadataRegionEnd];
+            stream.Position = 0;
+            int totalRead = 0;
+            while (totalRead < metadataRegionEnd)
+            {
+                int n = stream.Read(metadataBytes, totalRead, (int)(metadataRegionEnd - totalRead));
+                if (n == 0)
+                    throw new InvalidDataException("unexpected end of file reading metadata region");
+                totalRead += n;
+            }
+
+            // Parse type table, object table, and tail from the metadata bytes
+            var le = new LittleEndianReader(metadataBytes, header.TypeTableStart);
+
+            var types = new List<TypeEntry>(header.TypeCount);
+            for (int i = 0; i < header.TypeCount; i++)
+            {
+                var entry = new TypeEntry
+                {
+                    ClassId = le.ReadInt32(),
+                    IsStrippedType = le.ReadByte() != 0,
+                    ScriptTypeIndex = le.ReadInt16(),
+                };
+                if (entry.ClassId == 114)
+                    entry.ScriptId = le.ReadBytes(16);
+                entry.OldTypeHash = le.ReadBytes(16);
+                types.Add(entry);
+            }
+
+            int objectCount = le.ReadInt32();
+            if (objectCount < 0 || objectCount > 2_000_000)
+                throw new InvalidDataException($"implausible objectCount {objectCount} at pos {le.Position}");
+
+            le.Align4();
+
+            var objects = new List<ObjectEntry>(objectCount);
+            for (int i = 0; i < objectCount; i++)
+            {
+                objects.Add(new ObjectEntry
+                {
+                    PathId = le.ReadInt64(),
+                    ByteOffset = le.ReadUInt32(),
+                    ByteSize = le.ReadUInt32(),
+                    TypeId = le.ReadInt32(),
+                });
+            }
+
+            var tail = MetadataTailParser.Parse(metadataBytes, le.Position, header.MetadataSize);
+
+            return new SerializedFile(header, types, objects, tail, stream, metadataRegionEnd);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -85,12 +225,56 @@ public sealed class SerializedFile
     public long GetObjectOffset(ObjectEntry obj) => Header.DataOffset + obj.ByteOffset;
 
     /// <summary>
-    /// Get the raw bytes of an object's data region.
+    /// Get the raw bytes of an object's data region as a zero-copy span.
+    /// Only valid for in-memory files (created via <see cref="Parse(byte[])"/>).
+    /// Throws <see cref="InvalidOperationException"/> for file-backed files — use <see cref="ReadObjectBytes"/> instead.
     /// </summary>
     public ReadOnlySpan<byte> GetObjectData(ObjectEntry obj)
     {
+        if (IsFileBacked)
+            throw new InvalidOperationException(
+                "GetObjectData is not available on file-backed SerializedFile instances. " +
+                "Use ReadObjectBytes instead, which works in both modes.");
+
         long start = GetObjectOffset(obj);
         return new ReadOnlySpan<byte>(RawBytes, (int)start, (int)obj.ByteSize);
+    }
+
+    /// <summary>
+    /// Read an object's data bytes. Works in both in-memory and file-backed modes.
+    /// In-memory: copies the slice from <see cref="RawBytes"/>.
+    /// File-backed: seeks and reads under a lock.
+    /// </summary>
+    public byte[] ReadObjectBytes(ObjectEntry obj)
+    {
+        long start = GetObjectOffset(obj);
+        int size = (int)obj.ByteSize;
+
+        if (!IsFileBacked)
+        {
+            var buf = new byte[size];
+            Array.Copy(RawBytes, (int)start, buf, 0, size);
+            return buf;
+        }
+
+        lock (_readLock)
+        {
+            if (start + size > _stream!.Length)
+                throw new InvalidDataException(
+                    $"object at offset {start} size {size} exceeds file length {_stream.Length}");
+
+            _stream.Position = start;
+            var buf = new byte[size];
+            int totalRead = 0;
+            while (totalRead < size)
+            {
+                int n = _stream.Read(buf, totalRead, size - totalRead);
+                if (n == 0)
+                    throw new InvalidDataException("unexpected end of file reading object data");
+                totalRead += n;
+            }
+            return buf;
+        }
     }
 
     /// <summary>
@@ -103,6 +287,11 @@ public sealed class SerializedFile
             if (obj.TypeId >= 0 && obj.TypeId < Types.Count && Types[obj.TypeId].ClassId == classId)
                 yield return (obj, classId);
         }
+    }
+
+    public void Dispose()
+    {
+        _stream?.Dispose();
     }
 }
 

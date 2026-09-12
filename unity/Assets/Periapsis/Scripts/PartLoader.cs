@@ -530,6 +530,7 @@ namespace Periapsis.UnityIntegration
             var allPositions = new List<Vector3>();
             var allNormals = new List<Vector3>();
             var allUvs = new List<Vector2>();
+            var allColors = new List<Color>();
             var allSubmeshes = new List<int[]>();
 
             var vertexOffset = 0;
@@ -574,6 +575,19 @@ namespace Periapsis.UnityIntegration
                         allUvs.Add(Vector2.zero);
                 }
 
+                // Colors (optional, docs/20 §5 slot 3)
+                if (meshData.Colors != null && meshData.Colors.Length > 0)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        allColors.Add(new Color(
+                            meshData.Colors[i * 4],
+                            meshData.Colors[i * 4 + 1],
+                            meshData.Colors[i * 4 + 2],
+                            meshData.Colors[i * 4 + 3]));
+                    }
+                }
+
                 // Submeshes (offset indices)
                 foreach (var submesh in meshData.Submeshes)
                 {
@@ -593,6 +607,8 @@ namespace Periapsis.UnityIntegration
                 unityMesh.RecalculateNormals();
             if (allUvs.Count > 0)
                 unityMesh.SetUVs(0, allUvs);
+            if (allColors.Count > 0)
+                unityMesh.SetColors(allColors);
 
             unityMesh.subMeshCount = allSubmeshes.Count;
             for (var i = 0; i < allSubmeshes.Count; i++)

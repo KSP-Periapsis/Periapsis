@@ -1,6 +1,31 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 13 — **new in draft 13:** §7.17 decodes the **`SerializedFile` externals table**, closing
+**Status:** draft 15 — **new in draft 15: §7.19.9 decodes `SkinnedMeshRenderer`'s own tail** (`m_Mesh`, bones,
+blend shapes, bounds), closing the gap `036c-facility-catalogue.md` named for its 12 facility skinned meshes —
+**8,507 of 8,507** parse at zero slop, `m_Mesh` reaches a real `Mesh` on **8,507 of 8,507**, every `m_Bones`/
+`m_RootBone` entry (28,861 + 8,507) resolves to a `Transform`.
+
+Previously, draft 14: **§8 item 19 is closed in full**, which unblocks the product repo's plan 036e (textured
+ground facilities). §7.18 decodes **`Material.m_SavedProperties`** and everything between
+it and `m_Shader` (parts (a) and (c)); **§7.19 decodes `Renderer`/`MeshRenderer`**, making `m_Materials` a
+real `vector<PPtr<Material>>` rather than §7.12's blind-scanned lone pointer, and establishes the
+material→submesh rule via `m_StaticBatchInfo` (part (b)) — **3,806 of 3,806** renderers parsed at zero slop,
+**5,480 of 5,480** material references resolving to `classId 21`, and `17` §8.3's **616 / 603** discrepancy
+accounted for item by item (§7.19.8). Validated on all **1,149** `Material` objects in the corpus against four independent oracles: exact
+byte consumption as a **single-bucket** slop histogram (**1,149 of 1,149** at `diff = 0`, no tolerance);
+class agreement on **2,678 of 2,678** non-null `m_TexEnvs` references, **0** of them dangling — 2,668 to
+`Texture2D` and **10 to `Texture2DArray`/`Cubemap`/`RenderTexture` under property names that imply exactly
+those classes**, which is the section's strongest single result because the field is `PPtr<Texture>` and a
+semantic pairing of that kind cannot arise from a misaligned read; property-name recurrence (`_MainTex` ×807
+across 16 unrelated files, `_Color` ×1,100 across 16, **0 of 26,648** names non-ASCII); and **900 of 900**
+resolved textures re-parsing under §7.3 with no format outside Unity's enum. §7.18.4 checks for `20` §8's
+specific failure mode — a sub-block empty on every instance, therefore mis-sizable without symptom — and
+reports that **no sub-block is empty corpus-wide** (the thinnest, `m_DisabledShaderPasses`, is exercised on
+exactly **1 of 1,149**), while **declining to promote two fields**: `m_DoubleSidedGI` is invariant and sits
+inside an alignment run that absorbs its byte count, so it stays `[P]` with the falsifying evidence named.
+§7.18.5 censuses where the facility textures live: **178 of 178 are `.resS`-streamed, 0 inline, 0
+`.resource`**, across **two** containers, **179.5 MiB stored but 441.4 MiB resident** — a 2.5× gap that is
+entirely the 28 crunched textures. §7.11's "not decoded here" is corrected in place. **Draft 13:** §7.17 decodes the **`SerializedFile` externals table**, closing
 §8 item 8 and with it the last container-level structure this document left unread. Layout validated by exact
 landing at `20 + metadataSize` on **39 of 39** files; the indexing base is proved **1-based** by exhaustive
 fit rather than assumed — **13,919 of 13,919** external `PPtr`s resolve fully (index in range, target file
@@ -774,8 +799,21 @@ AssetRipper's `TypeTreeDumps`, exact version match, same provenance category as 
 ```
 string           m_Name      -- aligned string (§2)
 PPtr<Shader>     m_Shader    -- 12 bytes, §7.5's shape
-        (m_ShaderKeywords, m_LightmapFlags, ..., m_SavedProperties follow — not decoded here)
+        (m_ShaderKeywords, m_LightmapFlags, ..., m_SavedProperties follow — see §7.18)
 ```
+
+**Correction to the line above, recorded in place per `04` §5.** It previously read *"not decoded here"*, and
+that was accurate when written but is no longer: **§7.18 specifies the whole region** — the fields between
+`m_Shader` and `m_SavedProperties`, and the `m_TexEnvs` / `m_Floats` / `m_Colors` maps with their per-entry
+shapes — validated corpus-wide at **1,149 of 1,149** materials consuming their span exactly, with **2,678 of
+2,678** `m_TexEnvs` references resolving to a `Texture`-family class. The earlier reasoning did not fail;
+the section simply stopped at the point that answered its own question (which shader does PQS use), and the
+region beyond it went unread until a consumer needed it (§8 item 19). Nothing in this section's own findings
+changes. Two things it *adds* to this section: the home body's four `Blend` materials (§7.13.3), whose names
+extend this section's `KerbinLocalSpaceUltraQuality` row, reference a `Texture2DArray` rather than a
+`Texture2D` (§7.18.3), and every value a material carries is
+addressable by **property name**, which is why `Shader`'s undecoded layout (§8 item 7) does not block a
+renderer.
 
 **What this does *not* give: the shader's own name.** `Shader`'s actual on-disk layout does not put `m_Name`
 where the public type tree's abstract description implies. Cross-checked against AssetStudio's own parser
@@ -1708,6 +1746,709 @@ characterising it.
 
 ---
 
+## 7.18 `Material.m_SavedProperties`: the rest of a material **[C for the layout and for the property maps; [P] as marked for two fields the corpus cannot vary]**
+
+This closes part (a) and part (c) of §8 item 19. §7.11 decodes `Material` as far as `m_Name` and
+`PPtr<Shader>` and then says the remaining region is "not decoded here"; that sentence is corrected in place
+at §7.11 and the region is specified below.
+
+**Provenance, stated exactly as this task requires.** `Material` is a **Unity engine** class, not a
+game-authored one, so the *field order* below started as the public Unity 2019.4 layout recorded in
+machine-generated type-tree dumps (AssetRipper's `TypeTreeDumps` archive) — factual data about Unity's own
+format, the same provenance category §7.3 uses for `Texture2D`, §7.5 for `GameObject`, §7.9 for `Transform`
+and `16` §3.1 for `Keyframe`, and treated the same way: a `[P]` starting hypothesis with no standing until
+validated against this corpus's own bytes. **No AssetRipper source code was read** (it is GPL-3.0 and the
+product repository is Apache-2.0); a machine-generated struct dump is data, not code. What the corpus
+confirmed and what it could not confirm are separated explicitly in §7.18.4 — including the two fields where
+this document declines to promote the hypothesis, because this corpus cannot falsify them.
+
+### 7.18.1 Layout **[C]**
+
+```
+        (m_Name and m_Shader already consumed, §7.11)
+string   m_ShaderKeywords            -- aligned string (§2); a single space-separated string, not a vector
+uint32   m_LightmapFlags
+bool     m_EnableInstancingVariants
+bool     m_DoubleSidedGI                                                   -- [P], see §7.18.4
+         align to 4
+int32    m_CustomRenderQueue
+int32    m_StringTagMap.size
+m_StringTagMap.size x:
+  string   first                     -- aligned string
+  string   second                    -- aligned string
+int32    m_DisabledShaderPasses.size
+m_DisabledShaderPasses.size x:
+  string                             -- aligned string
+                                     -- m_SavedProperties (UnityPropertySheet) begins here:
+int32    m_TexEnvs.size
+m_TexEnvs.size x:
+  string   first                     -- the shader property name, aligned string
+  UnityTexEnv second:
+    PPtr<Texture> m_Texture          -- 12 bytes, §7.5's shape; resolves through §7.17 when m_FileID != 0
+    float m_Scale.x, m_Scale.y
+    float m_Offset.x, m_Offset.y
+int32    m_Floats.size
+m_Floats.size x:
+  string   first                     -- property name, aligned string
+  float    second
+int32    m_Colors.size
+m_Colors.size x:
+  string   first                     -- property name, aligned string
+  float    second.r, second.g, second.b, second.a
+```
+
+There is **no `m_Ints` map** in this version's `UnityPropertySheet`, and no field between `m_Colors` and the
+end of the object: the parse above lands on the object's last byte with nothing left over, on every instance
+(§7.18.3, oracle 4).
+
+### 7.18.2 What the property maps actually contain **[C]**
+
+Corpus-wide over all **1,149** `Material` objects in the 39-file corpus: **3,371** `m_TexEnvs` entries across
+**76** distinct property names, **18,344** `m_Floats` entries across **365** names, and **4,933** `m_Colors`
+entries across **99** names. The names are ordinary shader-property identifiers, and the leading-underscore
+convention holds without exception — **0 of 26,648** decoded property names contain a non-ASCII byte.
+
+The `m_TexEnvs` names, by recurrence (occurrences, and how many of the 39 files they occur in):
+
+| Property name (data literal) | Occurrences | Files |
+|---|---|---|
+| `_MainTex` | **807** | 16 |
+| `_BumpMap` | 234 | 8 |
+| `_BlendMaskTexture`, `_FarGrassTexture`, `_NearGrassTexture`, `_TarmacTexture` | 240 each | 1 |
+| `_FarGrassNormal`, `_MidGrassNormal`, `_MidGrassTexture`, `_NearGrassNormal`, `_TarmacNormal` | 104 each | 1 |
+| `_steepTex` / `_highTex` / `_lowTex` / `_midTex` | 51 / 46 / 40 / 37 | 2 each |
+| `_DetailNormalMap`, `_EmissionMap` | 34 each | 5 |
+
+`_MainTex` recurring **807** times in **16 unrelated files** at the same relative position is oracle 2 (§7.18.3);
+§7.11 had already seen the literal `_MainTex` sitting in shader property data without being able to say where
+it came from, and this is where it comes from. The most-recurring `m_Floats` names are `_Opacity` (633, in 14
+files), `_UnderwaterFogFactor` (626, 14), `_RimFalloff` (604, 14), `_Cutoff` (534, 12) and `_Shininess`
+(274, 14); the most-recurring `m_Colors` names are `_Color` (**1,100**, in 16 files), `_RimColor` (616, 14),
+`_SpecColor` (523, 14), `_TemperatureColor` (270, 13) and `_BurnColor` (269, 13).
+
+The `UnityTexEnv` scale/offset pair is overwhelmingly the identity: **3,047 of 3,371** entries are
+`scale (1,1)`, `offset (0,0)`, over **69** distinct pairs in total, the next most common being `(10,10)/(0,0)`
+(54) and `(2,2)/(0,0)` (25). A loader must still read them — the tiling values on the space-centre ground
+materials are exactly the non-identity cases — but the distribution is itself evidence the four floats are
+being read in the right place and in the right order, since a misaligned read of float-dense data does not
+produce a single value on 90 % of instances (`05` §3).
+
+Distributions of the scalar fields, all 1,149 materials:
+
+| Field | Distribution |
+|---|---|
+| `m_LightmapFlags` | 6 distinct: `4` ×602, `5` ×521, `1` ×14, `2` ×8, `0` ×3, `6` ×1 |
+| `m_CustomRenderQueue` | 11 distinct: `-1` ×990 (the "inherit from shader" sentinel), then `2000` ×102, `3000` ×37, `3002` ×11, `2450` ×3, and six singletons |
+| `m_EnableInstancingVariants` | `false` ×790, `true` ×359 |
+| `m_DoubleSidedGI` | `false` ×1,149 — **invariant**, see §7.18.4 |
+| `m_StringTagMap` keys | 1 distinct key, `RenderType`, on 11 of 1,149 materials |
+| `m_TexEnvs` entries per material | `1` ×576, `2` ×165, `4` ×152, `9` ×149, `5` ×37, `7` ×32, `3` ×27, `0` ×8, `10` ×2, `6` ×1 |
+
+`m_CustomRenderQueue` landing on `-1` for 990 of 1,149 and otherwise on the round numbers `2000`/`3000`
+(Unity's own public `Geometry`/`Transparent` queue bases) is corroboration independent of byte consumption:
+an offset error would produce arbitrary integers here, not a sentinel plus a small set of documented
+constants.
+
+### 7.18.3 The four oracles **[C]**
+
+**Oracle 1 — class agreement on every `m_TexEnvs` `PPtr`.** This is the same test §7.17.2 used to settle
+1-based indexing, and it is the strong one: nothing in the property map records what class the target ought
+to be, so a misaligned read produces references that do not land on a texture at all.
+
+Of **3,371** `m_TexEnvs` entries: **693** are the null reference, **2,544** are internal (`m_FileID == 0`),
+**134** are external and resolve through §7.17's table. **0 of 2,678** non-null references fail to resolve —
+no dangling `pathId`, no out-of-range external index.
+
+**2,668 of 2,678** resolve to `classId 28` (`Texture2D`). **The 10 that do not are not failures, and finding
+that out is the point of reporting them individually rather than as a residual.** The field is declared
+`PPtr<Texture>`, and `Texture` has several concrete subclasses:
+
+| Target `classId` | Count | Property name and owner (data literals) |
+|---|---|---|
+| `187` (`Texture2DArray`) | 8 | `_AtlasTex` and `_NormalTex` on `KerbinLocalSpaceUltraQuality - 1 Blend` … `- 4 Blend`, `sharedassets9.assets` |
+| `89` (`Cubemap`) | 1 | `_ReflectionTex` on `PoolWater`, `sharedassets9.assets` |
+| `84` (`RenderTexture`) | 1 | `_MainTex` on `kerbalAvatars`, `sharedassets0.assets` |
+
+Every one of the ten pairs a property name with exactly the texture class that name implies — a reflection
+sampler holding a cubemap, an atlas sampler holding a texture array, an avatar thumbnail holding a render
+target. That is a far stronger result than a clean 2,678-of-2,678 to a single class would have been, because
+it is a *semantic* agreement the layout could not have produced by luck. **So the oracle's real score is
+2,678 of 2,678 landing on a `Texture`-family class**, of which 2,668 are `Texture2D`. Consumers that assume
+`Texture2D` must handle the other three classes or skip them deliberately; a loader that hard-casts will
+break on the home body's four `Blend` materials, which §7.13.3 already identified as the ones bound to the
+8192×4096 index-and-blend map.
+
+The class-ID-to-name mapping for `187`/`89`/`84` is Unity's own public class-ID list, `[P]` in exactly the
+sense §4 marks that table — the *structural* finding (ten references land on three classes that are not 28,
+and each is confined to one property name) is `[C]` and independent of what those classes are called.
+
+**Oracle 2 — property names must be real and must recur.** §7.18.2's table: `_MainTex` ×807 across 16 files,
+`_Color` ×1,100 across 16 files, `_BumpMap` ×234 across 8 files, all at the same relative position inside the
+maps, with 0 of 26,648 names containing a non-ASCII byte. A single instance proves nothing (`05` §6); these
+are corpus-wide recurrences across unrelated containers.
+
+**Oracle 3 — the resolved textures must parse.** Feeding every distinct resolved `Texture2D` back through
+§7.3's layout: **900 of 900** parse without a structural error, and **0 of 900** carry an `m_TextureFormat`
+outside Unity's own enum. (Restricted to the facility cohort of §7.18.5: **178 of 178**, 0 outside the enum.)
+
+**Oracle 4 — exact byte consumption, as a histogram and not a tolerance.** Following `20` §2's treatment:
+for every `Material`, `diff = objEnd − parseEnd` where `objEnd` is the object table's own
+`byteOffset + byteSize` (§5).
+
+| `diff` | Count |
+|---|---|
+| **0** | **1,149** |
+
+One bucket. **1,149 of 1,149** materials consume their span exactly, with no slop bucket at all — not merely
+inside §5's ≤7-byte inter-object padding tolerance, which is not used here. Zero parse errors of any kind.
+
+### 7.18.4 The `20` §8 hazard, checked for deliberately rather than assumed away
+
+`20-unity-mesh-format.md` §8 is the cautionary precedent for this exact shape of work: a `m_CompressedMesh`
+layout that was **wrong by 20 bytes** consumed bytes exactly on 2,155 of 2,156 objects, because the region it
+got wrong was all zeros on every instance and therefore invisible to inspection *and* to the consumption
+oracle. `Material` has the same hazard shape — several of its sub-blocks are empty on almost every material —
+so the empty-block census was run explicitly:
+
+| Sub-block | Empty on | Exercised on |
+|---|---|---|
+| `m_ShaderKeywords` | 1,026 of 1,149 | **123** |
+| `m_StringTagMap` | 1,138 of 1,149 | **11** |
+| `m_DisabledShaderPasses` | 1,148 of 1,149 | **1** (in `resources.assets`) |
+| `m_TexEnvs` | 8 of 1,149 | **1,141** |
+| `m_Floats` | 195 of 1,149 | **954** |
+| `m_Colors` | 1 of 1,149 | **1,148** |
+
+**No sub-block is empty on every instance.** That is the material difference from `20` §8's situation: every
+variable-length block in §7.18.1 is populated somewhere in the corpus, so each one's *position* is pinned by
+at least one instance where getting it wrong would have derailed every subsequent read. The thinnest of them
+is `m_DisabledShaderPasses`, exercised on exactly **1 of 1,149** — that single material is what separates
+"this field exists here" from "this `int32` is a coincidental zero", and the claim would be `[H]` without it.
+
+**Two fields this corpus genuinely cannot confirm, stated rather than glossed:**
+
+1. **`m_DoubleSidedGI` is `false` on 1,149 of 1,149.** It sits in a run of `bool`s followed by `align to 4`:
+   after `m_LightmapFlags`, any of one, two, three or four `bool`s consumes the same four bytes once the
+   alignment is applied. The consumption oracle therefore **cannot** distinguish them, and only
+   `m_EnableInstancingVariants` varies (359 `true`) and so is pinned by its own values. `m_DoubleSidedGI` is
+   `[P]`: its presence and position are consistent with every byte in this corpus and with the public layout,
+   and nothing here falsifies a reading with a different bool count in that slot, because the padding absorbs
+   it. This is the same trap `20` §8 describes, caught here before publication rather than after. What would
+   settle it: a corpus containing a material with double-sided global illumination enabled — this one does not
+   have one. It does not affect a loader, since the four bytes are consumed either way and the value is
+   constant.
+2. **`m_StringTagMap`'s only key is `RenderType`, on 11 of 1,149.** The map's *layout* is exercised (11
+   instances, each a real key/value string pair), but its key space is not, so nothing is claimed about what
+   other tags a material may carry — `05` §6's "a constant is not a mask" applies to the value set, not to the
+   structure.
+
+Everything else in §7.18.1 is `[C]`: exercised, varying, and pinned by at least one of the four oracles.
+
+### 7.18.5 Where the facility materials' textures physically live **[C for the census; [P] for the cohort boundary]**
+
+This is part (c) of §8 item 19. §7.3/§7.4 already read all three storage mechanisms (inline pixel array,
+`.resS` stream, `.resource` stream) and §7.17 resolves cross-file references, so this is a census, not new
+format work — and `17` §6's correction is the precedent for measuring rather than assuming, since that
+assumption turned out wrong for 33 of 37 objects.
+
+**Corpus-wide first, so the facility numbers have a denominator.** All 1,149 materials, every `m_TexEnvs`
+reference resolving to a `Texture2D`: **2,668** references onto **900** distinct texture objects.
+
+| Storage mechanism | Distinct textures | Stored bytes | Resident bytes |
+|---|---|---|---|
+| `.resS` stream | **868 of 900** | 2,409,549,835 | 2,747,837,260 |
+| inline pixel array | **17 of 900** | 128,625,416 | 128,625,416 |
+| `.resource` stream | **0 of 900** | 0 | 0 |
+| empty (`0×0`, no pixels at all) | 15 of 900 | 0 | 60 |
+| **Total** | **900** | **2,538,175,251** (2,420.6 MiB) | **2,876,462,736** (2,743.2 MiB) |
+
+**`.resource` streaming is never used by a material-referenced texture**, corpus-wide — `0 of 900` — even
+though the corpus contains `.resource` files and §7.4 validated reads from them. The 15 `0×0` entries are real
+objects with no pixel data of their own.
+
+Top containers holding those textures (distinct textures / stored bytes / reference occurrences):
+`sharedassets9.assets` **507 / 1,304,888,040 / 2,080**; `sharedassets0.assets` **245 / 827,923,968 / 334**;
+`sharedassets2.assets` 31 / 269,189,835 / 61; `resources.assets` 42 / 38,483,568 / 66; `sharedassets4.assets`
+12 / 52,326,992 / 14; then eight more containers with 1–18 textures each.
+
+**The facility cohort.** Defined as every `Material` reachable from the ground-facility tier prefabs in
+`sharedassets9.assets` — roots matched by `17` §5.2's name pattern, descended through `Transform`
+(§7.9), renderer components collected from each node's `m_Component` list (§7.5), and each renderer's own
+bytes blind-scanned for a `PPtr` landing on a `classId 21` object. **The cohort boundary is `[P]`, not `[C]`,
+and deliberately so:** the blind scan is §7.15.3's known-weak technique and is used here only to bound a
+cohort, because `Renderer`'s `m_Materials` array is §8 item 19 part (b) and is not this section's to decode.
+Everything measured *about* the cohort's materials is `[C]` — those are read with §7.18.1's validated layout.
+Two honest notes on the boundary: the name pattern matches **34** `GameObject`s where `17` §5.2's
+scene-root enumeration finds **33** tier prefabs (the extra is `CrawlerwayLevel3`, which the tier arrays do
+not reach — `17` §5.1 records the `Crawlerway` sequence as `1, 2, 4`), and the walk reaches **615** renderer
+components against `17` §6's 616 `MeshFilter`s. Both differences widen or narrow the cohort by well under one
+percent and neither changes a storage conclusion below.
+
+| Facility cohort | Value |
+|---|---|
+| `Material` objects in the cohort | **197** |
+| `m_TexEnvs` references resolving to a `Texture2D` | **353** |
+| Distinct `Texture2D` objects referenced | **178** |
+| Of those, parsing under §7.3 / with a known `m_TextureFormat` | **178 of 178 / 178 of 178** |
+| `.resS`-streamed | **178 of 178** |
+| inline | **0 of 178** |
+| `.resource`-streamed | **0 of 178** |
+
+**Every facility texture is `.resS`-streamed. None is inline and none uses `.resource`** — so a loader for
+plan 036 needs exactly one of §7.4's three paths, and needs it for all 178.
+
+They live in **two** containers, which is the same loader-scope point `17` §6's correction made for geometry:
+
+| Container | Distinct textures | Stored bytes | Resident bytes | Reference occurrences |
+|---|---|---|---|---|
+| `sharedassets9.assets` | **171** | 182,595,700 | 457,269,768 | 344 |
+| `sharedassets0.assets` | **7** | 5,614,376 | 5,614,376 | 9 |
+
+Formats and dimensions:
+
+| `m_TextureFormat` | Count | Stored bytes | Resident bytes |
+|---|---|---|---|
+| `10` (`DXT1`) | 84 | 76,918,544 | 76,918,544 |
+| `12` (`DXT5`) | 66 | 102,150,656 | 102,150,656 |
+| `28` (`DXT1Crunched`) | **28** | 9,140,876 | **283,814,944** |
+
+Dimensions, over the 178: `1024×1024` ×87, `4096×4096` ×25, `2048×2048` ×23, `512×512` ×21, `256×256` ×11,
+`1024×512` ×7, and one each of `1024×128`, `512×1024`, `256×128`, `2048×1024`. Largest single texture:
+5,592,432 bytes stored, `2048×2048`, format `12`, in `sharedassets9.assets`.
+
+**The total the consumer asked for, and the distinction that makes the number usable:**
+
+- **Stored footprint: 188,210,076 bytes (179.5 MiB)** — the bytes actually occupying `.resS` on disk, i.e.
+  the sum of `StreamingInfo.size` over the 178 distinct textures (§7.3's field, validated in §7.4).
+- **Resident footprint: 462,884,144 bytes (441.4 MiB)** — the full mip chain at each texture's own block
+  size once uploaded.
+
+**Those two numbers differ by 2.5×, and the whole difference is the 28 crunched textures**, which expand from
+9,140,876 stored bytes to 283,814,944 resident. Crunch is a lossless layer *on top of* `DXT1` (§7.4 excludes
+crunched formats from its size-arithmetic check for exactly this reason: their stored size is not predictable
+from dimensions), so a loader that budgets from `StreamingInfo.size` will under-budget facility textures by
+275 MB. The non-crunched 150 textures have identical stored and resident sizes, which is itself a check on the
+arithmetic: the mip-chain computation reproduces the stored total exactly for both non-crunched formats,
+consistent with §7.4's per-object 2,045-of-2,045 result on the wider corpus.
+
+No pixel data was extracted, written, or quoted anywhere in producing this section — the probe reports counts,
+dimensions, formats and byte totals only (`CLAUDE.md` rule 6).
+
+### 7.18.6 What this does and does not unblock
+
+- **§8 item 19 part (a) is closed**, and §7.11's "not decoded here" is corrected in place.
+- **§8 item 19 part (c) is closed**: all 178 facility textures are `.resS`-streamed, in two containers, at a
+  441.4 MiB resident cost.
+- **Not unblocked: part (b).** Which of a renderer's materials paints which submesh still requires
+  `Renderer.m_Materials` as a decoded array. The cohort above was bounded by a blind scan precisely because
+  that decode is not this section's, and its `[P]` label should be removed only by that work, not by this.
+- **Not unblocked: `Shader`'s own layout** (§8 item 7) — and, as §8 item 19 already argues, it is not needed:
+  every value a material carries is now addressable by property name, which is the key the product's material
+  mapping uses.
+
+---
+
+## 7.19 `Renderer` / `MeshRenderer` field layout, `m_Materials` as a real array, and the material→submesh rule **[C]**
+
+This closes §8 item 19 part (b) and lifts §7.17.5's scope caveat.
+
+§7.12 found a `m_Materials`-looking `PPtr` at **offset 68** in a `MeshRenderer` by **blind offset scan**, on two
+bodies, and §7.17.5 states plainly that this is not a validated layout and is excluded from §7.17.2's 13,919
+`PPtr` denominator. That caveat was the right call and the reason this section exists: `17` §9 item 6 records a
+`PPtr`-shaped hit at the same offset in two files resolving to two unrelated objects, and §7.15.3 measures the
+false-positive floor that makes such a hit cheap. **The scan's offset turns out to be right and its reading
+turns out to be incomplete** — 68 is `m_Materials[0]`, not a lone pointer; the array's `int32` length sits at
+**64**, and **676 of 3,806** `MeshRenderer`s in this corpus carry more than one material, up to **27**. A loader
+built on the scanned reading would silently drop every material but the first on one renderer in six.
+
+**Provenance.** `Renderer` is a **Unity engine** class, so the field order below began as the public type-tree
+shape for `2019.4.18f1` (AssetRipper's `TypeTreeDumps`, a machine-generated archive of Unity's own struct
+layouts, exact version match) — the same starting-hypothesis category §7.3/§7.5/§7.9 and `16` §3.1 use, and
+nothing more than a hypothesis until this corpus confirms it. AssetRipper's own *source code* was deliberately
+not read (GPL-3.0 against the product repo's Apache-2.0). What the hypothesis got right and wrong is stated in
+§7.19.5.
+
+### 7.19.1 Layout **[C for the field positions and widths; [P]/[H] per field for the names, as marked]**
+
+`MeshRenderer` is `classId 23`. Offsets are from the object's own start (`dataOffset + byteOffset`, §5); "align"
+means advance to the next 4-byte boundary **relative to the object start**.
+
+```
++0    PPtr<GameObject>  m_GameObject                       12 bytes, §7.5's shape          [C]
++12   byte  m_Enabled, m_CastShadows, m_ReceiveShadows, m_DynamicOccludee,                 [P]
+      byte  m_MotionVectors, m_LightProbeUsage, m_ReflectionProbeUsage, m_RayTracingMode
+      align to 4 -- a no-op at this stride
++20   uint32  m_RenderingLayerMask                                                         [H] for the name
++24   int32   m_RendererPriority                                                           [H] for the name
++28   uint16  m_LightmapIndex ; uint16 m_LightmapIndexDynamic                              [P]
++32   Vector4f m_LightmapTilingOffset                      16 bytes                        [P]
++48   Vector4f m_LightmapTilingOffsetDynamic               16 bytes                        [P]
++64   int32   m_Materials.size                                                             [C]
++68   m_Materials.size x PPtr<Material>                    12 bytes each                   [C]
+      uint16  m_StaticBatchInfo.firstSubMesh                                               [C]
+      uint16  m_StaticBatchInfo.subMeshCount                                               [C]
+      PPtr<Transform>   m_StaticBatchRoot                  12 bytes                        [P]
+      PPtr<Transform>   m_ProbeAnchor                      12 bytes                        [P]
+      PPtr<GameObject>  m_LightProbeVolumeOverride         12 bytes                        [P]
+      int32   m_SortingLayerID ; int16 m_SortingLayer ; int16 m_SortingOrder                [P]
+      align to 4 -- a no-op
+      PPtr<Transform>   m_AdditionalVertexStreams          12 bytes  -- classId 23 only     [P]
+```
+
+Total size is therefore **`128 + 12 × m_Materials.size`** bytes for a `MeshRenderer`, which is the arithmetic the
+slop histogram in §7.19.4 tests.
+
+**Why the `align` after the flag bytes does not matter, and why that is worth saying.** Whether this Unity build
+serialises seven or eight bytes there, the align lands on +20 either way. So the offsets below it — including
+the +64/+68 pair everything else rests on — are insensitive to that one genuinely uncertain detail. A layout
+whose load-bearing offsets depend on an undecidable byte would not deserve `[C]`; this one does not.
+
+**Per-field confidence is not uniform, deliberately.** Exact consumption (§7.19.4) fixes every field's *position
+and width*; it says nothing about any field's *name or meaning*. Those are separated here:
+
+| Field | What this corpus actually shows | Label |
+|---|---|---|
+| `m_Materials.size` / `m_Materials[]` | proved three ways, §7.19.2–§7.19.4 | **[C]** |
+| `m_StaticBatchInfo` | content-proved on 51 of 3,806 renderers, §7.19.3 | **[C]** |
+| `m_LightmapIndex` | `65535` on **3,750 of 3,806**, values 0–4 on the other 56 — a "no lightmap" sentinel plus real lightmap indices in the scenes that have them, exactly the distribution the name predicts | **[P]** |
+| `m_RenderingLayerMask` | **`1` on 3,806 of 3,806** — invariant. `05` §6's "a constant is not a mask" applies with full force: nothing here tests what its bits select, and nothing may be claimed about them | **[H]** for the name |
+| `m_RendererPriority`, `m_SortingLayerID`, `m_SortingLayer`, `m_SortingOrder`, `m_StaticBatchRoot`, `m_ProbeAnchor`, `m_LightProbeVolumeOverride`, `m_AdditionalVertexStreams` | **zero / null on 3,806 of 3,806**. Their *combined width* is fixed by exact landing; their *internal order* is not tested by a single byte in this corpus | **[P]** for order, and see §7.19.4's zero-region warning |
+| the eight flag bytes | non-zero in **3,806 of 3,806** (never an all-zero region), so the region is exercised; but which byte is which is not separated by any measurement here | **[P]** |
+
+### 7.19.2 Oracle one — every entry resolves to a `Material` **[C]**
+
+Every `m_Materials` entry is resolved through §7.17's externals table where `m_FileID != 0`, 1-based per
+§7.17.2, and its target's `classId` read from that file's own type table.
+
+| Check, all 39 files | Result |
+|---|---|
+| `MeshRenderer` objects (`classId 23`) | **3,806** |
+| `m_Materials` entries total | **5,490** |
+| — null (`{0, 0}`) | 10 |
+| — in-file (`m_FileID == 0`) | 4,517 |
+| — cross-file (`m_FileID != 0`) | **963** |
+| Non-null entries resolving to a real object in the named file | **5,480 of 5,480** |
+| …of those, target `classId == 21` (`Material`) | **5,480 of 5,480** |
+
+Zero exceptions. This is the same falsification test §7.17.2 used for its own 13,919 denominator, and it is sharp
+for the same reason: nothing in the externals table records what class a reference *ought* to have, so 963
+cross-file references landing on `Material` in the right file is not something a wrong offset produces. **These
+5,480 references are now eligible to join §7.17.2's denominator**, which §7.17.5 excluded them from.
+
+**`SkinnedMeshRenderer` (`classId 137`) shares this prefix exactly**, and is measured separately: **8,507**
+objects, **8,507** `m_Materials` entries (every one of them carries exactly one material, `n = 1` on 8,507 of
+8,507), 66 null, **7,374 cross-file**, and **8,441 of 8,441** non-null entries resolve to `classId 21`. Seven
+thousand cross-file references landing on `Material` from a *different* class's objects is independent
+corroboration that the shared `Renderer` prefix is read correctly, not a `MeshRenderer`-specific coincidence.
+What §7.19 does **not** cover for `classId 137` is stated in §7.19.6.
+
+### 7.19.3 Oracle two — array length against the sibling mesh's submesh count, and the index→submesh rule **[C]**
+
+A renderer's `GameObject` also carries a `MeshFilter` (found through §7.5's `m_Component` list); that filter's
+`m_Mesh` has its own submesh count, readable per `20` §3. The two quantities are stored in **three different
+objects** and neither is computed from the other, so agreement between them is a real constraint.
+
+The naive form of the check — array length equals the mesh's total submesh count — gives **3,284 of 3,341**, and
+the 57 exceptions are not noise; they are the rule.
+
+**`m_StaticBatchInfo` is the index→submesh rule.** When `subMeshCount != 0`, the renderer draws only the window
+`[firstSubMesh, firstSubMesh + subMeshCount)` of a mesh shared with other renderers, and material index `i` maps
+to submesh `firstSubMesh + i`. Two falsifiable predictions follow, and both hold without exception:
+
+| Check | Result |
+|---|---|
+| Renderers with `m_StaticBatchInfo.subMeshCount != 0` | **51** |
+| — `m_Materials.size == subMeshCount` | **51 of 51** |
+| — `firstSubMesh + subMeshCount ≤ the mesh's own submesh count` | **51 of 51** |
+| Renderers with `subMeshCount == 0` | 3,290 |
+| — `m_Materials.size ==` the mesh's own total submesh count | **3,284 of 3,290** |
+
+**The rule, stated for an implementer.** Material index `i` binds to submesh `m_StaticBatchInfo.firstSubMesh + i`
+of the mesh named by the sibling `MeshFilter`'s `m_Mesh`. For an unbatched renderer `firstSubMesh` is 0 and this
+degenerates to the identity mapping index `i` → submesh `i`, which is what `20` §10's consumer needs.
+
+The 51 batched renderers are all in the four interior scenes `level12`, `level13`, `level15`, `level16` and
+`level17`, and every one of them points at that scene's **`pathId 1`** — one combined mesh per scene (31, 43, 3,
+39 and 3 submeshes respectively) with each node's renderer owning a contiguous slice of it. `level13`'s four
+hangar-door nodes take 5 submeshes each at `firstSubMesh` 33, 21, 16 and 28; `level16`'s main-structure node
+takes 13 starting at 12. Windows tile the mesh without any renderer's window running past its end. That is
+structural evidence for the reading, not merely arithmetic that fits: a wrong pair of `uint16`s at this offset
+would not produce 51 in-range, exactly-sized windows into five different meshes.
+
+**The six residual exceptions, reported individually per `05` §5** — all unbatched, all carrying **more**
+materials than the mesh has submeshes, none carrying fewer:
+
+| File | renderer `pathId` | node | materials | mesh submeshes |
+|---|---|---|---|---|
+| `sharedassets9.assets` | 12542 | `building4` | 7 | 6 |
+| `sharedassets9.assets` | 12594 | `building4` | 7 | 6 |
+| `sharedassets9.assets` | 12640 | `building4` | 7 | 6 |
+| `sharedassets9.assets` | 12965 | `RnD_ap_isle01_grp01` | 9 | 7 |
+| `sharedassets9.assets` | 13672 | `RnD_ap_isle02_grp01` | 9 | 7 |
+| `sharedassets9.assets` | 13362 | `AO_grp_4` | 2 | 1 |
+
+These are **not** a decode failure. All of their materials resolve to real `Material` objects (they are inside
+the 5,480 of 5,480 above) and all six objects consume their bytes exactly, so the array length is being read
+correctly; the data genuinely stores more materials than there are submeshes to put them on. Three of the six
+are the same node duplicated across three facility tier prefabs. **What the surplus materials do is a renderer
+behaviour question, not a data question**, and this document does not answer it: `[H]`, settleable only by
+behavioural observation (`11`), not by more bytes. What *is* safe for an implementer, and is all the consumer
+needs: **submesh `j` takes material `firstSubMesh + j` where that index exists**, and the surplus entries beyond
+the last submesh have no submesh to bind to. "Fewer materials than submeshes" does not occur anywhere in this
+corpus outside the static-batch window rule — **0 of 3,341** — so the opposite failure mode (an unpainted
+submesh) need not be handled.
+
+**Cases the joint check cannot reach, all accounted for, none dropped:**
+
+| Disposition | Count | Explanation |
+|---|---|---|
+| Owner has no `MeshFilter` sibling | **431** | 430 of them own a `classId 102` component instead (`TextMesh` by Unity's public Class ID Reference, `[P]` for the name) — a class that supplies its own geometry, so no `MeshFilter` is expected. All 430 are in `level4` and are credit-roll nodes (`"Beatriz Pineda"`, `"Names"`, `"Title (2)"`). The **1** remainder is `level4`'s `frame_lead`, a `Transform` + `MeshRenderer` node with neither a `MeshFilter` nor a `TextMesh` — it has nothing to draw. Recorded as observed, not explained further |
+| `MeshFilter`'s `m_Mesh` is the null reference | **34** | the same null-`m_Mesh` construct `17` §6 already counts (1 of its 616) |
+| Owner `GameObject` unresolvable | **0** | |
+| **Total** | **3,341 + 431 + 34 = 3,806** | every `MeshRenderer` in the corpus accounted for |
+
+### 7.19.4 Oracle three — exact byte consumption, and an explicit warning about the zero region **[C]**
+
+| Check, all 39 files | Result |
+|---|---|
+| `MeshRenderer` objects parsing without a structural decode error | **3,806 of 3,806** |
+| `objEnd − parseEnd` histogram | **a single bucket at 0, 3,806 of 3,806** — no tolerance |
+
+Exact, not merely within §5's 7-byte inter-object padding tolerance — the same standard §7.5 reached for
+`GameObject` and `20` §2 for `Mesh`. The test is sharp because the object ends immediately after a variable-length
+array: a wrong `m_Materials.size` offset, or a wrong tail width, would have to land on a plausible count *and*
+finish on the byte boundary, on every one of 3,806 objects with counts ranging from 1 to 27.
+
+**The zero-region warning, stated explicitly because `20` §8 is the precedent for exactly this trap.** That
+section records a layout that consumed bytes exactly on 2,155 of 2,156 objects while being wrong by 20 bytes,
+undetectably, *because the region it got wrong was all zeros*. The same hazard exists here and is measured:
+
+| Region | Non-zero on |
+|---|---|
+| the eight flag bytes at +12 | **3,806 of 3,806** |
+| `m_LightmapTilingOffset` + `…Dynamic`, 32 bytes at +32 | **3,806 of 3,806** |
+| the whole 60-byte tail after `m_Materials` | **51 of 3,806** |
+
+The first two regions are exercised on every object, so a mis-sized field inside them would have shifted
+`m_Materials` and destroyed §7.19.2's 5,480 of 5,480. The tail is the dangerous one, and the honest statement is:
+**its first four bytes are content-proved** — those are `m_StaticBatchInfo`, non-zero on exactly the 51 batched
+renderers and validated by §7.19.3's window checks — while **the remaining 56 bytes are zero on 3,806 of 3,806**.
+What that proves: their combined width is 56 bytes, because exact landing at the object end would fail otherwise.
+What it does **not** prove: the order of `m_StaticBatchRoot` / `m_ProbeAnchor` / `m_LightProbeVolumeOverride` /
+the sorting fields / `m_AdditionalVertexStreams` within those 56 bytes. Permuting them would be undetectable
+here, which is why they carry `[P]` in §7.19.1 and not `[C]`. A loader can safely skip 56 bytes; it may not
+safely assume it knows which of those five fields is which.
+
+### 7.19.5 Corpus validation, the facility cohort separately, and what the starting hypothesis got wrong
+
+**The facility cohort** — the 33 tier prefabs `17` §5.2 closes on, walked the same way:
+
+| Check, 33 tier prefabs in `sharedassets9.assets`, 1,556 descendant nodes | Result |
+|---|---|
+| `MeshRenderer` objects | **603** (reproducing `17` §8.3 exactly) |
+| Parse lands exactly on the object's own end | **603 of 603**, single slop bucket at 0 |
+| `m_Materials` entries | **1,283** (1,234 in-file, **49 cross-file**, 0 null) |
+| Entries resolving to `classId 21` | **1,283 of 1,283** |
+| Array length equals the sibling mesh's submesh count | **599 of 602** |
+| Static-batched renderers in this cohort | **0** — the facility prefabs use no static batching |
+| Exceptions | the 3 surplus-material rows from §7.19.3's table |
+| Renderers whose mesh is the null reference | 1 — `17` §6's single null `m_Mesh` |
+
+**The consumer's stated case closes exactly.** `20` §10 lists `VAB_lev1` at **27** submeshes and `VAB_lev3` at
+**17**. Their renderers carry **27** and **17** materials respectively — the two largest material arrays in the
+whole corpus, landing on the two meshes the consumer named, by a path that knows nothing about either name.
+
+**What the starting hypothesis got right and wrong.** Right: the field order, every field width, and the position
+of `m_Materials` at +64/+68 — which also independently re-derives §7.12's blind-scan offset of 68 from a validated
+layout rather than from a scan, and is the agreement between two independent methods this section rests on.
+Wrong, or rather *absent from it*: the type tree describes `m_StaticBatchInfo` as two `uint16`s and says nothing
+about what they are for. **The index→submesh window rule in §7.19.3 is derived here, from this corpus**, by
+noticing that the 51 renderers where the naive cardinality check fails are exactly the 51 where those two
+`uint16`s are non-zero, and that they then tile a shared mesh without overlap. A reading taken from the type tree
+alone would have recorded 51 unexplained cardinality anomalies and stopped.
+
+The methodological point is the mirror image of §7.17.6's. There, reference *concentration* was over-read.
+Here, a set of 51 apparent anomalies was the evidence for a rule, and the temptation `05` §4 warns against —
+treating 3,284 of 3,341 as "right with exceptions" — would have lost it. **The residue was the finding.**
+
+### 7.19.6 What this section does not cover
+
+- ~~`SkinnedMeshRenderer` (`classId 137`), beyond the shared prefix.~~ **Closed — see §7.19.9.** The bone/
+  blend-shape/bounds tail this bullet used to describe as undecoded is now specified: `m_Mesh` reaches a real
+  `Mesh` on 8,507 of 8,507, and the whole object consumes its bytes exactly on 8,507 of 8,507.
+- **The material→submesh rule for `classId 137`** still has nothing to test: `m_Mesh` is now reachable
+  (§7.19.9), but `m_Materials.size` is 1 on 8,507 of 8,507, so no multi-submesh case exists in this corpus even
+  though the mesh behind it is no longer hidden.
+- **What a surplus material does**, §7.19.3's six rows: `[H]`, and a behavioural-observation question (`11`).
+- **The internal order of the 56 all-zero tail bytes**, §7.19.4.
+- **`m_RenderingLayerMask`'s bit meanings**, invariant at `1` across the corpus, per `05` §6.
+- **Material *appearance*** — `m_SavedProperties`, §8 item 19 part (a). This section makes a renderer's materials
+  reachable as a validated array; it does not make them readable.
+
+### 7.19.7 Tooling
+
+`assetprobe` modes `renderer`, `rendererksc`, `rendererhex` (`format-docs/assetprobe/Renderer.cs`):
+
+```
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> renderer 23
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> renderer 137
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> rendererksc sharedassets9.assets
+```
+
+`renderer <classId>` runs all three oracles over the whole corpus and prints the slop histogram, the zero-region
+census, the `m_Materials.size` histogram, the `m_StaticBatchInfo` distribution, and **every** cardinality
+exception individually. `rendererksc` restricts the same analysis to the 33 tier prefabs and additionally prints
+the `MeshFilter`/`MeshRenderer` accounting of §7.19.8 node by node. `rendererhex` dumps one renderer's raw bytes
+with the parse overlaid, for inspecting a disagreement.
+
+### 7.19.8 The 616 / 603 accounting, closed **[C]**
+
+`17` §8.3 counts **616** `MeshFilter` and **603** `MeshRenderer` components across the 33 tier prefabs. Thirteen
+nodes therefore have one and not the other, and `05`'s rule is to account for the residue rather than drop it.
+
+| Check, 33 tier prefabs, 1,556 descendant nodes | Result |
+|---|---|
+| `MeshFilter` (`classId 33`) | **616** |
+| `MeshRenderer` (`classId 23`) | **603** |
+| Nodes carrying **both** | **603** |
+| Nodes with a `MeshFilter` and **no** `MeshRenderer` | **13** |
+| Nodes with a `MeshRenderer` and **no** `MeshFilter` | **0** |
+| `616 − 603 = 13`, and `13 − 0 = 13` | consistent |
+
+**All 13 individually, and the explanation is mundane.** Every one is a geometry node that exists to be collided
+with or driven by script, never drawn — it carries a collider or an effect component in place of a renderer:
+
+| Node name | `GameObject` `pathId` | Layer | Components besides `Transform` + `MeshFilter` |
+|---|---|---|---|
+| `collider` | 4843 | 15 | `MeshCollider` |
+| `LP_main` | 6129 | 15 | `MeshCollider`, `MonoBehaviour` |
+| `model_control_exterior_ground_collider_v44` | 2628 | 15 | `MeshCollider` |
+| `model_crew_exterior_ground_collider_v44` | 2718 | 15 | `MeshCollider` |
+| `model_launchpad_ground_collider_v46` | 5994 | 15 | `MeshCollider` |
+| `model_sph_exterior_ground_collider_v46` | 2682 | 15 | `MeshCollider` |
+| `model_tracking_exterior_ground_collider_v44` | 3343 | 15 | `MeshCollider` |
+| `model_vab_exterior_crawlerway_collider_v46` | 2611 | 15 | `MeshCollider` |
+| `model_vab_exterior_ground_collider_v44` | 5745 | 15 | `MeshCollider` |
+| `OxygenTank` | 3926 | 15 | `CapsuleCollider` |
+| `OxygenTank` | 5453 | 15 | `CapsuleCollider` |
+| `OxygenTank` | 6080 | 15 | `CapsuleCollider`, `MonoBehaviour` ×2 |
+| `PadFXReceiver` | 6082 | 30 | `MonoBehaviour` ×2, `BoxCollider` |
+
+Eight of the thirteen carry a `MeshCollider` and nothing else, and seven of those say so in their own name
+(`*_collider_v4N`); the eighth is a bare `collider`. A ninth, `LP_main`, carries a `MeshCollider` plus one
+script. Three are `OxygenTank`, the same prop in three tier prefabs, with a primitive
+`CapsuleCollider` standing in for its silhouette. The last, `PadFXReceiver`, sits alone on layer 30 (every other
+one is on layer 15) with a `BoxCollider` and two scripts: a trigger volume for launch effects. All 13 are
+`m_IsActive == true`, so "disabled node" is *not* the explanation — the explanation is that a mesh in this
+corpus can be present for physics without being present for rendering.
+
+**Consequence for a loader, which is the practical half:** iterate renderers, not mesh filters. A loader that
+walks `MeshFilter`s and draws each one draws 13 collision proxies as visible geometry — including the large
+ground slabs under the buildings. `17` §6's 616-mesh accounting is the *geometry* inventory; **603** is the
+*drawable* inventory, and §7.19.3's rule binds materials only to the latter.
+
+### 7.19.9 `SkinnedMeshRenderer`'s own tail: `m_Mesh`, bones, blend shapes, bounds **[C]**
+
+§7.19.6 left `classId 137` decoded only through `m_Materials`, with the remainder described as an undecoded
+"bone/blend-shape/bounds tail" of measured but unexplained length — 80 to 524 bytes across 15 slop buckets.
+This closes it. Consumer: `036c-facility-catalogue.md`, which counts the 12 facility `SkinnedMeshRenderer`s as
+a named gap ("an extractor that reads only `MeshFilter` silently ships buildings with pieces missing and no
+diagnostic").
+
+**Layout, from the shared-prefix end (`ParseEnd` of §7.19.1's `Renderer` parse) to the object's own end:**
+
+```
+int32   m_Quality
+bool    m_UpdateWhenOffscreen
+bool    m_SkinnedMotionVectors
+        align to 4
+PPtr<Mesh>              m_Mesh                                   12
+vector<PPtr<Transform>> m_Bones            4 + n × 12
+vector<float>           m_BlendShapeWeights 4 + n × 4
+PPtr<Transform>         m_RootBone                                12
+AABB m_AABB { Vector3f m_Center; Vector3f m_Extent; }             24
+bool    m_DirtyAABB
+        align to 4
+```
+
+Provenance is the same category as `Renderer.cs` and `Transform.cs`: the public Unity engine type tree
+(AssetRipper/TypeTreeDumps, exact version match), not decompiled game code, treated as a starting hypothesis
+until the corpus confirms it.
+
+**The hand check that made this worth testing, before writing a parser for it.** §7.19.6's own 15 slop values
+— 80, 92, 116, 200, 212, 224, 236, 248, 284, 296, 332, 344, 356, 488, 524 — are *all* congruent to 68 modulo
+12. The layout above totals exactly 68 bytes when `m_Bones` and `m_BlendShapeWeights` are both empty
+(4+1+1+2 pad+12+4+4+12+24+1+3 pad = 68), so "68 plus some number of extra 12-byte bone entries, zero
+blend shapes" already explains every one of the 15 distinct totals with bone counts 1, 2, 4, 11, 12, 13, 14,
+15, 18, 19, 22, 23, 24, 35, 38 — no free parameter, no case left over. That is what made the layout worth
+implementing rather than one of several equally-plausible guesses.
+
+**Corpus result, all 39 files, 8,507 `SkinnedMeshRenderer` objects:**
+
+| Check | Result |
+|---|---|
+| Shared `Renderer` prefix parses (§7.19.1) | 8,507 of 8,507 |
+| This tail parses structurally | 8,507 of 8,507 |
+| Exact byte consumption, `objEnd − parseEnd` | **a single bucket at 0, 8,507 of 8,507** |
+| `m_Mesh` resolves to a real object | 8,507 of 8,507 |
+| — target `classId == 43` (`Mesh`) | **8,507 of 8,507** |
+| `m_Bones` entries (28,861 total) resolve to a real object | 28,861 of 28,861 |
+| — target `classId == 4` or `224` (`Transform`) | **28,861 of 28,861** |
+| `m_RootBone` resolves to a real object | 8,507 of 8,507 (never null) |
+| — target `classId == 4` or `224` (`Transform`) | **8,507 of 8,507** |
+| `m_BlendShapeWeights` entries, corpus-wide | **0** — the field exists but is never populated here |
+| `m_AABB.m_Center`/`m_Extent`, all finite | 8,507 of 8,507 |
+| `m_AABB.m_Extent`, all components ≥ 0 | 8,507 of 8,507 |
+| `m_DirtyAABB` true | **0 of 8,507** — always clean |
+
+Zero exceptions on every check. The exact-consumption result is the strong one, for the reason §7.19.4 already
+established for `MeshRenderer`: a wrong bone-array offset would have to land on a plausible count **and**
+finish on the object's own byte boundary, across 8,507 objects whose bone counts range from 1 to 38 — and it
+does, on all of them. `m_Mesh` and every `m_Bones`/`m_RootBone` entry landing on the *correct class* the same
+number of times independently corroborates the field positions; a misaligned read produces references that do
+not resolve to the classes this layout predicts, exactly as §7.17.2 and §7.19.2 used the same argument for
+their own denominators.
+
+**The facility cohort, specifically — `17` §8.3's 12 `SkinnedMeshRenderer`s:**
+
+| Node | Bones | Mesh |
+|---|---|---|
+| 8 nodes | 15 | `Flag` |
+| 3 nodes | 2 | `Rope` |
+| (one further `Rope` node, 12th of 12) | 2 | `Rope` |
+
+All 12 reproduce §7.19.5's own cohort-restriction technique, all 12 parse at zero slop, all 12 `m_Mesh`
+references resolve to `Mesh`, and all 128 `m_Bones` entries plus 12 `m_RootBone` references resolve to
+`Transform`. **This closes the gap 036c named**: a facility extractor can now reach these 12 meshes'
+geometry through `m_Mesh` exactly as it reaches every `MeshFilter`-based mesh, and can build a bind-pose
+skeleton from `m_Bones` + `m_RootBone` — which is as far as decision 8 (`036-facility-geometry.md`) commits
+to for skinned content in this feature; posing from bind pose to an animated pose is unaffected by this
+result, because it is a question about `Animator`/`Animation` state, not about locating the mesh.
+
+**What this still does not cover, and why it does not need to.** `m_BlendShapeWeights`'s *element* layout —
+whether it would be indices, deltas, or something else if populated — is untested, because it is empty
+corpus-wide; nothing here can distinguish an empty `vector<float>` from an empty `vector<anything-4-bytes>`.
+Since the count is 0 on 8,507 of 8,507, a loader needs only the count field to know there is nothing to read,
+which is exactly what decision 8 requires and no more. `m_DirtyAABB`'s only observed value is `false`, so its
+meaning as a "recompute me" flag is `[P]`, not `[C]` — a single constant is not a test of what a bit means
+(`05` §6), consistent with `m_RenderingLayerMask`'s `[H]` treatment in §7.19.1.
+
+**Tooling.** `assetprobe` modes `skinnedtail`, `skinnedtailksc`, `skinnedtailhex`
+(`docs/assetprobe/SkinnedMeshRenderer.cs`):
+
+```
+dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtail
+dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtailksc sharedassets9.assets
+dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtailhex sharedassets9.assets 17846
+```
+
+`skinnedtail` runs the whole-corpus checks above. `skinnedtailksc` restricts them to the 33 tier prefabs'
+descendant cohort (the same scene-root walk `rendererksc` uses) and lists each of the 12 skinned nodes with
+its bone count and resolved mesh name. `skinnedtailhex` dumps one object's raw bytes with both the shared
+`Renderer` prefix and this tail's parse overlaid, for inspecting a disagreement by hand.
+
+---
+
 ## 8. Not yet decoded
 
 0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's
@@ -1802,6 +2543,80 @@ characterising it.
     a pure structural cross-check — the same oracle method §3.1/§4.2 of `17-ksc-facility-data.md` used for
     the launch-site coordinates — and needs no behavioural observation, no community/modding knowledge, and
     no code of any kind, only the two datasets this project has already independently produced.
+19. **How a `Material`'s appearance is stored — `m_SavedProperties` — and how a `Renderer` binds materials
+    to submeshes.** **Closed in full: parts (a) and (c) by §7.18, part (b) by §7.19.** Requested by the product repo's `docs/plans/036e-facility-materials.md`: plan 036 can now
+    read the ground facilities' *geometry* (`20-unity-mesh-format.md`, zero anomalies on 2,156 of 2,156) and
+    place it (`17` §5), but the buildings come out untextured, and the blocker is entirely inside this
+    document's two acknowledged gaps. Three parts, in the order they unblock each other:
+
+    **(a) `Material.m_SavedProperties`.** ~~Open.~~ **Closed — §7.18.1/§7.18.2.** The whole region is
+    specified and validated on all **1,149** `Material` objects in the corpus: exact byte consumption as a
+    single-bucket slop histogram (**1,149 of 1,149** at `diff = 0`, no tolerance), class agreement on
+    **2,678 of 2,678** non-null `m_TexEnvs` references (2,668 `Texture2D`, plus 10 that land on
+    `Texture2DArray`/`Cubemap`/`RenderTexture` under property names that imply exactly those classes — the
+    field is `PPtr<Texture>`, §7.18.3), property-name recurrence (`_MainTex` ×807 in 16 files, `_Color`
+    ×1,100 in 16 files, 0 of 26,648 names non-ASCII), and **900 of 900** resolved textures re-parsing under
+    §7.3. Two fields are held at `[P]` rather than promoted, with the reason stated: `m_DoubleSidedGI` is
+    `false` on 1,149 of 1,149 and sits inside an alignment run that hides its byte count — the `20` §8 trap,
+    named at §7.18.4 rather than glossed. The original statement of the task follows.
+
+    §7.11 decodes `Material` as far as `m_Name` and `PPtr<Shader>` and
+    then says *"`m_ShaderKeywords`, `m_LightmapFlags`, …, `m_SavedProperties` follow — not decoded here."*
+    That trailing region is where the texture references, colours and floats live, so without it a material is
+    a name and a pointer. Needed: the fields between `m_Shader` and `m_SavedProperties`; the
+    `m_TexEnvs` / `m_Floats` / `m_Colors` vector layouts and their per-entry shape (property name plus
+    value); and corpus-wide validation. **An oracle is already available and is the same one §7.17.2 used:**
+    every `m_TexEnvs` entry's `PPtr` must resolve, through §7.17's now-decoded externals table, to a
+    `classId 28` (`Texture2D`) object — a misaligned read produces references that do not resolve to textures.
+    Two further checks come free: property names must recur across unrelated materials at the same relative
+    position (§7.11 already observed `_MainTex` and `Sprite Texture` sitting in shader property data), and
+    exact byte consumption of the whole `Material` object against the object table's `byteSize`, with a slop
+    histogram rather than a tolerance — §7.3's `Texture2D` treatment is the model.
+
+    **(b) `Renderer`'s field layout, hence `m_Materials` as a real array.** ~~Open.~~ **Closed — §7.19.**
+    `MeshRenderer` (`classId 23`) is specified at `128 + 12n` bytes, parsing **3,806 of 3,806** objects with the
+    slop histogram a single bucket at zero, and **5,480 of 5,480** non-null `m_Materials` entries resolving to
+    `classId 21`. The index→submesh rule is `m_StaticBatchInfo.firstSubMesh + i` (identity when unbatched),
+    which is also what explains the 51 renderers carrying *fewer* materials than their mesh has submeshes:
+    they are statically batched into a shared per-scene mesh and use a window into it — **51 of 51** satisfy
+    both halves of that rule. §7.12's blind-scan offset 68 is **confirmed but was incomplete**: it read
+    `m_Materials[0]` as a lone pointer, where **676 of 3,806** renderers carry more than one, up to 27.
+    §7.19.8 closes `17` §8.3's **616 / 603** discrepancy: all 13 are `MeshFilter`-without-`MeshRenderer`
+    (zero the reverse), every one an active collision or FX node. The original text of this request follows.
+
+    §7.17.5's scope caveat is explicit
+    that `Renderer`'s own layout is not decoded, that the `m_Materials` `PPtr` was located by §7.12's **blind
+    offset scan** (offset 68 in the `MeshRenderer`, two bodies tested), and that it is therefore *not* part of
+    §7.17.2's validated 13,919 denominator. One scanned `PPtr` is not a `vector<PPtr<Material>>`, and the
+    consumer needs the array: `20` §10 records facility meshes with **27 submeshes**, so up to 27 materials
+    per renderer. Needed: the layout up to and including `m_Materials`, the array's length encoding, and **the
+    rule that maps a material index to a submesh index** — without it, per-submesh assignment is a guess. Note
+    §7.15.3's measured false-positive floor for blind scans, and `17` §9 item 6 (the same offset producing two
+    unrelated objects in two files), as the reasons a scan alone is not evidence here. The validation is a joint
+    constraint: the array length must be consistent with the sibling `MeshFilter`'s mesh's own submesh count,
+    and every entry must resolve to `classId 21`.
+
+    **(c) Where facility material textures physically live.** ~~Open.~~ **Closed — §7.18.5.** All **178**
+    distinct textures the 197 facility-cohort materials reference are **`.resS`-streamed: 178 of 178**, with
+    **0 inline and 0 `.resource`** — corpus-wide the split is 868 `.resS` / 17 inline / 0 `.resource` / 15
+    empty, over 900 distinct textures. They sit in **two** containers (`sharedassets9.assets` 171,
+    `sharedassets0.assets` 7), the same loader-scope point `17` §6's correction made for geometry. Formats:
+    `DXT1` ×84, `DXT5` ×66, `DXT1Crunched` ×28. **Byte footprint, the number the consumer asked for: 179.5
+    MiB stored, 441.4 MiB resident** — the 2.5× gap is entirely the 28 crunched textures, so budgeting from
+    `StreamingInfo.size` under-counts by 275 MB. The original statement of the task follows.
+
+    §7.3/§7.4 already read `Texture2D` inline,
+    `.resS`-streamed and `.resource`-streamed, and §7.17 now resolves cross-file references — so the question
+    is only which of those three each facility material's textures use, and in which containers. `17` §6's
+    correction is the precedent for why this is worth measuring rather than assuming: it turned 4 supposed
+    engine-builtin primitives into 33 authored meshes in a different file.
+
+    **What is *not* needed, which removes the hard item from the critical path:** `Shader`'s own on-disk layout
+    (item 7). The product maps every material onto Unity's Standard shader **by property name**
+    (`unity/Assets/Periapsis/Scripts/MaterialBuilder.cs`), so shader *identity* can stay undecoded
+    indefinitely. Item 7 remains genuinely hard and remains open on its own merits; it is simply not a
+    prerequisite for textured buildings, and §7.11's own note that *"`pathId`-level shader identity may be
+    sufficient for most purposes"* turns out to be right for this consumer.
 
 ---
 
@@ -1892,6 +2707,26 @@ characterising it.
 | The 37 external facility meshes: distinct targets / all `classId == 43` | 8 / **8 of 8** |
 | Of the 37: engine-builtin primitives vs. ordinary shipped meshes | **4 vs. 33** (refutes `17` §6's `[P]`) |
 | Distinct external `Mesh` bytes referenced by the tier prefabs | 364,324 (329,876 from `sharedassets0.assets`, 34,448 builtin) |
+| `Material` objects, whole corpus: structural parse / exact byte consumption (`diff = 0`, single bucket) | **1,149 / 1,149**, zero slop |
+| `m_TexEnvs` entries: total / null / internal / external | 3,371 / 693 / 2,544 / 134 |
+| Non-null `m_TexEnvs` refs resolving at all / to a `Texture`-family class / specifically to `Texture2D` | **2,678 / 2,678 / 2,668** of 2,678 |
+| The 10 non-`Texture2D` targets, by class and property name | `Texture2DArray` ×8 (`_AtlasTex`/`_NormalTex`), `Cubemap` ×1 (`_ReflectionTex`), `RenderTexture` ×1 (`_MainTex`) |
+| Distinct property names: `m_TexEnvs` / `m_Floats` / `m_Colors` | 76 / 365 / 99, over 3,371 / 18,344 / 4,933 occurrences |
+| Property names containing a non-ASCII byte | **0 of 26,648** |
+| Most-recurring texture / colour property name | `_MainTex` ×807 in 16 files / `_Color` ×1,100 in 16 files |
+| `m_TexEnvs` scale/offset pairs: identity `(1,1)/(0,0)` vs. distinct pairs overall | 3,047 of 3,371; 69 distinct |
+| `m_CustomRenderQueue` `-1` sentinel / distinct values | 990 of 1,149 / 11 |
+| Sub-blocks empty on **every** instance (the `20` §8 hazard) | **0 of 6** — thinnest is `m_DisabledShaderPasses`, exercised on 1 of 1,149 |
+| `m_DoubleSidedGI` distinct values (why it stays `[P]`) | 1 (`false`, 1,149 of 1,149) |
+| Material-referenced textures, whole corpus: distinct / re-parse under §7.3 / unknown format | **900 / 900 of 900 / 0** |
+| Storage split over those 900: `.resS` / inline / `.resource` / empty | **868 / 17 / 0 / 15** |
+| Whole-corpus material-texture footprint: stored / resident | 2,538,175,251 (2,420.6 MiB) / 2,876,462,736 (2,743.2 MiB) |
+| Facility cohort: materials / texture refs / distinct textures | 197 / 353 / **178** |
+| Facility textures `.resS`-streamed / inline / `.resource` | **178 of 178 / 0 / 0** |
+| Facility textures by container | `sharedassets9.assets` 171, `sharedassets0.assets` 7 |
+| Facility texture formats | `DXT1` ×84, `DXT5` ×66, `DXT1Crunched` ×28 |
+| **Facility texture footprint: stored / resident** | **188,210,076 (179.5 MiB) / 462,884,144 (441.4 MiB)** |
+| Of that gap, the share contributed by the 28 crunched textures | 9,140,876 stored → 283,814,944 resident (all of it) |
 
 ---
 
@@ -1921,6 +2756,8 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resolveshader
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> shadertally
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scaledspacechain <scriptId-hex>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> matprops [filename]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> mattex [facility [container]]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> dxtpeek <filename> <texture-name> [sampleBlocks]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> customtable <scriptId-hex> [labelDepth] [maxOffset]
@@ -1956,6 +2793,19 @@ deduplicated with occurrence counts, and is what produced §7.17.7's 128-of-128 
 the scene-root subtrees matching a name regex and re-runs `17` §6's `MeshFilter` accounting with the externals
 resolved — it exists rather than extending `facilitytally` because that mode reports the *disposition* of an
 unresolved `m_Mesh` but cannot name it, which is exactly the gap §7.17.6 closes.
+
+The §7.18 modes, and why they are two modes rather than one: `matprops` runs the whole of §7.18.1–§7.18.4 in
+one pass — the slop histogram with **every** bucket printed rather than a pass/fail count (`20` §2's
+treatment), the empty-sub-block census that is the only way to see the `20` §8 hazard, the property-name
+recurrence tallies with per-name file counts, and the class-agreement oracle, which prints each non-`Texture2D`
+target **individually with its property name and owning material** so a reader can judge whether "not class
+28" means a misread or a `Texture` subclass — reporting those ten as a bare residual would have hidden the
+section's strongest evidence. `mattex` is separate because it is a *census*, not a validation: it resolves
+each `m_TexEnvs` reference through §7.17, classifies the target under §7.3/§7.4, and reports storage
+mechanism, container, format, dimensions and both byte totals, with `facility` restricting the scope to the
+tier-prefab cohort. It reports **stored and resident bytes separately** rather than one "size", because for
+the crunched formats those differ by 31× and a loader budgeting from the wrong one is wrong by 275 MB on the
+facility cohort alone. Neither mode writes a byte of pixel data anywhere.
 
 The §7.13–§7.15 modes, and why each exists rather than extending an older one:
 

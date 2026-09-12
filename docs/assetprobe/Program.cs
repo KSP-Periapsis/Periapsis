@@ -147,6 +147,9 @@ static class Program
         if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }
         if (mode == "materialdebug") { MaterialMode.Debug(files, args.Length > 2 ? int.Parse(args[2]) : 10); return; }
         if (mode == "scaledspacechain") { MaterialMode.ResolveScaledSpaceChain(files, args[2]); return; }
+        // doc 14 SS7.18: m_SavedProperties layout validation, and the texture-location census it enables.
+        if (mode == "matprops") { MaterialSavedMode.Props(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "mattex") { MaterialSavedMode.TexCensus(files, args.Length > 2 && args[2] == "facility", args.Length > 3 ? args[3] : "sharedassets9.assets"); return; }
         if (mode == "dxtpeek")
         {
             DxtPeek.PeekTexture(target, args[2], args[3], args.Length > 4 ? int.Parse(args[4]) : 8);
@@ -204,6 +207,12 @@ static class Program
         if (mode == "extlookup") { ExternalsMode.Lookup(files, args[2], int.Parse(args[3]), args[4].Split(',').Select(long.Parse)); return; }
         if (mode == "extrefs") { ExternalsMode.Refs(files, args.Length > 2 ? int.Parse(args[2]) : 0, args.Length > 3 ? args[3] : null); return; }
         if (mode == "extmesh") { ExternalsMode.MeshRefs(files, args[2], args[3]); return; }
+        if (mode == "renderer") { RendererMode.Run(files, args.Length > 2 ? int.Parse(args[2]) : 23); return; }
+        if (mode == "rendererksc") { RendererMode.Ksc(files, args[2], args.Length > 3 ? args[3] : "(Level[0-9]+$|_lvl[0-9]+$)"); return; }
+        if (mode == "rendererhex") { RendererMode.Hex(files, args[2], long.Parse(args[3])); return; }
+        if (mode == "skinnedtail") { SkinnedTailMode.Run(files); return; }
+        if (mode == "skinnedtailksc") { SkinnedTailMode.Ksc(files, args[2], args.Length > 3 ? args[3] : "(Level[0-9]+$|_lvl[0-9]+$)"); return; }
+        if (mode == "skinnedtailhex") { SkinnedTailMode.Hex(files, args[2], long.Parse(args[3])); return; }
         if (mode == "scanpptrpath")
         {
             int cid = int.Parse(args[2]);

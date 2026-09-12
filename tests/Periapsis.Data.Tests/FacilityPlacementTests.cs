@@ -1,0 +1,79 @@
+using Periapsis.Data.Scene;
+
+namespace Periapsis.Data.Tests;
+
+/// <summary>
+/// Tests for the static object placement and named location readers (docs/17 §2.3, §3.1).
+/// </summary>
+public class FacilityPlacementTests
+{
+    [Fact]
+    public void StaticObjectPlacement_Found()
+    {
+        // 0C1973EC instances: 45 corpus-wide (docs/17 §3.1). In sharedassets9 we find a subset.
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var sf = SerializedFile.Parse(bytes);
+        var placements = SceneStaticObjectPlacement.ReadAll(sf);
+
+        Assert.True(placements.Count > 0, "expected at least some 0C1973EC instances");
+    }
+
+    [Fact]
+    public void StaticObjectPlacement_DirectionVectors()
+    {
+        // Direction vectors found at offset −256 from object end (docs/17 §3.1).
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var sf = SerializedFile.Parse(bytes);
+        var placements = SceneStaticObjectPlacement.ReadAll(sf);
+
+        int withVector = placements.Count(p => p.DirectionVector.HasValue);
+        Assert.True(withVector > 0, "expected at least some placements with direction vectors");
+    }
+
+    [Fact]
+    public void NamedLocation_Found()
+    {
+        // 6A102EB8 instances: 8 corpus-wide, 7 on the home body (docs/17 §2.3).
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var sf = SerializedFile.Parse(bytes);
+        var locations = SceneNamedLocation.ReadAll(sf);
+
+        Assert.True(locations.Count > 0, "expected at least some 6A102EB8 instances");
+    }
+
+    [Fact]
+    public void NamedLocation_DisplayNames()
+    {
+        // Named locations carry display name strings (docs/17 §2.3).
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var sf = SerializedFile.Parse(bytes);
+        var locations = SceneNamedLocation.ReadAll(sf);
+
+        int withNames = locations.Count(l => l.DisplayName.Length > 0);
+        Assert.True(withNames > 0, "expected at least some locations with display names");
+    }
+}

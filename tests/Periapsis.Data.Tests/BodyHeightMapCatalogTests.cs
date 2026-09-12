@@ -122,17 +122,23 @@ public class BodyHeightMapCatalogTests
         pos += padAfterObjectCount;
         pos += objectTableBytes.Count;
 
+        // Metadata tail (docs/14 §7.17.1): empty scriptTypes, empty externals, refTypeCount=0,
+        // empty userInformation C string. 4+4+4+1 = 13 bytes.
+        int tailBytes = 13;
+        int posAfterTail = pos + tailBytes;
+
+        // metadataSize must satisfy: EndPos == 20 + metadataSize, where EndPos = posAfterTail.
+        int metadataSize = posAfterTail - 20;
+
         // dataOffset itself must be 4-aligned too, for the same reason as above — otherwise an
         // aligned offset within dataBytes wouldn't be aligned in absolute file terms.
-        int dataSectionRem = pos % 4;
+        int dataSectionRem = posAfterTail % 4;
         int metadataPad = dataSectionRem == 0 ? 0 : 4 - dataSectionRem;
-        pos += metadataPad;
-
-        int dataOffset = pos;
+        int dataOffset = posAfterTail + metadataPad;
         int fileSize = dataOffset + dataBytes.Count;
 
         var result = new List<byte>();
-        result.AddRange(BEBytes(dataOffset));      // metadataSize (not validated by Parse)
+        result.AddRange(BEBytes(metadataSize));    // metadataSize — drives the tail landing oracle
         result.AddRange(BEBytes(fileSize));        // fileSize — must equal data.Length exactly
         result.AddRange(BEBytes(21));               // version
         result.AddRange(BEBytes(dataOffset));       // dataOffset
@@ -146,6 +152,11 @@ public class BodyHeightMapCatalogTests
         result.AddRange(BitConverter.GetBytes(objects.Count));
         result.AddRange(new byte[padAfterObjectCount]);
         result.AddRange(objectTableBytes);
+        // Empty metadata tail: scriptTypeCount=0, externalsCount=0, refTypeCount=0, userInformation=""
+        result.AddRange(BitConverter.GetBytes(0));   // scriptTypeCount
+        result.AddRange(BitConverter.GetBytes(0));   // externalsCount
+        result.AddRange(BitConverter.GetBytes(0));   // refTypeCount
+        result.Add(0);                                // userInformation (empty C string = NUL)
         result.AddRange(new byte[metadataPad]);
         result.AddRange(dataBytes);
 

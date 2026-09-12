@@ -1013,3 +1013,85 @@ The legitimate channel for everything the data files don't state. Runs continuou
       camera 100 m default / 30 m min; structure labels world-space TMP under SimHost. Placeholder
       site only — real terrain, hub-camera altitude clamp, and screen-size floor remain deferred
       (`022b`). `DemoFreePlayHost` type names kept.
+- [x] 37. **Facility materials: how a building's appearance is stored** (`14` **§8 item 19**) — **ANSWERED.**
+      **Closed in full by `14` §7.18 (parts a, c) and §7.19 (part b), draft 14.** Headline numbers, each
+      independently re-run before this was marked: `Material` parses **1,149 of 1,149** at zero slop with
+      **2,678 of 2,678** texture references resolving; `MeshRenderer` parses **3,806 of 3,806** at zero slop
+      with **5,480 of 5,480** material references resolving to `classId 21`; the material→submesh rule is
+      `m_StaticBatchInfo.firstSubMesh + i`; and `17` §8.3's 616/603 gap is accounted for item by item.
+      **Three things the answer changes for 036e specifically.** (1) `m_TexEnvs` is `PPtr<Texture>`, **not**
+      `PPtr<Texture2D>` — 10 of 2,678 references are `Texture2DArray`/`Cubemap`/`RenderTexture`, so block 3's
+      reader must not hard-cast. (2) The 51 renderers with fewer materials than submeshes are **statically
+      batched**, not anomalies; block 2's joint constraint needs the `m_StaticBatchInfo` window or it will
+      report false failures. (3) Facility textures are **441.4 MiB resident** against 179.5 MiB stored — the
+      2.5× gap is 28 crunched textures — so block 4 cannot budget from `StreamingInfo.size`, which
+      under-counts by ~275 MB. That was the risk register's High item and it is now measured.
+      Original request text follows, kept for provenance.
+
+      **Question for the spec writer — this was the only thing standing between plan 036 and textured
+      buildings.** Plan 036 (`docs/plans/036-facility-geometry.md`) can now read the ground facilities'
+      geometry — `20` decodes Unity `Mesh` at zero anomalies on **2,156 of 2,156**, §7.17's externals
+      table resolves the 37 cross-file facility references `17` §6 could not, `17` §5 places them,
+      **036a** (container tail, externals, hierarchy) is implemented, **036b** (Unity Mesh reader)
+      is implemented, and **036c** (facility catalogue) is implemented: roster with 9 upgrade + ≥10
+      non-upgradable nodes, ≥11 facility nodes with tier arrays, ≥33 tier-prefab refs, ≥33 by name
+      pattern, static placement direction vectors, named locations, divergence report, spawn markers
+      (6 of 33 with markers, 30 of 33 with MarkerAnchor), model extractor (≥616 MeshFilter refs,
+      ≥337 distinct mesh names), and 12 SkinnedMeshRenderer objects. 1,571 tests pass, 0 failures.
+      Original request text follows, kept for provenance.
+      What it cannot do is give them surfaces. `17` §8.3 counts **603** `MeshRenderer`s across the 33
+      facility tier prefabs and not one of them is readable past its name, because the two structures that
+      carry appearance are the two `14` explicitly leaves open:
+
+      - **(a) `Material.m_SavedProperties`** — §7.11 decodes `Material` to `m_Name` + `PPtr<Shader>` and
+        stops, noting the property maps follow undecoded. That region holds the texture references, colours
+        and floats. An oracle is already in hand and is the one §7.17.2 used: every texture `PPtr` must
+        resolve through the now-decoded externals table to a `classId 28` object, so a misaligned read fails
+        loudly rather than plausibly. Plus exact byte consumption against `byteSize`, slop histogram not
+        tolerance, as §7.3 did for `Texture2D`.
+      - **(b) `Renderer`'s layout, hence `m_Materials` as an array** — §7.17.5's own scope caveat: the
+        `PPtr` was found by §7.12's **blind offset scan** at offset 68 on two bodies and is *not* part of
+        §7.17.2's validated 13,919 denominator. One scanned pointer is not a
+        `vector<PPtr<Material>>`, and `20` §10 records facility meshes with **27 submeshes**, so the array
+        and **the index→submesh mapping rule** are both needed. Validate jointly: length consistent with the
+        sibling mesh's submesh count, every entry resolving to `classId 21`. §7.15.3's measured
+        false-positive floor and `17` §9 item 6 are why a scan alone is not evidence.
+      - **(c) Where those textures physically live** — inline, `.resS` or `.resource`, and in which
+        containers. §7.3/§7.4 read all three already, so this is a census, not new format work. `17` §6's
+        correction is the precedent for measuring rather than assuming: it turned 4 supposed engine-builtin
+        primitives into 33 authored meshes in another file.
+
+      **Narrowing worth having up front: `Shader`'s own layout (§8 item 7) is *not* a prerequisite.** The
+      product maps every material onto Unity's Standard shader **by property name**
+      (`unity/Assets/Periapsis/Scripts/MaterialBuilder.cs:37`), so shader *identity* can stay undecoded
+      indefinitely — which makes §7.11's own hedge that *"`pathId`-level shader identity may be sufficient
+      for most purposes"* correct for this consumer, and takes the one "genuinely hard" item off the
+      critical path. Item 7 stays open on its own merits.
+
+      Consumer is `docs/plans/036e-facility-materials.md`, whose blocks 1–2 are this research and whose
+      blocks 3–5 cannot start until it lands. Acceptance bar is `04`'s as usual: confidence labels,
+      denominators, whole-corpus zero anomalies.
+
+- [x] 38. **`SkinnedMeshRenderer`'s own tail: `m_Mesh`, bones, blend shapes, bounds** (`14` **§7.19.9**) —
+      **ANSWERED.** `docs/plans/036c-facility-catalogue.md` named this as a gap it "has to face rather than
+      route around": the 12 facility `SkinnedMeshRenderer`s (`17` §8.3) are unreachable through the
+      `578 + 37 + 1 = 616` `MeshFilter` accounting because a skinned mesh's geometry reference lives in
+      `SkinnedMeshRenderer` itself, in the tail past `m_Materials` that `14` §7.19.6 explicitly left
+      undecoded (a measured 80–524 byte residue across 15 slop buckets, description only).
+      Now specified: `m_Quality`, `m_UpdateWhenOffscreen`, `m_SkinnedMotionVectors`, `m_Mesh` (`PPtr<Mesh>`),
+      `m_Bones` (`vector<PPtr<Transform>>`), `m_BlendShapeWeights` (`vector<float>`), `m_RootBone`
+      (`PPtr<Transform>`), `m_AABB`, `m_DirtyAABB`. Corpus-wide, all 39 files, **8,507 of 8,507**
+      `SkinnedMeshRenderer` objects parse at zero slop; `m_Mesh` resolves to `classId 43` on **8,507 of
+      8,507**; **28,861** `m_Bones` entries and **8,507** `m_RootBone` references all resolve to `classId 4`
+      or `224` (`Transform`); `m_BlendShapeWeights` is empty on 8,507 of 8,507. The facility cohort
+      reproduces `17` §8.3's own **12** exactly, with the same 100% resolution: 8 `Flag` nodes at 15 bones,
+      4 `Rope` nodes at 2 bones. The hypothesis was not arbitrary: every one of §7.19.6's 15 slop values is
+      congruent to 68 (mod 12), and 68 is exactly this layout's fixed size with zero bones and zero blend
+      shapes — so "68 plus *n* bones" already predicted all 15 totals before a single byte was parsed under
+      the new layout.
+
+      Consumer is `docs/plans/036c-facility-catalogue.md`, whose extractor can now read
+      `SkinnedMeshRenderer.m_Mesh` for these 12 nodes exactly as it reads `MeshFilter.m_Mesh` for the other
+      603 `MeshRenderer` nodes, and build a bind-pose skeleton from `m_Bones`/`m_RootBone` — as far as
+      umbrella decision 8 (`036-facility-geometry.md`) commits to for skinned content. Tooling: `assetprobe`
+      modes `skinnedtail`, `skinnedtailksc`, `skinnedtailhex` (`docs/assetprobe/SkinnedMeshRenderer.cs`).

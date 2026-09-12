@@ -22,7 +22,8 @@ public sealed class MeshData
         float[]? uv0 = null,
         float[]? uv1 = null,
         string? name = null,
-        int[]? materialIndices = null)
+        int[]? materialIndices = null,
+        float[]? colors = null)
     {
         Positions = positions ?? throw new ArgumentNullException(nameof(positions));
         Submeshes = submeshes ?? throw new ArgumentNullException(nameof(submeshes));
@@ -32,6 +33,7 @@ public sealed class MeshData
         Uv1 = uv1;
         Name = name;
         MaterialIndices = materialIndices;
+        Colors = colors;
     }
 
     /// <summary>Interleaved xyz (length = vertexCount × 3).</summary>
@@ -41,6 +43,8 @@ public sealed class MeshData
     public float[]? Tangents { get; }
     public float[]? Uv0 { get; }
     public float[]? Uv1 { get; }
+    /// <summary>Interleaved rgba (vertexCount × 4) when present (docs/20 §5 slot 3).</summary>
+    public float[]? Colors { get; }
     public IReadOnlyList<SubmeshData> Submeshes { get; }
 
     /// <summary>Name of the .mu object that contains this mesh (docs/02 §4).</summary>
