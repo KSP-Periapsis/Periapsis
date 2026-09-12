@@ -1,6 +1,24 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 11 — **draft 11 overturns draft 10's headline negative result.** §7.7 and §7.10 concluded
+**Status:** draft 13 — **new in draft 13:** §7.17 decodes the **`SerializedFile` externals table**, closing
+§8 item 8 and with it the last container-level structure this document left unread. Layout validated by exact
+landing at `20 + metadataSize` on **39 of 39** files; the indexing base is proved **1-based** by exhaustive
+fit rather than assumed — **13,919 of 13,919** external `PPtr`s resolve fully (index in range, target file
+present, target `pathId` present in the target's object table) against **874 of 13,919** for 0-based — with
+three further independent confirmations (class agreement 13,919 of 13,919; `pathName` plausibility 20 of 20;
+the `scriptTypes` array 1250 of 1250, all landing on `MonoScript`). Both things it was blocking are resolved:
+§7.17.5 reads the home body's and its major moon's scaled-space `Material`s (`NewKerbinScaledSpace`,
+`MunScaledSpace`, both in `sharedassets2.assets`), confirming a prediction §7.12 made *before* the table was
+decoded and filling in that section's blank row; §7.17.6 resolves all 37 external facility meshes and
+**refutes `17-ksc-facility-data.md` §6's `[P]` for 33 of them** — only 4 are engine-builtin primitives, the
+other 33 are ordinary authored meshes in `sharedassets0.assets`, two of them over 130 KB. §7.17.4 identifies
+the list `scriptTypeIndex` indexes and **corrects §4's own correction in place** (`-1` *is* a sentinel; what
+was wrong was using it to gate field *presence*). §2's C-string claim and §8 items 7 and 9 are corrected or
+narrowed in place. **Draft 12:** §6.1 identifies which named scene each bare `level0`–`level17`
+file is, by reading `globalgamemanagers`'s `BuildSettings` scene-path list (`Assets/_Scenes/kspMainMenu.unity`
+for `level2`, etc.), cross-validated against `17-ksc-facility-data.md`'s independently-derived
+`level5`/`level10`/`level11` identifications. Confirms the main menu is its own dedicated scene, not the
+space-centre or flight scene reused. **Draft 11 overturns draft 10's headline negative result.** §7.7 and §7.10 concluded
 that no stored elevation data exists anywhere in this corpus. **That conclusion was wrong**, and both sections
 now carry corrections in place naming the failure mode: they searched exhaustively for a `Texture2D` and
 reported the result as though it covered every possible mechanism. Elevation, colour and surface-index maps are
@@ -85,7 +103,7 @@ icon, not a moon texture).
 |---|---|
 | integer | 32-bit, endianness given by the header's endianness byte (see §3) |
 | string (`m_Name` etc.) | `int32` length prefix, ASCII payload, no terminator, padded so the *next* field starts 4-byte aligned |
-| C string (header only) | NUL-terminated ASCII, used only inside the fixed header (§3), never in the metadata/object sections |
+| C string | NUL-terminated ASCII. Used in the fixed header (§3) and throughout the metadata *tail* — the externals table and its neighbours (§7.17.1). Never in an object's own data span |
 
 The header's first four fields are **always big-endian**, regardless of the endianness byte that follows them
 — the same two-tier convention document `08` found in `UnityFS` (§08 §1.3: "header integers are big-endian,
@@ -158,6 +176,13 @@ made the wrong hypothesis look right until a larger, `MonoBehaviour`-heavy file 
 corpus-wide table). This is the same class of error `04` §2 warns about: a claim that held for the sample
 examined and broke on a wider one.
 
+**Second correction, to the correction above.** The list `scriptTypeIndex` indexes is now decoded — it is the
+`scriptTypes` array that precedes the externals table (§7.17.1), validated at 1250 of 1250 — and with it in
+hand, the sentence "not a signed sentinel field" is wrong: `-1` does occur (2 of 1252 `MonoBehaviour` type
+entries, both with an all-zero `scriptId` and an all-zero `oldTypeHash`) and does mean "this entry names no
+script". The `classId == 114` gate above is unaffected and still correct. Full evidence and the reason the
+earlier reasoning failed: §7.17.4.
+
 `classId` values observed are Unity's own public class IDs (`GameObject` = 1, `Transform` = 4, `MonoBehaviour`
 = 114, `Texture2D` = 28, `Mesh` = 43, `Material` = 21, `Shader` = 48, `AudioClip` = 83, and others) — **`[P]`,
 not `[C]`**: these numeric-ID-to-name mappings are Unity's own public documentation, not derived from this
@@ -197,6 +222,13 @@ zero exceptions** — which is the acceptance-bar validation this table needed (
 `pathId` is a per-file object identifier (not globally unique across files); `typeId` indexes into this same
 file's type table, not a global class registry.
 
+**The metadata region does not end here.** The object table is followed by the script-type list and the
+**externals table** — the list of other `SerializedFile`s this one references, which is what gives meaning to
+a `PPtr` with a nonzero `m_FileID` (§7.5). That structure, its exact-landing validation, and the indexing
+rule are specified in **§7.17**; it belongs logically with this section and sits in the §7 family only because
+it was derived later. Everything claimed in §3–§5 was validated using internal (`m_FileID == 0`) references
+only, and §7.17 does not change any of it.
+
 ---
 
 ## 6. Corpus validation
@@ -211,6 +243,52 @@ file's type table, not a global class registry.
 Zero anomalies across the whole 39-file corpus for the container-level format (header, type table, object
 table). This does **not** cover object *contents* (§3's `enableTypeTree = false` caveat) or the external
 `.resS`/`.resource` streams, which are separate, larger, and not yet started.
+
+---
+
+### 6.1 Which scene each `level*` file is **[C]**
+
+`level0`–`level17` (§1's corpus) are bare Unity build scenes, identified only by build index in their
+filename. `globalgamemanagers` (not `.assets`) stores the `BuildSettings` object's own `m_Scenes` array —
+scene asset paths as length-prefixed strings, in build order — found by a plain string scan (`assetprobe`'s
+`strings` mode) for `.unity`, landing on a single unbroken run of exactly 18 entries starting immediately
+after a `\x1f\x00\x00\x00` (31, the first path's length) header:
+
+| Build index → file | Scene asset path |
+|---|---|
+| `level0` | `Assets/_Scenes/ksploading.unity` |
+| `level1` | `Assets/_Scenes/loadingBuffer.unity` |
+| `level2` | `Assets/_Scenes/kspMainMenu.unity` |
+| `level3` | `Assets/_Scenes/kspsettings.unity` |
+| `level4` | `Assets/_Scenes/kspcredits.unity` |
+| `level5` | `Assets/_Scenes/spaceCenter.unity` |
+| `level6` | `Assets/_Scenes/editor.unity` |
+| `level7` | `Assets/_Scenes/pFlight4.unity` |
+| `level8` | `Assets/_Scenes/trackingStation.unity` |
+| `level9` | `Assets/_Scenes/PSystemSpawn.unity` |
+| `level10` | `Assets/Scenery/KSC/Interiors3D/editorScenery/VABscenery.unity` |
+| `level11` | `Assets/Scenery/KSC/Interiors3D/editorScenery/SPHscenery.unity` |
+| `level12` | `Assets/Scenery/KSC/Interiors3D/SPHlvl1.unity` |
+| `level13` | `Assets/Scenery/KSC/Interiors3D/SPHlvl2.unity` |
+| `level14` | `Assets/Scenery/KSC/Interiors3D/SPHmodern.unity` |
+| `level15` | `Assets/Scenery/KSC/Interiors3D/VABlvl2.unity` |
+| `level16` | `Assets/Scenery/KSC/Interiors3D/VABlvl3.unity` |
+| `level17` | `Assets/Scenery/KSC/Interiors3D/VABmodern.unity` |
+
+**Cross-validated against an independent method, not just this string scan.** `17-ksc-facility-data.md`
+§2.4 identified `level5`/`level10`/`level11` as holding a `SpaceCenterScene`/`VABscenery`/`SPHscenery` root
+respectively, by walking each file's own scene-graph transform hierarchy — a completely different technique
+(object-graph traversal, not the `BuildSettings` string table) that was run before this table existed. The
+two methods agree exactly on all three overlapping entries. Two independent reads landing on the same answer
+is the falsification test this finding rests on.
+
+**Directly answers whether the main menu reuses the world/flight scene: it does not.** `kspMainMenu.unity`
+(`level2`) is its own dedicated scene, separate from both `spaceCenter.unity` (`level5`, the space-centre
+"world" scene, `17` §2) and `pFlight4.unity` (`level7`, the flight scene) — three distinct build-index
+entries, not one scene reused with different UI state. `kspsettings.unity` and `kspcredits.unity` (`level3`/
+`level4`) are likewise separate small scenes alongside it, consistent with a conventional Unity front-end
+flow (loading → main menu → settings/credits as siblings, space-centre and flight as the two large "game"
+scenes it transitions to).
 
 ---
 
@@ -806,6 +884,14 @@ just their `Texture2D`s. `Kerbin`'s actual texture is independently already know
 (`KerbinScaledSpace300`/`301`); `Mun`'s equivalent has not been independently re-derived in this document
 (candidates exist by name search, §7's original table, but are not re-confirmed by the structural path here).
 
+> **Resolved in §7.17.5.** The externals table is now decoded, and the prediction in the paragraph above is
+> confirmed: both are `m_FileID == 6` → `sharedassets2.assets`, resolving to `Material`s
+> `NewKerbinScaledSpace` (`pathId 10`, → `KerbinScaledSpace300`/`301`, 8192×4096) and `MunScaledSpace`
+> (`pathId 11`, → `NewMunSurfaceMapDiffuse`/`NewMunSurfaceMapNormals`, 4096×2048). The blank `Mun` row in the
+> table above is filled in there. `Minmus`'s anomaly is narrowed but not explained: §7.17.5 shows the two are
+> *distinct* materials in *distinct* files, so "the smaller moon simply shares the larger one's material" is
+> excluded.
+
 **`Ike` has only one texture reference, not two — every other body except `Pol`'s pairing style has at least
 a plausible second texture.** Not yet explained; could be a body that genuinely ships without a distinct
 scaled-space normal map, or the second reference could sit at a `Material` offset this document's blind scan
@@ -1382,6 +1468,246 @@ number. Neither value appears as a named key in `Physics.cfg` or `GameData`.
 
 ---
 
+## 7.17 The externals table: resolving a `PPtr` whose `m_FileID` is nonzero **[C]**
+
+This closes §8 item 8. §7.5 established `PPtr`'s shape (`int32 m_FileID`, `int64 m_PathID`) and that
+`m_FileID == 0` means "this file's own object table". Every structural claim in §3–§7.15 was validated using
+only those internal references; a nonzero `m_FileID` was left unresolved, which blocked two already-identified
+things (§7.12's home-body and moon scaled-space `Material`s, and `17-ksc-facility-data.md` §10 item 3's 37
+external facility meshes). Both are resolved below.
+
+The table is a **container-level** structure, not a class layout: it belongs with §3–§5, and §4/§5 now point
+here. It is placed in the §7 family only because it was derived after them.
+
+### 7.17.1 Position and layout **[C]**
+
+The metadata region continues past the object table (§5). Everything from there to the end of the metadata
+region is:
+
+```
+int32     scriptTypeCount
+scriptTypeCount x:
+  int32   localSerializedFileIndex   -- same convention as PPtr.m_FileID (§7.17.2)
+          align to 4                 -- no-op at this stride in this corpus; see the caveat below
+  int64   localIdentifierInFile      -- pathId, in the file that index names
+int32     externalsCount
+externalsCount x:
+  cstring (empty)                    -- zero-length in 231 of 231 entries in this corpus
+  byte[16] guid
+  int32   type
+  cstring pathName
+int32     refTypeCount               -- 0 in 39 of 39
+refTypeCount x: (not exercised by this corpus -- see below)
+cstring   userInformation            -- empty in 39 of 39
+```
+
+Note the encoding change: the strings here are **NUL-terminated C strings**, not the `int32`-length-prefixed
+aligned strings §2 specifies for object payloads. §2 already records that C strings are used "only inside the
+fixed header … never in the metadata/object sections" — **that was too narrow and is corrected here**: they
+are used in the metadata's *tail* as well. The earlier statement was written when the metadata tail had not
+been read at all, so it generalised from the one place C strings had been seen.
+
+**The landing oracle, and the constant it produced.** The metadata region ends at **`20 + metadataSize`**, and
+the parse above lands **exactly** there on **39 of 39** files — zero overshoot, zero shortfall, no tolerance.
+The base was derived, not assumed: reading `metadataSize` as counting from offset 16 (the end of §3's four
+big-endian `uint32`s) left the parse overshooting by exactly **4 bytes on all 39 files**. A *constant* error
+across the whole corpus rather than a distribution is the signature of a wrong base, not a wrong layout, and
+`16 + 4 = 20` is precisely the end of the endianness byte and its three reserved bytes. This is the same
+oracle role `fileSize` plays for the header (§3) and object-span tiling plays for the object table (§5): a
+single byte wrong anywhere in the layout shifts the landing, and a wrong `externalsCount` or `guid` width
+would derail every subsequent `cstring`.
+
+**`dataOffset` is not the metadata end** and must not be used as one: the parse lands exactly on `dataOffset`
+in only **2 of 39** files. `dataOffset` is rounded up separately (to 4096 in the small files), so there is a
+gap of unused bytes between the metadata end and the start of object data.
+
+**What is and is not exercised.** `refTypeCount` is `0` in **39 of 39** files, so the per-entry `refType`
+layout is **`[H]`, not `[C]`** — it is written down above only so a loader knows where it would sit, and it
+has never been executed against a byte in this corpus. Likewise, the `align to 4` inside the `scriptTypes`
+entry is a no-op at this stride (4 + 8 = 12 bytes, already aligned); it is retained because removing it costs
+nothing and its presence cannot be falsified here. The leading empty `cstring` in each externals entry is
+zero-length in **231 of 231** entries, and `type` is `0` in **231 of 231** — neither field varies, so `05`
+§6's "a constant is not a mask" caution applies: nothing is claimed about what `type` selects.
+
+### 7.17.2 The indexing base is 1-based, and this was measured, not assumed **[C]**
+
+`m_FileID == 0` names the file itself; `m_FileID == N` for `N ≥ 1` names `externals[N − 1]`.
+
+This is exactly the kind of off-by-one `05` §4 says to settle by exhaustive fit rather than by preference, so
+both bases were encoded and scored against the same corpus. The denominator is every `PPtr` reachable from a
+layout this document (or `17`) has already corpus-validated — `GameObject.m_Component` (§7.5),
+`Transform.m_GameObject`/`m_Children`/`m_Father` (§7.9), `MonoBehaviour.m_GameObject`/`m_Script` (§7.8),
+`Material.m_Shader` (§7.11), and `MeshFilter.m_GameObject`/`m_Mesh` (`17` §6). **A blind byte scan was
+deliberately not used for the denominator**: it manufactures plausible-looking `PPtr`s out of float data
+(§7.15.3 documents that exact failure mode), which would make the ratio meaningless.
+
+**277,913 `PPtr`s examined: 637 null, 263,357 internal, 13,919 external.**
+
+| Base | Index in range | Target file present on disk | Target `pathId` present in target's object table |
+|---|---|---|---|
+| **1-based**, `externals[m_FileID − 1]` | **13,919 of 13,919** | **13,919 of 13,919** | **13,919 of 13,919** |
+| 0-based, `externals[m_FileID]` | 13,829 of 13,919 | 13,829 of 13,919 | **874 of 13,919** (6.3 %) |
+
+The 0-based reading survives the *in-range* test almost completely and collapses on the one that matters. That
+is the structural point `04` §3 and this document's own §1 keep making: an arithmetically-tolerable reading is
+not a correct one. A 6.3 % fit is refuted, not "partially right" (`05` §4).
+
+**Three further checks, each independent of the one above and of each other:**
+
+1. **`m_FileID` attains `externalsCount`.** In `resources.assets`, `sharedassets0.assets`,
+   `sharedassets2.assets` and `sharedassets7.assets`, the largest `m_FileID` observed equals that file's
+   `externalsCount` exactly — which under 0-based indexing would be out of range. **4 files, on their own,
+   falsify 0-based** without reference to any resolution statistic.
+2. **Class agreement: 13,919 of 13,919.** Nothing in the externals table records what *class* a reference
+   ought to have, yet every resolved target's `classId` matches the class its source field declares —
+   `m_Script` → `MonoScript` (115), `m_Shader` → `Shader` (48), `m_Mesh` → `Mesh` (43), `m_GameObject` →
+   `GameObject` (1). Zero exceptions.
+3. **Name plausibility: 20 of 20.** The corpus declares **231 entries** across 39 files naming **20 distinct**
+   `pathName`s, and **20 of 20 name a file that exists in the data directory** — 18 of this document's own
+   corpus files, plus the two Unity engine builtin pseudo-files. A table read at a wrong offset resolves to
+   garbage strings; this one resolves to the shipped file list.
+
+### 7.17.3 What the entries actually contain **[C]**
+
+`pathName` is an editor-side path, mapped onto a shipped file by **basename**, looked up first in the data
+directory and then in its `Resources/` subdirectory. Two of the twenty are not this document's corpus files at
+all but Unity's own builtin asset libraries, shipped alongside the game:
+
+| `pathName` | Maps to | Declared by |
+|---|---|---|
+| `Library/unity default resources` | `<data>/Resources/unity default resources` | **39 of 39** files |
+| `Resources/unity_builtin_extra` | `<data>/Resources/unity_builtin_extra` | 19 of 39 files |
+
+The `guid` field is **all-zero for 18 of the 20** distinct `pathName`s — every ordinary `.assets`/`level*`
+target — and carries a *constant, nonzero* value for exactly the two builtin pseudo-files
+(`00000000000000000E00000000000000` for `Library/unity default resources`,
+`00000000000000000F00000000000000` for `Resources/unity_builtin_extra`), identically in every file that
+declares them. So the `guid` is **not** a usable key for the shipped files; resolution must go through
+`pathName`. **`[C]` for the observation, `[H]` for why** — an all-zero GUID plausibly means "resolve by path,"
+but nothing in this corpus tests that, since no non-builtin entry ever carries one.
+
+**Entry order is not fixed and a loader must not assume it.** The first entry is `globalgamemanagers.assets`
+in 27 of 39 files, `Resources/unity_builtin_extra` in 9, and `Library/unity default resources` in 3.
+Per-file `externalsCount` ranges from 1 to 11.
+
+### 7.17.4 `scriptTypes` is the list §4's `scriptTypeIndex` indexes — and §4's correction over-corrected **[C]**
+
+§4 recorded a correction: gating the 16-byte `scriptId` on `scriptTypeIndex != -1` corrupted every
+`MonoBehaviour`-heavy file, and the fix was to gate on `classId == 114`. **That fix is right and stands.** But
+that correction also asserted `scriptTypeIndex` is "a plain 0-based index into an internal per-file script
+list, **not a signed sentinel field**," and the second half of that is wrong. Both halves can be tested now
+that the list itself is decoded, and the list is the `scriptTypes` array above:
+
+| Check | Result |
+|---|---|
+| `scriptTypes` entries that resolve as a `PPtr` under §7.17.2's rule | **1250 of 1250** |
+| …of which the target is a `MonoScript` (`classId == 115`) | **1250 of 1250** |
+| Files where `scriptTypeCount` equals that file's `classId == 114` type-entry count | 37 of 39 |
+| `classId == 114` type entries whose `scriptTypeIndex` indexes the array in range | 1250 of 1252 |
+
+The two exceptions are fully explained rather than left as anomalies. They are one type entry each in `level3`
+(entry 7) and `sharedassets0.assets` (entry 333), and both have `scriptTypeIndex == -1` **together with an
+all-zero `scriptId` and an all-zero `oldTypeHash`** — a real "this type entry names no script" sentinel, 2 of
+1252. So `-1` *is* a sentinel; what was wrong in the original reading was using it to decide whether the
+16-byte field is *present on disk* (it always is, for `classId == 114`) rather than whether it is *meaningful*.
+The earlier reasoning failed because the two facts — "is the field there" and "does the field mean anything" —
+were conflated into one condition, and the corpus sample that exposed the first said nothing about the second.
+
+That the `scriptTypes` entries resolve 1250 of 1250 to `MonoScript` is also a **fourth independent
+confirmation of the 1-based rule**, on a field that is not a `PPtr` at all by declaration and was not part of
+the 13,919 denominator.
+
+### 7.17.5 Resolving §7.12's home-body and moon scaled-space `Material`s **[C]**
+
+§7.12 could not resolve two of its sixteen rows: the home body's and its major moon's `MeshRenderer` →
+`Material` reference has `m_FileID != 0`. Both are `m_FileID == 6` in `sharedassets9.assets`, which
+§7.17.2's rule resolves to `externals[5]` = `sharedassets2.assets`:
+
+| Body | `pathId` | `Material` `m_Name` | Size | `Texture2D`s it references |
+|---|---|---|---|---|
+| `Kerbin` | 10 | `NewKerbinScaledSpace` | 508 B | `KerbinScaledSpace300` / `KerbinScaledSpace301`, 8192×4096, `m_TextureFormat` 25 (`BC7`); plus `AerialRampKerbin2`, 512×16 |
+| `Mun` | 11 | `MunScaledSpace` | 420 B | `NewMunSurfaceMapDiffuse`, 4096×2048, format 10 (`DXT1`); `NewMunSurfaceMapNormals`, 4096×2048, format 12 (`DXT5`) |
+
+**This is a prediction that was made before the table was decoded and then confirmed by it.** §1's original
+name-based survey put `KerbinScaledSpace300`/`301` in `sharedassets2.assets`, and §7.12 inferred from the
+unresolved `m_FileID` that the `Material` must live there too. The structural path — which knows nothing about
+either name — lands on exactly that file and on materials carrying exactly those textures. That agreement
+between two independent methods is the falsification test this subsection rests on, in the same form §6.1
+used for the scene-name table.
+
+It also fills in §7.12's blank row for `Mun` (that document could not re-derive it structurally) and the
+small third gradient texture (`AerialRampKerbin2`) matches the `≤512×16` atmosphere-strip pattern §7.12
+already observed on other bodies.
+
+**This narrows §8 item 9** (why the smaller moon's scaled-space assets are named after the larger one) without
+closing it. `Minmus`'s material is `NewMunScaledSpace`, `pathId 581` **in `sharedassets9.assets`**, referencing
+`NewMunSurfaceMap00`/`NormalMap`. `Mun`'s is `MunScaledSpace`, `pathId 11` **in `sharedassets2.assets`**,
+referencing `NewMunSurfaceMapDiffuse`/`NewMunSurfaceMapNormals`. They are **distinct objects in distinct files
+with distinct textures** — so this is not one body sharing another's material, which was the cheapest
+available explanation and is now excluded. It is a separate asset that carries a misleading name.
+
+**Scope caveat, stated plainly.** `Renderer`'s own field layout is not decoded in this document, so the
+`m_Materials` `PPtr` above was located by §7.12's blind offset scan (offset 68 in the `MeshRenderer`, the same
+offset for both bodies, both resolving to a correctly-named `Material`), not from a validated layout. It is
+therefore **not** part of §7.17.2's 13,919 denominator. The resolution itself is `[C]` — a wrong offset does
+not produce a `Material` whose name matches the body twice over — but the count is not.
+
+### 7.17.6 Resolving `17`'s 37 external facility meshes, and refuting its `[P]` **[C]**
+
+`17-ksc-facility-data.md` §6 accounted for every `MeshFilter` in the 33 facility tier prefabs as
+`578 + 37 + 1 = 616`, and labelled the 37 external ones `[P]` as *probable engine-builtin primitives*
+(cube/cylinder/sphere used as simple shapes or collision proxies), on the grounds that they use only 2
+distinct `m_FileID` values and 8 distinct `pathId`s with one used 15 times. Re-running that accounting with
+the externals table decoded reproduces `17` §6 exactly — **33 roots, 616 `MeshFilter`s, 578 internal, 37
+external, 1 null, 616 of 616 accounted, 0 dangling** — and resolves all 37:
+
+| `m_FileID` | Resolves to | `pathId` | Target `m_Name` | `byteSize` | Occurrences |
+|---|---|---|---|---|---|
+| 5 | `sharedassets0.assets` | 1608 | `RnD_ap_cylinderRoom_01` | 25,756 | **15** |
+| 5 | `sharedassets0.assets` | 1273 | `Mesh1` | 2,056 | 4 |
+| 5 | `sharedassets0.assets` | 1317 | `obj_tank_002` | 133,844 | 4 |
+| 5 | `sharedassets0.assets` | 1377 | `obj_base` | 1,420 | 4 |
+| 3 | `Library/unity default resources` | 10207 | `Sphere` | 33,848 | 3 |
+| 5 | `sharedassets0.assets` | 1422 | `obj_base` | 1,420 | 3 |
+| 5 | `sharedassets0.assets` | 1442 | `obj_tower` | 165,380 | 3 |
+| 3 | `Library/unity default resources` | 10210 | `Quad` | 600 | 1 |
+
+All 8 targets are `classId == 43` (`Mesh`), 8 of 8. Distinct external `Mesh` bytes: **364,324** (329,876 from
+`sharedassets0.assets`, 34,448 from the builtin library).
+
+**`17` §6's `[P]` is refuted for 33 of 37 and confirmed for 4 of 37**, and the correction is recorded in place
+in that document. Only `m_FileID == 3` is the engine builtin library, contributing `Sphere` ×3 and `Quad` ×1.
+`m_FileID == 5` is `sharedassets0.assets` — an ordinary shipped scene-asset file — contributing 33 references
+to six ordinary authored meshes, two of which (`obj_tower` at 165,380 bytes, `obj_tank_002` at 133,844 bytes)
+are larger than anything a primitive could be, and the one reused 15 times is `RnD_ap_cylinderRoom_01` at
+25,756 bytes: research-complex architecture, reused across that facility's three tier prefabs and others.
+
+**The failure mode is worth naming, because it is a new variant of one `05` §6 already records.** §6 reasoned
+from *reference concentration alone* — few distinct targets, one heavily reused — because neither the target's
+size nor its name was reachable without this table. Concentration is equally consistent with shared
+set-dressing geometry pulled from a common scene file, and that is what it is. `05` §6's rule is "reference
+counts do not predict file counts"; the variant here is **reference concentration does not predict object size
+or kind**. The correct move, unavailable at the time and available now, is to resolve the reference before
+characterising it.
+
+### 7.17.7 What this does and does not unblock
+
+- **`17` §10 item 3 is closed.** The 37 references are named, sized and classed. Rendering the higher-tier
+  building prefabs completely now needs only `Mesh` decode, with one loader consequence stated plainly: the
+  facility scene's geometry is **not** confined to `sharedassets9.assets`. A loader must resolve into
+  `sharedassets0.assets` and into `<data>/Resources/unity default resources` as well.
+- **§8 item 7 (`Shader`'s layout) is narrowed, not closed.** §7.11 noted that `shadertally` mostly returns
+  `<external>` because most materials reference a shader in another file. Those references resolve now:
+  **128 distinct external `Material.m_Shader` references across the corpus, 128 of 128 landing on
+  `classId == 48`**, in `resources.assets` (51), `sharedassets0.assets` (40), `Resources/unity_builtin_extra`
+  (28), `globalgamemanagers.assets` (6) and `Library/unity default resources` (3). The remaining blocker is
+  purely `Shader`'s own on-disk layout, not reference resolution — the literal shader name is still not
+  readable, and none is claimed here.
+- **Not unblocked:** anything requiring `Renderer`'s own layout (§7.17.5's caveat), and the `refType` entry
+  layout, which this corpus never exercises.
+
+---
+
 ## 8. Not yet decoded
 
 0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's
@@ -1419,15 +1745,26 @@ number. Neither value appears as a named key in `Physics.cfg` or `GameData`.
    class, and AssetStudio's own parser shows why (a deeply nested `SerializedShader` structure — passes,
    programs, per-property tables — precedes anything nameable). Settling this needs porting a meaningful
    fraction of that nested structure, not a quick statistical scan; `pathId`-level shader identity (§7.11's
-   table) is available without it and may be sufficient for most purposes.
-8. **`SerializedFile`'s externals table** (§7.12) — needed to resolve `Kerbin`/`Mun`'s scaled-space `Material`,
-   whose `PPtr` has a nonzero `m_FileID` pointing outside `sharedassets9.assets`. Not decoded anywhere in this
-   document; the container format itself (§3–§5) doesn't cover it because every claim there was validated
-   using only internal (`m_FileID == 0`) references.
+   table) is available without it and may be sufficient for most purposes. **Narrowed by §7.17.7:** the
+   cross-file half of this problem is gone — all 128 distinct external `Material.m_Shader` references in the
+   corpus now resolve, 128 of 128 onto `classId == 48` — so the sole remaining blocker is `Shader`'s own
+   on-disk layout.
+8. ~~**`SerializedFile`'s externals table**~~ **Closed (§7.17).** Layout specified and validated by exact
+   landing at `20 + metadataSize` on **39 of 39** files; indexing proved 1-based by exhaustive fit
+   (**13,919 of 13,919** external `PPtr`s fully resolve, against **874 of 13,919** for 0-based), with three
+   further independent checks (class agreement 13,919 of 13,919; `pathName` plausibility 20 of 20; the
+   `scriptTypes` array 1250 of 1250). Both blocked consumers are resolved: §7.12's `Kerbin`/`Mun` scaled-space
+   `Material`s (§7.17.5) and `17` §10 item 3's 37 facility meshes (§7.17.6). **What remains open from it** is
+   narrow and named in §7.17.1/§7.17.3: the per-entry `refType` layout is `[H]` because `refTypeCount == 0` in
+   39 of 39 files so it is never exercised, and what the all-zero `guid` *means* is `[H]` because no
+   non-builtin entry ever carries a nonzero one. Neither blocks a loader.
 9. **Why `Minmus`'s scaled-space `Material`/texture are named after `Mun`** (§7.12) — observed as fact via a
-   cross-referencing-proof single-pass tool, not explained. Settling this needs either a full pixel decode
-   (does the texture actually look like `Minmus`, regardless of its name?) or is simply an uncorrectable
-   shipped-asset quirk with no further explanation available from data alone.
+   cross-referencing-proof single-pass tool, not explained. **Narrowed by §7.17.5**, which resolves `Mun`'s own
+   scaled-space `Material` and shows it to be a *different object in a different file* with *different*
+   textures — so the cheapest explanation, that the smaller moon shares the larger one's material, is
+   excluded. Settling what remains needs either a full pixel decode (does the texture actually look like
+   `Minmus`, regardless of its name?) or is simply an uncorrectable shipped-asset quirk with no further
+   explanation available from data alone.
 10. **Whether the "second texture is a normal map" finding generalises to the 3 `BC7`-format cases**
     (`Eeloo`, `Moho`, `Eve`, §7.12) — the `DXT5` cases (8 of 11 checked) show a consistent packed-channel
     signature and 2 more are confirmed by literal name, but `BC7`'s block format is structurally different
@@ -1455,12 +1792,16 @@ number. Neither value appears as a named key in `Physics.cfg` or `GameData`.
     only.
 17. **The `+12` `flags` bitfield shared by every PQS sub-component** (§7.14.1) — seven observed values built
     from bits {2, 32, 64, 512}. Which bit means what is not derivable from the distribution alone.
-18. ~~**Whether the scaled-space (distant-view) world compression is linear**~~ **Closed — linear, divisor 6000
-    (`§7.16`).** Display radius `colliderR × m_LocalScale` equals `m_Radius / 6000` on 13 of 17 bodies
-    to three figures, and on the other four to within 12%. Scene-file *positions* are an editor layout,
-    not SMA/6000. The 6000 constant is not a named key in `Physics.cfg` / `GameData`; it is encoded in
-    that product. A second camera (`Camera ScaledSpace` next to `Camera LocalSpace` on `level9`'s
-    `GameManagement`) is how they keep a 1:1 craft in the same session.
+18. **Whether the scaled-space (distant-view) world compression is linear** — unstarted, but answerable from
+    data already in hand rather than from behaviour. §7.12 located every body's `m_Layer == 10` scaled-space
+    `GameObject`, `MeshRenderer`, `Material`, and textures; `15-celestial-body-data.md` §4 independently
+    decoded every body's real physical radius from a completely different component. Neither document has
+    yet read the scaled-space `GameObject`'s own `Transform.m_LocalScale` (`14` §7.9's layout) and divided it
+    by that body's real radius. If the ratio is the same constant across all 16 bodies, the compression is a
+    flat linear divisor; if it varies with body size or distance from the reference body, it is not. This is
+    a pure structural cross-check — the same oracle method §3.1/§4.2 of `17-ksc-facility-data.md` used for
+    the launch-site coordinates — and needs no behavioural observation, no community/modding knowledge, and
+    no code of any kind, only the two datasets this project has already independently produced.
 
 ---
 
@@ -1530,6 +1871,27 @@ number. Neither value appears as a named key in `Physics.cfg` or `GameData`.
 | Land classes in the home body's instance | 11 |
 | Land-class records: bytes from name end to first scatter name (11 classes, names 6–15 chars, 8 distinct aligned lengths) | **324, 11 of 11, zero variation** |
 | Scatter records: `Material` `PPtr` at `+56`, `Mesh` `PPtr` at `+68` | confirmed within and across bodies |
+| Externals-table metadata tail: parses, and lands exactly at `20 + metadataSize` | **39 of 39 / 39 of 39** |
+| Files where the metadata end coincides with `dataOffset` | 2 of 39 (so `dataOffset` is *not* the metadata end) |
+| Externals entries, whole corpus / distinct `pathName`s | **231 / 20** |
+| Distinct `pathName`s naming a file present in the data directory | **20 of 20** |
+| Externals entries with `type != 0` / with a non-empty leading `cstring` | 0 of 231 / 0 of 231 |
+| Files with `refTypeCount != 0` / non-empty `userInformation` | 0 of 39 / 0 of 39 |
+| Per-file `externalsCount` range; files declaring `Library/unity default resources` | 1–11; **39 of 39** |
+| Distinct `pathName`s whose `guid` is all-zero in every occurrence | 18 of 20 (the 2 exceptions are the builtin pseudo-files, each with one constant nonzero value) |
+| `PPtr`s examined at corpus-validated layouts: null / internal / external | 637 / 263,357 / **13,919** of 277,913 |
+| External refs fully resolving, **1-based** (in range, file present, `pathId` present) | **13,919 / 13,919 / 13,919** |
+| External refs fully resolving, 0-based (same three checks) | 13,829 / 13,829 / **874** — refuted |
+| Files where `max(m_FileID) == externalsCount` (0-based impossible on their own) | 4 (`resources.assets`, `sharedassets0.assets`, `sharedassets2.assets`, `sharedassets7.assets`) |
+| External refs whose target `classId` matches the class the source field declares | **13,919 of 13,919** |
+| `scriptTypes` entries resolving as a `PPtr` / of those, `classId == 115` (`MonoScript`) | **1250 of 1250 / 1250 of 1250** |
+| Files where `scriptTypeCount` == `classId==114` type-entry count | 37 of 39 (the 2 exceptions are `scriptTypeIndex == -1` sentinels, §7.17.4) |
+| `MonoBehaviour` type entries whose `scriptTypeIndex` is in range of `scriptTypes` | 1250 of 1252 |
+| Distinct external `Material.m_Shader` refs / of those landing on `classId == 48` | **128 / 128** |
+| Facility tier prefabs re-accounted with externals decoded (`17` §6's 616) | 33 roots, **578 internal + 37 external + 1 null = 616 of 616**, 0 dangling |
+| The 37 external facility meshes: distinct targets / all `classId == 43` | 8 / **8 of 8** |
+| Of the 37: engine-builtin primitives vs. ordinary shipped meshes | **4 vs. 33** (refutes `17` §6's `[P]`) |
+| Distinct external `Mesh` bytes referenced by the tier prefabs | 364,324 (329,876 from `sharedassets0.assets`, 34,448 builtin) |
 
 ---
 
@@ -1571,7 +1933,29 @@ dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> pqsbase [pqs-
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objstrings <filename> <pathId> [minLen]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objrgb <filename> <pathId> [components]
 dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> externals [filename]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extresolve
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extlookup <filename> <fileId> <pathId,pathId,...>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extrefs [classId] [filename]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extmesh <filename> <name-regex>
 ```
+
+The §7.17 modes, all in `format-docs/assetprobe/Externals.cs`:
+
+`externals` prints one file's (or the whole corpus's) script-type count, externals table and `refType`/
+`userInformation` fields, together with the landing check against `20 + metadataSize` — it is the mode that
+produced §7.17.1's 39-of-39 result and, on its first run with the wrong base, the constant `-4` that located
+the base. `extresolve` is the closure oracle: it indexes every file by **metadata prefix only** (so the 552 MB
+file participates without being read whole 39 times), walks every `PPtr` reachable from a corpus-validated
+layout, and scores **both** indexing bases side by side rather than assuming one — plus the class-agreement and
+`scriptTypes` checks. Printing both bases in one run is the point; a mode that implemented only the right
+answer could not have produced §7.17.2's refutation table. `extlookup` answers a single question by hand —
+"what does `m_FileID` *N* name in this file, and what do these `pathId`s name over there" — which is how
+§7.17.5's two rows were read. `extrefs` enumerates every external reference of one source class corpus-wide,
+deduplicated with occurrence counts, and is what produced §7.17.7's 128-of-128 shader figure. `extmesh` walks
+the scene-root subtrees matching a name regex and re-runs `17` §6's `MeshFilter` accounting with the externals
+resolved — it exists rather than extending `facilitytally` because that mode reports the *disposition* of an
+unresolved `m_Mesh` but cannot name it, which is exactly the gap §7.17.6 closes.
 
 The §7.13–§7.15 modes, and why each exists rather than extending an older one:
 

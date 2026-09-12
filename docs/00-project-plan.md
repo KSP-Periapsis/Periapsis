@@ -762,11 +762,45 @@ The legitimate channel for everything the data files don't state. Runs continuou
       totalling 22.3 MB. Per-building data is real, not decorative-only: **76** destructible-structure
       components paired **76 : 76** with wreck spawners, and 425 `MeshCollider` / 173 `BoxCollider` /
       73 `CapsuleCollider` across the 33 prefabs.
-- [ ] 24. **Unity `Mesh` (`classId 43`) on-disk layout** — **now the top data-layer blocker for rendering the
-      ground facilities**, promoted by item 23's negative result: the `.mu` reader does not reach them. Known
-      shape rather than a research gamble (public type-tree for `2019.4.18f1`, the same source `14` §7.5/§7.9
-      used), but a large class — channel-packed vertex data, submesh table, `StreamingInfo` like `Texture2D`'s.
-      Probably its own document rather than an addition to `14`. `17` §10 item 1.
+- [x] 24. **Unity `Mesh` (`classId 43`) on-disk layout — decoded and corpus-validated at zero anomalies.
+      The ground facilities are no longer blocked** (**new `20-unity-mesh-format.md`**). Was the top data-layer
+      blocker, promoted by item 23's negative result that the `.mu` reader does not reach the buildings.
+      Layout: `m_Name` → 48-byte submesh records → blend-shape block → skinning arrays → flag bytes →
+      `m_IndexFormat` + raw index bytes → `m_VertexData` (count, 4-byte channel descriptors, packed block) →
+      `m_CompressedMesh` → `m_LocalAABB` → usage flags → two baked-collision arrays → two metrics floats →
+      a `StreamingInfo` trailer identical to `Texture2D`'s (`14` §7.3/§7.4, reused not re-derived). **The
+      non-obvious part: there is no stored stride and no stream table** — stream layout is *derived* from the
+      channel array (stride = Σ `dimension × sizeof(format)` per stream; the next stream starts at the next
+      16-byte boundary), and 617 meshes use 3 streams, so that rule is genuinely exercised rather than assumed.
+      **Corpus: 2,156 `Mesh` objects, 96,763,236 bytes, across the 39-file corpus.** Parse ends *exactly* on
+      the object's end on **2,156 of 2,156** with the slop histogram a single bucket at zero; `vertexCount ×
+      stride == stored block` on **2,155 of 2,155**, difference histogram likewise a single zero bucket;
+      submeshes tile the index buffer exactly and every index lands inside its own submesh's vertex window,
+      **2,155 of 2,155**; streamed meshes resolve into `.resS` with exists/in-bounds/size-exact all **103 of
+      103**. **The decisive evidence is the independent geometric oracle:** `m_LocalAABB` was computed by the
+      authoring tool, not by this parse, and decoding the vertices reproduces it **bit-identically on 2,155 of
+      2,156** (≤1e-5 on 2,156 of 2,156) — the same class of oracle item 35 used for drag cubes. Readability is
+      **2,155 plain / 1 compressed** (`terrain_g`); both decode and both pass the bbox oracle. **A correction
+      found and fixed mid-work (§8):** the obvious reading of `PackedFloatVector` is wrong here by 20 bytes per
+      mesh, caught by two independent measurements — a structure-free forward scan locating `m_LocalAABB`
+      (`+164` on **1,719 of 1,719**, 0 ambiguous) and the single compressed mesh showing a trailing `m_BitSize`
+      on both vector kinds; the tool now cross-checks the two on every mesh, **2,155 of 2,155**.
+      **Independent third-party cross-check** (UnityPy, MIT, driven strictly as a black box — its source was
+      never read, per `CONTRIBUTING.md` §2's "comparing observable behaviour is legitimate, reading it to find
+      out how to write something is not"): counts **2,156/2,156**, index hashes **2,156/2,156**, position
+      hashes **2,155/2,156**, the lone miss being the compressed mesh's dequantisation *association order*
+      with 0 of 7,311 values off by even one quantisation step — agreement on structure, not a discrepancy in
+      it. The reader's larger raw enumeration (2,169) is fully accounted for: the extra 13 are the engine's own
+      builtin meshes under `Resources/`, outside `14`'s 39-file corpus, and they pass every check **13 of 13**
+      separately. **Worked demonstration that the buildings are actually reachable:** `VAB_lev1` 12,190
+      vertices / 8,748 triangles / 27 submeshes, `VAB_lev3_wrecked` 20,025 / 12,981 / 14, `runway_lev1_
+      polySurface4` 4,094 / 4,525 / 3, and others — bounding boxes reproduced at exactly zero relative error on
+      all 10, at building scale in metres and consistent with `17` §5.3's frame. Still `[P]` and honestly
+      labelled as position-confirmed-but-content-untested, because this corpus contains no instance to test
+      against: blend shapes, 32-bit indices, `baseVertex != 0`, non-triangle topology, and baked collision
+      blobs (0 occurrences each). New `assetprobe/Mesh.cs` (modes `mesh`/`meshone`/`meshgap`/`meshdigest`/
+      `meshextern`) and `meshcrosscheck.py`; no geometry is written to disk or quoted in the document
+      (`CLAUDE.md` rule 6). Every number above independently re-run and reproduced by the session lead.
 - [ ] 25. **Two coordinate readings settle the space-centre frame's compass orientation** (`17` §7.3, §10
       item 2). The launch-pad geodetic position is `[P]` only because "local `+x` is east" is assumed; the
       composed value (−0.096910°, −74.557605°) agrees with the reference implementation's own readout to about a

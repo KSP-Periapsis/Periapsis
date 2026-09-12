@@ -1,6 +1,15 @@
 # Ground Facilities and Launch Sites — the home body's surface installations
 
-**Status:** draft 1 — the scene-graph location, placement mechanism, geometry source, upgrade-tier structure
+**Status:** draft 2 — **new in draft 2:** `14` §7.17 decodes the `SerializedFile` externals table, which
+closes §10 item 3 and **refutes §6's `[P]` reading of the 37 external facility meshes for 33 of them**. Only
+**4 of 37** are engine-builtin primitives (`Sphere` ×3, `Quad` ×1, from Unity's own
+`Library/unity default resources`); the other **33 of 37** are ordinary authored `Mesh` objects in
+`sharedassets0.assets` — including one of 165,380 bytes and one of 133,844 bytes — and the reference reused
+15 times, which §6 read as a tiny shared primitive, is research-complex architecture of 25,756 bytes. The
+correction and its failure mode are recorded in place in §6. Draft 1's status text follows and is otherwise
+unchanged except for the last sentence, amended below.
+
+**Draft 1 status:** the scene-graph location, placement mechanism, geometry source, upgrade-tier structure
 and launch spawn transforms of the home body's ground facilities are specified and corpus-validated. The chain
 from a celestial body down to a concrete launch-pad spawn transform is closed end to end and every link is
 evidenced: the home body's PQS `GameObject` (`14` §7.6) carries an eleven-member roster of static surface
@@ -18,9 +27,9 @@ expansion-era launch sites store **(latitude, longitude, altitude) as three cons
 validated on **22 of 24** instances with both exclusions individually explained, and confirmed by an internal
 oracle that needs no external input at all — one site also carries a Unity `Transform` position, and the two
 independent mechanisms agree to **1 mm** in altitude and **7 decimal places** in longitude (§4.2). What is
-**not** established: which horizontal axis of the space-centre-local frame is east (`[P]` only, §7.3), the
-meaning of most fields in the facility and destructible-building components, and the identity of 37 externally
-referenced meshes, which needs `14` §8 item 8's undecoded externals table.
+**not** established: which horizontal axis of the space-centre-local frame is east (`[P]` only, §7.3), and the
+meaning of most fields in the facility and destructible-building components. (Draft 1 also listed the identity
+of the 37 externally referenced meshes here; that is now settled — §6's correction.)
 **Derived from:** the same corpus as `14-planetary-scene-data.md` — the 39 files directly under
 `KSP_x64_Data/` that are not `.resS`/`.resource` payload files (`globalgamemanagers`,
 `globalgamemanagers.assets`, `level0`–`level17`, `resources.assets`, `sharedassets0.assets`–
@@ -527,6 +536,45 @@ higher-tier prefabs, which is what engine-builtin primitives (cube, cylinder, sp
 collision proxies look like. Labelled `[P]` and left open (§10) because confirming it needs the
 `SerializedFile` externals table, which `14` §8 item 8 records as undecoded.
 
+> **Correction, recorded in place per `04` §5. That `[P]` was wrong for 33 of the 37.** The externals table is
+> now decoded (`14` §7.17) and the 37 references resolve as follows — re-run with the same walk, reproducing
+> this section's accounting exactly (33 roots, **616** `MeshFilter`s, **578** internal, **37** external, **1**
+> null, 616 of 616, 0 dangling):
+>
+> | `m_FileID` | Resolves to | `pathId` | Target `m_Name` | `byteSize` | Occurrences |
+> |---|---|---|---|---|---|
+> | 5 | `sharedassets0.assets` | 1608 | `RnD_ap_cylinderRoom_01` | 25,756 | **15** |
+> | 5 | `sharedassets0.assets` | 1273 | `Mesh1` | 2,056 | 4 |
+> | 5 | `sharedassets0.assets` | 1317 | `obj_tank_002` | 133,844 | 4 |
+> | 5 | `sharedassets0.assets` | 1377 | `obj_base` | 1,420 | 4 |
+> | 3 | `Library/unity default resources` | 10207 | `Sphere` | 33,848 | 3 |
+> | 5 | `sharedassets0.assets` | 1422 | `obj_base` | 1,420 | 3 |
+> | 5 | `sharedassets0.assets` | 1442 | `obj_tower` | 165,380 | 3 |
+> | 3 | `Library/unity default resources` | 10210 | `Quad` | 600 | 1 |
+>
+> All 8 targets are `classId == 43` (`Mesh`), **8 of 8**; distinct external `Mesh` bytes **364,324**.
+> **Confirmed for 4 of 37, refuted for 33 of 37.** `m_FileID == 3` is Unity's own builtin asset library and
+> does contribute genuine primitives (`Sphere`, `Quad`). `m_FileID == 5` is `sharedassets0.assets` — an
+> ordinary shipped scene-asset file — contributing 33 references to six authored meshes. `obj_tower`
+> (165,380 bytes) and `obj_tank_002` (133,844 bytes) are larger than anything a primitive could be, and the
+> one reused 15 times is `RnD_ap_cylinderRoom_01`, research-complex architecture shared across tier prefabs,
+> not a collision proxy.
+>
+> **Why the earlier reasoning failed, since that is the part worth keeping.** It inferred "builtin primitive"
+> from *reference concentration alone* — few distinct targets, one heavily reused — because with the externals
+> table undecoded neither the target's size nor its name was reachable. But concentration is equally consistent
+> with shared set-dressing geometry pulled from a common scene file, and that is what it is. This is `05` §6's
+> "reference counts do not predict file counts" wearing another hat: **reference concentration does not predict
+> object size or kind.** The available move was to label it `[P]` and name what would settle it, which is what
+> was done; the available-but-not-taken move was to state the alternative reading alongside it rather than only
+> the one that felt likely.
+>
+> **Consequence for a loader, which is the practical half.** The facility geometry is *not* confined to
+> `sharedassets9.assets`. Rendering the higher-tier prefabs completely requires resolving into
+> `sharedassets0.assets` and into `<data>/Resources/unity default resources` as well — the latter being a file
+> shipped with the engine rather than with the game's own scenes, and the only place in this document's work
+> where that library is load-bearing.
+
 **Consequence for an independent implementation, stated plainly:** the `.mu` reader is not a path to the ground
 facilities. Rendering them requires reading Unity `Mesh` objects out of `SerializedFile`, which is a different
 and currently unspecified format (§10). Nothing in `02` or `03` helps here. This is the single most
@@ -799,18 +847,25 @@ Recorded per `05`'s instruction to write these down, because each one saves a re
 
 ## 10. Not yet decoded
 
-1. **Unity `Mesh` (`classId 43`) on-disk layout.** §6 establishes that all facility geometry is inline `Mesh`
-   objects — 578 resolved references, 22.3 MB — and this document reads only their `m_Name`. Rendering a
-   building needs vertex/index/submesh decode. This is the highest-value open item here and it is a
-   *specification* task of known shape, not a research gamble: `Mesh` is a Unity engine class with a public
-   type-tree for `2019.4.18f1`, the same source `14` §7.5/§7.9 used successfully. It is, however, one of the
-   larger such classes (channel-packed vertex data, compressed blend shapes, `StreamingInfo` like
-   `Texture2D`'s), so budget accordingly. It probably belongs in a document of its own rather than in `14`.
+1. ~~**Unity `Mesh` (`classId 43`) on-disk layout.**~~ — **CLOSED. See `20-unity-mesh-format.md`.** This was
+   this document's highest-value open item: §6 establishes that all facility geometry is inline `Mesh`
+   objects — 578 resolved references, 22.3 MB — and this document reads only their `m_Name`. `20` now
+   specifies the layout and validates it at zero anomalies across **2,156 of 2,156** `Mesh` objects
+   (96,763,236 bytes), including the decisive check that decoded vertices reproduce the authoring tool's own
+   stored `m_LocalAABB` bit-identically on **2,155 of 2,156**. Facility geometry is reachable in practice, not
+   just in principle: `20` §10 demonstrates `VAB_lev1` (12,190 vertices / 8,748 triangles / 27 submeshes),
+   `VAB_lev3_wrecked`, `runway_lev1_polySurface4` and others, at building scale in metres and consistent with
+   §5.3's frame. **Read `20` together with §6's correction above**: the geometry a complete tier prefab needs
+   is spread across `sharedassets9.assets`, `sharedassets0.assets` *and* the engine's own builtin resource
+   file, so a loader needs `14` §7.17's externals table as well as `20`'s mesh decode.
 2. **Which horizontal axis of the space-centre-local frame is east** (§7.3). Settled by two in-game coordinate
    readings, not by more scanning. Queued for `observations/QUEUE.md`.
-3. **The 37 external `m_Mesh` references** (§6) — 2 `m_FileID` values, 8 `pathId`s, one used 15 times.
-   Resolving them needs the `SerializedFile` externals table, which is `14` §8 item 8 and is still undecoded.
-   Until then, higher-tier building prefabs cannot be rendered completely.
+3. ~~**The 37 external `m_Mesh` references**~~ **Closed.** `14` §7.17 decodes the externals table; §6's
+   correction resolves all 37 by target file, `pathId`, `m_Name`, `byteSize` and class (**8 distinct targets,
+   8 of 8 `classId == 43`**), and **refutes this document's `[P]` for 33 of them** — only 4 are engine-builtin
+   primitives. What this leaves is not a research question but item 1's: decoding `Mesh` itself. The one new
+   *requirement* it adds is a loader-scope one, stated in §6: facility geometry lives in `sharedassets0.assets`
+   and in `<data>/Resources/unity default resources` as well as `sharedassets9.assets`.
 4. **The `661100F7` destructible-structure payload** (~224–236 bytes × 76 instances, §8.1). Impact tolerance,
    mass and repair cost are the obvious candidates and none is located. The instance count and the uniform
    size band make this a good target for `customtable`'s per-offset comparison — it was not attempted here.
@@ -881,6 +936,10 @@ Recorded per `05`'s instruction to write these down, because each one saves a re
 | Total descendant `GameObject`s across the 33 tier prefabs | **1,556** |
 | `MeshFilter` components across them | **616** |
 | `m_Mesh`: in-file `Mesh` / external / null | **578 / 37 / 1** = 616, fully accounted |
+| Re-run of that accounting with the externals table decoded (`14` §7.17) | identical: 33 roots, **578 / 37 / 1 = 616 of 616**, 0 dangling |
+| The 37 external refs: distinct targets / of those `classId == 43` | **8 / 8 of 8** |
+| Of the 37: engine-builtin primitives vs. authored meshes in `sharedassets0.assets` | **4 vs. 33** (§6's correction) |
+| Distinct external `Mesh` bytes; largest external target | **364,324**; `obj_tower`, 165,380 |
 | External `m_Mesh`: distinct `m_FileID` values / distinct `pathId`s / max reuse | 2 / 8 / 15 |
 | Distinct `Mesh` object bytes referenced by the 33 prefabs | **22,283,948** |
 | `Mesh` objects in `sharedassets9.assets` overall | 1,162 / 63,787,224 bytes |
@@ -943,7 +1002,15 @@ the child count, both of which are what tell a scene root from a leaf.
 merges them. It also prints each node's `m_LocalPosition`/`m_LocalScale`, resolves `MeshFilter.m_Mesh` to the
 mesh's own `m_Name`, and closes with an exhaustive tally including the **disposition of every unresolved
 `m_Mesh`** (external / null / dangling / not-a-mesh) rather than dropping them, which is what makes §6's
-`578 + 37 + 1 = 616` accounting possible.
+`578 + 37 + 1 = 616` accounting possible. It reports an external `m_Mesh`'s *disposition* but cannot name it;
+`14` §7.17's `extmesh` mode (`Externals.cs`) re-runs the same walk with the externals table resolved and is
+what produced §6's correction table:
+
+```
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extmesh sharedassets9.assets '(Level[0-9]+$|_lvl[0-9]+$)'
+```
+
+It takes the same name oracle §5.2 uses, so the 33-root denominator is not re-derived by a different rule.
 
 `worldpos` composes a full TRS chain (quaternion rotation and scale, not just translation) from a `GameObject`
 up to its scene root, then reports the resulting position's spherical coordinates under **both** candidate

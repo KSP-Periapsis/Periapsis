@@ -147,7 +147,6 @@ static class Program
         if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }
         if (mode == "materialdebug") { MaterialMode.Debug(files, args.Length > 2 ? int.Parse(args[2]) : 10); return; }
         if (mode == "scaledspacechain") { MaterialMode.ResolveScaledSpaceChain(files, args[2]); return; }
-        if (mode == "scaledspacescale") { ScaledSpaceScale.Run(files); return; }
         if (mode == "dxtpeek")
         {
             DxtPeek.PeekTexture(target, args[2], args[3], args.Length > 4 ? int.Parse(args[4]) : 8);
@@ -155,6 +154,11 @@ static class Program
         }
         if (mode == "hexat") { MaterialMode.HexAt(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 32); return; }
         if (mode == "ancestry") { PqsProbe.Ancestry(files, args[2]); return; }
+        if (mode == "atmocurve")
+        {
+            AtmoCurve.Run(files, args.Length > 2 ? args[2] : AtmoCurve.CelestialBodyScriptId, args.Length > 3 ? args[3] : null);
+            return;
+        }
         if (mode == "blobprobe") { BlobProbe.Run(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 64); return; }
         if (mode == "blobchannels") { BlobChannels.Run(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
         if (mode == "mapassets") { MapAssets.Run(files, args[2]); return; }
@@ -189,7 +193,17 @@ static class Program
         if (mode == "subtree") { KscProbe.Subtree(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 16); return; }
         if (mode == "worldpos") { KscProbe.WorldPos(files, args[2], long.Parse(args[3])); return; }
         if (mode == "meshsizes") { KscProbe.MeshSizes(files, args[2], args.Length > 3 ? args[3] : ""); return; }
+        if (mode == "mesh") { MeshMode.Run(files, !(args.Length > 2 && args[2] == "nobbox")); return; }
+        if (mode == "meshone") { MeshMode.RunOne(files, args[2], args.Length > 3 ? args[3] : ""); return; }
+        if (mode == "meshgap") { MeshMode.Gap(files, args.Length > 2 ? int.Parse(args[2]) : 512); return; }
+        if (mode == "meshdigest") { MeshMode.Digest(files); return; }
+        if (mode == "meshextern") { MeshMode.Extern(files, args.Length > 2 ? args[2] : null); return; }
         if (mode == "subtreembs") { KscProbe.SubtreeMbs(files, args[2], long.Parse(args[3])); return; }
+        if (mode == "externals") { ExternalsMode.Run(files, args.Length > 2 ? args[2] : null); return; }
+        if (mode == "extresolve") { ExternalsMode.Resolve(files); return; }
+        if (mode == "extlookup") { ExternalsMode.Lookup(files, args[2], int.Parse(args[3]), args[4].Split(',').Select(long.Parse)); return; }
+        if (mode == "extrefs") { ExternalsMode.Refs(files, args.Length > 2 ? int.Parse(args[2]) : 0, args.Length > 3 ? args[3] : null); return; }
+        if (mode == "extmesh") { ExternalsMode.MeshRefs(files, args[2], args[3]); return; }
         if (mode == "scanpptrpath")
         {
             int cid = int.Parse(args[2]);
