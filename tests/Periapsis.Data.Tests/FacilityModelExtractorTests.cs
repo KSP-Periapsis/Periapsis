@@ -150,6 +150,43 @@ public class FacilityModelExtractorTests
         return (extractor, tierRootGoPathIds);
     }
 
+    /// <summary>
+    /// At least one known-inactive node (wreck child, docs/17 §8.4) round-trips
+    /// as IsActive == false through FacilityModelExtractor.Extract.
+    /// </summary>
+    [Fact]
+    public void InactiveNodes_RoundTrip()
+    {
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var (extractor, tierRootGoPathIds) = Setup(dataDir);
+        if (extractor == null) return;
+
+        int inactiveNodeCount = 0;
+        foreach (var goPathId in tierRootGoPathIds)
+        {
+            var result = extractor.Extract(goPathId);
+            if (result.RootNode != null)
+            {
+                inactiveNodeCount += CountInactiveNodes(result.RootNode);
+            }
+        }
+
+        // Per docs/17 §8.4, there are wreck nodes that are inactive.
+        // We expect to find at least some.
+        Assert.True(inactiveNodeCount > 0, $"expected at least 1 inactive node, found {inactiveNodeCount}");
+    }
+
+    /// <summary>Count ObjectNodes in the tree that are inactive (IsActive == false).</summary>
+    private static int CountInactiveNodes(ObjectNode node)
+    {
+        int count = !node.IsActive ? 1 : 0;
+        foreach (var child in node.Children)
+            count += CountInactiveNodes(child);
+        return count;
+    }
+
     /// <summary>Count ObjectNodes in the tree that have at least one mesh.</summary>
     private static int CountNodesWithMeshes(ObjectNode node)
     {

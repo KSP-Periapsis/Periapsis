@@ -57,9 +57,11 @@ public sealed class SceneStaticObjectPlacement
                     float y = le.ReadFloat();
                     float z = le.ReadFloat();
 
-                    // Validate: the vector should have a reasonable magnitude
+                    // Validate: the vector's magnitude should land in the planetary-radius band docs/17
+                    // §3.1 uses as its oracle (1e4 to 1e7 metres) — this is a surface *position*, not a
+                    // unit direction. KSC's own vector, (157000, -1000, -570000), has magnitude 591,227.5.
                     float mag = (float)System.Math.Sqrt(x * x + y * y + z * z);
-                    if (mag > 0.1f && mag < 10000f)
+                    if (mag >= 1e4f && mag <= 1e7f)
                     {
                         direction = (x, y, z);
                         vectorOffset = -(objBytes.Length - vectorPos);

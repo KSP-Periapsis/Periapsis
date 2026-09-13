@@ -7,6 +7,13 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public class FacilityDivergenceTests
 {
+    // DemoFreePlaySession.StockPad* (sim/Presentation/DemoFreePlaySession.cs), duplicated here rather than
+    // referenced because Periapsis.Data.Tests does not depend on Periapsis.Sim — these are the actual
+    // hand-transcribed constants the divergence report exists to check, not placeholders.
+    private const double StockPadLatitudeDegrees = -0.096910;
+    private const double StockPadLongitudeDegrees = -74.557674;
+    private const double StockPadHeightAbovePlateauMetres = 24.835;
+
     [Fact]
     public void DivergenceReport_Built()
     {
@@ -20,17 +27,22 @@ public class FacilityDivergenceTests
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
 
-        // Use placeholder stock values — the report measures divergence, not correctness
-        var report = FacilityDivergenceReport.Build(sf, 600000.0, 0.0, 0.0, 0.0);
+        var report = FacilityDivergenceReport.Build(
+            sf, 600000.0, StockPadLatitudeDegrees, StockPadLongitudeDegrees, StockPadHeightAbovePlateauMetres);
 
         // The report should be built (we have at least one 0C1973EC with a direction vector)
         Assert.NotNull(report);
     }
 
     [Fact]
-    public void DivergenceReport_HasSeparation()
+    public void DivergenceReport_SeparationIsSaneAgainstRealStockConstants()
     {
-        // The divergence report computes a separation in metres.
+        // Regression guard for the SceneStaticObjectPlacement magnitude-band bug: with the wrong band
+        // (mag < 10000, rather than docs/17 §3.1's 1e4..1e7), the site instance found was not KSC at all
+        // and produced a ~1,362 km separation — bigger than the home body's own radius. With the correct
+        // band the measured separation against the real StockPad* constants is ~447 m. Assert an order-of-
+        // magnitude ceiling well below the old bug's result, not the exact figure (docs/00 decision 10:
+        // coordinates are measured, not asserted against a copied number).
         var dataDir = KspCorpus.KspDataDirectory;
         if (dataDir == null) return;
 
@@ -40,12 +52,39 @@ public class FacilityDivergenceTests
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
 
-        var report = FacilityDivergenceReport.Build(sf, 600000.0, 0.0, 0.0, 0.0);
+        var report = FacilityDivergenceReport.Build(
+            sf, 600000.0, StockPadLatitudeDegrees, StockPadLongitudeDegrees, StockPadHeightAbovePlateauMetres);
         if (report == null) return;
 
-        // Separation should be a finite non-negative number
         Assert.True(double.IsFinite(report.SeparationMetres));
         Assert.True(report.SeparationMetres >= 0);
+        Assert.True(report.SeparationMetres < 50_000,
+            $"separation {report.SeparationMetres} m is an order of magnitude too large — " +
+            "the site instance found is probably not KSC (see the magnitude-band bug this guards against)");
+    }
+
+    [Fact]
+    public void StaticObjectPlacement_MagnitudeBandMatchesSpec()
+    {
+        // docs/17 §3.1's oracle: a real surface direction vector's magnitude lands in [1e4, 1e7] metres
+        // (it is a planetary-radius-scale position, not a small unit vector). KSC's own vector,
+        // (157000, -1000, -570000), has magnitude 591,227.5 and must be found by name.
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var sf = SerializedFile.Parse(bytes);
+
+        var placements = SceneStaticObjectPlacement.ReadAll(sf);
+        var ksc = placements.FirstOrDefault(p => p.Name == "KSC" && p.DirectionVector.HasValue);
+        Assert.NotNull(ksc);
+
+        var v = ksc!.DirectionVector!.Value;
+        double mag = Math.Sqrt((double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z);
+        Assert.InRange(mag, 1e4, 1e7);
     }
 
     [Fact]

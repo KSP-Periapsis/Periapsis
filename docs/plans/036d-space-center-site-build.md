@@ -114,6 +114,19 @@ From 036c's roster, per facility node, at **tier 1**:
 - The eight paved connectors under the `Grounds` node, at their `y = −2.52` relative offset (§5.3).
 - **`m_IsActive` respected.** The `wreck` children are inactive in the data (§8.4) and must not appear.
   Active state composes down the hierarchy — an inactive ancestor hides its subtree.
+
+  **Amendment, found in 036d's own Stage-1 investigation:** `data/Model/ModelExtract.cs`'s `ObjectNode` —
+  the neutral DTO `FacilityModelExtractor` already emits, and the type `FacilityModelBuilder` is meant to
+  mirror `PartLoader.BuildObjectHierarchy` over — carries no `IsActive` field. `SceneGameObject.IsActive`
+  exists at the parse layer (`data/Scene/SceneGameObject.cs`) but `FacilityModelExtractor.BuildNode` drops
+  it when building the tree, so today's extractor output cannot distinguish a `wreck` node from a live one.
+  Resolved the same way umbrella decision 5 added `MeshData`'s optional colour channel — extend the DTO
+  where a channel is genuinely missing, rather than routing around it: `ObjectNode` gains a `bool IsActive`
+  (default `true`, so every existing `.mu`-sourced caller of the constructor is unaffected), 
+  `FacilityModelExtractor.BuildNode` reads it off the node's own `GameObject`, and
+  `FacilityModelBuilder` calls `SetActive(node.IsActive)` on the `GameObject` it creates for that node —
+  Unity's own hierarchy already composes an inactive ancestor's state down to its children, so no extra
+  propagation logic is needed on the Unity side.
 - **`*_occlusion` nodes hidden by default, behind a serialized toggle.** §8.4 establishes these are
   occlusion/proxy geometry under their own `Animator`, not distance LOD (no facility prefab *can* carry a
   `LODGroup` — `classId 205` is absent from `sharedassets9.assets`'s type table). Rendering them would
@@ -164,6 +177,8 @@ attempts) is not disturbed by a site that is still filling in.
 
 | File | Change | Rationale |
 |---|---|---|
+| `data/Model/ModelExtract.cs` | Modify | `ObjectNode` gains `bool IsActive` (default `true`) — the channel this milestone found missing |
+| `data/Scene/FacilityModelExtractor.cs` | Modify | `BuildNode` reads `GameObject.IsActive` onto the new `ObjectNode` field |
 | `unity/.../SpaceCenter/FacilityModelBuilder.cs` | New | `ObjectNode`/`MeshData` → `GameObject` tree, respecting scale and active state |
 | `unity/.../SpaceCenter/SpaceCenterController.cs` | Modify | Data-driven site; placeholder cubes deleted; per-frame scale on the root only; ground sized from data; markers re-anchored; pad-marker anchoring |
 | `unity/.../DemoFreePlayHost.cs` | Modify | Feed the data-derived pad/site relationship; no change to the anchor retry logic |
@@ -177,17 +192,19 @@ attempts) is not disturbed by a site that is still filling in.
 
 ## Implementation Order
 
-1. `FacilityModelBuilder` — one prefab, built at the origin, no site integration. Verify it in isolation.
-2. The roster-driven site build for **one** facility (the assembly building), parented under `_siteRoot`,
+1. `ObjectNode.IsActive` + `FacilityModelExtractor.BuildNode` reading it. A data-layer change with its own
+   unit test, ahead of anything Unity-side needs it.
+2. `FacilityModelBuilder` — one prefab, built at the origin, no site integration. Verify it in isolation.
+3. The roster-driven site build for **one** facility (the assembly building), parented under `_siteRoot`,
    with scale and active state correct.
-3. Move `FitWorldScale` to the root; delete the per-structure loop; measure.
-4. Pad-marker anchoring and `siteYawDegrees`.
-5. All eleven facilities plus the eight connectors.
-6. Ground sized from data.
-7. Markers re-anchored; `RelocateSessionPadToSiteMarker` inverted; placeholder pre-wiring deleted.
-8. `*_occlusion` toggle and the logged counts.
-9. Progressive build ordering and the millisecond budget.
-10. `SceneBuilder` if needed; `sync-plugins.ps1`; Unity compile harness; then hand over for in-Editor
+4. Move `FitWorldScale` to the root; delete the per-structure loop; measure.
+5. Pad-marker anchoring and `siteYawDegrees`.
+6. All eleven facilities plus the eight connectors.
+7. Ground sized from data.
+8. Markers re-anchored; `RelocateSessionPadToSiteMarker` inverted; placeholder pre-wiring deleted.
+9. `*_occlusion` toggle and the logged counts.
+10. Progressive build ordering and the millisecond budget.
+11. `SceneBuilder` if needed; `sync-plugins.ps1`; Unity compile harness; then hand over for in-Editor
     verification.
 
 ## Verification

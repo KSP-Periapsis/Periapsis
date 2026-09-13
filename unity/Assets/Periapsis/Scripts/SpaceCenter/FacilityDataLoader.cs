@@ -1,0 +1,124 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using Periapsis.Data.Scene;
+using Periapsis.Data.Model;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Loads the space-centre facility roster (docs/17 §5, plan 036c/036d) from the reference
+    /// install's sharedassets9.assets — the same file <see cref="BodyHeightMapLoader"/> and
+    /// <c>BodyCatalogue</c> read from. File-backed open (umbrella decision 2 in
+    /// docs/plans/036-facility-geometry.md): the 552 MB container is never fully materialised here.
+    /// </summary>
+    public static class FacilityDataLoader
+    {
+        private static SerializedFile _sf;
+        private static AssetWorkspace _workspace;
+        private static string _dataDirectory;
+        private static string _sharedAssetsPath;
+
+        private static FacilityCatalogue _catalogue;
+        private static IReadOnlyList<(long PathId, string Name)> _tierPrefabs;
+        private static Dictionary<long, string> _tierPrefabNameByGoPathId;
+        private static Dictionary<string, FacilitySpawnMarkers.TierSpawnData> _spawnDataByPrefabName;
+        private static IReadOnlyList<SceneNamedLocation> _namedLocations;
+
+        public static bool IsLoaded => _catalogue != null;
+
+        /// <summary>The facility roster. Null until <see cref="EnsureCatalog"/> succeeds.</summary>
+        public static FacilityCatalogue Catalogue => _catalogue;
+
+        /// <summary>
+        /// Initialise the facility catalogue from a reference install root. Safe to call multiple
+        /// times; subsequent calls are no-ops once loaded.
+        /// </summary>
+        public static void EnsureCatalog(string installRoot)
+        {
+            if (_catalogue != null) return;
+            if (string.IsNullOrEmpty(installRoot)) return;
+
+            _dataDirectory = Path.Combine(installRoot, "KSP_x64_Data");
+            _sharedAssetsPath = Path.Combine(_dataDirectory, "sharedassets9.assets");
+            if (!File.Exists(_sharedAssetsPath))
+            {
+                Debug.LogWarning($"[Periapsis] sharedassets9.assets not found at: {_sharedAssetsPath}");
+                return;
+            }
+
+            try
+            {
+                _sf = SerializedFile.Open(_sharedAssetsPath);
+                _workspace = new AssetWorkspace(_dataDirectory);
+
+                _catalogue = FacilityCatalogue.Build(_sf);
+                _tierPrefabs = FacilityCatalogue.FindTierPrefabsByName(_sf);
+
+                _tierPrefabNameByGoPathId = new Dictionary<long, string>();
+                foreach (var (pathId, name) in _tierPrefabs)
+                    _tierPrefabNameByGoPathId[pathId] = name;
+
+                var spawnData = FacilitySpawnMarkers.FindAll(SceneHierarchy.Build(_sf), _tierPrefabs);
+                _spawnDataByPrefabName = new Dictionary<string, FacilitySpawnMarkers.TierSpawnData>();
+                foreach (var d in spawnData)
+                    _spawnDataByPrefabName[d.PrefabName] = d;
+
+                _namedLocations = SceneNamedLocation.ReadAll(_sf);
+
+                Debug.Log($"[Periapsis] Facility catalogue: {_catalogue.Nodes.Count} facility nodes, " +
+                          $"{_tierPrefabs.Count} tier prefabs (expect 33), " +
+                          $"{spawnData.Count} tier prefabs with spawn markers/anchors.");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Periapsis] Failed to build facility catalogue: {ex.Message}");
+                _catalogue = null;
+            }
+        }
+
+        /// <summary>
+        /// Extract a facility's tier-1 (or given) prefab into a neutral ObjectNode tree, decoding
+        /// every referenced mesh. Returns null if the tier reference does not resolve to an in-file
+        /// GameObject this loader recognises.
+        /// </summary>
+        public static ObjectNode ExtractTierPrefab((int FileId, long PathId) tierRef)
+        {
+            if (_sf == null) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: _sf is null"); return null; }
+            if (tierRef.FileId != 0) { Debug.LogWarning($"[Periapsis] ExtractTierPrefab: cross-file tierRef (fileId={tierRef.FileId}) not supported"); return null; }
+            if (tierRef.PathId == 0) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: tierRef.PathId == 0"); return null; }
+
+            var extractor = new FacilityModelExtractor(_dataDirectory, _sharedAssetsPath, _sf, _workspace);
+            var result = extractor.Extract(tierRef.PathId);
+            if (result.RootNode == null)
+                Debug.LogWarning($"[Periapsis] ExtractTierPrefab: Extract(pathId={tierRef.PathId}) returned no RootNode " +
+                                  $"(MeshFilterCount={result.MeshFilterCount}, Internal={result.InternalCount}, " +
+                                  $"External={result.ExternalCount}, Null={result.NullCount}, Dangling={result.DanglingCount})");
+            return result.RootNode;
+        }
+
+        /// <summary>
+        /// The spawn-marker data for a facility's tier-1 prefab, keyed by the prefab's own name
+        /// (e.g. "LaunchPadLevel1"), or null if that tier prefab carries no markers.
+        /// </summary>
+        public static FacilitySpawnMarkers.TierSpawnData FindSpawnData((int FileId, long PathId) tierRef)
+        {
+            if (_tierPrefabNameByGoPathId == null || tierRef.FileId != 0) return null;
+            if (!_tierPrefabNameByGoPathId.TryGetValue(tierRef.PathId, out var name)) return null;
+            return _spawnDataByPrefabName.TryGetValue(name, out var d) ? d : null;
+        }
+
+        /// <summary>The display name for a facility's GameObject name, if a 6A102EB8 entry exists.</summary>
+        public static string DisplayNameFor(string gameObjectName)
+        {
+            if (_namedLocations == null || string.IsNullOrEmpty(gameObjectName)) return null;
+            foreach (var loc in _namedLocations)
+                if (loc.GameObjectName == gameObjectName && !string.IsNullOrEmpty(loc.DisplayName))
+                    return loc.DisplayName;
+            return null;
+        }
+    }
+}

@@ -52,12 +52,14 @@ public sealed class DemoFreePlaySession
     public const double OrbitalDockingPairSeparationMetres = 40.0;
 
     /// <summary>
-    /// <c>LaunchPadLevel1</c> geodetic pad. docs/17-ksc-facility-data.md §7.3 [P]:
-    /// longitude assumes the space-centre frame's +x axis points east.
+    /// <c>LaunchPadLevel1</c> geodetic pad — now a cross-check against the data-derived position
+    /// (036d plan: the site is anchored to the data-derived <c>LaunchPad_spawn</c> marker).
+    /// docs/17-ksc-facility-data.md §7.3 [P]: longitude assumes the space-centre frame's +x axis points east.
+    /// This constant remains as fallback for sessions that have not visited the hub.
     /// </summary>
     public const double StockPadLatitudeDegrees = -0.096910;
 
-    /// <summary>docs/17-ksc-facility-data.md §7.3 [P].</summary>
+    /// <summary>Pad longitude cross-check (docs/17-ksc-facility-data.md §7.3 [P]) — see <see cref="StockPadLatitudeDegrees"/>.</summary>
     public const double StockPadLongitudeDegrees = -74.557674;
 
     /// <summary>
@@ -66,7 +68,7 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public const string InstallRootEnvironmentVariable = "PERIAPSIS_KSP_INSTALL";
 
-    /// <summary>Pad deck height above the paved plateau (docs/17 §7.2).</summary>
+    /// <summary>Pad deck height above the paved plateau (docs/17 §7.2) — cross-check value; see <see cref="StockPadLatitudeDegrees"/>.</summary>
     public const double StockPadHeightAbovePlateauMetres = 24.835;
 
     /// <summary>

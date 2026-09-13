@@ -2,20 +2,24 @@
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Periapsis.Sim.Math;
+using Periapsis.Data.Scene;
+using Periapsis.Data.Model;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Owner of the Space Center hub site (plan 022b): terrain ground mesh, placeholder structures,
-    /// screen-size floor and LOD-tier culling via BodyRenderer. Does not re-implement mode entry —
+    /// Owner of the Space Center hub site (plan 036d): data-driven facility structures, each
+    /// carrying its own ground mesh from the corpus (no separate procedural apron — the facility
+    /// geometry itself provides the ground it sits on). The site is positioned so the data-derived
+    /// LaunchPad_spawn marker lands on the session pad. Does not re-implement mode entry —
     /// <see cref="DemoFreePlayHost.EnterSpaceCenterMode"/> already pins Factor to ceiling, freezes
-    /// the session, and starts <c>HubCameraOrbit</c>. This controller attaches its contents to
-    /// <see cref="DemoFreePlayHost.KscTransform"/> once that anchor exists (it is placed a few
-    /// frames after entry — see <c>docs/19-camera-and-origin-contracts.md</c> §I5).
+    /// the session, and starts HubCameraOrbit. This controller attaches its contents to
+    /// <see cref="DemoFreePlayHost.KscTransform"/> once that anchor exists.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class SpaceCenterController : MonoBehaviour
@@ -26,18 +30,28 @@ namespace Periapsis.UnityIntegration
         private readonly List<InteractiveMarker> _markers = new List<InteractiveMarker>();
         private bool _markersInteractive;
 
-        /// <summary>True when the apron and structures exist in the scene.</summary>
-        public bool HasVisibleSite => _siteRoot != null && _groundGo != null;
+        /// <summary>
+        /// Site yaw rotation in degrees (the free parameter absorbing the compass question,
+        /// docs/00 item 25 / docs/17 §7.3). Set to 90 from direct visual observation in the
+        /// Editor (036d in-Editor verification) — the site was rotated 90° from the correct
+        /// compass orientation; positive values here are clockwise about the local vertical,
+        /// matching Unity's own +Y rotation convention (rotates local +Z toward +X).
+        /// </summary>
+        [SerializeField]
+        private float siteYawDegrees = 90f;
+
+        /// <summary>Whether to show occlusion geometry by default (false = hidden).</summary>
+        [SerializeField]
+        private bool showOcclusionGeometry = false;
+
+        /// <summary>True when the site's structures exist in the scene.</summary>
+        public bool HasVisibleSite => _siteRoot != null && _structureGo.Count > 0;
 
         /// <summary>Disable pad/VAB hover immediately on hub → flight (same frame as the click).</summary>
         public void SetFlightMode()
         {
             SetMarkersInteractive(false);
         }
-
-        // -----------------------------------------------------------------------
-        // Block 1 — Skeleton
-        // -----------------------------------------------------------------------
 
         void Awake()
         {
@@ -82,11 +96,8 @@ namespace Periapsis.UnityIntegration
                 var rec = body.Value;
                 Debug.Log($"[Periapsis] SC: resolved body={rec.Name ?? $"id{rec.Id}"}, radius={radiusMetres:F0}m");
 
-                BuildTerrain(rec, radiusMetres);
-                Debug.Log("[Periapsis] SC: BuildTerrain done.");
-                BuildStructures(rec, radiusMetres);
-                RelocateSessionPadToSiteMarker(radiusMetres);
-                Debug.Log($"[Periapsis] SC: Site ready on {rec.Name ?? $"body {rec.Id}"}. Structures built: {_structureGo.Count}");
+                StartCoroutine(BuildStructuresCoroutine(rec, radiusMetres));
+                Debug.Log($"[Periapsis] SC: Site ready on {rec.Name ?? $"body {rec.Id}"}. Structures building progressively.");
             }
             catch (System.Exception ex)
             {
@@ -100,269 +111,382 @@ namespace Periapsis.UnityIntegration
                 return;
 
             // Wait until the anchor has been placed (non-zero position).
-            // The anchor is created at (0,0,0) and positioned a few frames later.
             var anchorPos = _host.KscTransform.position;
             if (anchorPos.sqrMagnitude < 1e-6f)
             {
-                // Debug: log occasionally to see if we're waiting too long
                 if (Time.frameCount % 60 == 0)
                     Debug.Log($"[Periapsis] SC: waiting for anchor placement, anchorPos=({anchorPos.x:F6}, {anchorPos.y:F6}, {anchorPos.z:F6})");
                 return;
             }
 
             Debug.Log("[Periapsis] SC: attaching site root under anchor.");
+
+            var contentService = FindFirstObjectByType<ContentRootService>();
+            var installRoot = contentService?.Roots?.InstallRoot;
+            if (installRoot != null)
+                FacilityDataLoader.EnsureCatalog(installRoot);
+
             _siteRoot = new GameObject("KSC_Site").transform;
             _siteRoot.SetParent(_host.KscTransform, false);
+
+            // Fit _siteRoot's own scale immediately, synchronously — not only in LateUpdate.
+            // MetresToSiteLocal (used below and by every child position this frame) divides by
+            // _siteRoot.lossyScale; if that scale changed *after* those positions were computed
+            // (as it would on the first LateUpdate otherwise), every already-placed child's world
+            // position would silently shift once the site root's scale caught up. LateUpdate's own
+            // call keeps this correct as WorldScale.Factor changes later; this one makes today's
+            // build correct too.
+            FitWorldScale(_siteRoot, Vector3.one * Mathf.Max(WorldScale.Factor, 1e-12f));
+
+            // siteYawDegrees is the one free parameter absorbing docs/00 item 25's unresolved
+            // compass question (docs/17 §7.3). Applied once, to the whole site, before any
+            // facility is placed under it.
+            _siteRoot.localRotation = Math.Abs(siteYawDegrees) > 1e-6f
+                ? Quaternion.AngleAxis(siteYawDegrees, Vector3.up)
+                : Quaternion.identity;
+
+            // Anchor the site by its pad marker, not by its centre (036d's load-bearing decision).
+            // PlaceKscAnchor already put the anchor exactly at the session pad. So instead of
+            // computing where the pad "should" be from the site, we position the site so that its
+            // own data-derived LaunchPad_spawn marker lands back on the anchor's own origin —
+            // i.e. _siteRoot.localPosition = -(siteRoot.localRotation * markerOffsetInSiteFrame),
+            // converted from metres into the ANCHOR's local units. This is deliberately NOT
+            // MetresToSiteLocal: that helper divides by _siteRoot's own lossyScale, which is
+            // correct for a *child* of _siteRoot (a building) but wrong here — _siteRoot.localPosition
+            // is relative to its parent, KscTransform, whose lossyScale is the body mesh's huge
+            // ~2×radius×Factor value (was 1,200,000 in the run that first exposed this), not
+            // _siteRoot's own (~1). Dividing by the wrong scale left a few-hundred-metre offset
+            // un-shrunk, so Unity multiplied it back up by 1.2 million composing to world space —
+            // the exact ~509,000,000-unit site position that made every building's geometry
+            // vanish (visible in the hierarchy, nothing on screen: precisely the symptom of a
+            // float32 world position too large for its vertices to survive transformation).
+            _siteRoot.localPosition = Vector3.zero;
+            if (FacilityDataLoader.IsLoaded)
+            {
+                var markerOffsetMetres = FindLaunchPadSpawnOffsetMetres();
+                if (markerOffsetMetres.HasValue)
+                {
+                    var rotated = _siteRoot.localRotation * markerOffsetMetres.Value;
+                    var anchorLossy = _host.KscTransform.lossyScale;
+                    _siteRoot.localPosition = new Vector3(
+                        -rotated.x / Mathf.Max(Mathf.Abs(anchorLossy.x), 1e-12f),
+                        -rotated.y / Mathf.Max(Mathf.Abs(anchorLossy.y), 1e-12f),
+                        -rotated.z / Mathf.Max(Mathf.Abs(anchorLossy.z), 1e-12f));
+                    Debug.Log($"[Periapsis] SC: pad-marker anchoring applied, offset={markerOffsetMetres.Value}, "
+                              + $"anchorLossyScale={anchorLossy}, siteRoot.localPosition={_siteRoot.localPosition}");
+                }
+                else
+                {
+                    Debug.LogWarning("[Periapsis] SC: LaunchPad_spawn marker not found — site root "
+                                      + "left at the anchor's own position (uncorrected).");
+                }
+            }
+            else
+            {
+                Debug.LogWarning("[Periapsis] SC: facility catalogue not loaded — site root left "
+                                  + "at the anchor's own position (uncorrected).");
+            }
+
             Debug.Log($"[Periapsis] SC: _siteRoot worldPos=({_siteRoot.position.x:F2}, {_siteRoot.position.y:F2}, {_siteRoot.position.z:F2}), anchor worldPos=({_host.KscTransform.position.x:F2}, {_host.KscTransform.position.y:F2}, {_host.KscTransform.position.z:F2})");
-            Debug.Log($"[Periapsis] SC: anchor lossyScale=({_host.KscTransform.lossyScale.x:F2}, {_host.KscTransform.lossyScale.y:F2}, {_host.KscTransform.lossyScale.z:F2})");
-            Debug.Log($"[Periapsis] SC: _siteRoot lossyScale=({_siteRoot.lossyScale.x:F2}, {_siteRoot.lossyScale.y:F2}, {_siteRoot.lossyScale.z:F2})");
 
             // Build terrain and structures now that the anchor exists.
             OnAnchorReady();
         }
 
-        // -----------------------------------------------------------------------
-        // Block 3 — Terrain (flat disc at anchor position, NOT a full-body sphere)
-        // A full-body sphere would occlude everything inside it — structures are
-        // rendered but invisible against the inner wall of the sphere.
-        // -----------------------------------------------------------------------
-
-        private GameObject _groundGo;
-        private MeshCollider _groundCollider;
-
-        /// <summary>Build a flat ground disc under the KSC site so structures sit on visible ground.</summary>
-        private void BuildTerrain(Periapsis.Sim.Bodies.BodyRecord body, double radiusMetres)
+        /// <summary>
+        /// The LaunchPad_spawn marker's position in the site's own (un-yawed) local frame, in
+        /// metres: the LaunchPad facility node's own placement composed with the marker's offset
+        /// within its <see cref="facilityTier"/> prefab (docs/17 §5.1's "every Facility child is at
+        /// the origin with identity rotation, so the frame composes trivially"). Different tiers'
+        /// markers sit at genuinely different offsets (docs/17 §7.1's own table shows
+        /// LaunchPadLevel1 and LaunchPadLevel2 disagreeing), so this must track the same tier
+        /// BuildStructures actually built, not always tier 1. Null if the roster, tier prefab or
+        /// marker cannot be found — the caller falls back to leaving the site uncorrected rather
+        /// than guessing.
+        /// </summary>
+        private Vector3? FindLaunchPadSpawnOffsetMetres()
         {
-            const float discRadius = 90f; // 180m across — placeholder apron, triple the first disc
-            const int segments = 48;
+            var catalogue = FacilityDataLoader.Catalogue;
+            if (catalogue == null) return null;
 
-            var verts = new List<Vector3>(segments + 1);
-            var tris = new List<int>();
-            var uvCoords = new List<Vector2>(segments + 1);
-
-            // Center vertex
-            verts.Add(Vector3.zero);
-            uvCoords.Add(new Vector2(0.5f, 0.5f));
-
-            // Ring vertices
-            for (var i = 0; i < segments; i++)
+            FacilityNode launchPad = null;
+            foreach (var node in catalogue.Nodes)
             {
-                var angle = (float)i / segments * Mathf.PI * 2f;
-                verts.Add(new Vector3((float)Math.Cos(angle) * discRadius, 0f, (float)Math.Sin(angle) * discRadius));
-                uvCoords.Add(new Vector2((float)(0.5f + 0.5f * Math.Cos(angle)), (float)(0.5f + 0.5f * Math.Sin(angle))));
+                if (node.Name == "LaunchPad") { launchPad = node; break; }
             }
+            if (launchPad?.Tiers == null) return null;
 
-            // Triangles from center to ring — winding reversed so normals face +Y (up).
-            for (var i = 0; i < segments; i++)
+            var tierRef = facilityTier switch
             {
-                var next = (i + 1) % segments;
-                tris.Add(0);
-                tris.Add(next + 1);
-                tris.Add(i + 1);
-            }
+                1 => launchPad.Tiers.Tier1,
+                2 => launchPad.Tiers.Tier2,
+                _ => launchPad.Tiers.Tier3,
+            };
+            var spawnData = FacilityDataLoader.FindSpawnData(tierRef);
+            if (spawnData == null) return null;
 
-            var mesh = new Mesh();
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.SetUVs(0, uvCoords);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-
-            _groundGo = new GameObject($"KSC_Ground_{body.Id}");
-            _groundGo.transform.SetParent(_siteRoot, false);
-            _groundGo.transform.localRotation = Quaternion.identity;
-            // Sit the disc just below the structure bases so it does not clip through
-            // the pad slab or the building. Metres, not parent-local units.
-            _groundGo.transform.localPosition = MetresToSiteLocal(new Vector3(0f, -0.8f, 0f));
-            FitWorldScale(_groundGo.transform, Vector3.one * Mathf.Max(WorldScale.Factor, 1e-12f));
-
-            var filter = _groundGo.AddComponent<MeshFilter>();
-            filter.sharedMesh = mesh;
-
-            var renderer = _groundGo.AddComponent<MeshRenderer>();
-            var shader = Shader.Find("Standard") ?? Shader.Find("Diffuse");
-            var material = new Material(shader);
-            material.mainTexture = GetGroundTexture();
-            material.color = Color.white;
-            material.mainTextureScale = new Vector2(4096f, 2048f);
-            material.SetFloat("_Glossiness", 0.05f);
-            material.SetFloat("_Smoothness", 0.05f);
-            material.SetFloat("_Metallic", 0f);
-            renderer.material = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-            _groundCollider = _groundGo.AddComponent<MeshCollider>();
-            _groundCollider.sharedMesh = mesh;
-
-            Physics.SyncTransforms();
-            var bounds = _groundGo.GetComponent<MeshRenderer>().bounds;
-            Debug.Log($"[Periapsis] SC: ground disc world bounds: center=({bounds.center.x:F2}, {bounds.center.y:F2}, {bounds.center.z:F2}), size=({bounds.size.x:F2}, {bounds.size.y:F2}, {bounds.size.z:F2})");
-            Debug.Log($"[Periapsis] SC: ground disc lossyScale=({_groundGo.transform.lossyScale.x:F6}, {_groundGo.transform.lossyScale.y:F6}, {_groundGo.transform.lossyScale.z:F6})");
-            Debug.Log($"[Periapsis] SC: built KSC ground disc {discRadius}m radius.");
-        }
-
-        /// <summary>Terrain texture — same procedural noise pattern as Surface mode.</summary>
-        private static Texture2D GetGroundTexture()
-        {
-            var tex = new Texture2D(256, 256, TextureFormat.RGBA32, false);
-            var rng = new System.Random(12345);
-            var pixels = new UnityEngine.Color[256 * 256];
-            var dark = new UnityEngine.Color(0.30f, 0.28f, 0.25f);
-            var base_ = new UnityEngine.Color(0.45f, 0.42f, 0.38f);
-            var light = new UnityEngine.Color(0.58f, 0.55f, 0.50f);
-            for (var i = 0; i < pixels.Length; i++)
+            FacilitySpawnMarkers.SpawnMarkerInfo marker = null;
+            foreach (var m in spawnData.Markers)
             {
-                var n = (float)rng.NextDouble();
-                pixels[i] = n < 0.5f
-                    ? UnityEngine.Color.Lerp(dark, base_, n * 2f)
-                    : UnityEngine.Color.Lerp(base_, light, (n - 0.5f) * 2f);
+                if (m.Name == "LaunchPad_spawn") { marker = m; break; }
             }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            tex.wrapMode = TextureWrapMode.Repeat;
-            tex.filterMode = FilterMode.Bilinear;
-            return tex;
+            if (marker == null) return null;
+
+            var rel = marker.RelativePosition; // Vec3d, in the tier prefab's own frame
+            var relUnity = new Vector3((float)rel.X, (float)rel.Y, (float)rel.Z);
+
+            var nodeRotation = new Quaternion(
+                launchPad.LocalRotation.X, launchPad.LocalRotation.Y,
+                launchPad.LocalRotation.Z, launchPad.LocalRotation.W);
+            var nodeScale = new Vector3(
+                launchPad.LocalScale.X, launchPad.LocalScale.Y, launchPad.LocalScale.Z);
+            var nodePosition = new Vector3(
+                launchPad.LocalPosition.X, launchPad.LocalPosition.Y, launchPad.LocalPosition.Z);
+
+            var scaled = Vector3.Scale(relUnity, nodeScale);
+            return nodePosition + nodeRotation * scaled;
         }
 
         // -----------------------------------------------------------------------
-        // Block 4 — Structures (data-driven list)
+        // Structures (data-driven from facility catalogue)
         // -----------------------------------------------------------------------
 
-        [System.Serializable]
-        public struct StructureEntry
-        {
-            public string id;
-            public string label;
-            public Color colour;
-            public Vector3 size;
-            public Vector3 offsetLocal;
-            public bool addCollider;
-        }
-
-        [Header("Structures")]
-        public List<StructureEntry> structures = new();
+        // No separate procedural ground: every facility carries its own ground mesh from the
+        // corpus (e.g. "AC_lev1_groundplane", "RnD_lev1_groundPlane", "SPH_1_ground" — visible in
+        // the hierarchy dumps that verified this milestone), so a flat apron disc under the whole
+        // site was both redundant and a visible mismatch against the real ground meshes' own
+        // shading. Removed rather than kept "just in case" — nothing in this file assumes it
+        // still exists once it's gone (checked ClampCameraDistance, DestroySite, LateUpdate below).
 
         private readonly Dictionary<string, GameObject> _structureGo = new();
 
-        /// <summary>Build structure GameObjects and wire up data-driven list.</summary>
-        void BuildStructures(Periapsis.Sim.Bodies.BodyRecord body, double radiusMetres)
+        // Facility roster name -> (marker id, label, click handler), for the two click targets that
+        // exist today. Every other facility node is built but carries no InteractiveMarker.
+        private static readonly Dictionary<string, string> MarkerIdByFacilityName = new()
         {
-            // Pre-wire two placeholder structures for the hub site. These positions are
-            // approximate — they mimic real KSC layout relative to the pad but use metres
-            // at Factor = 1 scale (so 10 m = 10 Unity units). Final offsets are tuned in 022e.
-            if (structures.Count == 0)
+            { "VehicleAssemblyBuilding", "assembly_building" },
+            { "LaunchPad", "launch_pad_marker" },
+        };
+
+        /// <summary>
+        /// Which upgrade tier to build (1-3). Umbrella decision 9: tier is a parameter, not a
+        /// career/upgrade system. Defaulted to the top tier for now — during this stage of
+        /// development the most fully-built geometry is the most useful thing to look at; a
+        /// real save-driven tier selection is future work, not this milestone's job.
+        /// </summary>
+        [SerializeField]
+        [Range(1, 3)]
+        private int facilityTier = 3;
+
+        /// <summary>Per-frame time budget for progressive structure building (docs/plans/036d block 9/10).</summary>
+        private const float StructureBuildMillisecondsPerFrame = 8f;
+
+        /// <summary>
+        /// Build one GameObject per facility roster node, at <see cref="facilityTier"/>, from the data.
+        /// Progressive: spreads the roster's extraction+build cost across frames with a millisecond
+        /// budget (same pattern as `LoadingSceneManager.RunPartConstructionPhase`) so a cold hub entry
+        /// without a prewarm fills the site in rather than freezing for one long frame. The pad is
+        /// built first — 036c's own extraction ordering, and what the player is actually looking at —
+        /// then the rest of the roster in catalogue order.
+        /// </summary>
+        private IEnumerator BuildStructuresCoroutine(Periapsis.Sim.Bodies.BodyRecord body, double radiusMetres)
+        {
+            Debug.Log("[Periapsis] SC: BuildStructures starting (progressive).");
+
+            if (!FacilityDataLoader.IsLoaded)
             {
-                // offsetLocal is the footprint on the ground plane (XZ metres, Y extra lift).
-                // Cubes are centred primitives, so placement adds size.y/2 to sit on that plane.
-                structures.Add(new StructureEntry
-                {
-                    id = "assembly_building",
-                    label = "Assembly Building",
-                    colour = new Color(0.6f, 0.65f, 0.7f),
-                    size = new Vector3(8f, 10f, 8f),
-                    offsetLocal = new Vector3(-28f, 0f, -16f),
-                    addCollider = false,
-                });
-                structures.Add(new StructureEntry
-                {
-                    id = "launch_pad_marker",
-                    label = "Launch Pad",
-                    colour = new Color(0.55f, 0.55f, 0.58f),
-                    size = new Vector3(10f, 1f, 10f),
-                    offsetLocal = new Vector3(24f, 0f, 18f),
-                    addCollider = false,
-                });
-                Debug.Log("[Periapsis] SC: pre-wired 2 placeholder structures.");
-            }
-            else
-            {
-                Debug.Log($"[Periapsis] SC: {structures.Count} existing structures.");
+                Debug.LogWarning("[Periapsis] SC: facility catalogue not loaded — no structures built.");
+                yield break;
             }
 
-            BuildStructuresInternal();
+            var catalogue = FacilityDataLoader.Catalogue;
+            var built = 0;
+            var connectorsBuilt = 0;
+            var occlusionNodeCount = 0;
+            var frameStopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (var node in PadFirstOrder(catalogue.Nodes))
+            {
+                if (frameStopwatch.ElapsedMilliseconds > StructureBuildMillisecondsPerFrame)
+                {
+                    frameStopwatch.Restart();
+                    yield return null;
+                }
+
+                try
+                {
+                    BuildFacilityNode(node, ref built, ref connectorsBuilt, ref occlusionNodeCount);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[Periapsis] SC: failed to build '{node.Name}': {ex.Message}\n{ex.StackTrace}");
+                }
+            }
+
+            Debug.Log($"[Periapsis] SC: BuildStructures done — {built} objects built ({connectorsBuilt} paved "
+                      + $"connector pieces among them) across {catalogue.Nodes.Count} roster nodes. "
+                      + $"{occlusionNodeCount} occlusion nodes found, showOcclusionGeometry={showOcclusionGeometry}.");
         }
 
-        private void BuildStructuresInternal()
+        /// <summary>
+        /// Yields the roster in build order: the <c>LaunchPad</c> node first (if present), then every
+        /// other node in the catalogue's own order. Building the pad first means the player sees their
+        /// own vessel's surroundings appear before anything else, even on a cold, unprewarmed entry.
+        /// </summary>
+        private static IEnumerable<FacilityNode> PadFirstOrder(IReadOnlyList<FacilityNode> nodes)
         {
-            if (_siteRoot == null)
+            FacilityNode pad = null;
+            foreach (var node in nodes)
             {
-                Debug.LogWarning("[Periapsis] SC: _siteRoot is null — skipping structure build.");
+                if (node.Name == "LaunchPad") { pad = node; break; }
+            }
+            if (pad != null) yield return pad;
+            foreach (var node in nodes)
+            {
+                if (!ReferenceEquals(node, pad)) yield return node;
+            }
+        }
+
+        /// <summary>Build a single roster node (facility tier or paved connector) into the scene.</summary>
+        private void BuildFacilityNode(FacilityNode node, ref int built, ref int connectorsBuilt, ref int occlusionNodeCount)
+        {
+            if (node.Tiers == null)
+            {
+                if (node.ConnectorRefs != null)
+                    connectorsBuilt += BuildConnector(node, ref built);
+                else
+                    Debug.LogWarning($"[Periapsis] SC: '{node.Name}' has no tier array — skipped.");
                 return;
             }
 
-            foreach (var s in structures)
+            var tierRef = facilityTier switch
             {
-                var go = new GameObject(s.id);
-                go.transform.SetParent(_siteRoot, false);
-                go.transform.localRotation = Quaternion.identity;
-                // Footprint on the ground plane, then raise by half-height so the cube
-                // sits on the disc instead of being centred through it.
-                var metres = s.offsetLocal + new Vector3(0f, s.size.y * 0.5f, 0f);
-                go.transform.localPosition = MetresToSiteLocal(metres);
-                Debug.Log($"[Periapsis] SC: '{s.id}' localPos=({go.transform.localPosition.x:F6}, {go.transform.localPosition.y:F6}, {go.transform.localPosition.z:F6}), intended offset=({s.offsetLocal.x:F2}, {s.offsetLocal.y:F2}, {s.offsetLocal.z:F2})");
+                1 => node.Tiers.Tier1,
+                2 => node.Tiers.Tier2,
+                _ => node.Tiers.Tier3,
+            };
+            var rootNode = FacilityDataLoader.ExtractTierPrefab(tierRef);
+            if (rootNode == null)
+            {
+                Debug.LogWarning($"[Periapsis] SC: '{node.Name}' tier-{facilityTier} prefab did not resolve — skipped.");
+                return;
+            }
 
-                // Placeholder cube mesh — real models are a later plan.
-                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                cube.name = s.id + "_mesh";
-                cube.transform.SetParent(go.transform, false);
-                cube.transform.localPosition = Vector3.zero;
-                cube.transform.localRotation = Quaternion.identity;
-                cube.transform.localScale = s.size;
-                FitWorldScale(go.transform, Vector3.one * Mathf.Max(WorldScale.Factor, 1e-12f));
-                var renderer = cube.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.material.color = s.colour;
-                cube.SetActive(true);
-                Debug.Log($"[Periapsis] SC: '{s.id}' cube.lossyScale=({cube.transform.lossyScale.x:F2}, {cube.transform.lossyScale.y:F2}, {cube.transform.lossyScale.z:F2}), intended size=({s.size.x:F2}, {s.size.y:F2}, {s.size.z:F2})");
+            var go = new GameObject(node.Name);
+            go.transform.SetParent(_siteRoot, false);
+            go.transform.localPosition = MetresToSiteLocal(
+                new Vector3(node.LocalPosition.X, node.LocalPosition.Y, node.LocalPosition.Z));
+            go.transform.localRotation = new Quaternion(
+                node.LocalRotation.X, node.LocalRotation.Y, node.LocalRotation.Z, node.LocalRotation.W);
+            go.transform.localScale = new Vector3(
+                node.LocalScale.X, node.LocalScale.Y, node.LocalScale.Z);
 
-                Debug.Log($"[Periapsis] SC: Built '{s.id}' at localPos={go.transform.localPosition}, size={s.size}");
+            // Neutral per-facility tint (umbrella risk R4) until 036e wires real materials.
+            var tint = Color.HSVToRGB((built * 0.13f) % 1f, 0.25f, 0.75f);
+            FacilityModelBuilder.BuildHierarchy(go.transform, rootNode, tint);
+            occlusionNodeCount += ApplyOcclusionToggle(go.transform);
 
-                var col = cube.GetComponent<Collider>();
-                if (col != null)
-                    col.enabled = true;
+            _structureGo[node.Name] = go;
+            built++;
 
+            if (MarkerIdByFacilityName.TryGetValue(node.Name, out var markerId))
+            {
                 var marker = go.AddComponent<InteractiveMarker>();
-                marker.colour = s.colour;
-                marker.labelText = s.label;
-                marker.size = s.size;
+                marker.colour = tint;
+                marker.labelText = FacilityDataLoader.DisplayNameFor(node.Name) ?? node.Name;
+                marker.size = Vector3.one; // bounding size not composed from mesh AABB yet
                 marker.BindLabelRoot(transform);
-                if (s.id == "assembly_building")
+                if (markerId == "assembly_building")
                     marker.onClick.AddListener(OnAssemblyClicked);
-                else if (s.id == "launch_pad_marker")
+                else if (markerId == "launch_pad_marker")
                     marker.onClick.AddListener(OnPadClicked);
                 marker.SetInteractive(WorldState.CurrentMode == WorldMode.SpaceCenter);
                 _markers.Add(marker);
-
-                _structureGo[s.id] = go;
             }
+        }
 
-            Debug.Log($"[Periapsis] SC: Built {_structureGo.Count} Space Center structure(s) total.");
+        /// <summary>
+        /// Hide (or show) every <c>*_occlusion</c> node under a built facility (docs/17 §8.4:
+        /// occlusion/proxy geometry under its own Animator, not distance LOD — no facility prefab
+        /// can carry a LODGroup at all). Hidden by default so simplified occlusion copies don't
+        /// double-draw inside the real building; the toggle exists because the only way to be
+        /// sure which is which is to look, per the plan's own note. Returns the count found, so
+        /// hiding them is a visible, logged decision rather than a silent omission.
+        /// </summary>
+        private int ApplyOcclusionToggle(Transform root)
+        {
+            int count = 0;
+            var stack = new Stack<Transform>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var t = stack.Pop();
+                if (t != root && t.name.IndexOf("_occlusion", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    count++;
+                    t.gameObject.SetActive(showOcclusionGeometry);
+                    continue; // its children go dark/light with it; no need to recurse further
+                }
+                foreach (Transform child in t) stack.Push(child);
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Build a paved connector's 2 referenced ground pieces (docs/17 §5.1). Unlike a tiered
+        /// facility's tier-prefab root, these referenced GameObjects are themselves scene roots
+        /// with real, distinct local positions — not scene-junk — so each piece is parented
+        /// directly under _siteRoot at its own stored Transform, not at the connector node's own
+        /// (comparatively meaningless) roster placement.
+        /// </summary>
+        private int BuildConnector(FacilityNode node, ref int builtCounter)
+        {
+            int piecesBuilt = 0;
+            foreach (var pieceRef in node.ConnectorRefs)
+            {
+                var pieceNode = FacilityDataLoader.ExtractTierPrefab(pieceRef);
+                if (pieceNode == null)
+                {
+                    Debug.LogWarning($"[Periapsis] SC: connector '{node.Name}' piece did not resolve — skipped.");
+                    continue;
+                }
+
+                var go = new GameObject($"{node.Name}_{pieceNode.Name}");
+                go.transform.SetParent(_siteRoot, false);
+                go.transform.localPosition = MetresToSiteLocal(
+                    new Vector3(pieceNode.Position[0], pieceNode.Position[1], pieceNode.Position[2]));
+                go.transform.localRotation = pieceNode.Rotation.Length >= 4
+                    ? new Quaternion(pieceNode.Rotation[0], pieceNode.Rotation[1], pieceNode.Rotation[2], pieceNode.Rotation[3])
+                    : Quaternion.identity;
+                go.transform.localScale = pieceNode.Scale.Length >= 3
+                    ? new Vector3(pieceNode.Scale[0], pieceNode.Scale[1], pieceNode.Scale[2])
+                    : Vector3.one;
+
+                var tint = Color.HSVToRGB((builtCounter * 0.13f) % 1f, 0.15f, 0.6f);
+                FacilityModelBuilder.BuildHierarchy(go.transform, pieceNode, tint);
+
+                _structureGo[go.name] = go;
+                builtCounter++;
+                piecesBuilt++;
+            }
+            return piecesBuilt;
         }
 
         // -----------------------------------------------------------------------
-        // Block 5 — LOD culling (hide at system tier, same as LaunchPad deck)
+        // LOD culling and per-frame scale fit
         // -----------------------------------------------------------------------
 
         private void LateUpdate()
         {
             if (_siteRoot == null) return;
 
-            // Body mesh scale tracks Factor and LOD exaggeration every frame. Re-fit
-            // so 1 m of site stays 1 display-metre (Factor) instead of the one-shot
-            // hub compensation (Factor=1, scale 1.2e6) shrinking to dust in flight.
+            // Per-frame scale fit on the site root only (Block 4).
+            // All children inherit the world scale automatically.
             var factor = Mathf.Max(WorldScale.Factor, 1e-12f);
-            if (_groundGo != null)
-                FitWorldScale(_groundGo.transform, Vector3.one * factor);
-            foreach (var s in structures)
-            {
-                GameObject go;
-                if (!_structureGo.TryGetValue(s.id, out go) || go == null)
-                    continue;
-                FitWorldScale(go.transform, Vector3.one * factor);
-            }
+            FitWorldScale(_siteRoot, Vector3.one * factor);
 
             // Do not use solar-system LOD (bodyRadius 0 → System → hide). Show the
-            // site whenever the camera is within 80 km, and always after a pad launch.
+            // site whenever the camera is within 80 km.
             var visible = _host != null && _host.Session != null && _host.Session.SpawnedOnPad;
             var cam = Camera.main;
             if (!visible && cam != null)
@@ -375,8 +499,6 @@ namespace Periapsis.UnityIntegration
                 _siteRoot.gameObject.SetActive(true);
             foreach (var kv in _structureGo)
                 if (kv.Value != null) kv.Value.SetActive(visible);
-            if (_groundGo != null)
-                _groundGo.SetActive(visible);
         }
 
         /// <summary>
@@ -391,67 +513,6 @@ namespace Periapsis.UnityIntegration
                 worldMetres.x / Mathf.Max(Mathf.Abs(pl.x), 1e-12f),
                 worldMetres.y / Mathf.Max(Mathf.Abs(pl.y), 1e-12f),
                 worldMetres.z / Mathf.Max(Mathf.Abs(pl.z), 1e-12f));
-        }
-
-        /// <summary>
-        /// Point the session pad at the KSC launch-pad marker (top of the slab) so
-        /// CraftSpawn / pin-to-pad land on that deck instead of the stock pad point
-        /// (KSC site origin). Uses the anchor's surface frame and the serialized
-        /// offset — not a world-space sample, which was still the site centre.
-        /// </summary>
-        private void RelocateSessionPadToSiteMarker(double radiusMetres)
-        {
-            if (radiusMetres <= 0 || _host?.Session == null)
-                return;
-            var ksc = _host.KscTransform;
-            if (ksc == null)
-            {
-                // No anchor yet means no site to measure the pad against. Logged rather than
-                // returned silently: a skipped relocation leaves the pad at the stock point, and
-                // that is very hard to spot afterwards from behaviour alone.
-                Debug.LogWarning("[Periapsis] SC: pad relocation skipped — no KSC anchor yet.");
-                return;
-            }
-
-            var offsetMetres = Vector3.zero;
-            var found = false;
-            for (var i = 0; i < structures.Count; i++)
-            {
-                if (structures[i].id != "launch_pad_marker")
-                    continue;
-                // Footprint on the ground plane, then up by the slab height so the
-                // spawn plane is the TOP face (same convention as LaunchPad's deck).
-                offsetMetres = structures[i].offsetLocal + Vector3.up * structures[i].size.y;
-                found = true;
-                break;
-            }
-            if (!found)
-            {
-                Debug.LogWarning(
-                    "[Periapsis] SC: pad relocation skipped — no 'launch_pad_marker' structure.");
-                return;
-            }
-
-            // Mesh-local: radius 0.5 ↔ equatorialRadius metres. Offset is metres in
-            // the KSC surface frame (Y-up, Z-forward) that PlaceKscAnchor set.
-            var metreToMesh = 0.5 / radiusMetres;
-            var offsetMesh = ksc.localRotation * (offsetMetres * (float)metreToMesh);
-            var padMesh = ksc.localPosition + offsetMesh;
-            var bodyFixed = BodyRenderer.MeshLocalToBodyFixed(padMesh, radiusMetres);
-            if (bodyFixed.Magnitude <= 0)
-            {
-                Debug.LogWarning("[Periapsis] SC: pad relocation skipped — marker resolved to the "
-                                 + "body centre.");
-                return;
-            }
-
-            _host.Session.RelocatePad(bodyFixed);
-            if (_host.Session.VesselCount > 0)
-                _host.Session.RepinPrimaryToPad();
-            Debug.Log("[Periapsis] SC: session pad relocated to KSC launch pad marker "
-                      + "(radius " + _host.Session.PadBodyFixedPosition.Magnitude.ToString("F2")
-                      + "m, " + (_host.Session.PadBodyFixedPosition.Magnitude - radiusMetres)
-                          .ToString("F2") + "m above surface).");
         }
 
         /// <summary>
@@ -476,15 +537,14 @@ namespace Periapsis.UnityIntegration
         public float ClampCameraDistance(Transform cameraTransform, float currentDistance, Transform lookAtTarget)
         {
             if (_siteRoot == null)
-                return currentDistance; // No terrain yet — passthrough.
+                return currentDistance; // No site yet — passthrough.
 
-            // TODO (Block 3+4): Raycast against ground collider, clamp if below ground.
-            // Placeholder: allow camera to descend to zero.
+            // TODO: Raycast against facility/ground colliders, clamp if below ground.
             return currentDistance;
         }
 
         // -----------------------------------------------------------------------
-        // Tear-down (called from DemoFreePlayHost on exit)
+        // Marker interaction
         // -----------------------------------------------------------------------
 
         private void SetMarkersInteractive(bool enabled)
@@ -506,8 +566,6 @@ namespace Periapsis.UnityIntegration
         private void OnPadClicked()
         {
             _ui?.HideNoCraftMessage();
-            // A live flight was parked at the hub (ESC → Return to Space Center). Clicking
-            // the pad resumes it rather than opening the picker, which would replace it.
             if (_host != null && _host.Session != null && _host.Session.VesselCount > 0)
             {
                 _host.ResumeFlightFromHub();
@@ -522,14 +580,6 @@ namespace Periapsis.UnityIntegration
         /// <summary>Destroy all site children and release references.</summary>
         public void DestroySite()
         {
-            // Terrain ground mesh — separate from site root, needs explicit cleanup.
-            if (_groundGo != null)
-            {
-                UnityEngine.Object.Destroy(_groundGo);
-                _groundGo = null;
-                _groundCollider = null;
-            }
-
             foreach (var kv in _structureGo)
             {
                 if (kv.Value != null)

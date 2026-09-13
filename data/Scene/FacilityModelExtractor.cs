@@ -152,13 +152,17 @@ public sealed class FacilityModelExtractor
     {
         if (!_hierarchy.TransformsByPathId.TryGetValue(transformPathId, out var transform))
             return new ObjectNode("(unknown)", Zeros(3), Zeros(4), new[] { 1f, 1f, 1f },
-                Array.Empty<MeshData>(), Array.Empty<ObjectNode>());
+                Array.Empty<MeshData>(), Array.Empty<ObjectNode>(), true);
 
         long goPathId = transform.GameObject.PathId;
         string name = "(unnamed)";
+        bool isActive = true;
 
         if (_hierarchy.GameObjectsByPathId.TryGetValue(goPathId, out var go))
+        {
             name = go.Name;
+            isActive = go.IsActive;
+        }
 
         // Collect meshes from MeshFilter and SkinnedMeshRenderer components on this GameObject.
         var meshes = new List<MeshData>();
@@ -205,7 +209,8 @@ public sealed class FacilityModelExtractor
             new[] { transform.LocalRotation.X, transform.LocalRotation.Y, transform.LocalRotation.Z, transform.LocalRotation.W },
             new[] { transform.LocalScale.X, transform.LocalScale.Y, transform.LocalScale.Z },
             meshes,
-            children);
+            children,
+            isActive);
     }
 
     /// <summary>

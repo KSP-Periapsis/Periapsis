@@ -39,9 +39,28 @@ first suppresses the other for 0.5 s, so neither diagnostic can be relied on to 
 `DemoFreePlaySession.cs:1270`), and the Editor console carries
 `[PartRegistry] Template mesh 6: 'RCSthruster', 130 vertices` from `PartRegistry.cs:154`.
 
+### Space-centre buildings have no collision — [reported], expected for 036d
+
+`docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
+and 73 `CapsuleCollider` components on the 33 tier prefabs (`docs/17` §8.3) are not instantiated.
+A vessel can fly through the assembly building. The plan is explicit that this is a known limitation
+of the first iteration: *"Adding them is new reverse-engineering, not implementation."* Recorded here
+so it is not diagnosed as a regression.
+
+### Untextured space-centre buildings — [reported], expected for 036d
+
+036e (materials and textures) is a separate milestone. Buildings render with a neutral grey tint
+pending texture decode and wiring.
+
+### Space-centre buildings rendered in bind pose — [reported], expected for 036d
+
+12 facility prefabs carry `SkinnedMeshRenderer` components with `m_BindPose` element order undetermined
+(`docs/14` §7.19.9, `docs/20` §12 item 7). They render in their rest pose rather than animated.
+This is expected until skeletal animation is implemented.
+
 ### Hub camera has no ground clamp — [verified]
 
-`unity/…/SpaceCenter/SpaceCenterController.cs:475-484`. `ClampCameraDistance` is a placeholder that
+`unity/…/SpaceCenter/SpaceCenterController.cs:537-544`. `ClampCameraDistance` is a placeholder that
 returns `currentDistance` unchanged, with the **only literal `TODO` in the entire `sim/` + `data/` +
 `unity/Assets/Periapsis/` tree** sitting above it. The player can scroll the hub camera through and
 under the ground. Deferred in `docs/plans/022b-space-center-site.md:4` and `docs/00-project-plan.md`

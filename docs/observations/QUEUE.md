@@ -243,6 +243,21 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 
 ---
 
+## Ready — space-centre facility geometry (`17`, `036d`) — **P0 for compass orientation**
+
+### Q-17-compass — Which horizontal axis of the space-centre-local frame is east?
+
+| | |
+|---|---|
+| **Question** | The space-centre local frame is y-polar (upward along the body axis), but the horizontal (xz) plane's convention — which axis points east — is `[P]` and unresolved (`17` §7.3, `docs/00-project-plan.md` item 25). |
+| **Hypothesis** | Exploratory — cannot be inferred from parsing alone. The axis assignment determines where on the body the whole site ends up. |
+| **Procedure** | 036d anchors the site to the data-derived `LaunchPad_spawn` marker by positioning the site so the marker lands on the session pad. This makes the site internally consistent but rotatable about the vertical. 1. Enter the space centre in the reference install and navigate to a visible landmark or feature of known compass bearing (e.g. the runway, which should end at 090° and 270° headings per `17` §7.1's `End09`/`End27` markers). 2. Use in-game coordinate readout (F3 flight-log overlay, or freecam, or in-Editor scene tools) to read either the pad's location or another measured point on the visible complex and the runway's axis. 3. From the data-derived marker offsets and the known runway heading, read back which axis (x or z) in the stored Transform frame corresponds to the eastward direction. |
+| **Measure** | Runway heading confirmation (should be ~270° from End09 to End27, or equivalent measured bearing for another axis-aligned feature); axis assignment (which Transform direction = east). |
+| **Promote to** | `17` §7.3 and `docs/00-project-plan.md` item 25, closing the `[P]`. The value settles `siteYawDegrees` in 036d's `SpaceCenterController` from the temporary 0° placeholder (see Future Enhancement 1 in that plan). |
+| **Priority** | **P0 for next iteration after 036d** — the current build is valid with `siteYawDegrees = 0f` but the compass orientation is unresolved. This observation cannot be taken against placeholder geometry and is queued here as it becomes possible for the first time. |
+
+---
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |

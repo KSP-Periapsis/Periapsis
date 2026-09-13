@@ -73,7 +73,8 @@ public sealed class ObjectNode
         float[] rotation,
         float[] scale,
         IReadOnlyList<MeshData> meshes,
-        IReadOnlyList<ObjectNode> children)
+        IReadOnlyList<ObjectNode> children,
+        bool isActive = true)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         Position = position ?? throw new ArgumentNullException(nameof(position));
@@ -81,6 +82,7 @@ public sealed class ObjectNode
         Scale = scale ?? throw new ArgumentNullException(nameof(scale));
         Meshes = meshes ?? Array.Empty<MeshData>();
         Children = children ?? Array.Empty<ObjectNode>();
+        IsActive = isActive;
     }
 
     /// <summary>Object name from the .mu file.</summary>
@@ -100,6 +102,9 @@ public sealed class ObjectNode
 
     /// <summary>Child objects in the hierarchy.</summary>
     public IReadOnlyList<ObjectNode> Children { get; }
+
+    /// <summary>Whether this object is active (docs/17 §8.4). Defaults to true.</summary>
+    public bool IsActive { get; }
 }
 
 /// <summary>Material property kinds from docs/02 §7.1 type tags.</summary>
