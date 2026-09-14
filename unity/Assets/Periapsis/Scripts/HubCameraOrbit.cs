@@ -35,12 +35,26 @@ namespace Periapsis.UnityIntegration
         private Transform _target;
         private Camera _camera;
 
+        /// <summary>The current look-at target, or null.</summary>
+        internal Transform Target => _target;
+
         /// <summary>Set up orbit on the given target anchor.</summary>
         public void Initialize(Transform target)
         {
             _target = target;
             _camera = Camera.main;
             distance = DefaultDistance;
+        }
+
+        /// <summary>
+        /// Set up orbit on the given target, with an explicit look-at height (plan 037 flag-pole
+        /// focus). The two-arg overload keeps existing <see cref="DemoFreePlayHost"/> call sites
+        /// unchanged — only the controller calls this one.
+        /// </summary>
+        public void Initialize(Transform target, float lookHeight)
+        {
+            Initialize(target);
+            lookAtHeight = lookHeight;
         }
 
         void Update()

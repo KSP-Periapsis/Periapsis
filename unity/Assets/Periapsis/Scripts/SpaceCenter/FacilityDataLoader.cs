@@ -15,6 +15,9 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public sealed class ParsedTierPrefab
     {
+        /// <summary>The tier prefab's pathId within sharedassets9.assets (fileId is always 0). Populated by <see cref="ExtractTierPrefab"/>; keys the prewarm template store.</summary>
+        public long PrefabPathId { get; set; }
+
         public ObjectNode RootNode { get; set; } = null!;
         public IReadOnlyDictionary<string, SceneMaterialEntry[]> MaterialsByGoName { get; set; } =
             new Dictionary<string, SceneMaterialEntry[]>();
@@ -26,6 +29,33 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public IReadOnlyDictionary<int, FacilityModelExtractor.TextureReference> TextureReferences { get; set; } =
             new Dictionary<int, FacilityModelExtractor.TextureReference>();
+    }
+    /// <summary>
+    /// A pre-built, inert hierarchy for one structure unit (a tiered facility or a single connector
+    /// piece), constructed during the LoadingScene's Facilities phase (037 fold-in). Kept inactive
+    /// under the "KSC_FacilityTemplates" holder until <see cref="SpaceCenterController"/>'s hub
+    /// attach takes it, reparents it under the site root and configures it. The pop-in-free fast
+    /// path that 030/036d anticipated ("the site builds during the loading phase"); the progressive
+    /// <see cref="FacilityDataLoader.ExtractTierPrefab"/> path remains the fallback whenever a
+    /// template was not prewarmed (e.g. a non-default <c>facilityTier</c>).
+    /// </summary>
+    public sealed class StructureTemplate
+    {
+        public GameObject Root;
+        public Color Tint;
+
+        /// <summary>The tier prefab's own root name (a connector's scene-level GO name is the composite "<c>nodeName_pieceName</c>", formed at attach).</summary>
+        public string PieceName;
+
+        /// <summary>
+        /// Connector pieces carry their own scene-root placement (docs/17 §5.1), which the hub
+        /// needs at attach time even though the template was built at load. Tiered facilities are
+        /// placed from the roster node's own transform instead, so this stays false for them.
+        /// </summary>
+        public bool HasOwnPlacement;
+        public Vector3 PlacementPosition;
+        public Quaternion PlacementRotation;
+        public Vector3 PlacementScale;
     }
     /// <summary>
     /// Loads the space-centre facility roster (docs/17 §5, plan 036c/036d) from the reference
@@ -45,6 +75,15 @@ namespace Periapsis.UnityIntegration
         private static Dictionary<long, string> _tierPrefabNameByGoPathId;
         private static Dictionary<string, FacilitySpawnMarkers.TierSpawnData> _spawnDataByPrefabName;
         private static IReadOnlyList<SceneNamedLocation> _namedLocations;
+
+        /// <summary>
+        /// Pre-built structure templates (LoadingScene's Facilities phase), keyed by the tier
+        /// prefab's pathId (fileId is always 0 for these — the same guard ExtractTierPrefab uses).
+        /// A template is taken once by the hub attach; a node whose prefab was not prewarmed
+        /// falls back to <see cref="ExtractTierPrefab"/> unchanged, so a non-default facilityTier
+        /// or a direct jump into flight keeps today's progressive build.
+        /// </summary>
+        private static readonly Dictionary<long, StructureTemplate> _structureTemplates = new();
 
         public static bool IsLoaded => _catalogue != null;
 
@@ -121,10 +160,36 @@ namespace Periapsis.UnityIntegration
 
             return new ParsedTierPrefab
             {
+                PrefabPathId = tierRef.PathId,
                 RootNode = result.RootNode,
                 MaterialsByGoName = result.MaterialsByGoName,
                 TextureReferences = result.TextureReferences,
             };
+        }
+
+        /// <summary>True when a pre-built structure template exists for the given prefab pathId.</summary>
+        public static bool HasStructureTemplate(long prefabPathId)
+        {
+            return _structureTemplates.ContainsKey(prefabPathId);
+        }
+
+        /// <summary>Store a pre-built inert structure template (called by the LoadingScene's Facilities phase).</summary>
+        public static void StoreStructureTemplate(long prefabPathId, StructureTemplate template)
+        {
+            if (template?.Root == null) return;
+            _structureTemplates[prefabPathId] = template;
+        }
+
+        /// <summary>
+        /// Take (and remove) the pre-built template for the given prefab pathId — consumed once by
+        /// the hub attach, which reparents it under the site root. Returns null when the prefab was
+        /// not prewarmed; the caller then falls back to <see cref="ExtractTierPrefab"/>.
+        /// </summary>
+        public static StructureTemplate TakeStructureTemplate(long prefabPathId)
+        {
+            if (!_structureTemplates.TryGetValue(prefabPathId, out var template)) return null;
+            _structureTemplates.Remove(prefabPathId);
+            return template;
         }
 
         /// <summary>

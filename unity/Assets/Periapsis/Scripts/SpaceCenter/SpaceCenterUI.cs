@@ -1,6 +1,7 @@
 // csc warnings: CS8632 — Unity does not enable nullable ref types by default;
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -41,10 +42,56 @@ namespace Periapsis.UnityIntegration
                 return;
             _messageText.text = "No craft selected — build one in the assembly building.";
             _messageGo.SetActive(true);
+            StopNoticeTimer();
         }
 
         public void HideNoCraftMessage()
         {
+            StopNoticeTimer();
+            if (_messageGo != null)
+                _messageGo.SetActive(false);
+        }
+
+        /// <summary>
+        /// Transient hub notice (plan 037, "the existing message slot opens") — reuses the same
+        /// amber message label as the no-craft warning. A newer notice overwrites the current one
+        /// and restarts the auto-clear timer, so rapid clicks keep showing the latest text instead
+        /// of flickering. No-op outside Space Center mode.
+        /// </summary>
+        public void ShowNotice(string text)
+        {
+            EnsureBuilt();
+            if (WorldState.CurrentMode != WorldMode.SpaceCenter)
+                return;
+            _messageText.text = text;
+            _messageGo.SetActive(true);
+            StartNoticeTimer();
+        }
+
+        /// <summary>How long a notice stays up before auto-clearing.</summary>
+        private const float NoticeDurationSeconds = 4f;
+
+        private Coroutine _noticeTimer;
+
+        private void StartNoticeTimer()
+        {
+            if (_noticeTimer != null)
+                StopCoroutine(_noticeTimer);
+            _noticeTimer = StartCoroutine(NoticeTimerRoutine());
+        }
+
+        private void StopNoticeTimer()
+        {
+            if (_noticeTimer == null)
+                return;
+            StopCoroutine(_noticeTimer);
+            _noticeTimer = null;
+        }
+
+        private IEnumerator NoticeTimerRoutine()
+        {
+            yield return new WaitForSeconds(NoticeDurationSeconds);
+            _noticeTimer = null;
             if (_messageGo != null)
                 _messageGo.SetActive(false);
         }

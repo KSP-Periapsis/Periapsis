@@ -526,12 +526,6 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added SurfaceModeController");
             }
 
-            if (GetComponent<LaunchPad>() == null)
-            {
-                gameObject.AddComponent<LaunchPad>();
-                Debug.Log("[Periapsis] Added LaunchPad");
-            }
-
             // Space Center site (plan 022b) — terrain and structures under the KSC anchor.
             if (GetComponent<SpaceCenterController>() == null)
             {
@@ -1264,6 +1258,31 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Open the tracking station: focus the primary vessel and enter map view over it,
+        /// exactly as pressing M does in flight (plan 037). Returns false (and leaves the hub
+        /// untouched) when there is nothing to track — the caller should surface a notice.
+        /// </summary>
+        public bool EnterTrackingStation()
+        {
+            if (Session == null || Session.VesselCount <= 0)
+                return false;
+
+            WorldState.CurrentMode = WorldMode.Flight;
+            Session.Frozen = false;
+            ExitHubCamera();
+
+            var solarCam = GetComponent<SolarSystemCamera>();
+            if (solarCam != null)
+            {
+                solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                solarCam.EnterMapView();
+            }
+
+            Debug.Log("[Periapsis] Tracking station: map view over the active vessel");
+            return true;
+        }
+
+        /// <summary>
         /// Wipe the current flight and respawn the last launched craft on the pad.
         /// </summary>
         public void RevertToPad()
@@ -1519,7 +1538,7 @@ namespace Periapsis.UnityIntegration
             // pad body of 600 km, so BodyFixedToMeshLocal's 0.5 * (magnitude / radius) came out
             // at 1.5 instead of 0.5 and the anchor landed at 3x the body radius — the camera
             // ended up 1,200 km above the ground with a 20 km far clip, i.e. looking at nothing.
-            // Search by id, which is what LaunchPad and TryPlaceOnSessionPad already do.
+            // Search by id, which is what TryPlaceOnSessionPad already does.
             double padBodyRadius = 0;
             foreach (var b in Session.World.Bodies)
             {

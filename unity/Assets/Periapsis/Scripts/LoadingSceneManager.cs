@@ -9,6 +9,7 @@ using TMPro;
 using UnityEngine.UI;
 using Periapsis.Data.Cache;
 using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
 // System.Diagnostics is needed for Stopwatch, which collides with UnityEngine.Debug.
 // Alias rather than dropping the using: every Debug call in this file is a Unity log.
 using Debug = UnityEngine.Debug;
@@ -109,8 +110,9 @@ namespace Periapsis.UnityIntegration
                 new PhaseInfo { Name = "Decoding", Weight = 0.15f },       // 5-20%
                 new PhaseInfo { Name = "Applying", Weight = 0.05f },       // 20-25%
                 new PhaseInfo { Name = "Warming", Weight = 0.05f },        // 25-30% (worker phase, parallel)
-                new PhaseInfo { Name = "Constructing", Weight = 0.35f },   // 30-65% (main-thread, dominates warm)
-                new PhaseInfo { Name = "Previews", Weight = 0.30f },       // 65-95% (516 camera passes)
+                new PhaseInfo { Name = "Constructing", Weight = 0.30f },   // 30-60% (main-thread, dominates warm)
+                new PhaseInfo { Name = "Facilities", Weight = 0.10f },     // 60-70% (facility template prewarm; provisional — 037 fold-in)
+                new PhaseInfo { Name = "Previews", Weight = 0.25f },       // 70-95% (516 camera passes)
                 new PhaseInfo { Name = "Navball", Weight = 0.03f },        // 95-98%
                 new PhaseInfo { Name = "Finishing", Weight = 0.02f },      // 98-100%
             };
@@ -403,6 +405,14 @@ namespace Periapsis.UnityIntegration
             stopwatch.Stop();
             Debug.Log($"[Loading] Part construction phase complete in {stopwatch.ElapsedMilliseconds} ms");
 
+            // Facility prewarm phase: build the hub site's inert structure templates on the main
+            // thread under a frame budget, so SpaceCenter entry attaches them instead of
+            // extracting them progressively (037 fold-in; plan 030's "loading is the slow place").
+            stopwatch.Restart();
+            yield return RunFacilityPrewarmPhase();
+            stopwatch.Stop();
+            Debug.Log($"[Loading] Facility prewarm phase complete in {stopwatch.ElapsedMilliseconds} ms");
+
             // Preview pre-render phase: render all previews at the shared size
             stopwatch.Restart();
             yield return RunPreviewPreRenderPhase(registry);
@@ -411,7 +421,7 @@ namespace Periapsis.UnityIntegration
 
             // Navball phase: parse the .mu file
             stopwatch.Restart();
-            _currentPhaseIndex = 7; // Navball phase
+            _currentPhaseIndex = 8; // Navball phase
             UpdatePhaseProgressWithinPhase("Loading navball…", 0, 1);
             // Yield once so this status line actually paints: EnsureLoaded parses the .mu
             // synchronously and would otherwise block through the very frame meant to show it.
@@ -423,7 +433,7 @@ namespace Periapsis.UnityIntegration
             Debug.Log($"[Loading] Navball phase complete in {stopwatch.ElapsedMilliseconds} ms");
 
             // Final phase: handoff to WorldScene
-            _currentPhaseIndex = 8; // Finishing phase
+            _currentPhaseIndex = 9; // Finishing phase
             UpdatePhaseProgressWithinPhase("Launching…", 0, 1);
             yield return null;
 
@@ -611,6 +621,242 @@ namespace Periapsis.UnityIntegration
 
         #endregion
 
+        #region Facility prewarm phase — inert templates for the hub site (plan 037)
+
+        /// <summary>
+        /// Pre-build every structure unit the hub site will attach at Space Center entry — the
+        /// tier-3 facilities and all connector pieces — as INERT (inactive) GameObject templates
+        /// under a DontDestroyOnLoad holder. Hub entry then reparents these via
+        /// SpaceCenterController.TryBuildFromTemplate instead of extracting them from
+        /// sharedassets9.assets progressively. This is the prewarm half of 036d's progressive-build
+        /// design ("if the hub is entered without a prewarm … the site builds progressively"), and
+        /// mirrors the parts warming/construction phases above.
+        ///
+        /// Main-thread only under a per-frame millisecond budget: FacilityDataLoader's SerializedFile
+        /// is a single shared handle, so extraction is deliberately not parallelised (the parts
+        /// warming phase has per-file workers; sharedassets9 does not). Textures go through
+        /// FacilityTextureLoader's worker preheat → main-thread apply exactly like the hub does,
+        /// so the blob cache makes this a no-op on subsequent runs.
+        ///
+        /// Tier coupling: the templates are built for tier 3, matching SpaceCenterController's
+        /// serialized <c>facilityTier</c> default (SceneBuilder bakes the C# initializer into the
+        /// committed scenes). A different tier misses here and takes the unchanged progressive
+        /// fallback at hub entry.
+        /// </summary>
+        private IEnumerator RunFacilityPrewarmPhase()
+        {
+            var stopwatch = Stopwatch.StartNew();
+            const float MillisecondsPerFrame = 8f; // same corridor as the hub's structure build
+
+            _currentPhaseIndex = 6; // Facilities phase
+            UpdatePhaseProgressWithinPhase("Building facility templates…", 0, 1);
+
+            var installRoot = ContentRootService.Instance?.Roots?.InstallRoot;
+            if (string.IsNullOrEmpty(installRoot))
+            {
+                Debug.LogWarning("[Loading] No install root — skipping facility prewarm.");
+                UpdatePhaseProgressWithinPhase("Building facility templates…", 1, 1);
+                yield break;
+            }
+
+            FacilityDataLoader.EnsureCatalog(installRoot);
+            var catalogue = FacilityDataLoader.Catalogue;
+            if (catalogue == null || catalogue.Nodes == null || catalogue.Nodes.Count == 0)
+            {
+                Debug.LogWarning("[Loading] Facility catalogue unavailable — skipping facility prewarm.");
+                UpdatePhaseProgressWithinPhase("Building facility templates…", 1, 1);
+                yield break;
+            }
+
+            // Container for the inert trees; it must outlive scene loads (Loading → StartMenu →
+            // FreePlay) so the hub can take them later.
+            var holder = new GameObject("KSC_FacilityTemplates");
+            UnityEngine.Object.DontDestroyOnLoad(holder);
+
+            // Pass 1: extract the prefabs in build order, collecting texture refs. Orders and tint
+            // counts mirror SpaceCenterController.PadFirstOrder / StructureTint so a prewarmed site
+            // is visually identical to one built progressively — and a mixed warm/cold attach keeps
+            // the remaining cold tints in sequence.
+            var units = new List<PrewarmedUnit>();
+            var frameStopwatch = Stopwatch.StartNew();
+            var built = 0;
+            foreach (var node in SpaceCenterController.PadFirstOrder(catalogue.Nodes))
+            {
+                if (frameStopwatch.ElapsedMilliseconds > MillisecondsPerFrame)
+                {
+                    frameStopwatch.Restart();
+                    yield return null;
+                }
+
+                if (node.Tiers == null)
+                {
+                    if (node.ConnectorRefs == null) continue;
+                    foreach (var pieceRef in node.ConnectorRefs)
+                    {
+                        var parsed = FacilityDataLoader.ExtractTierPrefab(pieceRef);
+                        if (parsed.RootNode == null)
+                        {
+                            Debug.LogWarning($"[Loading] Connector piece (pathId={pieceRef.PathId}) did not resolve — skipped.");
+                            continue;
+                        }
+                        units.Add(new PrewarmedUnit(node, parsed, PrewarmKind.ConnectorPiece,
+                            SpaceCenterController.StructureTint(built, connector: true)));
+                        built++;
+                    }
+                    continue;
+                }
+
+                var tierParsed = FacilityDataLoader.ExtractTierPrefab(node.Tiers.Tier3);
+                if (tierParsed.RootNode == null)
+                {
+                    Debug.LogWarning($"[Loading] '{node.Name}' tier-3 prefab did not resolve — skipped.");
+                    continue;
+                }
+                units.Add(new PrewarmedUnit(node, tierParsed, PrewarmKind.Facility,
+                    SpaceCenterController.StructureTint(built, connector: false)));
+                built++;
+            }
+
+            if (units.Count == 0)
+            {
+                Debug.LogWarning("[Loading] No facility templates could be prewarmed — skipping build.");
+                UpdatePhaseProgressWithinPhase("Building facility templates…", 1, 1);
+                yield break;
+            }
+
+            // Pass 2: preheat + apply all facility textures so BuildMaterials finds them. Blob-cached
+            // (textures/facilities/), so warm runs are near-free.
+            var texRefs = new List<FacilityModelExtractor.TextureReference>();
+            foreach (var unit in units)
+            {
+                if (unit.Parsed.TextureReferences != null)
+                    texRefs.AddRange(unit.Parsed.TextureReferences.Values);
+            }
+
+            if (texRefs.Count > 0)
+            {
+                UpdatePhaseProgressWithinPhase("Preparing facility textures…", 0, 1);
+                IReadOnlyList<System.Threading.Tasks.Task> tasks;
+                try
+                {
+                    tasks = FacilityTextureLoader.Preheat(
+                        texRefs, FacilityDataLoader.DataDirectory, ContentRootService.Instance?.CacheManager);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Facility texture preheat failed: {ex.Message}");
+                    tasks = Array.Empty<System.Threading.Tasks.Task>();
+                }
+
+                while (true)
+                {
+                    var done = true;
+                    foreach (var task in tasks)
+                    {
+                        if (!task.IsCompleted) { done = false; break; }
+                    }
+                    if (done) break;
+                    yield return null;
+                }
+
+                try
+                {
+                    FacilityTextureLoader.ApplyPreheated();
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Applying facility textures failed: {ex.Message}");
+                }
+                UpdatePhaseProgressWithinPhase("Preparing facility textures…", 1, 1);
+            }
+
+            // Pass 3: build the inert GO trees (mesh upload + MeshCollider cooking included) and
+            // store them keyed by prefab pathId. Per-unit failures are logged and skipped — one
+            // bad building must not abort the rest of the site.
+            var stored = 0;
+            frameStopwatch.Restart();
+            for (var i = 0; i < units.Count; i++)
+            {
+                if (frameStopwatch.ElapsedMilliseconds > MillisecondsPerFrame)
+                {
+                    frameStopwatch.Restart();
+                    yield return null;
+                }
+
+                var unit = units[i];
+                try
+                {
+                    var go = new GameObject(unit.StructureName);
+                    go.transform.SetParent(holder.transform, false);
+
+                    FacilityModelBuilder.BuildHierarchy(go.transform, unit.Parsed.RootNode,
+                        unit.Tint, unit.Parsed.MaterialsByGoName);
+
+                    var template = new StructureTemplate
+                    {
+                        Root = go,
+                        Tint = unit.Tint,
+                        PieceName = unit.Kind == PrewarmKind.ConnectorPiece ? unit.Parsed.RootNode.Name : null,
+                        HasOwnPlacement = unit.Kind == PrewarmKind.ConnectorPiece,
+                    };
+                    if (unit.Kind == PrewarmKind.ConnectorPiece)
+                    {
+                        var rp = unit.Parsed.RootNode;
+                        template.PlacementPosition = rp.Position.Length >= 3
+                            ? new Vector3(rp.Position[0], rp.Position[1], rp.Position[2]) : Vector3.zero;
+                        template.PlacementRotation = rp.Rotation.Length >= 4
+                            ? new Quaternion(rp.Rotation[0], rp.Rotation[1], rp.Rotation[2], rp.Rotation[3])
+                            : Quaternion.identity;
+                        template.PlacementScale = rp.Scale.Length >= 3
+                            ? new Vector3(rp.Scale[0], rp.Scale[1], rp.Scale[2]) : Vector3.one;
+                    }
+
+                    go.SetActive(false);
+                    FacilityDataLoader.StoreStructureTemplate(unit.PrefabPathId, template);
+                    stored++;
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Facility template build failed for '{unit.Node.Name}': {ex.Message}");
+                }
+
+                UpdatePhaseProgressWithinPhase($"Building facility templates… ({stored}/{units.Count})", stored, units.Count);
+            }
+
+            stopwatch.Stop();
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Facility prewarm complete: {stored}/{units.Count} templates in {elapsed} ms");
+
+            UpdatePhaseProgressWithinPhase("Building facility templates…", units.Count, units.Count);
+        }
+
+        private enum PrewarmKind { Facility, ConnectorPiece }
+
+        /// <summary>One prewarm unit: a tier-3 facility or a single connector piece, in site build order.</summary>
+        private sealed class PrewarmedUnit
+        {
+            public readonly FacilityNode Node;
+            public readonly PrewarmKind Kind;
+            public readonly ParsedTierPrefab Parsed;
+            public readonly Color Tint;
+            public readonly long PrefabPathId;
+
+            /// <summary>The final structure name the hub uses, matching SpaceCenterController.BuildFacilityNode's composite naming.</summary>
+            public string StructureName =>
+                Kind == PrewarmKind.ConnectorPiece ? $"{Node.Name}_{Parsed.RootNode.Name}" : Node.Name;
+
+            public PrewarmedUnit(FacilityNode node, ParsedTierPrefab parsed, PrewarmKind kind, Color tint)
+            {
+                Node = node;
+                Parsed = parsed;
+                Kind = kind;
+                Tint = tint;
+                PrefabPathId = parsed.PrefabPathId;
+            }
+        }
+
+        #endregion
+
         #region Preview pre-render phase — main thread with per-frame millisecond budget
 
         /// <summary>
@@ -626,7 +872,7 @@ namespace Periapsis.UnityIntegration
             var index = PartLoader.GetCachedIndex();
             const float MillisecondsPerFrame = 16f; // Budget per frame for preview rendering
 
-            _currentPhaseIndex = 6; // Previews phase
+            _currentPhaseIndex = 7; // Previews phase
 
             if (registry == null || index == null)
             {

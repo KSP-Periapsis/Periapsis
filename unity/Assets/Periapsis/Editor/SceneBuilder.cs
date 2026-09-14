@@ -149,7 +149,6 @@ namespace Periapsis.Editor
             // and SolarSystemCamera above are already handled — the runtime check is a no-op once this
             // scene has been rebuilt, and covers a scene that has not been.
             simHostGo.AddComponent<SurfaceModeController>();
-            simHostGo.AddComponent<LaunchPad>();
             // Hub hint / no-craft text (plan 022c) — add before SpaceCenterController
             // so Controller.Awake finds it instead of attaching a second copy.
             simHostGo.AddComponent<SpaceCenterUI>();

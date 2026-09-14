@@ -45,6 +45,14 @@ namespace Periapsis.UnityIntegration
         [SerializeField]
         private bool showOcclusionGeometry = false;
 
+        /// <summary>When true, the hub camera retargets to the FlagPole structure once it exists (plan 037).</summary>
+        [SerializeField]
+        private bool focusCameraOnFlagPole = true;
+
+        /// <summary>Look-at height above the flag-pole base, in metres (plan 037).</summary>
+        [SerializeField]
+        private float flagPoleLookHeight = 10f;
+
         /// <summary>True when the site's structures exist in the scene.</summary>
         public bool HasVisibleSite => _siteRoot != null && _structureGo.Count > 0;
 
@@ -68,6 +76,33 @@ namespace Periapsis.UnityIntegration
             // in LateUpdate at -10, we have no ordering guarantee). Poll until the anchor exists.
             TryAttachSiteRoot();
             SetMarkersInteractive(WorldState.CurrentMode == WorldMode.SpaceCenter);
+            RetargetFlagPole();
+        }
+
+        /// <summary>
+        /// Point the hub camera at the flag pole whenever one exists. Self-healing, not
+        /// build-once: <see cref="DemoFreePlayHost.EnterSpaceCenterMode"/> re-initialises the
+        /// hub orbit to the anchor on every hub entry (boot and return-to-hub), so the retarget
+        /// must be re-applied rather than done once when the structure first builds. Harmless
+        /// every frame — the no-op check exits the moment the pole already is the target.
+        /// </summary>
+        private void RetargetFlagPole()
+        {
+            if (!focusCameraOnFlagPole)
+                return;
+            if (WorldState.CurrentMode != WorldMode.SpaceCenter)
+                return;
+            if (_host == null || _host.KscTransform == null)
+                return;
+            if (!_structureGo.TryGetValue("FlagPole", out var pole) || pole == null)
+                return;
+
+            var hubOrbit = _host.KscTransform.GetComponent<HubCameraOrbit>();
+            if (hubOrbit == null || !hubOrbit.enabled)
+                return;
+            if (hubOrbit.Target == pole.transform)
+                return;
+            hubOrbit.Initialize(pole.transform, flagPoleLookHeight);
         }
 
         /// <summary>Entry point — build terrain and structures once the anchor exists.</summary>
@@ -261,12 +296,32 @@ namespace Periapsis.UnityIntegration
 
         private readonly Dictionary<string, GameObject> _structureGo = new();
 
-        // Facility roster name -> (marker id, label, click handler), for the two click targets that
-        // exist today. Every other facility node is built but carries no InteractiveMarker.
-        private static readonly Dictionary<string, string> MarkerIdByFacilityName = new()
+        /// <summary>What clicking a facility's marker does (plan 037).</summary>
+        private enum FacilityAction
         {
-            { "VehicleAssemblyBuilding", "assembly_building" },
-            { "LaunchPad", "launch_pad_marker" },
+            None,            // built, but not a click target
+            LaunchPad,       // resume flight, or open the craft picker if nothing is flying
+            VesselEditor,    // VAB / SPH → the editor scene
+            TrackingStation, // map view over the active vessel
+            Notice,          // built; click shows a "not implemented yet" notice
+        }
+
+        // Facility roster name -> click behaviour (plan 037), replacing 036d's two-entry
+        // MarkerIdByFacilityName (marker id) table. Every other facility node is built but
+        // carries no InteractiveMarker. FlagPole, Crawlerway and the connector pieces are
+        // deliberately not click targets. The action switch lives in this controller, not
+        // in the marker.
+        private static readonly Dictionary<string, FacilityAction> FacilityActionByName = new()
+        {
+            { "VehicleAssemblyBuilding", FacilityAction.VesselEditor },
+            { "SpaceplaneHangar", FacilityAction.VesselEditor },
+            { "LaunchPad", FacilityAction.LaunchPad },
+            { "TrackingStation", FacilityAction.TrackingStation },
+            { "MissionControl", FacilityAction.Notice },
+            { "ResearchAndDevelopment", FacilityAction.Notice },
+            { "Administration", FacilityAction.Notice },
+            { "AstronautComplex", FacilityAction.Notice },
+            { "Runway", FacilityAction.Notice },
         };
 
         /// <summary>
@@ -314,6 +369,12 @@ namespace Periapsis.UnityIntegration
                     yield return null;
                 }
 
+                // Prewarmed fast path: attach the inert template built during the LoadingScene.
+                // On a miss (no prewarm — e.g. F5 straight into flight — or a tier other than the
+                // default), fall through to the unchanged progressive extract+build below.
+                if (TryBuildFromTemplate(node, ref built, ref connectorsBuilt, ref occlusionNodeCount))
+                    continue;
+
                 // Split so no `yield return` sits inside a try: the preheat iterator guards its
                 // own synchronous sections, and only the synchronous build is caught here.
                 PendingFacility pending;
@@ -352,8 +413,10 @@ namespace Periapsis.UnityIntegration
         /// Yields the roster in build order: the <c>LaunchPad</c> node first (if present), then every
         /// other node in the catalogue's own order. Building the pad first means the player sees their
         /// own vessel's surroundings appear before anything else, even on a cold, unprewarmed entry.
+        /// Public static: LoadingSceneManager's Facilities phase iterates the same order so a
+        /// prewarmed site assigns the same per-structure tint sequence as this progressive build.
         /// </summary>
-        private static IEnumerable<FacilityNode> PadFirstOrder(IReadOnlyList<FacilityNode> nodes)
+        public static IEnumerable<FacilityNode> PadFirstOrder(IReadOnlyList<FacilityNode> nodes)
         {
             FacilityNode pad = null;
             foreach (var node in nodes)
@@ -365,6 +428,30 @@ namespace Periapsis.UnityIntegration
             {
                 if (!ReferenceEquals(node, pad)) yield return node;
             }
+        }
+
+        /// <summary>
+        /// The per-structure tint colour, keyed by the running unit index in build order (facilities
+        /// and connector pieces each count once, in <see cref="PadFirstOrder"/> order). Shared by the
+        /// progressive BuildFacilityNode and LoadingSceneManager's template prewarm so a prewarmed
+        /// site, a progressive one, and any mix of the two are visually identical.
+        /// </summary>
+        public static Color StructureTint(int index, bool connector)
+        {
+            var s = connector ? 0.15f : 0.25f;
+            var v = connector ? 0.6f : 0.75f;
+            return Color.HSVToRGB((index * 0.13f) % 1f, s, v);
+        }
+
+        /// <summary>The single tier prefab reference this site will build for a tiered facility node.</summary>
+        private (int FileId, long PathId) ChosenTierRef(FacilityNode node)
+        {
+            return facilityTier switch
+            {
+                1 => node.Tiers.Tier1,
+                2 => node.Tiers.Tier2,
+                _ => node.Tiers.Tier3,
+            };
         }
 
         /// <summary>
@@ -408,12 +495,7 @@ namespace Periapsis.UnityIntegration
                 return pending.Parseds.Count > 0 ? pending : null;
             }
 
-            var tierRef = facilityTier switch
-            {
-                1 => node.Tiers.Tier1,
-                2 => node.Tiers.Tier2,
-                _ => node.Tiers.Tier3,
-            };
+            var tierRef = ChosenTierRef(node);
             var tierPrefab = FacilityDataLoader.ExtractTierPrefab(tierRef);
             if (tierPrefab.RootNode == null)
             {
@@ -504,7 +586,7 @@ namespace Periapsis.UnityIntegration
                         ? new Vector3(parsed.RootNode.Scale[0], parsed.RootNode.Scale[1], parsed.RootNode.Scale[2])
                         : Vector3.one;
 
-                    var pieceTint = Color.HSVToRGB((built * 0.13f) % 1f, 0.15f, 0.6f);
+                    var pieceTint = StructureTint(built, connector: true);
                     FacilityModelBuilder.BuildHierarchy(pieceGo.transform, parsed.RootNode, pieceTint, parsed.MaterialsByGoName);
 
                     _structureGo[pieceGo.name] = pieceGo;
@@ -527,27 +609,134 @@ namespace Periapsis.UnityIntegration
 
             // Plan 036e: MaterialsByGoName drives real materials (decoded by FacilityTextureLoader
             // in the preheat step above); materials without a main texture fall back to the tint.
-            var tint = Color.HSVToRGB((built * 0.13f) % 1f, 0.25f, 0.75f);
+            var tint = StructureTint(built, connector: false);
             FacilityModelBuilder.BuildHierarchy(go.transform, tierPrefab.RootNode, tint, tierPrefab.MaterialsByGoName);
             occlusionNodeCount += ApplyOcclusionToggle(go.transform);
 
             _structureGo[node.Name] = go;
             built++;
 
-            if (MarkerIdByFacilityName.TryGetValue(node.Name, out var markerId))
+            WireFacilityMarkers(go, node, tint);
+        }
+
+        /// <summary>
+        /// Attach one built facility's marker + behaviour wiring (plan 037 roster). Shared by the
+        /// cold BuildFacilityNode path and the prewarmed-template attach path so both produce the
+        /// same click targets, label and interactivity.
+        /// </summary>
+        private void WireFacilityMarkers(GameObject go, FacilityNode node, Color tint)
+        {
+            if (!FacilityActionByName.TryGetValue(node.Name, out var action))
+                return;
+
+            var marker = go.AddComponent<InteractiveMarker>();
+            marker.colour = tint;
+            marker.labelText = FacilityDataLoader.DisplayNameFor(node.Name) ?? node.Name;
+            marker.BindLabelRoot(transform);
+            switch (action)
             {
-                var marker = go.AddComponent<InteractiveMarker>();
-                marker.colour = tint;
-                marker.labelText = FacilityDataLoader.DisplayNameFor(node.Name) ?? node.Name;
-                marker.size = Vector3.one; // bounding size not composed from mesh AABB yet
-                marker.BindLabelRoot(transform);
-                if (markerId == "assembly_building")
+                case FacilityAction.VesselEditor:
                     marker.onClick.AddListener(OnAssemblyClicked);
-                else if (markerId == "launch_pad_marker")
+                    break;
+                case FacilityAction.LaunchPad:
                     marker.onClick.AddListener(OnPadClicked);
-                marker.SetInteractive(WorldState.CurrentMode == WorldMode.SpaceCenter);
-                _markers.Add(marker);
+                    break;
+                case FacilityAction.TrackingStation:
+                    marker.onClick.AddListener(OnTrackingStationClicked);
+                    break;
+                case FacilityAction.Notice:
+                    var displayName = marker.labelText;
+                    marker.onClick.AddListener(() => OnNotImplementedClicked(displayName));
+                    break;
             }
+            marker.SetInteractive(WorldState.CurrentMode == WorldMode.SpaceCenter);
+            _markers.Add(marker);
+        }
+
+        /// <summary>
+        /// Fast path for a prewarmed roster node: reparent and configure the inert template(s)
+        /// built during the LoadingScene's Facilities phase instead of extracting them from
+        /// sharedassets9 here. Returns true when every unit of the node had a prewarmed template
+        /// (the facility's chosen tier prefab, or every connector piece). On a miss nothing is
+        /// consumed and the caller falls back to the unchanged progressive
+        /// <see cref="PrepareFacility"/> + <see cref="BuildFacilityNode"/> path. Produces the same
+        /// scene result as BuildFacilityNode: same GO names, transforms, tints, marker wiring and
+        /// occlusion handling — so a mixed warm/cold site is indistinguishable.
+        /// </summary>
+        private bool TryBuildFromTemplate(FacilityNode node, ref int built, ref int connectorsBuilt,
+            ref int occlusionNodeCount)
+        {
+            if (node.Tiers == null)
+            {
+                if (node.ConnectorRefs == null) return false;
+
+                // Peek every piece first so a partial miss falls back whole-node without having
+                // consumed any template.
+                foreach (var pieceRef in node.ConnectorRefs)
+                    if (!FacilityDataLoader.HasStructureTemplate(pieceRef.PathId)) return false;
+
+                foreach (var pieceRef in node.ConnectorRefs)
+                {
+                    var templ = FacilityDataLoader.TakeStructureTemplate(pieceRef.PathId);
+                    if (templ == null) continue;
+                    AttachConnectorPiece(node.Name, templ, ref built, ref connectorsBuilt);
+                }
+                return true;
+            }
+
+            var tierRef = ChosenTierRef(node);
+            if (!FacilityDataLoader.HasStructureTemplate(tierRef.PathId)) return false;
+
+            var facility = FacilityDataLoader.TakeStructureTemplate(tierRef.PathId);
+            if (facility == null) return false;
+            AttachFacilityTemplate(node, facility, ref built, ref occlusionNodeCount);
+            return true;
+        }
+
+        /// <summary>Attach a prewarmed tiered-facility template under the site root, exactly like the cold path's facility branch.</summary>
+        private void AttachFacilityTemplate(FacilityNode node, StructureTemplate templ,
+            ref int built, ref int occlusionNodeCount)
+        {
+            var go = templ.Root;
+            go.name = node.Name;
+            go.transform.SetParent(_siteRoot, false);
+            go.transform.localPosition = MetresToSiteLocal(new Vector3(
+                node.LocalPosition.X, node.LocalPosition.Y, node.LocalPosition.Z));
+            go.transform.localRotation = new Quaternion(
+                node.LocalRotation.X, node.LocalRotation.Y, node.LocalRotation.Z, node.LocalRotation.W);
+            go.transform.localScale = new Vector3(
+                node.LocalScale.X, node.LocalScale.Y, node.LocalScale.Z);
+
+            // The template was built inactive; activate before adding components so the marker's
+            // Awake runs (the same trap BuildHierarchy's own comment warns about).
+            go.SetActive(true);
+
+            occlusionNodeCount += ApplyOcclusionToggle(go.transform);
+            WireFacilityMarkers(go, node, templ.Tint);
+
+            _structureGo[node.Name] = go;
+            built++;
+        }
+
+        /// <summary>Attach a prewarmed connector piece template under the site root, exactly like the cold path's connector branch.</summary>
+        private void AttachConnectorPiece(string nodeName, StructureTemplate templ,
+            ref int built, ref int connectorsBuilt)
+        {
+            var go = templ.Root;
+            go.name = $"{nodeName}_{templ.PieceName}";
+            go.transform.SetParent(_siteRoot, false);
+            if (templ.HasOwnPlacement)
+            {
+                // The piece's own scene-root placement (docs/17 §5.1), carried from load time.
+                go.transform.localPosition = MetresToSiteLocal(templ.PlacementPosition);
+                go.transform.localRotation = templ.PlacementRotation;
+                go.transform.localScale = templ.PlacementScale;
+            }
+            go.SetActive(true);
+
+            _structureGo[go.name] = go;
+            built++;
+            connectorsBuilt++;
         }
 
         /// <summary>
@@ -680,6 +869,24 @@ namespace Periapsis.UnityIntegration
             var picker = GetComponent<CraftPickerUI>();
             if (picker != null)
                 picker.Show();
+        }
+
+        /// <summary>
+        /// Tracking station: leave the hub for map view over the primary vessel, the same way
+        /// M does in flight. With nothing in orbit there is no craft to focus, so surface a
+        /// notice instead of leaving the hub into an empty map.
+        /// </summary>
+        private void OnTrackingStationClicked()
+        {
+            _ui?.HideNoCraftMessage();
+            if (_host == null || !_host.EnterTrackingStation())
+                _ui?.ShowNotice("No vessels in flight. Launch one from the pad or build one in the assembly building.");
+        }
+
+        /// <summary>Facilities whose click targets are not built yet — an honest "coming soon".</summary>
+        private void OnNotImplementedClicked(string displayName)
+        {
+            _ui?.ShowNotice(displayName + " is not implemented yet.");
         }
 
         /// <summary>Destroy all site children and release references.</summary>

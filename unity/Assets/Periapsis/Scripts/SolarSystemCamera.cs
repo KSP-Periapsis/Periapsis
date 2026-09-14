@@ -535,10 +535,11 @@ namespace Periapsis.UnityIntegration
             // scene rendering from inside the Sun with the home body a full orbital radius
             // away, which only becomes obvious on zooming out.
             //
-            // The hub origin is the pad site itself, computed exactly as LaunchPad computes
-            // the deck's position: home-body inertial position + the pad's CURRENT inertial
-            // offset. CurrentPadInertialPosition (not PadBodyFixedPosition) is the one that
-            // tracks the body's rotation, so the origin stays on the pad as the body spins.
+            // The hub origin is the pad site itself, computed by resolving the home body's
+            // inertial position and adding the pad's CURRENT inertial offset (the same inline
+            // pad computation EnterSpaceCenterMode uses). CurrentPadInertialPosition (not
+            // PadBodyFixedPosition) is the one that tracks the body's rotation, so the origin
+            // stays on the pad as the body spins.
             if (HubMode)
             {
                 var padBodyId = _host.Session.PadBodyId;
@@ -836,14 +837,8 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var r = NearbyBodyRadiusMetres();
             if (!_mapView)
-            {
-                _mapView = true;
-                _savedOrbitMetres = orbitMetres;
-                _savedVesselIndex = focusVesselIndex;
-                StartMapLerp(CloseUpFactor.MapOrbitMetres(r), MapDisplayFactor);
-            }
+                EnterMapView();
             else
             {
                 _mapView = false;
@@ -851,6 +846,22 @@ namespace Periapsis.UnityIntegration
                 _savedOrbitMetres = null;
                 StartMapLerp(back, 1f);
             }
+        }
+
+        /// <summary>
+        /// Enter map view over the current focus, matching the <see cref="ToggleMapView"/>
+        /// entering branch exactly (same saves, same lerp). Used by the tracking-station
+        /// click path (plan 037) — same framing as pressing M in flight, without the toggle.
+        /// </summary>
+        internal void EnterMapView()
+        {
+            if (!HasCraftFocus)
+                return;
+            var r = NearbyBodyRadiusMetres();
+            _mapView = true;
+            _savedOrbitMetres = orbitMetres;
+            _savedVesselIndex = focusVesselIndex;
+            StartMapLerp(CloseUpFactor.MapOrbitMetres(r), MapDisplayFactor);
         }
 
         void ReturnToActiveVessel()

@@ -96,11 +96,25 @@ namespace Periapsis.UnityIntegration
                 var mesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name);
                 if (mesh != null)
                 {
-                    var meshFilter = nodeGo.GetComponent<MeshFilter>();
-                    if (meshFilter == null)
-                        meshFilter = nodeGo.AddComponent<MeshFilter>();
-                    if (meshFilter != null)
-                        meshFilter.mesh = mesh;
+var meshFilter = nodeGo.GetComponent<MeshFilter>();
+                if (meshFilter == null)
+                    meshFilter = nodeGo.AddComponent<MeshFilter>();
+                if (meshFilter != null)
+                    meshFilter.mesh = mesh;
+
+                // Plan 037 (driving groundwork): one static non-convex MeshCollider per visual
+                // mesh. Buildings are static scene objects (no Rigidbody), which is the required
+                // and conventional setup for non-convex mesh colliders — the future rover's
+                // dynamic Rigidbody collides against these. A real collider hierarchy tracks the
+                // geometry tightly (unlike a single root AABB box), so it doubles as the honest
+                // physics surface for driving, not just a clickable stand-in. The progressive
+                // build coroutine in SpaceCenterController already spreads the cook cost across
+                // frames alongside mesh creation.
+                var meshCollider = nodeGo.GetComponent<MeshCollider>();
+                if (meshCollider == null)
+                    meshCollider = nodeGo.AddComponent<MeshCollider>();
+                if (meshCollider != null)
+                    meshCollider.sharedMesh = mesh;
 
                     var meshRenderer = nodeGo.GetComponent<MeshRenderer>();
                     if (meshRenderer == null)

@@ -229,6 +229,23 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
+### Facility prewarm covers only the default tier; templates are single-use — [verified]
+
+Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces during the LoadingScene
+(`LoadingSceneManager.RunFacilityPrewarmPhase` → `FacilityDataLoader._structureTemplates` →
+`SpaceCenterController.TryBuildFromTemplate`). Consequences:
+
+- A hub entered with `facilityTier` ≠ 3, or a session that never ran the LoadingScene (e.g. an
+  in-Editor direct launch into a scene), builds the site through the unchanged progressive cold
+  path — those entries still parse sharedassets9 on demand. Bounded, and the intended fallback —
+  but it is also the path every development session that skips the loader will exercise.
+- `TakeStructureTemplate` consumes a template when the hub attaches it and the site builds once per
+  session, so templates are single-use by design. A template whose node fell back to cold is never
+  consumed and stays (GameObject trees included) in the static store for the session; there is no
+  release hook if the hub is never entered. Minor memory, no functional effect.
+- `FacilityModelBuilder.BuildHierarchy`'s per-node `Debug.Log` ("applied N real material(s)…") now
+  also fires during the LoadingScene, adding console noise at load.
+
 ---
 
 ## Resolved
