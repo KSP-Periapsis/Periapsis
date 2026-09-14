@@ -1,0 +1,142 @@
+// Ground splat for the space centre's ground surfaces (plan 036f).
+//
+// The ground planes under the facilities and the paved connectors between them do not use a
+// simple main-texture shader; their materials carry a blend mask plus three detail textures
+// (near grass, far grass, tarmac) and no _MainTex at all. Binding those onto Standard (the
+// 036e answer for buildings) falls back to a flat tint, which is the symptom this shader fixes.
+//
+// Provenance: the mask splits tarmac from grass, so this is this project's own arithmetic over
+// the decoded data — a small Lambert splat, written from the property set, not a reconstruction
+// of any shader from the reference (ADR-010). Deliberately so: the material also carries a
+// family of planet-terrain scalars (_deepStart, _snowStart, _steepPow, ...) that have no
+// read on a flat ground plane; this shader reads nothing it cannot use.
+//
+// Lighting deliberately mirrors BodyLOD.shader's ForwardBase `frag`: the same
+// saturate(dot(normal, lightDir)) with the same `diff * 0.7 + 0.3` ambient floor, so the
+// ground stays in step with the terrain and buildings around it.
+//
+// Single ForwardAdd-free pass: the ground is large, flat and lit by the one directional light;
+// body/site lighting has no second light to add (same reasoning as Water.shader).
+Shader "Periapsis/GroundSplat"
+{
+    Properties
+    {
+        _BlendMaskTexture ("Blend Mask", 2D) = "white" {}
+        _NearGrassTexture ("Near Grass", 2D) = "white" {}
+        _FarGrassTexture ("Far Grass", 2D) = "white" {}
+        _TarmacTexture ("Tarmac", 2D) = "white" {}
+        // Which mask channel drives the tarmac/grass split: 0 = R, 1 = G, 2 = B, 3 = A.
+        // The mask is crunched data that cannot be inspected on the data side, so the channel
+        // is a tunable, not an assumption — if the first choice reads inverted (field as tarmac,
+        // runway as grass), change this in the Inspector rather than editing the shader.
+        _MaskChannel ("Mask Channel (0=R,1=G,2=B,3=A)", Float) = 0
+        _Cutoff ("Tarmac/Grass Cutoff", Float) = 0.5
+        // Distance at which near grass has fully ramped into far grass, in world units.
+        _FarGrassBlendDistance ("Far Grass Blend Distance", Float) = 125
+        // Per-layer UV tiling (the material's own _Tiling/_NearGrassTiling/_FarGrassTiling
+        // scalars bind here; the texenv scale is deliberately not threaded through, per 036f).
+        _Tiling ("Tarmac Tiling", Float) = 1
+        _NearGrassTiling ("Near Grass Tiling", Float) = 1
+        _FarGrassTiling ("Far Grass Tiling", Float) = 1
+        _Color ("Tint", Color) = (1, 1, 1, 1)
+        _GrassColor ("Grass Tint", Color) = (1, 1, 1, 1)
+        _TarmacColor ("Tarmac Tint", Color) = (1, 1, 1, 1)
+    }
+
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        LOD 100
+
+        Pass
+        {
+            Tags { "LightMode"="ForwardBase" }
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 uv : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+            };
+
+            struct v2f
+            {
+                float2 uv : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+                float3 worldNormal : TEXCOORD2;
+                float3 worldPos : TEXCOORD3;
+                float4 vertex : SV_POSITION;
+            };
+
+            sampler2D _BlendMaskTexture;
+            sampler2D _NearGrassTexture;
+            sampler2D _FarGrassTexture;
+            sampler2D _TarmacTexture;
+            half _MaskChannel;
+            half _Cutoff;
+            half _FarGrassBlendDistance;
+            half _Tiling;
+            half _NearGrassTiling;
+            half _FarGrassTiling;
+            fixed4 _Color;
+            fixed4 _GrassColor;
+            fixed4 _TarmacColor;
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.worldNormal = UnityObjectToWorldNormal(v.normal);
+                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.uv = v.uv;
+                o.uv1 = v.uv1;
+                return o;
+            }
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                // The mask is an aerial site plan (docs/14 §7.18) and is sampled in the ground
+                // meshes' UV1 — a dedicated whole-site channel spanning ~[0,1] per mesh — so the
+                // plan lands once across each surface. Sampling it in UV0 (the dense tiling UV)
+                // tiles the entire site every ~1-2 m, which reads as heavy repeating (036f).
+                fixed4 mask = tex2D(_BlendMaskTexture, i.uv1);
+                half maskValue;
+                if (_MaskChannel < 0.5) maskValue = mask.r;
+                else if (_MaskChannel < 1.5) maskValue = mask.g;
+                else if (_MaskChannel < 2.5) maskValue = mask.b;
+                else maskValue = mask.a;
+
+                // Soft tarmac/grass split so the boundary is not aliased. The default "white"
+                // mask (no texture bound) is fully tarmac, tinted, never magenta or black.
+                const half kSoftEdge = 0.05;
+                half split = smoothstep(_Cutoff - kSoftEdge, _Cutoff + kSoftEdge, maskValue);
+
+                half4 tarmac = tex2D(_TarmacTexture, i.uv * _Tiling);
+                half4 nearGrass = tex2D(_NearGrassTexture, i.uv * _NearGrassTiling);
+                half4 farGrass = tex2D(_FarGrassTexture, i.uv * _FarGrassTiling);
+
+                // Near grass fades into far grass with view distance (an invented behaviour
+                // from _FarGrassBlendDistance, per 036f — the 2048 near detail reads as itself
+                // up close and settles to the far texture at range). Epsilon-guard the divisor.
+                half farWeight = saturate(
+                    distance(_WorldSpaceCameraPos, i.worldPos) / max(_FarGrassBlendDistance, 1e-3));
+                half4 grass = lerp(nearGrass, farGrass, farWeight);
+
+                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb, tarmac.rgb * _TarmacColor.rgb, split)
+                                * _Color.rgb;
+
+                float3 norm = normalize(i.worldNormal);
+                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
+                float diffuse = saturate(dot(norm, lightDir)) * 0.7 + 0.3;
+
+                return fixed4(albedo * diffuse, 1.0);
+            }
+            ENDCG
+        }
+    }
+}

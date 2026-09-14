@@ -65,6 +65,15 @@ public class CacheManager : IDisposable
     }
 
     /// <summary>
+    /// Gets the full path for a facility texture blob cache file.
+    /// </summary>
+    public string GetFacilityTextureBlobCachePath(string hash)
+    {
+        Guard.ThrowIfNullOrEmpty(hash);
+        return _layout.GetFacilityTextureBlobPath(hash);
+    }
+
+    /// <summary>
     /// Generates a cache key from source file path and modification time.
     /// </summary>
     public string GenerateCacheKey(string sourcePath)
@@ -292,6 +301,54 @@ public class CacheManager : IDisposable
     }
 
     /// <summary>
+    /// Checks if a facility texture blob is cached and valid.
+    /// Keyed by the .assets container path and the texture's pathId (the container's
+    /// modification time incorporates the byte content, so a texture whose bytes change
+    /// invalidates the key).
+    /// </summary>
+    public bool IsFacilityTextureBlobCached(string containerPath, string texturePathId, out string cachePath)
+    {
+        cachePath = string.Empty;
+        var key = GenerateCacheKeyForNamedEntry(containerPath, texturePathId);
+        if (string.IsNullOrEmpty(key))
+            return false;
+
+        var entry = _manifest.GetEntry(key);
+        if (entry == null)
+            return false;
+
+        cachePath = GetFacilityTextureBlobCachePath(key);
+        return File.Exists(cachePath);
+    }
+
+    /// <summary>
+    /// Registers a facility texture blob in the cache manifest.
+    /// Does not immediately save — call FlushManifest() at a phase boundary.
+    /// </summary>
+    public void RegisterFacilityTextureBlob(string containerPath, string texturePathId, string cachePath)
+    {
+        Guard.ThrowIfNullOrEmpty(containerPath);
+        Guard.ThrowIfNullOrEmpty(texturePathId);
+        Guard.ThrowIfNullOrEmpty(cachePath);
+
+        var key = GenerateCacheKeyForNamedEntry(containerPath, texturePathId);
+        if (string.IsNullOrEmpty(key))
+            return;
+
+        var modTime = File.GetLastWriteTimeUtc(containerPath);
+        var entry = new CacheEntry
+        {
+            Key = key,
+            SourcePath = containerPath,
+            SourceModTime = modTime,
+            CachePath = cachePath,
+            Type = CacheEntryType.Texture
+        };
+
+        _manifest.AddOrUpdate(entry);
+    }
+
+    /// <summary>
     /// Clears the entire cache directory and manifest, including all subfolders
     /// (meshes, textures, index, previews, etc.).
     /// </summary>
@@ -330,8 +387,9 @@ public class CacheManager : IDisposable
         var meshes = MeasureDirectory(Path.Combine(root, CacheLayout.MeshesSubdir), recursive: true);
         var bodies = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.BodiesSubdir), recursive: true);
         var parts = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.PartsSubdir), recursive: true);
-        // Non-recursive on purpose: bodies/ and parts/ are measured separately above, so this picks up
-        // only the loose entries GetTextureCachePath writes directly into textures/.
+        var facilities = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.FacilitiesSubdir), recursive: true);
+        // Non-recursive on purpose: bodies/, parts/ and facilities/ are measured separately above,
+        // so this picks up only the loose entries GetTextureCachePath writes directly into textures/.
         var loose = MeasureDirectory(texturesRoot, recursive: false);
         var previews = MeasureDirectory(Path.Combine(root, CacheLayout.PreviewsSubdir), recursive: true);
         var index = MeasureDirectory(Path.Combine(root, CacheLayout.IndexSubdir), recursive: true);
@@ -345,6 +403,8 @@ public class CacheManager : IDisposable
             BodyTextureSizeBytes = bodies.Bytes,
             PartTextureCount = parts.Count,
             PartTextureSizeBytes = parts.Bytes,
+            FacilityTextureCount = facilities.Count,
+            FacilityTextureSizeBytes = facilities.Bytes,
             LooseTextureCount = loose.Count,
             LooseTextureSizeBytes = loose.Bytes,
             PreviewCount = previews.Count,
@@ -542,6 +602,10 @@ public class CacheStatistics
     public int PartTextureCount { get; init; }
     public long PartTextureSizeBytes { get; init; }
 
+    /// <summary>Decoded KSC facility texture blobs under <c>textures/facilities/</c>.</summary>
+    public int FacilityTextureCount { get; init; }
+    public long FacilityTextureSizeBytes { get; init; }
+
     /// <summary>Loose entries written directly into <c>textures/</c>, outside the blob subdirectories.</summary>
     public int LooseTextureCount { get; init; }
     public long LooseTextureSizeBytes { get; init; }
@@ -559,10 +623,10 @@ public class CacheStatistics
     public long TotalSizeBytes { get; init; }
 
     /// <summary>All texture entries, wherever under <c>textures/</c> they live.</summary>
-    public int TextureCount => BodyTextureCount + PartTextureCount + LooseTextureCount;
+    public int TextureCount => BodyTextureCount + PartTextureCount + FacilityTextureCount + LooseTextureCount;
 
     /// <summary>All texture bytes, wherever under <c>textures/</c> they live.</summary>
-    public long TextureSizeBytes => BodyTextureSizeBytes + PartTextureSizeBytes + LooseTextureSizeBytes;
+    public long TextureSizeBytes => BodyTextureSizeBytes + PartTextureSizeBytes + FacilityTextureSizeBytes + LooseTextureSizeBytes;
 
     public double TotalSizeMB => TotalSizeBytes / (1024.0 * 1024.0);
 }

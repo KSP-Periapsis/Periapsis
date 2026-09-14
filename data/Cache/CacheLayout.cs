@@ -41,6 +41,11 @@ public class CacheLayout
     public const string PartsSubdir = "parts";
 
     /// <summary>
+    /// Subdirectory within textures/ for decoded facility (KSC building) texture blobs.
+    /// </summary>
+    public const string FacilitiesSubdir = "facilities";
+
+    /// <summary>
     /// Subdirectory for persisted part config index.
     /// </summary>
     public const string IndexSubdir = "index";
@@ -140,6 +145,18 @@ public class CacheLayout
         ValidatePathSegment(hash);
         _ = _initialized.Value; // Ensure initialization has occurred
         var dir = Path.Combine(GetCacheRootPath(), TexturesSubdir, PartsSubdir);
+        return Path.Combine(dir, $"{hash}.blob");
+    }
+
+    /// <summary>
+    /// Gets the path to a facility texture blob cache file by hash.
+    /// </summary>
+    public string GetFacilityTextureBlobPath(string hash)
+    {
+        Guard.ThrowIfNullOrEmpty(hash);
+        ValidatePathSegment(hash);
+        _ = _initialized.Value; // Ensure initialization has occurred
+        var dir = Path.Combine(GetCacheRootPath(), TexturesSubdir, FacilitiesSubdir);
         return Path.Combine(dir, $"{hash}.blob");
     }
 
@@ -248,6 +265,7 @@ public class CacheLayout
         Directory.CreateDirectory(Path.Combine(_cacheRoot, TexturesSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, TexturesSubdir, BodiesSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, TexturesSubdir, PartsSubdir));
+        Directory.CreateDirectory(Path.Combine(_cacheRoot, TexturesSubdir, FacilitiesSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, IndexSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, PreviewsSubdir));
 
@@ -266,6 +284,7 @@ public class CacheLayout
                 readmeContent.AppendLine("  meshes/          - Converted .mu model meshes");
                 readmeContent.AppendLine("  textures/bodies/ - Decoded celestial body texture blobs");
                 readmeContent.AppendLine("  textures/parts/  - Decoded part texture blobs");
+                readmeContent.AppendLine("  textures/facilities/ - Decoded KSC building texture blobs");
                 readmeContent.AppendLine("  index/           - Persisted part configuration index");
                 readmeContent.AppendLine("  previews/        - Rendered part catalogue thumbnails");
                 readmeContent.AppendLine();

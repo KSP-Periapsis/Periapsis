@@ -47,10 +47,28 @@ A vessel can fly through the assembly building. The plan is explicit that this i
 of the first iteration: *"Adding them is new reverse-engineering, not implementation."* Recorded here
 so it is not diagnosed as a regression.
 
-### Untextured space-centre buildings — [reported], expected for 036d
+### Untextured space-centre buildings — [reported], resolved by 036e/036f
 
-036e (materials and textures) is a separate milestone. Buildings render with a neutral grey tint
-pending texture decode and wiring.
+Buildings render with a neutral grey tint pending texture decode and wiring. **Resolved:** 036e
+decodes `m_SavedProperties` and binds building materials onto Standard; 036f maps the ground
+planes' splat terrain materials (blend mask + near/far grass + tarmac, no `_MainTex`) onto the
+project's own `Periapsis/GroundSplat` shader. Neither substitutes for an in-Editor visual sweep —
+that remains a per-flight verification, per AGENTS.md.
+
+### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
+per-vertex mask probe
+
+`036f` maps the launchpad ground's splat blend onto `Periapsis/GroundSplat`. Site size is now correct
+("Size is perfect now. Grass looks fine") but the concrete/asphalt (runway + launchpad) also renders
+as grass — the split mask says "grass" where it should say "tarmac". Flipping `_MaskChannel` on the
+material default (R→G) produced **zero visual change**, which rules out a simple channel/polarity swap:
+the two-blend split is stuck on grass regardless of which mask channel drives it.
+
+Viable next diagnosis: sample the *raw* decompressed `_BlendMaskTexture` RGBA exactly at pad-region vs
+grass-region UV1 coordinates (the GPU-decompress→ReadPixels probe path that produced the coherent
+aerial plan). If every channel reads ~identically at both, the mask content itself does not encode
+asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
+tonight ("not a big deal right now"); deferred.
 
 ### Space-centre buildings rendered in bind pose — [reported], expected for 036d
 

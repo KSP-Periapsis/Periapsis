@@ -10,6 +10,24 @@ using Periapsis.Data.Model;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
+    /// Result of parsing a tier prefab: the ObjectNode hierarchy plus any materials found on
+    /// GameObject renderers within the prefab. Used by 036e to wire real facility materials.
+    /// </summary>
+    public sealed class ParsedTierPrefab
+    {
+        public ObjectNode RootNode { get; set; } = null!;
+        public IReadOnlyDictionary<string, SceneMaterialEntry[]> MaterialsByGoName { get; set; } =
+            new Dictionary<string, SceneMaterialEntry[]>();
+
+        /// <summary>
+        /// Decoded texture references collected during extraction.
+        /// Keyed by <see cref="FacilityModelExtractor.TextureRefKey"/> (fileId × 1000000 + pathId).
+        /// Raw bytes are available for decode on main thread.
+        /// </summary>
+        public IReadOnlyDictionary<int, FacilityModelExtractor.TextureReference> TextureReferences { get; set; } =
+            new Dictionary<int, FacilityModelExtractor.TextureReference>();
+    }
+    /// <summary>
     /// Loads the space-centre facility roster (docs/17 §5, plan 036c/036d) from the reference
     /// install's sharedassets9.assets — the same file <see cref="BodyHeightMapLoader"/> and
     /// <c>BodyCatalogue</c> read from. File-backed open (umbrella decision 2 in
@@ -29,6 +47,9 @@ namespace Periapsis.UnityIntegration
         private static IReadOnlyList<SceneNamedLocation> _namedLocations;
 
         public static bool IsLoaded => _catalogue != null;
+
+        /// <summary>The KSP_x64_Data directory, populated after <see cref="EnsureCatalog"/> succeeds.</summary>
+        public static string DataDirectory => _dataDirectory ?? "";
 
         /// <summary>The facility roster. Null until <see cref="EnsureCatalog"/> succeeds.</summary>
         public static FacilityCatalogue Catalogue => _catalogue;
@@ -82,14 +103,14 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Extract a facility's tier-1 (or given) prefab into a neutral ObjectNode tree, decoding
-        /// every referenced mesh. Returns null if the tier reference does not resolve to an in-file
-        /// GameObject this loader recognises.
+        /// every referenced mesh and collecting materials from MeshRenderer components.
+        /// Returns the full <see cref="ParsedTierPrefab"/> result including materials by GameObject name.
         /// </summary>
-        public static ObjectNode ExtractTierPrefab((int FileId, long PathId) tierRef)
+        public static ParsedTierPrefab ExtractTierPrefab((int FileId, long PathId) tierRef)
         {
-            if (_sf == null) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: _sf is null"); return null; }
-            if (tierRef.FileId != 0) { Debug.LogWarning($"[Periapsis] ExtractTierPrefab: cross-file tierRef (fileId={tierRef.FileId}) not supported"); return null; }
-            if (tierRef.PathId == 0) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: tierRef.PathId == 0"); return null; }
+            if (_sf == null) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: _sf is null"); return new(); }
+            if (tierRef.FileId != 0) { Debug.LogWarning($"[Periapsis] ExtractTierPrefab: cross-file tierRef (fileId={tierRef.FileId}) not supported"); return new(); }
+            if (tierRef.PathId == 0) { Debug.LogWarning("[Periapsis] ExtractTierPrefab: tierRef.PathId == 0"); return new(); }
 
             var extractor = new FacilityModelExtractor(_dataDirectory, _sharedAssetsPath, _sf, _workspace);
             var result = extractor.Extract(tierRef.PathId);
@@ -97,7 +118,13 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning($"[Periapsis] ExtractTierPrefab: Extract(pathId={tierRef.PathId}) returned no RootNode " +
                                   $"(MeshFilterCount={result.MeshFilterCount}, Internal={result.InternalCount}, " +
                                   $"External={result.ExternalCount}, Null={result.NullCount}, Dangling={result.DanglingCount})");
-            return result.RootNode;
+
+            return new ParsedTierPrefab
+            {
+                RootNode = result.RootNode,
+                MaterialsByGoName = result.MaterialsByGoName,
+                TextureReferences = result.TextureReferences,
+            };
         }
 
         /// <summary>

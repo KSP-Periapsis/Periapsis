@@ -1,0 +1,203 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Periapsis.Data.Model;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Builds Unity Materials for facility buildings (plan 036e) and ground surfaces (plan 036f).
+    ///
+    /// Binding contract: <see cref="SceneMaterial.ToMaterialData"/> emits texture properties first as
+    /// <see cref="MaterialProperty.TextureIndex"/> = texenv ordinal (verified corpus-wide by
+    /// <c>FacilityTextureDecoderTests.MaterialTextureProperties_IndexIntoEntryTexturePptrs</c>). Each
+    /// <see cref="SceneMaterialEntry.TexturePPtrs"/> therefore has the same index domain, and this
+    /// builder resolves index → PPtr → <see cref="FacilityModelExtractor.TextureRefKey"/> → Texture2D
+    /// from <see cref="FacilityTextureLoader"/>. No texture is decoded here — the loader preheats on
+    /// worker threads and applies on the main thread before this runs.
+    ///
+    /// Two material families, gated on the texture property set rather than anything positional:
+    /// a <c>_MainTex</c>/<c>_BumpMap</c> material (buildings) maps onto Unity's Standard shader,
+    /// while a <c>_BlendMaskTexture</c> material (ground planes — the splat terrain family with
+    /// no <c>_MainTex</c> at all) maps onto the project's own <c>Periapsis/GroundSplat</c> shader.
+    /// Tint fallback: a material with no bindable texture gets the neutral per-facility tint.
+    /// </summary>
+    public static class FacilityMaterialBuilder
+    {
+        /// <summary>
+        /// Build one Unity Material per scene material entry.
+        /// </summary>
+        /// <param name="entries">SceneMaterialEntry[] from FacilityModelResult.MaterialsByGoName.</param>
+        /// <param name="fallbackTint">Neutral tint applied when a material has no main texture.</param>
+        /// <returns>Array of Unity Materials ready for MeshRenderer.sharedMaterials.</returns>
+        public static Material[] BuildMaterials(SceneMaterialEntry[] entries, Color fallbackTint)
+        {
+            if (entries == null || entries.Length == 0)
+                return new Material[0];
+
+            var result = new Material[entries.Length];
+
+            for (var i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                result[i] = IsSplatMaterial(entry)
+                    ? BuildSplatMaterial(entry, i, fallbackTint)
+                    : BuildStandardMaterial(entry, i, fallbackTint);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// The splat family (plan 036f): a material whose texture properties include
+        /// <c>_BlendMaskTexture</c>. Gated on the property name only — never ordinal/position,
+        /// since the name is strictly better evidence than position (plan 005's precedent).
+        /// </summary>
+        private static bool IsSplatMaterial(SceneMaterialEntry entry)
+        {
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind == MaterialPropertyKind.Texture
+                    && string.Equals(p.Name, "_BlendMaskTexture", System.StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Map a ground-plane material onto the project's own <c>Periapsis/GroundSplat</c> shader:
+        /// bind the blend mask and the three detail textures by name, plus the splat scalars and
+        /// tints. Falls back to the tint only when <b>all four</b> textures fail to resolve — a
+        /// partially-resolved splat degrades the same way the Standard path does (missing texture
+        /// → tint, never magenta).
+        /// </summary>
+        private static Material BuildSplatMaterial(SceneMaterialEntry entry, int index, Color fallbackTint)
+        {
+            var mat = new Material(Shader.Find("Periapsis/GroundSplat") ?? Shader.Find("Diffuse"));
+            mat.name = entry.Material.Name ?? $"FacilitySplat_{index}";
+
+            bool boundMask = TryBindTexture(entry, "_BlendMaskTexture", mat, (m, t) => m.SetTexture("_BlendMaskTexture", t));
+            bool boundNear = TryBindTexture(entry, "_NearGrassTexture", mat, (m, t) => m.SetTexture("_NearGrassTexture", t));
+            bool boundFar = TryBindTexture(entry, "_FarGrassTexture", mat, (m, t) => m.SetTexture("_FarGrassTexture", t));
+            bool boundTarmac = TryBindTexture(entry, "_TarmacTexture", mat, (m, t) => m.SetTexture("_TarmacTexture", t));
+
+            if (!(boundMask || boundNear || boundFar || boundTarmac))
+                mat.color = fallbackTint;
+
+            // Apply the splat scalars (the data's _Floats carry the tiling factors; the texenv
+            // scale is deliberately not threaded through, per plan 036f's seam paragraph).
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind != MaterialPropertyKind.Scalar || p.Floats?.Length < 1)
+                    continue;
+
+                var value = p.Floats[0];
+                if (string.Equals(p.Name, "_Tiling", System.StringComparison.Ordinal))
+                    mat.SetFloat("_Tiling", value);
+                else if (string.Equals(p.Name, "_NearGrassTiling", System.StringComparison.Ordinal))
+                    mat.SetFloat("_NearGrassTiling", value);
+                else if (string.Equals(p.Name, "_FarGrassTiling", System.StringComparison.Ordinal))
+                    mat.SetFloat("_FarGrassTiling", value);
+                else if (string.Equals(p.Name, "_Cutoff", System.StringComparison.Ordinal))
+                    mat.SetFloat("_Cutoff", value);
+                else if (string.Equals(p.Name, "_FarGrassBlendDistance", System.StringComparison.Ordinal))
+                    mat.SetFloat("_FarGrassBlendDistance", value);
+            }
+
+            // Apply the splat tints.
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind != MaterialPropertyKind.Color || p.Floats?.Length < 4)
+                    continue;
+
+                var colour = new Color(p.Floats[0], p.Floats[1], p.Floats[2], p.Floats[3]);
+                if (string.Equals(p.Name, "_Color", System.StringComparison.Ordinal))
+                    mat.SetColor("_Color", colour);
+                else if (string.Equals(p.Name, "_GrassColor", System.StringComparison.Ordinal))
+                    mat.SetColor("_GrassColor", colour);
+                else if (string.Equals(p.Name, "_TarmacColor", System.StringComparison.Ordinal))
+                    mat.SetColor("_TarmacColor", colour);
+            }
+
+            return mat;
+        }
+
+        /// <summary>
+        /// Map a building material onto Unity's Standard shader (plan 036e): <c>_MainTex</c>,
+        /// <c>_BumpMap</c>, <c>_Glossiness</c>/<c>_Metallic</c>, <c>_Color</c>. Byte-identical in
+        /// behaviour to the pre-036f path — the splat branch is gated on <c>_BlendMaskTexture</c>
+        /// so no <c>_MainTex</c> material is affected.
+        /// </summary>
+        private static Material BuildStandardMaterial(SceneMaterialEntry entry, int index, Color fallbackTint)
+        {
+            var mat = new Material(Shader.Find("Standard") ?? Shader.Find("Diffuse"));
+            mat.name = entry.Material.Name ?? $"FacilityMaterial_{index}";
+
+            bool boundMain = TryBindTexture(entry, "_MainTex", mat, (m, t) => m.mainTexture = t);
+            TryBindTexture(entry, "_BumpMap", mat, (m, t) => m.SetTexture("_BumpMap", t));
+
+            // Tint fallback applies only when nothing textures the material at all.
+            if (!boundMain)
+                mat.color = fallbackTint;
+
+            // Apply scalar properties
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind == MaterialPropertyKind.Scalar && p.Floats?.Length >= 1)
+                {
+                    var value = p.Floats[0];
+                    if (string.Equals(p.Name, "_Glossiness", System.StringComparison.Ordinal))
+                        mat.SetFloat("_Glossiness", value);
+                    else if (string.Equals(p.Name, "_Metallic", System.StringComparison.Ordinal))
+                        mat.SetFloat("_Metallic", value);
+                }
+            }
+
+            // Apply colour properties
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind == MaterialPropertyKind.Color && p.Floats?.Length >= 4)
+                {
+                    if (string.Equals(p.Name, "_Color", System.StringComparison.Ordinal))
+                        mat.SetColor("_Color", new Color(p.Floats[0], p.Floats[1], p.Floats[2], p.Floats[3]));
+                }
+            }
+
+            return mat;
+        }
+
+        /// <summary>
+        /// Bind a shader texture property by resolving its texture-index → PPtr → refKey → Texture2D.
+        /// Returns true when the texture was actually bound (a failure anywhere in the chain yields
+        /// false, so per-material fallback behaviour stays explicit).
+        /// </summary>
+        private static bool TryBindTexture(
+            SceneMaterialEntry entry,
+            string propertyName,
+            Material mat,
+            System.Action<Material, Texture2D> bind)
+        {
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind != MaterialPropertyKind.Texture
+                    || !string.Equals(p.Name, propertyName, System.StringComparison.Ordinal))
+                    continue;
+
+                if (p.TextureIndex is not int idx) return false;
+                if (idx < 0 || idx >= entry.TexturePPtrs.Count) return false;
+
+                var (fileId, pathId) = entry.TexturePPtrs[idx];
+                if (fileId == 0 && pathId == 0) return false;
+
+                var tex = FacilityTextureLoader.GetTexture(
+                    FacilityModelExtractor.TextureRefKey.For(fileId, pathId));
+                if (tex == null) return false;
+
+                bind(mat, tex);
+                return true;
+            }
+
+            return false;
+        }
+    }
+}

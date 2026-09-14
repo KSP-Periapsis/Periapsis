@@ -1,7 +1,11 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
 using UnityEngine;
 using System.Collections.Generic;
 using System.Linq;
 using Periapsis.Data.Model;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.UnityIntegration
 {
@@ -15,12 +19,15 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Build a GameObject hierarchy from an ObjectNode tree.
         /// The root node's transform comes from the caller; children are created fresh.
-        /// Each node's meshes are merged and attached with a neutral material.
+        /// Each node's meshes are merged and attached — using real materials when available
+        /// (plan 036e), or a neutral tint as fallback.
         /// </summary>
         /// <param name="parent">The parent Transform to attach the hierarchy under</param>
         /// <param name="node">The root ObjectNode to build</param>
-        /// <param name="facilityTint">Color to tint all materials in this facility</param>
-        public static void BuildHierarchy(Transform parent, ObjectNode node, Color facilityTint)
+        /// <param name="facilityTint">Color to tint all materials (fallback when no scene materials)</param>
+        /// <param name="materialsByGoName">Optional material map from FacilityModelResult.MaterialsByGoName.</param>
+        public static void BuildHierarchy(Transform parent, ObjectNode node, Color facilityTint,
+            IReadOnlyDictionary<string, SceneMaterialEntry[]>? materialsByGoName = null)
         {
             if (parent == null)
                 throw new System.ArgumentNullException(nameof(parent));
@@ -28,10 +35,11 @@ namespace Periapsis.UnityIntegration
                 throw new System.ArgumentNullException(nameof(node));
 
             // Root node: use the parent directly
-            BuildNode(parent.gameObject, node, facilityTint, isRoot: true);
+            BuildNode(parent.gameObject, node, facilityTint, materialsByGoName, isRoot: true);
         }
 
-        private static void BuildNode(GameObject parent, ObjectNode node, Color facilityTint, bool isRoot = false)
+        private static void BuildNode(GameObject parent, ObjectNode node, Color facilityTint,
+            IReadOnlyDictionary<string, SceneMaterialEntry[]>? materialsByGoName, bool isRoot = false)
         {
             GameObject nodeGo;
 
@@ -99,9 +107,28 @@ namespace Periapsis.UnityIntegration
                         meshRenderer = nodeGo.AddComponent<MeshRenderer>();
                     if (meshRenderer != null)
                     {
-                        var material = new Material(Shader.Find("Standard") ?? Shader.Find("Diffuse"));
-                        material.color = facilityTint;
-                        meshRenderer.material = material;
+                        // Plan 036e: use real scene materials when available, fall back to
+                        // the neutral per-facility tint otherwise.
+                        Material[] assignedMaterials;
+
+                        if (materialsByGoName != null
+                            && materialsByGoName.TryGetValue(node.Name, out var rawMaterials)
+                            && rawMaterials.Length > 0)
+                        {
+                            // Textures are preheated (worker threads) and applied (main thread) by
+                            // FacilityTextureLoader before this runs; binding here is keyed via
+                            // TextureRefKey so the decoder and the binder can never disagree.
+                            assignedMaterials = FacilityMaterialBuilder.BuildMaterials(rawMaterials, facilityTint);
+                            Debug.Log($"[Periapsis] SC: applied {assignedMaterials.Length} real material(s) to '{node.Name}'");
+                        }
+                        else
+                        {
+                            // Fallback: neutral tint (same as pre-036d).
+                            assignedMaterials = new[] { new Material(Shader.Find("Standard") ?? Shader.Find("Diffuse")) };
+                            assignedMaterials[0].color = facilityTint;
+                        }
+
+                        meshRenderer.sharedMaterials = assignedMaterials;
                     }
                 }
             }
@@ -109,7 +136,7 @@ namespace Periapsis.UnityIntegration
             // Recursively build children
             foreach (var child in node.Children)
             {
-                BuildNode(nodeGo, child, facilityTint, isRoot: false);
+                BuildNode(nodeGo, child, facilityTint, materialsByGoName, isRoot: false);
             }
 
             // Set active state last so children inherit if needed. NOT applied to the root: the
@@ -140,6 +167,7 @@ namespace Periapsis.UnityIntegration
             var allPositions = new List<Vector3>();
             var allNormals = new List<Vector3>();
             var allUvs = new List<Vector2>();
+            var allUv1s = new List<Vector2>();
             var allColors = new List<Color>();
             var allSubmeshes = new List<int[]>();
 
@@ -185,6 +213,24 @@ namespace Periapsis.UnityIntegration
                         allUvs.Add(Vector2.zero);
                 }
 
+                // UV1 (second set) — the whole-site texture coordinates carried by the
+                // ground meshes (docs/14 §7.18): spans ~[0,1] and is the sampling basis for
+                // the site-mask splat texture. Optional; meshes without it keep a zero UV1.
+                if (meshData.Uv1 != null && meshData.Uv1.Length > 0)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        allUv1s.Add(new Vector2(
+                            meshData.Uv1[i * 2],
+                            meshData.Uv1[i * 2 + 1]));
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < count; i++)
+                        allUv1s.Add(Vector2.zero);
+                }
+
                 // Colors (optional)
                 if (meshData.Colors != null && meshData.Colors.Length > 0)
                 {
@@ -218,6 +264,8 @@ namespace Periapsis.UnityIntegration
                 unityMesh.SetNormals(allNormals);
             if (allUvs.Count == allPositions.Count)
                 unityMesh.SetUVs(0, allUvs);
+            if (allUv1s.Count == allPositions.Count)
+                unityMesh.SetUVs(1, allUv1s);
             if (allColors.Count == allPositions.Count)
                 unityMesh.SetColors(allColors);
 

@@ -263,42 +263,42 @@ divergence and reports it.
 
 ## Acceptance criteria
 
-- [ ] `SerializedFile.Parse` exposes `EndPos`, `Externals`, `ScriptTypes`; `EndPos == 20 + metadataSize`
+- [x] `SerializedFile.Parse` exposes `EndPos`, `Externals`, `ScriptTypes`; `EndPos == 20 + metadataSize`
       on **39 of 39** corpus files
-- [ ] The landing is asserted, not assumed — a hand-built synthetic tail round-trips, and the
+- [x] The landing is asserted, not assumed — a hand-built synthetic tail round-trips, and the
       aligned-string reader is shown to land in the wrong place
-- [ ] `SerializedFile.Open(path)` reads metadata only; `sharedassets9.assets` is never materialised, and a
+- [x] `SerializedFile.Open(path)` reads metadata only; `sharedassets9.assets` is never materialised, and a
       test asserts the bound
-- [ ] `ReadObjectBytes` returns byte-identical data in both modes
-- [ ] `GetObjectData` on a file-backed file throws `InvalidOperationException` naming the mode
-- [ ] `AssetWorkspace` resolves `m_FileID != 0` 1-based; **13,919 of 13,919** external references resolve
+- [x] `ReadObjectBytes` returns byte-identical data in both modes
+- [x] `GetObjectData` on a file-backed file throws `InvalidOperationException` naming the mode
+- [x] `AssetWorkspace` resolves `m_FileID != 0` 1-based; **13,919 of 13,919** external references resolve
       with class agreement
-- [ ] The four files where max `m_FileID == externalsCount` are asserted — the standalone falsification of
+- [x] The four files where max `m_FileID == externalsCount` are asserted — the standalone falsification of
       0-based indexing
-- [ ] The 37 facility mesh externals resolve to **8** distinct targets, **8 of 8** `classId 43`, names and
+- [x] The 37 facility mesh externals resolve to **8** distinct targets, **8 of 8** `classId 43`, names and
       `byteSize`s matching `docs/17` §6's table; **4** builtin primitives vs **33** authored
-- [ ] `pathName` resolution covers the data directory and its `Resources/` subdirectory; **20 of 20**
+- [x] `pathName` resolution covers the data directory and its `Resources/` subdirectory; **20 of 20**
       distinct names exist; resolution never uses `guid`
-- [ ] `SceneGameObject` exists and **both** duplicated name-helper pairs are deleted
-- [ ] `SceneTransform` retains the full TRS for `classId` 4 and 224
-- [ ] Reciprocity (**H1**) is **48,861 of 48,884** with the same **23** known exceptions
-- [ ] **H2**: downward (`m_Children`) and upward (`m_Father`) traversal compose to the same world TRS across
+- [x] `SceneGameObject` exists and **both** duplicated name-helper pairs are deleted
+- [x] `SceneTransform` retains the full TRS for `classId` 4 and 224
+- [x] Reciprocity (**H1**) is **48,861 of 48,884** with the same **23** known exceptions
+- [x] **H2**: downward (`m_Children`) and upward (`m_Father`) traversal compose to the same world TRS across
       the 33 tier prefabs, within 1e-6 relative
-- [ ] **H3**: a composed world position inverted through its parent's world TRS returns the stored local
+- [x] **H3**: a composed world position inverted through its parent's world TRS returns the stored local
       position, rotation and scale within epsilon
-- [ ] **H4**: for at least one node with a non-unit-scale ancestor, the composed offset differs from the
+- [x] **H4**: for at least one node with a non-unit-scale ancestor, the composed offset differs from the
       naive sum of local translations — scale is genuinely applied
-- [ ] **No test asserts a coordinate value published in `docs/17`** (§3.2's latitudes/longitudes, §4.2's
+- [x] **No test asserts a coordinate value published in `docs/17`** (§3.2's latitudes/longitudes, §4.2's
       cross-check, §5.3's positions, §7's marker offsets). Grep the new test files for those numbers before
       declaring done
-- [ ] `MeshFilter` disposition over the 33 tier prefabs is **578 + 37 + 1 = 616**, zero dangling
-- [ ] **33** tier-prefab roots found by the name pattern
-- [ ] `sim/Frames/CorpusFrame` exists with the remap, the provisional §3.2 geodetic reading, and the
+- [x] `MeshFilter` disposition over the 33 tier prefabs is **578 + 37 + 1 = 616**, zero dangling
+- [x] **33** tier-prefab roots found by the name pattern
+- [x] `sim/Frames/CorpusFrame` exists with the remap, the provisional §3.2 geodetic reading, and the
       identity round trip; its tests are self-consistency only and assert nothing against
       `DemoFreePlaySession.StockPad*`
-- [ ] The two stale cross-file bail-out comments are corrected, with **no behaviour change**
-- [ ] No float `==` anywhere in the new code
-- [ ] `dotnet test Periapsis.sln` green, no new warnings, existing suites unregressed
-- [ ] `netstandard2.1` leg of `data/` builds
-- [ ] `unity/sync-plugins.ps1` run successfully
-- [ ] No game content committed; no `docs/assetprobe/` project added to the solution
+- [x] The two stale cross-file bail-out comments are corrected, with **no behaviour change**
+- [x] No float `==` anywhere in the new code
+- [x] `dotnet test Periapsis.sln` green, no new warnings, existing suites unregressed
+- [x] `netstandard2.1` leg of `data/` builds
+- [x] `unity/sync-plugins.ps1` run successfully
+- [x] No game content committed; no `docs/assetprobe/` project added to the solution

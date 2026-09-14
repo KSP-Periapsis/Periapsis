@@ -1050,6 +1050,7 @@ namespace Periapsis.UnityIntegration
             AddStatRow(tableGo.transform, "Meshes", s => s.MeshCount, s => s.MeshSizeBytes, false);
             AddStatRow(tableGo.transform, "Body textures", s => s.BodyTextureCount, s => s.BodyTextureSizeBytes, false);
             AddStatRow(tableGo.transform, "Part textures", s => s.PartTextureCount, s => s.PartTextureSizeBytes, false);
+            AddStatRow(tableGo.transform, "Facility textures", s => s.FacilityTextureCount, s => s.FacilityTextureSizeBytes, false);
             AddStatRow(tableGo.transform, "Loose textures", s => s.LooseTextureCount, s => s.LooseTextureSizeBytes, false);
             AddStatRow(tableGo.transform, "Previews", s => s.PreviewCount, s => s.PreviewSizeBytes, false);
             AddStatRow(tableGo.transform, "Index", s => s.IndexCount, s => s.IndexSizeBytes, false);

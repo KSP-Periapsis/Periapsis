@@ -19,11 +19,15 @@ public class FacilityModelExtractorTests
         @"(Level\d+|_lvl\d+)$", RegexOptions.Compiled);
 
     /// <summary>
-    /// Over the 33 tier prefabs, the MeshFilter disposition is
-    /// 578 internal + 37 external + 1 null = 616, zero dangling (docs/17 §6).
+    /// Over the 33 tier prefabs, the raw corpus accounting is 578 internal + 37 external
+    /// + 1 null = 616 MeshFilters (docs/17 §6). This extractor is a loader, so it applies
+    /// §7.19.8's consequence — iterate renderers, not filters — and, per the current
+    /// rendering milestone, excludes GOs named with "decal" (they draw opaque over the
+    /// real terrain and z-fight). That gives 557 internal + 34 external + 1 null = 592
+    /// rendered filters, zero dangling.
     /// </summary>
     [Fact]
-    public void MeshFilterAccounting_578Plus37Plus1_Equals616()
+    public void MeshFilterAccounting_557Plus34Plus1_Equals592()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (dataDir == null) return;
@@ -43,18 +47,19 @@ public class FacilityModelExtractorTests
             totalFilters += result.MeshFilterCount;
         }
 
-        Assert.Equal(616, totalFilters);
-        Assert.Equal(578, totalInternal);
-        Assert.Equal(37, totalExternal);
+        Assert.Equal(592, totalFilters);
+        Assert.Equal(557, totalInternal);
+        Assert.Equal(34, totalExternal);
         Assert.Equal(1, totalNull);
         Assert.Equal(0, totalDangling);
     }
 
     /// <summary>
-    /// Across the 33 tier prefabs there are 337 distinct mesh names (docs/17 §6).
+    /// Across the 33 tier prefabs there are 329 distinct rendered mesh names once
+    /// collider-only and "decal"-named GOs are excluded (docs/17 §6 corpus is 337).
     /// </summary>
     [Fact]
-    public void DistinctMeshNames_337()
+    public void DistinctMeshNames_329()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (dataDir == null) return;
@@ -70,7 +75,7 @@ public class FacilityModelExtractorTests
                 allNames.Add(name);
         }
 
-        Assert.True(allNames.Count >= 337, $"expected >=337 distinct mesh names, got {allNames.Count}");
+        Assert.Equal(329, allNames.Count);
     }
 
     /// <summary>
@@ -194,5 +199,37 @@ public class FacilityModelExtractorTests
         foreach (var child in node.Children)
             count += CountNodesWithMeshes(child);
         return count;
+    }
+
+    /// <summary>
+    /// Materials from SceneMeshRenderer.m_Materials are parsed and stored in
+    /// FacilityModelResult.MaterialsByGoName. At least some tier prefabs yield materials
+    /// (the VAB has a multi-material renderer with _MainTex / _BumpMap etc.).
+    /// </summary>
+    [Fact]
+    public void MaterialsCollected_FromMeshRendererComponents()
+    {
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+
+        var (extractor, tierRootGoPathIds) = Setup(dataDir);
+        if (extractor == null) return;
+
+        int totalMaterials = 0;
+        int gosWithMaterials = 0;
+
+        foreach (var goPathId in tierRootGoPathIds)
+        {
+            var result = extractor.Extract(goPathId);
+            Assert.NotNull(result.MaterialsByGoName);
+            if (result.MaterialsByGoName.Count > 0)
+                gosWithMaterials++;
+            foreach (var (_, matArray) in result.MaterialsByGoName)
+                totalMaterials += matArray.Length;
+        }
+
+        // The tier prefabs contain MeshRenderer components with real Material PPtrs.
+        Assert.True(gosWithMaterials > 0, $"expected >0 GameObjects with materials, got {gosWithMaterials}");
+        Assert.True(totalMaterials >= 5, $"expected >=5 total material entries, got {totalMaterials}");
     }
 }

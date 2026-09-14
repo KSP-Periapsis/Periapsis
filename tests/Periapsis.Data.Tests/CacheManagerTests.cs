@@ -260,6 +260,76 @@ public class CacheManagerTests
 
     #endregion
 
+    #region Facility texture blob cache tests
+
+    /// <summary>
+    /// The facility blob key is the .assets container path folded with the texture pathId, so a
+    /// pathId is the natural "entry name" (mirrors GenerateCacheKeyForNamedEntry's body-texture
+    /// usage, where the name came from the TextureEntry).
+    /// </summary>
+    [Fact]
+    public void IsFacilityTextureBlobCached_MissingEntry_ReturnsFalse()
+    {
+        // Arrange
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+        var containerPath = CreateTestContainerFile("sharedassets9.assets");
+
+        // Act
+        var isCached = manager.IsFacilityTextureBlobCached(containerPath, "123456789", out var cachePath);
+
+        // Assert
+        Assert.False(isCached);
+        Assert.Empty(cachePath);
+    }
+
+    [Fact]
+    public void RegisterFacilityTextureBlob_RegistersAndCanBeQueried()
+    {
+        // Arrange
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+        var containerPath = CreateTestContainerFile("sharedassets9.assets");
+        var key = manager.GenerateCacheKeyForNamedEntry(containerPath, "123456789");
+        var blobPath = manager.GetFacilityTextureBlobCachePath(key);
+
+        // Ensure the directory exists
+        var dir = Path.GetDirectoryName(blobPath);
+        if (!Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        File.WriteAllText(blobPath, "test facility blob content");
+
+        // Act
+        manager.RegisterFacilityTextureBlob(containerPath, "123456789", blobPath);
+        var isCached = manager.IsFacilityTextureBlobCached(containerPath, "123456789", out var returnedPath);
+
+        // Assert
+        Assert.True(isCached);
+        Assert.NotEmpty(returnedPath);
+        Assert.Equal(blobPath, returnedPath);
+        Assert.True(File.Exists(returnedPath));
+    }
+
+    [Fact]
+    public void RegisterFacilityTextureBlob_SamePathIdInDifferentContainers_ProducesDifferentBlobs()
+    {
+        // Arrange
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+        var containerA = CreateTestContainerFile("sharedassets9.assets");
+        var containerB = CreateTestContainerFile("sharedassets0.assets");
+
+        // Act
+        var keyA = manager.GenerateCacheKeyForNamedEntry(containerA, "42");
+        var keyB = manager.GenerateCacheKeyForNamedEntry(containerB, "42");
+
+        // Assert
+        Assert.NotEqual(keyA, keyB);
+    }
+
+    #endregion
+
     #region Blob cache path generation tests
 
     [Fact]
@@ -296,6 +366,23 @@ public class CacheManagerTests
         Assert.EndsWith(".blob", path);
     }
 
+    [Fact]
+    public void GetFacilityTextureBlobCachePath_ReturnsValidPath()
+    {
+        // Arrange
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var manager = new CacheManager(provider);
+        var hash = "def456abc789";
+
+        // Act
+        var path = manager.GetFacilityTextureBlobCachePath(hash);
+
+        // Assert
+        Assert.NotEmpty(path);
+        Assert.Contains("facilities", path);
+        Assert.EndsWith(".blob", path);
+    }
+
     #endregion
 
     #region GetStatistics tests
@@ -326,6 +413,7 @@ public class CacheManagerTests
         WriteExactFile(Path.Combine("textures", "bodies", "body_a.blob"), 1000000);
         WriteExactFile(Path.Combine("textures", "bodies", "body_b.blob"), 2000);
         WriteExactFile(Path.Combine("textures", "parts", "part_a.blob"), 250);
+        WriteExactFile(Path.Combine("textures", "facilities", "facility_a.blob"), 300);
 
         var stats = manager.GetStatistics();
 
@@ -333,8 +421,10 @@ public class CacheManagerTests
         Assert.Equal(1002000, stats.BodyTextureSizeBytes);
         Assert.Equal(1, stats.PartTextureCount);
         Assert.Equal(250, stats.PartTextureSizeBytes);
-        Assert.Equal(3, stats.TextureCount);
-        Assert.Equal(1002250, stats.TextureSizeBytes);
+        Assert.Equal(1, stats.FacilityTextureCount);
+        Assert.Equal(300, stats.FacilityTextureSizeBytes);
+        Assert.Equal(4, stats.TextureCount);
+        Assert.Equal(1002550, stats.TextureSizeBytes);
     }
 
     [Fact]

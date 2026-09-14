@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Periapsis.Sim.Math;
@@ -313,9 +314,28 @@ namespace Periapsis.UnityIntegration
                     yield return null;
                 }
 
+                // Split so no `yield return` sits inside a try: the preheat iterator guards its
+                // own synchronous sections, and only the synchronous build is caught here.
+                PendingFacility pending;
                 try
                 {
-                    BuildFacilityNode(node, ref built, ref connectorsBuilt, ref occlusionNodeCount);
+                    pending = PrepareFacility(node);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[Periapsis] SC: failed to prepare '{node.Name}': {ex.Message}\n{ex.StackTrace}");
+                    continue;
+                }
+                if (pending == null) continue;
+
+                // Plan 036e Block 5: decode this node's textures on worker threads while the
+                // build stays within the budget, apply (upload) on the main thread, then build.
+                // Subsequent runs hit textures/facilities/ blobs, so this is a no-op then.
+                yield return PreheatFacilityTextures(pending);
+
+                try
+                {
+                    BuildFacilityNode(node, pending.Parseds, ref built, ref connectorsBuilt, ref occlusionNodeCount);
                 }
                 catch (Exception ex)
                 {
@@ -347,16 +367,45 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        /// <summary>Build a single roster node (facility tier or paved connector) into the scene.</summary>
-        private void BuildFacilityNode(FacilityNode node, ref int built, ref int connectorsBuilt, ref int occlusionNodeCount)
+        /// <summary>
+        /// One roster node's parsed prefabs, ready for texture preheat and synchronous build.
+        /// A tiered facility carries its single chosen tier prefab; a connector carries one entry
+        /// per referenced ground piece.
+        /// </summary>
+        private sealed class PendingFacility
         {
+            public List<ParsedTierPrefab> Parseds = new List<ParsedTierPrefab>();
+        }
+
+        /// <summary>
+        /// Extract the prefabs a roster node will build (the chosen tier, or every connector
+        /// piece). Data-only — no scene objects are created here, so the coroutine can interleave
+        /// texture preheat between preparation and construction.
+        /// </summary>
+        private PendingFacility PrepareFacility(FacilityNode node)
+        {
+            var pending = new PendingFacility();
+
             if (node.Tiers == null)
             {
-                if (node.ConnectorRefs != null)
-                    connectorsBuilt += BuildConnector(node, ref built);
-                else
+                if (node.ConnectorRefs == null)
+                {
                     Debug.LogWarning($"[Periapsis] SC: '{node.Name}' has no tier array — skipped.");
-                return;
+                    return null;
+                }
+
+                foreach (var pieceRef in node.ConnectorRefs)
+                {
+                    var piece = FacilityDataLoader.ExtractTierPrefab(pieceRef);
+                    if (piece.RootNode == null)
+                    {
+                        Debug.LogWarning($"[Periapsis] SC: connector '{node.Name}' piece did not resolve — skipped.");
+                        continue;
+                    }
+                    pending.Parseds.Add(piece);
+                }
+
+                return pending.Parseds.Count > 0 ? pending : null;
             }
 
             var tierRef = facilityTier switch
@@ -365,12 +414,107 @@ namespace Periapsis.UnityIntegration
                 2 => node.Tiers.Tier2,
                 _ => node.Tiers.Tier3,
             };
-            var rootNode = FacilityDataLoader.ExtractTierPrefab(tierRef);
-            if (rootNode == null)
+            var tierPrefab = FacilityDataLoader.ExtractTierPrefab(tierRef);
+            if (tierPrefab.RootNode == null)
             {
                 Debug.LogWarning($"[Periapsis] SC: '{node.Name}' tier-{facilityTier} prefab did not resolve — skipped.");
+                return null;
+            }
+
+            pending.Parseds.Add(tierPrefab);
+            return pending;
+        }
+
+        /// <summary>
+        /// Decode and apply the pending facility's textures: each unique texture reference runs on
+        /// a thread-pool worker (blob-cache-checked, decode+persist on miss), and once every task
+        /// completes the results are uploaded on the main thread. Yields one frame per miss while
+        /// workers run, so the frame budget is preserved.
+        /// </summary>
+        private IEnumerator PreheatFacilityTextures(PendingFacility pending)
+        {
+            var texRefs = new List<FacilityModelExtractor.TextureReference>();
+            foreach (var p in pending.Parseds)
+            {
+                if (p.TextureReferences == null) continue;
+                foreach (var texRef in p.TextureReferences.Values)
+                    texRefs.Add(texRef);
+            }
+
+            if (texRefs.Count == 0)
+                yield break;
+
+            IReadOnlyList<Task> tasks;
+            try
+            {
+                tasks = FacilityTextureLoader.Preheat(
+                    texRefs, FacilityDataLoader.DataDirectory, ContentRootService.Instance?.CacheManager);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Periapsis] SC: texture preheat failed for '{pending.Parseds[0].RootNode.Name}': "
+                               + $"{ex.Message}\n{ex.StackTrace}");
+                yield break;
+            }
+
+            bool done = false;
+            while (!done)
+            {
+                done = true;
+                foreach (var task in tasks)
+                {
+                    if (!task.IsCompleted)
+                    {
+                        done = false;
+                        break;
+                    }
+                }
+                if (!done)
+                    yield return null;
+            }
+
+            try
+            {
+                FacilityTextureLoader.ApplyPreheated();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Periapsis] SC: applying preheated facility textures failed: {ex.Message}\n{ex.StackTrace}");
+            }
+        }
+
+        /// <summary>Build a single roster node (facility tier or paved connector) into the scene.</summary>
+        private void BuildFacilityNode(FacilityNode node, IReadOnlyList<ParsedTierPrefab> parseds,
+            ref int built, ref int connectorsBuilt, ref int occlusionNodeCount)
+        {
+            if (node.Tiers == null)
+            {
+                // Connector: each referenced ground piece is itself a scene root with real,
+                // distinct local placement (docs/17 §5.1) — parented directly under _siteRoot.
+                foreach (var parsed in parseds)
+                {
+                    var pieceGo = new GameObject($"{node.Name}_{parsed.RootNode.Name}");
+                    pieceGo.transform.SetParent(_siteRoot, false);
+                    pieceGo.transform.localPosition = MetresToSiteLocal(
+                        new Vector3(parsed.RootNode.Position[0], parsed.RootNode.Position[1], parsed.RootNode.Position[2]));
+                    pieceGo.transform.localRotation = parsed.RootNode.Rotation.Length >= 4
+                        ? new Quaternion(parsed.RootNode.Rotation[0], parsed.RootNode.Rotation[1], parsed.RootNode.Rotation[2], parsed.RootNode.Rotation[3])
+                        : Quaternion.identity;
+                    pieceGo.transform.localScale = parsed.RootNode.Scale.Length >= 3
+                        ? new Vector3(parsed.RootNode.Scale[0], parsed.RootNode.Scale[1], parsed.RootNode.Scale[2])
+                        : Vector3.one;
+
+                    var pieceTint = Color.HSVToRGB((built * 0.13f) % 1f, 0.15f, 0.6f);
+                    FacilityModelBuilder.BuildHierarchy(pieceGo.transform, parsed.RootNode, pieceTint, parsed.MaterialsByGoName);
+
+                    _structureGo[pieceGo.name] = pieceGo;
+                    built++;
+                    connectorsBuilt++;
+                }
                 return;
             }
+
+            var tierPrefab = parseds[0];
 
             var go = new GameObject(node.Name);
             go.transform.SetParent(_siteRoot, false);
@@ -381,9 +525,10 @@ namespace Periapsis.UnityIntegration
             go.transform.localScale = new Vector3(
                 node.LocalScale.X, node.LocalScale.Y, node.LocalScale.Z);
 
-            // Neutral per-facility tint (umbrella risk R4) until 036e wires real materials.
+            // Plan 036e: MaterialsByGoName drives real materials (decoded by FacilityTextureLoader
+            // in the preheat step above); materials without a main texture fall back to the tint.
             var tint = Color.HSVToRGB((built * 0.13f) % 1f, 0.25f, 0.75f);
-            FacilityModelBuilder.BuildHierarchy(go.transform, rootNode, tint);
+            FacilityModelBuilder.BuildHierarchy(go.transform, tierPrefab.RootNode, tint, tierPrefab.MaterialsByGoName);
             occlusionNodeCount += ApplyOcclusionToggle(go.transform);
 
             _structureGo[node.Name] = go;
@@ -430,46 +575,6 @@ namespace Periapsis.UnityIntegration
                 foreach (Transform child in t) stack.Push(child);
             }
             return count;
-        }
-
-        /// <summary>
-        /// Build a paved connector's 2 referenced ground pieces (docs/17 §5.1). Unlike a tiered
-        /// facility's tier-prefab root, these referenced GameObjects are themselves scene roots
-        /// with real, distinct local positions — not scene-junk — so each piece is parented
-        /// directly under _siteRoot at its own stored Transform, not at the connector node's own
-        /// (comparatively meaningless) roster placement.
-        /// </summary>
-        private int BuildConnector(FacilityNode node, ref int builtCounter)
-        {
-            int piecesBuilt = 0;
-            foreach (var pieceRef in node.ConnectorRefs)
-            {
-                var pieceNode = FacilityDataLoader.ExtractTierPrefab(pieceRef);
-                if (pieceNode == null)
-                {
-                    Debug.LogWarning($"[Periapsis] SC: connector '{node.Name}' piece did not resolve — skipped.");
-                    continue;
-                }
-
-                var go = new GameObject($"{node.Name}_{pieceNode.Name}");
-                go.transform.SetParent(_siteRoot, false);
-                go.transform.localPosition = MetresToSiteLocal(
-                    new Vector3(pieceNode.Position[0], pieceNode.Position[1], pieceNode.Position[2]));
-                go.transform.localRotation = pieceNode.Rotation.Length >= 4
-                    ? new Quaternion(pieceNode.Rotation[0], pieceNode.Rotation[1], pieceNode.Rotation[2], pieceNode.Rotation[3])
-                    : Quaternion.identity;
-                go.transform.localScale = pieceNode.Scale.Length >= 3
-                    ? new Vector3(pieceNode.Scale[0], pieceNode.Scale[1], pieceNode.Scale[2])
-                    : Vector3.one;
-
-                var tint = Color.HSVToRGB((builtCounter * 0.13f) % 1f, 0.15f, 0.6f);
-                FacilityModelBuilder.BuildHierarchy(go.transform, pieceNode, tint);
-
-                _structureGo[go.name] = go;
-                builtCounter++;
-                piecesBuilt++;
-            }
-            return piecesBuilt;
         }
 
         // -----------------------------------------------------------------------
