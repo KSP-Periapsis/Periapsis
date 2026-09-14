@@ -64,3 +64,7 @@ unity/PreviewCache/
 # cached (e.g. ThrustHUD's "Δv"). Same class of noisy, editor-generated diff as the scene/prefab
 # rule above, just triggered by playing a scene instead of editing one.
 unity/Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF - Fallback.asset
+
+
+# Agent tooling scratch (Qwen/opencode session state & cwd scratch) - never part of the project
+.qwen/
