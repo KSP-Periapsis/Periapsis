@@ -1,4 +1,5 @@
 ﻿using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
@@ -1511,5 +1512,47 @@ public class EditorAssemblyDraftTests
 
         Assert.False(draft.TryGetGroupSymmetryMethod(groupId, out _));
         Assert.Empty(draft.Entries);
+    }
+
+    // 038c: Facility-specific symmetry defaults
+
+    [Fact]
+    public void VAB_defaults_to_Mirror_symmetry()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+    }
+
+    [Fact]
+    public void SPH_defaults_to_Radial_symmetry()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+    }
+
+    [Fact]
+    public void VAB_reset_restores_Mirror_symmetry()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        draft.PlaceRoot("core");
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+
+        draft.Clear();
+
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+    }
+
+    [Fact]
+    public void SPH_reset_restores_Radial_symmetry()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
+        draft.PlaceRoot("core");
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+
+        draft.Clear();
+
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
     }
 }

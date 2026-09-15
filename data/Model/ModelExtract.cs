@@ -61,6 +61,53 @@ public sealed class MeshData
 }
 
 /// <summary>
+/// Static-batch window for a renderer: when non-zero, the renderer draws only
+/// the window [firstSubMesh, firstSubMesh + count) of a shared mesh (docs/14 §7.19.3).
+/// </summary>
+public sealed class StaticBatchWindow
+{
+    public ushort FirstSubMesh { get; init; }
+    public ushort SubMeshCount { get; init; }
+}
+
+/// <summary>
+/// The editor build volume an interior scene declares, in the interior's own frame.
+/// Centre and half-extents, in metres.
+/// </summary>
+public sealed class BuildVolume
+{
+    public float CentreX { get; init; }
+    public float CentreY { get; init; }
+    public float CentreZ { get; init; }
+    public float ExtentX { get; init; }
+    public float ExtentY { get; init; }
+    public float ExtentZ { get; init; }
+}
+
+/// <summary>
+/// A light authored on a scene node, with the parameters the source file actually stores.
+/// Populated from <c>SceneLight</c> (classId 108); see that type for how the layout was derived.
+/// Null on every node that carries no Light component.
+/// </summary>
+public sealed class LightData
+{
+    public int Type { get; init; }            // 0 Spot, 1 Directional, 2 Point, 3 Area
+    public bool Enabled { get; init; }
+    public float ColorR { get; init; }
+    public float ColorG { get; init; }
+    public float ColorB { get; init; }
+    public float Intensity { get; init; }
+    public float Range { get; init; }
+    public float SpotAngle { get; init; }
+    public float InnerSpotAngle { get; init; }
+    public int ShadowType { get; init; }
+    public float ShadowStrength { get; init; }
+    public float ShadowBias { get; init; }
+    public float ShadowNormalBias { get; init; }
+    public float ShadowNearPlane { get; init; }
+}
+
+/// <summary>
 /// Represents an object in the .mu hierarchy with its local transform and meshes.
 /// Docs 02 §4, §8.9: each object has a name, transform (position, rotation, scale),
 /// and zero or more mesh chunks.
@@ -74,7 +121,9 @@ public sealed class ObjectNode
         float[] scale,
         IReadOnlyList<MeshData> meshes,
         IReadOnlyList<ObjectNode> children,
-        bool isActive = true)
+        bool isActive = true,
+        StaticBatchWindow? staticBatchWindow = null,
+        LightData? light = null)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         Position = position ?? throw new ArgumentNullException(nameof(position));
@@ -83,6 +132,8 @@ public sealed class ObjectNode
         Meshes = meshes ?? Array.Empty<MeshData>();
         Children = children ?? Array.Empty<ObjectNode>();
         IsActive = isActive;
+        StaticBatchWindow = staticBatchWindow;
+        Light = light;
     }
 
     /// <summary>Object name from the .mu file.</summary>
@@ -105,6 +156,15 @@ public sealed class ObjectNode
 
     /// <summary>Whether this object is active (docs/17 §8.4). Defaults to true.</summary>
     public bool IsActive { get; }
+
+    /// <summary>
+    /// Static-batch window, when this node's renderer is part of a batched group.
+    /// Non-null when StaticBatchSubMeshCount != 0 (docs/14 §7.19.3). Null for unbatched renderers.
+    /// </summary>
+    public StaticBatchWindow? StaticBatchWindow { get; }
+
+    /// <summary>The Light authored on this node, with the file's own parameters. Null when none.</summary>
+    public LightData? Light { get; }
 }
 
 /// <summary>Material property kinds from docs/02 §7.1 type tags.</summary>

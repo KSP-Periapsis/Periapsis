@@ -45,6 +45,13 @@ namespace Periapsis.UnityIntegration
             _controller = FindFirstObjectByType<VesselEditorController>();
             _preview = FindFirstObjectByType<EditorPreviewRenderer>();
             _root = new GameObject("EditorGizmoRoot");
+            // Parent the gizmo root to the presentation root so it inherits the facility-specific
+            // orientation (038c Block 4) — the 90° rotation for SPH, applied to a single shared
+            // parent that parts and markers also inherit.
+            if (_controller != null && _controller.PresentationRoot != null)
+            {
+                _root.transform.SetParent(_controller.PresentationRoot, false);
+            }
             _handleGroup = new GameObject("EditorGizmo_HandleGroup");
             _handleGroup.transform.SetParent(_root.transform, false);
             BuildMoveHandles();

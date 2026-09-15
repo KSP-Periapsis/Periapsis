@@ -1,3 +1,5 @@
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Craft;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
@@ -51,7 +53,56 @@ namespace Periapsis.UnityIntegration
 
         void Start()
         {
+            // Facility-shaped starting angle only. The DISTANCE is not set here — the interior
+            // loader calls FrameRoom once the room is built and its real extent is known, because a
+            // constant goes stale the moment the tier or the facility changes.
+            var controller = FindFirstObjectByType<VesselEditorController>();
+            if (controller != null && controller.Facility == EditorFacility.SPH)
+            {
+                // The hangar builds along the floor, so look roughly level with it.
+                pitch = 8f;
+                minDistanceMetres = 1f;
+                maxDistanceMetres = 400f;
+            }
+            else
+            {
+                // The assembly building builds upright, so look slightly down from above.
+                pitch = 15f;
+                minDistanceMetres = 2f;
+                maxDistanceMetres = 600f;
+            }
             ApplyTransform();
+        }
+
+        /// <summary>
+        /// Frame the room the editor sits inside, sized from its measured bounds.
+        ///
+        /// <para>The orbit centre is lifted to roughly a third of the room's height so the view sits
+        /// inside the build volume rather than on the floor line, and the distance is derived from
+        /// the room's largest horizontal extent and the camera's own field of view, so it fits
+        /// whatever the geometry turns out to be.</para>
+        /// </summary>
+        public void FrameRoom(Vector3 roomSize, float anchorY, EditorFacility facility)
+        {
+            // The narrow horizontal extent is what constrains an interior view: standing back far
+            // enough to fit the LONG axis of a hangar puts the camera outside the building looking
+            // at its shell. Sizing off the short axis keeps the view inside the room.
+            var shortSpan = Mathf.Min(roomSize.x, roomSize.z);
+            if (shortSpan <= 0.01f) return;
+
+            // Start inside the build volume, at a fraction of the room's half-width, so the craft
+            // fills a sensible part of the frame and the walls sit behind it. Zoom limits still let
+            // the player pull back through the wall for an overview.
+            distanceMetres = Mathf.Clamp(shortSpan * 0.45f, minDistanceMetres, maxDistanceMetres);
+
+            // Look at the assembly origin — the height the build volume puts the craft at — rather
+            // than a fraction of the room, or the camera studies empty floor while the craft hangs
+            // above it.
+            orbitCentre = new Vector3(0f, anchorY > 0.01f ? anchorY : Mathf.Clamp(roomSize.y * 0.25f, 2f, 30f), 0f);
+            ApplyTransform();
+
+            Debug.Log($"[Periapsis] EditorOrbitCamera: framed {facility} room {roomSize} -> " +
+                $"distance {distanceMetres:F1}m, centre {orbitCentre}");
         }
 
         void LateUpdate()

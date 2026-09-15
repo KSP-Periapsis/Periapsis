@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
 
@@ -56,8 +57,23 @@ public sealed class EditorAssemblyDraft
     private int _nextEntryId;
     private int _nextGroupId;
     private int _stageCount;
+    private readonly EditorFacility _facility;
 
-    private EditorSymmetryMethod _toolMethod = EditorSymmetryMethod.Mirror;
+    /// <summary>Get the default symmetry method for this facility: Mirror for VAB, Radial for SPH.</summary>
+    private EditorSymmetryMethod DefaultSymmetryMethod =>
+        _facility == EditorFacility.SPH ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror;
+
+    private EditorSymmetryMethod _toolMethod;
+
+    /// <summary>
+    /// Create a new draft for the given facility. Defaults VAB if not specified for
+    /// backwards compatibility.
+    /// </summary>
+    public EditorAssemblyDraft(EditorFacility facility = EditorFacility.VAB)
+    {
+        _facility = facility;
+        _toolMethod = DefaultSymmetryMethod;
+    }
     private int _radialCount = 1;
     private bool _surfaceSnap = true;
     private EditorHangarTool _hangarTool = EditorHangarTool.Place;
@@ -120,6 +136,13 @@ public sealed class EditorAssemblyDraft
             _hangarTool = value;
         }
     }
+
+    /// <summary>
+    /// The facility where this draft is being created: either the Vehicle Assembly
+    /// Building (VAB) or the Spaceplane Hangar (SPH). Determines behavioural defaults
+    /// like default symmetry method and presentation-layer framing.
+    /// </summary>
+    public EditorFacility Facility => _facility;
 
     /// <summary>All current entries, in insertion (attach) order. Empty until a root is placed.</summary>
     public IReadOnlyList<EditorAssemblyDraftEntry> Entries => _entries;
@@ -331,7 +354,7 @@ public sealed class EditorAssemblyDraft
     {
         _entries.Clear();
         _groupSymmetryMethods.Clear();
-        _toolMethod = EditorSymmetryMethod.Mirror;
+        _toolMethod = DefaultSymmetryMethod;
         _radialCount = 1;
         _surfaceSnap = true;
         _hangarTool = EditorHangarTool.Place;

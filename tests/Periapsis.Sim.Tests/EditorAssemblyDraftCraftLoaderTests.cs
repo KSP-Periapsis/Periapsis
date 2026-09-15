@@ -1,3 +1,6 @@
+using Periapsis.Data.Scene;
+using System;
+using System.Linq;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
@@ -461,5 +464,109 @@ PART
                 return i;
         }
         return -1;
+    }
+
+    // 038c: Craft type round-trip
+
+    [Fact]
+    public void Load_reads_VAB_type()
+    {
+        var catalogue = BuildTestCatalogue();
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        draft.PlaceRoot("structuralPart", mass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(EditorFacility.VAB,
+            ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft.Facility);
+    }
+
+    [Fact]
+    public void Load_reads_SPH_type()
+    {
+        var catalogue = BuildTestCatalogue();
+        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
+        draft.PlaceRoot("structuralPart", mass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(EditorFacility.SPH,
+            ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft.Facility);
+    }
+
+    [Fact]
+    public void Load_defaults_to_VAB_when_type_missing()
+    {
+        var catalogue = BuildTestCatalogue();
+        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
+        draft.PlaceRoot("structuralPart", mass: 1.0);
+
+        // Strip the type header a writer would always emit, to model a craft authored
+        // before 038c started recording it. Absent type must read back as the assembly
+        // building, never as "unknown" and never as a load failure.
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
+        var stripped = CraftDocument.Parse(
+            string.Join("\n",
+                doc.ToConfigString().Split('\n')
+                    .Where(line => !line.TrimStart().StartsWith("type", StringComparison.Ordinal))));
+
+        var result = EditorAssemblyDraftCraftLoader.Load(stripped, catalogue);
+
+        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(EditorFacility.VAB,
+            ((EditorAssemblyDraftCraftLoader.LoadResult.Success)result).Draft.Facility);
+    }
+
+    /// <summary>
+    /// The test that protects 038c Block 4: the hangar's 90 degree rotation lives in the editor's
+    /// presentation root, so an identical layout must produce identical craft geometry in either
+    /// facility. A failure here means the rotation has leaked out of presentation and into the
+    /// assembly frame.
+    /// </summary>
+    [Fact]
+    public void Same_layout_in_either_facility_produces_identical_geometry()
+    {
+        var catalogue = BuildTestCatalogue();
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        string Build(EditorFacility facility)
+        {
+            var draft = new EditorAssemblyDraft(facility);
+            // Hold the symmetry method constant. Its per-facility default is a deliberate 038c
+            // feature and is written into the craft as symMethod, so leaving it free would make
+            // this test fail for the one reason that is not a geometry leak.
+            draft.ToolMethod = EditorSymmetryMethod.Mirror;
+            var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+            draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+            return EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip").ToConfigString();
+        }
+
+        var vabText = Build(EditorFacility.VAB);
+        var sphText = Build(EditorFacility.SPH);
+
+        // Craft text carries freshly generated identities that differ on every write regardless
+        // of facility, and they are not geometry:
+        //   type          - the whole point of the feature, asserted separately below
+        //   persistentId  - a random per-part id
+        //   <name>_<n>    - the part-id suffix, also random, and referenced by attN links
+        // (symMethod also differs by facility by design, so the drafts pin it to one value above.)
+        // Normalising those away leaves exactly the geometry: pos, rot, attachment structure and
+        // part names. Verified by narrowing: with only `type` excluded, persistentId was the sole
+        // difference; with persistentId also excluded, the id suffix was the sole difference.
+        string Normalise(string text) =>
+            System.Text.RegularExpressions.Regex.Replace(
+                string.Join("\n", text.Split('\n')
+                    .Where(line => !line.TrimStart().StartsWith("type", StringComparison.Ordinal)
+                                && !line.TrimStart().StartsWith("persistentId", StringComparison.Ordinal))),
+                "_[0-9]+", "_ID");
+
+        Assert.Equal(Normalise(vabText), Normalise(sphText));
+        Assert.Contains("type = VAB", vabText, StringComparison.Ordinal);
+        Assert.Contains("type = SPH", sphText, StringComparison.Ordinal);
     }
 }

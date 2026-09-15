@@ -636,7 +636,8 @@ namespace Periapsis.UnityIntegration
             switch (action)
             {
                 case FacilityAction.VesselEditor:
-                    marker.onClick.AddListener(OnAssemblyClicked);
+                    var facilityName = node.Name;
+                    marker.onClick.AddListener(() => OnAssemblyClicked(facilityName));
                     break;
                 case FacilityAction.LaunchPad:
                     marker.onClick.AddListener(OnPadClicked);
@@ -851,10 +852,11 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        private void OnAssemblyClicked()
+        private void OnAssemblyClicked(string facilityName)
         {
             _ui?.HideNoCraftMessage();
-            SceneManager.LoadScene("VesselEditor");
+            var sceneName = facilityName == "SpaceplaneHangar" ? "VesselEditorSPH" : "VesselEditorVAB";
+            SceneManager.LoadScene(sceneName);
         }
 
         private void OnPadClicked()

@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -324,10 +325,15 @@ namespace Periapsis.UnityIntegration
 
                 var path = Path.Combine(craftDir, shipName + ".craft");
 
+                // Convert facility to type string for the writer
+                var typeString = _controller.Draft.Facility == EditorFacility.SPH ? "SPH" : "VAB";
+
                 var craftDoc = EditorAssemblyDraftCraftWriter.Write(
                     _controller.Draft,
                     _catalogue,
-                    shipName);
+                    shipName,
+                    "",
+                    typeString);
 
                 var configFile = craftDoc.ToConfigFile();
                 ConfigWriter.WriteFile(configFile, path);

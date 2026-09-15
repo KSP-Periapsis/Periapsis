@@ -292,11 +292,33 @@ public sealed class SceneMeshGeometry
     {
         var dropped = new List<string>();
 
-        float[]? GetChannel(int slot)
+        // Repack a channel to the component count MeshData's consumers assume.
+        //
+        // A channel's stored dimension is not always the natural one: level12's combined interior
+        // mesh stores NORMALS with dimension 4, so handing the raw buffer back gave 17,022 vertices
+        // and 22,696 normals — every normal after the first misaligned, many of them zero-length.
+        // That renders as a hard patchwork of lit and unlit faces, which is what it looked like.
+        //
+        // Extra components are dropped and missing ones left at zero, per vertex, so the returned
+        // array is always exactly vertexCount * expected long.
+        float[]? GetChannel(int slot, int expected)
         {
-            if (Channels.TryGetValue(slot, out var ch) && ch.Values.Length > 0)
-                return ch.Values;
-            return null;
+            if (!Channels.TryGetValue(slot, out var ch) || ch.Values.Length == 0)
+                return null;
+
+            var stored = ch.ComponentCount;
+            if (stored <= 0) return null;
+            if (stored == expected) return ch.Values;
+
+            var vertexCount = ch.Values.Length / stored;
+            var repacked = new float[vertexCount * expected];
+            var copy = System.Math.Min(stored, expected);
+
+            for (int v = 0; v < vertexCount; v++)
+                for (int c = 0; c < copy; c++)
+                    repacked[v * expected + c] = ch.Values[v * stored + c];
+
+            return repacked;
         }
 
         for (int slot = 6; slot <= 13; slot++)
@@ -321,13 +343,13 @@ public sealed class SceneMeshGeometry
             submeshes.Add(new Periapsis.Data.Model.SubmeshData(sub.Indices));
 
         return new Periapsis.Data.Model.MeshData(
-            positions: GetChannel(0) ?? Array.Empty<float>(),
+            positions: GetChannel(0, 3) ?? Array.Empty<float>(),
             submeshes: submeshes,
-            normals: GetChannel(1),
-            tangents: GetChannel(2),
-            uv0: GetChannel(4),
-            uv1: GetChannel(5),
+            normals: GetChannel(1, 3),
+            tangents: GetChannel(2, 4),
+            uv0: GetChannel(4, 2),
+            uv1: GetChannel(5, 2),
             name: Name,
-            colors: GetChannel(3));
+            colors: GetChannel(3, 4));
     }
 }

@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using System.Globalization;
 using Periapsis.Data.Config;
 using Periapsis.Data.Craft;
@@ -39,7 +40,10 @@ public static class EditorAssemblyDraftCraftWriter
     /// <param name="catalogue">Part catalogue for module classification. Throws <see cref="ArgumentNullException"/> if null.</param>
     /// <param name="shipName">Human-readable vessel name. Throws <see cref="ArgumentNullException"/> if null or whitespace.</param>
     /// <param name="description">Optional description text (empty string for none).</param>
-    /// <param name="type">Vessel type, defaulting to "VAB". Typical values: "VAB", "SPH".</param>
+    /// <param name="type">Vessel type. When null (the default), the draft's own
+    /// <see cref="EditorAssemblyDraft.Facility"/> supplies it, so a caller cannot silently record the
+    /// wrong building by forgetting to pass one — which is exactly what happened before 038c, when
+    /// every craft was written as "VAB" regardless of origin. Pass a value only to override.</param>
     /// <returns>A <see cref="CraftDocument"/> with header pairs, parts in document order,
     /// and all staging fields computed.</returns>
     public static CraftDocument Write(
@@ -47,7 +51,7 @@ public static class EditorAssemblyDraftCraftWriter
         PartCatalogue catalogue,
         string shipName,
         string description = "",
-        string type = "VAB")
+        string? type = null)
     {
         if (draft is null)
             throw new ArgumentNullException(nameof(draft));
@@ -79,7 +83,7 @@ public static class EditorAssemblyDraftCraftWriter
             new("ship", shipName),
             new("version", VersionMarker),
             new("description", description ?? ""),
-            new("type", type ?? "VAB"),
+            new("type", type ?? FacilityTypeName(draft.Facility)),
             new("size", SizeStub),
             new("steamPublishedFileId", "0"),
             new("persistentId", ConfigWriter.FormatInt(headerSeed)),
@@ -468,5 +472,10 @@ public static class EditorAssemblyDraftCraftWriter
         int SepI,
         int Sqor,
         int Sidx);
+
+    /// <summary>Craft-file <c>type</c> token for a facility. The two literals are the format's,
+    /// not ours — they must byte-match what the reference install writes.</summary>
+    private static string FacilityTypeName(EditorFacility facility) =>
+        facility == EditorFacility.SPH ? "SPH" : "VAB";
 }
 

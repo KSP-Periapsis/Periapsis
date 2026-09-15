@@ -190,7 +190,12 @@ namespace Periapsis.UnityIntegration
             }
             else
             {
-                clone.transform.SetParent(transform, worldPositionStays: false);
+                // Parent to presentation root (which may be rotated for SPH) instead of directly
+                // to this component's transform. This ensures all parts, gizmos and markers
+                // inherit the facility-specific orientation together (038c Block 4).
+                var controller = GetComponent<VesselEditorController>();
+                var presentationRoot = controller != null ? controller.PresentationRoot : transform;
+                clone.transform.SetParent(presentationRoot, worldPositionStays: false);
                 EnsureCollider(clone);
                 Debug.Log($"[EditorPreviewRenderer] Loaded part '{part.PartName}' at index {index}, pose: pos={part.VesselBodyLocalPosition} rot={part.VesselBodyLocalRotation}");
             }
@@ -380,16 +385,25 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void UpdateDebugMarkers(IReadOnlyList<RenderPartSnapshot> parts, PartRegistry registry)
         {
+            // Markers hang off the presentation root, not this transform: in the hangar that root
+            // carries the 90 degree lay-along-the-floor rotation, and a marker parented anywhere
+            // else would stay upright while the craft it annotates does not. Everything the player
+            // sees in assembly space inherits exactly one rotation, from one parent.
+            var markerController = GetComponent<VesselEditorController>();
+            var markerParent = markerController != null && markerController.PresentationRoot != null
+                ? markerController.PresentationRoot
+                : transform;
+
             if (_comMarker == null)
             {
-                _comMarker = CreateDebugMarker(transform, "DebugMarker_CoM", Color.yellow);
+                _comMarker = CreateDebugMarker(markerParent, "DebugMarker_CoM", Color.yellow);
                 _comMarker.transform.localPosition = Vector3.zero;
                 _comMarker.SetActive(_debugMarkersVisible);
             }
 
             if (_cotMarker == null)
             {
-                _cotMarker = CreateDebugMarker(transform, "DebugMarker_CoT", Color.cyan);
+                _cotMarker = CreateDebugMarker(markerParent, "DebugMarker_CoT", Color.cyan);
                 _cotMarker.SetActive(false);
             }
 

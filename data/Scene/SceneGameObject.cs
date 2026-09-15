@@ -15,6 +15,9 @@ public sealed class SceneGameObject
     /// <summary>m_Name — the GameObject's name (docs/14 §7.5).</summary>
     public string Name { get; init; } = "";
 
+    /// <summary>m_Tag (docs/14 §7.5) — the uint16 between m_Name and m_IsActive.</summary>
+    public ushort Tag { get; init; }
+
     /// <summary>m_IsActive (docs/14 §7.5).</summary>
     public bool IsActive { get; init; }
 
@@ -43,6 +46,13 @@ public sealed class SceneGameObject
 
         string name = le.ReadAlignedString(limit);
 
+        // m_Tag is a uint16 and sits between m_Name and m_IsActive (docs/14 §7.5). It was
+        // previously not read, so m_IsActive took the low byte of the tag instead: every
+        // Untagged object (tag 0) decoded as IsActive == false. That made all 48 of level12's
+        // interior nodes inactive, which is why the editor interiors built and then rendered
+        // nothing at all.
+        ushort tag = (ushort)le.ReadInt16();
+
         bool isActive = le.ReadByte() != 0;
 
         return new SceneGameObject
@@ -50,6 +60,7 @@ public sealed class SceneGameObject
             Components = components,
             Layer = layer,
             Name = name,
+            Tag = tag,
             IsActive = isActive,
         };
     }

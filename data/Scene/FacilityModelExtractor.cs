@@ -73,6 +73,12 @@ public sealed class FacilityModelResult
     /// </summary>
     public IReadOnlyDictionary<int, FacilityModelExtractor.TextureReference> TextureReferences { get; init; }
         = new Dictionary<int, FacilityModelExtractor.TextureReference>();
+
+    /// <summary>
+    /// The editor build volume declared by the scene's <c>EditorBounds</c> node, when there is one.
+    /// Populated by the interior path only; null for the hub's facility prefabs, which have none.
+    /// </summary>
+    public BuildVolume? BuildVolume { get; init; }
 }
 
 /// <summary>
@@ -121,6 +127,22 @@ public sealed class FacilityModelExtractor
 
     /// <summary>Unique texture PPtrs from all material texenvs (deduplicated by key).</summary>
     private readonly HashSet<(int FileId, long PathId)> _uniqueTexRefs = new(FilePathIdComparer.Instance);
+
+    /// <summary>
+    /// Textures resolved during the walk, keyed by <see cref="TextureRefKey"/> over the NORMALISED
+    /// PPtr stored in <see cref="SceneMaterialEntry.TexturePPtrs"/>. Resolution happens at collection
+    /// time because a texture PPtr is scoped to the file its *material* lives in, which is not
+    /// necessarily the source file — see <see cref="ResolveTextureForOwner"/>.
+    /// </summary>
+    private readonly Dictionary<int, TextureReference> _resolvedTexRefs = new();
+
+    /// <summary>
+    /// Physical file path -> synthetic file id used to normalise texture PPtrs into one
+    /// extraction-wide namespace. 0 is reserved for the source file. Without this, a texture at
+    /// (fileId 2, pathId 5) reached through two different materials in two different files would
+    /// collide on one <see cref="TextureRefKey"/> and one of them would get the other's bitmap.
+    /// </summary>
+    private readonly Dictionary<string, int> _texFileIds = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class FilePathIdComparer : IEqualityComparer<(int FileId, long PathId)>
     {
@@ -208,37 +230,45 @@ public sealed class FacilityModelExtractor
         if (!_goToTransform.TryGetValue(rootGameObjectPathId, out var rootTransformPathId))
             return EmptyResult();
 
+        return ExtractFromTransform(rootTransformPathId);
+    }
+
+    /// <summary>
+    /// Extract the model hierarchy from a root Transform pathId in the source file.
+    /// Walks the Transform tree, resolves every MeshFilter.m_Mesh through the workspace,
+    /// decodes through <see cref="SceneMeshGeometry"/>, and builds an <see cref="ObjectNode"/> tree.
+    /// Optional exclusion predicate filters out subtrees by GameObject name (before descending into them).
+    /// </summary>
+    /// <param name="rootTransformPathId">The pathId of the root Transform to start from.</param>
+    /// <param name="shouldExcludeSubtree">Optional predicate: if non-null and returns true for a GameObject name,
+    /// that subtree is skipped entirely (not descended into, not included in results).</param>
+    public FacilityModelResult ExtractFromTransform(long rootTransformPathId, Func<string, bool>? shouldExcludeSubtree = null)
+    {
         // Reset per-extraction state.
         _meshCache.Clear();
         _distinctMeshNames.Clear();
         _goMaterials.Clear();
         _uniqueTexRefs.Clear();
+        _resolvedTexRefs.Clear();
+        _texFileIds.Clear();
         _internalCount = 0;
         _externalCount = 0;
         _nullCount = 0;
         _danglingCount = 0;
         _meshFilterCount = 0;
 
-        var rootNode = BuildNode(rootTransformPathId);
+        var rootNode = BuildNode(rootTransformPathId, shouldExcludeSubtree);
 
         // Build MaterialsByGoName result from collected materials.
         var materialsMap = new Dictionary<string, SceneMaterialEntry[]>();
         foreach (var (name, materialList) in _goMaterials)
             materialsMap[name] = [.. materialList];
 
-        // Build TextureReferences result — resolve each unique texture PPtr to raw bytes + source path.
-        var texRefsMap = new Dictionary<int, TextureReference>();
-        foreach (var (fileId, pathId) in _uniqueTexRefs)
-        {
-            var refKey = TextureRefKey.For(fileId, pathId);
-            if (ResolveTextureRef(fileId, pathId, out var texRawBytes, out var texSourcePath))
-                texRefsMap[refKey] = new TextureReference
-                {
-                    PPtr = (fileId, pathId),
-                    RawBytes = texRawBytes,
-                    SourceFilePath = texSourcePath,
-                };
-        }
+        // Textures were resolved during the walk, against each material's own file. The old
+        // second pass here resolved every PPtr against _sourceFile, which is only correct for
+        // materials that live in the source file: for the editor interiors, whose materials are
+        // mostly cross-file, it resolved nothing and every surface rendered untextured.
+        var texRefsMap = new Dictionary<int, TextureReference>(_resolvedTexRefs);
 
         return new FacilityModelResult
         {
@@ -258,8 +288,9 @@ public sealed class FacilityModelExtractor
     /// <summary>
     /// Recursively build an ObjectNode for one Transform and its descendants.
     /// At each node, collects meshes from MeshFilter (classId 33) and SkinnedMeshRenderer (classId 137).
+    /// Applies optional subtree exclusion by GameObject name (before descending).
     /// </summary>
-    private ObjectNode BuildNode(long transformPathId)
+    private ObjectNode BuildNode(long transformPathId, Func<string, bool>? shouldExcludeSubtree = null)
     {
         if (!_hierarchy.TransformsByPathId.TryGetValue(transformPathId, out var transform))
             return new ObjectNode("(unknown)", Zeros(3), Zeros(4), new[] { 1f, 1f, 1f },
@@ -275,17 +306,42 @@ public sealed class FacilityModelExtractor
             isActive = go.IsActive;
         }
 
+        // Check exclusion predicate: if this node should be excluded, return empty node
+        // (this skips the entire subtree including children).
+        if (shouldExcludeSubtree != null && shouldExcludeSubtree(name))
+        {
+            return new ObjectNode(
+                name,
+                new[] { transform.LocalPosition.X, transform.LocalPosition.Y, transform.LocalPosition.Z },
+                new[] { transform.LocalRotation.X, transform.LocalRotation.Y, transform.LocalRotation.Z, transform.LocalRotation.W },
+                new[] { transform.LocalScale.X, transform.LocalScale.Y, transform.LocalScale.Z },
+                Array.Empty<MeshData>(),
+                Array.Empty<ObjectNode>(),
+                isActive);
+        }
+
         // A GameObject's MeshFilter is only rendered when a MeshRenderer (classId 23) is
         // present on the same GO. Collider GOs carry MeshFilter + MeshCollider (classId 64)
         // with no renderer; decoding their mesh here would draw invisible collider geometry
         // on top of the real surface and z-fight with it.
         bool hasMeshRenderer = false;
+        SceneMeshRenderer? meshRendererComponent = null;
         if (go != null)
         {
             foreach (var (fileId, componentPathId) in go.Components)
             {
                 if (fileId != 0 || componentPathId == 0) continue;
-                if (TryGetClassId(componentPathId, out int cid) && cid == 23) { hasMeshRenderer = true; break; }
+                if (TryGetClassId(componentPathId, out int cid) && cid == 23)
+                {
+                    hasMeshRenderer = true;
+                    // Cache the MeshRenderer for later use (static batch info extraction).
+                    if (meshRendererComponent == null)
+                    {
+                        var mrBytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
+                        meshRendererComponent = SceneMeshRenderer.Parse(mrBytes);
+                    }
+                    break;
+                }
             }
         }
 
@@ -332,12 +388,66 @@ public sealed class FacilityModelExtractor
             }
         }
 
+        // Read the Light component (classId 108) this node carries, if any, so the presentation
+        // layer can build it with the file's own parameters instead of invented ones.
+        LightData? lightData = null;
+        if (go != null)
+        {
+            foreach (var (fileId, componentPathId) in go.Components)
+            {
+                if (fileId != 0 || componentPathId == 0) continue;
+                if (!TryGetClassId(componentPathId, out int lcid) || lcid != 108) continue;
+
+                var entry = FindObjectEntry(componentPathId);
+                if (entry == null) break;
+
+                var parsedLight = SceneLight.Parse(_sourceFile.ReadObjectBytes(entry));
+                if (parsedLight == null) break;
+
+                lightData = new LightData
+                {
+                    Type = (int)parsedLight.Type,
+                    Enabled = parsedLight.Enabled,
+                    ColorR = parsedLight.ColorR,
+                    ColorG = parsedLight.ColorG,
+                    ColorB = parsedLight.ColorB,
+                    Intensity = parsedLight.Intensity,
+                    Range = parsedLight.Range,
+                    SpotAngle = parsedLight.SpotAngle,
+                    InnerSpotAngle = parsedLight.InnerSpotAngle,
+                    ShadowType = parsedLight.ShadowType,
+                    ShadowStrength = parsedLight.ShadowStrength,
+                    ShadowBias = parsedLight.ShadowBias,
+                    ShadowNormalBias = parsedLight.ShadowNormalBias,
+                    ShadowNearPlane = parsedLight.ShadowNearPlane,
+                };
+                break;
+            }
+        }
+
+        // Capture the static-batch window if present.
+        StaticBatchWindow? batchWindow = null;
+        if (meshRendererComponent != null && meshRendererComponent.StaticBatchSubMeshCount != 0)
+        {
+            batchWindow = new StaticBatchWindow
+            {
+                FirstSubMesh = meshRendererComponent.StaticBatchFirstSubMesh,
+                SubMeshCount = meshRendererComponent.StaticBatchSubMeshCount,
+            };
+
+            // Apply the window to any attached meshes. This narrows the submesh array
+            // to only those in the window [firstSubMesh, firstSubMesh + count).
+            // Vertices are kept as-is because they're shared across all windowed renderers.
+            for (int i = 0; i < meshes.Count; i++)
+                meshes[i] = ApplyStaticBatchWindow(meshes[i], batchWindow)!;
+        }
+
         // Recurse into child transforms (same-file only; cross-file children are not walked).
         var children = new List<ObjectNode>();
         foreach (var (childFileId, childPathId) in transform.Children)
         {
             if (childFileId == 0 && childPathId != 0)
-                children.Add(BuildNode(childPathId));
+                children.Add(BuildNode(childPathId, shouldExcludeSubtree));
         }
 
         return new ObjectNode(
@@ -347,7 +457,9 @@ public sealed class FacilityModelExtractor
             new[] { transform.LocalScale.X, transform.LocalScale.Y, transform.LocalScale.Z },
             meshes,
             children,
-            isActive);
+            isActive,
+            batchWindow,
+            lightData);
     }
 
     /// <summary>
@@ -411,6 +523,65 @@ public sealed class FacilityModelExtractor
         // pathId != 0 but not found in file → dangling.
         _danglingCount++;
         return null;
+    }
+
+    /// <summary>
+    /// Apply a static-batch window to a mesh, returning only the windowed submeshes.
+    /// The shared mesh is decoded once and cached; this method projects a view onto it.
+    ///
+    /// When a renderer's StaticBatchWindow.SubMeshCount != 0, it draws only submeshes
+    /// [FirstSubMesh, FirstSubMesh + SubMeshCount) of the shared mesh. This method
+    /// creates a new MeshData containing only those submeshes, with material index i
+    /// remapped to FirstSubMesh + i so downstream material binding is correct.
+    ///
+    /// Vertex data is NOT narrowed — all vertices are kept, as they may be referenced
+    /// by indices in any of the windowed submeshes. Index arrays are sliced per submesh.
+    /// </summary>
+    private static MeshData? ApplyStaticBatchWindow(MeshData? mesh, StaticBatchWindow window)
+    {
+        if (mesh == null || window == null || window.SubMeshCount == 0)
+            return mesh;
+
+        int windowStart = window.FirstSubMesh;
+        int windowEnd = windowStart + window.SubMeshCount;
+
+        // Guard against window running past the mesh's submesh count.
+        if (windowEnd > mesh.Submeshes.Count)
+        {
+            // Per Block 2: windows running past the mesh's end are a decode failure, not silent truncation.
+            // The spec says this never happens (51 of 51 in range), so report it.
+            System.Diagnostics.Debug.WriteLine($"Static batch window [{windowStart}, {windowEnd}) runs past mesh {mesh.Name} submesh count {mesh.Submeshes.Count}");
+            return mesh;
+        }
+
+        // Slice the submesh array to the window.
+        var windowedSubmeshes = new List<Periapsis.Data.Model.SubmeshData>();
+        for (int i = windowStart; i < windowEnd; i++)
+            windowedSubmeshes.Add(mesh.Submeshes[i]);
+
+        // Remap material indices: material i should bind to submesh (firstSubMesh + i).
+        // Scene meshes typically don't carry MaterialIndices, so this is a no-op for them,
+        // but the remapping is here for completeness if they do.
+        int[]? remappedIndices = null;
+        if (mesh.MaterialIndices != null && mesh.MaterialIndices.Length > 0)
+        {
+            remappedIndices = new int[windowedSubmeshes.Count];
+            for (int i = 0; i < windowedSubmeshes.Count && i < mesh.MaterialIndices.Length; i++)
+                remappedIndices[i] = windowStart + mesh.MaterialIndices[i];
+        }
+
+        // Return a new MeshData with the windowed submeshes.
+        // Vertices are shared (not narrowed) because indices reference the full vertex buffer.
+        return new Periapsis.Data.Model.MeshData(
+            positions: mesh.Positions,
+            submeshes: windowedSubmeshes,
+            normals: mesh.Normals,
+            tangents: mesh.Tangents,
+            uv0: mesh.Uv0,
+            uv1: mesh.Uv1,
+            name: mesh.Name,
+            materialIndices: remappedIndices,
+            colors: mesh.Colors);
     }
 
     /// <summary>
@@ -523,6 +694,9 @@ public sealed class FacilityModelExtractor
             if (!seenPathIds.Add(matRef.PathId)) continue;
 
             byte[]? matBytes = null;
+            // The file the material object actually lives in. A material's own texture PPtrs are
+            // scoped to THIS file's externals table, not the source file's.
+            SerializedFile matOwner = _sourceFile;
 
             if (matRef.FileId == 0)
             {
@@ -550,6 +724,12 @@ public sealed class FacilityModelExtractor
                 if (targetFile.Types[targetObj.TypeId].ClassId != 21) continue;
 
                 matBytes = targetFile.ReadObjectBytes(targetObj);
+                matOwner = targetFile;
+                if (!_filePathTracker.ContainsKey(targetFile))
+                {
+                    var matPath = FindPhysicalFilePath(_sourceFile, matRef.FileId);
+                    if (matPath != null) _filePathTracker[targetFile] = matPath;
+                }
             }
 
             if (matBytes == null) continue;
@@ -562,7 +742,11 @@ public sealed class FacilityModelExtractor
             foreach (var texEnv in sceneMat.TextureEnvironments)
             {
                 _AddTextureRef(texEnv.Texture.FileId, texEnv.Texture.PathId);
-                texturePPtrs.Add((texEnv.Texture.FileId, texEnv.Texture.PathId));
+
+                // Resolve against the material's own file and store the NORMALISED pointer, so the
+                // key the Unity side computes from this tuple names one texture unambiguously.
+                var normalised = ResolveTextureForOwner(matOwner, texEnv.Texture.FileId, texEnv.Texture.PathId);
+                texturePPtrs.Add(normalised);
             }
 
             var entry = new SceneMaterialEntry
@@ -595,6 +779,79 @@ public sealed class FacilityModelExtractor
     {
         if (fileId == 0 && pathId == 0) return;
         _uniqueTexRefs.Add((fileId, pathId));
+    }
+
+    /// <summary>
+    /// Resolve one texture PPtr expressed in <paramref name="owner"/>'s frame, record the decoded
+    /// reference under a normalised key, and return that normalised PPtr.
+    ///
+    /// <para>The returned tuple is <c>(syntheticFileId, targetPathId)</c>, where the synthetic id is
+    /// allocated per distinct physical file within this extraction (0 = the source file). It is what
+    /// gets stored in <see cref="SceneMaterialEntry.TexturePPtrs"/>, so the Unity-side
+    /// <see cref="TextureRefKey"/> lookup matches the entry recorded here regardless of which file
+    /// the material came from. An unresolvable reference returns <c>(0, 0)</c>, the null PPtr the
+    /// material builder already treats as "no texture".</para>
+    /// </summary>
+    private (int FileId, long PathId) ResolveTextureForOwner(SerializedFile owner, int fileId, long pathId)
+    {
+        if (fileId == 0 && pathId == 0) return (0, 0);
+
+        SerializedFile targetFile;
+        ObjectEntry? targetObj = null;
+        string physicalPath;
+
+        if (fileId == 0)
+        {
+            targetFile = owner;
+            physicalPath = _filePathTracker.GetValueOrDefault(owner) ?? "src";
+            foreach (var obj in owner.Objects)
+            {
+                if (obj.PathId != pathId) continue;
+                if (obj.TypeId < 0 || obj.TypeId >= owner.Types.Count) break;
+                if (owner.Types[obj.TypeId].ClassId != 28) break; // 28 = Texture2D
+                targetObj = obj;
+                break;
+            }
+        }
+        else
+        {
+            var result = _workspace.Resolve(owner, fileId, pathId);
+            if (!result.IsSuccess) return (0, 0);
+
+            targetFile = result.Reference!.TargetFile;
+            var obj = result.Reference.TargetObject;
+            if (obj.TypeId < 0 || obj.TypeId >= targetFile.Types.Count) return (0, 0);
+            if (targetFile.Types[obj.TypeId].ClassId != 28) return (0, 0);
+            targetObj = obj;
+
+            physicalPath = _filePathTracker.GetValueOrDefault(targetFile)
+                ?? FindPhysicalFilePath(owner, fileId)
+                ?? "ext";
+            if (!_filePathTracker.ContainsKey(targetFile) && physicalPath != "ext")
+                _filePathTracker[targetFile] = physicalPath;
+        }
+
+        if (targetObj == null) return (0, 0);
+
+        if (!_texFileIds.TryGetValue(physicalPath, out var syntheticFileId))
+        {
+            syntheticFileId = _texFileIds.Count + 1;
+            _texFileIds[physicalPath] = syntheticFileId;
+        }
+
+        var normalised = (syntheticFileId, targetObj.PathId);
+        var key = TextureRefKey.For(normalised.syntheticFileId, normalised.PathId);
+        if (!_resolvedTexRefs.ContainsKey(key))
+        {
+            _resolvedTexRefs[key] = new TextureReference
+            {
+                PPtr = normalised,
+                RawBytes = targetFile.ReadObjectBytes(targetObj),
+                SourceFilePath = physicalPath,
+            };
+        }
+
+        return normalised;
     }
 
     /// <summary>

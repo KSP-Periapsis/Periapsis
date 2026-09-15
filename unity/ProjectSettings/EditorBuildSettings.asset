@@ -21,7 +21,10 @@ EditorBuildSettings:
     path: Assets/Periapsis/Scenes/PartsViewer.unity
     guid: c257ca9b86fd1994eb545bac08feb2b5
   - enabled: 1
-    path: Assets/Periapsis/Scenes/VesselEditor.unity
-    guid: c9d3eaa342dbe744eb517f147ad8ad8d
+    path: Assets/Periapsis/Scenes/VesselEditorVAB.unity
+    guid: 729c0505ad567e041b9ef963e47447c3
+  - enabled: 1
+    path: Assets/Periapsis/Scenes/VesselEditorSPH.unity
+    guid: e8612be74b97a4248a26db2012afe806
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

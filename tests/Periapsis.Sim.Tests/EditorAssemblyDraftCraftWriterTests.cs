@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
@@ -513,5 +514,44 @@ PART
             Assert.Equal(0, stack.Y, precision: 9);
             Assert.Equal(1, stack.Z, precision: 9);
         }
+    }
+
+    // 038c: Craft type round-trip
+
+    [Fact]
+    public void Write_records_VAB_type()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        draft.PlaceRoot("core", mass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, BuildTestCatalogue(), "Test");
+
+        Assert.NotNull(doc.Type);
+        Assert.Equal("VAB", doc.Type);
+    }
+
+    [Fact]
+    public void Write_records_SPH_type()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
+        draft.PlaceRoot("core", mass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, BuildTestCatalogue(), "Test");
+
+        Assert.NotNull(doc.Type);
+        Assert.Equal("SPH", doc.Type);
+    }
+
+    [Fact]
+    public void Write_explicit_type_parameter_overrides_facility()
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        draft.PlaceRoot("core", mass: 1.0);
+
+        // Explicitly pass SPH type even though draft is VAB
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, BuildTestCatalogue(), "Test", "", "SPH");
+
+        Assert.NotNull(doc.Type);
+        Assert.Equal("SPH", doc.Type);
     }
 }

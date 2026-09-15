@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,13 +45,26 @@ namespace Periapsis.UnityIntegration
     public class VesselEditorController : MonoBehaviour
     {
         /// <summary>
+        /// The facility where this draft is being created (VAB or SPH). Serialized by
+        /// SceneBuilder when scenes are generated (038c Solution §1).
+        /// </summary>
+        [SerializeField]
+        private EditorFacility _facility = EditorFacility.VAB;
+
+        public EditorFacility Facility
+        {
+            get => _facility;
+            set => _facility = value;
+        }
+
+        /// <summary>
         /// The one draft assembly this editing session builds up. Privately settable so
         /// <see cref="ReplaceDraft"/> (018d) can swap in a freshly-loaded draft wholesale —
         /// <see cref="EditorAssemblyDraft"/> has no bulk "replace all entries" API, and a
         /// loaded file's entries/symmetry-groups/stages are built directly on a new instance
         /// by <c>EditorAssemblyDraftCraftLoader</c> rather than merged into the existing one.
         /// </summary>
-        public EditorAssemblyDraft Draft { get; private set; } = new EditorAssemblyDraft();
+        public EditorAssemblyDraft Draft { get; private set; }
 
         /// <summary>
         /// The most recent single-vessel frame built from <see cref="Draft"/>. Empty vessel list
@@ -58,6 +72,15 @@ namespace Periapsis.UnityIntegration
         /// directly.
         /// </summary>
         public RenderFrameSnapshot CurrentFrame { get; private set; }
+
+        /// <summary>
+        /// Presentation root transform that all parts, gizmos and markers inherit from.
+        /// For the spaceplane hangar (SPH), this root is rotated 90° so the craft lies
+        /// along the floor instead of standing upright (038c Block 4). The assembly frame
+        /// itself (CraftAssembly.AssemblyToBodyBasis) remains untouched — only the
+        /// presentation/visual orientation changes.
+        /// </summary>
+        public Transform PresentationRoot { get; private set; }
 
         private EditorPreviewRenderer _previewRenderer;
 
@@ -85,6 +108,25 @@ namespace Periapsis.UnityIntegration
 
         void Awake()
         {
+            // One EditorFacility exists, in Periapsis.Data.Scene, and every layer uses it
+            // directly. Unity serializes an enum from a plugin assembly fine, sim already
+            // references data, and SymmetryToolbar consumes EditorSymmetryMethod from a plugin the
+            // same way. Duplicating the enum per layer plus hand-written conversions was three
+            // things that could drift apart for no benefit.
+            var simFacility = _facility;
+            Draft = new EditorAssemblyDraft(simFacility);
+
+            // Create presentation root: all parts, gizmos and markers inherit from this.
+            // For SPH, rotate 90° around X so the craft lies along the floor (038c Block 4).
+            var presentationRootGo = new GameObject("PresentationRoot");
+            presentationRootGo.transform.SetParent(transform, false);
+            if (_facility == EditorFacility.SPH)
+            {
+                // Rotate 90° around X axis to lay the craft along the floor for the hangar
+                presentationRootGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
+            PresentationRoot = presentationRootGo.transform;
+
             if (GetComponent<EditorOffsetGizmo>() == null)
                 gameObject.AddComponent<EditorOffsetGizmo>();
             if (GetComponent<EditorToolStrip>() == null)

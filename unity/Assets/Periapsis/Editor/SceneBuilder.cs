@@ -1,3 +1,5 @@
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Craft;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.EventSystems;
@@ -220,10 +222,25 @@ namespace Periapsis.Editor
         /// <see cref="EditorOrbitCamera"/> orbits the design/craft-root origin independently of
         /// <c>SolarSystemCamera</c>.
         /// </summary>
+        /// <summary>
+        /// Build two vessel editor scenes (VAB and SPH) from one parameterised routine.
+        /// Both scenes are identical except for the EditorFacility value serialized on the
+        /// VesselEditorController, which supplies behaviour defaults (assembly orientation,
+        /// default symmetry method, camera framing).
+        /// This call ends on VesselEditorSPH (the last scene built), leaving the Editor
+        /// on that scene — which is fine; OpenDefaultEditorScene will move us back to
+        /// LoadingScene before a compile.
+        /// </summary>
         private static void BuildVesselEditorScene()
         {
+            BuildSingleVesselEditorScene(EditorFacility.VAB, "VesselEditorVAB.unity");
+            BuildSingleVesselEditorScene(EditorFacility.SPH, "VesselEditorSPH.unity");
+        }
+
+        private static void BuildSingleVesselEditorScene(EditorFacility facility, string sceneName)
+        {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            var path = Path.Combine(ScenesDir, "VesselEditor.unity");
+            var path = Path.Combine(ScenesDir, sceneName);
 
             EnsureEventSystem();
 
@@ -234,7 +251,8 @@ namespace Periapsis.Editor
             registryGo.AddComponent<PartRegistry>();
 
             var controllerGo = new GameObject("VesselEditorController");
-            controllerGo.AddComponent<VesselEditorController>();
+            var controller = controllerGo.AddComponent<VesselEditorController>();
+            controller.Facility = facility;
             // PlacementController (Block 6) needs both VesselEditorController and
             // PartCatalogueUI present in the scene at runtime (it finds them via
             // FindFirstObjectByType) — colocating it on the same GameObject as the
@@ -242,6 +260,8 @@ namespace Periapsis.Editor
             // attaches its own EditorPreviewRenderer.
             controllerGo.AddComponent<PlacementController>();
             controllerGo.AddComponent<SymmetryToolbar>();
+            // Interior loader (038d): builds the real building geometry progressively.
+            controllerGo.AddComponent<EditorInteriorLoader>();
 
             var catalogueGo = new GameObject("PartCatalogueUI");
             catalogueGo.AddComponent<PartCatalogueUI>();
@@ -254,7 +274,7 @@ namespace Periapsis.Editor
             }
 
             EditorSceneManager.SaveScene(scene, path);
-            Debug.Log($"[Periapsis] Created VesselEditor scene: {path}");
+            Debug.Log($"[Periapsis] Created {facility} VesselEditor scene: {path}");
         }
 
         /// <summary>
@@ -346,11 +366,12 @@ namespace Periapsis.Editor
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "StartMenu.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "WorldScene.unity"), true),
                 new EditorBuildSettingsScene(Path.Combine(ScenesDir, "PartsViewer.unity"), true),
-                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditor.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditorVAB.unity"), true),
+                new EditorBuildSettingsScene(Path.Combine(ScenesDir, "VesselEditorSPH.unity"), true),
             };
 
             EditorBuildSettings.scenes = buildScenes;
-            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → StartMenu → WorldScene → PartsViewer → VesselEditor");
+            Debug.Log("[Periapsis] Build settings updated: PathPicker → LoadingScene → StartMenu → WorldScene → PartsViewer → VesselEditorVAB → VesselEditorSPH");
         }
 
         static void EnsureEventSystem()

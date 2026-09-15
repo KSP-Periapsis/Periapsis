@@ -177,7 +177,7 @@ namespace Periapsis.UnityIntegration
         private void OnReturnToAssemblyBuilding()
         {
             Debug.Log("[Periapsis] Revert to VAB (loads last autosave)");
-            SceneManager.LoadScene("VesselEditor");
+            SceneManager.LoadScene("VesselEditorVAB");
         }
 
         private void OnRevertToPad()

@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
@@ -44,8 +45,11 @@ public static class EditorAssemblyDraftCraftLoader
         if (catalogue is null)
             throw new ArgumentNullException(nameof(catalogue));
 
+        // Parse facility type from craft header
+        var facility = ParseFacility(craft.Type);
+
         if (craft.Parts.Count == 0)
-            return new LoadResult.Success(new EditorAssemblyDraft());
+            return new LoadResult.Success(new EditorAssemblyDraft(facility));
 
         // Pass 1: Validate all part names exist in the catalogue.
         var missingParts = new HashSet<string>(StringComparer.Ordinal);
@@ -66,7 +70,7 @@ public static class EditorAssemblyDraftCraftLoader
             return new LoadResult.Failure(problems);
         }
 
-        var draft = new EditorAssemblyDraft();
+        var draft = new EditorAssemblyDraft(facility);
         var entryIdByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
         var entryIdByPartIndex = new Dictionary<int, string>();
         var unresolvedProblems = new List<string>();
@@ -449,5 +453,16 @@ public static class EditorAssemblyDraftCraftLoader
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Parse the craft document's type header field into an EditorFacility.
+    /// Returns VAB as the default if the type is null or not recognized.
+    /// </summary>
+    private static EditorFacility ParseFacility(string? typeValue)
+    {
+        if (string.Equals(typeValue, "SPH", StringComparison.Ordinal))
+            return EditorFacility.SPH;
+        return EditorFacility.VAB;
     }
 }
