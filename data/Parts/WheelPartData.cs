@@ -16,7 +16,9 @@ public sealed record WheelSpec(
     double MaxBrakeTorque,
     double SteeringRangeDegreesOrZero,
     double WheelSpeedMax,
-    bool HasMotor);
+    bool HasMotor,
+    string? SuspensionTransformName = null,
+    string? SteeringTransformName = null);
 
 /// <summary>
 /// Parse wheel-module data from PART definitions (plan 039a).
@@ -80,6 +82,8 @@ public static class WheelPartData
                 var steeringRange = 0.0;
                 var wheelSpeedMax = 20.0;
                 var hasMotor = false;
+                string? suspensionTransformName = null;
+                string? steeringTransformName = null;
 
                 // Find sibling MODULE nodes with suspension, motor, steering, and brake data.
                 foreach (var sibling in definition.SourceNode.Nodes)
@@ -99,10 +103,16 @@ public static class WheelPartData
                         damperRatio = TryGetDouble(sibling, "damperRatio", damperRatio);
                         suspensionDistance = TryGetDouble(sibling, "suspensionDistance", suspensionDistance);
                         maximumLoad = TryGetDouble(sibling, "maximumLoad", maximumLoad);
+                        suspensionTransformName = FirstOrNull(sibling, "suspensionTransformName");
                     }
                     else if (string.Equals(siblingModule, "ModuleWheelMotor", StringComparison.Ordinal) ||
                              string.Equals(siblingModule, "ModuleWheelMotorSteering", StringComparison.Ordinal))
                     {
+                        // ModuleWheelMotorSteering (e.g. the XL3) is the combined variant, but in
+                        // the corpus it carries no steeringRange/caliperTransformName of its own —
+                        // that part simply has no steering hinge (steeringTorque there is a
+                        // differential-braking effect, not a literal turning transform). A separate
+                        // ModuleWheelSteering block, when present, is still the only steering source.
                         hasMotor = true;
                         wheelSpeedMax = TryGetDouble(sibling, "wheelSpeedMax", wheelSpeedMax);
                     }
@@ -113,6 +123,7 @@ public static class WheelPartData
                     else if (string.Equals(siblingModule, "ModuleWheelSteering", StringComparison.Ordinal))
                     {
                         steeringRange = TryGetDouble(sibling, "steeringRange", 0.0);
+                        steeringTransformName = FirstOrNull(sibling, "caliperTransformName");
                     }
                 }
 
@@ -126,7 +137,9 @@ public static class WheelPartData
                     maxBrakeTorque,
                     steeringRange,
                     wheelSpeedMax,
-                    hasMotor);
+                    hasMotor,
+                    suspensionTransformName,
+                    steeringTransformName);
                 return true;
             }
         }

@@ -1,6 +1,7 @@
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Vessel;
 using SimWorld = Periapsis.Sim.World.World;
 
@@ -29,7 +30,8 @@ public static class SimPresentationAdapter
         Quat? primaryAttitude = null,
         double primaryGimbalPitchRadians = 0.0,
         double primaryGimbalYawRadians = 0.0,
-        VesselForceSnapshot? primaryForceSnapshot = null)
+        VesselForceSnapshot? primaryForceSnapshot = null,
+        IReadOnlyDictionary<string, WheelState>? primaryWheelStatesByInstanceId = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -77,8 +79,9 @@ public static class SimPresentationAdapter
             var gimbalPitch = i == primaryVesselIndex ? primaryGimbalPitchRadians : 0.0;
             var gimbalYaw = i == primaryVesselIndex ? primaryGimbalYawRadians : 0.0;
             var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
+            var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
-                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot));
+                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -137,12 +140,13 @@ public static class SimPresentationAdapter
         IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
         double gimbalPitchRadians = 0.0,
         double gimbalYawRadians = 0.0,
-        VesselForceSnapshot? forceSnapshot = null)
+        VesselForceSnapshot? forceSnapshot = null,
+        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres);
+        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot);
@@ -201,7 +205,9 @@ public static class SimPresentationAdapter
     /// the vessel. 0 when <paramref name="assemblyParts"/> is null/empty.
     /// </param>
     private static IReadOnlyList<RenderPartSnapshot>? BuildRenderParts(
-        IReadOnlyList<CraftAssemblyPart>? assemblyParts, out double aftClearanceMetres)
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts,
+        out double aftClearanceMetres,
+        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -218,7 +224,20 @@ public static class SimPresentationAdapter
         {
             var p = rebased[i];
             var bodyPose = CraftAssembly.AssemblyToBodyPose(p.LocalPose);
-            render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation));
+
+            var steering = 0.0;
+            var spin = 0.0;
+            var compression = 0.0;
+            if (wheelStatesByInstanceId != null
+                && wheelStatesByInstanceId.TryGetValue(p.PartInstanceId, out var wheelState))
+            {
+                steering = wheelState.SteeringAngleRadians;
+                spin = wheelState.SpinAngleRadians;
+                compression = wheelState.CompressionMetres;
+            }
+
+            render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
+                steering, spin, compression));
         }
         return render;
     }

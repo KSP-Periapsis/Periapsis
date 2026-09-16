@@ -1999,9 +1999,22 @@ public sealed class DemoFreePlaySession
             primaryForceSnapshot = BuildForceSnapshot(flight, body, vessel, UniversalTime);
         }
 
+        // Plan 039e: per-wheel live state (steering/spin/compression), keyed by PartInstanceId so
+        // BuildRenderParts can look each one up without colliding on shared part names (a rover's
+        // four wheels are usually the same part, mounted four times).
+        IReadOnlyDictionary<string, Physics.WheelState>? wheelStatesByInstanceId = null;
+        if (_wheelParts is { Count: > 0 } wheelParts && _wheelStates is { } wheelStates
+            && wheelStates.Length == wheelParts.Count)
+        {
+            var byInstanceId = new Dictionary<string, Physics.WheelState>(wheelParts.Count, StringComparer.Ordinal);
+            for (var i = 0; i < wheelParts.Count; i++)
+                byInstanceId[wheelParts[i].PartInstanceId] = wheelStates[i];
+            wheelStatesByInstanceId = byInstanceId;
+        }
+
         return SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
             _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0,
-            primaryForceSnapshot);
+            primaryForceSnapshot, wheelStatesByInstanceId);
     }
 
     /// <summary>

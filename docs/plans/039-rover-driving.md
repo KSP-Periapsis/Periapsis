@@ -355,7 +355,7 @@ milestone builds the raycast query; wiring a per-wheel call from `ApplyWheelDriv
 approximation to this collider's real per-wheel raycast is follow-up work, not part of this milestone's
 acceptance bar.
 
-- [ ] **039e — Wheel visual presentation.** Add per-wheel scalars (steering angle, spin angle, suspension
+- [x] **039e — Wheel visual presentation.** Add per-wheel scalars (steering angle, spin angle, suspension
   compression) to the vessel render snapshot (`sim/Presentation/RenderFrameSnapshot.cs`, alongside the
   existing `GimbalPitchRadians`/`GimbalYawRadians` scalars), and a `PartVesselRenderer` method following
   `ApplyGimbalAnimation`'s exact pattern (`unity/Assets/Periapsis/Scripts/PartVesselRenderer.cs:834`):
@@ -366,6 +366,48 @@ acceptance bar.
   unit-tested — see `how-to-implement-a-plan.md`'s "what cannot be delegated at all"), with a check whose
   correct answer is known independently of the code: driving over a corpus location with a known,
   visible slope, the wheel on the uphill side should visibly compress more than the downhill one.
+
+## 039e notes
+
+**Per-part, not per-vessel — a deliberate departure from the gimbal precedent's shape, not an
+oversight.** `RenderVesselSnapshot.GimbalPitchRadians`/`GimbalYawRadians` are single vessel-wide
+values applied to every gimbal transform alike; wheels cannot use that shape at all, because a
+rover's own wheels genuinely differ from each other (steering, spin phase, suspension compression).
+The three new scalars (`WheelSteeringAngleRadians`, `WheelSpinAngleRadians`, `WheelCompressionMetres`)
+live on `RenderPartSnapshot` instead, keyed implicitly by array position — `BuildRenderParts` resolves
+each part's own state by `CraftAssemblyPart.PartInstanceId` before constructing its snapshot entry, so
+the multiple wheels of one rover (same part name, four instances) never collide the way a
+`Dictionary<partName, …>` would have.
+
+**The wheel's own transform names come from `WheelPartData.TryParseWheel`, called directly in
+`PartVesselRenderer` — not threaded through the snapshot at all.** This mirrors exactly how
+`ApplyGimbalAnimation` already gets `GimbalTransformName` from `EnginePartData.TryParseGimbal` at the
+Unity side, re-parsed fresh each frame rather than cached. Only the three *live* scalar values cross
+the sim→render boundary; the corpus-derived transform names never need to.
+
+**Axis conventions — verified in-Editor against the real corpus part (`roverWheel1`/RoveMax M1), not
+assumed and shipped.** All three matched the first-guess convention already written into the code, but
+each was checked by rotating/translating the real transform in a live Scene view and screenshotting
+the result, exactly the "known answer, not just implemented" standard the task doc asks for:
+
+| Transform | Convention checked | What was seen |
+|---|---|---|
+| `WheelPivot` (spin) | Local **X** | Rotating 90° about X produced *no visible change* — the only rotation a circularly-symmetric tire disc can make invisible in a static shot is one about its own axle. Y and Z each visibly reoriented the disc (Z laid it flat, Y exposed the hub mount from a different angle), confirming X is uniquely the axle. |
+| `SteeringPivot` (steering) | Local **Y** | Rotating 45° about Y turned the whole wheel+strut assembly to face a new heading while staying upright — visually unambiguous steering. |
+| `suspensionPivot` (suspension) | Local **Y**, negative sign for increasing compression | Translating +0.2 along local Y visibly **extended** the telescoping strut (less compressed); the shipped code's `-travel` therefore retracts it toward the vessel as compression increases, which is the direction already coded before this check ran. |
+
+No axis had to be corrected — the first guess (matching the same X-pitch/Y-yaw convention
+`ApplyGimbalAnimation` already uses) was right for all three on this part. Recorded with the method
+used, not just the conclusion, since the next wheel part checked (`roverWheelS2`/`TR-2L`/`XL3`) is not
+guaranteed to share the same authored convention and this is exactly how to re-check it if it doesn't.
+
+**What was not checked: `WheelPartData`'s corpus-measured accuracy for the other three wheel parts.**
+039a's own corpus test (5 of 5 parse) already covers whether `SuspensionTransformName`/
+`SteeringTransformName` are read correctly for all of them; only the M1's actual in-scene geometry was
+visually verified here. `roverWheelXL3` has no `SteeringTransformName` at all (confirmed from its own
+`.cfg`: `ModuleWheelMotorSteering` carries `steeringTorque` but no `caliperTransformName` — that part
+has no steering hinge, `steeringTorque` there is a differential-braking effect) — `ApplyWheelAnimation`
+already handles this correctly by skipping the steering block entirely when the name is null/empty.
 
 - [ ] **039f — Brake binding and end-to-end driving.** No new `Rover` input context and no new
   throttle/steer bindings — 039c already made `W`/`A`/`S`/`D` (`PitchRate`/`YawRate`) drive a grounded

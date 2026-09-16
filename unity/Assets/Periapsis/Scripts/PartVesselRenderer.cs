@@ -71,6 +71,28 @@ namespace Periapsis.UnityIntegration
             new Dictionary<int, Dictionary<string, Quaternion>>();
 
         /// <summary>
+        /// Plan 039e: vessel index → wheel-transform-name → that transform's model-authored rest
+        /// <c>localRotation</c>, for the steering hinge and spin axle — the same capture-once,
+        /// compose-onto-rest pattern <see cref="_gimbalRestRotations"/> already uses, and for the
+        /// same reason (039e's task doc names this exact trap: replacing rather than composing
+        /// produced a 90°-rotated gimbal the first time this pattern was written, plan 024).
+        /// Reusing one rest rotation per transform NAME rather than per part instance is correct
+        /// here, not just convenient: every wheel of the same part type shares the identical
+        /// authored rest pose in its own local space, regardless of where that instance is mounted
+        /// on the vessel.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<string, Quaternion>> _wheelRestRotations =
+            new Dictionary<int, Dictionary<string, Quaternion>>();
+
+        /// <summary>
+        /// Plan 039e: vessel index → wheel-transform-name → that transform's rest
+        /// <c>localPosition</c>, for the suspension strut (translated along its own travel axis,
+        /// not rotated).
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<string, Vector3>> _wheelRestPositions =
+            new Dictionary<int, Dictionary<string, Vector3>>();
+
+        /// <summary>
         /// Vessel index → part index → exhaust effect component.
         /// </summary>
         private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
@@ -426,6 +448,8 @@ namespace Periapsis.UnityIntegration
             // Clear per-vessel tracking state (Block 6/7/8/14)
             _vesselPartDefs.Remove(i);
             _gimbalRestRotations.Remove(i);
+            _wheelRestRotations.Remove(i);
+            _wheelRestPositions.Remove(i);
             _exhaustEffects.Remove(i);
             _vesselEngines.Remove(i);
 
@@ -436,6 +460,10 @@ namespace Periapsis.UnityIntegration
             var exhaustMap = new Dictionary<int, EngineExhaustEffect>();
             // Block 14: gimbal-transform-name → rest localRotation, captured fresh below.
             var gimbalRestRotations = new Dictionary<string, Quaternion>();
+            // Plan 039e: wheel-transform-name → rest localRotation / localPosition, captured fresh
+            // below, same shape as gimbalRestRotations.
+            var wheelRestRotations = new Dictionary<string, Quaternion>();
+            var wheelRestPositions = new Dictionary<string, Vector3>();
             // Block 8: (thrust transform, maxThrust) per engine part, for the CoT marker.
             var engines = new List<(Transform Thrust, double MaxThrust)>();
 
@@ -493,6 +521,22 @@ namespace Periapsis.UnityIntegration
                                 if (gimbalT != null)
                                     gimbalRestRotations[gimbalSpec.GimbalTransformName] = gimbalT.localRotation;
                             }
+                        }
+                    }
+
+                    // Plan 039e: capture the wheel's steering hinge, spin axle, and suspension
+                    // strut rest poses now, same reasoning as Block 14's gimbal capture above —
+                    // before ApplyWheelAnimation has ever touched them.
+                    if (partDef != null && WheelPartData.TryParseWheel(partDef, out var wheelSpec))
+                    {
+                        CaptureWheelRestPose(clone, wheelSpec.SteeringTransformName, wheelRestRotations);
+                        CaptureWheelRestPose(clone, wheelSpec.WheelName, wheelRestRotations);
+                        if (!string.IsNullOrEmpty(wheelSpec.SuspensionTransformName)
+                            && !wheelRestPositions.ContainsKey(wheelSpec.SuspensionTransformName))
+                        {
+                            var suspensionT = FindChildInHierarchy(clone.transform, wheelSpec.SuspensionTransformName);
+                            if (suspensionT != null)
+                                wheelRestPositions[wheelSpec.SuspensionTransformName] = suspensionT.localPosition;
                         }
                     }
                 }
@@ -586,6 +630,8 @@ namespace Periapsis.UnityIntegration
             if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
             if (engines.Count > 0) _vesselEngines[i] = engines;
             if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
+            if (wheelRestRotations.Count > 0) _wheelRestRotations[i] = wheelRestRotations;
+            if (wheelRestPositions.Count > 0) _wheelRestPositions[i] = wheelRestPositions;
         }
 
         /// <summary>
@@ -691,6 +737,8 @@ namespace Periapsis.UnityIntegration
             _vesselPartDefs.TryGetValue(i, out var partDefs);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
             _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
+            _wheelRestRotations.TryGetValue(i, out var wheelRestRotations);
+            _wheelRestPositions.TryGetValue(i, out var wheelRestPositions);
 
             for (var p = 0; p < count; p++)
             {
@@ -717,6 +765,16 @@ namespace Periapsis.UnityIntegration
                     // FlightControls.ControlTorque), so the renderer must not re-decide that.
                     ApplyGimbalAnimation(child, gimbalDef, vessel.GimbalPitchRadians,
                         vessel.GimbalYawRadians, gimbalRestRotations);
+                }
+
+                // Plan 039e: wheel animation — per-PART steering/spin/compression, unlike gimbal's
+                // vessel-wide pitch/yaw above, because a vessel's own wheels genuinely differ from
+                // each other (see RenderPartSnapshot's remarks on why this isn't the gimbal shape).
+                if (partDefs != null && partDefs.TryGetValue(p, out var wheelDef))
+                {
+                    ApplyWheelAnimation(child, wheelDef, part.WheelSteeringAngleRadians,
+                        part.WheelSpinAngleRadians, part.WheelCompressionMetres,
+                        wheelRestRotations, wheelRestPositions);
                 }
 
                 // Block 8: exhaust effect update
@@ -870,6 +928,80 @@ namespace Periapsis.UnityIntegration
 
                 // Apply local rotation: pitch about X, yaw about Y, composed onto rest pose
                 gimbalTransform.localRotation = restRotation * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            }
+        }
+
+        /// <summary>
+        /// Plan 039e: animate one wheel's steering hinge, spin axle, and suspension strut from its
+        /// own live snapshot values. Unlike <see cref="ApplyGimbalAnimation"/>, all three inputs are
+        /// already this specific part's own values (<see cref="RenderPartSnapshot"/> carries wheel
+        /// state per-part) — there is no vessel-wide value to apply uniformly here.
+        /// </summary>
+        /// <remarks>
+        /// Axis conventions (steering about the hinge's local Y, spin about the axle's local X,
+        /// suspension travel along the strut's local Y) are a first assumption verified in-Editor
+        /// against the real corpus wheel model (plan 039e Block 3) — see the plan's own notes for
+        /// what was actually observed, since the corpus does not declare per-transform axis
+        /// conventions anywhere a parser could read them.
+        /// </remarks>
+        private static void ApplyWheelAnimation(GameObject clone, PartDefinition partDef,
+            double steeringAngleRadians, double spinAngleRadians, double compressionMetres,
+            Dictionary<string, Quaternion> wheelRestRotations, Dictionary<string, Vector3> wheelRestPositions)
+        {
+            if (!WheelPartData.TryParseWheel(partDef, out var wheel))
+                return;
+
+            var steeringDegrees = (float)(steeringAngleRadians * 180.0 / System.Math.PI);
+            var spinDegrees = (float)(spinAngleRadians * 180.0 / System.Math.PI);
+
+            // Steering hinge: turn about its own local up axis, composed onto its authored rest
+            // pose — never replaced outright (the exact trap 024's gimbal work hit first; see
+            // ApplyGimbalAnimation's own remarks).
+            if (!string.IsNullOrEmpty(wheel.SteeringTransformName))
+            {
+                var steeringTransform = FindChildInHierarchy(clone.transform, wheel.SteeringTransformName);
+                if (steeringTransform != null)
+                {
+                    var restRotation = Quaternion.identity;
+                    if (wheelRestRotations != null
+                        && wheelRestRotations.TryGetValue(wheel.SteeringTransformName, out var cachedSteerRest))
+                        restRotation = cachedSteerRest;
+
+                    steeringTransform.localRotation = restRotation * Quaternion.Euler(0f, steeringDegrees, 0f);
+                }
+            }
+
+            // Spin axle: roll about its own local right axis, composed onto rest.
+            if (!string.IsNullOrEmpty(wheel.WheelName))
+            {
+                var spinTransform = FindChildInHierarchy(clone.transform, wheel.WheelName);
+                if (spinTransform != null)
+                {
+                    var restRotation = Quaternion.identity;
+                    if (wheelRestRotations != null
+                        && wheelRestRotations.TryGetValue(wheel.WheelName, out var cachedSpinRest))
+                        restRotation = cachedSpinRest;
+
+                    spinTransform.localRotation = restRotation * Quaternion.Euler(spinDegrees, 0f, 0f);
+                }
+            }
+
+            // Suspension strut: translate along its own local travel axis, composed onto (added
+            // to) its rest position — a translation, not a rotation, unlike the two transforms
+            // above.
+            if (!string.IsNullOrEmpty(wheel.SuspensionTransformName))
+            {
+                var suspensionTransform = FindChildInHierarchy(clone.transform, wheel.SuspensionTransformName);
+                if (suspensionTransform != null)
+                {
+                    var restPosition = Vector3.zero;
+                    if (wheelRestPositions != null
+                        && wheelRestPositions.TryGetValue(wheel.SuspensionTransformName, out var cachedSuspRest))
+                        restPosition = cachedSuspRest;
+
+                    var travel = Mathf.Clamp((float)compressionMetres, 0f, (float)wheel.SuspensionDistanceMetres);
+                    suspensionTransform.localPosition = restPosition + new Vector3(0f, -travel, 0f);
+                }
             }
         }
 
@@ -1088,6 +1220,23 @@ namespace Periapsis.UnityIntegration
 
             // Recursive search
             return FindChildRecursiveStatic(root, name);
+        }
+
+        /// <summary>
+        /// Plan 039e: capture <paramref name="transformName"/>'s rest <c>localRotation</c> under
+        /// <paramref name="clone"/> into <paramref name="restRotations"/>, unless a rotation is
+        /// already captured for that name — see <see cref="_wheelRestRotations"/>'s remarks on why
+        /// reusing one entry per transform name (not per part instance) is correct here.
+        /// </summary>
+        private static void CaptureWheelRestPose(
+            GameObject clone, string transformName, Dictionary<string, Quaternion> restRotations)
+        {
+            if (string.IsNullOrEmpty(transformName) || restRotations.ContainsKey(transformName))
+                return;
+
+            var t = FindChildInHierarchy(clone.transform, transformName);
+            if (t != null)
+                restRotations[transformName] = t.localRotation;
         }
 
         private static Transform FindChildRecursiveStatic(Transform parent, string name)

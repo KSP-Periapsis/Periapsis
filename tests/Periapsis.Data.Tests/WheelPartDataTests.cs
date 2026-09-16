@@ -31,6 +31,7 @@ PART
         damperRatio = 2.0
         suspensionDistance = 0.2
         maximumLoad = 10.0
+        suspensionTransformName = suspensionPivot
     }
     MODULE
     {
@@ -46,6 +47,7 @@ PART
     {
         name = ModuleWheelSteering
         steeringRange = 25
+        caliperTransformName = SteeringPivot
     }
 }";
         var def = PartDefinition.Parse(text);
@@ -63,6 +65,8 @@ PART
         Assert.Equal(25.0, spec.SteeringRangeDegreesOrZero);
         Assert.Equal(20.0, spec.WheelSpeedMax);
         Assert.True(spec.HasMotor);
+        Assert.Equal("suspensionPivot", spec.SuspensionTransformName);
+        Assert.Equal("SteeringPivot", spec.SteeringTransformName);
     }
 
     [Fact]

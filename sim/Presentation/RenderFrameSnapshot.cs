@@ -43,16 +43,40 @@ public readonly struct RenderBodySnapshot
 /// </summary>
 public readonly struct RenderPartSnapshot
 {
-    public RenderPartSnapshot(string partName, Vec3 vesselBodyLocalPosition, Quat vesselBodyLocalRotation)
+    public RenderPartSnapshot(
+        string partName,
+        Vec3 vesselBodyLocalPosition,
+        Quat vesselBodyLocalRotation,
+        double wheelSteeringAngleRadians = 0.0,
+        double wheelSpinAngleRadians = 0.0,
+        double wheelCompressionMetres = 0.0)
     {
         PartName = partName;
         VesselBodyLocalPosition = vesselBodyLocalPosition;
         VesselBodyLocalRotation = vesselBodyLocalRotation;
+        WheelSteeringAngleRadians = wheelSteeringAngleRadians;
+        WheelSpinAngleRadians = wheelSpinAngleRadians;
+        WheelCompressionMetres = wheelCompressionMetres;
     }
 
     public string PartName { get; }
     public Vec3 VesselBodyLocalPosition { get; }
     public Quat VesselBodyLocalRotation { get; }
+
+    /// <summary>
+    /// This part's own live wheel state (plan 039e), zero for a non-wheel part. Per-part, unlike
+    /// <see cref="RenderVesselSnapshot.GimbalPitchRadians"/>/<see cref="RenderVesselSnapshot.GimbalYawRadians"/>,
+    /// because a vessel's wheels genuinely differ from each other (steering angle, spin phase,
+    /// suspension compression), where the project's existing gimbal scalars are a single
+    /// vessel-wide value applied to every gimbal transform alike.
+    /// </summary>
+    public double WheelSteeringAngleRadians { get; }
+
+    /// <summary>This part's own live wheel spin angle, radians. Zero for a non-wheel part.</summary>
+    public double WheelSpinAngleRadians { get; }
+
+    /// <summary>This part's own live suspension compression, metres. Zero for a non-wheel part.</summary>
+    public double WheelCompressionMetres { get; }
 }
 
 /// <summary>

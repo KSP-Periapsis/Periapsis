@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using Periapsis.Data.Content;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
@@ -331,5 +332,35 @@ public class RoverDrivingTests
             session.Step(0.02, warpRate: 1.0);
 
         Assert.True(session.IsLanded, "Should still be driving, not airborne or crashed.");
+    }
+
+    // ── Snapshot wiring (plan 039e Block 1): per-part wheel scalars, not vessel-wide ────────────
+
+    [Fact]
+    public void CaptureFrame_CarriesPerPartWheelState_NotVesselWide()
+    {
+        var session = CreateRoverSession();
+        session.SetControls(session.CurrentControls with { PitchRate = 0.6, YawRate = 0.5, RollRate = 0.0 });
+
+        for (var i = 0; i < 60; i++)
+            session.Step(0.02, warpRate: 1.0);
+
+        var frame = session.CaptureFrame();
+        var primary = frame.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
+        Assert.NotNull(primary.Parts);
+
+        var wheelParts = primary.Parts!.Where(p => p.PartName == "test_wheel").ToList();
+        Assert.Equal(4, wheelParts.Count);
+
+        // Every wheel has some suspension compression (resting under the vessel's weight) — this
+        // is the check that the wiring reaches the snapshot at all, not just that the field exists.
+        Assert.All(wheelParts, p => Assert.True(p.WheelCompressionMetres > 0.0,
+            $"Expected positive resting compression, got {p.WheelCompressionMetres}."));
+
+        // Steering was commanded identically for the whole vessel (039c has no per-wheel steering
+        // geometry yet — see plan notes), so this does not distinguish per-wheel steering values;
+        // it only confirms the scalar reaches every wheel's own snapshot entry, unlike the
+        // vessel-wide GimbalPitchRadians/GimbalYawRadians pattern this deliberately does not reuse.
+        Assert.All(wheelParts, p => Assert.NotEqual(0.0, p.WheelSteeringAngleRadians));
     }
 }
