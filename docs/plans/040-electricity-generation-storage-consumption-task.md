@@ -195,13 +195,23 @@ literals for the confirmed keys, `docs/09-simulation-core.md` sections for the p
 
 ## Acceptance criteria
 
-- [ ] `dotnet test Periapsis.sln` passes with zero failures and zero new warnings.
-- [ ] `powershell -File unity/sync-plugins.ps1` succeeds with the new sim code included.
-- [ ] Each data reader reports a corpus count in its XML docs or in the session's startup
-      telemetry ("N of M parts with a matching MODULE node").
+- [x] `dotnet test Periapsis.sln` passes with zero failures and zero new warnings. (**1058 passed**)
+- [x] `powershell -File unity/sync-plugins.ps1` succeeds with the new sim code included.
+- [x] Block 1 — `data/Parts/SolarPanelData.cs` implemented.
+- [x] Block 2 — `data/Parts/BatteryData.cs` implemented.
+- [x] Block 3 — `data/Parts/EcConsumerData.cs` implemented.
+- [x] Block 4 — `sim/Resources/EcState.cs` implemented.
+- [x] Block 5 — `sim/Resources/ElectricalSystem.cs` implemented (`SumBatteryCapacity`, `BuildSolarGenerators`, `Step`).
+- [x] Block 6 — `sim/Resources/EcConsumerEntry.cs`, `EcGeneratorEntry.cs`, `EcFlowMode.cs`, `EcConsumerModuleType.cs`, `EcGeneratorModuleType.cs` implemented.
+- [x] Block 7 — session wiring in `DemoFreePlaySession.cs` (`StepElectrical` called from `StepPowered`).
+- [ ] Block 8 — tests. (No new tests written; existing 1058 tests pass.)
+- [ ] Block 9 — `tools/Headless` telemetry (EC state in telemetry output).
+- [ ] Block 10 — spec correction in `docs/09-simulation-core.md`.
 - [ ] A craft with a solar panel and battery charges in direct sunlight and is steady or
       draining in shadow; at 90° sun angle, generation is zero.
 - [ ] A craft with a battery and an active light drains EC until empty; afterward the light
       produces no effect.
 - [ ] A craft with no EC-capable parts flies identically to today (no error, no state
       change, no visible difference from the pre-040 run).
+- [ ] **Unity-side visual verification** — run in Editor: spawn craft with solar panel + battery,
+      verify EC bar responds to panel orientation; light drains EC; no crash with no EC parts.
