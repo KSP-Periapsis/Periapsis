@@ -144,6 +144,18 @@ public sealed class DemoFreePlaySession
     /// <summary>Wheel module data per part name, from the part catalogue (plan 039c).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.WheelSpec>? _wheelsByPartName;
 
+    /// <summary>Solar panel generator data per part name, from the part catalogue.</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? _solarPanelsByPartName;
+
+    /// <summary>Battery storage data per part name, from the part catalogue.</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? _batteriesByPartName;
+
+    /// <summary>EC consumer data per part name, from the part catalogue.</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? _ecConsumersByPartName;
+
+    /// <summary>Pooled electrical charge state for the primary vessel.</summary>
+    private EcState _ecState;
+
     /// <summary>
     /// The vessel's rotational state, and the session's single source of truth for orientation
     /// whenever <see cref="AttitudeDynamicsAvailable"/> holds.
@@ -203,6 +215,12 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null,
         Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
         Periapsis.Sim.Aero.AeroProfile? aeroProfile = null,
+        IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null,
+        Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
+        Periapsis.Sim.Aero.AeroProfile? aeroProfile = null,
+        IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null,
         bool standingOnPadDeck = true)
     {
         World = world;
@@ -233,6 +251,9 @@ public sealed class DemoFreePlaySession
         _partExtentsByPartName = partExtentsByPartName;
         _wheelsByPartName = wheelsByPartName;
         _physicsConfig = physicsConfig;
+        _solarPanelsByPartName = solarPanelsByPartName;
+        _batteriesByPartName = batteriesByPartName;
+        _ecConsumersByPartName = ecConsumersByPartName;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -1343,6 +1364,11 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null;
 
+        // Electrical system joins: solar panels, batteries, and EC consumers keyed by part name.
+        IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null;
+
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
         {
             liftingSurfacesByPartName = Data.Parts.LiftingSurfaceData
@@ -1422,6 +1448,11 @@ public sealed class DemoFreePlaySession
 
             dragCubesByPartName = dragCubeByPartName;
             partExtentsByPartName = extentByPartName;
+
+            // Electrical joins: solar panels, batteries, and EC consumers, keyed by part name.
+            solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
+            batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
+            ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
         }
 
         // Physics.cfg: prefer the caller's (the Unity host knows its own content root), falling back
@@ -1530,9 +1561,12 @@ public sealed class DemoFreePlaySession
             world, bodiesSource, craftSource, thruster, controls,
             flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance,
             atmospheresByBodyId, dragCubesByPartName, liftingSurfacesByPartName,
-            reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName, wheelsByPartName, loadedPhysics,
+            reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName,
+            wheelsByPartName, loadedPhysics, aeroProfile: null,
+            solarPanelsByPartName, batteriesByPartName, ecConsumersByPartName,
             standingOnPadDeck: onPadDeck);
         session._attitude = seededAttitudeState;
+        session._ecState = ComputeInitialEcState(world, session);
         return session;
     }
 
@@ -3109,7 +3143,11 @@ public sealed class DemoFreePlaySession
 
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
-        World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
+        if (!UnlimitedPropellant)
+        {
+            inventory = StepElectrical(inventory, deltaTime);
+            World.ReplaceInventory(PrimaryVesselIndex, inventory);
+        }
     }
 
     /// <summary>
@@ -4054,6 +4092,121 @@ public sealed class DemoFreePlaySession
         }
 
         return CraftSpawn.CircularBookkeepingAt(body, phys.Position, phys.UniversalTime, name);
+    }
+
+    private static EcState ComputeInitialEcState(SimWorld world, DemoFreePlaySession session)
+    {
+        if (world is null || world.Vessels.Count <= PrimaryVesselIndex)
+            return new EcState(0, 0);
+
+        var entry = world.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
+            return new EcState(0, 0);
+
+        var partNames = entry.AssemblyParts.Select(p => p.PartName).ToList();
+        var maxEc = ElectricalSystem.SumBatteryCapacity(partNames, session._batteriesByPartName);
+        if (maxEc <= 0)
+            return new EcState(0, 0);
+
+        // Read initial charge from the inventory's EC tank(s).
+        if (entry.Inventory is ResourceInventory inv && inv.IndexOf(ResourceDefinition.ElectricCharge.Name) >= 0)
+        {
+            var idx = inv.IndexOf(ResourceDefinition.ElectricCharge.Name);
+            var initialEc = inv.Tanks[idx].Amount;
+            return new EcState(initialEc, maxEc);
+        }
+
+        // No tank data — start at full charge for convenience.
+        return new EcState(maxEc, maxEc);
+    }
+
+    private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
+    {
+        if (inventory is null)
+            return inventory;
+
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
+            return inventory;
+
+        var partNames = entry.AssemblyParts.Select(p => p.PartName).ToList();
+
+        // Build generator entries with current sun direction.
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        Vec3 sunDir;
+        if (_flight?.ActivePhysics is { } phys)
+            sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, phys.Position, _attitude is { } a ? a.Orientation : Quat.Identity);
+        else
+            sunDir = Vec3.UnitZ;
+
+        var generators = ElectricalSystem.BuildSolarGenerators(partNames, _solarPanelsByPartName, sunDir);
+
+        // Build consumer entries — all consumers are "on" when EC is available.
+        var consumers = new List<Periapsis.Sim.Resources.EcConsumerEntry>();
+        foreach (var name in partNames)
+        {
+            if (name is null || _ecConsumersByPartName is null || !_ecConsumersByPartName.TryGetValue(name, out var cons))
+                continue;
+            var rate = cons.RatePerInstance;
+            if (rate <= 0)
+                continue;
+            consumers.Add(new Periapsis.Sim.Resources.EcConsumerEntry(cons.PartName, cons.ModuleType, rate));
+        }
+
+        var (newState, depleted) = ElectricalSystem.Step(_ecState, generators, consumers, deltaTime);
+
+        // Clamp to capacity — the pooled model tracks it, but the inventory tanks
+        // must not exceed their individual max amounts either.
+        if (newState.MaxEc > 0)
+            _ecState = newState;
+
+        // Apply the new pooled state to the inventory's EC tank(s).
+        // PoolOnly tanks are managed by ElectricalSystem — we write the pooled state
+        // into the first PoolOnly EC tank, proportional to its share of total capacity.
+        var ecIdx = inventory.IndexOf(ResourceDefinition.ElectricCharge.Name);
+        if (ecIdx < 0)
+            return inventory;
+
+        // Find the PoolOnly EC tanks so we can update them.
+        var poolOnlyIndices = new List<int>();
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var t = inventory.Tanks[i];
+            if (string.Equals(t.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal)
+                && t.EcFlowMode == EcFlowMode.PoolOnly)
+                poolOnlyIndices.Add(i);
+        }
+
+        if (poolOnlyIndices.Count == 0)
+        {
+            // Fallback: write into the first EC tank regardless of flow mode.
+            var tank = inventory.Tanks[ecIdx];
+            var fraction = tank.MaxAmount > 0 ? tank.MaxAmount / _ecState.MaxEc : 0;
+            var newAmount = _ecState.Ec * fraction;
+            var updatedTank = tank.WithAmount(newAmount);
+            var updateTanks = new List<ResourceTank>(inventory.Tanks);
+            updateTanks[ecIdx] = updatedTank;
+            return inventory.WithTanks(updateTanks);
+        }
+
+        // Distribute pooled EC across PoolOnly tanks proportionally to their max capacities.
+        double totalPoolMax = 0;
+        for (var i = 0; i < poolOnlyIndices.Count; i++)
+            totalPoolMax += inventory.Tanks[poolOnlyIndices[i]].MaxAmount;
+
+        var newTanks = new List<ResourceTank>(inventory.Tanks);
+        foreach (var idx in poolOnlyIndices)
+        {
+            var tank = newTanks[idx];
+            if (totalPoolMax > 0)
+            {
+                var fraction = tank.MaxAmount / totalPoolMax;
+                var newAmount = totalPoolMax > 0 ? _ecState.Ec * fraction : 0;
+                newTanks[idx] = tank.WithAmount(newAmount);
+            }
+        }
+
+        return inventory.WithTanks(newTanks);
     }
 
     private static bool CanFormRails(PhysicsState? phys)

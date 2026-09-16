@@ -10,20 +10,22 @@ public readonly record struct ResourceTank(
     double Amount,
     double MaxAmount,
     int Stage = 0,
-    ResourceFlowMode FlowMode = ResourceFlowMode.AllVessel)
+    ResourceFlowMode FlowMode = ResourceFlowMode.AllVessel,
+    EcFlowMode EcFlowMode = EcFlowMode.PoolOnly)
 {
     public static ResourceTank Create(
         ResourceDefinition definition,
         double amount,
         double maxAmount,
         int stage = 0,
-        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel)
+        ResourceFlowMode flowMode = ResourceFlowMode.AllVessel,
+        EcFlowMode ecFlowMode = EcFlowMode.PoolOnly)
     {
         if (maxAmount < 0)
             throw new ArgumentOutOfRangeException(nameof(maxAmount));
         if (amount < 0 || amount > maxAmount)
             throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be in [0, MaxAmount].");
-        return new ResourceTank(definition, amount, maxAmount, stage, flowMode);
+        return new ResourceTank(definition, amount, maxAmount, stage, flowMode, ecFlowMode);
     }
 
     /// <summary>Mass of contents: ρ·q (zero when density is 0).</summary>

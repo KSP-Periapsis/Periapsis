@@ -14,4 +14,8 @@ public readonly record struct ResourceDefinition(string Name, double Density)
             throw new ArgumentOutOfRangeException(nameof(density), "Density must be ≥ 0.");
         return new ResourceDefinition(name.Trim(), density);
     }
+
+    /// <summary>Electric charge — zero mass density (not a propellant by weight).</summary>
+    public static ResourceDefinition ElectricCharge =>
+        Create("ElectricCharge", density: 0.0);
 }

@@ -168,12 +168,16 @@ public sealed class ResourceInventory
         if (mode == ResourceFlowMode.NoFlow)
             return Array.Empty<int>();
 
+        var isEc = string.Equals(resourceName, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal);
         var candidates = new List<int>();
         for (var i = 0; i < Tanks.Count; i++)
         {
             if (!string.Equals(Tanks[i].Definition.Name, resourceName, StringComparison.Ordinal))
                 continue;
             if (Tanks[i].FlowMode == ResourceFlowMode.NoFlow)
+                continue;
+            // EC tanks with PoolOnly are owned by ElectricalSystem — drain path cannot touch them.
+            if (isEc && Tanks[i].EcFlowMode == EcFlowMode.PoolOnly)
                 continue;
             candidates.Add(i);
         }
