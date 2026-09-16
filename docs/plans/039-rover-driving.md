@@ -144,7 +144,7 @@ This is greenfield across sim physics, part data, presentation and input, and is
 branch. Split into six milestones, each independently landable and independently testable, ordered so
 each one only depends on what came before it:
 
-- [ ] **039a — Terrain contact geometry and wheel part data (headless, no Unity).** Add a sim-side
+- [x] **039a — Terrain contact geometry and wheel part data (headless, no Unity).** Add a sim-side
   surface-normal/slope query built on top of `BodyElevationSampler` (finite-difference the elevation
   sampler at a small lat/lon offset — enough for a first-order tangent plane; document the error this
   introduces at typical wheel spacing). Add `data/Parts/WheelPartData.cs` parsing the stock wheel
@@ -235,6 +235,44 @@ each one only depends on what came before it:
   the whole time (`FlightHud.cs`/`DebugOverlay.cs`'s XML summary at `FlightViewMode.cs:4-8` calls this a
   "trio" — update that comment to the new fourth member as part of this milestone, since 039c is the one
   that made it inaccurate).
+
+## 039a notes
+
+**Block 0 finding: the stock module shape is directly parseable, no `demo.wheel` fallback needed.**
+All 5 wheel-bearing parts in the corpus (`roverWheelM1`, `roverWheelS2`, `roverWheelTR-2L`,
+`roverWheelXL3`, and Making History's `roverWheelM1-F`) declare the same consistent module set:
+`ModuleWheelBase` (radius, wheel transform name), `ModuleWheelSuspension` (spring/damper ratio,
+suspension distance, max load), `ModuleWheelBrakes` (max brake torque), `ModuleWheelSteering`
+(steering range), and either `ModuleWheelMotor` or a combined `ModuleWheelMotorSteering` (the XL3's
+variant). `data/Parts/WheelPartData.cs` parses this directly. **5 of 5** wheel parts parse without
+exception, corpus-backed test (`WheelPartDataTests.CorpusWheelParts_AllParsableWithoutException`,
+skips cleanly with no reference install configured).
+
+**Correction — the first implementation of the slope query used the wrong Cartesian conversion.**
+`SurfaceQuery.SurfaceNormal`'s first draft finite-differenced elevation using lat/lon in the
+`BodyFixedFrame.ToElevationSpherical` convention (`atan2(X, Y)`, correct — it matches
+`BodyElevationSampler`), but then converted those lat/lon values back to Cartesian using
+`BodyFixedFrame.ToCartesian`, which is the inverse of the *other* convention,
+`ToSpherical`'s `atan2(Y, X)`. This is exactly the two-longitude-conventions trap
+`sim/Frames/BodyFixedFrame.cs`'s own remarks already warn about, and the task doc flagged it by name —
+it was made anyway, silently, with a code comment claiming the opposite of what the code did. Fixed by
+adding `BodyFixedFrame.FromElevationSpherical` (the actual inverse of `ToElevationSpherical`, matching
+the formula already duplicated at `data/Scene/LaunchSiteDecalCatalog.ElevationLatLonToUnit` for a
+different layering reason) and using that instead. The original tests only asserted the returned
+normal was unit length, which passed regardless of this bug; a new test
+(`SurfaceNormal_deviates_from_radial_on_a_real_slope_but_not_on_flat_ground`) asserts direction — a
+flat heightfield's normal must be purely radial and a steeply-ramped one must not be — and would have
+caught this.
+
+**Finite-difference error.** `dTheta = 1e-8` radians, chosen for numerical stability against
+`BodyElevationSampler`'s bicubic (Mitchell-Netravali) filter rather than nearest-neighbour texel
+lookup — the filter is smooth enough that a sub-texel offset still resolves the local gradient rather
+than reading an identical quantised value. At a 600 km body radius this is an angular offset of
+`R * dTheta` ≈ 0.006 m (corrected from the first draft's comment, which claimed ≈0.6 m — off by 100×).
+Validated only against synthetic heightfields so far, not real corpus locations (the pad deck reading
+~0° slope, specifically) — the task doc's "known-flat and known-sloped location" acceptance criterion
+is met by the synthetic flat/ramp test, not yet by a live install query; flagged here rather than
+claimed as done.
 
 ## File Changes Summary
 

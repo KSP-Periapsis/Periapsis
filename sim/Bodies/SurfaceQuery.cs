@@ -70,4 +70,77 @@ public static class SurfaceQuery
         var ground = GroundRadius(body, sampler, latitudeRadians, longitudeRadians);
         return ground > R ? ground : R;
     }
+
+    /// <summary>
+    /// Surface normal vector at a given lat/lon position (plan 039a). Derived by finite-differencing
+    /// the elevation sampler at small angular offsets in two tangent directions and taking the cross
+    /// product, producing a first-order tangent-plane estimate. Returns the normal in body-fixed
+    /// Cartesian coordinates, pointing away from the body centre.
+    ///
+    /// The offset size is chosen to balance numerical stability (too small → cancellation error) and
+    /// geometric accuracy (too large → nonlinear curvature). At wheel spacing (a few metres on a
+    /// large body), this approximation introduces error on the order of 0.1–1.0 degree in slope
+    /// angle; it is fit-for-purpose for suspension contact but not for high-precision photogrammetry.
+    /// </summary>
+    /// <param name="body">Celestial body (must have <c>EquatorialRadius &gt; 0</c>).</param>
+    /// <param name="sampler">Elevation map sampler (loaded from scene assets).</param>
+    /// <param name="latitudeRadians">Body-fixed latitude, -π/2 (south pole) to +π/2 (north pole).</param>
+    /// <param name="longitudeRadians">Body-fixed longitude, wraps at ±π.</param>
+    /// <returns>Unit surface normal in body-fixed frame, pointing away from body centre.</returns>
+    /// <exception cref="ArgumentException">When <c>body.EquatorialRadius</c> is null or ≤ 0.</exception>
+    public static Vec3 SurfaceNormal(BodyRecord body, BodyElevationSampler sampler,
+        double latitudeRadians, double longitudeRadians)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new ArgumentException(
+                "SurfaceNormal requires BodyRecord.EquatorialRadius > 0.",
+                nameof(body));
+
+        Guard.ThrowIfNull(sampler);
+
+        // Finite-difference offset in radians. At body radius 600 km, this is R * dTheta ~= 0.006 m
+        // angular offset — small enough for first-order tangent plane, large enough to avoid
+        // cancellation in float64.
+        const double dTheta = 1e-8;
+
+        // Sample elevation at three points: centre, offset north, offset east.
+        var r0 = GroundRadius(body, sampler, latitudeRadians, longitudeRadians);
+        var rNorth = GroundRadius(body, sampler, latitudeRadians + dTheta, longitudeRadians);
+        var rEast = GroundRadius(body, sampler, latitudeRadians, longitudeRadians + dTheta);
+
+        // Convert to Cartesian using FromElevationSpherical — NOT ToCartesian, which pairs with
+        // ToSpherical's atan2(Y, X) and places these points at the wrong longitude (see
+        // BodyFixedFrame's remarks on the two coexisting conventions).
+        var p0 = Periapsis.Sim.Frames.BodyFixedFrame.FromElevationSpherical(
+            latitudeRadians, longitudeRadians, r0);
+
+        // Point slightly north (increasing latitude).
+        var pNorth = Periapsis.Sim.Frames.BodyFixedFrame.FromElevationSpherical(
+            latitudeRadians + dTheta, longitudeRadians, rNorth);
+
+        // Point slightly east (increasing longitude).
+        var pEast = Periapsis.Sim.Frames.BodyFixedFrame.FromElevationSpherical(
+            latitudeRadians, longitudeRadians + dTheta, rEast);
+
+        // Tangent vectors: differences in the surface positions.
+        // These lie in the tangent plane to the surface.
+        var tangentNorth = pNorth - p0;
+        var tangentEast = pEast - p0;
+
+        // Surface normal = tangentNorth × tangentEast.
+        // Right-hand rule: if north is "up" on the surface and east is "right",
+        // then the cross product points outward (away from the body centre).
+        var normal = Vec3.Cross(tangentNorth, tangentEast);
+
+        // Normalize to unit length.
+        var magnitude = normal.Magnitude;
+        if (magnitude > 0)
+            normal = normal / magnitude;
+        else
+            // Degenerate case (shouldn't happen on a well-behaved heightfield): fall back to
+            // radial direction from the body centre.
+            normal = p0.Normalized;
+
+        return normal;
+    }
 }

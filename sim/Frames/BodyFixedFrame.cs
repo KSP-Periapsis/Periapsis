@@ -86,6 +86,24 @@ public static class BodyFixedFrame
     }
 
     /// <summary>
+    /// Inverse of <see cref="ToElevationSpherical"/>: <c>x = r cosLat sin(lon)</c>,
+    /// <c>y = r cosLat cos(lon)</c>, <c>z = r sin(lat)</c> — not <see cref="ToCartesian"/>,
+    /// which pairs with <see cref="ToSpherical"/>'s <c>atan2(Y, X)</c> instead and places a point at
+    /// the wrong longitude when fed elevation-map lat/lon. Duplicated (by design, not oversight) at
+    /// <c>data/Scene/LaunchSiteDecalCatalog.ElevationLatLonToUnit</c>, which cannot reference
+    /// <c>sim/</c>.
+    /// </summary>
+    public static Vec3 FromElevationSpherical(double latitudeRadians, double longitudeRadians, double radius)
+    {
+        var cosLat = System.Math.Cos(latitudeRadians);
+        var x = radius * cosLat * System.Math.Sin(longitudeRadians);
+        var y = radius * cosLat * System.Math.Cos(longitudeRadians);
+        var z = radius * System.Math.Sin(latitudeRadians);
+
+        return new Vec3(x, y, z);
+    }
+
+    /// <summary>
     /// Body-fixed Cartesian → inertial at rotation angle θ about the +Z pole.
     /// Sign is <c>R_z(−θ)</c> so a body-fixed surface point stays under the same
     /// texel as <c>BodyRenderer</c>'s Unity yaw <c>Euler(0, θ, 0)</c> after the

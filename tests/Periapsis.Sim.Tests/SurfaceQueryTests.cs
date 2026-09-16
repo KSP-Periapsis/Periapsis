@@ -147,4 +147,99 @@ public class SurfaceQueryTests
         var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: R);
         Assert.Equal(R, SurfaceQuery.ContactRadius(body, null, 0, 0), 6);
     }
+
+    // ── Surface Normal Tests (plan 039a) ────────────────────────────────────
+
+    [Fact]
+    public void SurfaceNormal_returns_unit_vector_on_flat_plane()
+    {
+        // Uniform elevation (constant heightfield): normal should be unit length.
+        const double equatorialRadius = 600_000.0;
+        var payload = new byte[] { 128, 128, 128, 128 };
+        var binding = MakeKerbinBinding(payload, width: 2, height: 2, a: 1000.0, b: 0.0);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: equatorialRadius);
+
+        // At the equator, longitude 0.
+        var normal = SurfaceQuery.SurfaceNormal(body, sampler, latitudeRadians: 0, longitudeRadians: 0);
+
+        // The normal should be a unit vector (required for physics calculations).
+        Assert.Equal(1.0, normal.Magnitude, 6);
+    }
+
+    [Fact]
+    public void SurfaceNormal_returns_unit_vector()
+    {
+        const double R = 600_000.0;
+        var payload = new byte[] { 200, 50, 150, 100 };
+        var binding = MakeKerbinBinding(payload, 2, 2, a: 2000.0, b: 0.0);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { binding });
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: R);
+
+        var normal = SurfaceQuery.SurfaceNormal(body, sampler, 0, 0);
+
+        // Normal must be normalized.
+        Assert.Equal(1.0, normal.Magnitude, 6);
+    }
+
+    /// <summary>
+    /// A flat heightfield's normal must be (near-)purely radial; a heightfield with a real elevation
+    /// gradient must not be. This is the "known-flat vs. known-sloped" check plan 039a's task doc asks
+    /// for — a linear byte ramp across many texels rather than the 2×2 fixtures above, because
+    /// <see cref="BodyElevationSampler"/>'s bicubic filter (plan 008) only converges to the true local
+    /// gradient a few texels away from the ramp's wrap-around discontinuity. No specific slope angle
+    /// is asserted (the bicubic kernel's exact response isn't pinned down elsewhere either — see the
+    /// comment on <c>GroundRadius_returns_equatorial_radius_plus_elevation_when_body_has_a_binding</c>
+    /// above); this only asserts that the sloped case's normal tilts measurably away from radial while
+    /// the flat case's does not.
+    /// </summary>
+    [Fact]
+    public void SurfaceNormal_deviates_from_radial_on_a_real_slope_but_not_on_flat_ground()
+    {
+        const double equatorialRadius = 600_000.0;
+        const int width = 64, height = 8;
+
+        var flatPayload = new byte[width * height];
+        for (var i = 0; i < flatPayload.Length; i++)
+            flatPayload[i] = 128;
+        var flatBinding = MakeKerbinBinding(flatPayload, width, height, a: 4000.0, b: 0.0);
+        var flatSampler = BodyElevationSampler.BuildFromBindings(new[] { flatBinding });
+
+        // Linear ramp in longitude (column index), away from the wrap-around seam at column 0/width-1.
+        // Amplitude is deliberately unrealistic (not a real elevation range) so the resulting tilt is
+        // unambiguously distinguishable from flat rather than resting near the noise floor. The naive
+        // linear estimate (amplitude / (2*pi*R)) overstates the actual tilt measurably — the bicubic
+        // filter (plan 008) has a lower effective gain than a pure linear ramp — so this asserts an
+        // order-of-magnitude bound below (see the assertion), not the naive estimate itself.
+        var rampAmplitude = 2_000_000.0;
+        var rampPayload = new byte[width * height];
+        for (var row = 0; row < height; row++)
+            for (var col = 0; col < width; col++)
+                rampPayload[row * width + col] = (byte)(col * 255 / (width - 1));
+        var rampBinding = MakeKerbinBinding(rampPayload, width, height, a: rampAmplitude, b: 0.0);
+        var rampSampler = BodyElevationSampler.BuildFromBindings(new[] { rampBinding });
+
+        var body = new BodyRecord(5, 1e14, 1e12, null, EquatorialRadius: equatorialRadius);
+
+        // Sample at longitude 0 (column width/2, comfortably clear of the seam at column 0).
+        const double latitudeRadians = 0.0;
+        const double longitudeRadians = 0.0;
+
+        var flatNormal = SurfaceQuery.SurfaceNormal(body, flatSampler, latitudeRadians, longitudeRadians);
+        var rampNormal = SurfaceQuery.SurfaceNormal(body, rampSampler, latitudeRadians, longitudeRadians);
+
+        // Radial direction at (lat 0, lon 0) in the elevation convention (FromElevationSpherical) is +Y.
+        var radial = new Vec3(0, 1, 0);
+
+        var flatTangentialComponent = (flatNormal - radial * Vec3.Dot(flatNormal, radial)).Magnitude;
+        var rampTangentialComponent = (rampNormal - radial * Vec3.Dot(rampNormal, radial)).Magnitude;
+
+        Assert.True(flatTangentialComponent < 1e-6,
+            $"Flat ground's normal should be purely radial; tangential component was {flatTangentialComponent}.");
+        // Two orders of magnitude above the flat case's near-zero, and comfortably below 1 (a unit
+        // vector's component can't exceed it) — this only needs to show the ramp is detected, not to
+        // pin an exact slope angle.
+        Assert.True(rampTangentialComponent > 0.05 && rampTangentialComponent < 1.0,
+            $"A real elevation ramp should tilt the normal's tangential component well above the flat case's near-zero; got {rampTangentialComponent}.");
+    }
 }
