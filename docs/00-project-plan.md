@@ -375,8 +375,7 @@ false`, `14` §3 and §8 item 2) has not been done.
 - [x] Staging, decoupling, docking. **Confirmed**: `sim/Resources/Staging.cs`, `sim/Vessel/
       DockingProximity.cs`; Headless `--activate-stage-at`, `--stage-dry-drop`, `--decouple-at/fraction/sep`
       (free-standing debris split, no prior dock needed), `--try-dock`/`--try-undock`.
-- [ ] Electrical, thermal, comms-range models. **Thermal only, partial** — see §3.3's `sim/Thermal/` note
-      above. Electrical and comms-range have no evidence of implementation yet.
+- [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---
 
