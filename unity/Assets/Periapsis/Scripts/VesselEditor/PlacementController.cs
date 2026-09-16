@@ -492,11 +492,13 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Compute a free-floating ghost position when not snapped to a candidate node.
-        /// Projects the mouse cursor onto a fixed 2D editor plane (XY, normal +Z) that
-        /// passes through the craft cluster centre — restricting movement to 2D so
-        /// snapping is easier (no depth axis to worry about).
+        /// Projects the mouse cursor onto a 2D editor plane through the craft cluster
+        /// centre — restricting movement to 2D so snapping is easier (no depth axis to
+        /// worry about). The plane is the one the craft is actually built in: it holds
+        /// the build axis and the hangar's vertical, so the locked-out axis is always
+        /// the one you never want to slide a part along.
         /// </summary>
-        private static Vector3 FreeHoverPosition(Camera camera)
+        private Vector3 FreeHoverPosition(Camera camera)
         {
             // Anchor: average position of all placed instances.
             var previewRenderer = FindFirstObjectByType<EditorPreviewRenderer>();
@@ -515,15 +517,13 @@ namespace Periapsis.UnityIntegration
             }
 
             // Empty draft (picked-up root took the last connected parts): still project
-            // the cursor onto the XY plane through the origin. Returning the origin here
-            // nailed the ghost to (0,0,0) every frame — the same pose PlaceRoot uses —
-            // so picking the root looked like a no-op.
+            // the cursor onto the editor plane through the origin. Returning the origin
+            // here nailed the ghost to (0,0,0) every frame — the same pose PlaceRoot uses
+            // — so picking the root looked like a no-op.
             if (count == 0)
                 anchor = Vector3.zero;
 
-            // Fixed 2D editor plane: XY plane (normal = +Z) through the craft anchor.
-            // This locks the depth axis (Z) so parts only slide in X and Y.
-            var editorPlane = new Plane(Vector3.forward, anchor);
+            var editorPlane = new Plane(EditorPlaneNormal, anchor);
 
             var mouse = Mouse.current;
             if (mouse != null)
@@ -537,6 +537,35 @@ namespace Periapsis.UnityIntegration
 
             // Fallback: the anchor itself (already on the plane).
             return anchor;
+        }
+
+        /// <summary>
+        /// Normal of the 2D plane the ghost slides in while free-hovering — i.e. the one
+        /// world axis placement locks out.
+        /// <para>
+        /// The plane must contain both the craft's build axis (assembly +Y, wherever this
+        /// facility's <c>PresentationRoot</c> points it) and the hangar's vertical, so the
+        /// locked axis is their cross product. In the VAB those two coincide — the stack
+        /// goes straight up — so the cross product degenerates and any horizontal axis will
+        /// do; world Z keeps the front-on view the VAB has always had. In the SPH the root
+        /// lays the craft along the floor, putting the build axis on world Z: the plane is
+        /// then ZY and the locked axis is X. Hardcoding +Z as the normal (as this did)
+        /// meant the SPH built in XY — locking out the very axis a fuselage extends along,
+        /// so a part could be slid up, down and sideways but never fore or aft.
+        /// </para>
+        /// </summary>
+        private Vector3 EditorPlaneNormal
+        {
+            get
+            {
+                var root = AssemblyRoot;
+                if (root == null)
+                    return Vector3.forward;
+
+                var buildAxis = root.TransformDirection(Vector3.up);
+                var normal = Vector3.Cross(buildAxis, Vector3.up);
+                return normal.sqrMagnitude < 1e-6f ? Vector3.forward : normal.normalized;
+            }
         }
 
         /// <summary>
@@ -961,32 +990,29 @@ namespace Periapsis.UnityIntegration
             }
             else if (_hasCandidate)
             {
-                // Recompute the child pose from the node geometry rather than using the ghost's
-                // raw transform. The ghost position can drift from the mathematically correct
-                // node-aligned pose because the parent's rendered transform is CoM-relative and
-                // shifts whenever a new part is added, causing the snap to land at a slightly
-                // wrong position (e.g. engine ending up inside a longer fuel tank).
+                // A stack attach is fully determined by the two nodes, so recompute it from the
+                // node geometry rather than from the ghost's raw transform: the ghost can drift
+                // from the mathematically correct node-aligned pose because the rendered frame is
+                // CoM-relative and shifts whenever a part is added, which used to land an engine
+                // slightly inside a longer fuel tank.
                 //
-                // For surface attachments (node_attach), ComputeChildPose gives the wrong
-                // orientation because the node's direction vector is the local attachment axis
-                // (e.g. +X for a side mount), not the actual surface normal at the hit point.
-                // The ghost's orientation correctly faces the surface normal, so use it for
-                // rotation while still using ComputeChildPose for position.
+                // A SURFACE attach is not. Its whole point is that the player chooses *where* on
+                // the hull the part goes, and ComputeChildPose cannot express that: it mates node
+                // to node, and a parent's node_attach is one single fixed point on the part
+                // (fuelTank's is 0.625, 0, 0 — its equator). Routing surface attaches through it
+                // dropped every part on that one spot no matter where the ghost was aimed, which
+                // is the "it jumps when I let go" the hangar has had all along — measured on a
+                // roverWheel1 aimed up the side of a fuelTank: it committed to the tank's own
+                // node_attach every time, mid-height, wheel node offset and all.
                 SimPose computedPose;
-                if (_controller.Draft.TryGetEntry(_candidateParentEntryId, out var parentEntry))
+                if (_surfaceAttach)
                 {
-                    var nodePose = EditorAssemblyDraft.ComputeChildPose(
+                    computedPose = GhostPoseRelativeToParent(_candidateParentEntryId, assemblyPose);
+                }
+                else if (_controller.Draft.TryGetEntry(_candidateParentEntryId, out var parentEntry))
+                {
+                    computedPose = EditorAssemblyDraft.ComputeChildPose(
                         parentEntry.AssemblyPose, _candidateParentNode, _candidateChildNode);
-                    if (_surfaceAttach)
-                    {
-                        // Use ghost's orientation (correct surface-normal alignment) with
-                        // ComputeChildPose's position (correct node alignment).
-                        computedPose = new SimPose(nodePose.Position, assemblyPose.Rotation);
-                    }
-                    else
-                    {
-                        computedPose = nodePose;
-                    }
                 }
                 else
                 {
@@ -1536,10 +1562,24 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// The hangar's Unity world <b>is</b> the assembly (VAB) frame, so this is a straight
-        /// component copy in both directions.
+        /// The assembly (VAB) frame is the hangar's <b>PresentationRoot-local</b> frame, so this
+        /// converts the ghost's world transform into that root's local space (and back).
         /// <para>
-        /// CORRECTION (was <c>CraftAssembly.BodyToAssemblyPose</c>): part models load with their
+        /// CORRECTION (was a straight world-space component copy): that held only in the VAB,
+        /// where <c>PresentationRoot</c> is at identity, so world and assembly coincided and the
+        /// bug was invisible. The SPH root carries a 90°-about-X rotation to lay the craft along
+        /// the floor (<see cref="VesselEditorController"/>), and
+        /// <see cref="EditorPreviewRenderer"/> applies every stored <c>AssemblyPose</c> as a
+        /// <c>localRotation</c>/<c>localPosition</c> under that root. Storing the in-hand ghost's
+        /// <i>world</i> rotation and re-rendering it as a <i>local</i> one therefore dropped
+        /// exactly that root rotation: a part committed in the SPH came out rolled 90° from the
+        /// ghost the player had just aimed (measured on a roverWheel1 surface-attached to a
+        /// fuelTank: its suspension axis rendered along world +Z, fore/aft, instead of world +Y,
+        /// vertical — the attach node itself pointed correctly at the hull the whole time, which
+        /// is why this read as a pure 90° roll rather than a misplacement).
+        /// </para>
+        /// <para>
+        /// PREVIOUS CORRECTION (was <c>CraftAssembly.BodyToAssemblyPose</c>): part models load with their
         /// native model axes (stack along +Y) and are placed here with identity rotation, which is
         /// exactly how a stock <c>.craft</c>'s <c>pos</c>/<c>rot</c> are authored — a real stock
         /// file stacks along assembly +Y (measured: every <c>pos</c> in
@@ -1567,18 +1607,73 @@ namespace Periapsis.UnityIntegration
         /// (docs/plans/017c-editor-offset-and-rotate.md's Mirror/Radial move-and-rotate bug).
         /// </para>
         /// </summary>
-        private static SimPose UnityTransformToAssemblyPose(Transform t)
+        private SimPose UnityTransformToAssemblyPose(Transform t) =>
+            UnityWorldToAssemblyPose(t.position, t.rotation);
+
+        /// <summary>
+        /// The in-hand ghost's pose expressed in the draft's own assembly coordinates, measured
+        /// against <paramref name="parentEntryId"/>'s stored pose.
+        /// <para>
+        /// A world position cannot be converted to a stored assembly position on its own: the
+        /// rendered frame is re-origined on the assembly's centre of mass
+        /// (<c>SimPresentationAdapter</c>), which moves every time a part is added, so the two
+        /// frames differ by an offset that is not knowable from the ghost alone. That offset is a
+        /// pure translation applied equally to every part, so measuring the ghost's displacement
+        /// from a part whose stored pose *is* known cancels it exactly, whatever the CoM happens
+        /// to be. Rotation is unaffected by a translation and passes through as-is.
+        /// </para>
+        /// </summary>
+        private SimPose GhostPoseRelativeToParent(string parentEntryId, SimPose ghostAssemblyPose)
         {
-            var rotSim = new Quat(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w);
-            return new SimPose(new Vec3(t.position.x, t.position.y, t.position.z), rotSim);
+            var parentT = FindInstanceTransform(parentEntryId);
+            if (parentT == null
+                || _controller == null
+                || !_controller.Draft.TryGetEntry(parentEntryId, out var parentEntry))
+                return ghostAssemblyPose;
+
+            var parentRendered = UnityWorldToAssemblyPose(parentT.position, parentT.rotation);
+            var delta = ghostAssemblyPose.Position - parentRendered.Position;
+            return new SimPose(parentEntry.AssemblyPose.Position + delta, ghostAssemblyPose.Rotation);
         }
 
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/> — same reasoning, reverse direction.</summary>
-        private static void ApplyAssemblyPoseToTransform(SimPose assembly, Transform t)
+        private void ApplyAssemblyPoseToTransform(SimPose assembly, Transform t)
         {
-            t.SetPositionAndRotation(
-                new Vector3((float)assembly.Position.X, (float)assembly.Position.Y, (float)assembly.Position.Z),
-                new Quaternion((float)assembly.Rotation.X, (float)assembly.Rotation.Y, (float)assembly.Rotation.Z, (float)assembly.Rotation.W));
+            var localPos = new Vector3(
+                (float)assembly.Position.X, (float)assembly.Position.Y, (float)assembly.Position.Z);
+            var localRot = new Quaternion(
+                (float)assembly.Rotation.X, (float)assembly.Rotation.Y,
+                (float)assembly.Rotation.Z, (float)assembly.Rotation.W);
+
+            var root = AssemblyRoot;
+            if (root == null)
+            {
+                t.SetPositionAndRotation(localPos, localRot);
+                return;
+            }
+
+            t.SetPositionAndRotation(root.TransformPoint(localPos), root.rotation * localRot);
+        }
+
+        /// <summary>
+        /// The transform the assembly frame is expressed relative to. Null only before
+        /// <see cref="VesselEditorController"/> has built it, in which case the conversions
+        /// degrade to the world-space identity they used before (correct in the VAB, where the
+        /// root sits at identity anyway).
+        /// </summary>
+        private Transform AssemblyRoot => _controller != null ? _controller.PresentationRoot : null;
+
+        /// <summary>Assembly-space direction that points "up" in the hangar the player sees.</summary>
+        private Vec3 AssemblyUp
+        {
+            get
+            {
+                var root = AssemblyRoot;
+                var up = root != null
+                    ? root.InverseTransformDirection(Vector3.up).normalized
+                    : Vector3.up;
+                return new Vec3(up.x, up.y, up.z);
+            }
         }
 
         /// <summary>
@@ -1647,23 +1742,31 @@ namespace Periapsis.UnityIntegration
 
             if (!draft.TryGetEntry(_candidateParentEntryId, out var parent))
                 return copies;
-            // EditorSymmetry.ImagesAbout is the one operation here that is NOT covariant under
-            // the assembly↔body change of basis: it rings copies about the pivot's *body*-local
-            // +Y (its own doc comment), a hardcoded axis, whereas every other pose operation on
-            // this path is pure Pose composition and therefore basis-independent. Now that the
-            // draft stores true assembly-frame poses (see UnityTransformToAssemblyPose's
-            // correction note), feed it the body-frame poses it still expects and map its results
-            // back, so its behaviour is bit-for-bit what it was before that correction.
+            // EditorSymmetry.ImagesAbout/RadialOpposite ring copies about the pivot's own
+            // local +Y — which is the mesh's native stack axis exactly as it's rendered
+            // (Unity world == assembly space, per UnityTransformToAssemblyPose's own
+            // correction note: parts load with native model axes, stack along +Y, placed
+            // at identity rotation). EditorSymmetry's own unit tests confirm this by
+            // calling it with raw, unconverted poses. Wrapping this call in
+            // CraftAssembly.BodyToAssemblyPose/AssemblyToBodyPose — the *real*
+            // assembly-to-vessel-body change of basis, a genuine 90°-about-X remap
+            // (CraftAssembly.AssemblyToBodyBasis) — fed it a pose rotated 90° from what it
+            // actually expects, which is exactly the "still rotates 90 degrees" and
+            // "copy spins instead of sliding along the curve" symptoms this was chasing:
+            // fore/aft movement bled into the girth computation once the cylinder axis
+            // itself was off by that same 90°. No conversion is needed at all — pass the
+            // already-assembly-space poses straight through.
             var images = EditorSymmetry.ImagesAbout(
-                CraftAssembly.BodyToAssemblyPose(primary),
-                CraftAssembly.BodyToAssemblyPose(parent.AssemblyPose),
+                primary,
+                parent.AssemblyPose,
                 draft.ToolMethod,
-                draft.RadialCount);
+                draft.RadialCount,
+                AssemblyUp);
             for (var i = 1; i < images.Count; i++)
             {
                 copies.Add(new PendingSymmetryCopy
                 {
-                    Pose = CraftAssembly.AssemblyToBodyPose(images[i]),
+                    Pose = images[i],
                     DestParentId = _candidateParentEntryId
                 });
             }
@@ -1745,41 +1848,22 @@ namespace Periapsis.UnityIntegration
 
             if (draft.ToolMethod == EditorSymmetryMethod.Radial)
             {
-                // Standing tank (stack along Y) → pair toward ±X.
-                // Laying down → pair toward world up/down (±Y).
-                var spread = Mathf.Abs(Vector3.Dot(cylinder, Vector3.up)) > 0.7f
-                    ? Vector3.right
-                    : Vector3.up;
-                spread = Vector3.ProjectOnPlane(spread, cylinder);
-                if (spread.sqrMagnitude < 1e-4f)
-                {
-                    spread = Vector3.Cross(cylinder, Vector3.forward);
-                    if (spread.sqrMagnitude < 1e-4f)
-                        spread = Vector3.Cross(cylinder, Vector3.right);
-                }
-
-                if (spread.sqrMagnitude < 1e-4f)
+                // Calls the same canonical sim function CommitSymmetryCopies
+                // recomputes from, instead of a second, hand-rolled reimplementation
+                // in Unity space — the exact "preview and commit can silently
+                // disagree" trap that made the committed pose land somewhere other
+                // than what this preview ghost showed. Everything here stays in the
+                // assembly frame, which is what PendingSymmetryCopy.Pose holds.
+                var primaryAssembly = UnityTransformToAssemblyPose(_inHandClone.transform);
+                var parentAssembly = UnityWorldToAssemblyPose(parentT.position, parentT.rotation);
+                var copyAssembly = EditorSymmetry.RadialOpposite(
+                    parentAssembly, primaryAssembly, AssemblyUp);
+                if ((copyAssembly.Position - primaryAssembly.Position).SqrMagnitude < 1e-8)
                     return;
-                spread.Normalize();
-
-                var offset = primaryPos - pivot;
-                var along = Vector3.Project(offset, cylinder);
-                var girth = offset - along;
-                var alongSpread = Vector3.Project(girth, spread);
-                var flippedGirth = -alongSpread + (girth - alongSpread);
-                var pos = pivot + along + flippedGirth;
-                if ((pos - primaryPos).sqrMagnitude < 1e-4f)
-                    return;
-
-                var yaw = 0f;
-                if (girth.sqrMagnitude > 1e-6f && flippedGirth.sqrMagnitude > 1e-6f)
-                    yaw = Vector3.SignedAngle(girth, flippedGirth, cylinder);
-                var rot = Quaternion.AngleAxis(yaw, cylinder) * primaryRot;
                 copies.Add(new PendingSymmetryCopy
                 {
-                    Pose = UnityWorldToAssemblyPose(pos, rot),
-                    DestParentId = _candidateParentEntryId,
-                    AngleDegrees = yaw
+                    Pose = copyAssembly,
+                    DestParentId = _candidateParentEntryId
                 });
                 return;
             }
@@ -1815,8 +1899,15 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/>'s doc comment.</summary>
-        private static SimPose UnityWorldToAssemblyPose(Vector3 pos, Quaternion rot)
+        private SimPose UnityWorldToAssemblyPose(Vector3 pos, Quaternion rot)
         {
+            var root = AssemblyRoot;
+            if (root != null)
+            {
+                pos = root.InverseTransformPoint(pos);
+                rot = Quaternion.Inverse(root.rotation) * rot;
+            }
+
             var rotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
             return new SimPose(new Vec3(pos.x, pos.y, pos.z), rotSim);
         }
@@ -1951,6 +2042,14 @@ namespace Periapsis.UnityIntegration
                 copyMaps.Add(primaryIdMap);
 
             var copies = CollectSymmetryCopies();
+            if (draft.RadialCount > 1 && copies.Count == 0)
+            {
+                Debug.LogWarning(
+                    $"[Periapsis.Placement] CommitSymmetryCopies: CollectSymmetryCopies() "
+                    + $"returned 0 copies for RadialCount={draft.RadialCount} "
+                    + $"ToolMethod={draft.ToolMethod} hasCandidate={_hasCandidate} "
+                    + $"candidateParent={_candidateParentEntryId}");
+            }
 
             for (var i = 0; i < copies.Count; i++)
             {
@@ -1964,7 +2063,11 @@ namespace Periapsis.UnityIntegration
                 var destChild = _candidateChildNode;
 
                 if (destParentId == null)
+                {
+                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
+                        + i + " — destParentId is null");
                     continue;
+                }
 
                 if (draft.RadialCount > 1
                     && TryGetSurfaceNode(_inHandPart, out var surfChild)
@@ -1979,43 +2082,61 @@ namespace Periapsis.UnityIntegration
                 }
 
                 if (draft.IsNodeOccupied(destParentId, destNode.Key))
+                {
+                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
+                        + i + " — node '" + destNode.Key + "' on '" + destParentId + "' already occupied");
                     continue;
+                }
                 if (!TrySymmetryAttachLegal(destParentId, destNode, destChild))
+                {
+                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
+                        + i + " — attach illegal for node '" + destNode.Key + "' on '" + destParentId + "'");
                     continue;
+                }
 
-                // Compute the copy's pose from the node geometry rather than reading the
-                // symmetry ghost's Unity transform. The ghost's world position is in the
-                // CoM-rebased render frame, which causes radial copies to land at wrong
-                // positions (upside-down, offset from the parent).
+                // Compute the copy's pose from the canonical sim symmetry operator
+                // (EditorSymmetry.ImagesAbout) rather than reapplying the preview's
+                // world-space-computed angle around a hardcoded assembly +Y axis.
                 //
-                // For radial symmetry, all copies share the same surface/stack node, so
-                // ComputeChildPose alone would place them all at the same position. The
-                // angular variation comes from orbiting the primary's computed pose around
-                // the parent's symmetry axis.
+                // CollectUnityOrbitCopies (preview) measures its flip/orbit angle about
+                // the parent's REAL rendered Unity "up" — which only equals assembly +Y
+                // when the parent itself happens to sit at identity rotation. Reapplying
+                // that same numeric angle here, but rotated around a hardcoded (0,1,0),
+                // silently disagrees whenever it doesn't — landing the copy inside the
+                // hull instead of where the ghost showed it (measured directly: two
+                // roverWheel1 copies on a Prospector-Rover-style chassis landed almost
+                // entirely inside the fuselage's own bounding box instead of spread to
+                // its sides). docs/plans/017b-editor-symmetry.md's own risk table already
+                // calls out "wrong axis on a lying-down parent" as a High risk for this
+                // exact reason. ImagesAbout already detects the real cylinder axis the
+                // same way CollectSymmetryCopies's own no-live-parentT fallback trusts it
+                // to (see the comment there) — asking it again here for the commit means
+                // commit cannot diverge from that, the same "hover and commit cannot
+                // disagree" guarantee ComputeGhostPose's own doc comment states for the
+                // single-part attach case.
+                //
+                // Scoped to the ungrouped single-pivot case (plain Mirror/Radial orbit
+                // around one parent) — a grouped destination means these copies came from
+                // CollectSiblingTreeCopies instead, a different operation (map onto each
+                // sibling's own pose), which this recompute does not model and must not
+                // touch.
                 SimPose copyPose;
-                if (draft.TryGetEntry(destParentId, out var parentForPose)
+                if (draft.GetGroupMembers(destParentId).Count < 2
+                    && draft.TryGetEntry(destParentId, out var parentForPose)
                     && draft.TryGetEntry(primaryId, out var primaryEntry))
                 {
-                    // Start from the primary's correctly-computed assembly pose and orbit
-                    // its POSITION around the parent's +Y axis (VAB up). The orientation
-                    // is kept identical to the primary — radial copies should all face the
-                    // same direction (e.g. all upright), only their positions differ.
-                    var basePose = primaryEntry.AssemblyPose;
-                    var angle = copies[i].AngleDegrees;
-                    if (System.Math.Abs(angle) > 1e-6)
-                    {
-                        var yaw = Quat.FromAxisAngle(
-                            new Vec3(0, 1, 0), angle * System.Math.PI / 180.0);
-                        var rel = basePose.Position - parentForPose.AssemblyPose.Position;
-                        var rotated = yaw.Rotate(rel);
-                        copyPose = new SimPose(
-                            parentForPose.AssemblyPose.Position + rotated,
-                            basePose.Rotation);
-                    }
-                    else
-                    {
-                        copyPose = basePose;
-                    }
+                    // No AssemblyToBodyPose/BodyToAssemblyPose wrapping — ImagesAbout
+                    // takes rendered/assembly-space poses directly (see the comment on
+                    // the equivalent call in CollectSymmetryCopies's fallback branch).
+                    var images = EditorSymmetry.ImagesAbout(
+                        primaryEntry.AssemblyPose,
+                        parentForPose.AssemblyPose,
+                        draft.ToolMethod,
+                        draft.RadialCount,
+                        AssemblyUp);
+                    copyPose = images.Count > i + 1
+                        ? images[i + 1]
+                        : primaryEntry.AssemblyPose;
                 }
                 else
                 {

@@ -78,11 +78,10 @@ public static class EditorSymmetry
                     count,
                     "Radial only supports count 2 (plus 1 = off).");
 
+            // Position flips to the opposite side; orientation stays identical
+            // to the primary — see RadialOpposite's doc comment for why.
             var p = primary.Position;
-            var q = primary.Rotation;
-            var flipped = new Pose(
-                new Vec3(-p.X, p.Y, p.Z),
-                new Quat(q.X, -q.Y, -q.Z, q.W).Normalized);
+            var flipped = new Pose(new Vec3(-p.X, p.Y, p.Z), primary.Rotation);
             return new[] { primary, flipped };
         }
 
@@ -99,16 +98,20 @@ public static class EditorSymmetry
         Pose primary,
         Pose pivot,
         EditorSymmetryMethod method,
-        int radialCount = 2)
+        int radialCount = 2,
+        Vec3? hangarUp = null)
     {
-        var pivotBody = CraftAssembly.AssemblyToBodyPose(pivot);
-        var primaryBody = CraftAssembly.AssemblyToBodyPose(primary);
         if (method == EditorSymmetryMethod.Radial)
         {
-            var copyBody = RadialOpposite(pivotBody, primaryBody);
-            return new[] { primary, CraftAssembly.BodyToAssemblyPose(copyBody) };
+            // Radial works directly in the frame it is handed — no body conversion.
+            // RadialOpposite needs the hangar's own vertical to know which way is
+            // "sideways" and which way must stay level, and that is a property of
+            // the frame the caller is working in, not of the vessel-body basis.
+            return new[] { primary, RadialOpposite(pivot, primary, hangarUp ?? Vec3.UnitY) };
         }
 
+        var pivotBody = CraftAssembly.AssemblyToBodyPose(pivot);
+        var primaryBody = CraftAssembly.AssemblyToBodyPose(primary);
         var frame = CylinderFrame(pivotBody, primaryBody.Position);
         var local = frame.Inverse.Compose(primaryBody);
         var localImages = Images(local, method, radialCount);
@@ -123,21 +126,50 @@ public static class EditorSymmetry
     }
 
     /// <summary>
-    /// Radial 2× twin in body space: same height along the stack, flipped
-    /// toward world ±X when the tank stands along Y, toward world ±Y (up/down)
-    /// when it is lying down.
+    /// Radial 2× twin, in whatever frame the caller is working in (the hangar's
+    /// assembly frame), with <paramref name="hangarUp"/> giving that frame's own
+    /// vertical.
+    /// <para>
+    /// <b>Position</b> reflects across the plane whose normal is the tube's
+    /// horizontal (left/right) axis, so height and fore/aft are preserved and only
+    /// the sideways offset flips. A rover's two wheels (or a plane's two wings)
+    /// must land at the same height, mirrored left/right, never one above the
+    /// other. This is a genuine reflection — negating exactly one of three axes —
+    /// which no rotation can reproduce, so it cannot share a transform with the
+    /// orientation below.
+    /// </para>
+    /// <para>
+    /// <b>Orientation</b> turns 180° about <paramref name="hangarUp"/>. That axis
+    /// is the one that must survive: a wheel that pointed down still points down,
+    /// a leg that stood on the ground still stands on it. The other two axes flip,
+    /// which is exactly what carries a surface mount's outward normal from the
+    /// primary's side of the tube to the copy's — without it the copy sits with
+    /// its body against the hull and its attach face outward. The fore/aft flip
+    /// that comes with it is invisible on the parts this applies to.
+    /// </para>
+    /// <para>
+    /// Turning about the <i>cylinder</i> axis instead — the obvious-looking choice,
+    /// and what this did before — is right only when the tube happens to stand
+    /// vertically, because then the cylinder axis <i>is</i> the vertical. On a
+    /// rover or plane chassis lying along the floor it tips every copy over.
+    /// </para>
     /// </summary>
-    public static Pose RadialOpposite(Pose parentBody, Pose primaryBody)
+    public static Pose RadialOpposite(Pose parent, Pose primary, Vec3 hangarUp)
     {
-        var cyl = parentBody.Rotation.Rotate(Vec3.UnitY);
+        var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
+
+        var cyl = parent.Rotation.Rotate(Vec3.UnitY);
         if (cyl.SqrMagnitude < 1e-16)
             cyl = Vec3.UnitY;
         cyl = cyl.Normalized;
 
-        var spread = System.Math.Abs(Vec3.Dot(cyl, Vec3.UnitY)) > 0.7
-            ? Vec3.UnitX
-            : Vec3.UnitY;
-        spread = spread - cyl * Vec3.Dot(spread, cyl);
+        // The axis that flips is the tube's own horizontal (left/right) direction —
+        // perpendicular to both the cylinder axis and the hangar's vertical — so
+        // vertical position is always preserved. Only when the cylinder itself is
+        // vertical (a standing tank) does that cross product degenerate; there, every
+        // horizontal direction is an equally arbitrary "left/right", so fall back to
+        // any axis perpendicular to the cylinder.
+        var spread = Vec3.Cross(cyl, up);
         if (spread.SqrMagnitude < 1e-16)
         {
             spread = Vec3.Cross(cyl, Vec3.UnitZ);
@@ -147,17 +179,14 @@ public static class EditorSymmetry
 
         spread = spread.Normalized;
 
-        var offset = primaryBody.Position - parentBody.Position;
+        var offset = primary.Position - parent.Position;
         var along = cyl * Vec3.Dot(offset, cyl);
         var girth = offset - along;
         var alongSpread = spread * Vec3.Dot(girth, spread);
         var flippedGirth = -alongSpread + (girth - alongSpread);
-        var pos = parentBody.Position + along + flippedGirth;
+        var pos = parent.Position + along + flippedGirth;
 
-        var yaw = 0.0;
-        if (girth.SqrMagnitude > 1e-16 && flippedGirth.SqrMagnitude > 1e-16)
-            yaw = SignedAngle(girth, flippedGirth, cyl);
-        var rot = (Quat.FromAxisAngle(cyl, yaw) * primaryBody.Rotation).Normalized;
+        var rot = (Quat.FromAxisAngle(up, System.Math.PI) * primary.Rotation).Normalized;
         return new Pose(pos, rot);
     }
 
@@ -235,20 +264,6 @@ public static class EditorSymmetry
     {
         var r = Quat.FromAxisAngle(Vec3.UnitY, angleRadians);
         return new Pose(r.Rotate(pose.Position), (r * pose.Rotation).Normalized);
-    }
-
-    private static double SignedAngle(Vec3 from, Vec3 to, Vec3 axis)
-    {
-        var a = axis.Normalized;
-        var f = from - a * Vec3.Dot(from, a);
-        var t = to - a * Vec3.Dot(to, a);
-        if (f.SqrMagnitude < 1e-16 || t.SqrMagnitude < 1e-16)
-            return 0;
-        f = f.Normalized;
-        t = t.Normalized;
-        var sin = Vec3.Dot(a, Vec3.Cross(f, t));
-        var cos = Vec3.Dot(f, t);
-        return System.Math.Atan2(sin, cos);
     }
 
     private static Pose OrbitPose(Pose pose, Vec3 axis, double angleRadians)

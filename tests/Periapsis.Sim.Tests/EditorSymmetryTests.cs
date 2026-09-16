@@ -53,21 +53,92 @@ public class EditorSymmetryTests
     public void RadialOpposite_standing_tank_spreads_along_world_X()
     {
         var copy = EditorSymmetry.RadialOpposite(
-            Pose.Identity, new Pose(new Vec3(2, 1, 0.5), Quat.Identity));
+            Pose.Identity, new Pose(new Vec3(2, 1, 0.5), Quat.Identity), Vec3.UnitY);
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(1, copy.Position.Y, precision: 9);
         Assert.Equal(0.5, copy.Position.Z, precision: 9);
     }
 
     [Fact]
-    public void RadialOpposite_laying_tank_spreads_up_down()
+    public void RadialOpposite_laying_tank_spreads_left_right_not_up_down()
     {
+        // A rover's or plane's own chassis is exactly this case — lying
+        // down, cylinder along world Z. Two wheels/wings must land at the
+        // same height (Y unchanged), mirrored to the other side (X
+        // flipped) — not one above the other, which an earlier version of
+        // RadialOpposite produced by flipping Y instead.
         var parent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
         var copy = EditorSymmetry.RadialOpposite(
-            parent, new Pose(new Vec3(0.5, 2, 1), Quat.Identity));
-        Assert.Equal(0.5, copy.Position.X, precision: 9);
-        Assert.Equal(-2, copy.Position.Y, precision: 9);
+            parent, new Pose(new Vec3(0.5, 2, 1), Quat.Identity), Vec3.UnitY);
+        Assert.Equal(-0.5, copy.Position.X, precision: 9);
+        Assert.Equal(2, copy.Position.Y, precision: 9);
         Assert.Equal(1, copy.Position.Z, precision: 9);
+    }
+
+    [Fact]
+    public void RadialOpposite_offAxisMount_reorientsToFaceOutwardAtNewPosition()
+    {
+        // A part bolted to the side of a standing tank, its own local +X
+        // pointing straight out along the tube's girth (the direction a
+        // node_attach mount normal points). The copy must turn so its own
+        // local +X points at ITS new position's outward direction — not
+        // still at the primary's, which would press the copy's mount face
+        // into the hull instead of sitting at its own attach point.
+        var copy = EditorSymmetry.RadialOpposite(
+            Pose.Identity, new Pose(new Vec3(2, 1, 0), Quat.Identity), Vec3.UnitY);
+        var outward = copy.Rotation.Rotate(Vec3.UnitX);
+        Assert.Equal(-1, outward.X, precision: 9);
+        Assert.Equal(0, outward.Y, precision: 9);
+        Assert.Equal(0, outward.Z, precision: 9);
+    }
+
+    [Fact]
+    public void RadialOpposite_keepsTheHangarVerticalPointingTheSameWay()
+    {
+        // The property that makes a rover's two wheels both touch the ground
+        // (and a rocket's ring of legs all point down): whatever local axis
+        // pointed "up" in the hangar on the primary still points up on the
+        // copy. Only the two horizontal axes flip.
+        var copy = EditorSymmetry.RadialOpposite(
+            Pose.Identity, new Pose(new Vec3(2, 1, 0), Quat.Identity), Vec3.UnitY);
+        var up = copy.Rotation.Rotate(Vec3.UnitY);
+        Assert.Equal(0, up.X, precision: 9);
+        Assert.Equal(1, up.Y, precision: 9);
+        Assert.Equal(0, up.Z, precision: 9);
+    }
+
+    [Fact]
+    public void RadialOpposite_sphRoverChassis_mirrorsSidewaysAndKeepsWheelsUpright()
+    {
+        // The real measured case, taken from a live SPH scene: two fuelTanks
+        // stacked along assembly +Y (the SPH lays that along the floor via a
+        // 90°-about-X PresentationRoot, so assembly +Z is the hangar's up),
+        // with a roverWheel1 surface-attached at assembly (0.9343, 0.9762, 0)
+        // against the tank at (0, 0.654, 0). The wheel's node_attach points
+        // along its own local +X (roverWheelM1.cfg), so the primary is turned
+        // 180° about the hangar vertical to aim that at the hull.
+        var hangarUp = Vec3.UnitZ;
+        var parent = new Pose(new Vec3(0, 0.654, 0), Quat.Identity);
+        var primary = new Pose(
+            new Vec3(0.9343255, 0.9762404, 0),
+            Quat.FromAxisAngle(hangarUp, System.Math.PI));
+
+        var copy = EditorSymmetry.RadialOpposite(parent, primary, hangarUp);
+
+        // Mirrored sideways; same station along the tank, same height.
+        Assert.Equal(-0.9343255, copy.Position.X, precision: 6);
+        Assert.Equal(0.9762404, copy.Position.Y, precision: 6);
+        Assert.Equal(0, copy.Position.Z, precision: 6);
+
+        // The primary's mount aims at the hull from the +X side (local +X →
+        // −X); the copy sits on the −X side and must aim back the other way.
+        var primaryMount = primary.Rotation.Rotate(Vec3.UnitX);
+        var copyMount = copy.Rotation.Rotate(Vec3.UnitX);
+        Assert.Equal(-1, primaryMount.X, precision: 6);
+        Assert.Equal(1, copyMount.X, precision: 6);
+
+        // And both wheels stay upright — the hangar vertical is untouched.
+        Assert.Equal(1, copy.Rotation.Rotate(hangarUp).Z, precision: 6);
     }
 
     [Fact]
