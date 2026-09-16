@@ -247,6 +247,32 @@ namespace Periapsis.UnityIntegration
                                  $"({ex.GetType().Name}: {ex.Message}) — most parts will have no drag data.");
             }
 
+            // A spaceplane-hangar launch starts on the runway lying level, not stood on the pad.
+            // Resolved here (not inside Create) so the pad stays the session's PadBodyFixedPosition
+            // — the deck footprint test then correctly reports "not on the deck" out on the strip,
+            // and the craft is held by terrain contact, which is also what wheels need.
+            Periapsis.Sim.Math.Vec3? runwaySpawn = null;
+            Periapsis.Sim.Math.Vec3? runwayNose = null;
+            if (!isSpaceCenter && !isResume
+                && _entryIntent.Site == LaunchSite.Runway)
+            {
+                var bodyForRunway = System.Linq.Enumerable.FirstOrDefault(
+                    Periapsis.Sim.Config.BodyCatalogueConfig.Parse(stockConfigText).ToList(),
+                    b => b.Id == bodyId);
+                if (bodyForRunway.EquatorialRadius is > 0)
+                {
+                    runwaySpawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(
+                        bodyForRunway, BodyHeightMapLoader.GetElevationSampler());
+                    runwayNose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(runwaySpawn.Value);
+                    Debug.Log($"[Periapsis] Runway launch: spawning at {runwaySpawn.Value}");
+                }
+                else
+                {
+                    Debug.LogWarning("[Periapsis] Runway launch requested but body " + bodyId +
+                                     " has no equatorial radius — falling back to the pad.");
+                }
+            }
+
             Session = DemoFreePlaySession.Create(
                 bodyId: bodyId,
                 altitudeAboveSurface: altitudeMetres,
@@ -255,14 +281,18 @@ namespace Periapsis.UnityIntegration
                 // directly — spawning a default pad vessel first would leave stale presentation
                 // state (SpawnedOnPad, PrimaryInventory) pointing at a vessel the world no longer
                 // contains, which is what made the craft appear sitting on the pad after load.
-                spawnOnPad: isResume ? false : spawnOnPad,
+                // A runway launch is a surface spawn too — it must not fall through to the orbital
+                // branch just because the scene's inspector default says otherwise.
+                spawnOnPad: isResume ? false : (spawnOnPad || runwaySpawn is not null),
                 elevationSampler: BodyHeightMapLoader.GetElevationSampler(),
                 externalCraftPath: isSpaceCenter ? null : resolvedCraftPath,
                 externalPartCatalogue: partCatalogue,
                 externalResourceDensities: stockResourceDensities,
                 physicsConfig: physicsConfig,
                 dragCubes: dragCubes,
-                suppressProbeFallback: isSpaceCenter);
+                suppressProbeFallback: isSpaceCenter,
+                surfaceSpawnBodyFixed: runwaySpawn,
+                surfaceSpawnNoseBodyFixed: runwayNose);
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.

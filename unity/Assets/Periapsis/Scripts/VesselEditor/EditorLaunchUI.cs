@@ -5,6 +5,7 @@ using TMPro;
 using Periapsis.Sim.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Config;
+using Periapsis.Data.Scene;
 using System.IO;
 
 namespace Periapsis.UnityIntegration
@@ -131,8 +132,15 @@ namespace Periapsis.UnityIntegration
 
             WorldState.SelectedCraftPath = path;
             CopyToAutosave(path);
-            Debug.Log($"[Periapsis] Launching {path}");
-            EditorLaunchHandoff.RequestLaunch(path);
+
+            // The building you built in decides the site: a spaceplane hangar craft goes to the
+            // runway lying level, everything else stands on the pad.
+            var site = _controller.Facility == EditorFacility.SPH
+                ? LaunchSite.Runway
+                : LaunchSite.Pad;
+
+            Debug.Log($"[Periapsis] Launching {path} to {site}");
+            EditorLaunchHandoff.RequestLaunch(path, site);
             SceneManager.LoadScene("WorldScene");
         }
 

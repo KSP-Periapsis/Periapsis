@@ -202,7 +202,8 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null,
         Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
-        Periapsis.Sim.Aero.AeroProfile? aeroProfile = null)
+        Periapsis.Sim.Aero.AeroProfile? aeroProfile = null,
+        bool standingOnPadDeck = true)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -213,7 +214,12 @@ public sealed class DemoFreePlaySession
         PadBodyFixedPosition = padBodyFixedPosition;
         PadBodyId = padBodyId;
         SpawnedOnPad = spawnedOnPad;
-        _standingOnPadDeck = spawnedOnPad;
+        // A craft that spawned somewhere else on the surface (the runway) is landed the same way
+        // a pad craft is, but the deck is not what holds it up: the pad's bookkeeping is a raised
+        // 24.8 m slab with a 10 m footprint, and pinning to it hundreds of metres away would drag
+        // the craft to the pad. Start the latch false there and let the ordinary terrain contact
+        // path take it — which is also the path wheels need.
+        _standingOnPadDeck = spawnedOnPad && standingOnPadDeck;
         ElevationSampler = elevationSampler;
         IsLanded = spawnedOnPad;
         AftClearance = aftClearance;
@@ -1217,6 +1223,83 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Runway latitude (docs/17 §5.3's `Runway` facility node at space-centre-local
+    /// (−150, 24.8, 490.75), against `LaunchPad`'s composed (447.3063, 24.835, 0) from §7.2).
+    /// <para>
+    /// Derived as an offset from <see cref="StockPadLatitudeDegrees"/> rather than independently,
+    /// so it inherits exactly the pad's own accuracy and its one open assumption — that the
+    /// space-centre frame's +x axis points east (docs/17 §7.3, `[P]`). The facility-node offsets
+    /// themselves are `[C]`; placing the runway *relative to the pad* is the part §7.3 explicitly
+    /// says an implementation can do "without resolving the compass question, because the
+    /// buildings come from the same frame".
+    /// </para>
+    /// </summary>
+    public const double StockRunwayLatitudeDegrees = -0.050047;
+
+    /// <summary>Runway longitude — see <see cref="StockRunwayLatitudeDegrees"/>.</summary>
+    public const double StockRunwayLongitudeDegrees = -74.614713;
+
+    /// <summary>
+    /// Runway surface height above the sampled-terrain datum: the `Runway` facility node's own
+    /// site-frame y (24.8, docs/17 §5.3) plus its tier-1 spawn marker's 0.19 (§7.1).
+    /// <para>
+    /// CORRECTION (was a 2 m clearance): the reasoning for that was that the pad's 24.835 is a
+    /// raised deck while the runway is a strip lying on the plateau, so reusing the pad's figure
+    /// would hang a craft in the air. That is backwards. <c>SpaceCenterController</c> positions the
+    /// site so the `LaunchPad_spawn` marker — at site-frame y = 24.835 — lands exactly on
+    /// <see cref="PadBodyFixedPosition"/>, which is <c>terrain + 24.835</c>. Site y = 0 therefore
+    /// maps to the terrain datum, and the whole space centre is drawn on a platform ~24.8 m above
+    /// the heightmap: that is why the pad constant is 24.835 and not the marker's own 0.035.
+    /// Spawning at <c>terrain + 2</c> put the craft ~23 m under the runway.
+    /// </para>
+    /// </summary>
+    public const double StockRunwayHeightAbovePlateauMetres = 24.99;
+
+    /// <summary>
+    /// Extra clearance above the runway surface so the craft settles onto it rather than starting
+    /// intersecting it. Small — wheels only need to fall a few centimetres.
+    /// </summary>
+    public const double RunwaySpawnClearanceMetres = 0.5;
+
+    /// <summary>
+    /// Body-fixed runway position, on the terrain at
+    /// <see cref="StockRunwayLatitudeDegrees"/>/<see cref="StockRunwayLongitudeDegrees"/>.
+    /// </summary>
+    public static Vec3 ResolveRunwayBodyFixedPosition(
+        BodyRecord body,
+        BodyElevationSampler? elevationSampler = null)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new ArgumentException(
+                "ResolveRunwayBodyFixedPosition requires BodyRecord.EquatorialRadius > 0.",
+                nameof(body));
+
+        var lat = StockRunwayLatitudeDegrees * System.Math.PI / 180.0;
+        var lon = StockRunwayLongitudeDegrees * System.Math.PI / 180.0;
+        var dir = BodyFixedFrame.ToCartesian(lat, lon, 1.0);
+        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
+        var ground = elevationSampler is null
+            ? R
+            : SurfaceQuery.GroundRadius(body, elevationSampler, elat, elon);
+        return BodyFixedFrame.ToCartesian(
+            lat, lon, ground + StockRunwayHeightAbovePlateauMetres + RunwaySpawnClearanceMetres);
+    }
+
+    /// <summary>
+    /// Body-fixed heading a runway spawn faces: along the strip, which docs/17 §7.1 establishes is
+    /// east–west from its two end markers' parents (`End09` = heading 090°, `End27` = 270°). East
+    /// is the stock default takeoff direction. Level by construction — <c>SeedAttitude</c> projects
+    /// any radial component out before use.
+    /// </summary>
+    public static Vec3 ResolveRunwayNoseBodyFixed(Vec3 runwayBodyFixedPosition)
+    {
+        var radialOut = runwayBodyFixedPosition.Normalized;
+        // Body-fixed +Z is the spin axis, so north-ish; east is then north × up.
+        var east = Vec3.Cross(Vec3.UnitZ, radialOut);
+        return east.SqrMagnitude > 1e-12 ? east.Normalized : Vec3.UnitX;
+    }
+
+    /// <summary>
     /// Create a free-play session: circular orbit on <paramref name="bodyId"/> at
     /// <paramref name="altitudeAboveSurface"/> using the provided craft, else a probe.
     /// Pass <paramref name="spawnOnPad"/> to start parked at the resolved pad instead.
@@ -1233,7 +1316,9 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, double>? externalResourceDensities = null,
         Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
         Data.Parts.DragCubeSet? dragCubes = null,
-        bool suppressProbeFallback = false)
+        bool suppressProbeFallback = false,
+        Vec3? surfaceSpawnBodyFixed = null,
+        Vec3? surfaceSpawnNoseBodyFixed = null)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -1369,6 +1454,12 @@ public sealed class DemoFreePlaySession
 
         var body = bodies.First(b => b.Id == bodyId);
         var padPosition = ResolvePadBodyFixedPosition(body, elevationSampler);
+
+        // A surface spawn away from the pad (the runway) places the craft at its own body-fixed
+        // point and keeps PadBodyFixedPosition pointing at the real pad, so the deck footprint
+        // test correctly reports "not on the deck" out there rather than dragging the craft back.
+        var spawnPosition = surfaceSpawnBodyFixed ?? padPosition;
+        var onPadDeck = surfaceSpawnBodyFixed is null;
         var positions = HasAnyEphemeris(bodies)
             ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
             : BodyLayout.DemoLayout(bodies);
@@ -1382,7 +1473,8 @@ public sealed class DemoFreePlaySession
         var aftClearance = 0.0;
 
         TryAddCraftFromFile(
-            world, body, padPosition, spawnOnPad, altitudeAboveSurface,
+            world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
+            surfaceSpawnNoseBodyFixed is null,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
             ref thruster, ref aftClearance, ref craftSource);
 
@@ -1391,7 +1483,7 @@ public sealed class DemoFreePlaySession
         {
             if (spawnOnPad)
             {
-                var padRails = CraftSpawn.CircularBookkeepingAt(body, padPosition, 0, "DemoProbe");
+                var padRails = CraftSpawn.CircularBookkeepingAt(body, spawnPosition, 0, "DemoProbe");
                 world.AddVessel(padRails);
             }
             else
@@ -1414,9 +1506,10 @@ public sealed class DemoFreePlaySession
             // bookkeeping written to World.Vessels) starts at the same AftClearance-corrected pad
             // radius that IsOnPadDeck/PinToPad now compare against and pin to. Zero AftClearance
             // reproduces padPosition exactly (no craft / no resolvable mass data).
-            var correctedPadPosition = aftClearance != 0.0
-                ? padPosition.Normalized * (padPosition.Magnitude + aftClearance)
-                : padPosition;
+            var radialCorrection = surfaceSpawnNoseBodyFixed is null ? aftClearance : 0.0;
+            var correctedPadPosition = radialCorrection != 0.0
+                ? spawnPosition.Normalized * (spawnPosition.Magnitude + radialCorrection)
+                : spawnPosition;
             var phys = CraftSpawn.SurfacePhysicsState(
                 body, universalTime: 0, mass, bodyFixedPosition: correctedPadPosition);
             flight = FlightSession.FromPhysics(phys, name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
@@ -1426,7 +1519,8 @@ public sealed class DemoFreePlaySession
         // Identity would point a pad-spawned rocket sideways; and seeding only on the pad path (as
         // the first cut of 021d did) left every orbital spawn without an AttitudeState at all, which
         // silently disabled attitude dynamics for the entire flight.
-        var seededAttitude = SeedAttitude(world, flight?.ActivePhysics, spawnOnPad);
+        var seededAttitude = SeedAttitude(
+            world, flight?.ActivePhysics, spawnOnPad, surfaceSpawnNoseBodyFixed);
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
         if (flight is not null)
             flight = flight.WithAttitude(seededAttitudeState);
@@ -1436,7 +1530,8 @@ public sealed class DemoFreePlaySession
             world, bodiesSource, craftSource, thruster, controls,
             flight, padPosition, bodyId, spawnOnPad, elevationSampler, aftClearance,
             atmospheresByBodyId, dragCubesByPartName, liftingSurfacesByPartName,
-            reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName, wheelsByPartName, loadedPhysics);
+            reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName, wheelsByPartName, loadedPhysics,
+            standingOnPadDeck: onPadDeck);
         session._attitude = seededAttitudeState;
         return session;
     }
@@ -1466,7 +1561,8 @@ public sealed class DemoFreePlaySession
         string? source = null;
         if (!TryAddCraftFromFile(
                 World, body, PadBodyFixedPosition, spawnOnPad: true,
-                altitudeAboveSurface: 0, absoluteCraftPath, catalogue, resourceDensities,
+                altitudeAboveSurface: 0, noseRadial: true,
+                absoluteCraftPath, catalogue, resourceDensities,
                 ref thruster, ref aft, ref source))
             return false;
 
@@ -1501,6 +1597,7 @@ public sealed class DemoFreePlaySession
         Vec3 padPosition,
         bool spawnOnPad,
         double altitudeAboveSurface,
+        bool noseRadial,
         string? externalCraftPath,
         PartCatalogue? externalPartCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities,
@@ -1540,7 +1637,8 @@ public sealed class DemoFreePlaySession
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
                 currentStage: maxIstg,
-                bodyFixedPosition: padPosition)
+                bodyFixedPosition: padPosition,
+                noseRadial: noseRadial)
             : CraftSpawn.ToCircularOrbit(
                 craft,
                 effectiveParts,
@@ -3968,7 +4066,10 @@ public sealed class DemoFreePlaySession
     }
 
     private static Quat SeedAttitude(
-        SimWorld world, PhysicsState? physicsOverride = null, bool padSpawn = false)
+        SimWorld world,
+        PhysicsState? physicsOverride = null,
+        bool padSpawn = false,
+        Vec3? noseBodyFixed = null)
     {
         if (world.Vessels.Count == 0)
             return Quat.Identity;
@@ -3987,6 +4088,20 @@ public sealed class DemoFreePlaySession
             var rel = vessel.RelativeState(body.Mu);
             position = rel.Position;
             velocity = rel.Velocity;
+        }
+
+        // A runway spawn is the one surface start whose nose is NOT radial-out: a plane or rover
+        // sits level, nose along the strip, with radial-out as its "up" instead of its facing.
+        // Taken before the pad branch because it is still a zero-velocity surface spawn and would
+        // otherwise be stood on its tail like a rocket.
+        if (noseBodyFixed is { } nose && nose.SqrMagnitude > 0 && position.SqrMagnitude > 0)
+        {
+            var radialOut = position.Normalized;
+            // Project any radial component out of the requested heading so the craft is exactly
+            // level however the caller measured the strip's direction.
+            var level = nose - radialOut * Vec3.Dot(nose, radialOut);
+            if (level.SqrMagnitude > 1e-12)
+                return FlightControls.LookRotation(level, radialOut);
         }
 
         // Pad rest has a real ω×r, but the nose still points radial-out — not along

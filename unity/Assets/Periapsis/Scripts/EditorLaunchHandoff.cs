@@ -11,10 +11,26 @@ namespace Periapsis.UnityIntegration
     /// that need the world scene to enter a specific mode and optionally load a craft
     /// or resume a saved game.
     /// </summary>
+    /// <summary>Where a launched craft starts: the pad, or the runway.</summary>
+    public enum LaunchSite
+    {
+        /// <summary>Stood on its tail on the launch pad — the assembly building's launch.</summary>
+        Pad = 0,
+
+        /// <summary>Lying level on the runway — the spaceplane hangar's launch.</summary>
+        Runway = 1,
+    }
+
     public struct WorldEntryIntent
     {
         /// <summary>Target mode the world scene should adopt after starting.</summary>
         public readonly WorldMode Mode;
+
+        /// <summary>
+        /// Which launch site a Flight intent starts at. Meaningless for SpaceCenter and resume
+        /// intents, which do not place a craft.
+        /// </summary>
+        public readonly LaunchSite Site;
 
         /// <summary>
         /// Absolute craft path to load when Mode is Flight. Null or empty when Mode
@@ -34,10 +50,11 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public readonly bool IsResume;
 
-        public WorldEntryIntent(WorldMode mode, string craftPath)
+        public WorldEntryIntent(WorldMode mode, string craftPath, LaunchSite site = LaunchSite.Pad)
         {
             Mode = mode;
             CraftPath = craftPath;
+            Site = site;
             SaveSlot = null;
             IsResume = false;
         }
@@ -46,6 +63,7 @@ namespace Periapsis.UnityIntegration
         {
             Mode = mode;
             CraftPath = null;
+            Site = LaunchSite.Pad;
             SaveSlot = saveSlot;
             IsResume = true;
         }
@@ -76,9 +94,10 @@ namespace Periapsis.UnityIntegration
         /// loading the world scene; behaviourally identical to the original RequestLaunch
         /// overload — set a craft path and load the flight scene.
         /// </summary>
-        public static void RequestLaunch(string absoluteCraftPath)
+        public static void RequestLaunch(
+            string absoluteCraftPath, LaunchSite site = LaunchSite.Pad)
         {
-            _pending = new WorldEntryIntent(WorldMode.Flight, absoluteCraftPath);
+            _pending = new WorldEntryIntent(WorldMode.Flight, absoluteCraftPath, site);
         }
 
         /// <summary>

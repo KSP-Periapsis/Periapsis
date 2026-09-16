@@ -206,7 +206,8 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null)
+        Vec3? bodyFixedPosition = null,
+        bool noseRadial = true)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -244,7 +245,15 @@ public static class CraftSpawn
         // AftClearance, along the same direction, so the aft end still sits at the originally
         // intended clearance point. See the ToSurface doc remarks above for the full rationale
         // and the nose-points-radially-outward assumption this relies on.
-        var aftClearance = useAssemblyCom && assembly is not null ? assembly.AftClearance : 0.0;
+        // noseRadial == false is the lying-down case this method's remarks call out as one it
+        // cannot correct: AftClearance is measured along the craft's own stack axis, so it is the
+        // radial distance from CoM to the aft end only while that axis points radially out. On a
+        // runway the stack axis is horizontal, the aft end is *behind* the CoM rather than below
+        // it, and adding AftClearance to the radius would lift the craft off the strip by its own
+        // length. Skip it and let surface contact settle the craft instead.
+        var aftClearance = useAssemblyCom && assembly is not null && noseRadial
+            ? assembly.AftClearance
+            : 0.0;
 
         // Default toy pad: fixed point on +X, non-rotating body frame. Explicit position
         // uses the same circular bookkeeping fiction through that point instead.
@@ -287,13 +296,14 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null)
+        Vec3? bodyFixedPosition = null,
+        bool noseRadial = true)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToSurface(
             craft, partCatalogue.ByName, body, universalTime, padClearanceMetres,
             allowMissingParts, useAssemblyCom, resourceDensities, currentStage,
-            bodyFixedPosition);
+            bodyFixedPosition, noseRadial);
     }
 
     /// <summary>
