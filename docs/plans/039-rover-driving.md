@@ -81,7 +81,7 @@ than raycasting the mesh that is already built for rendering. Plan 012's decisio
 *single-point* landed/crashed test, which this plan does not touch; it does not extend cleanly to
 *multi-point, high-frequency* contact.
 
-### Control scheme: reuse the rotation axes, don't add a parallel one
+### Control scheme: reuse the rotation axes, and give the mode a name the project already has
 
 The stock game does not give a rover its own throttle/steer keys. `W`/`S` (pitch) and `A`/`D` (yaw) —
 the same physical keys that command attitude rate in flight — drive wheel throttle and steering when
@@ -99,20 +99,44 @@ grounded rover's `W`/`A`/`S`/`D` presses reach the wheels **and** simultaneously
 attitude-rate commands — harmless only because SAS on a vessel sitting on its wheels rarely has
 enough authority to fight the ground, but it is not a designed interaction, and it is the reason a
 tipped-up rover can feel like it's fighting itself under SAS. This plan makes the split explicit
-instead of accidental: `ControlTorque` (`sim/Physics/FlightControls.cs:346`) gains a `bool
-wheelDriveActive` (or equivalent) parameter, set from the same grounded-and-wheeled classification
-039c already needs, and while it's true, `PitchRate`/`YawRate` are excluded from the commanded
-attitude rate entirely — they are consumed by the wheel model instead, and only `RollRate` (still
-`Q`/`E`, unclaimed by driving) and SAS's own attitude-hold state continue to produce torque. This
-keeps SAS able to help a rover recover from a lean without also fighting the driver's steering input
-every frame, which is strictly better than "both systems read the same raw booleans" and costs nothing
-extra to implement since the classification already exists.
+instead of accidental, and gives it a visible name using a mode concept the project already has for
+exactly this kind of context switch:
+
+**`FlightViewMode` (`sim/Presentation/FlightViewMode.cs:10`) gains a fourth value, `Rover`.** The enum
+already exists for precisely this shape of problem — `Auto` resolves to `Surface` or `Orbit` from real
+vessel state (`DemoFreePlaySession.EffectiveViewMode`, `:512`, checking `PrimaryUsesRadialCameraUp()`),
+a locked mode is returned as-is, and the HUD already renders whichever one is active by name
+(`FlightHud.cs:232`, `DebugOverlay.cs:233`). `Auto`'s resolution gains a further check, ahead of the
+existing surface/orbit split: if the primary vessel is grounded **and** wheeled, resolve to `Rover`.
+This is the same kind of state-derived auto-pick `Surface`/`Orbit` already do, not a new mechanism, and
+it means the driving mode is visible on the HUD the same way `docking` already is — the player sees
+`rover` the moment the classification flips, instead of the mode change being invisible.
+
+**The camera/HUD mode and the control-input gating share one underlying question, but are not the same
+switch.** `EffectiveViewMode == Rover` is a *read* of the grounded-and-wheeled classification for
+display and camera framing; it must not itself be the source of truth the way it would be if a player
+could lock `Rover` from empty space and have it start interpreting keys as wheel input. So the actual
+gate `ControlTorque` (`sim/Physics/FlightControls.cs:346`) uses is the raw grounded-and-wheeled boolean
+computed once per step in 039c — `EffectiveViewMode` reads the *same* boolean to decide whether `Auto`
+resolves to `Rover`, rather than the gate reading the view mode. Two consumers of one fact, not two
+facts that could disagree. A player who manually locks the view mode to `Docking` while driving still
+drives normally; a player who somehow locks `Rover` while flying does not have their attitude control
+disabled by a camera preference. `CycleViewMode`'s modulus (`DemoFreePlaySession.cs:521`) becomes `% 5`
+to include the new value in the manual cycle, matching how `Docking` is already both auto-reachable
+(the docking-test fixture at `:2231`) and manually selectable.
+
+`ControlTorque` is excluded from consuming `PitchRate`/`YawRate` as attitude rate whenever the
+grounded-and-wheeled boolean is true — they are consumed by the wheel model instead, and only
+`RollRate` (still `Q`/`E`, unclaimed by driving) and SAS's own attitude-hold state continue to produce
+torque. This keeps SAS able to help a rover recover from a lean without also fighting the driver's
+steering input every frame, which is strictly better than stock's "both systems read the same raw
+booleans" and costs nothing extra to implement since the classification already exists.
 
 `Brake` is the one control a rover genuinely needs that flight has no analogue for, and gets one new
-binding (stock's own default is a dedicated key, not an overload). It does not need a "docking mode"
-style toggle — nothing in this scheme toggles what `W`/`A`/`S`/`D` mean; the *vessel's* grounded/wheeled
-state decides it, automatically, the same way the vessel (not the player) already decides whether
-`Throttle` fires a main engine.
+binding (stock's own default is a dedicated key, not an overload). Nothing about entering "rover mode"
+is a toggle the player operates directly — the *vessel's* grounded/wheeled state decides it, the same
+way the vessel (not the player) already decides whether `Throttle` fires a main engine, and the same
+way `Auto` already decides `Surface` vs `Orbit` without a player action.
 
 ### Milestone breakdown
 
@@ -149,19 +173,23 @@ each one only depends on what came before it:
   `DemoFreePlaySession` that, for a vessel classified as wheeled and grounded, calls the 039b suspension
   model each substep instead of `PinToRadius`, feeding summed per-wheel forces and torques into
   `PhysicsIntegrator`/`AttitudeState.Integrate` the same way `PoweredPhysics` feeds thrust. This
-  classification (grounded AND wheeled) is also the `wheelDriveActive` condition the control scheme
-  above needs, so it is computed once and passed to both the suspension model and `ControlTorque`.
-  `PitchRate`/`YawRate` feed wheel throttle/steer here rather than attitude rate whenever the flag is
-  set — wire that reinterpretation in this milestone, not in 039f, since this is where the
-  classification is decided. Ungrounded or non-wheeled vessels take the existing clamp path and the
-  existing attitude-rate interpretation unchanged — this milestone adds a branch, it does not touch the
-  landed/crashed logic for anything else. Acceptance: a straight-line acceleration test against a known
-  rolling-resistance figure (does the vehicle's steady-state speed under constant throttle match the
-  friction model's prediction, not just "it moves"); a slope-hold test (a stationary vehicle on a slope
-  below its friction limit stays put; above it, it slides — both against the corpus's own declared
-  friction coefficients, not against a number the test recomputes from the same code path it's
-  checking); a control-split test asserting that with `wheelDriveActive` true, `PitchRate`/`YawRate`
-  produce zero attitude torque and `RollRate` still produces roll torque as normal.
+  classification (grounded AND wheeled) is computed once and shared by three consumers: the suspension
+  model, `ControlTorque`'s exclusion of `PitchRate`/`YawRate` from attitude torque (see "Control scheme"
+  above), and `EffectiveViewMode`'s `Auto` resolution, which this milestone extends to pick the new
+  `FlightViewMode.Rover` value ahead of the existing `Surface`/`Orbit` split. `PitchRate`/`YawRate` feed
+  wheel throttle/steer whenever the classification is true — wire that reinterpretation in this
+  milestone, not in 039f, since this is where the classification is decided. Ungrounded or non-wheeled
+  vessels take the existing clamp path and the existing attitude-rate interpretation unchanged — this
+  milestone adds a branch, it does not touch the landed/crashed logic for anything else. Acceptance: a
+  straight-line acceleration test against a known rolling-resistance figure (does the vehicle's
+  steady-state speed under constant throttle match the friction model's prediction, not just "it
+  moves"); a slope-hold test (a stationary vehicle on a slope below its friction limit stays put; above
+  it, it slides — both against the corpus's own declared friction coefficients, not against a number
+  the test recomputes from the same code path it's checking); a control-split test asserting that with
+  the classification true, `PitchRate`/`YawRate` produce zero attitude torque, `RollRate` still produces
+  roll torque as normal, and `EffectiveViewMode` reads `Rover`; and a test that manually locking
+  `ViewMode` to `Rover` on an ungrounded vessel does **not** by itself disable attitude control (the
+  camera-mode read and the control gate must not be swappable for one another).
 
 - [ ] **039d — Unity flight-scene terrain collider.** Add a fixed-local-origin ground mesh with a real
   `MeshCollider`, scoped to a small radius around the active grounded vessel and rebuilt/recentred only
@@ -203,7 +231,10 @@ each one only depends on what came before it:
   brake key, through a turn, up the pad's ramp if one exists, and to a controlled stop under braking,
   without the vehicle tunnelling through terrain, spinning out unrecoverably, or exploding on the first
   frame; confirm SAS (`T`) can still be toggled and still helps recover a leaning rover without fighting
-  the steering input, per 039c's control-split test.
+  the steering input, per 039c's control-split test; confirm the HUD's view-mode readout shows `rover`
+  the whole time (`FlightHud.cs`/`DebugOverlay.cs`'s XML summary at `FlightViewMode.cs:4-8` calls this a
+  "trio" — update that comment to the new fourth member as part of this milestone, since 039c is the one
+  that made it inaccurate).
 
 ## File Changes Summary
 
@@ -213,8 +244,11 @@ each one only depends on what came before it:
 | `data/Parts/WheelPartData.cs` | New | Parse wheel module: spring/damper rate, travel, radius, steering/motor capability |
 | `sim/Craft/CraftAssembly.cs` | Modify | Add per-wheel state slot(s) alongside `CraftAssemblyPart` |
 | `sim/Physics/WheelSuspension.cs` (name indicative) | New | Spring-damper force + slip friction model, one wheel at a time |
-| `sim/Physics/FlightControls.cs` | Modify | Add `Brake` field; `ControlTorque` gains a `wheelDriveActive` parameter that excludes `PitchRate`/`YawRate` from attitude torque while set |
-| `sim/Presentation/DemoFreePlaySession.cs` | Modify | Driving branch for grounded wheeled vessels, alongside existing `PinToRadius` path; reinterprets `PitchRate`/`YawRate` as throttle/steer when active |
+| `sim/Physics/FlightControls.cs` | Modify | Add `Brake` field; `ControlTorque` gains a grounded-and-wheeled parameter that excludes `PitchRate`/`YawRate` from attitude torque while set |
+| `sim/Presentation/FlightViewMode.cs` | Modify | Add `Rover = 4` |
+| `sim/Presentation/DemoFreePlaySession.cs` | Modify | Driving branch for grounded wheeled vessels, alongside existing `PinToRadius` path; reinterprets `PitchRate`/`YawRate` as throttle/steer when active; `EffectiveViewMode`'s `Auto` resolution picks `Rover`; `CycleViewMode`'s modulus becomes `% 5` |
+| `unity/Assets/Periapsis/Scripts/FlightHud.cs` | Modify | Add a `Rover` case alongside the existing `Docking` cases |
+| `unity/Assets/Periapsis/Scripts/DebugOverlay.cs` | Modify | Add a `Rover` case alongside the existing `Docking` cases |
 | `sim/Presentation/RenderFrameSnapshot.cs` | Modify | Per-wheel steering/spin/compression scalars on the vessel snapshot |
 | `unity/Assets/Periapsis/Scripts/Surface/SurfaceModeController.cs` | Reference only | Precedent for the flight-scene collider; not modified by this plan |
 | `unity/Assets/Periapsis/Scripts/FlightGroundCollider.cs` (name indicative) | New | Fixed-local-origin, Factor-1 ground mesh + `MeshCollider` for wheel raycasts |
@@ -240,9 +274,11 @@ each one only depends on what came before it:
   two wheels recovers under SAS without the recovery fighting a simultaneous steering press (the
   control-split behaviour, seen rather than just asserted).
 - **Control scheme:** with a wheeled vessel grounded, `W`/`A`/`S`/`D` drive wheel throttle/steer and
-  produce no attitude torque; the same vessel airborne (jumped off a ramp, or not yet landed) reverts to
-  ordinary pitch/yaw attitude control on those same keys, with no separate mode switch required from the
-  player.
+  produce no attitude torque, and the HUD's view-mode readout shows `rover`; the same vessel airborne
+  (jumped off a ramp, or not yet landed) reverts to ordinary pitch/yaw attitude control on those same
+  keys and the readout reverts to `surface`/`orbit`, with no separate mode switch required from the
+  player. Manually cycling to `Rover` while flying (or to `Docking`/`Surface`/`Orbit` while driving)
+  changes only the camera/HUD framing, never the control gate.
 
 ## Risk / Trade-offs
 
@@ -254,8 +290,9 @@ each one only depends on what came before it:
 | `WorldScale.Factor` rescaling under camera zoom is fundamentally incompatible with a physics collider | High if unaddressed | 039d pins the ground collider at Factor 1 regardless of zoom — the vehicle's own visual scale already follows Factor via the existing render pipeline, only the collider is exempted |
 | Reversing part of plan 012's "no Unity collider on the planet for flight" decision | Low | Scoped narrowly: the new collider exists only for wheel contact raycasts on grounded wheeled vessels, not as a general flight-physics floor; the single-point landed/crashed test for everything else is untouched |
 | Stock wheel module `.cfg` shape unconfirmed against the corpus at plan-writing time | Medium | 039a's first step is checking the corpus before committing to a parser shape; falls back to a first-party `demo.wheel` module (as `DemoEngineModule` already does for engines) if the stock shape is awkward |
-| Reusing `PitchRate`/`YawRate` for driving instead of adding dedicated fields means a bug in the grounded/wheeled classification changes what the same keypress does (steer vs. turn) | Medium | The classification is computed once in 039c and shared by the suspension model, `ControlTorque`, and the input host, rather than three places independently guessing; 039c's control-split test pins the boundary behaviour |
-| A rover mid-air (jump, fall) must not have its `W`/`A`/`S`/`D` silently swallowed by leftover wheel-mode state | Low | `wheelDriveActive` is re-evaluated every step from the current grounded/wheeled state, not latched, so losing ground contact reverts to attitude control on the same frame |
+| Reusing `PitchRate`/`YawRate` for driving instead of adding dedicated fields means a bug in the grounded/wheeled classification changes what the same keypress does (steer vs. turn) | Medium | The classification is computed once in 039c and shared by the suspension model, `ControlTorque`, and `EffectiveViewMode`'s `Auto` resolution, rather than several places independently guessing; 039c's control-split test pins the boundary behaviour |
+| A rover mid-air (jump, fall) must not have its `W`/`A`/`S`/`D` silently swallowed by leftover wheel-mode state | Low | The classification is re-evaluated every step from the current grounded/wheeled state, not latched, so losing ground contact reverts to attitude control on the same frame |
+| Conflating the cosmetic `FlightViewMode.Rover` readout with the actual control gate would let a manually-locked view mode enable or disable attitude control by accident | Medium | The gate reads the grounded-and-wheeled boolean directly; `EffectiveViewMode` reads the same boolean but only when resolving `Auto` — a manually locked mode never feeds back into the gate. 039c's acceptance criteria include a test for exactly this |
 
 ## Future Enhancements (optional)
 
