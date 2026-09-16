@@ -231,6 +231,7 @@ namespace Periapsis.UnityIntegration
                 case FlightViewMode.Surface: return "surface";
                 case FlightViewMode.Orbit: return "orbit";
                 case FlightViewMode.Docking: return "docking";
+                case FlightViewMode.Rover: return "rover";
                 default: return "auto";
             }
         }
@@ -239,7 +240,8 @@ namespace Periapsis.UnityIntegration
         {
             switch (mode)
             {
-                case FlightViewMode.Surface: return "srf";
+                case FlightViewMode.Surface:
+                case FlightViewMode.Rover: return "srf";
                 case FlightViewMode.Docking: return "tgt";
                 default: return "obt";
             }

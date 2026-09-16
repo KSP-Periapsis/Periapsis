@@ -228,6 +228,7 @@ namespace Periapsis.UnityIntegration
             switch (snapshot.EffectiveViewMode)
             {
                 case FlightViewMode.Surface:
+                case FlightViewMode.Rover:
                     return snapshot.SurfaceSpeedMetresPerSecond;
                 case FlightViewMode.Docking:
                     return snapshot.TargetRelativeSpeedMetresPerSecond ?? snapshot.OrbitalSpeedMetresPerSecond;
@@ -241,6 +242,7 @@ namespace Periapsis.UnityIntegration
             switch (mode)
             {
                 case FlightViewMode.Surface:
+                case FlightViewMode.Rover:
                     return "srf";
                 case FlightViewMode.Docking:
                     return "tgt";
@@ -257,6 +259,8 @@ namespace Periapsis.UnityIntegration
                     return "surface";
                 case FlightViewMode.Docking:
                     return "docking";
+                case FlightViewMode.Rover:
+                    return "rover";
                 default:
                     return "orbit";
             }

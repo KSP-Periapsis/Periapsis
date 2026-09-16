@@ -9,7 +9,7 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public enum FlightViewMode
 {
-    /// <summary>Pick <see cref="Surface"/> or <see cref="Orbit"/> from periapsis vs space line.</summary>
+    /// <summary>Pick <see cref="Surface"/>, <see cref="Rover"/>, or <see cref="Orbit"/> from vessel state and periapsis vs space line.</summary>
     Auto = 0,
 
     /// <summary>Radial-out camera up; later, surface-relative speed on the navball.</summary>
@@ -20,4 +20,7 @@ public enum FlightViewMode
 
     /// <summary>Look along the craft nose; later, target-relative speed on the navball.</summary>
     Docking = 3,
+
+    /// <summary>Rover-focused camera for wheeled, grounded vessels (plan 039c).</summary>
+    Rover = 4,
 }

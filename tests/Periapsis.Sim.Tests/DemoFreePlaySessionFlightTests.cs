@@ -45,6 +45,10 @@ public class DemoFreePlaySessionFlightTests
         pad.CycleViewMode();
         Assert.Equal(FlightViewMode.Docking, pad.ViewMode);
         Assert.Equal(FlightViewMode.Docking, pad.EffectiveViewMode);
+        // Plan 039c added a fifth mode, Rover, to the cycle (Auto -> Surface -> Orbit -> Docking ->
+        // Rover -> Auto) — one more step now separates Docking from the return to Auto.
+        pad.CycleViewMode();
+        Assert.Equal(FlightViewMode.Rover, pad.ViewMode);
         pad.CycleViewMode();
         Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
 

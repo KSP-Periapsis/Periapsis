@@ -74,9 +74,17 @@ public readonly record struct FlightControls(
     /// (<c>omega = (PitchRate, YawRate, RollRate)</c>) — so both operands of the subtraction below
     /// are already in the same frame with no conversion needed.
     /// </remarks>
-    public static Vec3 ControlTorque(FlightControls controls, AttitudeState commanded, double gain)
+    public static Vec3 ControlTorque(
+        FlightControls controls, AttitudeState commanded, double gain, bool isGroundedAndWheeled = false)
     {
-        var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+        // Same exclusion as the full overload below (plan 039c Block 4): while grounded and
+        // wheeled, PitchRate/YawRate drive throttle/steering, not attitude rate. A bare-bones
+        // rover with no reaction wheels, RCS or gimbal — the exact case that reaches this simpler
+        // idealized-SAS overload rather than the full capacity-bounded one — would otherwise still
+        // apply full attitude torque from the driving inputs.
+        var commandedRate = isGroundedAndWheeled
+            ? new Vec3(0, 0, controls.RollRate)
+            : new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
         return (commandedRate - commanded.AngularVelocity) * gain;
     }
 
@@ -356,7 +364,8 @@ public readonly record struct FlightControls(
         bool stabilityAssist = false,
         IReadOnlyList<GimbalMount>? gimbalMounts = null,
         double throttle = 1.0,
-        Quat? holdAttitude = null)
+        Quat? holdAttitude = null,
+        bool isGroundedAndWheeled = false)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
@@ -365,7 +374,12 @@ public readonly record struct FlightControls(
         if (throttle < 0 || throttle > 1)
             throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
 
-        var commandedRate = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+        // When grounded and wheeled, PitchRate/YawRate drive throttle/steering (plan 039c Block 4),
+        // not attitude rate. RollRate still works for attitude. Exclude the driving inputs from
+        // the commanded attitude rate; only RollRate and SAS hold state remain.
+        var commandedRate = isGroundedAndWheeled
+            ? new Vec3(0, 0, controls.RollRate)
+            : new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
 
         // PER-AXIS CAPACITY (docs/plans/026 Block 1). Computed once, here, ahead of both the
         // attitude-hold block and the blend/saturation code below, so the two cannot disagree about

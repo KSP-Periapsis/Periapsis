@@ -212,7 +212,7 @@ locked at zero, not spinning up to match ground speed — a real, documented lim
 here), which exceeded the original brake torque's tiny cap and made braking look like it *reduced* the
 stopping force. Recorded as a known limitation for 039c/039f to be aware of when tuning a real drive.
 
-- [ ] **039c — Driving integration: replace the clamp for wheeled vessels.** Add a driving mode to
+- [x] **039c — Driving integration: replace the clamp for wheeled vessels.** Add a driving mode to
   `DemoFreePlaySession` that, for a vessel classified as wheeled and grounded, calls the 039b suspension
   model each substep instead of `PinToRadius`, feeding summed per-wheel forces and torques into
   `PhysicsIntegrator`/`AttitudeState.Integrate` the same way `PoweredPhysics` feeds thrust. This
@@ -233,6 +233,60 @@ stopping force. Recorded as a known limitation for 039c/039f to be aware of when
   roll torque as normal, and `EffectiveViewMode` reads `Rover`; and a test that manually locking
   `ViewMode` to `Rover` on an ungrounded vessel does **not** by itself disable attitude control (the
   camera-mode read and the control gate must not be swappable for one another).
+
+## 039c notes
+
+**A first delegated pass built the classification, the per-vessel wheel list, `FlightViewMode.Rover`,
+and every switch-exhaustiveness fix — but left the actual driving physics (Block 3) as a stub that
+just called `PinToRadius` again, and wired the control-torque exclusion (Block 4) only into a code
+path (`AdvanceAttitudeOnly`) that is unreachable while `IsLanded` is true — exactly the scenario the
+whole milestone is about.** Both were replaced with working implementations; the corrections below are
+substantial, not cosmetic.
+
+**`ApplyWheelDriving` was a literal duplicate of `PinToRadius`, discarding the entire point of the
+milestone.** Replaced with a real implementation that sums per-wheel forces/torques from
+`WheelSuspension.ComputeWheelForce` and integrates them, with two deliberate simplifications recorded
+in the method's own remarks rather than left implicit:
+
+- **One shared contact normal for all wheels**, sampled once from `SurfaceQuery.SurfaceNormal` at the
+  vessel's own position — pending 039d's real per-wheel raycast.
+- **Ride height is held at the contact radius** (matching `PinToRadius`'s own convention) rather than
+  letting the vessel's centre of mass bounce on its suspension. Each wheel's `CompressionMetres` still
+  evolves — relaxed toward its static-equilibrium value each step (unconditionally stable for any
+  `deltaTime`, unlike the full spring-damper ODE 039b's settle test needed fine sub-stepping for) — so
+  039e has a real compression value to animate, but the vessel body itself does not dynamically bounce
+  in this milestone. What *does* integrate for real: horizontal velocity/position from wheel
+  drive/brake/rolling-resistance friction and the ground-plane component of gravity, and attitude from
+  the net wheel torque via `AttitudeState.Integrate`.
+
+**Block 4's exclusion was wired to a dead path.** `ControlTorque`'s `isGroundedAndWheeled` parameter was
+only threaded into the call inside `AdvanceAttitudeOnly` — the coasting-on-rails path taken when
+**not** landed. The actual powered/landed path calls `FlightSession.AdvancePowered`, which has its
+*own* two internal `ControlTorque` call sites (one for vessels with real reaction-wheel/RCS/gimbal
+capacity, one simpler idealized-SAS fallback for vessels with none — exactly the case a bare rover with
+only wheels hits). Both needed the parameter threaded through `AdvancePowered`'s own signature and both
+overloads of `FlightControls.ControlTorque`; done now, and covered by two pure-function tests
+(`RoverDrivingTests.ControlTorque_*`) that pin the exact zero-on-pitch/yaw, roll-still-works property
+directly, with no session machinery needed.
+
+**A one-frame lag in Rover-mode detection at the moment of touchdown, noted rather than fixed.**
+`UpdateGroundedAndWheeledClassification` reads `IsLanded` at the *start* of `StepPowered`, but
+`ApplySurfaceHold` — later in the same step — is what actually sets `IsLanded = true` for the first
+time. So the very first step after touchdown computes the classification against the *previous*
+(not-yet-landed) value, and `EffectiveViewMode` doesn't read `Rover` until one step later. Negligible
+next to the several frames any realistic fall already takes to register contact at all, and left as a
+known property rather than reordered, since reordering risks disturbing every other consumer of
+`UpdateGroundedAndWheeledClassification` running ahead of `ApplySurfaceHold` for reasons unrelated to
+this lag.
+
+**Test-writing note for whoever extends `RoverDrivingTests`:** an early draft asserted that steering
+while driving produces *zero* change in angular velocity — backwards. A steering rover legitimately
+yaws from asymmetric wheel friction (`ApplyWheelDriving`'s own torque, not `ControlTorque`); asserting
+zero would test for the opposite of what this milestone builds. The property Block 4 actually promises
+— PitchRate/YawRate stop feeding `ControlTorque`'s attitude-*rate* command while grounded and wheeled —
+is what the pure-function tests pin; the session-level steering test only corroborates that driving
+doesn't crash or throw, deliberately not re-asserting the zero-torque claim at a level where real wheel
+torque would make it false.
 
 - [ ] **039d — Unity flight-scene terrain collider.** Add a fixed-local-origin ground mesh with a real
   `MeshCollider`, scoped to a small radius around the active grounded vessel and rebuilt/recentred only

@@ -585,7 +585,8 @@ public sealed class FlightSession
         double controlResponseTimeSeconds = FlightControls.DefaultResponseTimeSeconds,
         bool stabilityAssist = false,
         IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null,
-        Quat? holdAttitude = null)
+        Quat? holdAttitude = null,
+        bool isGroundedAndWheeled = false)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(thruster);
@@ -714,7 +715,8 @@ public sealed class FlightSession
                             stabilityAssist,
                             gimbalMounts,
                             throttle,
-                            holdAttitude);
+                            holdAttitude,
+                            isGroundedAndWheeled);
 
                         controlTorque = result.Torque;
                         gimbalPitch = result.GimbalPitchRadians;
@@ -767,7 +769,7 @@ public sealed class FlightSession
                     }
                     else
                     {
-                        controlTorque = FlightControls.ControlTorque(c, currentAttitude, controlGain);
+                        controlTorque = FlightControls.ControlTorque(c, currentAttitude, controlGain, isGroundedAndWheeled);
                         if (phys.Mass > 0)
                             rcsTranslationAccel = translation.WorldForce / phys.Mass;
                     }
