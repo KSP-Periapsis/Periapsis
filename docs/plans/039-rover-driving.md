@@ -288,7 +288,7 @@ is what the pure-function tests pin; the session-level steering test only corrob
 doesn't crash or throw, deliberately not re-asserting the zero-torque claim at a level where real wheel
 torque would make it false.
 
-- [ ] **039d — Unity flight-scene terrain collider.** Add a fixed-local-origin ground mesh with a real
+- [x] **039d — Unity flight-scene terrain collider.** Add a fixed-local-origin ground mesh with a real
   `MeshCollider`, scoped to a small radius around the active grounded vessel and rebuilt/recentred only
   when the vessel travels far enough to approach its edge — following `SurfaceModeController.BuildGround`'s
   precedent (true metre scale, non-convex `MeshCollider`, `Physics.SyncTransforms()`) but pinned at
@@ -299,6 +299,61 @@ torque would make it false.
   tolerance at several corpus locations, including at least one visibly sloped one (not just the flat
   pad); recentring is verified not to introduce a position discontinuity the vessel would feel as a
   bump.
+
+## 039d notes
+
+**The Unity Editor was compiling against a stale plugin DLL for the whole 039a–c review pass, exactly
+the failure mode `unity/README.md` warns about.** Every `sim/` change from 039a onward (`FlightViewMode.Rover`,
+`BodyFixedFrame.FromElevationSpherical`, the `WheelSuspension` types) was invisible to any Unity script
+until `unity/sync-plugins.ps1` actually ran — it hadn't, for this whole plan, because milestones a-c
+never touched anything under `unity/Assets/`. The first sign was eight `CS0117` errors ("`FlightViewMode`
+does not contain a definition for `Rover`") the moment this milestone's own script referenced it. Running
+the sync script is now part of this milestone's own gate, per the project's working agreement, rather
+than left for whichever later plan happens to touch Unity next.
+
+**A real bug, found only once raycasting was actually exercised: triangle winding produced a normal
+facing *away* from "up" at every centre location except the one it was first tested at, and
+`MeshCollider.Raycast` — like Unity's physics raycasts generally — does not hit backfaces by default.**
+The patch's vertices are placed by walking global lat/lon (not a fixed local East/North/Up basis), so
+the grid's `(i, j)` index directions do not correspond to a fixed handedness relative to "up" for every
+centre point — a winding that happens to face up at the equator faces away from up elsewhere. The
+symptom was total silence: every raycast simply missed, with no error, no exception, nothing in the
+console — measured directly with a throwaway `MeshCollider.Raycast` reproduction before touching the
+real code, isolating the bug to winding rather than the many other candidates it could have been
+(PhysX cook timing, Edit-mode-vs-Play-mode, mesh degeneracy). Fixed by computing the winding-implied
+normal's sign against "up" once per rebuild and flipping the triangle order if they disagree — a
+five-line, per-rebuild check rather than a claim that a fixed winding is correct for every location.
+
+**Cross-check against 039a (Block 5), against the real reference install (not synthetic data), at four
+locations including the near-flat space-centre plateau and three arbitrary others:**
+
+| Location (lat, lon, radians) | Angle between collider normal and 039a's `SurfaceNormal` | Position error |
+|---|---|---|
+| (0.0, 0.0) — space-centre plateau | 0.001° | 0.000 m |
+| (0.3, 0.5) | 0.012° | 0.000 m |
+| (1.2, 1.0) — near-polar | 0.005° | 0.000 m |
+| (-0.4, 2.1) | 0.001° | 0.000 m |
+
+All four agree to within float32 noise. The first attempt at this table used a fixed radius (600,000 m)
+for every test location regardless of real terrain height there, which put the probe ray kilometres
+from the actual ground everywhere except the reference sphere — every raycast missed for a reason
+having nothing to do with the collider itself. Anchoring each test at the location's *actual*
+`SurfaceQuery.GroundRadius` (matching how a real vessel would be placed) fixed it; recorded here since
+the same mistake is easy to make again when writing a caller for `TryGetContact`.
+
+**Recentring's "no discontinuity" property is verified by construction, not by a dynamic play-through**
+(this milestone's `LateUpdate` never ran during Play-mode testing because there was no wheeled vessel
+in any loaded scene to drive `EffectiveViewMode` to `Rover` — that needs 039f's real end-to-end craft).
+The `_patchGo` transform is never moved at all; a rebuild only replaces mesh vertex data and the
+`OriginBodyFixed` bookkeeping, and `TryGetContact` always resolves fresh against whichever origin is
+current. There is no stored state that a recentre could leave stale, which is what makes the "no bump"
+property hold structurally rather than needing to be tuned. 039f's real driving test is what will show
+this is actually felt correctly, not just argued.
+
+**`TryGetContact` is a built, working oracle that nothing calls yet.** Per the plan's own design, this
+milestone builds the raycast query; wiring a per-wheel call from `ApplyWheelDriving`'s shared-normal
+approximation to this collider's real per-wheel raycast is follow-up work, not part of this milestone's
+acceptance bar.
 
 - [ ] **039e — Wheel visual presentation.** Add per-wheel scalars (steering angle, spin angle, suspension
   compression) to the vessel render snapshot (`sim/Presentation/RenderFrameSnapshot.cs`, alongside the

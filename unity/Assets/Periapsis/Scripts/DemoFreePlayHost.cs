@@ -526,6 +526,15 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added SurfaceModeController");
             }
 
+            // Flight-scene ground collider (plan 039d) — a raycast-only true-scale terrain patch for
+            // wheel contact, built and recentred around the active vessel only while it is grounded
+            // and wheeled. Same belt-and-braces lazy-attach as the components above.
+            if (GetComponent<FlightGroundCollider>() == null)
+            {
+                gameObject.AddComponent<FlightGroundCollider>();
+                Debug.Log("[Periapsis] Added FlightGroundCollider");
+            }
+
             // Space Center site (plan 022b) — terrain and structures under the KSC anchor.
             if (GetComponent<SpaceCenterController>() == null)
             {
