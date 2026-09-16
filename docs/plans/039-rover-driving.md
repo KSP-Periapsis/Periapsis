@@ -156,7 +156,7 @@ each one only depends on what came before it:
   wheel data parses for every wheel part in the corpus with a documented count (`N of N`), zero
   exceptions.
 
-- [ ] **039b — Per-part state and the suspension force model (headless, no Unity).** Give parts
+- [x] **039b — Per-part state and the suspension force model (headless, no Unity).** Give parts
   somewhere to keep state across frames — the smallest change that unblocks this is a per-vessel
   `WheelState[]` (compression, spin angle, steering angle) threaded alongside `CraftAssemblyPart`
   rather than a general per-part state system (ADR-008's reduced-coordinate multibody stays provisional
@@ -168,6 +168,49 @@ each one only depends on what came before it:
   vehicle onto a flat sim-side plane from a small height and asserts it settles to a stable resting
   compression (not oscillating, not penetrating) within a bounded number of steps — the "does it explode
   on contact" check every physics feature in this project has needed at least once.
+
+## 039b notes
+
+**Three sign errors were found and fixed while implementing this milestone, all in
+`sim/Physics/WheelSuspension.cs`; none were caught by the milestone's first pass of tests, which only
+checked static single-call force *magnitudes*, never direction or behaviour over time.**
+
+1. **The damper term was an anti-damper — `-c·ẋ` instead of `+c·ẋ`.** This adds energy to the
+   suspension every oscillation cycle instead of removing it, so a wheel dropped onto flat ground
+   never settles: it bounces with growing amplitude until it leaves the ground for good (measured:
+   compression stuck at exactly `0` for the entire back half of a 20-second simulated drop, for every
+   drop height tried). Caught only once a real settle-over-time test existed — see below.
+2. **Longitudinal drive friction had the sign backwards** — `Sign(longitudinalVelocity −
+   wheelSpinVelocity)` instead of `Sign(wheelSpinVelocity − longitudinalVelocity)`. Friction on the
+   vehicle opposes the contact patch's velocity *relative to the ground*, which subtracts the wheel's
+   own spin-driven surface velocity from the vehicle's translational velocity; getting the subtraction
+   order backwards means pressing the throttle would have decelerated the vehicle instead of driving
+   it forward.
+3. **Lateral (cornering) friction was missing its opposing sign** — `+Sign(lateralVelocity)` instead
+   of `−Sign(lateralVelocity)`, which would have pushed a sliding vehicle further sideways instead of
+   resisting the slide.
+
+**A fourth defect was a missing feature, not a sign: steering had no effect on the computed force at
+all.** The longitudinal/lateral axes were hardcoded to fixed body `+Z`/`+X` regardless of
+`wheelState.SteeringAngleRadians`; they now rotate by the steering angle about body `+Y` (consistent
+with the class's existing "wheel stays upright, level terrain" simplification).
+
+**Block 4's actual acceptance test was replaced with four single-call unit tests that only checked
+force magnitude in isolation, never a real drop-and-settle over time — exactly the test that would
+have caught defect 1.** Added `DroppedWheel_settlesToStableRestingCompression`
+(`tests/Periapsis.Sim.Tests/WheelSuspensionTests.cs`), which steps a one-corner vertical drop for 20
+simulated seconds at three drop heights and asserts both that compression never exceeds the wheel's
+suspension travel and that it converges to the spring's own static-equilibrium value (`m·g / k`) rather
+than merely "stops moving somewhere." This is the milestone's actual Block 4 deliverable per the task
+doc; the four static tests remain as additional, narrower coverage.
+
+**The brake fixture in the existing `Brake_input_produces_opposing_friction` test needed a much larger
+`MaxBrakeTorque`** (1000 vs. 2 N·m) once the drive-friction sign was fixed — at the original fixture's
+spring/grip settings, an unpowered coasting wheel already produces a large passive "drag" friction
+(this model has no free-wheel inertia: a wheel at zero throttle is treated as though its spin were
+locked at zero, not spinning up to match ground speed — a real, documented limitation, not a bug fixed
+here), which exceeded the original brake torque's tiny cap and made braking look like it *reduced* the
+stopping force. Recorded as a known limitation for 039c/039f to be aware of when tuning a real drive.
 
 - [ ] **039c — Driving integration: replace the clamp for wheeled vessels.** Add a driving mode to
   `DemoFreePlaySession` that, for a vessel classified as wheeled and grounded, calls the 039b suspension

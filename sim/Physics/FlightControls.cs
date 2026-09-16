@@ -28,10 +28,14 @@ public readonly record struct FlightControls(
     bool StageRequested = false,
     double TranslateRight = 0,
     double TranslateUp = 0,
-    double TranslateForward = 0)
+    double TranslateForward = 0,
+    double Brake = 0)
 {
     /// <summary>Commanded throttle, always in [0, 1].</summary>
     public double Throttle { get; init; } = Clamp01(Throttle);
+
+    /// <summary>Wheel braking command in [0, 1] (plan 039b).</summary>
+    public double Brake { get; init; } = Clamp01(Brake);
 
     /// <summary>Body +X translation command in [−1, 1] (plan 023c). <c>L</c> is +1, <c>J</c> is −1.</summary>
     public double TranslateRight { get; init; } = ClampUnit(TranslateRight);
