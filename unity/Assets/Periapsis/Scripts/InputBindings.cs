@@ -317,6 +317,8 @@ namespace Periapsis.UnityIntegration
             public static Key ThrottleMax => GetKey("flight.throttle_max");
             public static Key ThrottleCut => GetKey("flight.throttle_cut");
             public static Key Stage => GetKey("flight.stage");
+            /// <summary>Wheel brake, while grounded and wheeled (plan 039c/039f).</summary>
+            public static Key Brake => GetKey("flight.brake");
             public static Key ToggleRcs => GetKey("flight.toggle_rcs");
             public static Key ToggleStabilityAssist => GetKey("flight.toggle_stability_assist");
             public static Key CycleTarget => GetKey("flight.cycle_target");

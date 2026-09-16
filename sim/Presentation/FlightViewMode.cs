@@ -1,11 +1,12 @@
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>
-/// Player-facing flight view / speed frame. The original game's Surface / Orbit /
-/// Target trio: it drives the craft camera now, and is the hook a navball will
-/// read later for surface-relative, orbital, and target-relative velocity.
-/// <see cref="Auto"/> keeps the periapsis / landed picker until the player locks
-/// one of the three.
+/// Player-facing flight view / speed frame. The original game's Surface / Orbit / Target trio,
+/// plus <see cref="Rover"/> (plan 039c, this project's own addition — a grounded, wheeled vessel
+/// is not a case stock's own trio covers): it drives the craft camera now, and is the hook a
+/// navball will read later for surface-relative, orbital, target-relative, and ground-relative
+/// velocity. <see cref="Auto"/> keeps the periapsis / landed / wheeled picker until the player
+/// locks one of the four.
 /// </summary>
 public enum FlightViewMode
 {

@@ -15,8 +15,9 @@ public class InputActionCatalogTests
     {
         // Pinned deliberately. The catalog was built from a line-by-line audit of every input poll site
         // in unity/Assets (plan 032d), so a change in this number means an action was added or dropped
-        // and that should be a conscious edit to this test, not a silent drift.
-        Assert.Equal(71, InputActionCatalog.All.Count);
+        // and that should be a conscious edit to this test, not a silent drift. 71 -> 72: plan 039f
+        // added flight.brake, a conscious addition (the wheel brake), not drift.
+        Assert.Equal(72, InputActionCatalog.All.Count);
     }
 
     [Fact]

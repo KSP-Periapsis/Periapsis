@@ -409,7 +409,7 @@ visually verified here. `roverWheelXL3` has no `SteeringTransformName` at all (c
 has no steering hinge, `steeringTorque` there is a differential-braking effect) — `ApplyWheelAnimation`
 already handles this correctly by skipping the steering block entirely when the name is null/empty.
 
-- [ ] **039f — Brake binding and end-to-end driving.** No new `Rover` input context and no new
+- [x] **039f — Brake binding and end-to-end driving.** No new `Rover` input context and no new
   throttle/steer bindings — 039c already made `W`/`A`/`S`/`D` (`PitchRate`/`YawRate`) drive a grounded
   wheeled vessel, reusing the flight bindings exactly as stock does. The only new binding this milestone
   adds is `Brake`: one action id in `data/Settings/InputActionCatalog.cs` next to the existing
@@ -467,6 +467,47 @@ Validated only against synthetic heightfields so far, not real corpus locations 
 ~0° slope, specifically) — the task doc's "known-flat and known-sloped location" acceptance criterion
 is met by the synthetic flat/ramp test, not yet by a live install query; flagged here rather than
 claimed as done.
+
+## 039f notes
+
+**Blocks 1, 2, and 4 are code-complete and verified headlessly; Block 3 (the actual end-to-end drive)
+is deliberately left for the user to perform in-Editor, not simulated here.** Per direction given
+partway through this plan's implementation ("continue with e and f and i'll test after"), this
+milestone's job was to get every prerequisite for that drive into a state where the user can just press
+Play — not to claim the drive happened when it didn't.
+
+**`Brake` bound to `B`.** Added `flight.brake` to `InputActionCatalog.cs` (default key `"B"`) and
+`InputBindings.Flight.Brake`, checked against every existing `Flight`/`Eva` binding — no collision.
+Wired into `DemoFreePlayHost.ApplyFlightInput`'s existing poll site, feeding `FlightControls.Brake`
+(already consumed by 039b's `WheelSuspension`) alongside the untouched `PitchRate`/`YawRate`/`RollRate`
+polling. `InputActionCatalogTests`'s pinned audited-total test updated 71 → 72 with a comment recording
+the deliberate addition, per that test's own guard-against-silent-drift purpose.
+
+**Block 3's craft question is answered: a real stock rover craft exists in the corpus, no assembly
+needed.** `docs/01-config-container-format.md` names `Ships/SPH/Prospector Rover.craft` as a stock
+example; it's present in the reference install and is small (19 parts: `structuralIBeam3` frame, four
+`roverWheel1` (RoveMax M1 — the exact part 039e's axis-convention check verified) wheels,
+`seatExternalCmd` × 2, fuel cells, battery, a decoupler). `Ships/SPH/Crater Crawler.craft` (115 parts)
+and `Ships/VAB/Rover + Skycrane.craft` also exist but are larger/more complex — Prospector Rover is the
+better first drive. `DemoFreePlayHost` already supports loading an arbitrary corpus-relative `.craft`
+path via its `craftPath` inspector field / `SpawnVesselFromPath`, so no loader change was needed: set
+`craftPath` to `Ships/SPH/Prospector Rover.craft`, spawn grounded, and drive with `W`/`A`/`S`/`D` plus
+the new `B` brake key.
+
+**What the user should check, verbatim from the task doc's Block 3, when driving it:** accelerate
+forward, turn through a corner, brake to a controlled stop; drive up/down the pad's ramp if one is
+nearby; toggle SAS (`T`) while driving and confirm it doesn't fight the steering input; confirm the
+HUD's view-mode readout shows `rover` throughout and reverts if airborne; confirm no tunnelling,
+unrecoverable spin-out, or launch-on-contact. This is the plan's own overall acceptance test, not just
+this milestone's — its outcome should be recorded here once observed.
+
+**Doc-comment tidy (Block 4).** `FlightViewMode.cs`'s class summary no longer calls
+`Surface`/`Orbit`/`Docking` a "trio" — it now names `Rover` explicitly as this project's own fourth
+addition from 039c.
+
+**`dotnet test` is green** across the solution (the pre-existing, already-documented
+`FacilityTextureDecoderTests` failure aside), including the updated `InputActionCatalogTests` count.
+Unity Editor compiles clean after `unity/sync-plugins.ps1` and a forced reimport.
 
 ## File Changes Summary
 

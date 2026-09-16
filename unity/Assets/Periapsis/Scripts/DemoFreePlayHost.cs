@@ -796,6 +796,11 @@ namespace Periapsis.UnityIntegration
             if (keyboard[InputBindings.Flight.TranslateForwardPositive].isPressed) translateForward += 1.0;
             if (keyboard[InputBindings.Flight.TranslateForwardNegative].isPressed) translateForward -= 1.0;
 
+            // Plan 039f: wheel brake. No change to how pitch/yaw/roll are gathered above — they are
+            // the same poll as always; DemoFreePlaySession reinterprets Pitch/YawRate as throttle
+            // and steer downstream, while grounded and wheeled (plan 039c), not here.
+            var brake = keyboard[InputBindings.Flight.Brake].isPressed ? 1.0 : 0.0;
+
             Session.SetControls(new FlightControls(
                 throttle,
                 prev.Attitude,
@@ -805,7 +810,8 @@ namespace Periapsis.UnityIntegration
                 StageRequested: keyboard[InputBindings.Flight.Stage].wasPressedThisFrame,
                 TranslateRight: translateRight,
                 TranslateUp: translateUp,
-                TranslateForward: translateForward));
+                TranslateForward: translateForward,
+                Brake: brake));
         }
 
         /// <summary>

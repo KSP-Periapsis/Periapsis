@@ -182,6 +182,9 @@ public static class InputActionCatalog
         list.Add(Action("flight.throttle_max", "Throttle to max", "Z"));
         list.Add(Action("flight.throttle_cut", "Throttle cut", "X"));
         list.Add(Action("flight.stage", "Stage", "Space"));
+        // Plan 039f: wheel brake, while grounded and wheeled (039c). Stock's own default is a
+        // dedicated key, not an overload of an existing flight or EVA binding — B is free in both.
+        list.Add(Action("flight.brake", "Brake", "B"));
         list.Add(Action("flight.toggle_rcs", "Toggle RCS", "R"));
         list.Add(Action("flight.toggle_stability_assist", "Toggle stability assist", "T"));
         list.Add(Action("flight.cycle_target", "Cycle target", "Y"));
