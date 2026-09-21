@@ -574,3 +574,43 @@ Unity Editor compiles clean after `unity/sync-plugins.ps1` and a forced reimport
    on a general joint graph instead of a rover-specific array.
 3. Damage/breakage on hard landings or collisions for wheels specifically.
 4. Terrain deformation (tracks in regolith) — purely cosmetic, no physics dependency.
+
+---
+
+## Outcome — closed, squash-merged to `main` as `badfd3b`
+
+All six milestones 039a–039f landed. **Driving works end to end and was confirmed in the Editor**;
+the feel needs tuning, which is deliberately deferred rather than treated as remaining scope.
+
+**Confirmed working:** a wheeled craft launches from the SPH onto the runway lying level, drives under
+throttle/steer, brakes, and holds on a slope. `W`/`A`/`S`/`D` drive wheel throttle/steer while
+grounded and revert to attitude control airborne, with no separate mode switch.
+
+**Not independently verified** — the Verification section's *numeric* criteria were never measured
+against an external oracle, so they remain open rather than passed: steady-state speed against the
+rolling-resistance model's prediction, and slope-hold against the corpus's declared friction
+coefficient. Tuning work should close these; do not assume they hold.
+
+**Two things landed on this branch that were not in the 039a–f breakdown:**
+
+- **Space-centre site flatten.** The runway previously sat in the terrain. `BodyElevationSampler`
+  gained a site-flatten pass, covered by `SiteFlattenTests` and `SpaceCentreSiteFlattenTests`. Craft
+  now also land on the correct surface at revert, with a surface camera for rovers
+  (`SurfacePhysicsStateFrameTests` pins the body-fixed frame convention).
+- **Rover attitude stabilisation.** Body-frame-fixed wheel contacts rotate *with* the craft, so
+  gravity pumps energy into any tilt — an amplifying torque, documented with a failing-model proof in
+  `RoverInvertedPendulumProof`. The original velocity damping fought that restoring torque and
+  oscillated every frame; it is replaced by a gravity-aware proportional controller measuring
+  roll/pitch deviation. Tyre contact patch lateral offset remains unimplemented, so cornering and
+  slip-angle forces are still limited by the scalar moment of inertia (risk row 1 above).
+
+**Surface render precision — partly fixed here, rest deferred to plan `041`.** Diagnosing the rover
+jitter turned up a rendering defect unrelated to wheel physics: at `Factor == 1` the home body's mesh
+centre sits ~600,118 display units from the scene origin, where float32 ULP is 0.0625 m, and measured
+jitter was exactly 1–2 of those quanta. Landed craft and the whole space-centre site are now
+positioned in double precision relative to the camera origin instead of through the body mesh
+transform — vessel jitter measured **0.0699 → 2.8e-08**, confirmed visually. The body mesh itself
+still shimmers against the runway; that is not fixable by better arithmetic and is planned as
+`041-body-fixed-display-frame.md`, with the full diagnosis and call-site inventory in
+`docs/plans/known-bugs.md`.
+
