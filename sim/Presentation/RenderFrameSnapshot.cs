@@ -8,7 +8,7 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public readonly struct RenderBodySnapshot
 {
-    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres, float rotationAngle = 0f)
+    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres, double rotationAngle = 0.0)
     {
         Id = id;
         Name = name;
@@ -31,9 +31,10 @@ public readonly struct RenderBodySnapshot
 
     /// <summary>
     /// Body rotation angle (radians) around the polar axis at the snapshot's UT.
-    /// 0 when rotation is not defined for this body.
+    /// 0 when rotation is not defined for this body. Stored as double so callers can use it
+    /// without precision loss — see plan 041.
     /// </summary>
-    public float RotationAngle { get; }
+    public double RotationAngle { get; }
 }
 
 /// <summary>

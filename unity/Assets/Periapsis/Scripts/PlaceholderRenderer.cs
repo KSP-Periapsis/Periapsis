@@ -66,6 +66,19 @@ namespace Periapsis.UnityIntegration
             var origin = frame.CameraOriginInertial;
             var posCache = new Dictionary<int, UnityEngine.Vector3>(frame.Vessels.Count);
 
+            // In surface/rover mode project vessel positions through the focused body's inverse
+            // frame so they stay locked to the ground (plan 041).
+            double vTheta = double.NaN;
+            if (_host.Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover && cam != null)
+            {
+                foreach (var b in world.Bodies)
+                    if (b.Id == cam.LodFocusBodyId)
+                    {
+                        vTheta = b.RotationAngleAt(frame.UniversalTime);
+                        break;
+                    }
+            }
+
             for (var i = 0; i < frame.Vessels.Count; i++)
             {
                 var v = frame.Vessels[i];
@@ -77,7 +90,9 @@ namespace Periapsis.UnityIntegration
                 // These two renderers are mutually exclusive twins; they must not diverge.
                 // See docs/plans/known-bugs.md, "Surface render jitter at Factor == 1".
                 t.localPosition = world != null
-                    ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
+                    ? (vTheta != double.NaN
+                        ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache, vTheta)
+                        : DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache))
                     : CameraLocalToDisplay(v.CameraLocalPosition);
                 t.localRotation = Quaternion.LookRotation(
                     SimToUnityDir(v.CameraLocalForward),

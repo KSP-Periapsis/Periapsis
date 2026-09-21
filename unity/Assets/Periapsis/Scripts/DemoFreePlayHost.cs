@@ -1983,8 +1983,18 @@ namespace Periapsis.UnityIntegration
                 : DisplayScale.ResolveOrigin(Periapsis.Sim.Math.Vec3.Zero);
 
             var at = kscAnchor.transform;
-            at.localPosition = DisplayScale.SimToDisplay(padInertial - origin);
-            at.rotation = _kscAnchorBodySpin.rotation * _kscAnchorSurfaceAlign;
+            // In surface/rover mode project through the same body-fixed frame as
+            // DisplayScale.GetBodyDisplayPosition so the KSC stays locked to the
+            // rotating ground (plan 041). NaN → inertial for orbital/map modes.
+            double siteTheta = double.NaN;
+            if (Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover)
+                siteTheta = padBody.RotationAngleAt(Session.UniversalTime);
+            at.localPosition = DisplayScale.SimToDisplay(padInertial - origin, siteTheta);
+            // Derive rotation from the sim's own double θ, not from the Unity body mesh spin.
+            // In surface mode BodyRenderer zeroes Spin's yaw for the body-fixed frame (plan 041),
+            // so reading it would lose the planet's rotation entirely.
+            var spinQuat = Quaternion.Euler(0f, (float)thetaNow, 0f);
+            at.rotation = spinQuat * _kscAnchorSurfaceAlign;
         }
 
         void LateUpdate()

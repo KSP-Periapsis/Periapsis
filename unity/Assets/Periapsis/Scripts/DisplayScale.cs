@@ -59,19 +59,95 @@ namespace Periapsis.UnityIntegration
         {
             if (simOffset.sqrMagnitude < 1e-20f)
                 return Vector3.zero;
-            return simOffset * WorldScale.Factor;
+            return RotateBodyFixedFromVector(simOffset, double.NaN) * WorldScale.Factor;
+        }
+
+        /// <summary>
+        /// Unified coordinate transform: sim-space Vector3 → display-space Vector3,
+        /// with optional pre-rotation through a body-fixed frame.
+        ///
+        /// When <paramref name="thetaRadians"/> is NaN the inertial path (no rotation)
+        /// is used. Otherwise the offset is rotated by R_z(−θ) before float-scale cast,
+        /// so display space co-rotates with the planet. Z-up → Y-up axis swap applied.
+        /// (plan 041).
+        /// </summary>
+        public static Vector3 SimToDisplay(Vector3 simOffset, double thetaRadians)
+        {
+            if (simOffset.sqrMagnitude < 1e-20f)
+                return Vector3.zero;
+            return RotateBodyFixedFromVector(simOffset, thetaRadians) * WorldScale.Factor;
+        }
+
+        /// <summary>
+        /// Internal helper: rotate a Vector3 by R_z(−θ) and return Vector3.
+        /// Used by both SimToDisplay(Vector3) overloads.
+        /// </summary>
+        private static Vector3 RotateBodyFixedFromVector(Vector3 v, double thetaRadians)
+        {
+            if (double.IsNaN(thetaRadians))
+                return v;
+            var c = System.Math.Cos(thetaRadians);
+            var s = System.Math.Sin(thetaRadians);
+            return new Vector3(
+                (float)(v.x * c + v.y * s),
+               -(float)(v.x * s) + (float)(v.y * c),
+                v.z);
         }
 
         /// <summary>
         /// Same as the Vector3 overload but keeps the subtraction in float64
-        /// (orbit lines: parent + relative − origin). Y↔Z swap.
+        /// (orbit lines: parent + relative − origin). Applies optional body-fixed
+        /// pre-rotation via <see cref="RotateBodyFixed"/> before float-scale cast,
+        /// then swaps axes (Z-up sim → Y-up Unity) and scales. When θ is NaN the
+        /// inertial path is used unchanged.
         /// </summary>
         public static Vector3 SimToDisplay(Vec3 simOffset)
         {
+            return SimToDisplay(simOffset, double.NaN);
+        }
+
+        /// <summary>
+        /// Unified coordinate transform: sim-space Vec3 → display-space Vector3,
+        /// with optional pre-rotation through a body-fixed frame.
+        ///
+        /// When <paramref name="thetaRadians"/> is NaN the inertial path (no rotation)
+        /// is used. Otherwise the offset is rotated by R_z(−θ) — the inverse body
+        /// rotation — *before* the float-scale cast, so display space co-rotates with
+        /// the planet. This makes a surface-pinned position constant in float32 and
+        /// eliminates quantization shimmer at Factor == 1 (plan 041).
+        /// Y↔Z swap (Z-up sim → Y-up Unity).
+        /// </summary>
+        public static Vector3 SimToDisplay(Vec3 simOffset, double thetaRadians)
+        {
+            var rotated = RotateBodyFixed(simOffset, thetaRadians);
+            // Z-up sim → Y-up Unity axis swap, scale
             return new Vector3(
-                (float)(simOffset.X * WorldScale.Factor),
-                (float)(simOffset.Z * WorldScale.Factor),
-                (float)(simOffset.Y * WorldScale.Factor));
+                (float)(rotated.X * WorldScale.Factor),
+                (float)(rotated.Z * WorldScale.Factor),
+                (float)(rotated.Y * WorldScale.Factor));
+        }
+
+        /// <summary>
+        /// Rotate a sim-space vector by the body's inverse rotation (R_z(−θ)), returning
+        /// the body-fixed equivalent in double precision. Called with θ from
+        /// <see cref="Sim.Bodies.BodyRecord.RotationAngleAt"/> so the caller supplies one
+        /// authoritative double value per frame. Must happen *before* the float-scale cast
+        /// so display space co-rotates with the planet (plan 041).
+        /// </summary>
+        internal static Vec3 RotateBodyFixed(Vec3 v, double thetaRadians)
+        {
+            if (double.IsNaN(thetaRadians))
+                return v;
+
+            var c = System.Math.Cos(thetaRadians);
+            var s = System.Math.Sin(thetaRadians);
+            // R_z(−θ): X' = X·cos(θ) − Y·sin(θ), Y' = X·sin(θ) + Y·cos(θ)
+            // This is the INVERSE of ToInertial (which applies R_z(+θ)).
+            // Verified identical to BodyFixedFrame.FromInertial(v, thetaRadians).
+            return new Vec3(
+                v.X * c - v.Y * s,
+                 v.X * s + v.Y * c,
+                v.Z);
         }
 
         /// <summary>Interpolated body inertial, or live world position.</summary>
@@ -140,7 +216,41 @@ namespace Periapsis.UnityIntegration
             var relative = bodyPos - effectiveOrigin;
             var result = new Vector3(
                 (float)(relative.X * WorldScale.Factor),
-                (float)(relative.Z * WorldScale.Factor),  // Y↔Z swap (Z-up sim → Y-up Unity)
+                (float)(relative.Z * WorldScale.Factor),
+                (float)(relative.Y * WorldScale.Factor));
+
+            cache[bodyId] = result;
+            return result;
+        }
+
+        /// <summary>
+        /// Body-fixed overload: applies pre-rotation by R_z(−θ) before float-scale cast
+        /// so display space co-rotates with the planet (plan 041). When θ is NaN falls
+        /// back to the standard inertial <see cref="GetBodyDisplayPosition"/> path.
+        /// </summary>
+        public static Vector3 GetBodyDisplayPosition(int bodyId, Sim.World.World world, Vec3 origin,
+            Dictionary<int, Vector3> cache, double thetaRadians)
+        {
+            if (double.IsNaN(thetaRadians))
+                return GetBodyDisplayPosition(bodyId, world, origin, cache);
+
+            if (cache.TryGetValue(bodyId, out var cached))
+                return cached;
+
+            var posSource = InterpolatedPositions ?? world.BodyPositions;
+
+            if (!posSource.TryGetValue(bodyId, out var bodyPos))
+            {
+                cache[bodyId] = Vector3.zero;
+                return Vector3.zero;
+            }
+
+            var effectiveOrigin = (posSource == InterpolatedPositions && InterpolatedOrigin.HasValue)
+                ? InterpolatedOrigin.Value : origin;
+            var relative = RotateBodyFixed(bodyPos - effectiveOrigin, thetaRadians);
+            var result = new Vector3(
+                (float)(relative.X * WorldScale.Factor),
+                (float)(relative.Z * WorldScale.Factor),
                 (float)(relative.Y * WorldScale.Factor));
 
             cache[bodyId] = result;
@@ -239,6 +349,48 @@ namespace Periapsis.UnityIntegration
 
             var effectiveOrigin = InterpolatedOrigin ?? origin;
             var relative = vesselPos - effectiveOrigin;
+            var result = new Vector3(
+                (float)(relative.X * WorldScale.Factor),
+                (float)(relative.Z * WorldScale.Factor),
+                (float)(relative.Y * WorldScale.Factor));
+
+            cache[vesselIndex] = result;
+            return result;
+        }
+
+        /// <summary>
+        /// Body-fixed overload: applies pre-rotation by R_z(−θ) before float-scale cast
+        /// so display space co-rotates with the planet (plan 041). When θ is NaN falls
+        /// back to the standard inertial path.
+        /// </summary>
+        public static Vector3 GetVesselDisplayPosition(int vesselIndex, Sim.World.World world, Vec3 origin,
+            Dictionary<int, Vector3> cache, double thetaRadians)
+        {
+            if (double.IsNaN(thetaRadians))
+                return GetVesselDisplayPosition(vesselIndex, world, origin, cache);
+
+            if (cache.TryGetValue(vesselIndex, out var cached))
+                return cached;
+
+            Vec3 vesselPos;
+            if (InterpolatedVesselPositions != null &&
+                InterpolatedVesselPositions.TryGetValue(vesselIndex, out var interpPos))
+            {
+                vesselPos = interpPos;
+            }
+            else if (world != null && vesselIndex >= 0 && vesselIndex < world.Vessels.Count)
+            {
+                vesselPos = Sim.Presentation.SimPresentationAdapter.VesselInertialPosition(
+                    world, world.Vessels[vesselIndex].Vessel);
+            }
+            else
+            {
+                cache[vesselIndex] = Vector3.zero;
+                return Vector3.zero;
+            }
+
+            var effectiveOrigin = InterpolatedOrigin ?? origin;
+            var relative = RotateBodyFixed(vesselPos - effectiveOrigin, thetaRadians);
             var result = new Vector3(
                 (float)(relative.X * WorldScale.Factor),
                 (float)(relative.Z * WorldScale.Factor),

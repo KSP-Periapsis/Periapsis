@@ -192,3 +192,104 @@ The pattern worth internalising: defects 1–5 were each real and each fixed, ye
 black, because they were stacked in one path and defect 6 was a silent 3× scale error hiding behind
 correct direction, correct orientation and correct origin. **Measure before the second fix**, not
 after the fifth.
+
+---
+
+## 7. Body-fixed display frame (plan 041)
+
+When `EffectiveViewMode` resolves to `Surface` or `Rover`, all position projection through
+`DisplayScale` uses a **body-fixed display frame** instead of inertial. This is what stops the
+ground from shimmering under a landed craft at `Factor == 1`.
+
+### How it works
+
+Every `(simOffset)` that passes through `DisplayScale` gets pre-rotated by `RotateBodyFixed(offset, θ)`
+— which applies R_z(−θ), the inverse of the focused body's rotation — **before** the float-scale
+cast. The result: display space co-rotates with the planet, so a surface-pinned position projects to
+a constant `−P × Factor` whose float32 value never changes over time. Static quantization (≈6 cm
+at magnitude 600 000) is invisible; time-varying quantization is not.
+
+### Gate
+
+Rotations are gated on `_host.Session.EffectiveViewMode`:
+
+| Mode | Frame used | Visible entities |
+|---|---|---|
+| Surface / Rover | Body-fixed (R_z(−θ)) | Craft, ground mesh, runway, KSC site |
+| Orbit / Docking / Auto→Orbit | Inertial (no rotation, θ = NaN) | Bodies, orbit lines, Pe/Ap, nodes |
+| Map | Inertial | Same as orbit + all moons |
+
+Transition between modes has hysteresis boundary (consistent with LOD/space-line gating); no
+visible snap while climbing out.
+
+### Call sites using θ-overload
+
+All pass `NaN` when inactive (inertial fallback is unchanged):
+
+- `DisplayScale.GetBodyDisplayPosition(id, world, origin, cache, thetaRadians)`
+- `DisplayScale.GetVesselDisplayPosition(index, world, origin, cache, thetaRadians)`
+- `DisplayScale.SimToDisplay(Vec3 offset, thetaRadians)`
+- `DisplayScale.SimToDisplay(Vector3 offset, thetaRadians)`
+
+Where θ comes from: `BodyRecord.RotationAngleAt(frame.UniversalTime)` in double precision.
+
+### θ precision requirement
+
+**Must be double.** If stored as `float`, at UT ≈ 1e6 s the ULP is ~2e-5 rad ≈ **12 m of arc**
+at 600 km radius — worse than the original 6 cm jitter. Plan 041 widens `RenderBodySnapshot.RotationAngle`
+from `float` to `double` and removes the `(float)` cast in `SimPresentationAdapter.Capture`.
+
+### Spin coordination
+
+In surface mode, `BodyRenderer.UpdateBody` zeroes `Spin.localEulerAngles.y` so the mesh doesn't
+fight the display frame. Scale carrier and parent hierarchy remain intact — only Y rotation is zeroed.
+
+The KSC anchor rotation (`DemoFreePlayHost.RefreshKscAnchorPlacement`) no longer reads from
+`_kscAnchorBodySpin.rotation`; it derives its quaternion directly from the sim's double θ.
+
+### Known non-changes (by design)
+
+- **OrbitLineRenderer**: orbits are suppressed in surface/rover mode by the LOD tier gate, so
+  the SimToDisplay calls inside it don't execute during surface view. They still use the inertial
+  path — correct for map/orbit mode. When transitioning through the space line into orbital view,
+  bodies switch from body-fixed back to inertial simultaneously.
+- **ManoeuvreNodeInteraction**: screen-space picking uses the same SimToDisplay path as the ghost
+  line it picks against. Consistency is maintained because both live in the same rendering regime.
+
+### Diagnosis: KSC site drifting (sink-into-ground bug)
+
+After initial implementation of the body-fixed frame, the KSC anchor was observed slowly sinking
+into the ground (~2.9 m/frame). This was not quantization jitter — it was systematic drift caused
+by a **frame mismatch**: the KSC position projection used the inertial path (`SimToDisplay(..., NaN)`)
+while all nearby objects (bodies, vessels) used the body-fixed projection.
+
+**Mathematical proof.** The display positions of two points A and B relative to each other are
+`display(A) − display(B)`. If A is body-fixed but B is inertial, this difference rotates with
+the planet at `≈ ω × R ≈ 175 m/s × Factor`, causing visible drift. Only when *both* use the same
+frame does the difference become constant:
+
+```
+// Both body-fixed:
+((−ToInertial(P_body, θ)) × F) − ((−ToInertial(P_ksc, θ)) × F)
+= −(P_body − P_ksc)_bodyFixed × F = CONSTANT
+```
+
+The fix: route `RefreshKscAnchorPlacement`'s `SimToDisplay` call through the body-fixed frame
+in surface/rover mode (non-NaN theta), matching every other near-surface object.
+
+**Lesson:** when introducing a display-frame transformation, *every* caller on the relevant side
+of the camera must participate. Leaving one outlier on the old frame causes it to decouple from
+everything else by exactly the frame rotation rate.
+
+### Rotation convention detail
+
+`BodyFixedFrame.ToInertial(bodyFixed, θ)` applies R_z(+θ): converts from body-fixed to inertial.
+```
+X' = X·cos(θ) + Y·sin(θ),    Y' = −X·sin(θ) + Y·cos(θ)    [R_z(+θ)]
+```
+`DisplayScale.RotateBodyFixed(v, θ)` applies R_z(−θ): the inverse — converts display-space vectors
+back to body-fixed so they stay constant when pinned to rotating surface.
+```
+X' = X·cos(θ) − Y·sin(θ),    Y' = X·sin(θ) + Y·cos(θ)     [R_z(−θ)]
+```
+These are verified inverses: `FromInertial(vec, θ) == ToInertial(vec, −θ)`. Confirmed by unit tests showing round-trip within 0.01 m at large UT. **Sign trap:** R_z(+θ) and R_z(−θ) differ only in the sign of every `s` term. An implementation that accidentally uses R_z(+θ) for the inverse causes objects to rotate opposite to the planet's spin (KSC rotating west while ground rotates east, landed vessel sinking into runway). Always verify against `BodyFixedFrame.FromInertial`.

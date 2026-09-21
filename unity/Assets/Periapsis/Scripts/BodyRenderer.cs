@@ -42,6 +42,7 @@ namespace Periapsis.UnityIntegration
         private Light _sunLight;
         private readonly Dictionary<int, BodyDisplay> _bodies = new();
         private bool _catalogInitialized;
+        private bool _surfaceMode;
 
         [Header("LOD")]
         [Tooltip("Camera distance multiplier for the close/SOI boundary (× body display radius).")]
@@ -553,6 +554,9 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
+            // Surface/rover mode gates body-fixed projection (plan 041).
+            _surfaceMode = _host.Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover;
+
             var world = _host.Session.World;
             var origin = frame.CameraOriginInertial;
             var displayPositions = new Dictionary<int, Vector3>();
@@ -599,8 +603,22 @@ namespace Periapsis.UnityIntegration
                 // Classify this body's role relative to the focused body.
                 var isMoonOfFocused = focusBodyId >= 0 && body.Id != focusBodyId && IsMoonOf(body.Id, focusBodyId, world);
 
-                var displayPos = DisplayScale.GetBodyDisplayPosition(
-                    body.Id, world, origin, displayPositions);
+                // In surface/rover mode project through the focused body's inverse
+                // rotation so display space co-rotates with the planet (plan 041).
+                double thetaRadians = double.NaN;
+                if (_surfaceMode && focusBodyId >= 0)
+                {
+                    foreach (var b in world.Bodies)
+                        if (b.Id == focusBodyId)
+                        {
+                            thetaRadians = b.RotationAngleAt(frame.UniversalTime);
+                            break;
+                        }
+                }
+
+                var displayPos = thetaRadians != double.NaN
+                    ? DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions, thetaRadians)
+                    : DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions);
 
                 UpdateBody(display, body, displayPos, tier, isMoonOfFocused, cameraDistance, bodyStats);
             }
@@ -1020,7 +1038,10 @@ namespace Periapsis.UnityIntegration
 
                 var visual = display.Spin != null ? display.Spin : go.transform;
                 visual.localScale = Vector3.one * exaggeratedRadius * 2f;
-                visual.localRotation = Quaternion.Euler(0, body.RotationAngle * Mathf.Rad2Deg, 0);
+                // In surface/rover mode the display frame carries the planet's spin.
+                // Zero Spin's yaw so it doesn't fight the body-fixed projection (plan 041).
+                float spinY = _surfaceMode ? 0f : (float)(body.RotationAngle * Mathf.Rad2Deg);
+                visual.localRotation = Quaternion.Euler(0, spinY, 0);
 
                 // Set _LodBlend: 0 = fully textured, 1 = fully flat.
                 // Blend starts at trueRadius and completes at 2 × trueRadius.

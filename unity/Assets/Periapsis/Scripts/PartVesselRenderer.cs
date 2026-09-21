@@ -1373,8 +1373,25 @@ namespace Periapsis.UnityIntegration
             // craft-focus origin yields a near-zero, fully precise result. A landed craft's sim
             // position is pinned in the BODY-FIXED frame and converted to inertial, so it already
             // co-rotates with the terrain — nothing is lost by dropping the body-transform path.
+            //
+            // In surface/rover mode additionally rotate through the focused body's inverse
+            // frame so the display-space vessel position stays constant alongside the ground
+            // (plan 041). NaN → inertial path unchanged.
+            double vesselTheta = double.NaN;
+            if (_host.Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover)
+            {
+                var focusCam = GetComponent<SolarSystemCamera>();
+                foreach (var b in (world?.Bodies ?? System.Array.Empty<Sim.Bodies.BodyRecord>()))
+                    if (b.Id == focusCam.LodFocusBodyId)
+                    {
+                        vesselTheta = b.RotationAngleAt(_host.LastFrame.UniversalTime);
+                        break;
+                    }
+            }
             t.localPosition = world != null
-                ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
+                ? (vesselTheta != double.NaN
+                    ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache, vesselTheta)
+                    : DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache))
                 : CameraLocalToDisplay(vessel.CameraLocalPosition);
             t.localRotation = Quaternion.LookRotation(
                 SimToUnityDir(vessel.CameraLocalForward),
