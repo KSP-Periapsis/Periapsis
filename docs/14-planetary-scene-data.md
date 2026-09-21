@@ -1,6 +1,17 @@
 # Scene Data and Planetary Textures — Unity `SerializedFile` Format
 
-**Status:** draft 15 — **new in draft 15: §7.19.9 decodes `SkinnedMeshRenderer`'s own tail** (`m_Mesh`, bones,
+**Status:** draft 16 — **new in draft 16: §7.20 decodes `AudioClip` (`classId 83`)** and its `uint64`
+streamed-resource pointer — the audio counterpart to §7.3/§7.4's `Texture2D`/`StreamingInfo` pair, with the
+FSB5 bank the pointer lands in specified in `08` §2.2. Validated on all **187** clips at zero anomalies
+against five oracles: exact byte consumption as a single slop bucket at 0 (**187 of 187**); the pointer
+landing precisely on an `FSB5` signature (**187 of 187**); **cross-description agreement between two
+unrelated files** — frequency, channels and duration as stored in the `SerializedFile` against the same
+three reconstructed from a packed bitfield in the FSB5 sample header, **187 of 187** each, duration to
+within 1.02 × 10⁻⁵ s; bank self-tiling (**187 of 187**); and **complete blob coverage — 0 unclaimed and 0
+overlapping bytes across all six `.resource` blobs, 190,382,560 bytes**, confirming the one-bank-per-clip
+hypothesis outright. The real codec split is **114 PCM16 / 73 Vorbis**, and §7.20.6 corrects a preliminary
+reading in place that found two `.resource` blobs where there are six.
+**Draft 15: §7.19.9 decodes `SkinnedMeshRenderer`'s own tail** (`m_Mesh`, bones,
 blend shapes, bounds), closing the gap `036c-facility-catalogue.md` named for its 12 facility skinned meshes —
 **8,507 of 8,507** parse at zero slop, `m_Mesh` reaches a real `Mesh` on **8,507 of 8,507**, every `m_Bones`/
 `m_RootBone` entry (28,861 + 8,507) resolves to a `Transform`.
@@ -2446,6 +2457,202 @@ dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtailhex share
 descendant cohort (the same scene-root walk `rendererksc` uses) and lists each of the 12 skinned nodes with
 its bone count and resolved mesh name. `skinnedtailhex` dumps one object's raw bytes with both the shared
 `Renderer` prefix and this tail's parse overlaid, for inspecting a disagreement by hand.
+
+---
+
+## 7.20 `AudioClip` field layout and its streamed-resource pointer **[C for the field positions, widths and the pointer; [P] as marked for three invariant flag bytes]**
+
+`AudioClip` is `classId 83`. This section establishes the object's own layout and the pointer it carries into
+the `.resource` blobs; **the container those bytes land in — FMOD's FSB5 bank — is specified in `08` §2.2**,
+and the two were derived together because each is the other's oracle. Nothing here decodes audio.
+
+This is §7.3/§7.4's pattern in a new setting: a fixed field block, then a streamed-resource pointer
+(`source`, `offset`, `size`) into a sibling payload file, validated by resolving the pointer and checking what
+it lands on. **The one thing that does not carry over is the width.** `Texture2D`'s `StreamingInfo` at this
+Unity version stores `offset` and `size` as `uint32` (§7.3, and the comment there is explicit about it);
+`AudioClip`'s `StreamedResource` stores both as **`uint64`**. Assuming the texture widths here shifts
+`m_CompressionFormat` by eight bytes and leaves a slop of 8 on every object.
+
+**Provenance.** Same category as §7.3/§7.19: the field *order* began as the public, independently-produced
+description of Unity's own engine class (AssetStudio, MIT) and FMOD's published codec enum — third-party
+descriptions of third-party formats, not the original game's code. Every number below is this corpus's.
+
+### 7.20.1 Layout **[C]**
+
+Offsets are from the end of `m_Name`; "align" means advance to the next 4-byte boundary relative to the
+object's own start (`dataOffset + byteOffset`, §5).
+
+```
+     string   m_Name                 -- aligned string (§2); NamedObject's first field (§7)
++0   int32    m_LoadType             -- 0 / 1 / 2 observed
++4   int32    m_Channels
++8   int32    m_Frequency
++12  int32    m_BitsPerSample
++16  float32  m_Length               -- seconds
++20  byte     m_IsTrackerFormat      -- [P], see §7.20.5
+     align                           -- 3 bytes
++24  int32    m_SubsoundIndex        -- [P], see §7.20.5
++28  byte     m_PreloadAudioData
++29  byte     m_LoadInBackground     -- [P], see §7.20.5
++30  byte     m_Legacy3D
+     align                           -- 1 byte
+         StreamedResource m_Resource:
++32    string   m_Source             -- aligned string; the `.resource` blob's file name
+       uint64   m_Offset             -- NOT uint32; contrast §7.3
+       uint64   m_Size
+     int32    m_CompressionFormat    -- 0 or 1; see §7.20.4
+```
+
+### 7.20.2 Oracle three — exact byte consumption **[C]**
+
+| Check, all 39 files | Result |
+|---|---|
+| `AudioClip` objects found | **187** |
+| Parsing without a structural decode error | **187 of 187** |
+| `objEnd − parseEnd` slop histogram | **a single bucket at 0, 187 of 187** — no tolerance |
+
+The same standard §7.19.4 and `20` §2 hold to. The test is sharp because the object ends immediately after a
+variable-length string followed by 20 fixed bytes: a wrong width anywhere before `m_Source` would decode its
+length prefix as something implausible, and a wrong width after it would miss the end by that amount on every
+object at once.
+
+### 7.20.3 Oracle two — the resource pointer lands exactly on a bank **[C]**
+
+§7.4's check, in a new setting. Resolve `m_Source` against the directory the `.assets` file lives in, then
+require that `m_Offset` land on an `FSB5` signature and that `m_Offset + m_Size` lie inside the blob.
+
+| Check | Result |
+|---|---|
+| Clips with a non-empty `m_Source` | **187 of 187** — every clip is streamed; none is inline |
+| Referenced blob exists at the resolved path | **187 of 187** |
+| `offset + size` within the blob's on-disk length | **187 of 187** |
+| `offset` lands **exactly** on the four ASCII bytes `FSB5` | **187 of 187** |
+
+The last row is the one that matters. A magic that four arbitrary bytes satisfy with probability 2^-32 landing
+on all 187 pointers is not a plausibility check, it is the `05`-style oracle this section rests on, and it
+also rules out any off-by-one or wrong-width reading of the `uint64` pair: an eight-byte shift would have
+produced a wildly out-of-range offset, and a four-byte shift a misaligned one.
+
+`m_Source` is never a `.resS` file and never empty — audio and textures use disjoint payload containers in
+this corpus (**187 of 187** `.resource`, against §7.18.5's **178 of 178** `.resS` for the facility textures).
+
+### 7.20.4 Oracle one — two unrelated files describing the same clip, and they agree **[C]**
+
+This is the strongest result in the section, because the two descriptions are written in different files, in
+different formats, by different tools, and no single-parse error can make them agree. The `SerializedFile`
+stores the clip's channels, frequency and duration; the FSB5 sample header (`08` §2.2.2) stores channel count,
+a frequency index and a sample count, independently.
+
+| Check, all 187 clips | Result |
+|---|---|
+| `m_Frequency` == the bank sample's frequency | **187 of 187** |
+| `m_Channels` == the bank sample's channel count | **187 of 187** |
+| `m_Length` == bank `numSamples / frequency` | **187 of 187**, max abs. difference **1.02 × 10⁻⁵ s** |
+| `m_CompressionFormat` consistent with the bank's codec `mode` | **187 of 187** |
+
+The duration row is worth reading twice: `m_Length` is a `float32` in one file and is *not stored at all* in
+the other — it is reconstructed from a 30-bit sample count and a 4-bit frequency index packed into a 64-bit
+bitfield in a different file — and the two match to within `float32` resolution on every clip. That
+simultaneously confirms this section's field offsets and `08` §2.2.2's bit positions.
+
+The last row fixes the enum: **`m_CompressionFormat = 0` ⇔ FSB5 `mode 2` (PCM16)** on 114, and
+**`m_CompressionFormat = 1` ⇔ `mode 15` (Vorbis)** on 73, with no cross-pairing. `[C]` for these two values;
+Unity's `AudioCompressionFormat` enum has more members and this corpus exercises only these two, so a loader
+must not assume the mapping is exhaustive.
+
+### 7.20.5 The `20` §8 hazard, measured rather than assumed away
+
+`20` §8 records a layout that consumed bytes exactly on 2,155 of 2,156 objects and was still wrong by 20
+bytes, because the region it got wrong was all zeros. §7.19.4 checks for that shape deliberately and so does
+this section. The 12 bytes from `m_IsTrackerFormat` to the alignment before `m_Resource` are the candidate:
+
+| Byte, relative to `m_IsTrackerFormat` | Non-zero on |
+|---|---|
+| +0 (`m_IsTrackerFormat`), +1…+3 (pad) | **0 of 187** |
+| +4…+7 (`m_SubsoundIndex`) | **0 of 187** |
+| +8 (`m_PreloadAudioData`) | **187 of 187** |
+| +9 (`m_LoadInBackground`) | **0 of 187** |
+| +10 (`m_Legacy3D`) | **121 of 187** |
+| +11 (pad) | **0 of 187** |
+
+**What this proves:** the run is exactly 12 bytes wide, because §7.20.2's single slop bucket at 0 would fail
+otherwise, and two byte positions inside it carry content that varies or is set.
+
+**What it does not prove**, stated plainly rather than glossed: ten of the twelve bytes are zero on every
+object in the corpus. Any permutation of `m_IsTrackerFormat`, `m_SubsoundIndex` and `m_LoadInBackground`
+among the zero positions is undetectable here, and so is a different split of those ten bytes into fields.
+Hence `[P]` on those three names in §7.20.1 while the widths and the total stay `[C]`. `m_PreloadAudioData`
+and `m_Legacy3D` are content-proved. A loader may safely skip the run as 12 bytes; it may not safely assert
+which zero byte is which. Settling it needs an object where one of them is set — this corpus has none — or a
+behavioural observation (`11`).
+
+The two further invariants, `m_BitsPerSample = 16` on **187 of 187** and `m_IsTrackerFormat = false` on
+**187 of 187**, are recorded as measurements, not promoted, per `05` §6.
+
+### 7.20.6 Field distributions **[C]**
+
+| Field | Distribution, 187 clips |
+|---|---|
+| `m_LoadType` | `1` ×151, `2` ×30, `0` ×6 |
+| `m_Channels` | `2` ×149, `1` ×38 |
+| `m_Frequency` | `44100` ×101, `48000` ×70, `11000` ×13, `11025` ×2, `22050` ×1 |
+| `m_BitsPerSample` | `16` ×187 |
+| `m_CompressionFormat` | `0` ×114, `1` ×73 |
+| `m_Legacy3D` | `true` ×121, `false` ×66 |
+| `m_Length` | 0.031 s … 341.333 s; 5,662.5 s of audio in total |
+| `m_Resource.m_Size` | 736 … 7,897,888 bytes; **190,382,560** bytes in total |
+
+Which files hold clips, and which blob each points at — the two columns correspond one to one, so **an
+`.assets` file's clips always stream to that file's own `.resource` sibling**, 187 of 187:
+
+| `.assets` file | Clips | Blob |
+|---|---|---|
+| `sharedassets0.assets` | 108 | `sharedassets0.resource` |
+| `sharedassets9.assets` | 57 | `sharedassets9.resource` |
+| `sharedassets5.assets` | 9 | `sharedassets5.resource` |
+| `sharedassets6.assets` | 5 | `sharedassets6.resource` |
+| `resources.assets` | 4 | `resources.resource` |
+| `sharedassets7.assets` | 4 | `sharedassets7.resource` |
+
+**A correction to a preliminary reading, recorded per `04` §5.** A first pass at this work looked for
+`.resource` files and found **two** (`resources.resource` and `sharedassets0.resource`), on the strength of
+their size. There are **six**, and the four that were missed between them hold 75 of the 187 clips —
+including all 57 in `sharedassets9.assets`, which is the ground-facility container `17` works in. The failure
+mode is worth naming because it is cheap to repeat: the two blobs were found by *noticing large files in a
+directory listing*, not by enumerating what the objects actually point at. Walking the pointers finds all six
+with no judgement call involved, and is what §7.20.3's denominator is built from.
+
+### 7.20.7 What this section does not cover
+
+- **Decoding audio.** Out of scope by design: `08` §2.2 identifies the codec and reads the metadata, and
+  stops. Vorbis in an FSB5 bank does not carry standard Vorbis setup headers, which is a separate and much
+  larger problem (`08` §2.2.6).
+- **`m_LoadType`'s three values.** Unity's `AudioClipLoadType` enum, `[P]` by the same provenance as the class
+  IDs in §4; nothing in this corpus distinguishes them structurally, and the split (151/30/6) is an authoring
+  choice. A behavioural question (`11`), not a data one.
+- **The three `[P]` zero-byte names**, §7.20.5.
+- **Whether any `AudioClip` can be inline rather than streamed.** 0 of 187 here, so the inline branch is
+  untested; `Texture2D` has both branches (§7.3) and a loader should assume `AudioClip` can too.
+
+### 7.20.8 Tooling
+
+`assetprobe` modes `audioclip`, `audiores`, `audioone`, `audioscan` (`format-docs/assetprobe/AudioClip.cs`):
+
+```
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioclip
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audiores [list]
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioone <name-substring>
+dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioscan <blob-file-name>
+```
+
+`audioclip` runs layer one alone — the slop histogram, every field distribution, and §7.20.5's zero-region
+census. `audiores` resolves every pointer, parses the bank behind it and runs all five oracles including the
+blob-coverage tiling. `audioone` prints one clip's fields beside its bank's header fields. `audioscan` is the
+independent magic census `08` §2.2.5 cross-checks against.
+
+**The tool prints statistics and clip names only.** It writes no audio to disk and prints no sample value, per
+`CLAUDE.md`'s rule 6 — a decoded clip is redistributable game content in a way a byte count is not, and this
+is the point in the project where that distinction is easiest to lose.
 
 ---
 
