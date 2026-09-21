@@ -58,6 +58,27 @@ The first launch is slow: textures, models and part definitions are converted an
 launches read the cache and start quickly. The loading screen tells you which kind of run you are
 getting, and why.
 
+### Git hooks (one-time, per clone)
+
+The repo ships version-controlled hooks under `.githooks/`. Enable them once after cloning:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+They enforce the two rules that prose alone has already failed to enforce:
+
+- **`pre-commit`** refuses a direct commit on `main`. Work happens on a feature branch;
+  `git merge --squash` onto `main` is detected and allowed.
+- **`pre-push`** refuses a force-push to, or deletion of, `main`.
+
+Escape hatches exist for genuine edge cases and are documented in the hook files themselves
+(`PERIAPSIS_ALLOW_MAIN_COMMIT=1`, `PERIAPSIS_ALLOW_MAIN_REWRITE=1`). Do not use `--no-verify` — if a
+hook is wrong, fix the hook.
+
+Hooks live in `.git/hooks` by default, which is *not* version-controlled, so without the config line
+above they silently do nothing on a fresh clone.
+
 ### Where files are written
 
 Periapsis never writes to your game install. Derived data goes to a cache folder outside the

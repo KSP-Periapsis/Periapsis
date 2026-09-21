@@ -9,6 +9,16 @@ file is rules and workflow, not setup.
 
 - **Always work on a feature branch, never on `main`.** Create the branch before any edit — plan
   docs, code, config, anything. No exceptions. `main` is always clean and merge-ready.
+  **Before any `git commit`, run `git branch --show-current` and report the result.** If it prints
+  `main`, stop and create the branch first — do not commit and fix it up afterwards. This is a
+  procedure, not a preference: the rule above was already violated once by an agent committing fixes
+  straight to `main`, which cost a second 039 branch to untangle. Prose did not prevent it, so
+  `.githooks/pre-commit` now blocks it mechanically (enable with `git config core.hooksPath
+  .githooks`; see `README.md` → "Git hooks").
+- **Never use `--no-verify`, and never delete or edit a hook to get a commit through.** The hooks
+  encode rules that were learned the hard way. If a hook is blocking something legitimate, fix the
+  hook (or use its documented `PERIAPSIS_ALLOW_*` override) in a visible commit — do not route
+  around it. `.githooks/pre-push` likewise blocks force-pushing or deleting `main`.
 - Never modify anything under `Kerbal Space Program/` (the reference install). Read-only corpus.
 - Never redistribute game content — no texture, icon, or asset in any commit or release artifact.
 - `sim/` has **zero references to `UnityEngine`** (ADR-002). Presentation-only in `unity/`.

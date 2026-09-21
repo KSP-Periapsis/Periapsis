@@ -1,0 +1,70 @@
+#!/bin/sh
+# Refuse direct commits on main.
+#
+# The project rule (AGENTS.md, first hard rule) is that all work happens on a
+# feature branch. That rule is prose, and prose has already been violated once:
+# an agent committed fixes straight to main, which cost a second 039 branch to
+# untangle. This hook is the mechanical version of the rule — it fails at the
+# moment of the mistake, instead of after the history exists and has to be
+# cleaned up.
+#
+# Deliberately ALLOWED on main:
+#   - a squash merge  (git merge --squash writes .git/SQUASH_MSG)
+#   - a real merge    (git merge writes .git/MERGE_MSG)
+# Those are how finished work legitimately lands on main. Everything else blocks.
+#
+# Override for genuine edge cases (an unborn branch's first commit, an --amend
+# immediately after a merge):
+#
+#   PERIAPSIS_ALLOW_MAIN_COMMIT=1 git commit ...
+#
+# Do NOT bypass with --no-verify. If the hook is wrong, fix the hook.
+
+# No `set -e`: a failing test inside an && list would abort the hook with a
+# non-zero status and silently block every commit.
+
+if [ "${PERIAPSIS_ALLOW_MAIN_COMMIT:-0}" = "1" ]; then
+    exit 0
+fi
+
+branch=$(git symbolic-ref --short -q HEAD)
+
+# Detached HEAD is a deliberate state (bisect, worktree inspection), not the
+# accident this hook guards against.
+if [ -z "$branch" ]; then
+    exit 0
+fi
+
+if [ "$branch" != "main" ]; then
+    exit 0
+fi
+
+gitdir=$(git rev-parse --absolute-git-dir)
+
+# The legitimate paths onto main.
+if [ -f "$gitdir/SQUASH_MSG" ]; then
+    exit 0
+fi
+if [ -f "$gitdir/MERGE_MSG" ]; then
+    exit 0
+fi
+
+cat >&2 <<'MESSAGE'
+pre-commit: refusing to commit directly on main.
+
+All work happens on a feature branch (AGENTS.md, first hard rule). Create one
+and commit there:
+
+    git switch -c <slug>-<short-description>
+
+If you are merging finished work onto main, use `git merge --squash <branch>` —
+that is allowed, and this hook detects it via .git/SQUASH_MSG.
+
+For a genuine edge case (unborn branch, amend right after a merge):
+
+    PERIAPSIS_ALLOW_MAIN_COMMIT=1 git commit ...
+
+Nothing has been committed. Your changes are still staged.
+MESSAGE
+
+exit 1

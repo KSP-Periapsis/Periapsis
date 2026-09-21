@@ -5,3 +5,7 @@
 *.md text
 *.json text
 *.txt text
+
+# Shell hooks must keep LF: a CRLF pre-commit fails with
+# "/bin/sh^M: bad interpreter" on every non-Windows checkout.
+.githooks/* text eol=lf
