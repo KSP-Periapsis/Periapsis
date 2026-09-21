@@ -68,3 +68,6 @@ unity/Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF - Fallb
 
 # Agent tooling scratch (Qwen/opencode session state & cwd scratch) - never part of the project
 .qwen/
+opencode.json
+Modelfile
+*.modelfile

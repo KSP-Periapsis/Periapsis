@@ -268,7 +268,9 @@ namespace Periapsis.UnityIntegration
             }
 
             Debug.Log($"[Periapsis] Loading craft: {craftPath}");
-            _host.SpawnVesselFromPath(craftPath);
+            // Always the pad: this picker only opens from OnPadClicked (the pad marker), so it
+            // must launch to the pad regardless of WorldState.LastLaunchSite.
+            _host.SpawnVesselFromPath(craftPath, Periapsis.UnityIntegration.LaunchSite.Pad);
         }
 
         /// <summary>Build the runtime Canvas and panel if not already built.</summary>

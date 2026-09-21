@@ -176,8 +176,15 @@ namespace Periapsis.UnityIntegration
 
         private void OnReturnToAssemblyBuilding()
         {
-            Debug.Log("[Periapsis] Revert to VAB (loads last autosave)");
-            SceneManager.LoadScene("VesselEditorVAB");
+            // Was hardcoded to VesselEditorVAB regardless of which building this flight actually
+            // launched from — a craft launched out of the SPH landed back in the VAB. See
+            // WorldState.LastLaunchSite (added for the same reason RevertToPad needed it).
+            var scene = WorldState.LastLaunchSite == LaunchSite.Runway
+                ? "VesselEditorSPH"
+                : "VesselEditorVAB";
+            Debug.Log($"[Periapsis] Revert to {(scene == "VesselEditorSPH" ? "SPH" : "VAB")} "
+                     + "(loads last autosave)");
+            SceneManager.LoadScene(scene);
         }
 
         private void OnRevertToPad()

@@ -733,8 +733,12 @@ namespace Periapsis.UnityIntegration
             var meshData = Periapsis.Data.Geometry.Quadsphere.Generate(
                 subdivisions,
                 baseRadius: 0.5,
+                // Render elevation, not contact elevation: under a levelled site the drawn
+                // ground is sunk clear of the aprons (BodyElevationSampler.SiteFlatten's
+                // RenderDropMetres). Using the contact value here is what drew the terrain through
+                // the buildings; using it for contact is what buried craft in the runway.
                 elevationMetresSampler: (lat, lon) =>
-                    sampler.TryGetElevationMetres(body.Id, lat, lon, out var elevation) ? elevation : 0.0,
+                    sampler.TryGetRenderElevationMetres(body.Id, lat, lon, out var elevation) ? elevation : 0.0,
                 trueBodyRadiusMetres: body.RadiusMetres,
                 displacementScale: heightDisplacementExaggeration);
 
@@ -1310,6 +1314,14 @@ namespace Periapsis.UnityIntegration
             Decal
         }
 
+        /// <summary>
+        /// What fraction of a patch's z-fighting bias survives inside a levelled site. Small enough
+        /// that the whole ring stack (1.5 / 3 / 5 m becomes 7.5 / 15 / 25 cm) stays under the
+        /// site's own <c>RenderDropMetres</c> and so below the aprons, large enough to keep the
+        /// rings ordered and clear of float32 noise at a 600 km radius (~6 cm).
+        /// </summary>
+        private const double SiteBiasFraction = 0.05;
+
         private bool EnsurePatch(
             BodyDisplay display,
             PatchKind kind,
@@ -1341,12 +1353,35 @@ namespace Periapsis.UnityIntegration
             if (go != null && bakedKey == key)
                 return false;
 
+            // The outward bias is folded into the elevation lambda rather than passed to
+            // SurfacePatch as a flat offset, so it can be tapered per vertex where a levelled site
+            // governs the ground. Arithmetically the two are the same thing — SurfacePatch adds
+            // outwardBiasMetres straight onto the elevation — so this changes nothing over natural
+            // terrain.
+            //
+            // It has to taper because the bias is large: 1.5 m regional, 3 m detail, 5 m decal,
+            // chosen to separate LOD rings that are hundreds of metres apart in resolution. Over
+            // the space centre the ground is a levelled plane that the aprons sit flush on, and 5 m
+            // of bias put the drawn terrain five metres ABOVE the runway — ground visible through
+            // the middle of the strip, and a craft correctly resting on the contact plane buried
+            // to its wings. The rings still need separating from each other inside the site, just
+            // not by metres: SiteBiasFraction keeps their order at a scale the site's own
+            // RenderDropMetres can hide.
             var data = SurfacePatch.Generate(
                 lat, lon, halfExtent, quads, radius,
-                (la, lo) => sampler.TryGetElevationMetres(body.Id, la, lo, out var e) ? e : 0.0,
+                // Render elevation — see TryGenerateQuadsphereMesh. The close patch is the one
+                // actually visible at the space centre, so a mismatch here shows immediately.
+                (la, lo) =>
+                {
+                    if (!sampler.TryGetRenderElevationMetres(body.Id, la, lo, out var e))
+                        return 0.0;
+                    var site = sampler.SiteInfluence(body.Id, la, lo);
+                    var scale = SiteBiasFraction + (1.0 - SiteBiasFraction) * (1.0 - site);
+                    return e + biasMetres * scale;
+                },
                 baseRadius: 0.5,
                 displacementScale: heightDisplacementExaggeration,
-                outwardBiasMetres: biasMetres);
+                outwardBiasMetres: 0.0);
 
             var mesh = QuadsphereMeshBuilder.Build(data);
             if (mesh == null)

@@ -14,6 +14,196 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — [verified]
+
+**Own feature, deliberately deferred out of 039.** 039's subject is rover driving, which works; this
+is a rendering-architecture problem that predates it and outlives it. Pick it up as its own plan
+(next free number) rather than reopening 039.
+
+**Symptom.** With a single part parked on the runway in flight view, the craft and the ground
+visibly shake. Not a physics bug — the sim is stable. Confirmed by measurement, not inspection:
+a 90-frame recorder over the live scene, `Factor` pinned at 1 throughout.
+
+**Two independent mechanisms, both float32 precision at ~600,000 display units.**
+
+At `Factor == 1` the home body's mesh centre sits one body radius — measured **600,118** display
+units — from the scene origin, because the camera origin is a craft standing on that surface.
+float32 ULP at 600,118 is **0.0625 m**. Every measured jitter amplitude is exactly 1–2 of those
+quanta, which is what identifies this as quantization rather than drift:
+
+| Quantity | Measured range | In ULPs |
+|---|---|---|
+| vessel absolute position | 0.0699 | 1 |
+| vessel ↔ space-centre site | 0.125 | 2 |
+| vessel ↔ runway | 0.0625 | 1 |
+
+1. **Placing surface objects through the body transform.** `BodyRenderer.TryPlaceOnBody` runs
+   `BodyFixedToMeshLocal` → `TransformPoint` → `InverseTransformPoint`. The first of those casts a
+   ~600,000 **metre** body-fixed vector to float32 as its opening operation; the other two run at
+   the same magnitude. The space-centre site was worse: parented under the body mesh, its small
+   world position (~1,394) is produced by *cancelling* two ~600,000-magnitude float32 vectors, so
+   it inherited the full 6.25 cm quantum despite its own tiny magnitude.
+
+2. **A lossy Kepler round-trip feeding the display origin.** `DemoFreePlayHost.SnapshotVesselInertial`
+   called `SimPresentationAdapter.VesselInertialPosition` → `RailsVessel.InertialState` →
+   `TwoBody.StateFromElements`. For a landed craft those elements are re-derived from the pinned
+   physics state *every frame* (`PinToRadius` → `CommitFlightToWorld` → `ToRails` →
+   `ElementsFromState`), and the pinned direction itself wobbles, so `state → elements → state`
+   returns a different answer each frame. That value becomes `InterpolatedOrigin` /
+   `CameraOriginInertial`. The craft hides it — in craft focus it is drawn at `vesselPos − origin`
+   with both operands from one snapshot, so the noise cancels exactly — but every body mesh is drawn
+   at `(stableBodyPos − noisyOrigin) × Factor` and inherits it wholesale.
+
+**Fixed on branch `039-ksc-site-flatten`, verified by re-measurement.**
+
+| Fix | Effect |
+|---|---|
+| Landed craft use the double-precision `(sim − origin) × Factor` path instead of `TryPlaceOnBody`; dead `TryAttachLanded*` removed (`PartVesselRenderer.PoseRoot`) | vessel range **0.0699 → 2.8e-08** |
+| Snapshot reads `PrimaryPhysics.Position + bodyCentre` for the primary instead of the rails round-trip (`DemoFreePlayHost.VesselInertialForSnapshot`) | removes the noise from the origin |
+| Space-centre anchor reparented from the body mesh to `SimHost`, positioned per-frame in double via `RefreshKscAnchorPlacement`; rotation still taken from the body spin transform | site/runway stable |
+
+Confirmed in the Editor by the user: craft and runway no longer jitter, space centre looks correct.
+The scale chain is unaffected — `FitWorldScale` / `MetresToSiteLocal` / the pad-marker anchoring are
+all written relative to `lossyScale`, so they self-adapt; the before/after algebra gives identical
+world scale and marker offset.
+
+**Regression caught while doing this:** `SpaceCenterController.TryAttachSiteRoot` gated its build on
+`anchorPos.sqrMagnitude < 1e-6f`. The anchor is camera-relative now and legitimately sits at ≈0, so
+that guard would have hung the site build forever. Replaced with an explicit
+`DemoFreePlayHost.KscAnchorPlaced` flag.
+
+**Still open: the body mesh itself jitters, visible at the runway edge.** Stable pavement now sits
+against wobbling terrain. This one is *not* fixable by better arithmetic. The body's display
+position is `(bodyCentre − origin) × Factor`, which for a craft pinned at body-fixed point `P`
+equals `−ToInertial(P, theta)` — magnitude 600,118, rotating with the body at ~175 m/s, i.e.
+**~2.9 m per frame**. The mesh's own spin cancels the smooth part of that motion, which is why the
+ground looks static, but it cannot cancel the quantization residual, so the surface re-snaps across
+the 6.25 cm grid dozens of times per frame.
+
+The deeper constraint: at `Factor == 1` the ground under the camera is rendered as
+`(−600,000) + (+600,000)` inside the GPU's float32 vertex transform. A 1:1 body-radius sphere can
+never have a surface finer than 6.25 cm there, however precisely the inputs were computed.
+
+**Proposed solution — body-fixed display frame in surface mode.** Project through
+`BodyFixedFrame.FromInertial(offset, theta)` before the `× Factor` cast. The body centre then
+projects to exactly `−P × Factor`, a **constant**, so its float32 value never changes: the
+quantization becomes static instead of time-varying, and static quantization is invisible. Craft,
+runway and site are all fixed in body-fixed coordinates too, so everything near the camera becomes
+genuinely stationary. Distant bodies appear to rotate once per sidereal day — which is what the sky
+actually does from the surface. Stays inside the existing architecture: still full-double, still one
+float cast, just a rotating reference frame for the final projection.
+
+Two cautions for whoever picks this up:
+
+- **The frame must be applied consistently** — bodies, vessels, the site, orbit lines, markers,
+  labels, node arrows, camera up-vectors. Miss one call site and that object visibly rotates out of
+  sync with the ground. Inventory the `SimToDisplay` / `GetBodyDisplayPosition` /
+  `GetVesselDisplayPosition` call sites before starting.
+- **The surface↔orbital transition** needs care to avoid a visible snap, and `BodyRenderer`
+  currently hard-sets `localRotation = Quaternion.identity` with sidereal spin on a `Spin` child,
+  which must not double-apply once the display frame carries the rotation.
+
+**Rejected alternative.** Camera-relative rendering (split the centre into a hi/lo float pair and do
+the subtraction in the vertex shader — what Cesium and HDRP do) solves it more thoroughly and would
+give true sub-centimetre terrain, but needs a custom body shader and bypasses Unity's transform for
+the body. Bigger deviation from how this codebase works; reconsider only if sub-centimetre absolute
+accuracy is ever required rather than mere stability.
+
+**Also note, unrelated to jitter but found while tracing it:** the interpolation in
+`DisplayScale.InitializeInterpolation` is degenerate. `DemoFreePlayHost` passes
+`stepDt = Session.UniversalTime - prevUt` and `currUt = Session.UniversalTime`, so
+`fraction = (currUt − prevUt) / stepDt` is **always exactly 1.0** and `MixSnapshots` always returns
+`curr`. The whole prev/curr mixing machinery is dead weight as currently wired. Harmless, but do not
+assume interpolation is smoothing anything.
+
+#### Implementation inventory (surveyed, so the next pass does not have to re-derive it)
+
+`docs/19-camera-and-origin-contracts.md` §4 already anticipates this and calls it *"the structural
+fix, not a tuning problem"*. Read that first.
+
+**Good news — the projection surface is narrow.** Exactly **three** sites perform the
+`(float)(x * Factor)` cast: `DisplayScale.SimToDisplay(Vec3)` (L69–75),
+`GetBodyDisplayPosition` (L140–144), `GetVesselDisplayPosition` (L241–245). Everything else routes
+through `SimToDisplay`. A body-fixed variant added at those three points covers nearly all of it.
+
+**The frame pair already matches.** `BodyFixedFrame.ToInertial` uses `R_z(−θ)` *specifically* so a
+body-fixed surface point stays under the same texel as `BodyRenderer`'s Unity yaw
+`Euler(0, θ, 0)` after the Y↔Z swap — documented at `sim/Frames/BodyFixedFrame.cs:114-118`. So the
+sim-side rotation and the existing mesh spin are a matched pair by construction; no new sign
+convention is needed.
+
+**The gate already exists.** `DemoFreePlaySession.EffectiveViewMode` (L652–661) resolves
+`Auto → Rover` (if `_isGroundedAndWheeled`) `→ Surface` (if `PrimaryUsesRadialCameraUp()`) `→ Orbit`
+per frame. `FlightViewMode.Surface`/`.Rover` is the ready-made signal; do not invent a new mode
+concept.
+
+**Orbit lines are mostly already suppressed.** A landed or crashed primary draws no orbit line, no
+SOI patch and no Pe/Ap markers (`OrbitLineRenderer.UpdateVesselOrbits` L1211–1223), and body orbit
+lines are all off at `BodyLodTier.Close`, which is what surface range resolves to. The **one**
+orbit-family path not gated is the manoeuvre ghost / chained preview (`UpdatePrimaryGhostLine`,
+gated only on `ManoeuvrePlan.Count == 0`) — that still draws in surface mode if a plan exists.
+
+**Precedent already in-tree.** `FlightGroundCollider` (plan 039d) is a body-fixed local frame,
+recentred as the vessel drifts, at true metre scale and deliberately exempt from `WorldScale.Factor`.
+`SurfaceModeController` (EVA, `G` key) solves the same problem by swapping the whole scene and
+suspending the solar-system renderers — different mechanism, not the flight case, but worth reading
+for what it chose and why.
+
+**Risks, in descending order of how badly they bite:**
+
+1. **θ precision — the subtle one.** `RenderBodySnapshot.RotationAngle` is a **`float`**
+   (`sim/Presentation/RenderFrameSnapshot.cs:11,37`, populated at `SimPresentationAdapter.cs:47`),
+   and `BodyRenderer.cs:1023` consumes that float for the mesh spin. θ grows unbounded
+   (`θ₀ + 2π·t/T`); at UT ≈ 1e6 s with T ≈ 21600 s, θ ≈ 291 rad, where float32 ULP is ~2e-5 rad ≈
+   **12 m of arc at 600 km**. If the display frame's rotation comes from that float while its
+   projection comes from `RotationAngleAt(ut)` in double, the two disagree by metres — a worse
+   jitter than the one being fixed. **One θ source, in double, for both.**
+2. **`PlaceholderRenderer.TryAttachLanded` still uses the lossy path.** L98–115 places a landed
+   placeholder vessel via `BodyRenderer.TryPlaceOnBody` → `TransformPoint` on the `Spin` transform
+   (~1.2e6 scale at a ~600,000 offset) — the exact mechanism just removed from
+   `PartVesselRenderer.PoseRoot`. The two renderers are mutually exclusive, so this only shows when
+   part meshes fail to load, but it is the same bug left in place. **This one is actionable now,
+   independently of the body-fixed frame.**
+3. **The anchor's rotation and position come from different sources.**
+   `DemoFreePlayHost.cs:1988–1989` sets position from the double projection but rotation from
+   `_kscAnchorBodySpin.rotation` (a float32 transform read-back), with `_kscAnchorSurfaceAlign`
+   baked at `PlaceKscAnchor` time from `BodyFixedToMeshLocal` output. If `Spin` stops carrying the
+   body's rotation in surface mode, this must be re-derived or the whole space-centre site rotates
+   off the ground — and `HubCameraOrbit` reads `_target.up`/`_target.rotation` from that same
+   anchor.
+4. **`skyPull` mutates the projected body centre** (`BodyRenderer.cs:983–991`, rescaling when past
+   0.85 × farClip). The whole premise is that the body centre becomes *constant*; this is a live
+   branch that would silently relocate it.
+5. **Two different origin-selection rules in one file.** `GetBodyDisplayPosition` re-resolves the
+   effective origin as `posSource == InterpolatedPositions && InterpolatedOrigin.HasValue`
+   (L133–136); `GetVesselDisplayPosition` uses plain `InterpolatedOrigin ?? origin` (L241). Also,
+   θ must be sampled at a time consistent with whichever snapshot the positions came from — the
+   interpolated body positions are a prev/curr *mix* while `RotationAngleAt(ut)` is a single UT.
+   Moot today only because the interpolation is degenerate (above); it bites the moment that is
+   fixed.
+6. **`Rover` vs `Surface` asymmetry.** `TryRadialCameraUp` accepts both (`SolarSystemCamera.cs:696–697`)
+   but `FlightGroundCollider` accepts only `Rover` (`:104`); the correction note at
+   `SolarSystemCamera.cs:675–682` records that excluding Rover from the camera was itself a bug.
+   Whichever predicate gates the display frame, this is a live trap.
+7. **Size exaggeration assumes an inertial body centre.** `BodyRenderer.cs:1000–1023` derives
+   `sizeTier` from `cameraDistance < trueDisplayRadius * 2f` and scales `Spin` by
+   `exaggeratedRadius * 2f`. Not verified at exactly 1:1 — if the mesh is exaggerated at all in
+   surface mode, terrain relief will not match `FlightGroundCollider`'s true-metre patch.
+8. **Eight independent copies of the Y↔Z swap**, none shared: `DisplayScale` ×3,
+   `SurfaceModeController.SimToUnity`, `FlightGroundCollider.SimToUnity`,
+   `BodyRenderer.BodyFixedToMeshLocal`, `SolarSystemCamera.SimToUnityDir`,
+   `BodyRenderer.TryInertialSunDirection`. Note `SimToDisplay(Vector3)` (L58) does **not** swap —
+   callers pre-swap. A new body-fixed projection becomes the ninth unless this is consolidated first.
+9. **Burn-arrow direction is derived by differencing two projections**
+   (`OrbitLineRenderer.cs:779–789`, a 1000 m probe against a ~600,000-magnitude float32). Rotation
+   is linear so it survives `FromInertial`, but it is the same cancellation class as risk 2.
+10. **`SolarSystemCameraLateRig.cs` was not read.** Late-order camera rig in the same folder;
+    check for a fourth camera-up derivation before finalising.
+
+Also worth consolidating while in there: `PlaceholderRenderer` and `PartVesselRenderer` each carry
+their own private `CameraLocalToDisplay` and `SimToUnityDir` — two copies of one convention that
+must change together.
+
 ### Debug instrumentation left in shipped hot paths — [verified]
 
 Investigation aids from three consecutive `debug:` commits (`3bcced2`, `00d92f6`, `992328b`) are

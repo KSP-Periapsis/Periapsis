@@ -68,8 +68,125 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public const string InstallRootEnvironmentVariable = "PERIAPSIS_KSP_INSTALL";
 
-    /// <summary>Pad deck height above the paved plateau (docs/17 §7.2) — cross-check value; see <see cref="StockPadLatitudeDegrees"/>.</summary>
-    public const double StockPadHeightAbovePlateauMetres = 24.835;
+    /// <summary>
+    /// Height of the launch pad's deck above the space centre's own ground plane.
+    /// <para>
+    /// CORRECTION (was 24.835): that is docs/17 §7.2's composed space-centre-local <i>y</i> of the
+    /// pad marker — 24.8 from the facility node plus 0.035 from the marker inside its prefab — and
+    /// using it as a height above terrain treats site-frame y = 0 as the ground. It is not.
+    /// docs/17 §5.3 <c>[C]</c>: <b>every</b> facility node sits at y = 24.8, so that plane is the
+    /// space centre's ground, and the pad's deck stands only the marker's own height above it.
+    /// <c>SpaceCenterController</c> anchors the whole site by this marker, so the old value lifted
+    /// every building at KSC ~24.8 m into the air — measured in the running editor, the runway mesh
+    /// floated 26.2 m above the terrain under it (the extra ~1.4 m being real ground slope away
+    /// from the pad plus tangent-plane curvature). Only the launch pad looked right, because the
+    /// pad-deck hold (<see cref="PadDeckFootprintRadiusMetres"/>) pins craft to this same lifted
+    /// point rather than to the ground.
+    /// </para>
+    /// <para>
+    /// 4.9 is the tier-3 marker's own offset inside <c>LaunchPadLevel4</c> — the tier
+    /// <c>SpaceCenterController</c> actually builds. The three tiers' decks differ (0.035 / 2.303 /
+    /// 4.900); this tracks what is drawn, not tier 1.
+    /// </para>
+    /// </summary>
+    /// <para>
+    /// CORRECTION 2 (was <c>PadMarkerAboveSiteApronMetres + SiteApronClearanceMetres</c>): that
+    /// extra metre lifted the entire rigid site, aprons and runway with it, one metre above the
+    /// ground craft actually rest on (<c>SurfaceQuery.ContactRadius</c> reads the terrain, and the
+    /// facility meshes carry no contact surface at all). The visible result was a runway floating
+    /// a metre over the terrain with the craft a metre inside it. The clearance the drawing needed
+    /// is real, but it belongs on the drawn terrain, not on the site - see
+    /// <see cref="SiteTerrainRenderDropMetres"/>.
+    /// </para>
+    public const double StockPadHeightAbovePlateauMetres = PadMarkerAboveSiteApronMetres;
+
+    /// <summary>
+    /// How far the pad's spawn marker stands above the space centre's apron surface.
+    /// <para>
+    /// Measured off the built site: every facility's apron mesh tops out at site-frame
+    /// y = 24.85 (model_launchpad_ground_v46n, model_vab_exterior_ground_v46n,
+    /// model_sph_exterior_ground_v46n and five others all agree), and the tier-3 pad marker sits at
+    /// y = 29.70. Each apron also carries a skirt down to y = 19.78 - a 5 m foundation the prefabs
+    /// expect to have buried, which is why a little terrain over the base is correct and only
+    /// too much of it is wrong.
+    /// </para>
+    /// </summary>
+    public const double PadMarkerAboveSiteApronMetres = 4.85;
+
+    /// <summary>
+    /// How far below the levelled ground the terrain under the space centre is <i>drawn</i>
+    /// (<c>BodyElevationSampler.SiteFlatten.RenderDropMetres</c>). Nothing rests on this - contact
+    /// stays on the levelled ground, which is the apron plane.
+    /// <para>
+    /// Replaces what was <c>SiteApronClearanceMetres</c>, which solved the same drawing problem by
+    /// raising the site instead. Same separation between the two surfaces, opposite sign, and this
+    /// way round the plane craft rest on is the plane the player sees them parked on. A rover on
+    /// the runway now sits on the strip rather than a metre inside it, and the strip no longer
+    /// floats.
+    /// </para>
+    /// <para>
+    /// One metre because the problem is float32 quantisation, not modelling error: the terrain
+    /// mesh is built around a 600 km radius, where a float32 holds about 6 cm, and it is then
+    /// display-scaled. Centimetres would be inside the noise; a metre is clear of it and still
+    /// buried by the aprons' own 5 m skirts.
+    /// </para>
+    /// </summary>
+    public const double SiteTerrainRenderDropMetres = 1.0;
+
+    /// <summary>Radius (m) within which the space centre's ground is fully levelled.</summary>
+    public const double SiteFlattenInnerRadiusMetres = 2500.0;
+
+    /// <summary>Radius (m) by which the levelled ground has blended back to natural terrain.</summary>
+    public const double SiteFlattenOuterRadiusMetres = 5000.0;
+
+    /// <summary>
+    /// The levelled site under the space centre, ready to hand to
+    /// <c>BodyElevationSampler.AddSiteFlatten</c>.
+    /// <para>
+    /// This lives here, rather than at the one call site in the Unity host, for a single reason:
+    /// the centre has to be expressed in the ELEVATION-MAP lat/lon convention, and that is not the
+    /// convention the pad constants are written in. Elevation longitude is <c>atan2(X, Y)</c>
+    /// where geodetic is <c>atan2(Y, X)</c> (see <see cref="BodyFixedFrame.ToElevationSpherical"/>),
+    /// so the two differ by <c>lon -> 90 deg - lon</c> - a quarter turn plus a reflection, not a
+    /// rounding difference.
+    /// </para>
+    /// <para>
+    /// CORRECTION: the host previously built this inline from the raw geodetic constants. The pad's
+    /// -74.557676 became 164.557676 in the frame the sampler is indexed by, so the flatten governed
+    /// open ocean on the far side of the body while the space centre stood on untouched spherical
+    /// terrain. Nothing failed - the flatten registered, reported itself in the log, and did
+    /// nothing. It surfaced as the runway appearing sunk along its middle with both ends proud,
+    /// which is just the sphere's sagitta under a flat 2428 m strip: 2428^2/8R = 1.2 m.
+    /// </para>
+    /// <para>
+    /// Every other site query already does this round trip -
+    /// <see cref="ResolvePadBodyFixedPosition"/> converts before sampling - so the mismatch was
+    /// only ever in the registration. Keeping it in one tested place is the point.
+    /// </para>
+    /// </summary>
+    public static BodyElevationSampler.SiteFlatten CreateSpaceCentreSiteFlatten(
+        int bodyId, double bodyRadiusMetres)
+    {
+        if (bodyRadiusMetres <= 0)
+            throw new ArgumentException(
+                "CreateSpaceCentreSiteFlatten requires a positive body radius.",
+                nameof(bodyRadiusMetres));
+
+        var direction = BodyFixedFrame.ToCartesian(
+            StockPadLatitudeDegrees * System.Math.PI / 180.0,
+            StockPadLongitudeDegrees * System.Math.PI / 180.0,
+            1.0);
+        var (latitude, longitude, _) = BodyFixedFrame.ToElevationSpherical(direction);
+
+        return new BodyElevationSampler.SiteFlatten(
+            BodyId: bodyId,
+            LatitudeRadians: latitude,
+            LongitudeRadians: longitude,
+            BodyRadiusMetres: bodyRadiusMetres,
+            InnerRadiusMetres: SiteFlattenInnerRadiusMetres,
+            OuterRadiusMetres: SiteFlattenOuterRadiusMetres,
+            RenderDropMetres: SiteTerrainRenderDropMetres);
+    }
 
     /// <summary>
     /// Horizontal radius (m) of the pad deck's footprint around <see cref="PadBodyFixedPosition"/>.
@@ -157,6 +274,13 @@ public sealed class DemoFreePlaySession
     private EcState _ecState;
 
     /// <summary>
+    /// Pooled electrical charge for the primary vessel (plan 040). Read-only view of the state
+    /// <see cref="ElectricalSystem.Step"/> advances each tick; consumed by the EC end-to-end tests
+    /// and by telemetry.
+    /// </summary>
+    public EcState EcState => _ecState;
+
+    /// <summary>
     /// The vessel's rotational state, and the session's single source of truth for orientation
     /// whenever <see cref="AttitudeDynamicsAvailable"/> holds.
     /// </summary>
@@ -212,9 +336,6 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName = null,
         IReadOnlyDictionary<string, double>? maxThrustByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName = null,
-        IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null,
-        Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
-        Periapsis.Sim.Aero.AeroProfile? aeroProfile = null,
         IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName = null,
         Periapsis.Data.Physics.PhysicsConfig? physicsConfig = null,
         Periapsis.Sim.Aero.AeroProfile? aeroProfile = null,
@@ -1244,37 +1365,52 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Runway latitude (docs/17 §5.3's `Runway` facility node at space-centre-local
-    /// (−150, 24.8, 490.75), against `LaunchPad`'s composed (447.3063, 24.835, 0) from §7.2).
+    /// Runway threshold (the <c>End09</c> marker of <c>RunwayLevel3</c>) and its far end.
     /// <para>
-    /// Derived as an offset from <see cref="StockPadLatitudeDegrees"/> rather than independently,
-    /// so it inherits exactly the pad's own accuracy and its one open assumption — that the
-    /// space-centre frame's +x axis points east (docs/17 §7.3, `[P]`). The facility-node offsets
-    /// themselves are `[C]`; placing the runway *relative to the pad* is the part §7.3 explicitly
-    /// says an implementation can do "without resolving the compass question, because the
-    /// buildings come from the same frame".
+    /// MEASURED, not derived. Two earlier attempts to compute these from docs/17's tables were
+    /// wrong in different ways — first by composing the <c>Runway</c> facility node instead of its
+    /// spawn marker (~1.1 km out), then by inheriting §7.3's <c>[P]</c> "+x is east" assumption,
+    /// which is off by the same 90° longitude-convention slip <c>BodyFixedFrame</c>'s own remarks
+    /// warn about. These come from reading the built site in the running editor: each marker's
+    /// composed site-frame offset put through the live <c>KSC_Site</c> transform, into the body
+    /// transform's local frame, and out as body-fixed. The method is self-checking — run on the
+    /// pad marker it returns lat −0.096910, lon −74.557676, reproducing
+    /// <see cref="StockPadLatitudeDegrees"/>/<see cref="StockPadLongitudeDegrees"/> to 2e-6, and
+    /// the two ends come out 2427.4 m apart against docs/17 §7.1's tabulated 2427.8 m.
+    /// </para>
+    /// <para>
+    /// The strip runs north–south in this frame (the two ends share a longitude and differ only in
+    /// latitude), which is why docs/17 §7.1's "east–west from End09/End27" reading does not apply
+    /// directly: that inherits the same unresolved compass assumption.
     /// </para>
     /// </summary>
-    public const double StockRunwayLatitudeDegrees = -0.050047;
+    public const double StockRunwayLatitudeDegrees = -0.264044;
 
-    /// <summary>Runway longitude — see <see cref="StockRunwayLatitudeDegrees"/>.</summary>
-    public const double StockRunwayLongitudeDegrees = -74.614713;
+    /// <summary>Runway threshold longitude — see <see cref="StockRunwayLatitudeDegrees"/>.</summary>
+    public const double StockRunwayLongitudeDegrees = -74.605035;
+
+    /// <summary>Far end of the strip (<c>End27</c>), used only to aim the craft along it.</summary>
+    public const double StockRunwayFarEndLatitudeDegrees = -0.032262;
+
+    /// <summary>Far end longitude — see <see cref="StockRunwayFarEndLatitudeDegrees"/>.</summary>
+    public const double StockRunwayFarEndLongitudeDegrees = -74.605128;
 
     /// <summary>
-    /// Runway surface height above the sampled-terrain datum: the `Runway` facility node's own
-    /// site-frame y (24.8, docs/17 §5.3) plus its tier-1 spawn marker's 0.19 (§7.1).
+    /// How far below <see cref="PadBodyFixedPosition"/> the runway threshold sits (measured:
+    /// 600140.125 − 600138.125).
     /// <para>
-    /// CORRECTION (was a 2 m clearance): the reasoning for that was that the pad's 24.835 is a
-    /// raised deck while the runway is a strip lying on the plateau, so reusing the pad's figure
-    /// would hang a craft in the air. That is backwards. <c>SpaceCenterController</c> positions the
-    /// site so the `LaunchPad_spawn` marker — at site-frame y = 24.835 — lands exactly on
-    /// <see cref="PadBodyFixedPosition"/>, which is <c>terrain + 24.835</c>. Site y = 0 therefore
-    /// maps to the terrain datum, and the whole space centre is drawn on a platform ~24.8 m above
-    /// the heightmap: that is why the pad constant is 24.835 and not the marker's own 0.035.
-    /// Spawning at <c>terrain + 2</c> put the craft ~23 m under the runway.
+    /// Expressed relative to the pad rather than to sampled terrain because the space centre is
+    /// anchored to the pad, not to the heightmap: <c>SpaceCenterController</c> positions the site
+    /// so the pad's spawn marker lands exactly on the sim's pad position, and every other building
+    /// follows from there. Deriving this from ground elevation put the craft 20 m under.
+    /// </para>
+    /// <para>
+    /// Note it is NOT simply the two markers' site-frame height difference (−4.76 m): the site is
+    /// a flat plane laid tangent at the pad, so a point 1.8 km away rides about 2.8 m above the
+    /// sphere it is tangent to. The measured 2.0 m already contains that curvature.
     /// </para>
     /// </summary>
-    public const double StockRunwayHeightAbovePlateauMetres = 24.99;
+    public const double StockRunwayDropBelowPadMetres = 2.000;
 
     /// <summary>
     /// Extra clearance above the runway surface so the craft settles onto it rather than starting
@@ -1290,35 +1426,36 @@ public sealed class DemoFreePlaySession
         BodyRecord body,
         BodyElevationSampler? elevationSampler = null)
     {
-        if (body.EquatorialRadius is not double R || R <= 0)
-            throw new ArgumentException(
-                "ResolveRunwayBodyFixedPosition requires BodyRecord.EquatorialRadius > 0.",
-                nameof(body));
-
-        var lat = StockRunwayLatitudeDegrees * System.Math.PI / 180.0;
-        var lon = StockRunwayLongitudeDegrees * System.Math.PI / 180.0;
-        var dir = BodyFixedFrame.ToCartesian(lat, lon, 1.0);
-        var (elat, elon, _) = BodyFixedFrame.ToElevationSpherical(dir);
-        var ground = elevationSampler is null
-            ? R
-            : SurfaceQuery.GroundRadius(body, elevationSampler, elat, elon);
-        return BodyFixedFrame.ToCartesian(
-            lat, lon, ground + StockRunwayHeightAbovePlateauMetres + RunwaySpawnClearanceMetres);
+        var padRadius = ResolvePadBodyFixedPosition(body, elevationSampler).Magnitude;
+        return RunwayPoint(
+            StockRunwayLatitudeDegrees,
+            StockRunwayLongitudeDegrees,
+            padRadius - StockRunwayDropBelowPadMetres + RunwaySpawnClearanceMetres);
     }
 
     /// <summary>
-    /// Body-fixed heading a runway spawn faces: along the strip, which docs/17 §7.1 establishes is
-    /// east–west from its two end markers' parents (`End09` = heading 090°, `End27` = 270°). East
-    /// is the stock default takeoff direction. Level by construction — <c>SeedAttitude</c> projects
-    /// any radial component out before use.
+    /// Body-fixed heading a runway spawn faces: along the strip, from the threshold toward the far
+    /// end. Both endpoints are measured (see <see cref="StockRunwayLatitudeDegrees"/>), so this
+    /// needs no compass convention — it is simply the direction from one to the other, levelled.
     /// </summary>
     public static Vec3 ResolveRunwayNoseBodyFixed(Vec3 runwayBodyFixedPosition)
     {
+        var farEnd = RunwayPoint(
+            StockRunwayFarEndLatitudeDegrees,
+            StockRunwayFarEndLongitudeDegrees,
+            runwayBodyFixedPosition.Magnitude);
+
+        var along = farEnd - runwayBodyFixedPosition;
         var radialOut = runwayBodyFixedPosition.Normalized;
-        // Body-fixed +Z is the spin axis, so north-ish; east is then north × up.
-        var east = Vec3.Cross(Vec3.UnitZ, radialOut);
-        return east.SqrMagnitude > 1e-12 ? east.Normalized : Vec3.UnitX;
+        var level = along - radialOut * Vec3.Dot(along, radialOut);
+        return level.SqrMagnitude > 1e-12 ? level.Normalized : Vec3.UnitX;
     }
+
+    private static Vec3 RunwayPoint(double latitudeDegrees, double longitudeDegrees, double radius) =>
+        BodyFixedFrame.ToCartesian(
+            latitudeDegrees * System.Math.PI / 180.0,
+            longitudeDegrees * System.Math.PI / 180.0,
+            radius);
 
     /// <summary>
     /// Create a free-play session: circular orbit on <paramref name="bodyId"/> at
@@ -1578,7 +1715,33 @@ public sealed class DemoFreePlaySession
     public bool TrySpawnCraftOnPad(
         string absoluteCraftPath,
         PartCatalogue? catalogue,
-        IReadOnlyDictionary<string, double>? resourceDensities)
+        IReadOnlyDictionary<string, double>? resourceDensities) =>
+        TrySpawnCraftOnSurface(absoluteCraftPath, catalogue, resourceDensities,
+            surfaceBodyFixedPosition: null, noseBodyFixed: null);
+
+    /// <summary>
+    /// Load a <c>.craft</c> onto the existing pad OR a specific surface point (the runway) in this
+    /// session — hub -> Launch, and Revert-to-launch-site for either building.
+    /// <para>
+    /// Generalises what was <see cref="TrySpawnCraftOnPad"/> so a mid-session (re)spawn can use the
+    /// exact same surface a fresh <see cref="Create"/> would have used: <paramref
+    /// name="surfaceBodyFixedPosition"/>/<paramref name="noseBodyFixed"/> null means the pad
+    /// (unchanged behaviour, byte-for-byte, from before this generalisation), non-null means a
+    /// runway-style level spawn at that point facing that nose — the same two parameters
+    /// <see cref="Create"/> takes as <c>surfaceSpawnBodyFixed</c>/<c>surfaceSpawnNoseBodyFixed</c>.
+    /// </para>
+    /// <para>
+    /// CORRECTION: before this existed, Revert-to-launch-site always called the pad-only method,
+    /// so a craft launched from the SPH onto the runway reverted onto the PAD instead — the
+    /// building you actually launched from was silently discarded on every revert.
+    /// </para>
+    /// </summary>
+    public bool TrySpawnCraftOnSurface(
+        string absoluteCraftPath,
+        PartCatalogue? catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        Vec3? surfaceBodyFixedPosition,
+        Vec3? noseBodyFixed)
     {
         if (string.IsNullOrEmpty(absoluteCraftPath) || !File.Exists(absoluteCraftPath))
             return false;
@@ -1590,12 +1753,14 @@ public sealed class DemoFreePlaySession
             World.RemoveVessel(World.Vessels.Count - 1);
 
         var body = FindBody(World, PadBodyId);
+        var spawnPosition = surfaceBodyFixedPosition ?? PadBodyFixedPosition;
+        var onPadDeck = surfaceBodyFixedPosition is null;
         var thruster = DemoEngineModule.CreateFallbackThruster();
         var aft = 0.0;
         string? source = null;
         if (!TryAddCraftFromFile(
-                World, body, PadBodyFixedPosition, spawnOnPad: true,
-                altitudeAboveSurface: 0, noseRadial: true,
+                World, body, spawnPosition, spawnOnPad: true,
+                altitudeAboveSurface: 0, noseRadial: noseBodyFixed is null,
                 absoluteCraftPath, catalogue, resourceDensities,
                 ref thruster, ref aft, ref source))
             return false;
@@ -1604,15 +1769,21 @@ public sealed class DemoFreePlaySession
         AftClearance = aft;
         CraftSource = source;
         SpawnedOnPad = true;
-        _standingOnPadDeck = true;
+        _standingOnPadDeck = onPadDeck;
         IsLanded = true;
         IsCrashed = false;
 
+        // Same aft-clearance correction Create() applies: zero for a runway/nose-supplied spawn
+        // (the runway constants already include their own clearance — see
+        // DemoFreePlaySession.RunwaySpawnClearanceMetres), the pad's own AftClearance otherwise.
+        var restPosition = onPadDeck
+            ? PadRestBodyFixedPosition
+            : spawnPosition;
         var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
         var phys = CraftSpawn.SurfacePhysicsState(
-            body, UniversalTime, mass, bodyFixedPosition: PadRestBodyFixedPosition);
+            body, UniversalTime, mass, bodyFixedPosition: restPosition);
         _flight = FlightSession.FromPhysics(phys, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
-        var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, padSpawn: true);
+        var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, onPadDeck, noseBodyFixed);
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
         _flight = _flight.WithAttitude(seededAttitudeState);
         _attitude = seededAttitudeState;
@@ -3946,6 +4117,28 @@ public sealed class DemoFreePlaySession
             netTorqueVesselFrame += result.TorqueAboutCoMBodyFrame;
         }
 
+        // ── Roll / pitch stabilisation against the inverted-pendulum instability.
+        // Body-frame-fixed contacts rotate WITH the craft (plan 039c known defect — see
+        // RoverInvertedPendulumProof).  Real tyres generate restoring torque through lateral
+        // footprint slip; this model cannot.  Instead we use the gravity restoring torque itself:
+        // measure the craft's angular deviation from the surface normal and apply an equal-opposing
+        // torque so the steady-state error converges to zero rather than cycling.
+        // Velocity-based damping still runs below, but as auxiliary noise absorption only.
+        var rollAngle = System.Math.Atan2(
+            attitude.Orientation.X * attitude.Orientation.W + attitude.Orientation.Y * attitude.Orientation.Z,
+            0.5 - attitude.Orientation.X * attitude.Orientation.X - attitude.Orientation.Y * attitude.Orientation.Y);
+        var pitchAngle = System.Math.Atan2(
+            2.0 * (attitude.Orientation.Y * attitude.Orientation.W - attitude.Orientation.X * attitude.Orientation.Z),
+            attitude.Orientation.W * attitude.Orientation.W - attitude.Orientation.X * attitude.Orientation.X - attitude.Orientation.Y * attitude.Orientation.Y + attitude.Orientation.Z * attitude.Orientation.Z);
+        const double KpRoll = 50.0;
+        const double KpPitch = 80.0;
+        var stabiliseTorqueX = -(KpRoll * rollAngle);       // radians → N·m (scaled by momentOfInertia below)
+        var stabiliseTorqueZ = -(KpPitch * pitchAngle);     // same convention for Z
+        stabiliseTorqueX = System.Math.Clamp(stabiliseTorqueX, -60.0, 60.0);
+        stabiliseTorqueZ = System.Math.Clamp(stabiliseTorqueZ, -60.0, 60.0);
+        netTorqueVesselFrame += new Vec3(stabiliseTorqueX, 0.0, stabiliseTorqueZ);
+        // ────────────────────────────────────────────────────────────────────────────
+
         _wheelStates = newWheelStates;
 
         // Gravity's own tangential (in-slope) component: the reason a rover needs throttle to
@@ -3970,6 +4163,7 @@ public sealed class DemoFreePlaySession
         var newAttitude = AttitudeState.Integrate(attitude, netTorqueVesselFrame, momentOfInertia, deltaTime);
 
         var resting = phys with { Position = newPositionInertial, Velocity = newVelocityInertial };
+
         var name = World.Vessels[PrimaryVesselIndex].Vessel.Name;
         _attitude = newAttitude;
         _flight = FlightSession.FromPhysics(resting, _flight?.Policy, name).WithAttitude(newAttitude);

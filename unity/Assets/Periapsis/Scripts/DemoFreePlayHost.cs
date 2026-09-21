@@ -32,15 +32,35 @@ namespace Periapsis.UnityIntegration
         private bool _kscAnchorPlaced;
         private int _kscAnchorAttempts;
         private bool _vesselSpawned;
+
+        /// <summary>
+        /// True from the moment a surface launch (pad or runway) hides its vessel and freezes the
+        /// session pending its landing facility, until <see cref="TryRevealLaunchSurfaceIfPending"/>
+        /// reveals it. See that method for why this exists — the runway (or pad, on a cold entry)
+        /// used to take several seconds of progressive building to appear, during which the already-
+        /// visible, already-simulating craft sat over bare terrain or the wrong ground height.
+        /// </summary>
+        private bool _launchSurfaceRevealPending;
+        private int _launchSurfaceRevealAttempts;
         private Periapsis.Data.Parts.PartCatalogue _partCatalogue;
         private IReadOnlyDictionary<string, double> _resourceDensities;
         // #endregion
 
         // #region 022a KSC hub visual anchor — persists for 022b+ to add building meshes
         /// <summary>
-        /// Empty GameObject placed on the Kerbin surface at the launch pad, parented under
-        /// the body mesh. Children added here (buildings, markers, text labels) ride the
-        /// body rotation natively without frame-to-frame jitter from display-space math.
+        /// Empty GameObject placed on the Kerbin surface at the launch pad. Children added here
+        /// (buildings, markers, text labels) form the whole Space Center site.
+        /// <para>
+        /// Parented under <b>SimHost</b>, not the body mesh, and driven per-frame from
+        /// double-precision sim data by <see cref="RefreshKscAnchorPlacement"/>. It used to be
+        /// parented under the body mesh on the theory that riding the body transform avoided
+        /// "frame-to-frame jitter from display-space math". Measured, that is backwards at
+        /// <c>WorldScale.Factor == 1</c>: the body transform sits one body radius (~600,118
+        /// display units) from the scene origin, where float32 has a 0.0625 m quantum, and the
+        /// pad's own small world position is produced by <i>cancelling</i> two ~600,000-magnitude
+        /// float32 vectors. The site therefore snapped to a 6.25 cm grid that slid every frame as
+        /// the body orbited its star — 1–2 ULP of wobble against a rock-solid vessel.
+        /// </para>
         /// </summary>
         [Header("Hub")]
         [SerializeField]
@@ -58,6 +78,28 @@ namespace Periapsis.UnityIntegration
                 return kscAnchor.transform;
             }
         }
+
+        /// <summary>
+        /// The body's spin transform, read each frame for the anchor's ROTATION only.
+        /// Rotations are precision-safe; it is positions that must not be inherited from it.
+        /// </summary>
+        private Transform _kscAnchorBodySpin;
+
+        /// <summary>
+        /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
+        /// <c>anchor.rotation = _kscAnchorBodySpin.rotation * _kscAnchorSurfaceAlign</c>
+        /// reproduces exactly what parenting under the body mesh used to give for free.
+        /// </summary>
+        private Quaternion _kscAnchorSurfaceAlign = Quaternion.identity;
+
+        /// <summary>
+        /// True once <see cref="PlaceKscAnchor"/> has succeeded and <see cref="KscTransform"/> is
+        /// being driven per-frame. Consumers must gate on THIS rather than on the anchor's world
+        /// position being non-zero: the anchor is now camera-relative, so when the camera origin is
+        /// the pad (hub mode) or a craft parked beside it (flight mode) the anchor legitimately sits
+        /// at ≈0 and a magnitude test would wait forever.
+        /// </summary>
+        public bool KscAnchorPlaced => _kscAnchorPlaced;
         // #endregion
 
         [Header("Sim")]
@@ -174,6 +216,62 @@ namespace Periapsis.UnityIntegration
 
             BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
 
+            // Level the ground under the space centre. Its geometry is one rigid flat slab
+            // (docs/17 SS5.3: every facility node sits at the same site-frame y), so terrain that
+            // is not equally flat pokes through the buildings near the pad and drops away beneath
+            // them further out - measured at 6 m under the runway, which pulled a craft spawned
+            // there down off the strip. Registered on the sampler so the surface query, the
+            // rendered terrain and the 039d wheel collider all read the same ground.
+            //
+            // Done here rather than inside BodyHeightMapLoader because only this scope knows which
+            // body the space centre is on and how big it is; an earlier cut guessed the id and got
+            // it wrong (the home body is 5, not 1).
+            {
+                var sampler = BodyHeightMapLoader.GetElevationSampler();
+                if (sampler == null)
+                {
+                    // Warned, not silent: a missing flatten does not fail loudly on its own, it
+                    // just leaves every building standing over a hole, which is expensive to
+                    // diagnose from the symptom alone.
+                    Debug.LogWarning("[Periapsis] KSC site flatten NOT registered: no elevation "
+                                     + "sampler yet (height-map catalogue did not load).");
+                }
+                else if (sampler.SiteFlattens.Count > 0)
+                {
+                    Debug.LogWarning("[Periapsis] KSC site flatten already present ("
+                                     + sampler.SiteFlattens.Count + ") - not re-registering.");
+                }
+                else
+                {
+                    var kscBody = System.Linq.Enumerable.FirstOrDefault(
+                        Periapsis.Sim.Config.BodyCatalogueConfig.Parse(stockConfigText).ToList(),
+                        b => b.Id == bodyId);
+                    if (kscBody.EquatorialRadius is not double kscRadiusCheck || kscRadiusCheck <= 0)
+                    {
+                        Debug.LogWarning("[Periapsis] KSC site flatten NOT registered: body "
+                                         + bodyId + " has no equatorial radius in the catalogue.");
+                    }
+                    if (kscBody.EquatorialRadius is double kscRadius and > 0)
+                    {
+                        // The convention conversion this needs is subtle enough that it lives in
+                        // tested sim code, not here - see CreateSpaceCentreSiteFlatten for the
+                        // geodetic-vs-elevation-map longitude trap it exists to avoid.
+                        var flatten = DemoFreePlaySession.CreateSpaceCentreSiteFlatten(
+                            bodyId, kscRadius);
+                        sampler.AddSiteFlatten(flatten);
+                        Debug.LogWarning($"[Periapsis] KSC site flatten registered on body {bodyId} "
+                                         + $"radius={kscRadius:F0} "
+                                         + $"inner={flatten.InnerRadiusMetres:F0} "
+                                         + $"outer={flatten.OuterRadiusMetres:F0} "
+                                         + $"drop={flatten.RenderDropMetres:F2} "
+                                         + $"elevLat={flatten.LatitudeRadians * 180.0 / System.Math.PI:F6} "
+                                         + $"elevLon={flatten.LongitudeRadians * 180.0 / System.Math.PI:F6} "
+                                         + $"(geodetic {DemoFreePlaySession.StockPadLatitudeDegrees:F6}, "
+                                         + $"{DemoFreePlaySession.StockPadLongitudeDegrees:F6})");
+                    }
+                }
+            }
+
             // Resolve craft path. ConsumePendingRequest already ate the handoff — do not
             // call ConsumePendingCraftPath() again (that was dropping editor Launch onto
             // the inspector demo.craft / probe). Absolute paths (launch.craft in
@@ -261,6 +359,11 @@ namespace Periapsis.UnityIntegration
                     b => b.Id == bodyId);
                 if (bodyForRunway.EquatorialRadius is > 0)
                 {
+                    // Position and height are measured constants keyed to the pad (see
+                    // DemoFreePlaySession.StockRunwayLatitudeDegrees) rather than anything derived
+                    // here: the space centre is anchored to the pad, and the site is a flat plane
+                    // laid tangent at it, so neither sampled terrain nor the raw marker heights
+                    // give the right answer on their own.
                     runwaySpawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(
                         bodyForRunway, BodyHeightMapLoader.GetElevationSampler());
                     runwayNose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(runwaySpawn.Value);
@@ -293,10 +396,53 @@ namespace Periapsis.UnityIntegration
                 suppressProbeFallback: isSpaceCenter,
                 surfaceSpawnBodyFixed: runwaySpawn,
                 surfaceSpawnNoseBodyFixed: runwayNose);
+
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
+
+            // Remember which building this flight launched from, so Revert-to-launch-site
+            // (RevertToPad) can put the craft back on the SAME surface instead of always the pad —
+            // see WorldState.LastLaunchSite. Not written on a Space Center entry (no craft) or a
+            // resume (the save itself is the source of truth for where the craft is).
+            if (!isSpaceCenter && !isResume)
+            {
+                WorldState.LastLaunchSite = runwaySpawn is not null
+                    ? LaunchSite.Runway
+                    : LaunchSite.Pad;
+
+                // Ask the site to build that one facility first, unthrottled (see
+                // SpaceCenterController.RequestPrioritySurface), and hide the vessel's mesh until
+                // it either exists or the wait times out. Without this the craft popped in
+                // immediately over whatever ground happened to be there yet: usually nothing, or
+                // the wrong height, until the facility's own progressive build (which used to run
+                // at 8 ms/frame across the WHOLE 19-node roster) finally reached it, several
+                // seconds later on a cold entry.
+                //
+                // Mesh-only, deliberately NOT Session.Frozen: ground contact is already analytic
+                // (BodyElevationSampler / SurfaceQuery.ContactRadius) and does not depend on the
+                // facility's Unity GameObject existing at all, so physics needs no pause here — and
+                // Update()'s Frozen branch unconditionally calls SolarSystemCamera.ApplyHubOrigin(),
+                // which would yank the camera onto the PAD's framing even for a runway launch. The
+                // craft is hidden, not paused; nothing depends on it being motionless meanwhile.
+                var siteController = GetComponent<SpaceCenterController>();
+                if (siteController != null)
+                {
+                    siteController.RequestPrioritySurface(
+                        runwaySpawn is not null ? "Runway" : "LaunchPad");
+                }
+
+                var revealRenderer = GetComponent<PartVesselRenderer>();
+                if (revealRenderer != null)
+                {
+                    revealRenderer.HidePrimaryVessel = true;
+                    _launchSurfaceRevealPending = true;
+                    _launchSurfaceRevealAttempts = 0;
+                }
+                // No PartVesselRenderer (loadRealParts off — placeholder rendering): nothing to
+                // hide, and the placeholder never reads terrain height in a way this race affects.
+            }
 
             // Handle resume intent: load vessels from the saved game
             if (isResume && _entryIntent.SaveSlot != null)
@@ -593,6 +739,10 @@ namespace Periapsis.UnityIntegration
             // when Start() enters hub mode. Retry until it does.
             TryPlaceKscAnchorIfPending();
 
+            // Reveal a surface-launch vessel once its landing facility exists (or the wait times
+            // out) — see the field doc on _launchSurfaceRevealPending.
+            TryRevealLaunchSurfaceIfPending();
+
             if (Session == null) return;
 
             var keyboard = Keyboard.current;
@@ -704,10 +854,46 @@ namespace Periapsis.UnityIntegration
             var copy = new Dictionary<int, Periapsis.Sim.Math.Vec3>(world.Vessels.Count);
             for (var i = 0; i < world.Vessels.Count; i++)
             {
-                copy[i] = SimPresentationAdapter.VesselInertialPosition(
-                    world, world.Vessels[i].Vessel);
+                copy[i] = VesselInertialForSnapshot(session, world, i);
             }
             return copy;
+        }
+
+        /// <summary>
+        /// Inertial position for the interpolation snapshot, preferring the LIVE physics state over
+        /// the rails round-trip for the primary vessel.
+        /// <para>
+        /// <c>SimPresentationAdapter.VesselInertialPosition</c> propagates orbital elements
+        /// (<c>TwoBody.StateFromElements</c>). For a landed craft those elements are re-derived
+        /// from the pinned physics state every single frame — <c>PinToRadius</c> →
+        /// <c>CommitFlightToWorld</c> → <c>ToRails</c>/<c>ElementsFromState</c> — and the pinned
+        /// direction itself wobbles slightly, so the <c>state → elements → state</c> round-trip
+        /// yields a different answer each frame.
+        /// </para>
+        /// <para>
+        /// That noise is invisible on the vessel itself, because in craft focus the vessel is drawn
+        /// at <c>vesselPos − origin</c> and both operands come from this one snapshot, so it cancels
+        /// exactly. It is very visible on everything else: this value becomes
+        /// <c>InterpolatedOrigin</c>/<c>CameraOriginInertial</c>, and every body mesh — with the
+        /// whole KSC site and runway parented underneath — is positioned at
+        /// <c>(stableBodyPos − noisyOrigin) × Factor</c>. Reading the pinned physics position
+        /// directly removes the round-trip from the origin.
+        /// </para>
+        /// </summary>
+        static Periapsis.Sim.Math.Vec3 VesselInertialForSnapshot(
+            DemoFreePlaySession session, Sim.World.World world, int index)
+        {
+            if (index == DemoFreePlaySession.PrimaryVesselIndex
+                && session.PrimaryPhysics is { } phys)
+            {
+                // PhysicsState.Position is body-centred inertial (RelativeState => new(Position,
+                // Velocity)), the same convention RailsVessel.InertialState adds the body centre
+                // to — so this is a drop-in replacement, minus the element conversion.
+                world.BodyPositions.TryGetValue(phys.DominantBodyId, out var centre);
+                return phys.Position + centre;
+            }
+
+            return SimPresentationAdapter.VesselInertialPosition(world, world.Vessels[index].Vessel);
         }
 
         /// <summary>
@@ -1170,7 +1356,15 @@ namespace Periapsis.UnityIntegration
             sb.Append(v.Z.ToString(fmt, inv)).Append(',');
         }
 
-        public void SpawnVesselFromPath(string absoluteCraftPath)
+        /// <summary>
+        /// Spawn a craft onto a specific site — the pad (VAB) or the runway (SPH). The site is
+        /// always explicit at the call site rather than defaulted, because its two callers need
+        /// different answers: the pad's own craft picker (<c>CraftPickerUI</c>) always means the
+        /// pad regardless of what was last flown, while <see cref="RevertToPad"/> means "wherever
+        /// this flight actually launched from" (<see cref="WorldState.LastLaunchSite"/>). A default
+        /// here would silently be wrong for one of the two.
+        /// </summary>
+        public void SpawnVesselFromPath(string absoluteCraftPath, LaunchSite site)
         {
             if (string.IsNullOrEmpty(absoluteCraftPath))
             {
@@ -1194,7 +1388,21 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            if (!Session.TrySpawnCraftOnPad(path, _partCatalogue, _resourceDensities))
+            Periapsis.Sim.Math.Vec3? surfaceSpawn = null;
+            Periapsis.Sim.Math.Vec3? surfaceNose = null;
+            if (site == LaunchSite.Runway && TryResolveRunwaySpawn(out var runwayPos, out var runwayNoseDir))
+            {
+                surfaceSpawn = runwayPos;
+                surfaceNose = runwayNoseDir;
+            }
+            else if (site == LaunchSite.Runway)
+            {
+                Debug.LogWarning("[Periapsis] SpawnVesselFromPath: runway requested but could not be "
+                                 + "resolved — falling back to the pad.");
+            }
+
+            if (!Session.TrySpawnCraftOnSurface(
+                    path, _partCatalogue, _resourceDensities, surfaceSpawn, surfaceNose))
             {
                 Debug.LogWarning("[Periapsis] SpawnVesselFromPath: CraftSpawn.ToSurface failed for " + path);
                 return;
@@ -1202,7 +1410,9 @@ namespace Periapsis.UnityIntegration
 
             _vesselSpawned = true;
             WorldState.SelectedCraftPath = path;
-            Debug.Log($"[Periapsis] Spawned craft from {path} ({Session.VesselCount} vessel(s))");
+            WorldState.LastLaunchSite = surfaceSpawn is not null ? LaunchSite.Runway : LaunchSite.Pad;
+            Debug.Log($"[Periapsis] Spawned craft from {path} to {WorldState.LastLaunchSite} "
+                     + $"({Session.VesselCount} vessel(s))");
             LeaveSpaceCenterForFlight();
 
             var solarCam = GetComponent<SolarSystemCamera>();
@@ -1212,6 +1422,37 @@ namespace Periapsis.UnityIntegration
                 solarCam.distance = (float)SolarSystemCamera.PadLaunchOrbitMetres;
                 solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
             }
+        }
+
+        /// <summary>
+        /// Runway spawn position/nose for the CURRENT session's pad body, computed exactly the way
+        /// <see cref="Start"/> computes <c>runwaySpawn</c>/<c>runwayNose</c> for the initial launch —
+        /// duplicated rather than shared because Start's copy runs before Session exists (it feeds
+        /// Create), while this one runs against an already-live Session and reads the body straight
+        /// off <c>Session.World.Bodies</c> instead of re-parsing the stock config text.
+        /// </summary>
+        private bool TryResolveRunwaySpawn(
+            out Periapsis.Sim.Math.Vec3 spawn, out Periapsis.Sim.Math.Vec3 nose)
+        {
+            spawn = default;
+            nose = default;
+            if (Session == null)
+                return false;
+
+            Periapsis.Sim.Bodies.BodyRecord? body = null;
+            foreach (var b in Session.World.Bodies)
+            {
+                if (b.Id != Session.PadBodyId) continue;
+                body = b;
+                break;
+            }
+            if (body is not { } bodyRecord || bodyRecord.EquatorialRadius is not > 0)
+                return false;
+
+            spawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(
+                bodyRecord, BodyHeightMapLoader.GetElevationSampler());
+            nose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(spawn);
+            return true;
         }
 
         /// <summary>
@@ -1339,7 +1580,10 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            SpawnVesselFromPath(path);
+            // Despite the method's name (kept for the existing Settings-menu button binding),
+            // this reverts onto whichever building the flight actually launched from — see
+            // WorldState.LastLaunchSite.
+            SpawnVesselFromPath(path, WorldState.LastLaunchSite);
         }
 
         /// <summary>
@@ -1555,6 +1799,48 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Un-hide and un-freeze a surface-launch vessel once its landing facility has been built —
+        /// see <c>Start()</c>'s launch-site block and <see
+        /// cref="SpaceCenterController.RequestPrioritySurface"/>. Polled every frame from
+        /// <see cref="Update"/>; a no-op once nothing is pending.
+        /// <para>
+        /// Times out rather than waiting forever, on the same ~2-second/120-frame pattern as
+        /// <see cref="TryPlaceKscAnchorIfPending"/>: a missing SpaceCenterController, an empty
+        /// facility catalogue, or a body with no roster match must not leave the player's own
+        /// vessel invisible for good.
+        /// </para>
+        /// </summary>
+        private void TryRevealLaunchSurfaceIfPending()
+        {
+            if (!_launchSurfaceRevealPending)
+                return;
+
+            var siteController = GetComponent<SpaceCenterController>();
+            _launchSurfaceRevealAttempts++;
+
+            var ready = siteController == null || siteController.IsLaunchSurfaceResolved;
+            if (!ready && _launchSurfaceRevealAttempts < 120)
+                return;
+
+            if (siteController != null && !ready)
+            {
+                Debug.LogWarning("[Periapsis] Launch surface still not resolved after 120 frames — "
+                                 + "revealing the vessel anyway rather than hiding it forever.");
+            }
+            else if (siteController != null && !siteController.LaunchSurfaceBuilt)
+            {
+                Debug.LogWarning("[Periapsis] Launch surface failed to build — revealing the "
+                                 + "vessel over whatever ground exists.");
+            }
+
+            var revealRenderer = GetComponent<PartVesselRenderer>();
+            if (revealRenderer != null)
+                revealRenderer.HidePrimaryVessel = false;
+
+            _launchSurfaceRevealPending = false;
+        }
+
+        /// <summary>
         /// Parent <see cref="kscAnchor"/> under the body mesh so it rotates natively
         /// with Kerbin and never jitters from display-space recomputation. Called once when
         /// entering hub mode (boot or toggle). If no anchor was provided in the inspector,
@@ -1607,9 +1893,19 @@ namespace Periapsis.UnityIntegration
                 return false;
             }
 
-            kscAnchor.transform.SetParent(bodyT, false);
-            kscAnchor.transform.localPosition = localPos;
-            Debug.Log($"[Periapsis] PlaceKscAnchor: bodyT.name={bodyT.name}, bodyT.lossyScale=({bodyT.lossyScale.x:F2}, {bodyT.lossyScale.y:F2}, {bodyT.lossyScale.z:F2}), localPos=({localPos.x:F6}, {localPos.y:F6}, {localPos.z:F6}), anchor.worldPos=({kscAnchor.transform.position.x:F2}, {kscAnchor.transform.position.y:F2}, {kscAnchor.transform.position.z:F2})");
+            // Parent under SimHost (identity transform at the scene origin) rather than the body
+            // mesh, so the anchor's world position is a SMALL number written from double-precision
+            // sim data instead of the cancellation of two ~600,000-magnitude float32 vectors. See
+            // the kscAnchor field doc for the measurement that drove this.
+            //
+            // localScale is pinned to one: SpaceCenterController's FitWorldScale /
+            // MetresToSiteLocal and the pad-marker anchoring are all written relative to the
+            // anchor's lossyScale, so they self-adapt — the site ends up metres-at-Factor either
+            // way. Under the body mesh the anchor's lossyScale was ~1.2e6 and the site root's
+            // became ~8.33e-7; here they are 1 and Factor, composing to the same world scale.
+            kscAnchor.transform.SetParent(transform, false);
+            kscAnchor.transform.localScale = Vector3.one;
+            _kscAnchorBodySpin = bodyT;
 
             // Surface-align the anchor IN THE PARENT'S FRAME. Two traps here, both of which the
             // previous version hit, and which together tipped the horizon on its side:
@@ -1623,10 +1919,10 @@ namespace Periapsis.UnityIntegration
             //    rather than beneath it. Deriving the normal from localPos instead keeps ONE
             //    source of truth, so the up vector cannot disagree with the position.
             // 2. Local vs world. Transform.up is a WORLD-space setter, but this vector is
-            //    parent-local and bodyT carries the body's own spin and display scale. Setting
-            //    localRotation is the parent-relative equivalent of what TryPlaceOnBody does
-            //    with bodyT.TransformDirection, and it keeps the anchor riding the mesh
-            //    rotation for free.
+            //    expressed in the body-mesh frame, which carries the body's own spin. Stored as
+            //    _kscAnchorSurfaceAlign and composed as bodySpin.rotation * align each frame by
+            //    RefreshKscAnchorPlacement — the same value the old `localRotation` produced when
+            //    the anchor was a child of the body mesh, so the horizon orientation is unchanged.
             //
             // The body mesh is a sphere centred on its own origin, so the outward radial in
             // mesh-local space is simply the normalized local position.
@@ -1634,11 +1930,66 @@ namespace Periapsis.UnityIntegration
             var localTangent = Vector3.Cross(localUp, Vector3.right);
             if (localTangent.sqrMagnitude < 1e-8f)
                 localTangent = Vector3.Cross(localUp, Vector3.forward);
-            kscAnchor.transform.localRotation =
-                Quaternion.LookRotation(localTangent.normalized, localUp);
+            _kscAnchorSurfaceAlign = Quaternion.LookRotation(localTangent.normalized, localUp);
 
-            Debug.Log($"[Periapsis] KSC anchor placed at local position {localPos} on body {Session.PadBodyId}");
+            RefreshKscAnchorPlacement();
+
+            Debug.Log($"[Periapsis] KSC anchor placed on body {Session.PadBodyId}, meshLocal={localPos}");
             return true;
+        }
+
+        /// <summary>
+        /// Position and orient the KSC anchor for this frame. Called from <see cref="LateUpdate"/>
+        /// (default order 0, i.e. after BodyRenderer's −10 has posed the body transforms, so
+        /// <c>_kscAnchorBodySpin.rotation</c> is current).
+        /// <para>
+        /// Position comes from a single double-precision subtraction against the camera origin and
+        /// one float cast — the same discipline <c>DisplayScale.GetVesselDisplayPosition</c> uses —
+        /// so the anchor lands within a few nanometres of where the sim says the pad is instead of
+        /// on the 6.25 cm float32 grid of the body transform it used to inherit.
+        /// </para>
+        /// </summary>
+        public void RefreshKscAnchorPlacement()
+        {
+            if (kscAnchor == null || _kscAnchorBodySpin == null || Session == null)
+                return;
+
+            var world = Session.World;
+            if (world == null)
+                return;
+
+            var padBodyId = Session.PadBodyId;
+            Periapsis.Sim.Bodies.BodyRecord padBody = default;
+            var found = false;
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id != padBodyId) continue;
+                padBody = b;
+                found = true;
+                break;
+            }
+            if (!found)
+                return;
+
+            // Pad body-fixed → inertial: rotate by the body's sidereal angle, then offset by the
+            // body centre. Both steps are double precision.
+            var thetaNow = padBody.RotationAngleAt(Session.UniversalTime);
+            var padInertial = Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(
+                                  Session.PadBodyFixedPosition, thetaNow)
+                              + DisplayScale.ResolveBodyInertial(padBodyId, world);
+
+            var origin = LastFrame != null
+                ? LastFrame.CameraOriginInertial
+                : DisplayScale.ResolveOrigin(Periapsis.Sim.Math.Vec3.Zero);
+
+            var at = kscAnchor.transform;
+            at.localPosition = DisplayScale.SimToDisplay(padInertial - origin);
+            at.rotation = _kscAnchorBodySpin.rotation * _kscAnchorSurfaceAlign;
+        }
+
+        void LateUpdate()
+        {
+            RefreshKscAnchorPlacement();
         }
 
         // #endregion

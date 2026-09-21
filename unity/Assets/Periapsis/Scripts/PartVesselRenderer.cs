@@ -22,6 +22,16 @@ namespace Periapsis.UnityIntegration
         private DemoFreePlayHost _host;
 
         /// <summary>
+        /// While true, the PRIMARY vessel's mesh is kept inactive and skipped by
+        /// <see cref="UpdateVessels"/> — everything else (other vessels, camera, HUD, physics)
+        /// runs completely normally. Set by <see cref="DemoFreePlayHost"/> for the few frames
+        /// between a surface launch (pad or runway) and its landing facility finishing its build,
+        /// so the player never sees the craft resting over bare or wrong-height ground while the
+        /// facility streams in. See <c>DemoFreePlayHost.TryRevealLaunchSurfaceIfPending</c>.
+        /// </summary>
+        public bool HidePrimaryVessel;
+
+        /// <summary>
         /// Vessel index → root GameObject.
         /// Non-placeholder: empty GO with MapIcon + FocusTarget.
         /// Placeholder: cylinder + nose from <see cref="VesselDisplay.CreatePlaceholder"/>.
@@ -233,6 +243,31 @@ namespace Periapsis.UnityIntegration
             {
                 var vessel = frame.Vessels[i];
                 seen.Add(i);
+
+                // Held back pending its landing facility (see HidePrimaryVessel's own doc). Marked
+                // `seen` above so the stale-root cleanup below does not tear it down while hidden,
+                // but otherwise skipped entirely — no pose, no rebuild, no reveal of a half-built
+                // scene. Only the primary vessel is ever gated this way; a docked/spawned second
+                // vessel (SpawnOrbitalDockingPair) ends up somewhere that was never subject to this
+                // race and renders normally.
+                if (i == DemoFreePlaySession.PrimaryVesselIndex)
+                {
+                    if (HidePrimaryVessel)
+                    {
+                        if (_vesselRoots.TryGetValue(i, out var hiddenRoot) && hiddenRoot != null)
+                            hiddenRoot.SetActive(false);
+                        continue;
+                    }
+
+                    // Reveal: EnsurePartRoot/EnsurePlaceholderRoot below early-return once a root
+                    // already exists, so nothing else would ever undo the SetActive(false) above —
+                    // this is the one place that does.
+                    if (_vesselRoots.TryGetValue(i, out var shownRoot) && shownRoot != null
+                        && !shownRoot.activeSelf)
+                    {
+                        shownRoot.SetActive(true);
+                    }
+                }
 
                 var hasParts = vessel.Parts != null && vessel.Parts.Count > 0;
                 var hasNames = !hasParts && vessel.PartNames != null && vessel.PartNames.Count > 0;
@@ -1323,18 +1358,24 @@ namespace Periapsis.UnityIntegration
                 ? _host.LastFrame.CameraOriginInertial
                 : default;
             var cache = new Dictionary<int, UnityEngine.Vector3>(1);
-            var session = _host != null ? _host.Session : null;
             var bodyRenderer = GetComponent<BodyRenderer>();
-            var landed = session != null
-                && vesselIndex == DemoFreePlaySession.PrimaryVesselIndex
-                && (session.IsLanded || session.IsCrashed)
-                && TryAttachLanded(session, bodyRenderer, t);
-            if (!landed)
-            {
-                t.localPosition = world != null
-                    ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
-                    : CameraLocalToDisplay(vessel.CameraLocalPosition);
-            }
+            // Position ALWAYS comes from the double-precision (sim − origin) × Factor path.
+            //
+            // Landed craft used to be placed through BodyRenderer.TryPlaceOnBody, which runs
+            // BodyFixedToMeshLocal → TransformPoint → InverseTransformPoint on the body's own
+            // transform. At Factor=1 that transform sits ~600,000 display units from the scene
+            // origin (one body radius), where float32 has a 0.0625 m quantum — so a parked craft
+            // snapped to a 6.25 cm grid, and because the body genuinely orbits its star the grid
+            // slid every frame. Measured: vessel jitter range exactly 0.0625 (1 ULP) and
+            // vessel↔KSC relative range exactly 0.125 (2 ULP).
+            //
+            // GetVesselDisplayPosition subtracts in double and casts to float once, so a
+            // craft-focus origin yields a near-zero, fully precise result. A landed craft's sim
+            // position is pinned in the BODY-FIXED frame and converted to inertial, so it already
+            // co-rotates with the terrain — nothing is lost by dropping the body-transform path.
+            t.localPosition = world != null
+                ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache)
+                : CameraLocalToDisplay(vessel.CameraLocalPosition);
             t.localRotation = Quaternion.LookRotation(
                 SimToUnityDir(vessel.CameraLocalForward),
                 SimToUnityDir(vessel.CameraLocalUp));
@@ -1388,25 +1429,6 @@ namespace Periapsis.UnityIntegration
                     t.localScale = Vector3.one * WorldScale.Factor;
                 }
             }
-        }
-
-        static bool TryAttachLanded(DemoFreePlaySession session, BodyRenderer bodyRenderer, Transform target)
-        {
-            if (bodyRenderer == null)
-                return false;
-            if (session.IsRestingOnPad)
-            {
-                // restingCraft: the root is the craft's centre of mass, which sits AftClearance above
-                // the pad point. Passing the bare pad point here drew the craft sunk into the pad.
-                return bodyRenderer.TryPlaceOnSessionPad(session, target, false, restingCraft: true);
-            }
-            if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
-                return false;
-            if (body.EquatorialRadius is not double R || R <= 0)
-                return false;
-            var bodyFixed = BodyFixedFrame.FromInertial(
-                rel.Position, body.RotationAngleAt(session.UniversalTime));
-            return bodyRenderer.TryPlaceOnBody(body.Id, bodyFixed, R, target, false);
         }
 
         /// <summary>

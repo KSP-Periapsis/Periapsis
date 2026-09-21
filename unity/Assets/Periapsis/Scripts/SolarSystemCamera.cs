@@ -672,6 +672,14 @@ namespace Periapsis.UnityIntegration
         /// Radial-out from the attractor through the focused craft, in display
         /// space (Y↔Z already applied). False when focus is a body, the view is
         /// locked to Orbit/Docking, or Auto has already picked Orbit.
+        /// <para>
+        /// CORRECTION: was Surface-only, which excluded Rover — a grounded, wheeled vessel is just
+        /// as much "standing on the ground" as a walking Surface-mode one, and every other place
+        /// that branches on view mode (<c>FlightHud</c>'s altitude/speed labelling) already treats
+        /// the two alike. Excluding Rover here left a rover launched straight onto the runway with
+        /// the ORBIT camera instead — world-up rather than radial-out — since nothing else in this
+        /// class gives Rover its own camera treatment.
+        /// </para>
         /// </summary>
         bool TryRadialCameraUp(out Vector3 radialUp)
         {
@@ -685,7 +693,8 @@ namespace Periapsis.UnityIntegration
                 return false;
             if (_mapView)
                 return false;
-            if (session.EffectiveViewMode != FlightViewMode.Surface)
+            if (session.EffectiveViewMode != FlightViewMode.Surface
+                && session.EffectiveViewMode != FlightViewMode.Rover)
                 return false;
             if (focusVesselIndex < 0 || focusVesselIndex >= world.Vessels.Count)
                 return false;

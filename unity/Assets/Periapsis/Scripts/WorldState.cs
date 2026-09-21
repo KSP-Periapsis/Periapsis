@@ -6,19 +6,6 @@ using UnityEngine;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Launch site on the home body's surface. Only Pad is implemented; Runway
-    /// is reserved for a future plan that adds runway markers and horizontal launches.
-    /// </summary>
-    public enum LaunchSiteType
-    {
-        /// <summary>Paved launch pad / orbital launch complex.</summary>
-        Pad,
-
-        /// <summary>Strip for horizontal (airborne) launches — reserved.</summary>
-        Runway
-    }
-
-    /// <summary>
     /// The mode the player is currently in. Each mode controls its own camera rig,
     /// time-warp ladder behaviour, and whether a vessel is visible or controlled.
     /// </summary>
@@ -42,7 +29,7 @@ namespace Periapsis.UnityIntegration
     {
         private static WorldMode _currentMode = WorldMode.Flight;
         private static string _selectedCraftPath;
-        private static LaunchSiteType _launchSite = LaunchSiteType.Pad;
+        private static LaunchSite _lastLaunchSite = LaunchSite.Pad;
         private static GameSaveService.SaveSlot _activeSaveSlot;
 
         /// <summary>
@@ -66,12 +53,23 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Launch site used when spawning a vessel. Currently only Pad is supported.
+        /// The building the currently active vessel was launched from — the pad (VAB) or the
+        /// runway (SPH). Set alongside <see cref="SelectedCraftPath"/> at every spawn (initial
+        /// launch, resume, and revert-to-launch-site), and read back by Revert so a runway launch
+        /// reverts onto the runway rather than always onto the pad.
+        /// <para>
+        /// CORRECTION: this field existed before as <c>LaunchSiteType LaunchSite</c>, declared
+        /// "currently only Pad is supported" and never read anywhere — runway support landed via a
+        /// separate, scene-handoff-only enum (<see cref="LaunchSite"/> in
+        /// <c>EditorLaunchHandoff</c>) that nothing carried forward past the initial spawn. That gap
+        /// is exactly why Revert always went to the pad even for a runway launch. Repurposed rather
+        /// than left to rot alongside a second one.
+        /// </para>
         /// </summary>
-        public static LaunchSiteType LaunchSite
+        public static LaunchSite LastLaunchSite
         {
-            get => _launchSite;
-            set => _launchSite = value;
+            get => _lastLaunchSite;
+            set => _lastLaunchSite = value;
         }
 
         /// <summary>

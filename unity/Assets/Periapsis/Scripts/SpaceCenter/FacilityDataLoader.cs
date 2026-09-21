@@ -203,6 +203,79 @@ namespace Periapsis.UnityIntegration
             return _spawnDataByPrefabName.TryGetValue(name, out var d) ? d : null;
         }
 
+        /// <summary>
+        /// A facility's spawn marker in space-centre-local metres: the facility node's own
+        /// placement composed with the marker's offset inside its tier prefab (docs/17 §5.1 —
+        /// "every Facility child is at the origin with identity rotation, so the frame composes
+        /// trivially", and §7.2's worked composition for the pad).
+        /// <para>
+        /// This is the one place that composition lives, because two independent copies of it
+        /// WILL drift: the y component is what pins the whole space centre to the terrain (the
+        /// site is anchored so the pad's marker lands on the sim's pad position), so a caller that
+        /// composes it slightly differently puts craft underground.
+        /// </para>
+        /// </summary>
+        /// <param name="facilityNodeName">Roster node name, e.g. "LaunchPad" or "Runway".</param>
+        /// <param name="tier">1-3; different tiers' markers sit at genuinely different offsets.</param>
+        /// <param name="markerName">Marker name to match, e.g. "LaunchPad_spawn" or "SpawnPoint".</param>
+        /// <param name="parentName">
+        /// Optional marker parent to disambiguate — the runway carries two markers both named
+        /// SpawnPoint, at opposite ends, whose parents are End09 and End27 (docs/17 §7.1).
+        /// </param>
+        public static bool TryGetSpawnMarkerSiteOffsetMetres(
+            string facilityNodeName,
+            int tier,
+            string markerName,
+            string parentName,
+            out Vector3 offsetMetres)
+        {
+            offsetMetres = Vector3.zero;
+
+            var catalogue = Catalogue;
+            if (catalogue == null || string.IsNullOrEmpty(facilityNodeName)) return false;
+
+            FacilityNode node = null;
+            foreach (var n in catalogue.Nodes)
+            {
+                if (n.Name == facilityNodeName) { node = n; break; }
+            }
+            if (node?.Tiers == null) return false;
+
+            var tierRef = tier switch
+            {
+                1 => node.Tiers.Tier1,
+                2 => node.Tiers.Tier2,
+                _ => node.Tiers.Tier3,
+            };
+
+            var spawnData = FindSpawnData(tierRef);
+            if (spawnData == null) return false;
+
+            FacilitySpawnMarkers.SpawnMarkerInfo marker = null;
+            foreach (var m in spawnData.Markers)
+            {
+                if (!string.IsNullOrEmpty(markerName) && m.Name != markerName) continue;
+                if (!string.IsNullOrEmpty(parentName) && m.ParentName != parentName) continue;
+                marker = m;
+                break;
+            }
+            if (marker == null) return false;
+
+            var rel = marker.RelativePosition;
+            var relUnity = new Vector3((float)rel.X, (float)rel.Y, (float)rel.Z);
+
+            var nodeRotation = new Quaternion(
+                node.LocalRotation.X, node.LocalRotation.Y,
+                node.LocalRotation.Z, node.LocalRotation.W);
+            var nodeScale = new Vector3(
+                node.LocalScale.X, node.LocalScale.Y, node.LocalScale.Z);
+            var nodePosition = new Vector3(
+                node.LocalPosition.X, node.LocalPosition.Y, node.LocalPosition.Z);
+
+            offsetMetres = nodePosition + nodeRotation * Vector3.Scale(relUnity, nodeScale);
+            return true;
+        }
+
         /// <summary>The display name for a facility's GameObject name, if a 6A102EB8 entry exists.</summary>
         public static string DisplayNameFor(string gameObjectName)
         {

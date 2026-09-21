@@ -312,6 +312,22 @@ public static class CraftSpawn
     /// zero when the body has no rotation period. Default position is
     /// <c>R + clearance</c> on +X; an explicit <paramref name="bodyFixedPosition"/>
     /// wins when supplied.
+    /// <para>
+    /// CORRECTION: <paramref name="bodyFixedPosition"/> — as its name says — is body-fixed
+    /// (rotating-frame) coordinates, but <see cref="PhysicsState.Position"/> is documented and
+    /// used everywhere as INERTIAL ("same convention as rails/SOI"). This used to store the raw
+    /// body-fixed value straight into <c>Position</c> unconverted, which is invisible at
+    /// <paramref name="universalTime"/> == 0 (the two frames coincide there — every fresh
+    /// <c>Create()</c> launch starts a brand-new world at UT 0) but wrong by the body's full
+    /// rotation since UT 0 at any other time — exactly what a mid-session respawn (Revert to
+    /// launch site, or the per-frame pad re-pin) does. The generic landed-vessel render path
+    /// (<c>PartVesselRenderer.TryAttachLanded</c>'s non-pad branch) takes this "inertial" position
+    /// at face value and de-spins it AGAIN by the current rotation angle, so the craft rendered
+    /// kilometres from where it actually was told to spawn — the size of the error being exactly
+    /// the body's own rotation arc-length over the elapsed universal time. The pad-deck render
+    /// path never showed this because it bypasses <see cref="PhysicsState.Position"/> entirely and
+    /// reads the session's own pad point directly.
+    /// </para>
     /// </summary>
     public static PhysicsState SurfacePhysicsState(
         BodyRecord body,
@@ -329,22 +345,27 @@ public static class CraftSpawn
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
 
-        Vec3 position;
+        Vec3 bodyFixed;
         if (bodyFixedPosition is { } padPos)
         {
             if (padPos.SqrMagnitude == 0)
                 throw new ArgumentException("Pad position must be non-zero.", nameof(bodyFixedPosition));
-            position = padPos;
+            bodyFixed = padPos;
         }
         else
         {
-            position = new Vec3(R + padClearanceMetres, 0, 0);
+            bodyFixed = new Vec3(R + padClearanceMetres, 0, 0);
         }
+
+        // Velocity wants the body-fixed point (it IS omega x r-in-that-frame); Position stored on
+        // PhysicsState must be inertial — see the CORRECTION above for why these are not the same
+        // vector once universalTime is nonzero.
+        var inertialPosition = BodyFixedFrame.ToInertial(bodyFixed, body.RotationAngleAt(universalTime));
 
         return new PhysicsState(
             body.Id,
-            position,
-            BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod),
+            inertialPosition,
+            BodyFixedFrame.SurfaceVelocity(bodyFixed, body.RotationPeriod),
             universalTime,
             mass);
     }

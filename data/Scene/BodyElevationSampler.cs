@@ -36,6 +36,7 @@ public sealed class BodyElevationSampler
 
     private readonly Dictionary<string, HeightBinding> _bindingsByMapName;
     private readonly IReadOnlyList<LaunchSiteDecalBinding> _decals;
+    private readonly List<SiteFlatten> _flattens = new();
 
     private BodyElevationSampler(
         Dictionary<string, HeightBinding> bindingsByMapName,
@@ -44,6 +45,147 @@ public sealed class BodyElevationSampler
         _bindingsByMapName = bindingsByMapName;
         _decals = decals;
     }
+
+    /// <summary>
+    /// A levelled building site: inside <see cref="InnerRadiusMetres"/> the ground is the plane
+    /// laid tangent to the body at the site centre, blending back to natural terrain by
+    /// <see cref="OuterRadiusMetres"/>.
+    /// <para>
+    /// This is <b>project-authored</b>, not decoded from the corpus - the equivalent of the
+    /// original's own terrain flattening under a launch site. It exists because the space centre's
+    /// geometry is one rigid flat slab (docs/17 SS5.3: every facility node sits at the same
+    /// site-frame y), so any terrain that is not equally flat pokes through the buildings or drops
+    /// away beneath them. Measured before this existed: the runway's surface sat 6 m above the
+    /// ground under it, and a craft placed on the runway was pulled down to the heightmap.
+    /// </para>
+    /// <para>
+    /// The target is a tangent <i>plane</i>, not a constant radius: the site slab is flat, so its
+    /// height above the sphere grows as d^2/2R with distance from the centre - about 2.8 m at the
+    /// runway threshold 1.8 km out. A constant-radius flatten would leave exactly that error.
+    /// </para>
+    /// </summary>
+    /// <param name="RenderDropMetres">
+    /// How far BELOW the levelled contact plane the terrain is *drawn* inside the site, via
+    /// <see cref="TryGetRenderElevationMetres"/>. Physics, contact and every height query keep
+    /// using the contact plane, so this changes nothing a craft can feel.
+    /// <para>
+    /// It exists because coplanar surfaces cannot be drawn reliably here. The site slab and the
+    /// levelled ground agree to within a few centimetres by construction, but the terrain mesh is
+    /// built at float32 precision around a 600 km radius - roughly 6 cm of quantisation before
+    /// display scaling - so a mathematically coplanar ground pokes through the aprons in patches.
+    /// Sinking the drawn terrain clear of the slab fixes that without moving the slab.
+    /// </para>
+    /// <para>
+    /// CORRECTION: the previous cut did the opposite - it raised the whole site by a
+    /// <c>SiteApronClearanceMetres</c> folded into the pad marker's height. That works visually,
+    /// but the site is what craft are placed against while the ground is what they rest on, so it
+    /// put every craft on the runway exactly that far *inside* the strip and left the strip
+    /// visibly floating over the terrain. Dropping the drawing rather than raising the site keeps
+    /// the one plane that matters - contact - identical to the apron the player can see.
+    /// </para>
+    /// </param>
+    public sealed record SiteFlatten(
+        int BodyId,
+        double LatitudeRadians,
+        double LongitudeRadians,
+        double BodyRadiusMetres,
+        double InnerRadiusMetres,
+        double OuterRadiusMetres,
+        double RenderDropMetres = 0.0);
+
+    /// <summary>
+    /// Level the ground under a site. Applied on top of the natural terrain and any decals, so the
+    /// centre's own natural elevation sets the slab's height - the site is levelled where the
+    /// ground already is, never raised onto a plinth.
+    /// </summary>
+    public void AddSiteFlatten(SiteFlatten flatten)
+    {
+        Guard.ThrowIfNull(flatten);
+        if (flatten.OuterRadiusMetres <= flatten.InnerRadiusMetres)
+            throw new ArgumentException(
+                "A flatten's outer radius must exceed its inner radius (it is the blend band).",
+                nameof(flatten));
+        _flattens.Add(flatten);
+    }
+
+    /// <summary>Levelled sites registered via <see cref="AddSiteFlatten"/>.</summary>
+    public IReadOnlyList<SiteFlatten> SiteFlattens => _flattens;
+
+    /// <summary>
+    /// Elevation for DRAWING terrain: <see cref="TryGetElevationMetres"/> less each site's
+    /// <see cref="SiteFlatten.RenderDropMetres"/>, faded out over the same blend band so the
+    /// drawn surface rejoins the contact surface smoothly outside the site.
+    /// <para>
+    /// Terrain mesh builders call this; everything that decides where something rests - contact,
+    /// collision, altitude, spawn placement - must call <see cref="TryGetElevationMetres"/>. The
+    /// two differ only under a registered site, and only by a value chosen to be too small to
+    /// matter and too large for float32 to erase.
+    /// </para>
+    /// </summary>
+    public bool TryGetRenderElevationMetres(
+        int bodyId, double latitudeRadians, double longitudeRadians, out double elevationMetres)
+    {
+        if (!TryGetElevationMetres(bodyId, latitudeRadians, longitudeRadians, out elevationMetres))
+            return false;
+
+        foreach (var flatten in _flattens)
+        {
+            if (flatten.BodyId != bodyId || flatten.RenderDropMetres == 0)
+                continue;
+            if (flatten.BodyRadiusMetres <= 0)
+                continue;
+
+            var angle = AngularSeparation(
+                latitudeRadians, longitudeRadians, flatten.LatitudeRadians, flatten.LongitudeRadians);
+            var distance = angle * flatten.BodyRadiusMetres;
+            if (distance >= flatten.OuterRadiusMetres)
+                continue;
+
+            elevationMetres -= flatten.RenderDropMetres * SiteWeight(flatten, distance);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// How strongly a levelled site governs this location: 1 inside a site's inner radius, 0 where
+    /// no site reaches, smoothly between. Exposed so terrain rendering can taper the fudges it
+    /// applies over natural ground - most importantly the outward bias that keeps stacked LOD
+    /// rings from z-fighting, which at full strength stands metres proud of the levelled plane the
+    /// space centre's aprons sit on. Takes the strongest site when several overlap.
+    /// </summary>
+    public double SiteInfluence(int bodyId, double latitudeRadians, double longitudeRadians)
+    {
+        double strongest = 0;
+        foreach (var flatten in _flattens)
+        {
+            if (flatten.BodyId != bodyId || flatten.BodyRadiusMetres <= 0)
+                continue;
+
+            var angle = AngularSeparation(
+                latitudeRadians, longitudeRadians, flatten.LatitudeRadians, flatten.LongitudeRadians);
+            var distance = angle * flatten.BodyRadiusMetres;
+            if (distance >= flatten.OuterRadiusMetres)
+                continue;
+
+            var weight = SiteWeight(flatten, distance);
+            if (weight > strongest)
+                strongest = weight;
+        }
+
+        return strongest;
+    }
+
+    /// <summary>
+    /// A site's influence at <paramref name="distance"/> from its centre: 1 inside the inner
+    /// radius, smoothly to 0 at the outer. Shared by the flatten and the render drop so the two
+    /// cannot fall out of step and leave a lip at the edge of the site.
+    /// </summary>
+    private static double SiteWeight(SiteFlatten flatten, double distance) =>
+        distance <= flatten.InnerRadiusMetres
+            ? 1.0
+            : SmoothStep(1.0 - (distance - flatten.InnerRadiusMetres)
+                / (flatten.OuterRadiusMetres - flatten.InnerRadiusMetres));
 
     /// <summary>Launch-site bpp=2 bindings, if any. Empty when none resolved.</summary>
     public IReadOnlyList<LaunchSiteDecalBinding> Decals => _decals;
@@ -121,9 +263,102 @@ public sealed class BodyElevationSampler
             total += SampleDecal(decal, latitudeRadians, longitudeRadians) * weight;
         }
 
-        elevationMetres = total;
+        elevationMetres = ApplySiteFlattens(bodyId, latitudeRadians, longitudeRadians, total);
         return true;
     }
+
+    /// <summary>
+    /// Blend <paramref name="naturalElevation"/> toward each site's levelled slab. Kept separate
+    /// from the sampling above so the natural value is what the slab's own height is taken from -
+    /// see <see cref="SiteFlatten"/>.
+    /// </summary>
+    private double ApplySiteFlattens(
+        int bodyId, double latitudeRadians, double longitudeRadians, double naturalElevation)
+    {
+        if (_flattens.Count == 0)
+            return naturalElevation;
+
+        var elevation = naturalElevation;
+        foreach (var flatten in _flattens)
+        {
+            if (flatten.BodyId != bodyId)
+                continue;
+
+            var nominalRadius = flatten.BodyRadiusMetres;
+            if (nominalRadius <= 0)
+                continue;
+
+            var angle = AngularSeparation(
+                latitudeRadians, longitudeRadians, flatten.LatitudeRadians, flatten.LongitudeRadians);
+            var distance = angle * nominalRadius;
+            if (distance >= flatten.OuterRadiusMetres)
+                continue;
+
+            // Slab height at the centre: that location's own natural elevation.
+            var centreElevation = SampleNatural(
+                bodyId, flatten.LatitudeRadians, flatten.LongitudeRadians);
+
+            // The slab is a flat plane tangent at the centre, so its radius grows as sec(angle).
+            var cos = System.Math.Cos(angle);
+            if (cos <= 1e-12)
+                continue;
+            var slabElevation = (nominalRadius + centreElevation) / cos - nominalRadius;
+
+            var weight = SiteWeight(flatten, distance);
+
+            elevation = elevation + (slabElevation - elevation) * weight;
+        }
+
+        return elevation;
+    }
+
+    /// <summary>Natural (unflattened) elevation, so a slab's own height does not depend on itself.</summary>
+    private double SampleNatural(int bodyId, double latitudeRadians, double longitudeRadians)
+    {
+        if (!BodyMapNames.TryGetValue(bodyId, out var mapNames))
+            return 0;
+
+        double total = 0;
+        foreach (var mapName in mapNames)
+        {
+            if (!_bindingsByMapName.TryGetValue(mapName, out var binding))
+                continue;
+            if (binding.Map.BytesPerTexel != 1)
+                continue;
+            total += SampleOne(binding, latitudeRadians, longitudeRadians);
+        }
+
+        foreach (var decal in _decals)
+        {
+            if (decal.BodyId != bodyId)
+                continue;
+            var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
+            if (weight <= 0)
+                continue;
+            total += SampleDecal(decal, latitudeRadians, longitudeRadians) * weight;
+        }
+
+        return total;
+    }
+
+    private static double SmoothStep(double t)
+    {
+        if (t <= 0) return 0;
+        if (t >= 1) return 1;
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double AngularSeparation(double lat1, double lon1, double lat2, double lon2)
+    {
+        var dLat = lat2 - lat1;
+        var dLon = lon2 - lon1;
+        var sinLat = System.Math.Sin(dLat / 2);
+        var sinLon = System.Math.Sin(dLon / 2);
+        var h = sinLat * sinLat
+                + System.Math.Cos(lat1) * System.Math.Cos(lat2) * sinLon * sinLon;
+        return 2.0 * System.Math.Asin(System.Math.Sqrt(System.Math.Min(1.0, System.Math.Max(0.0, h))));
+    }
+
 
     /// <summary>
     /// Mitchell-Netravali bicubic elevation sample (B=1, C=0; plan 008), replacing what was a

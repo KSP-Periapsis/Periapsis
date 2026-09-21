@@ -56,6 +56,45 @@ namespace Periapsis.UnityIntegration
         /// <summary>True when the site's structures exist in the scene.</summary>
         public bool HasVisibleSite => _siteRoot != null && _structureGo.Count > 0;
 
+        /// <summary>Outcome of trying to build the priority landing surface — see <see cref="LaunchSurfaceReadiness"/>.</summary>
+        private enum PrioritySurfaceOutcome { Pending, Built, Failed, NothingToBuild }
+
+        private PrioritySurfaceOutcome _prioritySurfaceOutcome = PrioritySurfaceOutcome.Pending;
+
+        /// <summary>
+        /// Roster node name to build first and unthrottled — the facility the active vessel is
+        /// actually sitting on ("LaunchPad" or "Runway"), set once by <see cref="RequestPrioritySurface"/>
+        /// before the anchor exists. Null means "no particular surface" (hub entry, resume): the
+        /// roster still builds pad-first as before, just without an early unthrottled node.
+        /// </summary>
+        private string _prioritySurfaceNodeName;
+
+        /// <summary>
+        /// Tell this controller which facility to build first, unthrottled, once the site exists.
+        /// Called by <see cref="DemoFreePlayHost"/> right after resolving <see
+        /// cref="Periapsis.UnityIntegration.WorldState.LastLaunchSite"/> for this flight, before
+        /// the anchor (and therefore the site) has necessarily been placed yet — so this only
+        /// records the request; <see cref="LaunchSurfaceReadiness"/> reports what happened once
+        /// building actually runs. Safe to call before Awake has attached this component's own
+        /// state (it only writes a field).
+        /// </summary>
+        public void RequestPrioritySurface(string facilityNodeName)
+        {
+            _prioritySurfaceNodeName = facilityNodeName;
+        }
+
+        /// <summary>
+        /// Whether the requested priority surface (<see cref="RequestPrioritySurface"/>) is
+        /// resolved one way or another: built, failed, or there was nothing to build (no request,
+        /// no catalogue, or the node does not exist in this roster). A caller polling this should
+        /// treat every outcome as "stop waiting" — <c>Failed</c>/<c>NothingToBuild</c> are not
+        /// reasons to hold the vessel hidden forever, only <c>Pending</c> is.
+        /// </summary>
+        public bool IsLaunchSurfaceResolved => _prioritySurfaceOutcome != PrioritySurfaceOutcome.Pending;
+
+        /// <summary>Whether the priority surface actually got built (only meaningful once <see cref="IsLaunchSurfaceResolved"/> is true).</summary>
+        public bool LaunchSurfaceBuilt => _prioritySurfaceOutcome == PrioritySurfaceOutcome.Built;
+
         /// <summary>Disable pad/VAB hover immediately on hub → flight (same frame as the click).</summary>
         public void SetFlightMode()
         {
@@ -146,12 +185,14 @@ namespace Periapsis.UnityIntegration
             if (_siteRoot != null || _host?.KscTransform == null)
                 return;
 
-            // Wait until the anchor has been placed (non-zero position).
-            var anchorPos = _host.KscTransform.position;
-            if (anchorPos.sqrMagnitude < 1e-6f)
+            // Wait until the anchor has been placed. Gate on the host's placed flag, NOT on the
+            // anchor's world position being non-zero: the anchor is camera-relative now, so in hub
+            // mode (origin pinned to the pad) and in flight mode with a craft parked at the pad it
+            // legitimately sits at ≈0, and a magnitude test would spin here forever.
+            if (!_host.KscAnchorPlaced)
             {
                 if (Time.frameCount % 60 == 0)
-                    Debug.Log($"[Periapsis] SC: waiting for anchor placement, anchorPos=({anchorPos.x:F6}, {anchorPos.y:F6}, {anchorPos.z:F6})");
+                    Debug.Log("[Periapsis] SC: waiting for KSC anchor placement.");
                 return;
             }
 
@@ -242,46 +283,17 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private Vector3? FindLaunchPadSpawnOffsetMetres()
         {
-            var catalogue = FacilityDataLoader.Catalogue;
-            if (catalogue == null) return null;
-
-            FacilityNode launchPad = null;
-            foreach (var node in catalogue.Nodes)
-            {
-                if (node.Name == "LaunchPad") { launchPad = node; break; }
-            }
-            if (launchPad?.Tiers == null) return null;
-
-            var tierRef = facilityTier switch
-            {
-                1 => launchPad.Tiers.Tier1,
-                2 => launchPad.Tiers.Tier2,
-                _ => launchPad.Tiers.Tier3,
-            };
-            var spawnData = FacilityDataLoader.FindSpawnData(tierRef);
-            if (spawnData == null) return null;
-
-            FacilitySpawnMarkers.SpawnMarkerInfo marker = null;
-            foreach (var m in spawnData.Markers)
-            {
-                if (m.Name == "LaunchPad_spawn") { marker = m; break; }
-            }
-            if (marker == null) return null;
-
-            var rel = marker.RelativePosition; // Vec3d, in the tier prefab's own frame
-            var relUnity = new Vector3((float)rel.X, (float)rel.Y, (float)rel.Z);
-
-            var nodeRotation = new Quaternion(
-                launchPad.LocalRotation.X, launchPad.LocalRotation.Y,
-                launchPad.LocalRotation.Z, launchPad.LocalRotation.W);
-            var nodeScale = new Vector3(
-                launchPad.LocalScale.X, launchPad.LocalScale.Y, launchPad.LocalScale.Z);
-            var nodePosition = new Vector3(
-                launchPad.LocalPosition.X, launchPad.LocalPosition.Y, launchPad.LocalPosition.Z);
-
-            var scaled = Vector3.Scale(relUnity, nodeScale);
-            return nodePosition + nodeRotation * scaled;
+            return FacilityDataLoader.TryGetSpawnMarkerSiteOffsetMetres(
+                "LaunchPad", facilityTier, "LaunchPad_spawn", null, out var offset)
+                ? offset
+                : (Vector3?)null;
         }
+
+        /// <summary>
+        /// The tier this site is built at. Flight needs it to place a runway launch at the same
+        /// height as the runway it actually draws.
+        /// </summary>
+        public int FacilityTier => facilityTier;
 
         // -----------------------------------------------------------------------
         // Structures (data-driven from facility catalogue)
@@ -352,6 +364,7 @@ namespace Periapsis.UnityIntegration
             if (!FacilityDataLoader.IsLoaded)
             {
                 Debug.LogWarning("[Periapsis] SC: facility catalogue not loaded — no structures built.");
+                _prioritySurfaceOutcome = PrioritySurfaceOutcome.NothingToBuild;
                 yield break;
             }
 
@@ -359,10 +372,88 @@ namespace Periapsis.UnityIntegration
             var built = 0;
             var connectorsBuilt = 0;
             var occlusionNodeCount = 0;
+
+            // Build the surface the player is actually landing ON first, and — unlike everything
+            // else below — WITHOUT the per-frame time budget: on a cold entry (no prewarm; see
+            // FacilityDataLoader._structureTemplates' own remarks on being consumed once) a launch
+            // straight from the VAB/SPH used to build all 19 roster nodes at 8 ms/frame in
+            // catalogue order, so the runway itself could take several seconds to appear — the
+            // player's own vessel sat there with no supporting geometry the whole time. One node,
+            // built in one go, is a small, bounded cost; spreading only the REST of the roster
+            // (which the player is not standing on) keeps the frame-rate protection this budget
+            // exists for.
+            var priorityNodeName = _prioritySurfaceNodeName;
+            FacilityNode priorityNode = null;
+            if (!string.IsNullOrEmpty(priorityNodeName))
+            {
+                foreach (var n in catalogue.Nodes)
+                {
+                    if (n.Name == priorityNodeName) { priorityNode = n; break; }
+                }
+            }
+
+            if (priorityNode != null)
+            {
+                if (!TryBuildFromTemplate(priorityNode, ref built, ref connectorsBuilt, ref occlusionNodeCount))
+                {
+                    // Same split as the main loop below, for the same reason: `yield return`
+                    // cannot sit inside a try/catch, so only the synchronous halves are guarded.
+                    PendingFacility priorityPending = null;
+                    try
+                    {
+                        priorityPending = PrepareFacility(priorityNode);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogError($"[Periapsis] SC: failed to prepare priority surface "
+                                       + $"'{priorityNode.Name}': {ex.Message}\n{ex.StackTrace}");
+                    }
+
+                    if (priorityPending != null)
+                    {
+                        yield return PreheatFacilityTextures(priorityPending);
+
+                        try
+                        {
+                            BuildFacilityNode(priorityNode, priorityPending.Parseds, ref built,
+                                ref connectorsBuilt, ref occlusionNodeCount);
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogError($"[Periapsis] SC: failed to build priority surface "
+                                           + $"'{priorityNode.Name}': {ex.Message}\n{ex.StackTrace}");
+                        }
+                    }
+                }
+
+                _prioritySurfaceOutcome = _structureGo.ContainsKey(priorityNode.Name)
+                    ? PrioritySurfaceOutcome.Built
+                    : PrioritySurfaceOutcome.Failed;
+                Debug.Log($"[Periapsis] SC: priority surface '{priorityNode.Name}' "
+                         + $"{(_prioritySurfaceOutcome == PrioritySurfaceOutcome.Built ? "built" : "FAILED to build")} "
+                         + "first, unthrottled.");
+            }
+            else
+            {
+                // No priority requested (hub entry, resume, or a body with no roster match) — or
+                // the requested node genuinely does not exist in this catalogue. Either way there
+                // is nothing to wait for, so say so rather than leaving a caller polling forever.
+                _prioritySurfaceOutcome = PrioritySurfaceOutcome.NothingToBuild;
+                if (!string.IsNullOrEmpty(priorityNodeName))
+                {
+                    Debug.LogWarning($"[Periapsis] SC: priority surface '{priorityNodeName}' not found "
+                                     + "in the facility roster — nothing to prioritise.");
+                }
+            }
+
             var frameStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
             foreach (var node in PadFirstOrder(catalogue.Nodes))
             {
+                if (ReferenceEquals(node, priorityNode))
+                    continue; // already built above, unthrottled
+
+
                 if (frameStopwatch.ElapsedMilliseconds > StructureBuildMillisecondsPerFrame)
                 {
                     frameStopwatch.Restart();

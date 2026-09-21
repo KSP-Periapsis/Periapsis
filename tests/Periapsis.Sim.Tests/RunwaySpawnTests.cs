@@ -134,22 +134,57 @@ public class RunwaySpawnTests
     }
 
     [Fact]
-    public void RunwayAndPad_sitOnTheSameRaisedSpaceCentrePlatform()
+    public void RunwayConstants_matchTheStripMeasuredInTheBuiltSite()
     {
-        // The space centre is drawn on a platform ~24.8 m above the sampled-terrain datum:
-        // SpaceCenterController anchors the site so the LaunchPad_spawn marker, at site-frame
-        // y = 24.835, lands on PadBodyFixedPosition = terrain + 24.835, which pins site y = 0 to
-        // the terrain. A runway spawn measured from the terrain instead of from the platform put
-        // the craft ~23 m underground. Both heights must therefore be platform-relative and
-        // within a metre or so of each other.
-        var delta = System.Math.Abs(
-            DemoFreePlaySession.StockRunwayHeightAbovePlateauMetres
-            - DemoFreePlaySession.StockPadHeightAbovePlateauMetres);
+        // Measured by reading the built space centre in the editor (see
+        // DemoFreePlaySession.StockRunwayLatitudeDegrees for the method and its self-check).
+        // Two things this pins, both of which an earlier derivation got wrong:
+        //
+        //  1. The strip runs north-south — the two ends share a longitude. docs/17 §7.1 reads it
+        //     as east-west, but that inherits §7.3's unresolved "+x is east" assumption.
+        //  2. Its length. 2427.8 m in docs/17's own table, independent of how it was located.
+        var body = new Periapsis.Sim.Bodies.BodyRecord
+        {
+            Id = 2, Name = "Kerbin", Mu = 3.5316e12, EquatorialRadius = 600000,
+        };
 
-        Assert.True(delta < 1.0,
-            "runway and pad heights are both measured from the space centre's platform datum, so "
-            + $"they must agree to within about a metre; got {delta:F3} m apart. If this fails, "
-            + "check whether one of them was measured from sampled terrain by mistake.");
+        var threshold = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(body);
+        var nose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(threshold);
+
+        Assert.Equal(
+            DemoFreePlaySession.StockRunwayLongitudeDegrees,
+            DemoFreePlaySession.StockRunwayFarEndLongitudeDegrees,
+            precision: 3);
+
+        var latSpanDegrees = System.Math.Abs(
+            DemoFreePlaySession.StockRunwayFarEndLatitudeDegrees
+            - DemoFreePlaySession.StockRunwayLatitudeDegrees);
+        var lengthMetres = latSpanDegrees * System.Math.PI / 180.0 * 600000.0;
+        Assert.True(lengthMetres > 2400 && lengthMetres < 2460,
+            $"strip should be ~2427.8 m end to end (docs/17 §7.1); got {lengthMetres:F1} m");
+
+        // The nose lies along the strip and is level.
+        Assert.Equal(0, Vec3.Dot(nose, threshold.Normalized), precision: 6);
+        Assert.Equal(1, nose.Magnitude, precision: 6);
+    }
+
+    [Fact]
+    public void RunwayRadius_isKeyedToThePadNotToSampledTerrain()
+    {
+        // The space centre is anchored to the pad, so the runway's height must follow the pad's
+        // radius exactly. Deriving it from ground elevation put the craft ~20 m under the strip.
+        var body = new Periapsis.Sim.Bodies.BodyRecord
+        {
+            Id = 2, Name = "Kerbin", Mu = 3.5316e12, EquatorialRadius = 600000,
+        };
+
+        var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(body);
+        var runway = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(body);
+
+        var dropBelowPad = pad.Magnitude - runway.Magnitude;
+        var expected = DemoFreePlaySession.StockRunwayDropBelowPadMetres
+                       - DemoFreePlaySession.RunwaySpawnClearanceMetres;
+        Assert.Equal(expected, dropBelowPad, precision: 6);
     }
 
     [Fact]

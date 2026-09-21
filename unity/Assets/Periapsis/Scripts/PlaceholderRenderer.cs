@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using Periapsis.Sim.Frames;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -67,21 +66,19 @@ namespace Periapsis.UnityIntegration
             var origin = frame.CameraOriginInertial;
             var posCache = new Dictionary<int, UnityEngine.Vector3>(frame.Vessels.Count);
 
-            var session = _host.Session;
             for (var i = 0; i < frame.Vessels.Count; i++)
             {
                 var v = frame.Vessels[i];
                 var t = _vesselObjects[i];
-                var landed = session != null
-                    && i == DemoFreePlaySession.PrimaryVesselIndex
-                    && (session.IsLanded || session.IsCrashed)
-                    && TryAttachLanded(session, bodyRenderer, t);
-                if (!landed)
-                {
-                    t.localPosition = world != null
-                        ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
-                        : CameraLocalToDisplay(v.CameraLocalPosition);
-                }
+                // Position ALWAYS comes from the double-precision (sim − origin) × Factor path —
+                // the same change made in PartVesselRenderer.PoseRoot, and for the same measured
+                // reason: TryPlaceOnBody runs TransformPoint on the body's Spin transform, which at
+                // Factor=1 sits ~600,000 display units out where float32 has a 0.0625 m quantum.
+                // These two renderers are mutually exclusive twins; they must not diverge.
+                // See docs/plans/known-bugs.md, "Surface render jitter at Factor == 1".
+                t.localPosition = world != null
+                    ? DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache)
+                    : CameraLocalToDisplay(v.CameraLocalPosition);
                 t.localRotation = Quaternion.LookRotation(
                     SimToUnityDir(v.CameraLocalForward),
                     SimToUnityDir(v.CameraLocalUp));
@@ -94,24 +91,6 @@ namespace Periapsis.UnityIntegration
                     t, VesselDisplay.PlaceholderMetres, cameraDistance, focused, tier,
                     inSolarOrbit, sceneCam);
             }
-        }
-
-        static bool TryAttachLanded(DemoFreePlaySession session, BodyRenderer bodyRenderer, Transform target)
-        {
-            if (bodyRenderer == null)
-                return false;
-            if (session.IsRestingOnPad)
-                // See PartVesselRenderer.TryAttachLanded: the root is the centre of mass, which is
-                // AftClearance above the pad point.
-                return bodyRenderer.TryPlaceOnSessionPad(
-                    session, target, orientToSurface: false, restingCraft: true);
-            if (!session.TryGetPrimaryRelativeState(out var rel, out var body))
-                return false;
-            if (body.EquatorialRadius is not double R || R <= 0)
-                return false;
-            var theta = body.RotationAngleAt(session.UniversalTime);
-            var bodyFixed = BodyFixedFrame.FromInertial(rel.Position, theta);
-            return bodyRenderer.TryPlaceOnBody(body.Id, bodyFixed, R, target, orientToSurface: false);
         }
 
         /// <summary>
