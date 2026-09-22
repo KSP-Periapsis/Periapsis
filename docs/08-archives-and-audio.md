@@ -1,9 +1,18 @@
 # Archives and Audio
 
-**Status:** draft 1 — both formats identified and characterised. Neither requires an original specification;
-what follows records which variants and versions actually ship, since that is what constrains an
-implementation.
-**Derived from:** the shipped binaries only (`GameData/**/*.ksp`, `GameData/**/*.wav`, `*.ogg`).
+**Status:** draft 2 — **new in draft 2: §2 is rewritten.** Draft 1's §2 described only the 86 *loose* audio
+files under `GameData` and, read as a statement about the game's audio, was wrong by a factor of three; the
+correction and its failure mode are recorded in place in §2.1. §2.2 specifies where the other **187** clips
+actually live: FMOD **FSB5** banks inside six `.resource` blobs, one single-sample bank per clip, reached by
+the `AudioClip` pointer `14` §7.20 decodes. Corpus-validated at zero anomalies — **187 of 187** pointers
+landing exactly on an `FSB5` magic, **187 of 187** banks tiling their own declared extent, and **0 unclaimed
+and 0 overlapping bytes across all six blobs (190,382,560 bytes)**, cross-confirmed by an independent
+magic scan that finds the same 187 banks and the same **114 PCM16 / 73 Vorbis** split. Audio *decode* is out
+of scope and §2.2.7 says why. §1 is unchanged from draft 1: both container formats identified and
+characterised, neither requiring an original specification.
+**Derived from:** the shipped binaries only — `GameData/**/*.ksp`, `GameData/**/*.wav`, `*.ogg` for §1 and
+§2.1; for §2.2, all 187 `AudioClip` objects across the 39 `KSP_x64_Data/` `SerializedFile`s (the corpus `14`
+defines) and the six `.resource` blobs they point at, reference install, Steam build `03190`.
 **Deliberately not consulted:** the game's own loaders.
 
 Confidence labels as in `04-specification-standard.md`.
@@ -110,7 +119,13 @@ simple contents.
 
 ---
 
-## 2. Audio is standard **[C]**
+## 2. Audio
+
+Audio ships in **two entirely separate ways**, and draft 1 of this document described only the first of them.
+§2.1 is that content, unchanged and still correct within its scope; §2.2 onward is the other way, which
+carries the overwhelming majority of the game's audio and is a different format.
+
+### 2.1 Loose `GameData` audio is standard **[C]**
 
 | Format | Files |
 |---|---|
@@ -130,6 +145,209 @@ standard decoder handles both formats.
 
 The single `.ogg` is worth noting only so a loader does not assume `.wav` universally from the `AUDIO/clip`
 key described in `01`.
+
+**Correction to draft 1's scope, recorded per `04` §5.** Draft 1's heading was "Audio is standard" and the
+section said nothing about scope. Read as a statement about the game's audio it is **wrong**, and the reason
+the earlier reasoning failed is worth naming: the census that produced the table above globbed
+`GameData/**/*.wav` and `*.ogg`, and audio that is neither a `.wav` nor an `.ogg` nor under `GameData` was
+invisible to it by construction. **86 loose files against 187 embedded clips** — the loose files are the
+minority, and none of the music, the ambiences or the voice lines is among them. What follows is the rest.
+
+### 2.2 Most audio is FMOD FSB5 banks inside the `.resource` blobs **[C]**
+
+The main body of the game's audio is not in `GameData` at all. It is `AudioClip` objects in the
+`SerializedFile`s under `KSP_x64_Data/` (`14` §7.20), each carrying a `(source, offset, size)` pointer into a
+sibling `.resource` blob — the audio analogue of the `.resS` texture streaming `14` §7.3/§7.4 specifies.
+
+**The blobs are not one big audio stream.** Each `AudioClip`'s pointer lands on a **complete, self-contained
+FMOD FSB5 bank holding exactly one sample**, and the blob is nothing but those banks laid end to end. That
+was a hypothesis when this work started and is now measured: **187 of 187** pointers land exactly on an
+`FSB5` signature, **187 of 187** banks declare `numSamples == 1`, and the banks tile their blobs with **zero
+unclaimed and zero overlapping bytes** (§2.2.5).
+
+Six blobs are referenced, one per `.assets` file that contains clips (`14` §7.20.6):
+
+| Blob | Length | Clips |
+|---|---|---|
+| `sharedassets0.resource` | 119,044,416 | 108 |
+| `sharedassets9.resource` | 55,960,960 | 57 |
+| `resources.resource` | 5,563,264 | 4 |
+| `sharedassets5.resource` | 5,529,152 | 9 |
+| `sharedassets7.resource` | 4,180,896 | 4 |
+| `sharedassets6.resource` | 103,872 | 5 |
+
+**Provenance.** FSB5 is FMOD's own container, a third-party format like `UnityFS` in §1 and Unity's
+`SerializedFile` in `14` §1 — so the public description of its header and sample-header bitfield was a
+legitimate starting hypothesis, and nothing more than that until this corpus confirmed each field. The
+original game's code was not consulted. Every number below comes from `assetprobe`'s `audiores` mode
+(`14` §7.20.8).
+
+### 2.2.1 Bank header **[C]**
+
+All integers little-endian. `dataSize`, `sampleHeadersSize` and `nameTableSize` are the three that must tile
+the bank, which is what makes this layout checkable without reading a single payload byte.
+
+```
+0x00  char[4]   "FSB5"          magic
+0x04  uint32    version         1 on 187 of 187
+0x08  uint32    numSamples      1 on 187 of 187
+0x0C  uint32    sampleHeadersSize
+0x10  uint32    nameTableSize   0 on 187 of 187
+0x14  uint32    dataSize
+0x18  uint32    mode            the codec enum, §2.2.4
+0x1C  byte[8]   zero
+0x24  byte[16]  hash
+0x34  byte[8]   reserved
+0x3C                            sample headers begin here when version == 1
+                                (version 0 inserts a further uint32, putting them at 0x40 --
+                                 not exercised by this corpus, 0 of 187)
+      byte[sampleHeadersSize]   sample headers, §2.2.2
+      byte[nameTableSize]       name table, §2.2.3
+      byte[dataSize]            sample payload
+```
+
+So `headerSize = 0x3C + sampleHeadersSize + nameTableSize`, and the bank's total extent is
+`headerSize + dataSize`.
+
+### 2.2.2 Sample header: a 64-bit bitfield, then an optional chunk chain **[C]**
+
+Each sample begins with one little-endian `uint64`:
+
+| Bits | Field |
+|---|---|
+| 0 | `hasExtraChunks` |
+| 1–4 | frequency **index** into the table below |
+| 5–6 | channel count **minus one** |
+| 7–33 | data offset within the payload section, **in units of 32 bytes** |
+| 34–63 | sample count (frames, not bytes) |
+
+Frequency index table, as exercised: `2` = 11000, `5` = 22050, `8` = 44100, `9` = 48000. Index `0` means
+"not in the table" and the real rate arrives in a `FREQUENCY` extra chunk — 2 of 187 clips, both 11025 Hz,
+which is exactly the rate the 4-bit table cannot express. **That is the detail that proves the bit split**:
+the two clips whose `m_Frequency` is not a table entry are precisely the two carrying the override chunk, and
+nothing about a mis-read bitfield would arrange that.
+
+When bit 0 is set, a chain of extra chunks follows, each a little-endian `uint32` header then its payload:
+
+| Bits | Field |
+|---|---|
+| 0 | `hasMoreChunks` |
+| 1–24 | chunk size in bytes, payload only |
+| 25–31 | chunk type |
+
+Chunk types present, counted over 187 clips: **type 11** (Vorbis setup/seek data) ×73 — one per Vorbis clip,
+no exceptions; **type 4** ×7; **type 5** ×2; **type 2** (`FREQUENCY`) ×2. Types 4 and 5 are `[H]` as to
+meaning; they are consumed by size and skipped, and doing so costs nothing because §2.2.5's tiling holds.
+
+### 2.2.3 Name table **[C], and it is a clean negative**
+
+`nameTableSize == 0` on **187 of 187**. The banks carry no sample names at all: a clip's name lives only in
+the `SerializedFile`'s `m_Name` (`14` §7.20.1), and the blob is anonymous. A reader that expects to identify
+a bank by its internal name will find nothing — the `AudioClip` object is the only index into the blob.
+
+### 2.2.4 The codec enum, and the codec split **[C]**
+
+`mode` is FMOD's published codec enum. **Exactly two values occur**, and the tally below is built by walking
+`AudioClip` pointers, not by scanning for the magic:
+
+| `mode` | Codec | Clips | `AudioClip.m_CompressionFormat` |
+|---|---|---|---|
+| `2` | PCM16 | **114** | `0` on 114 of 114 |
+| `15` | Vorbis | **73** | `1` on 73 of 73 |
+
+The pairing is exact in both directions with no cross-case, which is `14` §7.20.4's fourth agreement row.
+
+**Correction to a preliminary count, per `04` §5.** A first pass estimated the split at roughly 61 Vorbis and
+51 PCM16 by scanning two blobs for the `FSB5` magic behind a sanity gate. Both halves of that were wrong, and
+for the same reason: **it looked at two of the six blobs**, so its denominator was 112 where the real one is
+187. The scan *technique* was sound — §2.2.5 shows it produces no false positives at all here — but a scan
+can only count what it is pointed at, and pointing it at a directory listing's two largest files is a
+judgement call the pointer walk does not have to make.
+
+Broadly, PCM16 carries short effects and voice lines and Vorbis carries music and long ambiences, consistent
+with the length distribution in `14` §7.20.6 (`0.031 s` to `341 s`).
+
+### 2.2.5 Blob coverage, and the independent magic scan **[C]**
+
+The strongest structural result here. Take every `AudioClip`'s `(offset, size)`, sort by offset, and walk:
+
+| Blob | Length | Clips | Covered | **Unclaimed** | **Overlapping** |
+|---|---|---|---|---|---|
+| `resources.resource` | 5,563,264 | 4 | 5,563,264 | **0** | **0** |
+| `sharedassets0.resource` | 119,044,416 | 108 | 119,044,416 | **0** | **0** |
+| `sharedassets5.resource` | 5,529,152 | 9 | 5,529,152 | **0** | **0** |
+| `sharedassets6.resource` | 103,872 | 5 | 103,872 | **0** | **0** |
+| `sharedassets7.resource` | 4,180,896 | 4 | 4,180,896 | **0** | **0** |
+| `sharedassets9.resource` | 55,960,960 | 57 | 55,960,960 | **0** | **0** |
+
+**Every byte of all six blobs is claimed by exactly one clip**, 190,382,560 bytes in total. Not "mostly
+covered with a small remainder" — zero remainder, zero double-claim, no padding between banks. This is the
+acceptance bar `04` §3 asks for and it settles the one-bank-per-clip hypothesis outright: there is no room in
+the blob for anything else to be there.
+
+A second, independent census confirms it from the other direction. Scanning each blob byte by byte for the
+four-byte `FSB5` magic, with **no** sanity gate of any kind, finds:
+
+| Blob | Raw magic hits | Clips pointing into it |
+|---|---|---|
+| `resources.resource` | 4 | 4 |
+| `sharedassets0.resource` | 108 | 108 |
+| `sharedassets5.resource` | 9 | 9 |
+| `sharedassets6.resource` | 5 | 5 |
+| `sharedassets7.resource` | 4 | 4 |
+| `sharedassets9.resource` | 57 | 57 |
+
+**187 and 187**, and the per-blob codec tallies match the pointer walk exactly (73 Vorbis / 114 PCM16 either
+way). Zero false positives — the string `FSB5` never occurs inside compressed or PCM payload anywhere in
+190 MB — and zero banks missed. Two methods that share no code agreeing on every blob is the falsification
+test this section rests on.
+
+### 2.2.6 Bank self-consistency, and what the arithmetic does and does not close **[C for the tiling; [P] for the payload padding rule]**
+
+| Check, 187 banks | Result |
+|---|---|
+| `headerSize + dataSize` == the `AudioClip`'s declared `m_Size` | **187 of 187** |
+| `headerSize` is a multiple of 32 | **187 of 187** |
+| `dataSize` is a multiple of 32 | **187 of 187** |
+| Bytes actually walked in the sample-header block, residue against `sampleHeadersSize` | in `[0, 32)` on **187 of 187** |
+
+The header region is padded so the payload starts 32-byte aligned; the residue table is the padding, and it
+is never large enough to hide a field. The sample-header walk therefore consumes the block exactly, up to
+that alignment.
+
+**One thing is measured and not closed.** For PCM16 the payload size is predictable — `numSamples × channels
+× 2` — and the comparison against `dataSize` gives a two-bucket histogram: `dataSize` equals that value
+rounded up to a multiple of 32 on **4 of 114**, and that value **plus a further 32 bytes** on **110 of 114**.
+So the audio byte count is right to within one 32-byte block on every PCM clip, which is what makes the
+field identification safe, but the exact padding rule is not a single expression — the obvious candidate
+("round up to the next strictly greater multiple of 32") fits only **80 of 114**. Recorded as an open
+question rather than rounded away, per `05`; it is padding, so nothing structural depends on it.
+
+### 2.2.7 Out of scope: decoding
+
+**Audio decode is not attempted and is not reverse-engineering that this project needs to do.** PCM16 is
+plain interleaved 16-bit little-endian PCM and any standard path handles it. **FSB Vorbis is different**: the
+payload does not carry standard Vorbis identification, comment and setup headers — it references a stripped,
+shared codebook held outside the bank — so an off-the-shelf Vorbis decoder cannot open it, and reconstructing
+those headers is a distinct and much larger task than anything in this document. What is established here is
+where each clip's bytes are, how many there are, at what rate and in how many channels, and which of the two
+codecs applies. That is the container work; the codec work is separate and unstarted.
+
+No audio has been extracted, written to disk, or reproduced in this document, per `CONTRIBUTING.md` §1's
+"no game data redistributed, ever". The analysis tool prints counts and clip names only (`14` §7.20.8).
+
+### 2.2.8 Open questions
+
+1. **The PCM16 payload padding rule** (§2.2.6): two buckets, no single expression fits. Would be settled by
+   more PCM16 banks — this corpus has 114 — or by an FSB5 writer's behaviour, which is a behavioural
+   question about FMOD's tool, not about the game.
+2. **Extra-chunk types 4 and 5** (§2.2.2), 7 and 2 occurrences. Skipped by declared size with no ill effect;
+   identifying them needs a bank that exercises them more, or codec-level work this document does not do.
+3. **Whether a bank can hold more than one sample.** `numSamples == 1` on 187 of 187, so the multi-sample
+   branch of §2.2.2's header chain is untested here. A reader should implement it — it is a loop either way —
+   but cannot validate it against this corpus.
+4. **Vorbis setup-header reconstruction** (§2.2.7). Out of scope, named so it is not mistaken for an
+   oversight.
 
 ---
 
@@ -172,7 +390,8 @@ writer must reproduce that convention rather than a Unix timestamp.
 | `.mu` | binary model | 96.2% — `02` |
 | `.mbm` | texture | specified — `03` §2 |
 | `.dds`, `.png` | texture | standard — `03` |
-| `.wav`, `.ogg` | audio | standard — §2 |
+| `.wav`, `.ogg` | audio, loose in `GameData` | standard — §2.1 (86 files) |
+| `.resource` | audio, FMOD FSB5 banks | specified — §2.2; 187 clips, 6 blobs, zero unclaimed bytes; decode out of scope |
 | `.ksp` | Unity AssetBundle | identified, contents not enumerated — §1 |
 
 **Every text format in the game is one format.** That was not obvious at the outset and is the single most

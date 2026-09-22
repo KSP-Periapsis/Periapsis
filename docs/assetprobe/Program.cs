@@ -213,6 +213,12 @@ static class Program
         if (mode == "skinnedtail") { SkinnedTailMode.Run(files); return; }
         if (mode == "skinnedtailksc") { SkinnedTailMode.Ksc(files, args[2], args.Length > 3 ? args[3] : "(Level[0-9]+$|_lvl[0-9]+$)"); return; }
         if (mode == "skinnedtailhex") { SkinnedTailMode.Hex(files, args[2], long.Parse(args[3])); return; }
+
+        // doc 14 SS7.20 / doc 08 SS2.2: AudioClip layout and the FSB5 banks its pointers land in.
+        if (mode == "audioclip") { AudioClipMode.Run(files); return; }
+        if (mode == "audiores") { AudioClipMode.Run2(files, args.Length > 2 && args[2] == "list"); return; }
+        if (mode == "audioone") { AudioClipMode.One(files, args[2]); return; }
+        if (mode == "audioscan") { AudioClipMode.Scan(files, args[2]); return; }
         if (mode == "scanpptrpath")
         {
             int cid = int.Parse(args[2]);
