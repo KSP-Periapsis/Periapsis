@@ -4633,18 +4633,12 @@ public sealed class DemoFreePlaySession
 
     private IReadOnlyList<ObstacleContact>? _pendingFacilityContacts;
 
-    /// <summary>
-    /// Consecutive steps with no facility contact while a facility resting surface is recorded.
-    /// See <see cref="ConsumePendingFacilityContacts"/> for why the release is not immediate.
-    /// </summary>
-    private int _facilitySurfaceQuietSteps;
-
-    /// <summary>
-    /// How many contact-free steps a recorded facility surface survives before the craft is released
-    /// to the terrain. Roughly a sixth of a second at 60 Hz — long enough to ride out a dropped frame,
-    /// short enough that driving off a roof edge does not look like hanging in the air.
-    /// </summary>
-    private const int FacilitySurfaceQuietStepsBeforeRelease = 10;
+    // Plan 044: the supporting-surface radius reported by the probe's downward cast.
+    // null = did not measure (probe not running — map view, geometry not built).
+    // 0 = measured, nothing below (craft is in flight over terrain).
+    // > 0 = measured, a facility surface is supporting the craft.
+    private double? _pendingSupportRadius;
+    private bool _supportReported;
 
     /// <summary>
     /// Report facility contacts measured by the presentation layer against last frame's pose
@@ -4679,6 +4673,20 @@ public sealed class DemoFreePlaySession
     private bool _facilityContactsReported;
 
     /// <summary>
+    /// Report the supporting surface found by the probe's downward cast (plan 044 Block 2).
+    /// Called every frame the probe runs. <paramref name="radiusMetres"/> is the body-fixed radius
+    /// of the hit point, or null when nothing was below the craft.
+    ///
+    /// <para>Not calling this method at all (map view, geometry not built) leaves the recorded
+    /// surface untouched — silence is not evidence of departure.</para>
+    /// </summary>
+    public void ReportSupportingSurface(double? radiusMetres)
+    {
+        _pendingSupportRadius = radiusMetres;
+        _supportReported = true;
+    }
+
+    /// <summary>
     /// Apply and clear whatever <see cref="ReportFacilityContacts"/> last stored. Called once per
     /// <see cref="Step"/>, at its head. Clearing is unconditional: a contact measured against a pose
     /// the vessel has already left must not be reapplied on a later step.
@@ -4694,32 +4702,26 @@ public sealed class DemoFreePlaySession
         _pendingFacilityContacts = null;
         _facilityContactsReported = false;
 
-        // No measurement this step (map view, geometry not built, no craft) — leave every resting
-        // surface exactly as it was. Silence is not evidence of departure.
+        // Plan 044: consume the support surface report. The resting surface is whatever the probe's
+        // downward cast currently finds — no timer, no quiet-step counter. "Did not measure" (probe
+        // not running) leaves the surface untouched; "measured, nothing there" clears it.
+        var supportReported = _supportReported;
+        var supportRadius = _pendingSupportRadius;
+        _pendingSupportRadius = null;
+        _supportReported = false;
+
+        if (supportReported)
+        {
+            _restingSurfaceRadiusMetres = supportRadius ?? 0.0;
+        }
+
+        // No contact measurement this step (map view, geometry not built, no craft) — skip contact
+        // resolution. The support surface was already consumed above.
         if (!reported)
             return;
 
         if (contacts is null || contacts.Count == 0)
-        {
-            // Nothing touching. If the craft was resting on a facility surface, it has left it —
-            // drove off the roof edge, or the structure stopped being built. Clear the surface so
-            // ApplySurfaceHold hands it back to the terrain and it falls, instead of holding it at
-            // roof altitude over open ground (042b verification check 4).
-            //
-            // Not on the first quiet step, though. The probe inflates each sphere by a skin width, so
-            // a craft genuinely at rest keeps reporting overlap every frame — but a single dropped
-            // frame during a hitch should not drop the craft through the roof. A short grace absorbs
-            // that without being long enough to see as hanging in the air.
-            if (_restingSurfaceRadiusMetres > 0
-                && ++_facilitySurfaceQuietSteps > FacilitySurfaceQuietStepsBeforeRelease)
-            {
-                _restingSurfaceRadiusMetres = 0;
-                _facilitySurfaceQuietSteps = 0;
-            }
             return;
-        }
-
-        _facilitySurfaceQuietSteps = 0;
 
         // A crashed vessel is inert; the surface hold owns it. Landed is NOT excluded (042b Block 4):
         // a rover is landed by definition, and excluding it is what made rover collision unreachable.
@@ -4731,45 +4733,28 @@ public sealed class DemoFreePlaySession
 
         var thetaNow = body.RotationAngleAt(UniversalTime);
 
-        // Convert position and velocity to body-fixed frame together.
         var posBodyFixed = BodyFixedFrame.FromInertial(phys.Position, thetaNow);
 
-        // Body-relative velocity: inertial velocity minus surface co-rotation (ω×r).
-        // A vessel sitting still on the pad has inertial velocity ≈ ω×r, so body-relative ≈ 0.
         var surfaceVelocity = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
         var vRelativeInertial = phys.Velocity - surfaceVelocity;
         var vBodyFixed = BodyFixedFrame.FromInertial(vRelativeInertial, thetaNow);
 
-        // Local up at the vessel's position (radial direction from body centre).
         var localUp = posBodyFixed.Magnitude > 1e-9
             ? posBodyFixed.Normalized
             : Vec3.UnitZ;
 
-        // The wheeled classification is normally computed at the top of StepPowered, which runs AFTER
-        // this — so reading it here would use last step's answer, and a rover's first contact frame
-        // after touchdown would take the full correction and record a resting surface that then
-        // freezes its ride height. Refresh it. Only frames that actually have contacts pay for it.
         UpdateGroundedAndWheeledClassification();
 
-        // Plan 042b Block 4/5. A grounded wheeled vessel's vertical axis belongs to the wheel model:
-        // ApplyWheelDriving holds ride height against the terrain every step, and a facility contact
-        // that also corrected the surface-normal component would fight it — two owners of one axis,
-        // which shows up as a rover that climbs walls or oscillates against them.
-        //
-        // So for a rover, facility contact supplies the lateral constraint only, and the wheels keep
-        // the vertical. A rocket resting on a roof has no wheel model and takes the full correction,
-        // which is what lets it rest there at all.
         var tangentialOnly = _isGroundedAndWheeled;
 
-        // Accumulate corrections from all contacts.
         var correctedPos = posBodyFixed;
         var correctedV = vBodyFixed;
         var anyCrash = false;
         var anyTouchdown = false;
+        var touchdownSurfaceRadius = 0.0;
 
         foreach (var contact in contacts)
         {
-            // Build a state in body-fixed frame with body-relative velocity.
             var stateBodyFixed = new PhysicsState(
                 phys.DominantBodyId,
                 correctedPos,
@@ -4786,8 +4771,6 @@ public sealed class DemoFreePlaySession
             if (outcome == ObstacleContactOutcome.None)
                 continue;
 
-            // Accumulate the corrected position and velocity, dropping the radial component for a
-            // rover so the wheel model keeps sole ownership of the vertical (see tangentialOnly).
             if (tangentialOnly)
             {
                 var posCorrection = corrected.Position - stateBodyFixed.Position;
@@ -4806,20 +4789,21 @@ public sealed class DemoFreePlaySession
             if (outcome == ObstacleContactOutcome.Crashed)
                 anyCrash = true;
 
-            // If the normal is close to local up, this is a touchdown.
             var normalDotUp = Vec3.Dot(contact.NormalBodyFixed, localUp);
-            if (normalDotUp >= 0.866) // ~30° tolerance
+            if (normalDotUp >= 0.866)
+            {
                 anyTouchdown = true;
+                var r = contact.PointBodyFixed.Magnitude;
+                if (r > touchdownSurfaceRadius)
+                    touchdownSurfaceRadius = r;
+            }
         }
 
-        // If no contacts had any effect, return early.
         var posDelta = correctedPos - posBodyFixed;
         var velDelta = correctedV - vBodyFixed;
         if (posDelta.SqrMagnitude < 1e-18 && velDelta.SqrMagnitude < 1e-18)
             return;
 
-        // Convert corrected state back to inertial frame.
-        // Add back the surface velocity to get inertial velocity from body-relative.
         var vRelativeInertialCorrected = BodyFixedFrame.ToInertial(correctedV, thetaNow);
         var vInertial = vRelativeInertialCorrected + surfaceVelocity;
         var posInertial = BodyFixedFrame.ToInertial(correctedPos, thetaNow);
@@ -4842,7 +4826,6 @@ public sealed class DemoFreePlaySession
             return;
         }
 
-        // Resting: apply the corrected state.
         {
             var name = _flight?.Name;
             _flight = FlightSession.FromPhysics(correctedInertial, _flight?.Policy, name)
@@ -4853,23 +4836,13 @@ public sealed class DemoFreePlaySession
         {
             IsLanded = true;
             _standingOnPadDeck = false;
-
-            // Plan 042b Block 3. Record what the craft is now standing on, so ApplySurfaceHold holds
-            // it here instead of pinning it to the terrain radius far below — which is exactly the
-            // teleport-to-the-base-of-the-building defect this plan exists to fix.
-            //
-            // The radius recorded is the CORRECTED position's, not the contact record's. The probe
-            // reports its sphere centre as the contact point, so the contact's own magnitude is a
-            // sphere radius too high; the corrected position is where the resolution has actually
-            // placed the craft, and holding it there is self-consistent by construction. It also
-            // keeps this independent of what a future detector chooses to put in PointBodyFixed.
-            //
-            // Not for a rover, though: its vertical belongs to the wheel model (see tangentialOnly),
-            // and recording a surface here would pin the radius the suspension is still working, which
-            // freezes ride height. A wheeled craft that drives onto a structure is held up by its
-            // wheels against that structure's own collider, not by a recorded plane.
-            if (!tangentialOnly)
-                _restingSurfaceRadiusMetres = correctedPos.Magnitude;
+            // The support query is cast from the pre-correction pose, which on the touchdown frame
+            // already overlaps the surface it landed on, so it cannot see it and reports nothing.
+            // Without this the surface hold would take a roof landing as a terrain landing and drop
+            // the craft through the building on the same step. Later frames, pushed clear, are owned
+            // by the support query again.
+            if (touchdownSurfaceRadius > _restingSurfaceRadiusMetres)
+                _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
         }
     }
 

@@ -1290,7 +1290,7 @@ Matches plan §3 and §10 velocity model: maths first, observation where data is
 
 ---
 
-## 6b. Facility contact model (plans 042, 042b)
+## 6b. Facility contact model (plans 042, 042b, 044)
 
 ### Shape: Unity detects, sim decides
 
@@ -1299,13 +1299,25 @@ Facility collision geometry exists on a dedicated Unity layer (`FacilityCollisio
 `VesselCollisionProbe` measures the vessel's collision spheres (from `VesselCollisionShape.Derive`)
 against that layer and reports contacts to `DemoFreePlaySession.ReportFacilityContacts`.
 
+**Detection (plan 044).** The probe uses `Physics.SphereCast` from the vessel's **last known-clear
+pose** to the current pose — the craft never enters geometry, so there is no penetration to recover
+from. The previous overlap-and-recover approach (`ComputePenetration` + 1 mm filter + probe sphere)
+was the root cause of the roof-fall-through and resting-surface-not-recorded defects. The last-clear
+pose is per-craft (one pose the whole shape was clear at), advanced only when every sphere sweeps
+clear. A teleport (discontinuous jump > 50 m) re-seeds the pose.
+
+**Support query (plan 044).** Each frame the probe also casts a short downward `SphereCast` from the
+craft's lowest collision sphere along local up, reporting what it finds as a **supporting surface**:
+its body-fixed radius, or nothing. This answers "is something under me?" whether or not the craft is
+moving — fixing the defect where a stationary craft never recorded a resting surface because it had
+zero penetration.
+
 **Ordering (plan 042b).** Reporting is not applying. Contacts are measured against the pose the step
 just produced and **stored**; `Step` consumes them at its head, ahead of `ApplySurfaceHold`, so the
 surface hold sees the corrected pose instead of overwriting it. One frame of latency, the same the
 ground contact path has. `DemoFreePlayHost` calls `MeasureAndReport()` explicitly after `Session.Step`
 rather than leaving it to the probe's own `LateUpdate` — the ordering is the correctness argument and
-belongs where it can be read. The original implementation applied contacts from `LateUpdate`, after
-the step had committed, and the surface hold overwrote every correction.
+belongs where it can be read.
 
 ### Seam contract
 
@@ -1314,16 +1326,19 @@ Everything crossing the Unity↔sim seam is **body-fixed (rotating) sim metres**
 - `GetVesselCollisionSpheres()` returns spheres with centres relative to the vessel's CoM, in
   vessel-body frame. Unity converts to world space for the sweep.
 - `ReportFacilityContacts(contacts, ready)` accepts contacts with `PointBodyFixed`, `NormalBodyFixed`
-  (pointing *out of* the obstacle), and `OverlapDepth`, all in body-fixed metres. An **empty** report
-  is meaningful: it is how the session learns the craft has left a surface it was resting on.
+  (pointing *out of* the obstacle), and `OverlapDepth` (push-back distance along the normal), all in
+  body-fixed metres. An **empty** report is meaningful: it is how the session learns the craft has
+  left a surface it was resting on.
+- `ReportSupportingSurface(radius?)` accepts the body-fixed radius of the supporting surface, or null
+  when nothing was below. Not calling this (map view, geometry not built) leaves the surface untouched.
 - `PhysicsState` holds position/velocity in *inertial* axes. Conversion happens at the seam via
   `BodyFixedFrame.FromInertial` / `ToInertial` with the body's rotation angle at the current UT.
 
 ### Response rules
 
 1. **Separating** (`v · n ≥ 0`): no-op.
-2. **Closing**: push position out along `n` by overlap; reflect normal velocity component with
-   restitution 0.15 (`VesselActivationRanges.Restitution`); preserve tangential component.
+2. **Closing**: push position out along `n` by the push-back distance; zero normal velocity component
+   (no bounce); preserve tangential component.
 3. **Classification**: closing speed along `n` above `LandSpeedThresholdMetresPerSecond` → crashed.
    Below it → resting (latched `IsLanded` if normal is within ~30° of local up).
 4. **Rovers take the tangential component only** (plan 042b). A grounded wheeled vessel's vertical axis
@@ -1331,7 +1346,7 @@ Everything crossing the Unity↔sim seam is **body-fixed (rotating) sim metres**
    corrected the surface normal would give that axis two owners, which reads as a rover climbing walls
    or oscillating against them.
 
-### Resting surfaces (plan 042b)
+### Resting surfaces (plan 044)
 
 `IsLanded` means "resting", not "terrain owns the altitude". What the craft is resting *on* is a value:
 
@@ -1340,15 +1355,11 @@ Everything crossing the Unity↔sim seam is **body-fixed (rotating) sim metres**
 - The launch pad is the first instance of that rule, not a special case. It is resolved live from
   `PadRestBodyFixedPosition` rather than recorded, because that property depends on `AftClearance` and
   the two are not assigned in the same order on every spawn path — a snapshot would be stale on one.
-- A facility surface is recorded at touchdown from the **corrected position's** radius, and released
-  after a short run of contact-free steps. Set and clear must stay symmetric: a surface that never
-  clears holds the craft at roof altitude over open ground; one that clears too eagerly drops it
-  through the roof. The grace exists so a single dropped frame is not a departure.
+- A facility surface is set from the **support query** — the probe's downward cast reports what is
+  directly below the craft each frame. The surface is whatever the cast currently finds; leaving it
+  needs no timer (the cast simply stops finding it). "Did not measure" (probe not running) leaves the
+  surface untouched — opening the map must not drop a roof-resting craft.
 - A rover records no resting surface — its wheels hold it up, not a recorded plane.
-
-Without this, a craft that touched down on a roof was pinned to the terrain radius on the next frame
-and teleported to the base of the building, and the guard added to stop that made rover collision
-unreachable.
 
 ### Readiness
 
