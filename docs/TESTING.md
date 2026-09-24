@@ -1,0 +1,202 @@
+# Manual testing in the Unity Editor (via MCP)
+
+**Status:** working notes, kept current by whoever gets burned next.
+**Scope:** driving the running game in the Unity Editor to answer "what is actually happening",
+usually through the Unity MCP tools. Headless `dotnet test` is not covered here — that needs no
+instructions. Corpus validation is `13-validation-harness.md`, a different activity.
+
+---
+
+## 1. Why this file exists
+
+Most defects in the presentation and surface-handling code have been found by **measuring the
+running scene**, not by reading it. Reasoning about frames, radii and anchoring in this project has
+a poor track record: plan 042b shipped three fixes against wrong readings, and plan 043 was written
+specifically because reproducing a flight by hand was slow enough to discourage measuring at all.
+
+The second reason is narrower and costs just as much: **the MCP tooling around the Editor has
+several ways of reporting "fine" when it means "I did not look"**. Those are in §5. A claim of
+"compiles clean" that came from a filter matching nothing is worse than no claim.
+
+---
+
+## 2. Start with the harness, not with a probe
+
+`PeriapsisHarness` (`unity/Assets/Periapsis/Scripts/PeriapsisHarness.cs`, plan 043) exists so that
+nobody hand-rolls geometry out of mesh bounds again. Prefer it. Reach for a custom probe only when
+you need something it does not report, and consider adding it to the harness instead.
+
+| Call | What it gives you |
+|---|---|
+| `PeriapsisHarness.ListCraft()` | Craft `Launch` can find by bare name, newest first |
+| `PeriapsisHarness.Launch(craft, site)` | `site` is `"pad"` or `"runway"`; drives the **real** launch path |
+| `PeriapsisHarness.IsFlightReady()` | True once a session exists with a vessel |
+| `PeriapsisHarness.Describe()` | Where the craft is and what is holding it up, as text |
+| `PeriapsisHarness.ListFacilities()` | Facilities built under the site, with collider counts |
+| `PeriapsisHarness.PlaceOverFacility(name, h)` | Drop the craft onto a roof from `h` metres |
+| `PeriapsisHarness.PlaceBesideFacility(name, d)` | Park it `d` metres off a facility's centre |
+
+Two properties worth knowing:
+
+- **`Launch` does not reimplement launching.** It calls `EditorLaunchHandoff.RequestLaunch` and
+  loads the world scene — exactly what the assembly building's button calls. A harness that spawned
+  craft its own way would be testing itself.
+- **`Launch` returns before the craft exists**, because it reloads the scene. Poll `IsFlightReady()`
+  or just read `Describe()`, which says the session is null rather than reporting numbers from a
+  craft that is not there yet.
+
+`Describe()` reports mode, requested site, UT, vessel count, landed/crashed, `restingOnPad`,
+`aftClearance`, facility-collision readiness, the resting surface, contact radius, vessel radius and
+their difference, collision-sphere count, and the craft's geometry against the nearest facility
+surface **measured along the space centre's true local up**.
+
+Read `restingOnPad`, not `spawnedOnPad` — the latter is true for runway launches too.
+
+### Built players
+
+`Periapsis.exe -craft <path> [-site pad|runway]` skips the menu and the assembly building.
+`BootArguments` reads the *process* command line, so **in the Editor it does nothing** — it sees the
+Editor's own arguments. Inside the Editor, call `Launch` instead.
+
+---
+
+## 3. Running code in the Editor over MCP
+
+`Unity_RunCommand` compiles and runs a snippet. The template is fixed:
+
+```csharp
+using UnityEngine;
+using UnityEditor;
+using Periapsis.UnityIntegration;
+
+internal class CommandScript : IRunCommand
+{
+    public void Execute(ExecutionResult result)
+    {
+        result.LogWarning("[Probe] {0}", PeriapsisHarness.Describe());
+    }
+}
+```
+
+Constraints that will bite:
+
+- The class **must** be named `CommandScript` and be `internal`. `public` fails with an
+  inconsistent-accessibility error.
+- **It cannot reference `Periapsis.Sim` or `Periapsis.Data`.** The dynamic compiler does not
+  reference those assemblies even though they are loaded at runtime. Anything typed `Vec3`, `Pose`,
+  `BodyElevationSampler`, `DemoFreePlaySession` is off limits — including `var` bindings of them.
+  `Periapsis.UnityIntegration` **is** available, which is why the harness returns `string`.
+  Workaround when you genuinely need sim math: inline it over `Vector3`/`double`.
+- **`System.Reflection` is rejected outright** ("unauthorized namespaces").
+- **Use `result.LogWarning`, not `Debug.Log`.** Log-level entries are frequently not retrievable
+  (§5). The tool then reports `UNEXPECTED_ERROR: Command was executed partially, but reported
+  warnings` — that is **not a failure**; your output is in the message.
+
+If you truly need sim types or reflection, a throwaway `#if UNITY_EDITOR` `[MenuItem]` script under
+`unity/Assets/Periapsis/Scripts/_Scratch*.cs` compiles normally and can be invoked with
+`Unity_ManageMenuItem`. **Delete it (and its `.meta`) before committing.** Note this triggers a
+domain reload — see §4.
+
+---
+
+## 4. The change → test loop
+
+After changing `sim/` or `data/`:
+
+```powershell
+powershell -File unity/sync-plugins.ps1
+```
+
+then reimport `Assets/Periapsis/Plugins` in the Editor. **Skipping the sync is the classic mistake**
+— the Editor keeps compiling against stale DLLs and your change simply is not there
+(`unity/README.md` says the same thing; plan 039d lost a session to it).
+
+Things that stall or lie in this loop:
+
+- **Play mode paused blocks compilation.** `IsCompiling` stays true forever. Stop play mode.
+- **Editing a `.cs` file during play mode triggers a domain reload**, which destroys the session.
+  If someone paused the game so you could inspect it, *do not edit scripts* — measure first.
+- **Reimporting a folder does not reliably trigger a recompile.** Import the individual `.cs` file,
+  or force it:
+
+  ```csharp
+  AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+  UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation();
+  ```
+
+- **A DLL-only reimport is much less disruptive than a script edit**, so prefer sync + Plugins
+  reimport when the user is mid-session.
+
+---
+
+## 5. Reading the console without fooling yourself
+
+These are the failures that have actually produced false "it's clean" claims:
+
+- **`Unity_ReadConsole`'s `FilterText` can match nothing and return zero rows**, which reads exactly
+  like "no errors". A check that cannot fail is worthless. Fetch unfiltered and grep the output
+  yourself.
+- **`logTypes: "Log"` has returned zero entries while `Debug.Log` messages were plainly present** in
+  an unfiltered fetch. Do not trust the type filter either.
+- **The console returns only the most recent few hundred entries.** Early `Start()` logs scroll off,
+  so *absence of your log line is not evidence it did not run*. This cost a full round trip chasing
+  a flatten that had no log — the log existed, it had simply aged out.
+- **Stale entries survive and keep their original timestamps.** After a reimport that did not
+  recompile, the previous run's errors are still sitting there. **Clear the console before forcing a
+  recompile** so fresh and stale are distinguishable.
+- Prefer a **positive** check over an empty error list: run a snippet that constructs the new type or
+  reads the new field. If the API is missing, it fails loudly.
+
+---
+
+## 6. Measuring geometry when the harness does not cover it
+
+If you must measure by hand, the traps below are all ones this project has hit.
+
+**Get the body transform from the site, not by name.** There is a `Spin` transform *per body*;
+`FindObjectsByType` will hand you the wrong one. The chain is:
+
+```
+KSC_Site  <-  KSC (anchor)  <-  Spin  <-  <Body>  <-  SimHost
+```
+
+so `site.parent.parent` is the body. Taking the first `Spin` produced a pad radius of 31,209,010 m
+instead of 600,140 m.
+
+**World units near the focused vessel are true metres, but the body transform is not at a metric
+distance** — the scene rescales with `WorldScale.Factor`. The focused vessel renders at the origin.
+Do not derive "up" from the body transform's position; take it from the terrain patch normal, or
+from the site.
+
+**Convert world ↔ body-fixed with the existing helpers**: `BodyRenderer.BodyFixedToMeshLocal` and
+`MeshLocalToBodyFixed`. Do not hand-roll the axis swap.
+
+**Longitude has two conventions in this codebase** and they differ by 90°
+(`BodyFixedFrame`'s own remarks warn about it; plan 039a hit it once and the runway work hit it
+again). Measuring through the mesh frame, the sim's value is:
+
+```
+lon_sim = 90 - atan2(X, Y)      // degrees
+```
+
+**Always verify against a known value before trusting derived numbers.** The pad is the free one: if
+your method does not reproduce `StockPadLatitudeDegrees` / `StockPadLongitudeDegrees`, your method is
+wrong, not the data. That single check is what turned a week of wrong runway coordinates into a
+correct one — and `docs/17 §7.1`'s tabulated 2427.8 m runway length served the same purpose as an
+independent cross-check.
+
+**Transforming the 8 corners of a local AABB over-estimates extent** for rotated or elongated meshes
+(a runway "reached" 25 m below itself this way). Sample vertices instead when the number matters.
+
+---
+
+## 7. Before concluding "it is broken"
+
+- **The space-centre build is progressive** (8 ms/frame, plus texture decoding). Only a few
+  buildings exist for the first seconds. Wait for `BuildStructures done` in the console before
+  reporting missing facilities — pausing immediately after launch shows 3 of 19.
+- **The surface hold runs every frame.** A craft can be spawned at a perfectly correct radius and be
+  pulled elsewhere before you look. If spawn and observation disagree, suspect the hold, not the
+  spawn — plan 042b raised a spawn constant on a theory the hold overwrote every frame.
+- **`Describe()` states when the session is null.** Numbers read before that are the raw spawn
+  placement and mean nothing.

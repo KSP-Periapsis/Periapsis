@@ -1,3 +1,4 @@
+using Periapsis.Data.Scene;
 using Periapsis.Data.Texture;
 
 namespace Periapsis.Data.Model;
@@ -23,7 +24,8 @@ public sealed class MeshData
         float[]? uv1 = null,
         string? name = null,
         int[]? materialIndices = null,
-        float[]? colors = null)
+        float[]? colors = null,
+        bool isCollision = false)
     {
         Positions = positions ?? throw new ArgumentNullException(nameof(positions));
         Submeshes = submeshes ?? throw new ArgumentNullException(nameof(submeshes));
@@ -34,6 +36,7 @@ public sealed class MeshData
         Name = name;
         MaterialIndices = materialIndices;
         Colors = colors;
+        IsCollision = isCollision;
     }
 
     /// <summary>Interleaved xyz (length = vertexCount × 3).</summary>
@@ -55,6 +58,14 @@ public sealed class MeshData
     /// Null when not captured. Used to assign correct materials to each mesh in the hierarchy.
     /// </summary>
     public int[]? MaterialIndices { get; }
+
+    /// <summary>
+    /// True when this mesh came from a collision chunk (tag 25 in .mu, docs/02 §8.7),
+    /// false when it came from a render chunk (tag 7). The format distinguishes the two;
+    /// this flag records that distinction so consumers can route collision geometry to
+    /// colliders and render geometry to renderers without relying on node-name heuristics.
+    /// </summary>
+    public bool IsCollision { get; }
 
     public int VertexCount => Positions.Length / 3;
     public int IndexCount => Submeshes.Sum(s => s.Indices.Length);
@@ -123,7 +134,11 @@ public sealed class ObjectNode
         IReadOnlyList<ObjectNode> children,
         bool isActive = true,
         StaticBatchWindow? staticBatchWindow = null,
-        LightData? light = null)
+        LightData? light = null,
+        bool hasMeshCollider = false,
+        SceneBoxCollider? boxCollider = null,
+        SceneSphereCollider? sphereCollider = null,
+        SceneCapsuleCollider? capsuleCollider = null)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         Position = position ?? throw new ArgumentNullException(nameof(position));
@@ -134,6 +149,10 @@ public sealed class ObjectNode
         IsActive = isActive;
         StaticBatchWindow = staticBatchWindow;
         Light = light;
+        HasMeshCollider = hasMeshCollider;
+        BoxCollider = boxCollider;
+        SphereCollider = sphereCollider;
+        CapsuleCollider = capsuleCollider;
     }
 
     /// <summary>Object name from the .mu file.</summary>
@@ -165,6 +184,32 @@ public sealed class ObjectNode
 
     /// <summary>The Light authored on this node, with the file's own parameters. Null when none.</summary>
     public LightData? Light { get; }
+
+    /// <summary>
+    /// True when the source scene carried a <c>MeshCollider</c> component (classId 64) on this
+    /// node's GameObject. Populated by <c>FacilityModelExtractor</c> for facility prefabs;
+    /// always false for .mu parts (which use tag-25 provenance on <see cref="MeshData.IsCollision"/>
+    /// instead). The builder uses this to decide where to attach authored collision geometry.
+    /// </summary>
+    public bool HasMeshCollider { get; }
+
+    /// <summary>
+    /// BoxCollider data (classId 65) from the source scene, or null if none.
+    /// Coordinates are in the owning GameObject's local space (§7.21.3).
+    /// </summary>
+    public SceneBoxCollider? BoxCollider { get; }
+
+    /// <summary>
+    /// SphereCollider data (classId 135) from the source scene, or null if none.
+    /// Coordinates are in the owning GameObject's local space (§7.21.3).
+    /// </summary>
+    public SceneSphereCollider? SphereCollider { get; }
+
+    /// <summary>
+    /// CapsuleCollider data (classId 136) from the source scene, or null if none.
+    /// Coordinates are in the owning GameObject's local space (§7.21.3).
+    /// </summary>
+    public SceneCapsuleCollider? CapsuleCollider { get; }
 }
 
 /// <summary>Material property kinds from docs/02 §7.1 type tags.</summary>

@@ -134,8 +134,25 @@ via `transform.up`, which is a **world-space** setter and ignores the parent's r
 
 ## 4. Precision at `Factor = 1`
 
-Close-up modes pin `WorldScale.Factor` to the `CloseUpFactor` ceiling (1), so one Unity unit is one
-metre. A body-centred mesh is then enormous: a 600 km body has a mesh scale of 1,200,000 and its
+**`WorldScale.Factor` is 1 in the hub and in flight — always, not as the upper end of a blend.**
+`SolarSystemCamera.cs:220-238` assigns `1f` on the hub branch and `_mapView ? MapDisplayFactor : 1f`
+on the flight branch; `MapDisplayFactor` is `1e-6` and applies only to M-key map view, with a lerp
+between the two while the view transitions. The vessel editor pins 1 as well
+(`VesselEditorController.cs:140`). So one Unity unit is one metre everywhere a craft can touch
+anything, and `Factor` is only ever *not* 1 in map view, where nothing is touched.
+
+> **Correction, 2026-09-22 — this section previously read "close-up modes pin `WorldScale.Factor` to
+> the `CloseUpFactor` ceiling (1)".** That is wrong and it is actively misleading: it implies `Factor`
+> is the output of `CloseUpFactor.Compute`'s log-lerp between `1/6000` and `1`, and therefore that it
+> sits below 1 whenever the camera is further out than `CloseUpFactor.NearMetresDefault` (20 m).
+> `CloseUpFactor` no longer drives `WorldScale.Factor` at all — its surviving role is supplying orbit
+> framing distances (`MapOrbitMetres`, `SolarSystemCamera.cs:873`). Plan 042 reasoned from the old
+> sentence, concluded that facility colliders were sub-unit during flight, and built a whole design
+> decision on it before measuring `Factor == 1.000000` with the camera 100 m from the craft. Recorded
+> here rather than silently patched, because the type still exists, still computes that log-lerp, and
+> will mislead the next reader the same way.
+
+A body-centred mesh is enormous at this scale: a 600 km body has a mesh scale of 1,200,000 and its
 surface sits 600,000 units from the mesh centre. An object parented at the surface has its world
 position computed as `(mesh centre ≈ -600,000) + (local offset ≈ +600,000)`, and float32 precision
 at magnitude 600,000 is about **6 cm**.

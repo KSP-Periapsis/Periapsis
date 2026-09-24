@@ -459,6 +459,14 @@ namespace Periapsis.UnityIntegration
             }
 
             UpdatePhaseProgressWithinPhase("Launching…", 1, 1);
+
+            // Plan 043: `-craft <path> [-site pad|runway]` goes straight to that flight and skips
+            // the menu. Checked here, at the end of loading, because the content roots and caches
+            // the craft needs are only ready now. Returns false when no such argument was given,
+            // or when the craft could not be found — either way the normal menu still comes up.
+            if (BootArguments.TryLaunchFromCommandLine())
+                yield break;
+
             SceneManager.LoadScene("StartMenu");
         }
 
@@ -798,6 +806,7 @@ namespace Periapsis.UnityIntegration
                         Tint = unit.Tint,
                         PieceName = unit.Kind == PrewarmKind.ConnectorPiece ? unit.Parsed.RootNode.Name : null,
                         HasOwnPlacement = unit.Kind == PrewarmKind.ConnectorPiece,
+                        RootNode = unit.Parsed.RootNode,
                     };
                     if (unit.Kind == PrewarmKind.ConnectorPiece)
                     {

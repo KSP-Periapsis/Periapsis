@@ -2656,6 +2656,82 @@ is the point in the project where that distinction is easiest to lose.
 
 ---
 
+## 7.21 Primitive collider layouts: `BoxCollider`, `SphereCollider`, `CapsuleCollider` **[C for positions, widths and all fields except one; [P] for the `m_Enabled` name]**
+
+Needed so facility prefabs can be rebuilt with their primitive collision volumes. `MeshCollider` (`classId 64`,
+48 bytes on every instance) was already handled via its mesh reference. The three primitives
+(`65` box, `135` sphere, `136` capsule) were not decoded at all. §7.16 had already read one field, the sphere's
+radius at `+28`, without writing up the layout it assumed; this section writes it up and tests it.
+
+Derived from the bytes of the shipped files only. No type-tree dump, no decompiled code. Denominator: every
+object of the three classes in every SerializedFile under `KSP_x64_Data` (`.assets` and `level*`):
+**647 box, 60 sphere, 374 capsule = 1,081**. The facility file `sharedassets9.assets` alone holds 454 / 24 / 203.
+
+### 7.21.1 Layout **[C]**
+
+Common 28-byte prefix, then a per-class tail. Little-endian; all floats `float32`.
+
+```
++0   PPtr<GameObject>     m_GameObject   12 bytes
++12  PPtr<PhysicMaterial> m_Material     12 bytes   {0,0} when unset
++24  u8                   m_IsTrigger
++25  u8                   m_Enabled      [P] for the name, see §7.21.2
++26  u8[2]                padding (align 4)
+
+BoxCollider      (65,  52 bytes):  +28 Vector3f m_Size     +40 Vector3f m_Center
+SphereCollider   (135, 44 bytes):  +28 float m_Radius       +32 Vector3f m_Center
+CapsuleCollider  (136, 52 bytes):  +28 float m_Radius       +32 float m_Height
+                                   +36 int32 m_Direction (0 = X, 1 = Y, 2 = Z)
+                                   +40 Vector3f m_Center
+```
+
+The field names are Unity's public serialised names. A loader matches offsets, not names, so the names matter
+only for readability.
+
+### 7.21.2 Evidence
+
+| Test | Result |
+|---|---|
+| One `byteSize` per class (fixed width, no arrays or strings) | 52: 647/647 · 44: 60/60 · 52: 374/374 |
+| `m_GameObject` resolves in-file to `classId 1` | 1,081 / 1,081 |
+| `m_Material` is `{0,0}` or resolves in-file to `classId 134` (`PhysicMaterial`) | 950 null + 131 → 134 = 1,081 / 1,081; 0 external, 0 other class |
+| Bytes `+24`, `+25` ∈ {0,1}; bytes `+26..27` zero | 1,081 / 1,081 |
+| `+24` is the trigger flag: every `PadFXReceiver` box (§7.19.8: a launch-effects trigger volume) has `+24 = 1` | 11 / 11 |
+| Sphere and capsule radius > 0 | 60/60, 374/374 |
+| Capsule `+36` ∈ {0,1,2} as an `int32` | 374/374 (99 / 221 / 54) |
+
+**Box order, size before center.** The first Vector3 is non-negative in 646 of 647. The second has a negative
+component in 249 of 647. The one exception is `level17` pathId 11538, size `(0.47, 4.72, −0.14)` and center
+`(0, 0, 0)`: an authored negative extent. Under the reverse order, 249 boxes would have a negative size and
+this one would have a zero-volume size, so the reverse order is refuted. **A loader must accept a negative size
+component**; treat it as its absolute value.
+
+**Why `m_Enabled` is only [P].** `+25` is 1 on 1,054 of 1,081 (0 on 2 boxes and 25 capsules). "Almost always 1"
+fits an enabled flag but no independent test like the `PadFXReceiver` one separates it from other per-component
+booleans. Behaviourally: a component with `+25 = 0` should be built but left inactive, never discarded.
+
+**Capsule height.** 45 of 374 capsules have `m_Height < 2 × m_Radius`. This is valid data, not a parse error.
+Such a capsule is a sphere of `m_Radius`; do not clamp or reject it.
+
+### 7.21.3 Coordinate space **[C]**
+
+`m_Center`, `m_Size`, `m_Radius` and `m_Height` are in the owning GameObject's **local** space, before that
+GameObject's `Transform` (§7.9) is applied. The file stores no world-space form. Measured evidence: §7.16's
+[C] law `displayR = SphereCollider.m_Radius × Transform.m_LocalScale.x` holds on 17/17 bodies, so the stored
+radius is unscaled and the Transform's scale applies on top. A builder therefore attaches the collider to the
+node rebuilt from that GameObject's Transform and copies these values unchanged.
+
+### 7.21.4 Tooling
+
+`assetprobe` mode `collider` (`docs/assetprobe/Collider.cs`) runs every test in §7.21.2 over the whole
+corpus and prints each distribution with its denominator, plus every negative box size individually:
+
+```
+dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> collider
+```
+
+---
+
 ## 8. Not yet decoded
 
 0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's

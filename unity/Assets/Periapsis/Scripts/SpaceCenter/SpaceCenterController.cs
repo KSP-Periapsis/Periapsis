@@ -495,6 +495,10 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
+            // Plan 042: collision tree is now complete — the probe can start sweeping.
+            if (_host != null && _host.Session != null)
+                _host.Session.FacilityCollisionReady = true;
+
             Debug.Log($"[Periapsis] SC: BuildStructures done — {built} objects built ({connectorsBuilt} paved "
                       + $"connector pieces among them) across {catalogue.Nodes.Count} roster nodes. "
                       + $"{occlusionNodeCount} occlusion nodes found, showOcclusionGeometry={showOcclusionGeometry}.");
@@ -680,6 +684,9 @@ namespace Periapsis.UnityIntegration
                     var pieceTint = StructureTint(built, connector: true);
                     FacilityModelBuilder.BuildHierarchy(pieceGo.transform, parsed.RootNode, pieceTint, parsed.MaterialsByGoName);
 
+                    // Plan 042: collision for connector pieces too.
+                    FacilityCollisionBuilder.BuildCollisionHierarchy(pieceGo.transform, parsed.RootNode);
+
                     _structureGo[pieceGo.name] = pieceGo;
                     built++;
                     connectorsBuilt++;
@@ -703,6 +710,13 @@ namespace Periapsis.UnityIntegration
             var tint = StructureTint(built, connector: false);
             FacilityModelBuilder.BuildHierarchy(go.transform, tierPrefab.RootNode, tint, tierPrefab.MaterialsByGoName);
             occlusionNodeCount += ApplyOcclusionToggle(go.transform);
+
+            // Plan 042: build collision geometry on the FacilityCollision layer.
+            var (authored, fallback) = FacilityCollisionBuilder.BuildCollisionHierarchy(
+                go.transform, tierPrefab.RootNode);
+            if (authored + fallback > 0)
+                Debug.Log($"[Periapsis] SC: collision for '{node.Name}' — " +
+                          $"{authored} authored, {fallback} fallback");
 
             _structureGo[node.Name] = go;
             built++;
@@ -803,6 +817,16 @@ namespace Periapsis.UnityIntegration
             // Awake runs (the same trap BuildHierarchy's own comment warns about).
             go.SetActive(true);
 
+            // Plan 042: build collision geometry for prewarmed templates.
+            if (templ.RootNode != null)
+            {
+                var (authored, fallback) = FacilityCollisionBuilder.BuildCollisionHierarchy(
+                    go.transform, templ.RootNode);
+                if (authored + fallback > 0)
+                    Debug.Log($"[Periapsis] SC: collision for '{node.Name}' (template) — " +
+                              $"{authored} authored, {fallback} fallback");
+            }
+
             occlusionNodeCount += ApplyOcclusionToggle(go.transform);
             WireFacilityMarkers(go, node, templ.Tint);
 
@@ -825,6 +849,10 @@ namespace Periapsis.UnityIntegration
                 go.transform.localScale = templ.PlacementScale;
             }
             go.SetActive(true);
+
+            // Plan 042: build collision geometry for prewarmed connector pieces.
+            if (templ.RootNode != null)
+                FacilityCollisionBuilder.BuildCollisionHierarchy(go.transform, templ.RootNode);
 
             _structureGo[go.name] = go;
             built++;

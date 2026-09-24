@@ -1,0 +1,452 @@
+// csc warnings: CS8632 — Unity does not enable nullable ref types by default;
+// pragma avoids annotating every file with #nullable for a project-wide setting.
+#pragma warning disable CS8632
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Periapsis.UnityIntegration
+{
+    /// <summary>
+    /// Launch a named craft at a named site, and read the flight state back as text (plan 043).
+    /// A development convenience, callable from anywhere — the in-editor console, a tools menu, an
+    /// automation client, or the <c>-craft</c> / <c>-site</c> command line (<see cref="BootArguments"/>).
+    ///
+    /// <para><b>Why this exists.</b> Reproducing a flight situation by hand — boot, menu, editor,
+    /// pick a craft, launch — takes long enough that it discourages measuring, and measuring is the
+    /// only thing that has reliably found defects in this project. <see cref="Launch"/> collapses
+    /// that to one call, and <see cref="Describe"/> answers "where is the craft and what does the
+    /// sim think it is resting on" without anyone hand-rolling geometry from mesh bounds. Two fixes
+    /// in plan 042b were made against wrong readings taken that way, and a third against a session
+    /// that did not exist yet — all three were avoidable with this readout.</para>
+    ///
+    /// <para><b>This does not reimplement launching.</b> <see cref="Launch"/> calls exactly what the
+    /// assembly building's launch button calls — <see cref="EditorLaunchHandoff.RequestLaunch"/>
+    /// followed by a load of the world scene. A harness that spawned craft its own way would test
+    /// its own code path rather than the game's, which is worse than no harness.</para>
+    /// </summary>
+    public static class PeriapsisHarness
+    {
+        /// <summary>The craft folder under <c>Application.persistentDataPath</c>.</summary>
+        public const string CraftDirectoryName = "Craft";
+
+        /// <summary>
+        /// What <see cref="Launch"/> last asked for, so <see cref="Describe"/> can say it outright.
+        /// <c>DemoFreePlaySession.SpawnedOnPad</c> is true for a runway launch as well, so reading
+        /// it as "which site" is wrong — a reading that has already caused one false conclusion.
+        /// <c>IsRestingOnPad</c> is the honest discriminator and is printed beside this.
+        /// </summary>
+        private static string _lastRequestedSite = "(none this session)";
+
+        /// <summary>
+        /// Every craft <see cref="Launch"/> can find by bare name, newest first. Exists because the
+        /// first real use of this harness was lost to hunting for where craft files live — they are
+        /// under <c>persistentDataPath/Craft</c>, not the install's <c>saves/</c>.
+        /// </summary>
+        public static string ListCraft()
+        {
+            var dir = System.IO.Path.Combine(Application.persistentDataPath, CraftDirectoryName);
+            if (!System.IO.Directory.Exists(dir))
+                return $"No craft directory at {dir}";
+
+            var files = System.IO.Directory.GetFiles(dir, "*.craft")
+                .OrderByDescending(f => System.IO.File.GetLastWriteTimeUtc(f))
+                .ToArray();
+            if (files.Length == 0)
+                return $"No .craft files in {dir}";
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"{files.Length} craft in {dir} (newest first):");
+            foreach (var f in files)
+                sb.AppendLine($"  {System.IO.Path.GetFileName(f),-32} {System.IO.File.GetLastWriteTime(f):yyyy-MM-dd HH:mm}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Launch <paramref name="craftPath"/> at <paramref name="site"/> (<c>"pad"</c> or
+        /// <c>"runway"</c>, case-insensitive). A relative path resolves against the content root.
+        /// Returns false with a logged reason when the craft file cannot be found.
+        ///
+        /// <para>This reloads the world scene, so it returns before the craft exists. The session
+        /// takes a moment to come up: poll <see cref="IsFlightReady"/>, or read
+        /// <see cref="Describe"/>, which says so rather than reporting a craft that is not there.</para>
+        /// </summary>
+        public static bool Launch(string craftPath, string site = "pad")
+        {
+            var resolved = ResolveCraftPath(craftPath);
+            if (resolved == null)
+            {
+                Debug.LogError($"[Periapsis.Harness] Craft not found: '{craftPath}'. " +
+                               "Pass an absolute path, or one relative to the content root.");
+                return false;
+            }
+
+            if (!TryParseSite(site, out var launchSite))
+            {
+                Debug.LogError($"[Periapsis.Harness] Unknown site '{site}'. Use 'pad' or 'runway'.");
+                return false;
+            }
+
+            _lastRequestedSite = launchSite.ToString();
+            Debug.Log($"[Periapsis.Harness] Launching {resolved} to {launchSite}");
+            WorldState.SelectedCraftPath = resolved;
+            EditorLaunchHandoff.RequestLaunch(resolved, launchSite);
+            SceneManager.LoadScene("WorldScene");
+            return true;
+        }
+
+        /// <summary>
+        /// True once a flight session exists and has a vessel — i.e. once <see cref="Describe"/>'s
+        /// numbers mean something. False during loading, in the hub, and in the window after
+        /// <see cref="Launch"/> before the session is built.
+        /// </summary>
+        public static bool IsFlightReady()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return host != null && host.Session != null && host.Session.VesselCount > 0;
+        }
+
+        /// <summary>
+        /// Names of the facilities currently built under the space-centre site, with how many
+        /// collision colliders each carries. The input to <see cref="PlaceOverFacility"/>.
+        /// </summary>
+        public static string ListFacilities()
+        {
+            var site = GameObject.Find("KSC_Site");
+            if (site == null)
+                return "No KSC_Site in the scene.";
+
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            var sb = new StringBuilder();
+            sb.AppendLine("facility                        collisionColliders");
+            foreach (Transform child in site.transform)
+            {
+                var n = child.GetComponentsInChildren<Collider>(true)
+                             .Count(c => mask != 0 && ((1 << c.gameObject.layer) & mask) != 0);
+                sb.AppendLine($"  {child.name,-30} {n}");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Teleport the craft to <paramref name="heightMetres"/> above the top of
+        /// <paramref name="facilityName"/>'s collision geometry, at rest relative to the ground —
+        /// i.e. set up to fall onto its roof. Returns false, with a logged reason, when the facility
+        /// or its collision geometry cannot be found.
+        ///
+        /// <para>Positions are carried through the <b>body-fixed</b> frame: the craft's current
+        /// body-fixed position plus the Unity-space offset to the target, axis-swapped. Both the
+        /// craft and the facility sit in the same rotating frame near the site, so the offset is
+        /// meaningful; going via inertial would need the rotation applied twice and is the kind of
+        /// frame mistake this project keeps paying for.</para>
+        /// </summary>
+        public static bool PlaceOverFacility(string facilityName, float heightMetres = 30f)
+            => PlaceRelativeToFacility(facilityName, heightMetres, lateralMetres: 0f);
+
+        /// <summary>
+        /// Teleport the craft to a facility's collision-bounds centre height, offset
+        /// <paramref name="lateralMetres"/> horizontally from its centre — close enough to a wall
+        /// that the contact response has something to resolve. Used to exercise facility contact on
+        /// a landed craft without needing driving input.
+        /// </summary>
+        public static bool PlaceBesideFacility(string facilityName, float lateralMetres = 0f)
+            => PlaceRelativeToFacility(facilityName, heightMetres: null, lateralMetres: lateralMetres);
+
+        private static bool PlaceRelativeToFacility(string facilityName, float? heightMetres, float lateralMetres)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+            {
+                Debug.LogError("[Periapsis.Harness] No flight session — launch first.");
+                return false;
+            }
+            var anchor = host.KscTransform;
+            var site = GameObject.Find("KSC_Site");
+            if (anchor == null || site == null)
+            {
+                Debug.LogError("[Periapsis.Harness] Space-centre site is not built yet.");
+                return false;
+            }
+
+            var facility = site.transform.Cast<Transform>()
+                               .FirstOrDefault(t => string.Equals(t.name, facilityName,
+                                   System.StringComparison.OrdinalIgnoreCase));
+            if (facility == null)
+            {
+                Debug.LogError($"[Periapsis.Harness] No facility '{facilityName}'. See ListFacilities().");
+                return false;
+            }
+
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            var cols = facility.GetComponentsInChildren<Collider>(false)
+                               .Where(c => mask != 0 && ((1 << c.gameObject.layer) & mask) != 0)
+                               .ToArray();
+            if (cols.Length == 0)
+            {
+                Debug.LogError($"[Periapsis.Harness] '{facilityName}' has no collision colliders.");
+                return false;
+            }
+
+            var bounds = cols[0].bounds;
+            for (var i = 1; i < cols.Length; i++)
+                bounds.Encapsulate(cols[i].bounds);
+
+            var up = anchor.up;
+            var centre = bounds.center;
+            // Height of the bounds' top along true up, relative to the bounds centre.
+            var halfUp = Vector3.Dot(bounds.extents, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+
+            Vector3 target;
+            if (heightMetres.HasValue)
+            {
+                target = centre + up * (halfUp + heightMetres.Value);
+            }
+            else
+            {
+                // Beside: at the bounds' mid height, pushed out along a horizontal direction.
+                var side = Vector3.ProjectOnPlane(anchor.forward, up).normalized;
+                target = centre + side * lateralMetres;
+            }
+
+            var vessel = Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)
+                               .FirstOrDefault(t => t.name.StartsWith("Vessel_"));
+            if (vessel == null)
+            {
+                Debug.LogError("[Periapsis.Harness] No vessel root in the scene.");
+                return false;
+            }
+
+            var session = host.Session;
+            if (!session.TryPrimaryPhys(out var phys, out var body))
+            {
+                Debug.LogError("[Periapsis.Harness] No primary vessel physics.");
+                return false;
+            }
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var currentBodyFixed = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, theta);
+            var deltaBodyFixed = UnityToSim(target - vessel.position);
+            var targetBodyFixed = currentBodyFixed + deltaBodyFixed;
+            var targetInertial = Sim.Frames.BodyFixedFrame.ToInertial(targetBodyFixed, theta);
+
+            session.SetPrimaryPhysics(new Sim.Physics.PhysicsState(
+                phys.DominantBodyId,
+                targetInertial,
+                Sim.Frames.BodyFixedFrame.SurfaceVelocity(targetInertial, body.RotationPeriod),
+                phys.UniversalTime,
+                phys.Mass));
+
+            Debug.Log($"[Periapsis.Harness] Placed over '{facilityName}' " +
+                      (heightMetres.HasValue ? $"+{heightMetres.Value:F1} m" : $"lateral {lateralMetres:F1} m"));
+            return true;
+        }
+
+        /// <summary>Unity (Y-up) -> sim (Z-up), the convention the collision probe uses.</summary>
+        private static Sim.Math.Vec3 UnityToSim(Vector3 v) => new Sim.Math.Vec3(v.x, v.z, v.y);
+
+        /// <summary>
+        /// One text block describing where the craft is and what is holding it up. Safe to call in
+        /// any state — it reports what is missing instead of throwing.
+        ///
+        /// <para>Everything sim-side is read through the session's public API; everything geometric
+        /// is measured along the space centre's true local up, <b>not</b> Unity's +Y and not a
+        /// normalized vessel position (the vessel sits at the floating origin, so normalizing it
+        /// yields noise — a mistake made while diagnosing 042b).</para>
+        /// </summary>
+        public static string Describe()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== Periapsis flight state ===");
+
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null)
+            {
+                sb.AppendLine("No DemoFreePlayHost in the scene — not in the world scene.");
+                return sb.ToString();
+            }
+
+            sb.AppendLine($"mode            : {WorldState.CurrentMode}");
+            sb.AppendLine($"site requested  : {_lastRequestedSite}");
+            var session = host.Session;
+            if (session == null)
+            {
+                sb.AppendLine("session         : NULL — nothing is stepping yet.");
+                sb.AppendLine("                  Loading, or paused before the session was built.");
+                sb.AppendLine("                  Any craft position read now is the raw spawn placement.");
+                return sb.ToString();
+            }
+
+            sb.AppendLine($"UT              : {session.UniversalTime:F2}");
+            sb.AppendLine($"vessels         : {session.VesselCount}");
+            sb.AppendLine($"landed / crashed: {session.IsLanded} / {session.IsCrashed}");
+            // restingOnPad first: it is the one that actually distinguishes pad from runway.
+            sb.AppendLine($"restingOnPad    : {session.IsRestingOnPad}   " +
+                          $"(spawnedOnPad flag is true for runway launches too — do not read it as the site)");
+            sb.AppendLine($"aftClearance    : {session.AftClearance:F3} m");
+            sb.AppendLine($"facility ready  : {session.FacilityCollisionReady}");
+            sb.AppendLine($"resting surface : {session.RestingFacilitySurfaceRadiusMetres:F3} m " +
+                          (session.RestingFacilitySurfaceRadiusMetres > 0 ? "(on a facility)" : "(none — terrain)"));
+
+            if (session.TryGetPrimaryContactRadius(out var contact))
+                sb.AppendLine($"contact radius  : {contact:F3} m");
+
+            if (session.TryGetPrimaryRelativeState(out var rel, out _))
+            {
+                var r = rel.Position.Magnitude;
+                sb.AppendLine($"vessel radius   : {r:F3} m");
+                if (contact > 0)
+                    sb.AppendLine($"  vessel - contact: {(r - contact):F3} m");
+            }
+
+            var spheres = session.GetVesselCollisionSpheres();
+            sb.AppendLine($"collision spheres: {(spheres == null ? 0 : spheres.Count)}");
+
+            sb.Append(DescribeGeometry(host));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The geometric half of <see cref="Describe"/>: how the craft's own rendered geometry sits
+        /// against the nearest facility collision surface, measured along true local up. This is the
+        /// question "is the craft inside the runway" in the form that can actually answer it.
+        /// </summary>
+        private static string DescribeGeometry(DemoFreePlayHost host)
+        {
+            var sb = new StringBuilder();
+            var anchor = host.KscTransform;
+            if (anchor == null)
+                return "geometry        : no KSC anchor yet.\n";
+
+            var vessel = Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)
+                               .FirstOrDefault(t => t.name.StartsWith("Vessel_"));
+            if (vessel == null)
+                return "geometry        : no vessel root in the scene.\n";
+
+            var up = anchor.up;
+            var origin = vessel.position;
+
+            // Lowest rendered point of the craft, relative to its root, along true up.
+            var lowest = float.MaxValue;
+            var lowestName = "";
+            foreach (var r in vessel.GetComponentsInChildren<MeshRenderer>(false))
+            {
+                var b = r.bounds;
+                for (var i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3(
+                        (i & 1) == 0 ? b.min.x : b.max.x,
+                        (i & 2) == 0 ? b.min.y : b.max.y,
+                        (i & 4) == 0 ? b.min.z : b.max.z);
+                    var h = Vector3.Dot(corner - origin, up);
+                    if (h < lowest) { lowest = h; lowestName = r.gameObject.name; }
+                }
+            }
+
+            sb.AppendLine($"geometry (relative to the craft root, along true local up):");
+            if (lowest < float.MaxValue)
+                sb.AppendLine($"  lowest craft geometry : {lowest,8:F3} m  ({lowestName})");
+
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            if (mask == 0)
+            {
+                sb.AppendLine("  facility surface      : collision layer not configured.");
+                return sb.ToString();
+            }
+
+            // Cast down from well above, so the ray starts outside anything and crosses every
+            // surface on the way past the craft.
+            var hits = Physics.RaycastAll(origin + up * 300f, -up, 600f, mask)
+                              .OrderBy(x => x.distance).ToArray();
+            if (hits.Length == 0)
+            {
+                sb.AppendLine("  facility surfaces     : none within +/-300 m (site not built?).");
+                return sb.ToString();
+            }
+
+            // Every surface the vertical crosses, not just the nearest. Reporting only the nearest
+            // is wrong wherever geometry is layered: on the pad it picks col_box_PadFXReceiver, an
+            // effects box the craft legitimately overlaps, and then calls a healthy craft
+            // "embedded". The interesting one is the highest surface BELOW the craft's underside —
+            // that is what is holding it up.
+            sb.AppendLine("  facility surfaces crossed (highest first):");
+            foreach (var h in hits)
+                sb.AppendLine($"      {300f - h.distance,8:F3} m  {h.collider.name}");
+
+            if (lowest >= float.MaxValue)
+                return sb.ToString();
+
+            float? supporting = null;
+            var supportingName = "";
+            foreach (var h in hits)
+            {
+                var height = 300f - h.distance;
+                if (height > lowest)
+                    continue;               // above the craft's underside: not holding it up
+                if (supporting == null || height > supporting.Value)
+                {
+                    supporting = height;
+                    supportingName = h.collider.name;
+                }
+            }
+
+            if (supporting == null)
+            {
+                sb.AppendLine("  => no surface below the craft's underside: every crossed surface is " +
+                              "above it, so the craft is inside or under all of them.");
+                return sb.ToString();
+            }
+
+            var gap = lowest - supporting.Value;
+            sb.AppendLine($"  supporting surface    : {supporting.Value,8:F3} m  ({supportingName})");
+            sb.AppendLine($"  => craft is {Mathf.Abs(gap):F3} m {(gap < 0 ? "EMBEDDED IN" : "clear of")} it");
+            return sb.ToString();
+        }
+
+        private static bool TryParseSite(string site, out LaunchSite parsed)
+        {
+            parsed = LaunchSite.Pad;
+            if (string.IsNullOrWhiteSpace(site))
+                return true;
+            switch (site.Trim().ToLowerInvariant())
+            {
+                case "pad": parsed = LaunchSite.Pad; return true;
+                case "runway": parsed = LaunchSite.Runway; return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Absolute path if the file exists; otherwise resolve against the content root, then the
+        /// working directory. Null when nothing matches — the caller reports it rather than
+        /// launching something that will fail deeper in with a less obvious message.
+        /// </summary>
+        private static string ResolveCraftPath(string craftPath)
+        {
+            if (string.IsNullOrWhiteSpace(craftPath))
+                return null;
+            if (System.IO.File.Exists(craftPath))
+                return System.IO.Path.GetFullPath(craftPath);
+
+            var svc = ContentRootService.Instance;
+            var roots = new[]
+            {
+                // Where the game's own craft actually live — the editor writes here and the craft
+                // picker reads here. First, because it is the answer in almost every case.
+                System.IO.Path.Combine(Application.persistentDataPath, CraftDirectoryName),
+                Application.persistentDataPath,
+                svc != null && svc.Roots != null ? svc.Roots.InstallRoot : null,
+                System.IO.Directory.GetCurrentDirectory(),
+            };
+            foreach (var root in roots)
+            {
+                if (string.IsNullOrEmpty(root))
+                    continue;
+                var candidate = System.IO.Path.Combine(root, craftPath);
+                if (System.IO.File.Exists(candidate))
+                    return System.IO.Path.GetFullPath(candidate);
+            }
+            return null;
+        }
+    }
+}

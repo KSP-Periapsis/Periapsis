@@ -59,6 +59,20 @@ namespace Periapsis.UnityIntegration
             new System.Collections.Concurrent.ConcurrentDictionary<string, Periapsis.Data.Model.ModelExtract>();
 
         /// <summary>
+        /// How many times the COL/collider name-match fallback fired across all parts loaded
+        /// in this session (plan 042 Block 1). A non-zero number means some parts have collision
+        /// geometry the name heuristic caught but the tag-25 flag did not — evidence bearing on
+        /// 02 §8.7's [P] reading. Reported via <see cref="NameMatchFallbackCount"/>.
+        /// </summary>
+        private static int _nameMatchFallbackCount;
+
+        /// <summary>
+        /// Number of times the collider name-match fallback fired since the loader started.
+        /// Resets on domain reload. Use for diagnostics after a full part catalogue load.
+        /// </summary>
+        public static int NameMatchFallbackCount => _nameMatchFallbackCount;
+
+        /// <summary>
         /// Load a part by name from the GameData folder.
         /// Optionally accepts a pre-parsed model (from warming phase) to skip re-parsing.
         /// </summary>
@@ -392,15 +406,30 @@ namespace Periapsis.UnityIntegration
         {
             Debug.Log($"[Periapsis] BuildObjectHierarchy: processing node '{node.Name}' with {node.Meshes.Count} meshes, {node.Children.Count} children, isRoot={isRoot}");
             
-            // Check if this is a collider object
-            // Matches: COL*, *COL*, *collider* (case-insensitive)
-            var isCollider = !isRoot && !string.IsNullOrEmpty(node.Name) &&
+            // Check if this is a collider object.
+            // Primary: the provenance flag from the .mu format (tag 25 vs tag 7).
+            // Fallback: name heuristic (COL*, *collider*) — logged so the rate is measurable.
+            bool hasCollisionFlag = false;
+            for (int mi = 0; mi < node.Meshes.Count; mi++)
+            {
+                if (node.Meshes[mi].IsCollision)
+                {
+                    hasCollisionFlag = true;
+                    break;
+                }
+            }
+
+            bool nameMatch = !isRoot && !string.IsNullOrEmpty(node.Name) &&
                              (node.Name.IndexOf("COL", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                               node.Name.IndexOf("collider", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
-            if (isCollider)
+            var isCollider = hasCollisionFlag || nameMatch;
+
+            if (nameMatch && !hasCollisionFlag)
             {
-                Debug.Log($"[Periapsis] Skipping collider node '{node.Name}'");
+                Debug.Log($"[Periapsis] Collider name-match fallback fired for '{node.Name}' " +
+                          "(flag did not identify this as collision — 02 §8.7 [P] finding)");
+                _nameMatchFallbackCount++;
             }
 
             // Create the GameObject for this node.

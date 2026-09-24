@@ -56,6 +56,13 @@ namespace Periapsis.UnityIntegration
         public Vector3 PlacementPosition;
         public Quaternion PlacementRotation;
         public Vector3 PlacementScale;
+
+        /// <summary>
+        /// The ObjectNode tree extracted from the prefab (plan 042). Used by
+        /// <c>SpaceCenterController.AttachFacilityTemplate</c> to build collision geometry
+        /// on the FacilityCollision layer. Null for templates built before this field existed.
+        /// </summary>
+        public Periapsis.Data.Model.ObjectNode RootNode;
     }
     /// <summary>
     /// Loads the space-centre facility roster (docs/17 §5, plan 036c/036d) from the reference

@@ -52,6 +52,7 @@ Read in this order.
 | 15 | [`15-celestial-body-data.md`](15-celestial-body-data.md) | `CelestialBody`'s own game-authored fields: radius, surface gravity, and the derived-vs-stored μ question |
 | 19 | [`19-camera-and-origin-contracts.md`](19-camera-and-origin-contracts.md) | Implementation-side camera/origin invariants: coordinate spaces, surface placement, `Factor = 1` precision, diagnostic recipe, failure log |
 | 20 | [`20-unity-mesh-format.md`](20-unity-mesh-format.md) | Unity `Mesh` (`classId 43`) on-disk geometry inside `SerializedFile`: submesh table, vertex-channel packing and derived stride, index buffer, `StreamingInfo`. Unblocks ground-facility geometry — read with `14` §7.17 (externals) and `17` §6 |
+| — | [`TESTING.md`](TESTING.md) | Driving the running game in the Unity Editor over MCP: the flight harness, the tooling's ways of reporting "fine" without looking, and the measurement traps |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
 
 ---

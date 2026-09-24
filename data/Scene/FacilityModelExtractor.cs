@@ -322,16 +322,21 @@ public sealed class FacilityModelExtractor
 
         // A GameObject's MeshFilter is only rendered when a MeshRenderer (classId 23) is
         // present on the same GO. Collider GOs carry MeshFilter + MeshCollider (classId 64)
-        // with no renderer; decoding their mesh here would draw invisible collider geometry
-        // on top of the real surface and z-fight with it.
+        // with no renderer; their mesh is emitted flagged as collision (plan 042) rather
+        // than dropped, so the builder can attach it to the collision layer.
         bool hasMeshRenderer = false;
+        bool hasMeshCollider = false;
         SceneMeshRenderer? meshRendererComponent = null;
+        SceneBoxCollider? boxCollider = null;
+        SceneSphereCollider? sphereCollider = null;
+        SceneCapsuleCollider? capsuleCollider = null;
         if (go != null)
         {
             foreach (var (fileId, componentPathId) in go.Components)
             {
                 if (fileId != 0 || componentPathId == 0) continue;
-                if (TryGetClassId(componentPathId, out int cid) && cid == 23)
+                if (!TryGetClassId(componentPathId, out int cid)) continue;
+                if (cid == 23)
                 {
                     hasMeshRenderer = true;
                     // Cache the MeshRenderer for later use (static batch info extraction).
@@ -340,7 +345,25 @@ public sealed class FacilityModelExtractor
                         var mrBytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
                         meshRendererComponent = SceneMeshRenderer.Parse(mrBytes);
                     }
-                    break;
+                }
+                else if (cid == 64)
+                {
+                    hasMeshCollider = true;
+                }
+                else if (cid == 65) // BoxCollider
+                {
+                    var bytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
+                    boxCollider = ScenePrimitiveCollider.ParseBox(bytes);
+                }
+                else if (cid == 135) // SphereCollider
+                {
+                    var bytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
+                    sphereCollider = ScenePrimitiveCollider.ParseSphere(bytes);
+                }
+                else if (cid == 136) // CapsuleCollider
+                {
+                    var bytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
+                    capsuleCollider = ScenePrimitiveCollider.ParseCapsule(bytes);
                 }
             }
         }
@@ -351,6 +374,10 @@ public sealed class FacilityModelExtractor
         // "decal" entirely (no mesh, no material collection).
         bool isDecal = name.Contains("decal", StringComparison.OrdinalIgnoreCase);
 
+        // A collider-only node has a MeshFilter + MeshCollider but no MeshRenderer.
+        // Its mesh is collision geometry, not draw geometry (plan 042 Decision 1).
+        bool isColliderOnly = hasMeshCollider && !hasMeshRenderer;
+
         // Collect meshes from MeshFilter and SkinnedMeshRenderer components on this GameObject.
         var meshes = new List<MeshData>();
         if (go != null && !isDecal)
@@ -359,14 +386,20 @@ public sealed class FacilityModelExtractor
             {
                 if (fileId != 0 || componentPathId == 0) continue;
 
-                // MeshFilter (classId 33) — only when this GO is actually rendered.
-                if (hasMeshRenderer && TryGetClassId(componentPathId, out int classId) && classId == 33)
+                // MeshFilter (classId 33) — when this GO is rendered, or when it is a
+                // collider-only node whose mesh is collision geometry (plan 042).
+                if ((hasMeshRenderer || isColliderOnly) && TryGetClassId(componentPathId, out int classId) && classId == 33)
                 {
                     _meshFilterCount++;
                     var mfBytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
                     var mf = SceneMeshFilter.Parse(mfBytes);
                     var meshData = ResolveAndDecodeMesh(mf.Mesh, isExternalRef: mf.Mesh.FileId != 0);
-                    if (meshData != null) meshes.Add(meshData);
+                    if (meshData != null)
+                    {
+                        if (isColliderOnly)
+                            meshData = AsCollisionMesh(meshData);
+                        meshes.Add(meshData);
+                    }
                 }
                 // SkinnedMeshRenderer (classId 137)
                 else if (TryGetClassId(componentPathId, out classId) && classId == 137)
@@ -459,7 +492,33 @@ public sealed class FacilityModelExtractor
             children,
             isActive,
             batchWindow,
-            lightData);
+            lightData,
+            hasMeshCollider,
+            boxCollider,
+            sphereCollider,
+            capsuleCollider);
+    }
+
+    /// <summary>
+    /// Return a <see cref="MeshData"/> equivalent to <paramref name="source"/> but with
+    /// <see cref="MeshData.IsCollision"/> set to true. Copies all fields; the source is not mutated.
+    /// Used for collider-only facility nodes whose mesh is collision geometry, not draw geometry.
+    /// </summary>
+    private static MeshData AsCollisionMesh(MeshData source)
+    {
+        if (source.IsCollision)
+            return source;
+        return new MeshData(
+            source.Positions,
+            source.Submeshes,
+            source.Normals,
+            source.Tangents,
+            source.Uv0,
+            source.Uv1,
+            source.Name,
+            source.MaterialIndices,
+            source.Colors,
+            isCollision: true);
     }
 
     /// <summary>

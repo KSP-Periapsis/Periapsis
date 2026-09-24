@@ -91,9 +91,29 @@ namespace Periapsis.UnityIntegration
             }
 
             // Build meshes (no collider routing — this milestone builds visual meshes only)
-            if (node.Meshes.Count > 0)
+            // Skip nodes that only have collision meshes (IsCollision = true) — these are
+            // collision-only geometry from the base game and should not be rendered visually.
+            bool hasVisualMesh = false;
+            for (int i = 0; i < node.Meshes.Count; i++)
             {
-                var mesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name);
+                if (!node.Meshes[i].IsCollision)
+                {
+                    hasVisualMesh = true;
+                    break;
+                }
+            }
+
+            if (node.Meshes.Count > 0 && hasVisualMesh)
+            {
+                // Only include visual meshes (not collision-only meshes)
+                var visualMeshes = new List<MeshData>();
+                for (int i = 0; i < node.Meshes.Count; i++)
+                {
+                    if (!node.Meshes[i].IsCollision)
+                        visualMeshes.Add(node.Meshes[i]);
+                }
+
+                var mesh = ConvertMeshDataListToUnityMesh(visualMeshes, node.Name);
                 if (mesh != null)
                 {
 var meshFilter = nodeGo.GetComponent<MeshFilter>();

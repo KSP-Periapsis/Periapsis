@@ -479,6 +479,8 @@ public sealed class DemoFreePlaySession
         SetPrimaryPhysics(phys);
         SpawnedOnPad = true;
         _standingOnPadDeck = true;
+        // Placed on the pad: any facility surface it was resting on no longer applies.
+        _restingSurfaceRadiusMetres = 0;
         IsLanded = true;
         IsCrashed = false;
     }
@@ -537,6 +539,7 @@ public sealed class DemoFreePlaySession
             _spawnedOnPad = value;
             if (!value)
                 _standingOnPadDeck = false;
+                _restingSurfaceRadiusMetres = 0;
         }
     }
 
@@ -559,6 +562,27 @@ public sealed class DemoFreePlaySession
     /// </para>
     /// </summary>
     private bool _standingOnPadDeck;
+
+    /// <summary>
+    /// Body-fixed radius of the raised surface the vessel is currently resting on, or 0 for none
+    /// (plan 042b Block 1). This is the general form of what <see cref="_standingOnPadDeck"/> does
+    /// for exactly one surface: it tells <see cref="TryContactRadius"/> that the ground under this
+    /// craft is not the terrain the elevation sampler reports.
+    ///
+    /// <para><b>The launch pad is deliberately NOT recorded here.</b> It is resolved live in
+    /// <see cref="RestingSurfaceRadius"/> from <see cref="PadRestBodyFixedPosition"/> instead, because
+    /// that property depends on <see cref="AftClearance"/> and the two are not always assigned in the
+    /// same order — <c>Create</c> sets the pad latch before <c>AftClearance</c>, while
+    /// <c>TryLoadCraft</c> sets it after. A radius snapshotted at latch time would be correct on one
+    /// path and stale on the other. Facility surfaces have no such dependency: their radius comes from
+    /// the contact point itself, which is complete at the moment it is recorded.</para>
+    ///
+    /// <para>Set at touchdown on a facility surface; cleared wherever
+    /// <see cref="_standingOnPadDeck"/> is cleared, and whenever the craft leaves the surface. Set and
+    /// clear must stay symmetric — a surface that is never cleared holds the craft at roof altitude
+    /// over open ground.</para>
+    /// </summary>
+    private double _restingSurfaceRadiusMetres;
 
     /// <summary>Home-body elevation reader when a stock catalogue supplied one; otherwise null.</summary>
     public BodyElevationSampler? ElevationSampler { get; }
@@ -1415,6 +1439,15 @@ public sealed class DemoFreePlaySession
     /// <summary>
     /// Extra clearance above the runway surface so the craft settles onto it rather than starting
     /// intersecting it. Small — wheels only need to fall a few centimetres.
+    /// <para>
+    /// <b>Briefly raised to 3.0 m on 2026-09-24 and reverted the same day.</b> The reasoning was that
+    /// this constant is a craft's whole allowance for its own aft extent, since the runway path applies
+    /// no <see cref="AftClearance"/>. Measured in the editor, that changed nothing: the craft is landed
+    /// at spawn, so the surface hold re-pins it every frame and the spawn height is overwritten
+    /// immediately. The real cause was <see cref="PinToRadius"/> and <see cref="ApplyWheelDriving"/>
+    /// placing the craft's <i>root</i> on the contact radius with no aft clearance — see those two.
+    /// Recorded because the wrong fix is a plausible one and someone will reach for it again.
+    /// </para>
     /// </summary>
     public const double RunwaySpawnClearanceMetres = 0.5;
 
@@ -1770,6 +1803,7 @@ public sealed class DemoFreePlaySession
         CraftSource = source;
         SpawnedOnPad = true;
         _standingOnPadDeck = onPadDeck;
+        _restingSurfaceRadiusMetres = 0;
         IsLanded = true;
         IsCrashed = false;
 
@@ -1895,6 +1929,7 @@ public sealed class DemoFreePlaySession
         // longer standing on anything until the surface hold decides again. (RepinPrimaryToPad
         // re-latches after this call — it knows the new position IS the pad.)
         _standingOnPadDeck = false;
+        _restingSurfaceRadiusMetres = 0;
         var name = World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].Vessel.Name
             : _flight?.Name;
@@ -1921,6 +1956,16 @@ public sealed class DemoFreePlaySession
             return;
 
         _currentWarpRate = warpRate;
+
+        // Plan 042b Block 2: facility contacts the presentation layer reported for last frame's pose
+        // are applied here, at the head of the step, so everything downstream — ApplySurfaceHold in
+        // particular — sees the corrected pose and the resting surface instead of overwriting them.
+        //
+        // 042's implementation applied them from Unity's LateUpdate, after the step had already
+        // committed, which is the mechanical reason the surface hold won every argument and a
+        // roof-landed craft was teleported to the terrain on the following frame.
+        ConsumePendingFacilityContacts();
+
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
 
         // Kinematic attitude override — only for vessels that are NOT on the attitude-dynamics path.
@@ -2471,6 +2516,7 @@ public sealed class DemoFreePlaySession
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
         _standingOnPadDeck = false;
+        _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
         Frozen = false;
@@ -2562,6 +2608,7 @@ public sealed class DemoFreePlaySession
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
         _standingOnPadDeck = false;
+        _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
         Frozen = false;
@@ -3796,6 +3843,7 @@ public sealed class DemoFreePlaySession
         if (IsCrashed)
         {
             _standingOnPadDeck = false;
+            _restingSurfaceRadiusMetres = 0;
             if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
                 TryContactRadius(crashed, crashedBody, out var crashContact))
                 PinToRadius(crashed, crashedBody, crashContact, previousUniversalTime);
@@ -3828,6 +3876,7 @@ public sealed class DemoFreePlaySession
                 IsLanded = false;
                 // Airborne: whatever it comes down on has to be decided again at touchdown.
                 _standingOnPadDeck = false;
+                _restingSurfaceRadiusMetres = 0;
             }
             return IsLanded;
         }
@@ -3864,13 +3913,14 @@ public sealed class DemoFreePlaySession
             IsCrashed = true;
             IsLanded = false;
             _standingOnPadDeck = false;
+            _restingSurfaceRadiusMetres = 0;
             PinToRadius(phys, body, contact, previousUniversalTime);
         }
 
         return true;
     }
 
-    private bool TryPrimaryPhys(out PhysicsState phys, out BodyRecord body)
+    public bool TryPrimaryPhys(out PhysicsState phys, out BodyRecord body)
     {
         if (_flight is { Mode: FlightMode.Physics, ActivePhysics: { } live })
         {
@@ -3904,21 +3954,61 @@ public sealed class DemoFreePlaySession
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
         contactMetres = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
 
-        // The pad deck is solid. Inside its footprint the surface underneath the craft is the deck
-        // plane, ~25 m above the terrain the elevation sampler reports — so a craft that descends
-        // onto the pad lands ON it, and a landed craft is never pinned to the dirt inside it.
-        // The latch is checked first because it is the reliable half: a craft already standing on
-        // the deck is over the pad by definition, however stale its body-fixed position has got
-        // (see _standingOnPadDeck). The geometric test is what picks the deck up for a craft that
-        // is still flying — climbing off it, or descending back onto it.
+        // One rule for every raised surface (plan 042b Block 1): the ground under this craft is the
+        // highest of the terrain and whatever solid thing it is standing on. The pad used to be the
+        // only such thing and was special-cased here; it is now the first instance of the general
+        // case, and a facility roof is the second.
+        var resting = RestingSurfaceRadius(phys);
+        if (resting > contactMetres)
+            contactMetres = resting;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Body-fixed radius of the raised surface holding the vessel up, or 0 when the terrain is what
+    /// holds it (plan 042b Block 1). Two sources, and the greater wins:
+    ///
+    /// <list type="bullet">
+    /// <item><b>The launch pad deck</b>, resolved live — see <see cref="_restingSurfaceRadiusMetres"/>
+    /// for why it is not recorded. The latch is checked first because it is the reliable half: a craft
+    /// already standing on the deck is over the pad by definition, however stale its body-fixed
+    /// position has got. The geometric test is what picks the deck up for a craft that is still
+    /// flying — climbing off it, or descending back onto it.</item>
+    /// <item><b>A recorded facility surface</b> — a roof the craft touched down on.</item>
+    /// </list>
+    /// </summary>
+    /// <summary>
+    /// The body-fixed radius the surface hold would currently hold the primary vessel at — terrain,
+    /// or whatever raised surface it is standing on (plan 042b). A diagnostic read of
+    /// <see cref="TryContactRadius"/>; returns false when there is no primary vessel or the body has
+    /// no radius.
+    /// </summary>
+    public bool TryGetPrimaryContactRadius(out double contactMetres)
+    {
+        contactMetres = 0;
+        return TryPrimaryPhys(out var phys, out var body)
+            && TryContactRadius(phys, body, out contactMetres);
+    }
+
+    /// <summary>
+    /// The recorded facility resting surface radius, or 0 when none. Diagnostic read of
+    /// <see cref="_restingSurfaceRadiusMetres"/> (plan 042b).
+    /// </summary>
+    public double RestingFacilitySurfaceRadiusMetres => _restingSurfaceRadiusMetres;
+
+    private double RestingSurfaceRadius(PhysicsState phys)
+    {
+        var radius = _restingSurfaceRadiusMetres > 0 ? _restingSurfaceRadiusMetres : 0.0;
+
         if (SpawnedOnPad && (_standingOnPadDeck || IsInPadFootprint(phys)))
         {
             var deck = PadRestBodyFixedPosition.Magnitude;
-            if (deck > contactMetres)
-                contactMetres = deck;
+            if (deck > radius)
+                radius = deck;
         }
 
-        return true;
+        return radius;
     }
 
     private static double SurfaceRelativeSpeed(PhysicsState phys, BodyRecord body)
@@ -3959,6 +4049,16 @@ public sealed class DemoFreePlaySession
             return;
         var thetaNow = body.RotationAngleAt(phys.UniversalTime);
         CarryAttitude(body, thetaNow, previousUniversalTime);
+
+        // NOTE: no AftClearance here, deliberately, and it is an inconsistency rather than a decision.
+        // PinToPad pushes the radius out by AftClearance; this does not, so a craft that lands away
+        // from the pad rests with its ORIGIN on the surface and is buried by its own aft extent.
+        // Adding it here was tried on 2026-09-24 and reverted: five tests
+        // (PadDeckHoldTests.ComingBackDownOntoThePadLandsOnTheDeck and four
+        // DemoFreePlaySessionFlightTests park/crash cases) assert origin-at-contact, so that contract
+        // is load-bearing and changing it belongs in its own plan, not in a rover fix. The wheeled
+        // path (ApplyWheelDriving) does apply the correction, because there the buried geometry is
+        // the craft's wheels and the surface it sits on is visible.
         var pos = phys.Position.Normalized * contact;
         var name = _flight?.Name;
         if (name is null && World.Vessels.Count > PrimaryVesselIndex)
@@ -4151,12 +4251,16 @@ public sealed class DemoFreePlaySession
         var newTangentialVelocity = tangentialVelocityVesselFrame + tangentialAcceleration * deltaTime;
 
         var displacementInertial = attitude.Orientation.Rotate(newTangentialVelocity * deltaTime);
-        var newBodyFixedPosition = bodyFixedPosition.Normalized * contactRadius
+        // Ride height is the contact radius plus the craft's own aft extent — see PinToRadius for why
+        // the bare contact radius buries the craft by AftClearance. For a rover that is literally its
+        // wheels: measured on the runway, the body sat on the deck with the wheels 1.20 m under it.
+        var restRadius = contactRadius + AftClearance;
+        var newBodyFixedPosition = bodyFixedPosition.Normalized * restRadius
             + BodyFixedFrame.FromInertial(displacementInertial, thetaNow);
         // Adding a tangential displacement to a purely radial vector moves it off the sphere by a
         // second-order amount (small at driving speeds over one step) — pull it back onto the
-        // contact radius rather than let ride height drift.
-        newBodyFixedPosition = newBodyFixedPosition.Normalized * contactRadius;
+        // rest radius rather than let ride height drift.
+        newBodyFixedPosition = newBodyFixedPosition.Normalized * restRadius;
 
         var newPositionInertial = BodyFixedFrame.ToInertial(newBodyFixedPosition, thetaNow);
         var newVelocityInertial = groundVelocityInertial + attitude.Orientation.Rotate(newTangentialVelocity);
@@ -4488,7 +4592,288 @@ public sealed class DemoFreePlaySession
     /// <summary>
     /// Stock KSP PART <c>mass</c> is in tonnes; the sim uses kg throughout.
     /// Returns a new catalogue with <c>mass × 1000</c> on every definition.
-    /// SourceNode is preserved so MODULE / RESOURCE / attachment lookups still work.
+    // ─── Plan 042: Facility collision seam ───────────────────────────────────
+    // Everything crossing this seam is body-fixed (rotating) and in metres.
+    // PhysicsState holds position/velocity in inertial axes; conversion happens
+    // here at the boundary via BodyFixedFrame.FromInertial / ToInertial.
+
+    /// <summary>
+    /// Whether the facility collision tree is complete and ready to answer queries.
+    /// When false, <see cref="ReportFacilityContacts"/> stores nothing — "not built yet"
+    /// must not be treated as "no obstacle".
+    /// </summary>
+    public bool FacilityCollisionReady { get; set; }
+
+    /// <summary>
+    /// The active vessel's collision spheres in body-fixed (rotating) sim metres,
+    /// for the current pose. Centres are relative to the vessel's centre of mass.
+    /// Unity sweeps these against the facility collision layer each frame.
+    /// Returns an empty list when no primary vessel exists or no parts are loaded.
+    /// </summary>
+    public IReadOnlyList<CollisionSphere> GetVesselCollisionSpheres()
+    {
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return Array.Empty<CollisionSphere>();
+
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return Array.Empty<CollisionSphere>();
+
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var parts = entry.AssemblyParts;
+        if (parts is null || parts.Count == 0)
+            return Array.Empty<CollisionSphere>();
+
+        // Pass the part-extent map — the same one MomentOfInertia uses. Without it the derivation
+        // has no idea how big any part is and falls back to a single craft-sized sphere; with it,
+        // each part gets a bounding sphere from its real DragCube.Extent.
+        var (spheres, _) = VesselCollisionShape.Derive(
+            parts, partExtentsByPartName: _partExtentsByPartName);
+        return spheres;
+    }
+
+    private IReadOnlyList<ObstacleContact>? _pendingFacilityContacts;
+
+    /// <summary>
+    /// Consecutive steps with no facility contact while a facility resting surface is recorded.
+    /// See <see cref="ConsumePendingFacilityContacts"/> for why the release is not immediate.
+    /// </summary>
+    private int _facilitySurfaceQuietSteps;
+
+    /// <summary>
+    /// How many contact-free steps a recorded facility surface survives before the craft is released
+    /// to the terrain. Roughly a sixth of a second at 60 Hz — long enough to ride out a dropped frame,
+    /// short enough that driving off a roof edge does not look like hanging in the air.
+    /// </summary>
+    private const int FacilitySurfaceQuietStepsBeforeRelease = 10;
+
+    /// <summary>
+    /// Report facility contacts measured by the presentation layer against last frame's pose
+    /// (plan 042b Block 2). They are <b>stored, not applied</b>: <see cref="Step"/> consumes them at
+    /// its head, ahead of <see cref="ApplySurfaceHold"/>, so the surface hold sees the corrected pose
+    /// rather than overwriting it. All contacts must be in body-fixed (rotating) sim metres.
+    ///
+    /// <para>When <paramref name="collisionReady"/> is false, nothing is stored — "not built yet" is
+    /// not "no obstacle". Reporting replaces any contacts not yet consumed, so a stale set is never
+    /// applied twice.</para>
+    /// </summary>
+    public void ReportFacilityContacts(
+        IReadOnlyList<ObstacleContact> contacts,
+        bool collisionReady)
+    {
+        if (!collisionReady)
+            return;
+
+        _pendingFacilityContacts = contacts is { Count: > 0 } ? contacts : null;
+
+        // "Measured, nothing touching" and "did not measure" are different answers, and only the
+        // first one means the craft has left the surface it was resting on. The probe does not
+        // measure at all in map view or before the collision geometry is built; treating that
+        // silence as a departure would drop a roof-resting craft the moment the player pressed M.
+        _facilityContactsReported = true;
+    }
+
+    /// <summary>
+    /// Whether <see cref="ReportFacilityContacts"/> was called since the last step. Distinguishes a
+    /// measured "nothing touching" from no measurement at all — see that method's remarks.
+    /// </summary>
+    private bool _facilityContactsReported;
+
+    /// <summary>
+    /// Apply and clear whatever <see cref="ReportFacilityContacts"/> last stored. Called once per
+    /// <see cref="Step"/>, at its head. Clearing is unconditional: a contact measured against a pose
+    /// the vessel has already left must not be reapplied on a later step.
+    ///
+    /// <para>The resolution works entirely in body-fixed frame. Velocity is body-relative
+    /// (inertial minus surface co-rotation ω×r). Position and velocity are converted together.
+    /// Corrections from multiple contacts are accumulated, not overwritten.</para>
+    /// </summary>
+    private void ConsumePendingFacilityContacts()
+    {
+        var contacts = _pendingFacilityContacts;
+        var reported = _facilityContactsReported;
+        _pendingFacilityContacts = null;
+        _facilityContactsReported = false;
+
+        // No measurement this step (map view, geometry not built, no craft) — leave every resting
+        // surface exactly as it was. Silence is not evidence of departure.
+        if (!reported)
+            return;
+
+        if (contacts is null || contacts.Count == 0)
+        {
+            // Nothing touching. If the craft was resting on a facility surface, it has left it —
+            // drove off the roof edge, or the structure stopped being built. Clear the surface so
+            // ApplySurfaceHold hands it back to the terrain and it falls, instead of holding it at
+            // roof altitude over open ground (042b verification check 4).
+            //
+            // Not on the first quiet step, though. The probe inflates each sphere by a skin width, so
+            // a craft genuinely at rest keeps reporting overlap every frame — but a single dropped
+            // frame during a hitch should not drop the craft through the roof. A short grace absorbs
+            // that without being long enough to see as hanging in the air.
+            if (_restingSurfaceRadiusMetres > 0
+                && ++_facilitySurfaceQuietSteps > FacilitySurfaceQuietStepsBeforeRelease)
+            {
+                _restingSurfaceRadiusMetres = 0;
+                _facilitySurfaceQuietSteps = 0;
+            }
+            return;
+        }
+
+        _facilitySurfaceQuietSteps = 0;
+
+        // A crashed vessel is inert; the surface hold owns it. Landed is NOT excluded (042b Block 4):
+        // a rover is landed by definition, and excluding it is what made rover collision unreachable.
+        if (IsCrashed)
+            return;
+
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return;
+
+        var thetaNow = body.RotationAngleAt(UniversalTime);
+
+        // Convert position and velocity to body-fixed frame together.
+        var posBodyFixed = BodyFixedFrame.FromInertial(phys.Position, thetaNow);
+
+        // Body-relative velocity: inertial velocity minus surface co-rotation (ω×r).
+        // A vessel sitting still on the pad has inertial velocity ≈ ω×r, so body-relative ≈ 0.
+        var surfaceVelocity = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+        var vRelativeInertial = phys.Velocity - surfaceVelocity;
+        var vBodyFixed = BodyFixedFrame.FromInertial(vRelativeInertial, thetaNow);
+
+        // Local up at the vessel's position (radial direction from body centre).
+        var localUp = posBodyFixed.Magnitude > 1e-9
+            ? posBodyFixed.Normalized
+            : Vec3.UnitZ;
+
+        // The wheeled classification is normally computed at the top of StepPowered, which runs AFTER
+        // this — so reading it here would use last step's answer, and a rover's first contact frame
+        // after touchdown would take the full correction and record a resting surface that then
+        // freezes its ride height. Refresh it. Only frames that actually have contacts pay for it.
+        UpdateGroundedAndWheeledClassification();
+
+        // Plan 042b Block 4/5. A grounded wheeled vessel's vertical axis belongs to the wheel model:
+        // ApplyWheelDriving holds ride height against the terrain every step, and a facility contact
+        // that also corrected the surface-normal component would fight it — two owners of one axis,
+        // which shows up as a rover that climbs walls or oscillates against them.
+        //
+        // So for a rover, facility contact supplies the lateral constraint only, and the wheels keep
+        // the vertical. A rocket resting on a roof has no wheel model and takes the full correction,
+        // which is what lets it rest there at all.
+        var tangentialOnly = _isGroundedAndWheeled;
+
+        // Accumulate corrections from all contacts.
+        var correctedPos = posBodyFixed;
+        var correctedV = vBodyFixed;
+        var anyCrash = false;
+        var anyTouchdown = false;
+
+        foreach (var contact in contacts)
+        {
+            // Build a state in body-fixed frame with body-relative velocity.
+            var stateBodyFixed = new PhysicsState(
+                phys.DominantBodyId,
+                correctedPos,
+                correctedV,
+                phys.UniversalTime,
+                phys.Mass);
+
+            var (corrected, outcome) = ObstacleContactResolution.Resolve(
+                stateBodyFixed,
+                contact,
+                LandSpeedThresholdMetresPerSecond,
+                localUp);
+
+            if (outcome == ObstacleContactOutcome.None)
+                continue;
+
+            // Accumulate the corrected position and velocity, dropping the radial component for a
+            // rover so the wheel model keeps sole ownership of the vertical (see tangentialOnly).
+            if (tangentialOnly)
+            {
+                var posCorrection = corrected.Position - stateBodyFixed.Position;
+                var velCorrection = corrected.Velocity - stateBodyFixed.Velocity;
+                correctedPos = stateBodyFixed.Position
+                    + (posCorrection - localUp * Vec3.Dot(posCorrection, localUp));
+                correctedV = stateBodyFixed.Velocity
+                    + (velCorrection - localUp * Vec3.Dot(velCorrection, localUp));
+            }
+            else
+            {
+                correctedPos = corrected.Position;
+                correctedV = corrected.Velocity;
+            }
+
+            if (outcome == ObstacleContactOutcome.Crashed)
+                anyCrash = true;
+
+            // If the normal is close to local up, this is a touchdown.
+            var normalDotUp = Vec3.Dot(contact.NormalBodyFixed, localUp);
+            if (normalDotUp >= 0.866) // ~30° tolerance
+                anyTouchdown = true;
+        }
+
+        // If no contacts had any effect, return early.
+        var posDelta = correctedPos - posBodyFixed;
+        var velDelta = correctedV - vBodyFixed;
+        if (posDelta.SqrMagnitude < 1e-18 && velDelta.SqrMagnitude < 1e-18)
+            return;
+
+        // Convert corrected state back to inertial frame.
+        // Add back the surface velocity to get inertial velocity from body-relative.
+        var vRelativeInertialCorrected = BodyFixedFrame.ToInertial(correctedV, thetaNow);
+        var vInertial = vRelativeInertialCorrected + surfaceVelocity;
+        var posInertial = BodyFixedFrame.ToInertial(correctedPos, thetaNow);
+
+        var correctedInertial = phys with
+        {
+            Position = posInertial,
+            Velocity = vInertial,
+        };
+
+        if (anyCrash)
+        {
+            IsCrashed = true;
+            IsLanded = false;
+            _standingOnPadDeck = false;
+            _restingSurfaceRadiusMetres = 0;
+            var name = _flight?.Name;
+            _flight = FlightSession.FromPhysics(correctedInertial, _flight?.Policy, name)
+                .WithAttitude(_attitude ?? _flight?.Attitude);
+            return;
+        }
+
+        // Resting: apply the corrected state.
+        {
+            var name = _flight?.Name;
+            _flight = FlightSession.FromPhysics(correctedInertial, _flight?.Policy, name)
+                .WithAttitude(_attitude ?? _flight?.Attitude);
+        }
+
+        if (anyTouchdown)
+        {
+            IsLanded = true;
+            _standingOnPadDeck = false;
+
+            // Plan 042b Block 3. Record what the craft is now standing on, so ApplySurfaceHold holds
+            // it here instead of pinning it to the terrain radius far below — which is exactly the
+            // teleport-to-the-base-of-the-building defect this plan exists to fix.
+            //
+            // The radius recorded is the CORRECTED position's, not the contact record's. The probe
+            // reports its sphere centre as the contact point, so the contact's own magnitude is a
+            // sphere radius too high; the corrected position is where the resolution has actually
+            // placed the craft, and holding it there is self-consistent by construction. It also
+            // keeps this independent of what a future detector chooses to put in PointBodyFixed.
+            //
+            // Not for a rover, though: its vertical belongs to the wheel model (see tangentialOnly),
+            // and recording a surface here would pin the radius the suspension is still working, which
+            // freezes ride height. A wheeled craft that drives onto a structure is held up by its
+            // wheels against that structure's own collider, not by a recorded plane.
+            if (!tangentialOnly)
+                _restingSurfaceRadiusMetres = correctedPos.Magnitude;
+        }
+    }
+
+    /// <summary>SourceNode is preserved so MODULE / RESOURCE / attachment lookups still work.
     /// </summary>
     private static PartCatalogue ConvertStockPartMassesToSi(PartCatalogue stock)
     {

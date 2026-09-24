@@ -64,7 +64,8 @@ powershell -File unity/sync-plugins.ps1
 ```
 
 Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
-declaring anything done.
+declaring anything done. For manual testing in the Unity Editor (MCP probes, the flight harness,
+console pitfalls), see `docs/TESTING.md`.
 
 Unity-side (`unity/Assets/**/*.cs`) has no equivalent automated check — `dotnet build` doesn't cover
 it, and headless `Unity.exe -batchmode` typically can't be driven from an agent shell (licensing IPC

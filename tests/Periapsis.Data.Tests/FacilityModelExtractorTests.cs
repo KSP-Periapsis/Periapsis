@@ -23,11 +23,12 @@ public class FacilityModelExtractorTests
     /// + 1 null = 616 MeshFilters (docs/17 §6). This extractor is a loader, so it applies
     /// §7.19.8's consequence — iterate renderers, not filters — and, per the current
     /// rendering milestone, excludes GOs named with "decal" (they draw opaque over the
-    /// real terrain and z-fight). That gives 557 internal + 34 external + 1 null = 592
-    /// rendered filters, zero dangling.
+    /// real terrain and z-fight). Plan 042 now also includes collider-only GOs (MeshFilter +
+    /// MeshCollider, no MeshRenderer) flagged as collision, adding 9 filters beyond the
+    /// rendered set: 566 internal + 34 external + 1 null = 601 total.
     /// </summary>
     [Fact]
-    public void MeshFilterAccounting_557Plus34Plus1_Equals592()
+    public void MeshFilterAccounting_566Plus34Plus1_Equals601()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (dataDir == null) return;
@@ -47,19 +48,20 @@ public class FacilityModelExtractorTests
             totalFilters += result.MeshFilterCount;
         }
 
-        Assert.Equal(592, totalFilters);
-        Assert.Equal(557, totalInternal);
+        Assert.Equal(601, totalFilters);
+        Assert.Equal(566, totalInternal);
         Assert.Equal(34, totalExternal);
         Assert.Equal(1, totalNull);
         Assert.Equal(0, totalDangling);
     }
 
     /// <summary>
-    /// Across the 33 tier prefabs there are 329 distinct rendered mesh names once
-    /// collider-only and "decal"-named GOs are excluded (docs/17 §6 corpus is 337).
+    /// Across the 33 tier prefabs there are 330 distinct mesh names once "decal"-named GOs
+    /// are excluded (docs/17 §6 corpus is 337). Plan 042 adds collider-only GOs, contributing
+    /// one additional distinct mesh name beyond the 329 rendered set.
     /// </summary>
     [Fact]
-    public void DistinctMeshNames_329()
+    public void DistinctMeshNames_330()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (dataDir == null) return;
@@ -75,7 +77,7 @@ public class FacilityModelExtractorTests
                 allNames.Add(name);
         }
 
-        Assert.Equal(329, allNames.Count);
+        Assert.Equal(330, allNames.Count);
     }
 
     /// <summary>

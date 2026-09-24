@@ -126,8 +126,9 @@ namespace Periapsis.UnityIntegration
         public void SetInteractive(bool enabled)
         {
             _interactive = enabled;
+            // Building name labels are hidden — the user requested their removal.
             if (_label != null)
-                _label.gameObject.SetActive(enabled);
+                _label.gameObject.SetActive(false);
             if (!enabled && _hovered)
                 ClearHover();
         }
@@ -491,11 +492,16 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Cast one ray and return the marker whose collider is closest to the camera.
         /// Non-marker hits (terrain, planets, vessels) map to no owner and are skipped.
+        /// The raycast excludes the FacilityCollision layer (plan 042 Block 5) so that
+        /// collision-only geometry does not steal nearest-hit picks from the visual colliders.
         /// </summary>
         private static InteractiveMarker ComputeMarkerUnderPointer(Camera cam, Vector2 screenPos)
         {
             var ray = cam.ScreenPointToRay(screenPos);
-            var hits = Physics.RaycastAll(ray, cam.farClipPlane);
+            // Exclude the FacilityCollision layer: its colliders share geometry with the visual
+            // ones and would otherwise win the nearest-hit race on overlapping surfaces.
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            var hits = Physics.RaycastAll(ray, cam.farClipPlane, ~mask);
             var bestDist = float.MaxValue;
             InteractiveMarker best = null;
             for (var i = 0; i < hits.Length; i++)

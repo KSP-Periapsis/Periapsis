@@ -125,11 +125,12 @@ namespace Periapsis.UnityIntegration
             _hintGo = CreateLabel(
                 _canvasGo.transform,
                 "HubHint",
-                "Right-drag: orbit    Scroll: zoom    Click a building to enter it",
+                "",
                 16f,
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 28f),
                 Color.white);
+            _hintGo.SetActive(false);
 
             _messageGo = CreateLabel(
                 _canvasGo.transform,

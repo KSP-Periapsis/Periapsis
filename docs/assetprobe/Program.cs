@@ -210,6 +210,7 @@ static class Program
         if (mode == "renderer") { RendererMode.Run(files, args.Length > 2 ? int.Parse(args[2]) : 23); return; }
         if (mode == "rendererksc") { RendererMode.Ksc(files, args[2], args.Length > 3 ? args[3] : "(Level[0-9]+$|_lvl[0-9]+$)"); return; }
         if (mode == "rendererhex") { RendererMode.Hex(files, args[2], long.Parse(args[3])); return; }
+        if (mode == "collider") { ColliderMode.Run(files); return; }
         if (mode == "skinnedtail") { SkinnedTailMode.Run(files); return; }
         if (mode == "skinnedtailksc") { SkinnedTailMode.Ksc(files, args[2], args.Length > 3 ? args[3] : "(Level[0-9]+$|_lvl[0-9]+$)"); return; }
         if (mode == "skinnedtailhex") { SkinnedTailMode.Hex(files, args[2], long.Parse(args[3])); return; }

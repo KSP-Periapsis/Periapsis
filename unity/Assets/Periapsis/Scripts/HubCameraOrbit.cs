@@ -13,16 +13,16 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public class HubCameraOrbit : MonoBehaviour
     {
-        public const float DefaultDistance = 100f;
+        public const float DefaultDistance = 676f;
 
         [Tooltip("Distance from the anchor, metres.")]
         public float distance = DefaultDistance;
 
         [Tooltip("Pitch above the local horizon, degrees.")]
-        public float pitch = 15f;
+        public float pitch = 30f;
 
         [Tooltip("Yaw around the anchor, degrees. 0 = directly behind.")]
-        public float yaw = 0f;
+        public float yaw = -286f;
 
         [Tooltip("Point above the anchor's position that the camera looks at, metres.")]
         public float lookAtHeight = 10f;

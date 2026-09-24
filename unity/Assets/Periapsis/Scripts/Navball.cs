@@ -293,6 +293,10 @@ namespace Periapsis.UnityIntegration
             if (_root != null && _root.activeSelf != visible)
                 _root.SetActive(visible);
 
+            // Also hide the gauge/reticle canvas — it's separate from _root.
+            if (_gaugeCanvasGo != null && _gaugeCanvasGo.activeSelf != visible)
+                _gaugeCanvasGo.SetActive(visible);
+
             // Explicit per the task: the overlay camera itself must not render while hidden,
             // not just have its GameObject deactivated (SetActive already achieves that, but
             // this makes the intent unambiguous and is cheap either way).

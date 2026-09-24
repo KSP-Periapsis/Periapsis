@@ -85,6 +85,9 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private Transform _kscAnchorBodySpin;
 
+        /// <summary>The facility contact probe, driven explicitly after each Session.Step (042b).</summary>
+        private VesselCollisionProbe _collisionProbe;
+
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
         /// <c>anchor.rotation = _kscAnchorBodySpin.rotation * _kscAnchorSurfaceAlign</c>
@@ -711,6 +714,17 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added FlightGroundCollider");
             }
 
+            // Facility collision probe (plan 042 Block 6) — measures the vessel's collision spheres
+            // against the FacilityCollision layer and reports contacts to the session. Driven
+            // explicitly from Update after Session.Step (plan 042b Block 2), not from its own
+            // LateUpdate, so the measure/step ordering is visible at the call site.
+            _collisionProbe = GetComponent<VesselCollisionProbe>();
+            if (_collisionProbe == null)
+            {
+                _collisionProbe = gameObject.AddComponent<VesselCollisionProbe>();
+                Debug.Log("[Periapsis] Added VesselCollisionProbe");
+            }
+
             // Space Center site (plan 022b) — terrain and structures under the KSC anchor.
             if (GetComponent<SpaceCenterController>() == null)
             {
@@ -796,6 +810,19 @@ namespace Periapsis.UnityIntegration
             {
                 Debug.LogWarning("[Periapsis] Session.Step skipped this frame: " + ex.Message);
             }
+
+            // Plan 042b Block 2: measure facility contacts against the pose the step just produced,
+            // and report them. The session applies them at the head of its NEXT step, ahead of
+            // ApplySurfaceHold — one frame of latency, the same the ground contact path has.
+            //
+            // Called explicitly here rather than left to the probe's own LateUpdate. The ordering
+            // between measuring and stepping is the whole correctness argument of this plan, and an
+            // ordering that lives in the call site can be read; one that lives in Unity's execution
+            // model cannot. 042 relied on the implicit version and the surface hold overwrote every
+            // correction.
+            if (_collisionProbe != null)
+                _collisionProbe.MeasureAndReport();
+
             var stepDt = Session.UniversalTime - prevUt;
 
             var currVessels = SnapshotVesselInertial(Session);
