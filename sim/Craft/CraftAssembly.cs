@@ -12,7 +12,8 @@ public readonly record struct CraftAssemblyPart(
     Pose LocalPose,
     double? Mass,
     int? Stage = null,
-    double? AftExtentBelowOrigin = null);
+    double? AftExtentBelowOrigin = null,
+    string? ParentInstanceId = null);
 
 /// <summary>
 /// Rigid bookkeeping snapshot of a craft: per-part poses from craft <c>pos</c>/<c>rot</c>
@@ -139,7 +140,8 @@ public sealed class CraftAssembly
 
             parts.Add(new CraftAssemblyPart(
                 cp.PartValue, cp.GetPartName(), pose, mass, ReadStage(cp),
-                AftExtentBelowOrigin(def)));
+                AftExtentBelowOrigin(def),
+                ParentInstanceId: ReadParentInstanceId(cp)));
 
             foreach (var link in cp.Links)
             {
@@ -264,6 +266,27 @@ public sealed class CraftAssembly
         if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var istg))
             return null;
         return istg >= 0 ? istg : (int?)null;
+    }
+
+    /// <summary>
+    /// Read the parent part instance id from the <c>attN</c> field.
+    /// Format: <c>node_name,parent_instance_id</c> (e.g. <c>node_stack_bottom,fuelTankSmall_123</c>).
+    /// The root part has no <c>attN</c> and returns null.
+    /// </summary>
+    internal static string? ReadParentInstanceId(CraftPart craftPart)
+    {
+        Guard.ThrowIfNull(craftPart);
+        var attNValues = craftPart.AttachmentNodes;
+        if (attNValues.Count == 0)
+            return null;
+        var raw = attNValues[0];
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var comma = raw.IndexOf(',');
+        if (comma < 0 || comma >= raw.Length - 1)
+            return null;
+        var parentId = raw.Substring(comma + 1).Trim();
+        return string.IsNullOrEmpty(parentId) ? null : parentId;
     }
 
     public static IReadOnlyList<CraftAssemblyPart> RebaseToCentreOfMass(

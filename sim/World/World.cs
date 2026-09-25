@@ -404,34 +404,37 @@ public sealed class World
             invB = split.Value.B;
         }
 
-        // Offset B radially outward (or along +X if r≈0)
-        var radial = stateA.Position.Magnitude > 1e-9
-            ? stateA.Position.Normalized
-            : Vec3.UnitX;
-        var posB = stateA.Position + radial * separationDistance;
-        var stateB = new StateVector(posB, stateA.Velocity);
-        var elB = TwoBody.ElementsFromState(mu, stateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
-        var nameB = (vesselA.Name ?? "Vessel") + nameSuffix;
-        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
-
         // Split part name lists roughly in half if present
         var (partsA, partsB) = SplitPartNames(parent.PartNames, fractionMass);
 
-        // Split and rebase assembly parts the same way
-        var (asmA, asmB) = SplitAssemblyParts(parent.AssemblyParts, fractionMass);
+        // Split assembly parts — keep original poses, do NOT rebase
+        var (asmA, asmB) = SplitPartListByFraction(parent.AssemblyParts, fractionMass);
 
-        _vessels[vesselIndex] = new WorldVessel(vesselA, invA, partsA, parent.Sit, asmA, OnRails: parent.OnRails);
-        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, OnRails: parent.OnRails));
+        // Re-anchor both vessels to their own CoM so world positions are preserved
+        var attitude = parent.Attitude ?? Quat.Identity;
+        var (newStateA, newStateB) = ComputeSplitStates(
+            stateA, attitude, parent.AssemblyParts, asmA, asmB, separationDistance, mu);
+
+        var elA = TwoBody.ElementsFromState(mu, newStateA, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var railsA = new RailsVessel(vesselA.DominantBodyId, elA, UniversalTime, vesselA.Name);
+
+        var elB = TwoBody.ElementsFromState(mu, newStateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var nameB = (vesselA.Name ?? "Vessel") + nameSuffix;
+        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
+
+        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails);
+        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
     /// <summary>
     /// FreePlay staging tail-split: move the last <paramref name="tailCount"/> parts
     /// off vessel <paramref name="vesselIndex"/> as a new debris vessel.
-    /// Must leave at least 1 part on the primary. Poses rebased so each vessel's
-    /// first remaining part sits at local origin.
+    /// Must leave at least 1 part on the primary. Assembly poses are preserved exactly
+    /// on both sides; both vessels are re-anchored to their own CoM so world positions
+    /// are unchanged.
     /// </summary>
-    public UndockResult TailSplit(int vesselIndex, int tailCount = 1, double separationDistance = 5.0)
+    public UndockResult TailSplit(int vesselIndex, int tailCount = 1, double separationDistance = 0.0)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return UndockResult.Fail("vesselIndex out of range");
@@ -447,16 +450,6 @@ public sealed class World
         var mu = FindMu(vesselA.DominantBodyId);
         var stateA = vesselA.RelativeState(mu);
 
-        // Offset debris radially
-        var radial = stateA.Position.Magnitude > 1e-9
-            ? stateA.Position.Normalized
-            : Vec3.UnitX;
-        var posB = stateA.Position + radial * separationDistance;
-        var stateB = new StateVector(posB, stateA.Velocity);
-        var elB = TwoBody.ElementsFromState(mu, stateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
-        var nameB = (vesselA.Name ?? "Vessel") + "-debris";
-        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
-
         // Split names
         var allNames = parent.PartNames;
         IReadOnlyList<string>? namesA = null;
@@ -468,12 +461,24 @@ public sealed class World
             namesB = allNames.Skip(countA).ToList();
         }
 
-        // Split and rebase assembly parts
+        // Split assembly parts — keep original poses, do NOT rebase
         var (asmA, asmB) = SplitTailAssemblyParts(parent.AssemblyParts, tailCount);
 
+        // Re-anchor both vessels to their own CoM so world positions are preserved
+        var attitude = parent.Attitude ?? Quat.Identity;
+        var (newStateA, newStateB) = ComputeSplitStates(
+            stateA, attitude, parent.AssemblyParts, asmA, asmB, separationDistance, mu);
+
+        var elA = TwoBody.ElementsFromState(mu, newStateA, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var railsA = new RailsVessel(vesselA.DominantBodyId, elA, UniversalTime, vesselA.Name);
+
+        var elB = TwoBody.ElementsFromState(mu, newStateB, epoch: UniversalTime, bodyRefId: vesselA.DominantBodyId);
+        var nameB = (vesselA.Name ?? "Vessel") + "-debris";
+        var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
+
         // Split inventory: debris gets no inventory (stage jettison, not mass-fraction)
-        _vessels[vesselIndex] = new WorldVessel(vesselA, parent.Inventory, namesA, parent.Sit, asmA, OnRails: parent.OnRails);
-        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, OnRails: parent.OnRails));
+        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails);
+        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -484,9 +489,245 @@ public sealed class World
             return (null, null);
 
         var countA = parts.Count - tailCount;
-        var listA = RebaseParts(parts.Take(countA).ToList());
-        var listB = RebaseParts(parts.Skip(countA).ToList());
+        var listA = new List<CraftAssemblyPart>(countA);
+        for (var i = 0; i < countA; i++) listA.Add(parts[i]);
+        var listB = new List<CraftAssemblyPart>(tailCount);
+        for (var i = countA; i < parts.Count; i++) listB.Add(parts[i]);
         return (listA, listB);
+    }
+
+    /// <summary>
+    /// Split a vessel by cutting the tree at decoupler edges. Each decoupler in
+    /// <paramref name="decouplerInstanceIds"/> has its parent edge cut; the decoupler travels
+    /// with the child subtree (away from root). The root component stays as the primary;
+    /// each other component becomes a separate debris vessel.
+    /// Returns the number of debris vessels created (0 if no cut was made).
+    /// </summary>
+    public int DecouplerSplit(
+        int vesselIndex,
+        IEnumerable<string> decouplerInstanceIds,
+        double separationDistance = 0.0)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return 0;
+        if (decouplerInstanceIds is null)
+            return 0;
+
+        var decouplerSet = new HashSet<string>(decouplerInstanceIds, StringComparer.Ordinal);
+        if (decouplerSet.Count == 0)
+            return 0;
+
+        var parent = _vessels[vesselIndex];
+        var parts = parent.AssemblyParts;
+        if (parts is null || parts.Count < 2)
+            return 0;
+
+        // Build children map: parent → list of children
+        var idToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            idToIndex[parts[i].PartInstanceId] = i;
+
+        var children = new Dictionary<int, List<int>>();
+        var rootIndex = 0;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var parentId = parts[i].ParentInstanceId;
+            if (!string.IsNullOrEmpty(parentId) && idToIndex.TryGetValue(parentId, out var pi))
+            {
+                if (!children.TryGetValue(pi, out var list))
+                {
+                    list = new List<int>();
+                    children[pi] = list;
+                }
+                list.Add(i);
+            }
+        }
+
+        // Cut edges: for each decoupler, remove it from its parent's children list
+        var edgesCut = false;
+        foreach (var decId in decouplerSet)
+        {
+            if (!idToIndex.TryGetValue(decId, out var decIdx))
+                continue;
+            var parentIdStr = parts[decIdx].ParentInstanceId;
+            if (string.IsNullOrEmpty(parentIdStr) || !idToIndex.TryGetValue(parentIdStr, out var parentIdx))
+                continue;
+            if (children.TryGetValue(parentIdx, out var parentChildren))
+            {
+                parentChildren.Remove(decIdx);
+                edgesCut = true;
+            }
+        }
+
+        if (!edgesCut)
+            return 0;
+
+        // Find connected components via BFS
+        var visited = new bool[parts.Count];
+        var components = new List<List<int>>();
+
+        // BFS from a given start node
+        void Bfs(int start, List<int> component)
+        {
+            var queue = new Queue<int>();
+            queue.Enqueue(start);
+            visited[start] = true;
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                component.Add(node);
+                if (children.TryGetValue(node, out var kids))
+                {
+                    foreach (var child in kids)
+                    {
+                        if (!visited[child])
+                        {
+                            visited[child] = true;
+                            queue.Enqueue(child);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Root component first
+        var rootComponent = new List<int>();
+        Bfs(rootIndex, rootComponent);
+        components.Add(rootComponent);
+
+        // Then any remaining components
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!visited[i])
+            {
+                var component = new List<int>();
+                Bfs(i, component);
+                components.Add(component);
+            }
+        }
+
+        if (components.Count <= 1)
+            return 0;
+
+        // Compute new states for all components
+        var vessel = AlignToUt(parent.Vessel, UniversalTime);
+        var mu = FindMu(vessel.DominantBodyId);
+        var stateA = vessel.RelativeState(mu);
+        var attitude = parent.Attitude ?? Quat.Identity;
+
+        var newVessels = new List<(List<int> Indices, StateVector State, IReadOnlyList<CraftAssemblyPart> Parts)>();
+        foreach (var component in components)
+        {
+            var compParts = new List<CraftAssemblyPart>(component.Count);
+            foreach (var idx in component)
+                compParts.Add(parts[idx]);
+
+            var compCom = ComputeComLocal(compParts);
+            var parentCom = ComputeComLocal(parts);
+            var offsetAssembly = compCom - parentCom;
+            var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
+            var offsetInertial = attitude.Rotate(offsetBody);
+            var pos = stateA.Position + offsetInertial;
+            var state = new StateVector(pos, stateA.Velocity);
+
+            newVessels.Add((component, state, compParts));
+        }
+
+        // Apply separation to debris components
+        if (separationDistance > 0)
+        {
+            var radial = stateA.Position.Magnitude > 1e-9
+                ? stateA.Position.Normalized
+                : Vec3.UnitX;
+            for (var i = 1; i < newVessels.Count; i++)
+            {
+                var (indices, state, compParts) = newVessels[i];
+                var newPos = state.Position + radial * separationDistance;
+                newVessels[i] = (indices, new StateVector(newPos, state.Velocity), compParts);
+            }
+        }
+
+        // Update primary vessel (root component)
+        var (primaryIndices, primaryState, primaryParts) = newVessels[0];
+        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, UniversalTime, vessel.Name);
+        var primaryNames = primaryIndices.Select(i => parts[i].PartName).ToList();
+
+        // Split inventory by tank owner (Phase C)
+        var primaryInv = parent.Inventory;
+        var debrisInvs = new ResourceInventory[newVessels.Count - 1];
+        if (parent.Inventory is not null)
+        {
+            var primaryPartIds = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
+            var debrisPartIds = new HashSet<string>[newVessels.Count - 1];
+            for (var i = 1; i < newVessels.Count; i++)
+                debrisPartIds[i - 1] = new HashSet<string>(newVessels[i].Indices.Select(idx => parts[idx].PartInstanceId), StringComparer.Ordinal);
+
+            var primaryTanks = new List<ResourceTank>();
+            var debrisTanks = new List<ResourceTank>[newVessels.Count - 1];
+            for (var i = 0; i < debrisTanks.Length; i++)
+                debrisTanks[i] = new List<ResourceTank>();
+
+            foreach (var tank in parent.Inventory.Tanks)
+            {
+                var owner = tank.OwnerPartInstanceId;
+                if (owner is not null && primaryPartIds.Contains(owner))
+                {
+                    primaryTanks.Add(tank);
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < debrisPartIds.Length; d++)
+                    {
+                        if (owner is not null && debrisPartIds[d].Contains(owner))
+                        {
+                            debrisTanks[d].Add(tank);
+                            assigned = true;
+                            break;
+                        }
+                    }
+                    // Tanks without ownership or unmatched go to primary (fallback)
+                    if (!assigned)
+                        primaryTanks.Add(tank);
+                }
+            }
+
+            // Split dry mass proportionally by part count
+            var totalParts = parts.Count;
+            var primaryDryMass = parent.Inventory.DryMass * primaryIndices.Count / totalParts;
+            if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMass;
+
+            primaryInv = new ResourceInventory(primaryDryMass, primaryTanks, parent.Inventory.CurrentStage);
+
+            for (var d = 0; d < debrisTanks.Length; d++)
+            {
+                var debrisDryMass = parent.Inventory.DryMass * newVessels[d + 1].Indices.Count / totalParts;
+                if (debrisDryMass <= 0) debrisDryMass = 0.001;
+                if (debrisTanks[d].Count > 0)
+                    debrisInvs[d] = new ResourceInventory(debrisDryMass, debrisTanks[d], parent.Inventory.CurrentStage);
+            }
+        }
+
+        _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
+            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails);
+
+        // Create debris vessels
+        var debrisCount = 0;
+        for (var i = 1; i < newVessels.Count; i++)
+        {
+            var (indices, state, compParts) = newVessels[i];
+            var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+            var name = (vessel.Name ?? "Vessel") + "-debris";
+            var rails = new RailsVessel(vessel.DominantBodyId, el, UniversalTime, name);
+            var names = indices.Select(idx => parts[idx].PartName).ToList();
+
+            _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
+                attitude, OnRails: parent.OnRails));
+            debrisCount++;
+        }
+
+        return debrisCount;
     }
 
     /// <summary>All unordered pairs (i,j) with i &lt; j that currently <c>CanDock</c>.</summary>
@@ -616,6 +857,8 @@ public sealed class World
             kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.Mass.Value)));
         if (part.Stage.HasValue)
             kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
+        if (!string.IsNullOrEmpty(part.ParentInstanceId))
+            kids.Add(new ConfigPair("parentInstanceId", part.ParentInstanceId));
 
         return new ConfigNode("PART", kids);
     }
@@ -776,12 +1019,10 @@ public sealed class World
     }
 
     /// <summary>
-    /// Split assembly parts the same way as <see cref="SplitPartNames"/>, then rebase
-    /// each subset so its first remaining part sits at local origin in vessel-body frame.
+    /// Split an assembly part list by mass fraction, keeping original poses unchanged.
     /// </summary>
-    private static (IReadOnlyList<CraftAssemblyPart>? A, IReadOnlyList<CraftAssemblyPart>? B) SplitAssemblyParts(
-        IReadOnlyList<CraftAssemblyPart>? parts,
-        double fractionToB)
+    private static (IReadOnlyList<CraftAssemblyPart>? A, IReadOnlyList<CraftAssemblyPart>? B) SplitPartListByFraction(
+        IReadOnlyList<CraftAssemblyPart>? parts, double fractionToB)
     {
         if (parts is null || parts.Count == 0)
             return (null, null);
@@ -792,41 +1033,74 @@ public sealed class World
         nB = System.Math.Min(nB, parts.Count - 1);
         var countA = parts.Count - nB;
 
-        var listA = RebaseParts(parts.Take(countA).ToList());
-        var listB = RebaseParts(parts.Skip(countA).ToList());
+        var listA = new List<CraftAssemblyPart>(countA);
+        for (var i = 0; i < countA; i++) listA.Add(parts[i]);
+        var listB = new List<CraftAssemblyPart>(nB);
+        for (var i = countA; i < parts.Count; i++) listB.Add(parts[i]);
         return (listA, listB);
     }
 
     /// <summary>
-    /// Rebase a part list so its first part sits at local origin in vessel-body frame.
-    /// Subtracts the first part's assembly-frame pose (mapped to body frame) from all parts.
+    /// Compute new inertial states for both halves of a split, re-anchoring each to its own CoM.
+    /// The parent's inertial position represents the parent CoM. Each child's new position is
+    /// the parent position plus the CoM offset (in assembly frame) rotated into inertial frame.
     /// </summary>
-    private static IReadOnlyList<CraftAssemblyPart> RebaseParts(List<CraftAssemblyPart> parts)
+    private static (StateVector StateA, StateVector StateB) ComputeSplitStates(
+        StateVector parentState,
+        Quat attitude,
+        IReadOnlyList<CraftAssemblyPart>? parentParts,
+        IReadOnlyList<CraftAssemblyPart>? partsA,
+        IReadOnlyList<CraftAssemblyPart>? partsB,
+        double separationDistance,
+        double mu)
     {
-        if (parts.Count == 0)
-            return parts;
+        var parentCom = parentParts is { Count: > 0 } ? ComputeComLocal(parentParts) : Vec3.Zero;
+        var comA = partsA is { Count: > 0 } ? ComputeComLocal(partsA) : Vec3.Zero;
+        var comB = partsB is { Count: > 0 } ? ComputeComLocal(partsB) : Vec3.Zero;
 
-        var origin = CraftAssembly.AssemblyToBodyPose(parts[0].LocalPose);
-        var originInverse = new Pose(
-            origin.Rotation.Inverse.Rotate(-origin.Position),
-            origin.Rotation.Inverse);
+        var offsetAssemblyA = comA - parentCom;
+        var offsetAssemblyB = comB - parentCom;
 
-        var rebased = new List<CraftAssemblyPart>(parts.Count);
-        for (var i = 0; i < parts.Count; i++)
+        // Assembly → body → inertial
+        var offsetBodyA = CraftAssembly.AssemblyToBodyPosition(offsetAssemblyA);
+        var offsetBodyB = CraftAssembly.AssemblyToBodyPosition(offsetAssemblyB);
+        var offsetInertialA = attitude.Rotate(offsetBodyA);
+        var offsetInertialB = attitude.Rotate(offsetBodyB);
+
+        var posA = parentState.Position + offsetInertialA;
+        var posB = parentState.Position + offsetInertialB;
+
+        // Immediate position separation along the radial direction (keeps orbits coplanar)
+        if (separationDistance > 0)
         {
-            var bodyPose = CraftAssembly.AssemblyToBodyPose(parts[i].LocalPose);
-            // Subtract origin: local = originInverse * bodyPose
-            var localPos = originInverse.Rotation.Rotate(bodyPose.Position) + originInverse.Position;
-            var localRot = (originInverse.Rotation * bodyPose.Rotation).Normalized;
-            rebased.Add(new CraftAssemblyPart(
-                parts[i].PartInstanceId,
-                parts[i].PartName,
-                new Pose(localPos, localRot),
-                parts[i].Mass,
-                parts[i].Stage,
-                parts[i].AftExtentBelowOrigin));
+            var radial = parentState.Position.Magnitude > 1e-9
+                ? parentState.Position.Normalized
+                : Vec3.UnitX;
+            posB += radial * separationDistance;
         }
-        return rebased;
+
+        return (new StateVector(posA, parentState.Velocity),
+                new StateVector(posB, parentState.Velocity));
+    }
+
+    /// <summary>Mass-weighted CoM in assembly frame.</summary>
+    private static Vec3 ComputeComLocal(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (parts.Count == 0) return Vec3.Zero;
+        double massSum = 0;
+        var weighted = Vec3.Zero;
+        foreach (var p in parts)
+        {
+            if (p.Mass is double m && m > 0)
+            {
+                massSum += m;
+                weighted += p.LocalPose.Position * m;
+            }
+        }
+        if (massSum > 0) return weighted / massSum;
+        var sum = Vec3.Zero;
+        foreach (var p in parts) sum += p.LocalPose.Position;
+        return sum / parts.Count;
     }
 
     private static Dictionary<int, Vec3> BuildDefaultPositions(IReadOnlyList<BodyRecord> bodies)

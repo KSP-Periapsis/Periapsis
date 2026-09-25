@@ -132,7 +132,8 @@ public static class CraftResourceBuilder
                 // Resolve tank stage: explicit spec.Stage if non-null, else part's istg if valid, else 0
                 var tankStage = spec.Stage ?? partIstg ?? 0;
                 tanks.Add(ResourceTank.Create(
-                    defn, spec.Amount, spec.MaxAmount, tankStage, spec.FlowMode));
+                    defn, spec.Amount, spec.MaxAmount, tankStage, spec.FlowMode,
+                    ownerPartInstanceId: craftPart.PartValue));
             }
         }
 

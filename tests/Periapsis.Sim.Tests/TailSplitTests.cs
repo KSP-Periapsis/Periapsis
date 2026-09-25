@@ -62,7 +62,7 @@ public class TailSplitTests
     }
 
     [Fact]
-    public void TailSplit_rebases_both_sides_to_origin()
+    public void TailSplit_preserves_original_assembly_poses()
     {
         var world = MakeWorld();
         var parts = new[]
@@ -76,7 +76,7 @@ public class TailSplitTests
 
         world.TailSplit(0, tailCount: 1);
 
-        // Both rebased: first remaining part at origin
+        // Poses preserved exactly (not rebased to origin)
         var primaryPos = world.Vessels[0].AssemblyParts![0].LocalPose.Position;
         Assert.Equal(0, primaryPos.X, precision: 6);
         Assert.Equal(0, primaryPos.Y, precision: 6);
@@ -84,7 +84,7 @@ public class TailSplitTests
 
         var debrisPos = world.Vessels[1].AssemblyParts![0].LocalPose.Position;
         Assert.Equal(0, debrisPos.X, precision: 6);
-        Assert.Equal(0, debrisPos.Y, precision: 6);
+        Assert.Equal(2, debrisPos.Y, precision: 6);
         Assert.Equal(0, debrisPos.Z, precision: 6);
     }
 
@@ -148,7 +148,7 @@ public class TailSplitTests
     }
 
     [Fact]
-    public void FreePlay_StageRequested_tail_splits_demo_assembly()
+    public void FreePlay_StageRequested_no_split_without_decoupler()
     {
         var session = TestCraftHelper.CreateSession(spawnOnPad: true);
 
@@ -158,16 +158,11 @@ public class TailSplitTests
         Assert.Equal(2, frameBefore.Vessels[0].Parts!.Count);
         Assert.Equal(1, session.VesselCount);
 
-        // Stage
+        // Stage — demo craft has no decouplers, so no split happens (plan 045)
         session.SetControls(session.CurrentControls with { StageRequested = true });
         session.Step(0.1);
 
-        // Now two vessels
-        Assert.Equal(2, session.VesselCount);
-
-        var frameAfter = session.CaptureFrame();
-        // Primary has 1 part, debris has 1 part
-        Assert.Single(frameAfter.Vessels[0].Parts!);
-        Assert.Single(frameAfter.Vessels[1].Parts!);
+        // Still one vessel (no decoupler → no split)
+        Assert.Equal(1, session.VesselCount);
     }
 }

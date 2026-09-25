@@ -109,7 +109,7 @@ public class WorldAssemblyPartsTests
     }
 
     [Fact]
-    public void Decouple_splits_assembly_parts_and_rebases()
+    public void Decouple_splits_assembly_parts_preserving_poses()
     {
         var world = MakeWorld();
         var parts = new[]
@@ -123,7 +123,7 @@ public class WorldAssemblyPartsTests
         Assert.True(result.Success);
         Assert.Equal(2, world.Vessels.Count);
 
-        // Primary (A) keeps first part, rebased to origin
+        // Primary (A) keeps first part, pose preserved
         Assert.NotNull(world.Vessels[0].AssemblyParts);
         Assert.Single(world.Vessels[0].AssemblyParts!);
         Assert.Equal("demo.probeCore", world.Vessels[0].AssemblyParts[0].PartName);
@@ -131,12 +131,12 @@ public class WorldAssemblyPartsTests
         Assert.Equal(0, world.Vessels[0].AssemblyParts[0].LocalPose.Position.Y, precision: 6);
         Assert.Equal(0, world.Vessels[0].AssemblyParts[0].LocalPose.Position.Z, precision: 6);
 
-        // Debris (B) gets second part, rebased to origin
+        // Debris (B) gets second part, pose preserved (not rebased)
         Assert.NotNull(world.Vessels[1].AssemblyParts);
         Assert.Single(world.Vessels[1].AssemblyParts!);
         Assert.Equal("demo.fuelTank", world.Vessels[1].AssemblyParts[0].PartName);
         Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.X, precision: 6);
-        Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.Y, precision: 6);
+        Assert.Equal(2, world.Vessels[1].AssemblyParts[0].LocalPose.Position.Y, precision: 6);
         Assert.Equal(0, world.Vessels[1].AssemblyParts[0].LocalPose.Position.Z, precision: 6);
     }
 

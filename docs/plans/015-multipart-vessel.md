@@ -234,6 +234,13 @@ rebase. Tests: demo craft → Space / tail-split → two vessels, primary has
 `demo.probeCore`, debris has `demo.fuelTank`, debris local origin is the
 tank. Play: first Space drops the engine, second drops the tank.
 
+> **Superseded by plan 045** (`045-flight-staging-split.md`). The tail-split
+> has been replaced by a decoupler-based tree cut. Assembly poses are now
+> preserved exactly on both sides (no rebase), and both vessels are
+> re-anchored to their own CoM so world positions are unchanged across the
+> split. `TailSplit` remains as a test helper but is no longer called from
+> the flight path.
+
 ## File Changes Summary
 
 | File | Change | Rationale |

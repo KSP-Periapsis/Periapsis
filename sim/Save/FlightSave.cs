@@ -250,6 +250,7 @@ public static class FlightSave
             var rotStr = FirstPair(child, "rot");
             var massStr = FirstPair(child, "mass");
             var stageStr = FirstPair(child, "stage");
+            var parentId = FirstPair(child, "parentInstanceId");
 
             if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(partName))
                 continue;
@@ -274,7 +275,8 @@ public static class FlightSave
                 stage = s;
 
             var pose = new Pose(pos, rot);
-            parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage));
+            parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
+                ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId));
         }
 
         return parts;

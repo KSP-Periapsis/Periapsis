@@ -92,7 +92,11 @@ namespace Periapsis.UnityIntegration
             Debug.Log($"[Periapsis.Harness] Launching {resolved} to {launchSite}");
             WorldState.SelectedCraftPath = resolved;
             EditorLaunchHandoff.RequestLaunch(resolved, launchSite);
-            SceneManager.LoadScene("WorldScene");
+            // Only reload the scene if we are not already in the WorldScene (avoids
+            // SceneManager.LoadScene failures from editor RunCommand context in play mode).
+            var activeScene = SceneManager.GetActiveScene();
+            if (activeScene.name != "WorldScene")
+                SceneManager.LoadScene("WorldScene");
             return true;
         }
 
@@ -447,6 +451,112 @@ namespace Periapsis.UnityIntegration
                     return System.IO.Path.GetFullPath(candidate);
             }
             return null;
+        }
+
+        // --- Staging test support (plan 045) ---
+
+        /// <summary>
+        /// Request a stage activation on the next sim step. Returns false if no session exists.
+        /// </summary>
+        public static bool RequestStage()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+            {
+                Debug.LogError("[Periapsis.Harness] No flight session — launch first.");
+                return false;
+            }
+            var c = host.Session.CurrentControls;
+            // C# 9 compatible: cannot use 'with' on structs in Unity scripts
+            host.Session.SetControls(new Sim.Physics.FlightControls(
+                c.Throttle, c.Attitude, c.PitchRate, c.YawRate, c.RollRate,
+                StageRequested: true,
+                TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                TranslateForward: c.TranslateForward, Brake: c.Brake));
+            Debug.Log("[Periapsis.Harness] Stage requested.");
+            return true;
+        }
+
+        /// <summary>
+        /// Step the sim <paramref name="count"/> times at <paramref name="dt"/> seconds each.
+        /// Returns false if no session exists.
+        /// </summary>
+        public static bool StepSim(int count = 1, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+            {
+                Debug.LogError("[Periapsis.Harness] No flight session — launch first.");
+                return false;
+            }
+            for (var i = 0; i < count; i++)
+                host.Session.Step(dt);
+            return true;
+        }
+
+        /// <summary>
+        /// Report vessel count, part counts, and assembly part positions for every vessel.
+        /// Used to verify that staging preserves geometry and splits the right parts.
+        /// </summary>
+        public static string DescribeStaging()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== Staging state ===");
+
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+            {
+                sb.AppendLine("No flight session.");
+                return sb.ToString();
+            }
+
+            var session = host.Session;
+            sb.AppendLine($"UT              : {session.UniversalTime:F2}");
+            sb.AppendLine($"vessels         : {session.VesselCount}");
+            sb.AppendLine($"currentStage    : {session.PrimaryInventory?.CurrentStage ?? -1}");
+
+            var frame = session.CaptureFrame();
+            if (frame == null || frame.Vessels == null)
+            {
+                sb.AppendLine("No frame captured.");
+                return sb.ToString();
+            }
+
+            for (var v = 0; v < frame.Vessels.Count; v++)
+            {
+                var fv = frame.Vessels[v];
+                var partCount = fv.Parts?.Count ?? 0;
+                sb.AppendLine($"  vessel[{v}] '{fv.Name}' parts={partCount}");
+                if (fv.Parts != null)
+                {
+                    foreach (var p in fv.Parts)
+                    {
+                        sb.AppendLine($"    {p.PartName,-24} pos=({p.VesselBodyLocalPosition.X:F3}, {p.VesselBodyLocalPosition.Y:F3}, {p.VesselBodyLocalPosition.Z:F3})");
+                    }
+                }
+            }
+
+            // Also report World-level assembly parts for geometry verification
+            var world = session.World;
+            if (world != null)
+            {
+                sb.AppendLine("  --- World assembly parts ---");
+                for (var v = 0; v < world.Vessels.Count; v++)
+                {
+                    var wv = world.Vessels[v];
+                    var asmParts = wv.AssemblyParts;
+                    sb.AppendLine($"  vessel[{v}] '{wv.Vessel.Name}' assemblyParts={asmParts?.Count ?? 0}");
+                    if (asmParts != null)
+                    {
+                        foreach (var ap in asmParts)
+                        {
+                            sb.AppendLine($"    {ap.PartInstanceId,-20} {ap.PartName,-20} pos=({ap.LocalPose.Position.X:F3}, {ap.LocalPose.Position.Y:F3}, {ap.LocalPose.Position.Z:F3}) parent={ap.ParentInstanceId ?? "(root)"}");
+                        }
+                    }
+                }
+            }
+
+            return sb.ToString();
         }
     }
 }

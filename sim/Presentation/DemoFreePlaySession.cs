@@ -270,6 +270,9 @@ public sealed class DemoFreePlaySession
     /// <summary>EC consumer data per part name, from the part catalogue.</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? _ecConsumersByPartName;
 
+    /// <summary>Part names that are decouplers or clamps (plan 045 Phase B).</summary>
+    private readonly HashSet<string>? _decouplerPartNames;
+
     /// <summary>Pooled electrical charge state for the primary vessel.</summary>
     private EcState _ecState;
 
@@ -342,6 +345,7 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null,
+        HashSet<string>? decouplerPartNames = null,
         bool standingOnPadDeck = true)
     {
         World = world;
@@ -375,6 +379,7 @@ public sealed class DemoFreePlaySession
         _solarPanelsByPartName = solarPanelsByPartName;
         _batteriesByPartName = batteriesByPartName;
         _ecConsumersByPartName = ecConsumersByPartName;
+        _decouplerPartNames = decouplerPartNames;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -1538,6 +1543,7 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null;
+        HashSet<string>? decouplerPartNames = null;
 
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
         {
@@ -1623,6 +1629,15 @@ public sealed class DemoFreePlaySession
             solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
+
+            // Decoupler/clamp part names (plan 045 Phase B).
+            var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var def in catalogue.Parts)
+            {
+                if (PartStagingEligibility.IsDecouplerOrClamp(def))
+                    decouplerNames.Add(def.JoinKey);
+            }
+            decouplerPartNames = decouplerNames.Count > 0 ? decouplerNames : null;
         }
 
         // Physics.cfg: prefer the caller's (the Unity host knows its own content root), falling back
@@ -1734,6 +1749,7 @@ public sealed class DemoFreePlaySession
             reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName,
             wheelsByPartName, loadedPhysics, aeroProfile: null,
             solarPanelsByPartName, batteriesByPartName, ecConsumersByPartName,
+            decouplerPartNames,
             standingOnPadDeck: onPadDeck);
         session._attitude = seededAttitudeState;
         session._ecState = ComputeInitialEcState(world, session);
@@ -1980,17 +1996,48 @@ public sealed class DemoFreePlaySession
 
         if (_controls.StageRequested)
         {
+            // Capture the stage being fired BEFORE ActivateStage drops the counter
+            var firedStage = PrimaryInventory?.CurrentStage ?? 0;
+
             if (PrimaryInventory is ResourceInventory staged)
                 World.ReplaceInventory(PrimaryVesselIndex, Staging.ActivateStage(staged));
 
-            // Tail-split: if the primary has more than one assembly part, drop the last
-            // part as debris (FreePlay visual staging, not a decoupler graph).
-            if (World.Vessels.Count > PrimaryVesselIndex)
+            // Decoupler split (plan 045 Phase B): cut the tree at each decoupler that fires
+            // in the stage that was just fired (firedStage), not the new CurrentStage.
+            // If no decoupler fires, no split happens.
+            if (World.Vessels.Count > PrimaryVesselIndex && _decouplerPartNames is not null)
             {
                 var primary = World.Vessels[PrimaryVesselIndex];
-                var asmCount = primary.AssemblyParts?.Count ?? 0;
-                if (asmCount > 1)
-                    World.TailSplit(PrimaryVesselIndex, tailCount: 1);
+                var asmParts = primary.AssemblyParts;
+                if (asmParts is { Count: >= 2 })
+                {
+                    var decouplerIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var part in asmParts)
+                    {
+                        if (part.Stage.HasValue
+                            && part.Stage.Value == firedStage
+                            && _decouplerPartNames.Contains(part.PartName))
+                        {
+                            decouplerIds.Add(part.PartInstanceId);
+                        }
+                    }
+
+                    if (decouplerIds.Count > 0)
+                    {
+                        World.DecouplerSplit(PrimaryVesselIndex, decouplerIds);
+
+                        // Rebuild flight state from the new (re-anchored) vessel
+                        if (_flight is { Mode: FlightMode.Physics } fs)
+                        {
+                            var body = FindBody(World, fs.DominantBodyId);
+                            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
+                            var mass = PrimaryInventory?.TotalMass ?? 1.0;
+                            var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
+                            _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
+                                .WithAttitude(fs.Attitude ?? _attitude);
+                        }
+                    }
+                }
             }
 
             _controls = _controls with { StageRequested = false };
