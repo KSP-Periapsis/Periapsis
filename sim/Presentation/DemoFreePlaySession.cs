@@ -243,6 +243,18 @@ public sealed class DemoFreePlaySession
     /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
 
+    // Plan 048: occlusion is a function of the vessel's part list; cached against that list.
+    private IReadOnlyList<CraftAssemblyPart>? _dragOcclusionParts;
+    private Aero.VesselDragOcclusion? _dragOcclusion;
+
+    /// <summary>
+    /// Plan 048 Decision 2 load report: how many part entries fell back to their first drag-cube
+    /// label, of how many. Null when none did or no drag cubes are loaded. The host logs it.
+    /// </summary>
+    public string? DragCubeLabelReport => _dragCubesByPartName is null
+        ? null
+        : Aero.DragCubeLabelChoice.FallbackReport(_dragCubesByPartName, Aero.VesselAeroSampler.DefaultDragCubeLabel);
+
     /// <summary>Resource densities (kg per unit) for propellant mix conversion (plan 047).</summary>
     private readonly IReadOnlyDictionary<string, double>? _resourceDensities;
 
@@ -3509,6 +3521,19 @@ public sealed class DemoFreePlaySession
             // the one 027 Block 3a caught.
             var aeroBodyParts = ToBodyFrameAboutCom(assemblyParts, centreOfMass);
 
+            // Drag occlusion and per-part cube labels (plan 048). Rebuilt only when the vessel's part
+            // list changes: staging split and decoupling hand the vessel a new list, and a link to a
+            // part that left re-exposes the face it covered.
+            if (!ReferenceEquals(_dragOcclusionParts, assemblyParts))
+            {
+                _dragOcclusionParts = assemblyParts;
+                _dragOcclusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
+                    ? Aero.DragOcclusion.Compute(
+                        assemblyParts, _partCatalogueByName, _dragCubesByPartName,
+                        Aero.VesselAeroSampler.DefaultDragCubeLabel)
+                    : null;
+            }
+
             // Resolve the stability hold target. Three cases:
             // 1. Assist off → no hold attitude at all.
             // 2. Resolver declines (Current mode, reserved modes, or undefined orbital basis) → today's
@@ -3545,6 +3570,7 @@ public sealed class DemoFreePlaySession
                 momentOfInertia: momentOfInertia,
                 controls: _controls,
                 liftingSurfacesByPartName: _liftingSurfacesByPartName,
+                dragOcclusion: _dragOcclusion,
                 reactionWheelTorque: reactionWheelTorque,
                 rcsThrusters: rcsThrusters,
                 rcsEnabled: RcsEnabled,

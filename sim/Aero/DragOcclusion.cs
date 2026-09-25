@@ -1,0 +1,225 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Aero;
+
+/// <summary>
+/// Per-vessel drag inputs derived from the attachment graph (plan 048): per-part face area
+/// reductions (occlusion) and the drag-cube label chosen for each part instance.
+/// </summary>
+/// <param name="FaceAreaReductions">Part instance id → double[6] area reductions, faces 0..5. Parts with none are absent.</param>
+/// <param name="CubeLabels">Part instance id → chosen drag-cube label. Parts with no cubes are absent.</param>
+public sealed record VesselDragOcclusion(
+    IReadOnlyDictionary<string, double[]> FaceAreaReductions,
+    IReadOnlyDictionary<string, string> CubeLabels);
+
+/// <summary>
+/// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
+/// A face that is covered by another part attached to it does not make full drag; the overlap area
+/// is subtracted from that face's effective area before <see cref="DragCubeSampler"/> evaluates it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The occlusion rule is <c>[H]</c></b> — a design choice, not a decoded one. The shipped drag
+/// cubes are per-part (no inter-part occlusion data), and the only information about what covers
+/// what is the craft's attachment graph plus each part definition's attachment node directions.
+/// </para>
+/// <para>
+/// The attach links (<see cref="CraftAssemblyPart.AttachLinks"/>) are collected into contacts, each
+/// counted once however many of its two parts list it:
+/// </para>
+/// <list type="bullet">
+///   <item><description>Stack contact: on each part, the face whose normal is closest to the
+///   direction toward the other part's origin is reduced by <c>min(the two facing faces)</c>.
+///   Several reductions on one face add; the sampler clamps the result at zero.</description></item>
+///   <item><description>Surface contact (<c>srfN</c>): only the attaching part's face is reduced,
+///   the face closest to its own <c>node_attach</c> direction, by <c>min(that face, the parent's
+///   face toward it)</c>. The parent's large side face is left alone: a radial part covers only a
+///   small patch of it.</description></item>
+/// </list>
+/// <para>
+/// Why geometry and not the stack node key: the two craft writers disagree on what an
+/// <c>attN</c> key means. Stock files list <c>own node,other part</c> on both parts; the Periapsis
+/// assembly editor lists <c>parent's node,parent</c> on the child only. Measured on the editor's
+/// <c>launch.craft</c>, reading the key as the part's own node occluded the tank's bottom face
+/// instead of its top and the engine's tail instead of its top. The direction between the two
+/// origins picks the right face under both conventions. <c>srfN</c> means the child's own attach
+/// node in both writers, and a radial part near a tank's end has an origin-to-origin direction
+/// that is mostly axial, so surface contacts use the node.
+/// </para>
+/// <para>
+/// A link to a part no longer in the vessel (after staging or decoupling) is ignored, so the face
+/// it used to cover is exposed again.
+/// </para>
+/// </remarks>
+public static class DragOcclusion
+{
+    /// <summary>
+    /// Compute occlusion and per-instance cube labels for a vessel's parts (assembly frame).
+    /// </summary>
+    /// <param name="parts">The vessel's parts, with poses and attach links.</param>
+    /// <param name="partDefinitionsByName">Part definitions keyed by part name (node directions, fairing node).</param>
+    /// <param name="dragCubesByPartName">Drag cube data keyed by part name.</param>
+    /// <param name="preferredLabel">The preferred cube label (normally <c>Default</c>).</param>
+    public static VesselDragOcclusion Compute(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        string preferredLabel)
+    {
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(partDefinitionsByName);
+        Guard.ThrowIfNull(dragCubesByPartName);
+        Guard.ThrowIfNull(preferredLabel);
+
+        var byInstanceId = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            byInstanceId[parts[i].PartInstanceId] = i;
+
+        // Contacts, deduplicated by instance-id pair. Surface wins over stack if the two ends
+        // disagree (only the child lists srfN); the surface child is recorded.
+        var contacts = new Dictionary<string, (int A, int B, bool Surface, int SurfaceChild)>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].AttachLinks is not { } links)
+                continue;
+            foreach (var link in links)
+            {
+                if (!byInstanceId.TryGetValue(link.OtherInstanceId, out var j) || j == i)
+                    continue;
+                var (lo, hi) = i < j ? (i, j) : (j, i);
+                var key = parts[lo].PartInstanceId + "|" + parts[hi].PartInstanceId;
+                if (contacts.TryGetValue(key, out var existing) && (existing.Surface || !link.IsSurface))
+                    continue;
+                contacts[key] = (lo, hi, link.IsSurface, link.IsSurface ? i : -1);
+            }
+        }
+
+        // Labels next: face areas below must come from the cube the sampler will actually use. A
+        // Fairing;Clean part is "occupied" when a stack contact lies along its fairing node.
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        var cubes = new DragCube?[parts.Count];
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
+                continue;
+            var occupied = false;
+            if (partCubes.ByLabel.ContainsKey("Fairing"))
+            {
+                partDefinitionsByName.TryGetValue(part.PartName, out var def);
+                var fairingDir = NodeDirection(part, DragCubeLabelChoice.FairingNodeKey(def), partDefinitionsByName);
+                if (fairingDir.SqrMagnitude > 0)
+                {
+                    foreach (var c in contacts.Values)
+                    {
+                        if (c.Surface || (c.A != i && c.B != i))
+                            continue;
+                        var toOther = DirectionToOther(part, parts[c.A == i ? c.B : c.A]);
+                        if (Vec3.Dot(toOther, fairingDir) > 0.5 * toOther.Magnitude * fairingDir.Magnitude)
+                        {
+                            occupied = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            var label = DragCubeLabelChoice.ChooseLabel(partCubes, preferredLabel, occupied);
+            if (label is not null && partCubes.ByLabel.TryGetValue(label, out var cube))
+            {
+                labels[part.PartInstanceId] = label;
+                cubes[i] = cube;
+            }
+        }
+
+        var reductions = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        foreach (var c in contacts.Values)
+        {
+            if (cubes[c.A] is not { } cubeA || cubes[c.B] is not { } cubeB)
+                continue;
+
+            if (c.Surface)
+            {
+                var child = c.SurfaceChild;
+                var parent = child == c.A ? c.B : c.A;
+                var childDir = NodeDirection(parts[child], "node_attach", partDefinitionsByName);
+                if (childDir.SqrMagnitude == 0)
+                    childDir = DirectionToOther(parts[child], parts[parent]);
+                if (childDir.SqrMagnitude == 0)
+                    continue;
+                var childFace = FindClosestFaceIndex(childDir);
+                var towardChild = parts[parent].LocalPose.Rotation.Inverse.Rotate(
+                    parts[child].LocalPose.Rotation.Rotate(childDir) * -1.0);
+                var parentFace = FindClosestFaceIndex(towardChild);
+                var childCube = child == c.A ? cubeA : cubeB;
+                var parentCube = child == c.A ? cubeB : cubeA;
+                var overlap = System.Math.Min(childCube.Faces[childFace].Area, parentCube.Faces[parentFace].Area);
+                if (overlap > 0)
+                    AddReduction(reductions, parts[child].PartInstanceId, childFace, overlap);
+                continue;
+            }
+
+            var dirA = DirectionToOther(parts[c.A], parts[c.B]);
+            var dirB = DirectionToOther(parts[c.B], parts[c.A]);
+            if (dirA.SqrMagnitude == 0 || dirB.SqrMagnitude == 0)
+                continue;
+            var faceA = FindClosestFaceIndex(dirA);
+            var faceB = FindClosestFaceIndex(dirB);
+            var stackOverlap = System.Math.Min(cubeA.Faces[faceA].Area, cubeB.Faces[faceB].Area);
+            if (stackOverlap <= 0)
+                continue;
+            AddReduction(reductions, parts[c.A].PartInstanceId, faceA, stackOverlap);
+            AddReduction(reductions, parts[c.B].PartInstanceId, faceB, stackOverlap);
+        }
+
+        return new VesselDragOcclusion(reductions, labels);
+    }
+
+    /// <summary>Direction from <paramref name="part"/>'s origin to <paramref name="other"/>'s, in <paramref name="part"/>'s frame.</summary>
+    private static Vec3 DirectionToOther(CraftAssemblyPart part, CraftAssemblyPart other)
+        => part.LocalPose.Rotation.Inverse.Rotate(other.LocalPose.Position - part.LocalPose.Position);
+
+    private static Vec3 NodeDirection(CraftAssemblyPart part, string nodeKey,
+        IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName)
+    {
+        if (!partDefinitionsByName.TryGetValue(part.PartName, out var def))
+            return Vec3.Zero;
+        foreach (var node in def.GetAttachmentNodes())
+        {
+            if (string.Equals(node.Key, nodeKey, StringComparison.Ordinal))
+                return new Vec3(node.DirX, node.DirY, node.DirZ);
+        }
+        return Vec3.Zero;
+    }
+
+    /// <summary>
+    /// The face index (0..5) whose outward normal is closest to the given direction (dot product
+    /// maximised), using <see cref="DragCubeSampler.FaceNormals"/>.
+    /// </summary>
+    private static int FindClosestFaceIndex(Vec3 directionPartFrame)
+    {
+        var bestIdx = 0;
+        var bestDot = double.NegativeInfinity;
+        for (var i = 0; i < DragCubeSampler.FaceNormals.Count; i++)
+        {
+            var dot = Vec3.Dot(DragCubeSampler.FaceNormals[i], directionPartFrame);
+            if (dot > bestDot)
+            {
+                bestDot = dot;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private static void AddReduction(Dictionary<string, double[]> reductions, string partInstanceId, int faceIdx, double amount)
+    {
+        if (!reductions.TryGetValue(partInstanceId, out var arr))
+        {
+            arr = new double[6];
+            reductions[partInstanceId] = arr;
+        }
+        arr[faceIdx] += amount;
+    }
+}

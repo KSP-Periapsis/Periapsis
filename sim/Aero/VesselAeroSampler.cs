@@ -180,6 +180,12 @@ public static class VesselAeroSampler
     /// A part with no entry contributes nothing — not an error. When null, the lifting-surface
     /// path is skipped entirely (identical behaviour to the pre-021b path).
     /// </param>
+    /// <param name="dragOcclusion">
+    /// Per-part face area reductions and chosen cube labels from <see cref="DragOcclusion.Compute"/>
+    /// (plan 048), keyed by part instance id. A part's chosen label overrides
+    /// <paramref name="dragCubeLabel"/>. When null or when a part has no entry, no occlusion is
+    /// applied and the label falls back through <see cref="DragCubeLabelChoice"/>.
+    /// </param>
     public static VesselAeroResult Sample(
         Quat orientation,
         Vec3 velocityRelativeToAtmosphere,
@@ -189,7 +195,8 @@ public static class VesselAeroSampler
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         PhysicsConfig physics,
         string dragCubeLabel = DefaultDragCubeLabel,
-        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        VesselDragOcclusion? dragOcclusion = null)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -214,30 +221,58 @@ public static class VesselAeroSampler
         foreach (var part in comRelativeParts)
         {
             bool hadDragCube = false;
-            if (dragCubesByPartName.TryGetValue(part.PartName, out var partCubes)
-                && partCubes.ByLabel.TryGetValue(dragCubeLabel, out var cube))
+            if (dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
             {
-                hadDragCube = true;
+                // Try the preferred label first; fall back to DragCubeLabelChoice (plan 048).
+                DragCube? cube = null;
+                if (dragOcclusion is not null
+                    && dragOcclusion.CubeLabels.TryGetValue(part.PartInstanceId, out var chosenLabel))
+                    partCubes.ByLabel.TryGetValue(chosenLabel, out cube);
+                if (cube is null && !partCubes.ByLabel.TryGetValue(dragCubeLabel, out cube))
+                {
+                    var fallbackLabel = DragCubeLabelChoice.ChooseLabel(partCubes, dragCubeLabel);
+                    if (fallbackLabel is not null)
+                        partCubes.ByLabel.TryGetValue(fallbackLabel, out cube);
+                }
 
-                // Maps a part-local vector all the way into "vessel frame" — part's own rotation first,
-                // then the vessel's, matching FlightControls.Integrate / AttitudeState.Integrate's
-                // established child-then-parent composition order.
-                var partToVessel = orientation * part.LocalPose.Rotation;
+                if (cube is not null)
+                {
+                    hadDragCube = true;
 
-                var velocityPartFrame = partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere);
+                    // Maps a part-local vector all the way into "vessel frame" — part's own rotation first,
+                    // then the vessel's, matching FlightControls.Integrate / AttitudeState.Integrate's
+                    // established child-then-parent composition order.
+                    var partToVessel = orientation * part.LocalPose.Rotation;
 
-                var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density, physics);
+                    // Body-frame part poses are conjugated into the body basis
+                    // (CraftAssembly.AssemblyToBodyOrientation: q' = B q B^-1), so partToVessel's
+                    // inverse leaves a vector in the part's axes *expressed in body basis*. The cube's
+                    // faces are in the part's own axes, where +Y is the stack axis; B^-1 takes the
+                    // last step. Without it, flight along the nose (body +Z) was scored as part +Z:
+                    // every stack part met the air with a side face, and drag did not depend on the
+                    // flow direction or on occlusion at all (plan 048 Editor flight, 3.3 m² either way).
+                    var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
+                    var velocityPartFrame = bodyBasis.Inverse.Rotate(
+                        partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere));
 
-                var forceVesselFrame = partToVessel.Rotate(sample.Force);
-                var torqueVesselFrame = partToVessel.Rotate(sample.Torque);
+                    // Look up per-part occlusion reductions (plan 048).
+                    double[]? reductions = null;
+                    dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
 
-                dragForce += forceVesselFrame;
-                netForce += forceVesselFrame;
-                // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
-                // subtraction needed.
-                var partTorque = Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
-                dragTorque += partTorque;
-                netTorque += partTorque;
+                    var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density,
+                        physics, reductions);
+
+                    var forceVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Force));
+                    var torqueVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Torque));
+
+                    dragForce += forceVesselFrame;
+                    netForce += forceVesselFrame;
+                    // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
+                    // subtraction needed.
+                    var partTorque = Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+                    dragTorque += partTorque;
+                    netTorque += partTorque;
+                }
             }
 
             // Lifting-surface contribution (plan 021b): parts with a ModuleLiftingSurface module

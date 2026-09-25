@@ -405,6 +405,11 @@ namespace Periapsis.UnityIntegration
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
 
+            // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
+            var dragCubeLabelReport = Session.DragCubeLabelReport;
+            if (dragCubeLabelReport != null)
+                Debug.Log("[Periapsis] " + dragCubeLabelReport);
+
             // Remember which building this flight launched from, so Revert-to-launch-site
             // (RevertToPad) can put the craft back on the SAME surface instead of always the pad —
             // see WorldState.LastLaunchSite. Not written on a Space Center entry (no craft) or a

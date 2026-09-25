@@ -13,7 +13,17 @@ public readonly record struct CraftAssemblyPart(
     double? Mass,
     int? Stage = null,
     double? AftExtentBelowOrigin = null,
-    string? ParentInstanceId = null);
+    string? ParentInstanceId = null,
+    IReadOnlyList<CraftAttachLink>? AttachLinks = null);
+
+/// <summary>
+/// One occupied attachment node of a part (plan 048): which of this part's nodes touches which
+/// other part. Read from the craft's <c>attN</c> (stack) and <c>srfN</c> (surface) values. A craft
+/// writes node ids short (<c>bottom</c>, <c>srfAttach</c>); <see cref="NodeKey"/> holds the
+/// part-definition key they name (<c>node_stack_bottom</c>, <c>node_attach</c>) so it can be looked
+/// up in <see cref="PartDefinition.GetAttachmentNodes"/> directly.
+/// </summary>
+public readonly record struct CraftAttachLink(string NodeKey, string OtherInstanceId, bool IsSurface);
 
 /// <summary>
 /// Rigid bookkeeping snapshot of a craft: per-part poses from craft <c>pos</c>/<c>rot</c>
@@ -112,6 +122,21 @@ public sealed class CraftAssembly
         foreach (var p in craft.Parts)
             idSet.Add(p.PartValue);
 
+        // The parent is the part whose `link` lists this one. attN alone cannot say which occupied
+        // node faces the parent: a root part lists its children there too (the stock Aeris 3A root
+        // cockpit has `attN = bottom,<child>`), so reading attN[0] made a child the root's parent.
+        // attN stays the fallback for documents that carry no `link` values; when links exist, a
+        // part no one links to is a root.
+        var parentByChild = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in craft.Parts)
+        {
+            foreach (var link in p.Links)
+            {
+                if (idSet.Contains(link) && !parentByChild.ContainsKey(link))
+                    parentByChild[link] = p.PartValue;
+            }
+        }
+
         var parts = new List<CraftAssemblyPart>(craft.Parts.Count);
         var unresolved = new List<string>();
         var unresolvedSet = new HashSet<string>(StringComparer.Ordinal);
@@ -141,7 +166,10 @@ public sealed class CraftAssembly
             parts.Add(new CraftAssemblyPart(
                 cp.PartValue, cp.GetPartName(), pose, mass, ReadStage(cp),
                 AftExtentBelowOrigin(def),
-                ParentInstanceId: ReadParentInstanceId(cp)));
+                ParentInstanceId: parentByChild.TryGetValue(cp.PartValue, out var linkedParent)
+                    ? linkedParent
+                    : parentByChild.Count > 0 ? null : ReadParentInstanceId(cp),
+                AttachLinks: ReadAttachLinks(cp)));
 
             foreach (var link in cp.Links)
             {
@@ -293,6 +321,52 @@ public sealed class CraftAssembly
             return null;
         var parentId = raw.Substring(comma + 1).Trim();
         return string.IsNullOrEmpty(parentId) ? null : parentId;
+    }
+
+    /// <summary>
+    /// Read every occupied attachment node from <c>attN</c> (stack) and <c>srfN</c> (surface), each
+    /// <c>node,otherInstanceId</c>. Entries whose other id is empty or <c>Null</c> are skipped. Null
+    /// when the part has none.
+    /// </summary>
+    internal static IReadOnlyList<CraftAttachLink>? ReadAttachLinks(CraftPart craftPart)
+    {
+        Guard.ThrowIfNull(craftPart);
+        List<CraftAttachLink>? links = null;
+        void Add(IReadOnlyList<string> values, bool surface)
+        {
+            foreach (var raw in values)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                    continue;
+                var comma = raw.IndexOf(',');
+                if (comma <= 0 || comma >= raw.Length - 1)
+                    continue;
+                var node = raw.Substring(0, comma).Trim();
+                var other = raw.Substring(comma + 1).Trim();
+                if (node.Length == 0 || other.Length == 0 || string.Equals(other, "Null", StringComparison.Ordinal))
+                    continue;
+                (links ??= new List<CraftAttachLink>()).Add(
+                    new CraftAttachLink(ToDefinitionNodeKey(node, surface), other, surface));
+            }
+        }
+        Add(craftPart.AttachmentNodes, surface: false);
+        Add(craftPart.GetValues("srfN"), surface: true);
+        return links;
+    }
+
+    /// <summary>
+    /// Map a craft-file node id to the part-definition key it names: <c>srfAttach</c> (and any
+    /// <c>srfN</c> entry) → <c>node_attach</c>; <c>bottom</c> → <c>node_stack_bottom</c>; a value
+    /// already carrying the <c>node_</c> prefix is kept.
+    /// </summary>
+    public static string ToDefinitionNodeKey(string craftNodeId, bool surface)
+    {
+        Guard.ThrowIfNull(craftNodeId);
+        if (surface || string.Equals(craftNodeId, "srfAttach", StringComparison.Ordinal))
+            return "node_attach";
+        return craftNodeId.StartsWith("node_", StringComparison.Ordinal)
+            ? craftNodeId
+            : "node_stack_" + craftNodeId;
     }
 
     public static IReadOnlyList<CraftAssemblyPart> RebaseToCentreOfMass(

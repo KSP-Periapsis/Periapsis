@@ -226,7 +226,8 @@ public static class PhysicsIntegrator
         IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null,
         PhysicsConfig? physics = null,
         double? rotationPeriodSeconds = null,
-        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
     {
         if (mass <= 0)
             throw new ArgumentOutOfRangeException(nameof(mass));
@@ -272,7 +273,8 @@ public static class PhysicsIntegrator
             var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);
             var result = VesselAeroSampler.Sample(
                 Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!,
-                liftingSurfacesByPartName: liftingSurfacesByPartName);
+                liftingSurfacesByPartName: liftingSurfacesByPartName,
+                dragOcclusion: dragOcclusion);
             a += attitude.Orientation.Rotate(result.NetForce) / mass;
 
             if (!torqueCaptured)

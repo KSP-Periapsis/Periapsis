@@ -587,7 +587,8 @@ public sealed class FlightSession
         IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null,
         Quat? holdAttitude = null,
         bool isGroundedAndWheeled = false,
-        IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null)
+        IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null,
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodies);
@@ -798,7 +799,10 @@ public sealed class FlightSession
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
-                    gimbalPitch, gimbalYaw, rcsTranslationAccel, thrusterGroups: thrusterGroups);
+                    dragOcclusion: dragOcclusion,
+                    gimbalPitchRadians: gimbalPitch, gimbalYawRadians: gimbalYaw,
+                    extraWorldAcceleration: rcsTranslationAccel,
+                    thrusterGroups: thrusterGroups);
 
                 // Capture the separated control torque components (body frame)
                 lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;

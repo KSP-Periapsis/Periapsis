@@ -187,6 +187,35 @@ public class DecouplerSplitTests
     }
 
     /// <summary>
+    /// Plan 048: attachment links drive drag occlusion, so a resumed flight must keep them.
+    /// </summary>
+    [Fact]
+    public void Save_roundtrip_preserves_attach_links()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("tank_1", "tank", new Pose(Vec3.Zero, Quat.Identity), 1.0,
+                AttachLinks: new[] { new CraftAttachLink("node_stack_bottom", "eng_2", false) }),
+            new CraftAssemblyPart("eng_2", "engine", new Pose(new Vec3(0, -2, 0), Quat.Identity), 1.0,
+                ParentInstanceId: "tank_1",
+                AttachLinks: new[] { new CraftAttachLink("node_stack_top", "tank_1", false) }),
+            new CraftAssemblyPart("fin_3", "fin", new Pose(new Vec3(1, 0, 0), Quat.Identity), 0.1,
+                ParentInstanceId: "tank_1",
+                AttachLinks: new[] { new CraftAttachLink("node_attach", "tank_1", true) }),
+        };
+        world.AddVessel(MakeRails(), partNames: parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+
+        var loaded = SimWorld.FromFlightSave(world.ToFlightSaveText(),
+            new[] { new BodyRecord(2, 1e14, 3.5316e12, null, 600_000) },
+            new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+
+        var loadedParts = loaded.Vessels[0].AssemblyParts!;
+        for (var i = 0; i < parts.Length; i++)
+            Assert.Equal(parts[i].AttachLinks!, loadedParts[i].AttachLinks!);
+    }
+
+    /// <summary>
     /// Regression: surface-attached parts name their parent in <c>srfN</c>, not <c>attN</c>. Only
     /// attN was read, so a radial decoupler (and the booster on it) had no parent, there was no
     /// edge to cut, and staging it separated nothing. Parsed from .craft text, not hand-set ids,

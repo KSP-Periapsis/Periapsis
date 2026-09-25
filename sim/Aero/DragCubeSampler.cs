@@ -128,13 +128,19 @@ public static class DragCubeSampler
     /// <param name="mach">Mach number (abscissa of the mach-indexed curves).</param>
     /// <param name="density">Air density, kg/m³.</param>
     /// <param name="physics">Global scalars and curves from <c>Physics.cfg</c>.</param>
+    /// <param name="faceAreaReductions">
+    /// Optional per-face area reductions (plan 048 occlusion). When non-null and of length 6, each
+    /// face's effective area becomes <c>max(face.Area − reductions[i], 0)</c>. A face fully covered
+    /// by an attached part has its area reduced to zero. When null, behaviour is identical to before.
+    /// </param>
     public static DragCubeSample Sample(
         DragCube cube,
         Vec3 velocityDirectionPartFrame,
         double speed,
         double mach,
         double density,
-        PhysicsConfig physics)
+        PhysicsConfig physics,
+        IReadOnlyList<double>? faceAreaReductions = null)
     {
         Guard.ThrowIfNull(cube);
         Guard.ThrowIfNull(physics);
@@ -162,7 +168,17 @@ public static class DragCubeSampler
         for (var i = 0; i < 6; i++)
         {
             var face = cube.Faces[i];
-            if (face.Area <= 0)
+            var area = face.Area;
+
+            // Apply occlusion reduction (plan 048): subtract the covered area, clamp at zero.
+            if (faceAreaReductions is not null && i < faceAreaReductions.Count)
+            {
+                area -= faceAreaReductions[i];
+                if (area < 0)
+                    area = 0;
+            }
+
+            if (area <= 0)
                 continue; // Single-sided surfaces (flags) store an exact 0 on one member of a pair.
 
             var cos = Vec3.Dot(FaceNormals[i], vHat);
@@ -181,7 +197,7 @@ public static class DragCubeSampler
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 
-            dragArea += face.Area * cd * facing;
+            dragArea += area * cd * facing;
         }
 
         var dynamicPressure = 0.5 * density * speed * speed;

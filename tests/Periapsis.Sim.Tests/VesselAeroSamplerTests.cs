@@ -139,6 +139,36 @@ public class VesselAeroSamplerTests
     // --- Rotation composition order ----------------------------------------------------------
 
     /// <summary>
+    /// Plan 048: a stack part flying nose-first (body +Z) must meet the air with its cube's +Y end
+    /// face. Body-frame poses are conjugated into the body basis, so an identity assembly rotation
+    /// stays identity; without the basis step the sampler read the flow as part +Z and scored a side
+    /// face, which made ascent drag independent of flow direction and of occlusion.
+    /// </summary>
+    [Fact]
+    public void Nose_first_flight_meets_the_cube_on_its_plus_Y_face()
+    {
+        var physics = Physics();
+        var faces = new DragCubeFace[6];
+        for (var i = 0; i < 6; i++)
+            faces[i] = new DragCubeFace(0, 1, 1);
+        faces[2] = new DragCubeFace(1.0, 1, 1); // +Y only
+        var cube = new DragCube("Default", faces, new Vec3d(0, 0, 0), new Vec3d(1, 1, 1));
+        var byPartName = new Dictionary<string, PartDragCubes> { ["stack"] = SingleVariant("Test/stack", cube) };
+
+        var assemblyPart = new CraftAssemblyPart("stack_1", "stack", new Pose(Vec3.Zero, Quat.Identity), Mass: 1.0);
+        var bodyPart = assemblyPart with { LocalPose = CraftAssembly.AssemblyToBodyPose(assemblyPart.LocalPose) };
+
+        var noseFirst = VesselAeroSampler.Sample(
+            Quat.Identity, new Vec3(0, 0, 100), mach: 0.3, density: 1.0, new[] { bodyPart }, byPartName, physics);
+        var sideways = VesselAeroSampler.Sample(
+            Quat.Identity, new Vec3(100, 0, 0), mach: 0.3, density: 1.0, new[] { bodyPart }, byPartName, physics);
+
+        Assert.True(noseFirst.DragForce.Magnitude > 0, "nose-first flow must hit the +Y face");
+        Assert.True(noseFirst.DragForce.Z < 0, "drag opposes the flight direction");
+        Assert.True(sideways.DragForce.Magnitude < noseFirst.DragForce.Magnitude * 0.1);
+    }
+
+    /// <summary>
     /// Targeted regression test for the composition-order warning in the task doc: with a non-identity
     /// vessel orientation AND a non-identity, non-commuting part rotation, composing
     /// <c>orientation * part.LocalPose.Rotation</c> (this type's documented convention) gives a
@@ -172,8 +202,9 @@ public class VesselAeroSamplerTests
         var actual = VesselAeroSampler.Sample(
             orientation, velocity, mach: 0.3, density: 1.0, parts, byPartName, physics);
 
-        // Manually reproduce the documented convention (correct order) end to end.
-        var correctTransform = orientation * partRotation;
+        // Manually reproduce the documented convention (correct order) end to end. The trailing
+        // body basis takes body-basis part axes to the cube's own axes (plan 048 frame fix).
+        var correctTransform = orientation * partRotation * CraftAssembly.AssemblyToBodyBasis;
         var vPartCorrect = correctTransform.Inverse.Rotate(velocity);
         var sampleCorrect = DragCubeSampler.Sample(cube, vPartCorrect, velocity.Magnitude, 0.3, 1.0, physics);
         var forceCorrect = correctTransform.Rotate(sampleCorrect.Force);
@@ -181,7 +212,7 @@ public class VesselAeroSamplerTests
             Vec3.Cross(part.LocalPose.Position, forceCorrect) + correctTransform.Rotate(sampleCorrect.Torque);
 
         // And the swapped-order alternative the task doc warns against.
-        var swappedTransform = partRotation * orientation;
+        var swappedTransform = partRotation * orientation * CraftAssembly.AssemblyToBodyBasis;
         var vPartSwapped = swappedTransform.Inverse.Rotate(velocity);
         var sampleSwapped = DragCubeSampler.Sample(cube, vPartSwapped, velocity.Magnitude, 0.3, 1.0, physics);
         var forceSwapped = swappedTransform.Rotate(sampleSwapped.Force);

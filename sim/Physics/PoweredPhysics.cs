@@ -137,6 +137,7 @@ public static class PoweredPhysics
             Vec3? thrustDirectionOverride = null,
             double? rotationPeriodSeconds = null,
             IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+            Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
             double gimbalPitchRadians = 0.0,
             double gimbalYawRadians = 0.0,
             Vec3 extraWorldAcceleration = default,
@@ -189,19 +190,22 @@ public static class PoweredPhysics
             var mass = inventory.TotalMass;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
                 state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
-                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+                dragOcclusion: dragOcclusion);
             var aExtra = thrustAcc + aeroAcc;
             var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, extraWorldAcceleration, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+                dragOcclusion: dragOcclusion);
             return (coast, inventory, aExtra, newAttitude, thrustAcc, aeroAcc, coastAero);
         }
 
         return StepWithThrusterAttitude(
             state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction,
-            rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration, thrusterGroups);
+            rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration, thrusterGroups,
+            dragOcclusion: dragOcclusion);
     }
 
     /// <summary>
@@ -476,7 +480,8 @@ public static class PoweredPhysics
         double? rotationPeriodSeconds = null,
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
         Vec3 extraWorldAcceleration = default,
-        IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null,
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
     {
         // Per-group feed (plan 046 Phase B): drop dry groups and fly on the live ones' combined
         // thrust. An empty live list means every section is dry, so propMassAvailable is 0: coast.
@@ -496,12 +501,14 @@ public static class PoweredPhysics
             var mass = inventory.TotalMass;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
                 state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
-                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+                bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+                dragOcclusion: dragOcclusion);
             var aEmpty = thrustAcc + aeroAcc;
             var (coast, newAttitude, coastAero) = PhysicsIntegrator.StepWithAttitude(
                 state, attitude, mu, deltaTime, mass, extraWorldAcceleration, controlTorque, momentOfInertia,
                 vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+                vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+                dragOcclusion: dragOcclusion);
             return (coast, inventory, aEmpty, newAttitude, thrustAcc, aeroAcc, coastAero);
         }
 
@@ -539,14 +546,16 @@ public static class PoweredPhysics
         var aApplied = aThrust + extraWorldAcceleration;
         var (thrustBurn, aeroBurn) = SplitExtraVesselAero(
             state.Position, state.Velocity, mass0, aApplied, attitude, atmosphere,
-            bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+            bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+            dragOcclusion: dragOcclusion);
         var aBurn = thrustBurn + aeroBurn;
 
         // Burn segment
         var (afterBurnState, attitudeAfterBurn, burnAero) = PhysicsIntegrator.StepWithAttitude(
             state, attitude, mu, tFire, mass0, aApplied, controlTorque, momentOfInertia,
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
-            vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+            vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+            dragOcclusion: dragOcclusion);
 
         // Drain: per-group when groups available, otherwise vessel-wide — using the mix
         ResourceInventory invAfter;
@@ -577,12 +586,14 @@ public static class PoweredPhysics
         var (thrustCoast, aeroCoast) = SplitExtraVesselAero(
             afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, extraWorldAcceleration,
             attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
-            liftingSurfacesByPartName);
+            liftingSurfacesByPartName,
+            dragOcclusion: dragOcclusion);
         var aCoast = thrustCoast + aeroCoast;
         var (afterCoastState, attitudeAfterCoast, coastPhaseAero) = PhysicsIntegrator.StepWithAttitude(
             afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, extraWorldAcceleration, controlTorque,
             momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
-            dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+            dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+            dragOcclusion: dragOcclusion);
         afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };
         // Burn phase first, coast phase second within one step. Report whichever actually sampled
         // aero: the coast phase's figure is the later one and normally the right answer, but a step
@@ -612,7 +623,8 @@ public static class PoweredPhysics
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         PhysicsConfig vesselPhysics,
         double? rotationPeriodSeconds = null,
-        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
     {
         var aeroAcceleration = Vec3.Zero;
         if (atmosphere is { } atm)
@@ -628,7 +640,8 @@ public static class PoweredPhysics
                 var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);
                 var result = VesselAeroSampler.Sample(
                     Quat.Identity, velocityBody, mach, density, bodyFrameParts, dragCubesByPartName, vesselPhysics,
-                    liftingSurfacesByPartName: liftingSurfacesByPartName);
+                    liftingSurfacesByPartName: liftingSurfacesByPartName,
+                    dragOcclusion: dragOcclusion);
                 aeroAcceleration = attitude.Orientation.Rotate(result.NetForce) / mass;
             }
         }
@@ -657,11 +670,13 @@ public static class PoweredPhysics
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         PhysicsConfig vesselPhysics,
         double? rotationPeriodSeconds = null,
-        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
     {
         var (thrust, aero) = SplitExtraVesselAero(
             position, velocity, mass, thrustAcceleration, attitude, atmosphere,
-            bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
+            bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
+            dragOcclusion: dragOcclusion);
         return thrust + aero;
     }
 

@@ -275,8 +275,21 @@ public static class FlightSave
                 stage = s;
 
             var pose = new Pose(pos, rot);
+            // Plan 048: "nodeKey,otherInstanceId,stack|surface" per occupied attachment node.
+            List<CraftAttachLink>? attachLinks = null;
+            foreach (var raw in child.GetValues("attachLink"))
+            {
+                var fields = raw.Split(',');
+                if (fields.Length != 3 || fields[0].Length == 0 || fields[1].Length == 0)
+                    continue;
+                (attachLinks ??= new List<CraftAttachLink>()).Add(new CraftAttachLink(
+                    fields[0].Trim(), fields[1].Trim(),
+                    string.Equals(fields[2].Trim(), "surface", StringComparison.Ordinal)));
+            }
+
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
-                ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId));
+                ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
+                AttachLinks: attachLinks));
         }
 
         return parts;

@@ -116,6 +116,7 @@ public static class Program
         var clearInstallSettings = false;
         string? settingsPathCli = null;
         (string Url, string Label, Vec3 Velocity, double Mach, double Density)? dragCubeProbe = null;
+        var dragBreakdown = false;
         (string CurveSet, double AoaDeg, double Speed, double Mach, double Density, double Area)? liftSurfaceProbe = null;
 
         for (var i = 0; i < args.Length; i++)
@@ -179,6 +180,9 @@ public static class Program
                         Velocity: ParseVec3(args[++i]),
                         Mach: double.Parse(args[++i], CultureInfo.InvariantCulture),
                         Density: double.Parse(args[++i], CultureInfo.InvariantCulture));
+                    break;
+                case "--drag-breakdown":
+                    dragBreakdown = true;
                     break;
                 case "--lift-surface-probe" when i + 6 < args.Length:
                     liftSurfaceProbe = (
@@ -367,6 +371,9 @@ public static class Program
 
         // Standalone diagnostics: no vessel/attitude/World needed, just PartDatabase.cfg/Physics.cfg
         // from the same --install root other flags already use. Run and exit before session creation.
+        if (dragBreakdown)
+            return RunDragBreakdown(contentRoots.InstallRoot, craftPath);
+
         if (dragCubeProbe is not null || liftSurfaceProbe is not null)
             return RunProbes(contentRoots.InstallRoot, dragCubeProbe, liftSurfaceProbe);
 
@@ -720,6 +727,81 @@ public static class Program
     }
 
     /// <summary>
+    /// Runs <c>--drag-breakdown</c> (plan 048 Decision 3): whole-vessel drag area for a craft, per
+    /// part and per face, unoccluded and occluded, at Mach 0.5 / 1.05 / 2 and density 0.5 kg/m3 with
+    /// the flow along the assembly +Y axis (nose-first). Drag area is independent of speed; the
+    /// speed passed is Mach x 340 m/s only to give the sampler a nonzero dynamic pressure.
+    /// </summary>
+    private static int RunDragBreakdown(string? installRoot, string? craftPath)
+    {
+        if (string.IsNullOrWhiteSpace(installRoot) || craftPath is null || !File.Exists(craftPath))
+        {
+            Console.Error.WriteLine("error: --drag-breakdown requires --install <path> and an existing --craft <path>.");
+            return 2;
+        }
+
+        var physicsConfig = PhysicsConfig.ParseFile(Path.Combine(installRoot, "Physics.cfg"));
+        var dragCubes = VesselAeroSampler.ResolveByPartName(
+            DragCubeSet.ParseFile(Path.Combine(installRoot, "PartDatabase.cfg")));
+        var catalogue = PartCatalogue.FromDirectory(Path.Combine(installRoot, "GameData")).Catalogue;
+        var assembly = CraftAssembly.Build(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue.ByName);
+        var occlusion = DragOcclusion.Compute(
+            assembly.Parts, catalogue.ByName, dragCubes, VesselAeroSampler.DefaultDragCubeLabel);
+
+        var (fallbacks, cubeParts) = DragCubeLabelChoice.CountFallbacks(dragCubes, VesselAeroSampler.DefaultDragCubeLabel);
+        var noDefault = dragCubes.Values.Count(c => !c.ByLabel.ContainsKey(VesselAeroSampler.DefaultDragCubeLabel));
+        Console.WriteLine($"drag-cube labels: {noDefault} of {cubeParts} part entries have no " +
+                          $"'{VesselAeroSampler.DefaultDragCubeLabel}' cube; {fallbacks} of {cubeParts} fall back to their first label");
+
+        const double density = 0.5;
+        var flowAssembly = new Vec3(0, 1, 0);
+        var ci = CultureInfo.InvariantCulture;
+        Console.WriteLine($"drag-breakdown: craft={Path.GetFileName(craftPath)} parts={assembly.Parts.Count} " +
+                          string.Create(ci, $"density={density:G4} flow=assembly +Y (nose-first)"));
+
+        foreach (var mach in new[] { 0.5, 1.05, 2.0 })
+        {
+            var speed = mach * 340.0;
+            double totalOpen = 0, totalOccluded = 0;
+            Console.WriteLine(string.Create(ci, $"mach {mach:G4}:"));
+            foreach (var part in assembly.Parts)
+            {
+                if (!occlusion.CubeLabels.TryGetValue(part.PartInstanceId, out var label)
+                    || !dragCubes.TryGetValue(part.PartName, out var partCubes))
+                {
+                    Console.WriteLine($"  {part.PartInstanceId,-32} (no drag cube)");
+                    continue;
+                }
+                var cube = partCubes.ByLabel[label];
+                occlusion.FaceAreaReductions.TryGetValue(part.PartInstanceId, out var reductions);
+                var vPart = part.LocalPose.Rotation.Inverse.Rotate(flowAssembly);
+                var open = DragCubeSampler.Sample(cube, vPart, speed, mach, density, physicsConfig).DragArea;
+                var occluded = DragCubeSampler.Sample(cube, vPart, speed, mach, density, physicsConfig, reductions).DragArea;
+                totalOpen += open;
+                totalOccluded += occluded;
+                Console.WriteLine(string.Create(ci,
+                    $"  {part.PartInstanceId,-32} label={label,-10} CdA open={open,8:F4} m2  occluded={occluded,8:F4} m2"));
+
+                // Per face: isolate face f by reducing every other face to nothing.
+                for (var f = 0; f < 6; f++)
+                {
+                    var only = new double[6];
+                    for (var k = 0; k < 6; k++)
+                        only[k] = k == f ? 0 : double.MaxValue;
+                    var faceOpen = DragCubeSampler.Sample(cube, vPart, speed, mach, density, physicsConfig, only).DragArea;
+                    only[f] = reductions is null ? 0 : reductions[f];
+                    var faceOccluded = DragCubeSampler.Sample(cube, vPart, speed, mach, density, physicsConfig, only).DragArea;
+                    Console.WriteLine(string.Create(ci,
+                        $"      face {f}: area={cube.Faces[f].Area,7:F4} reduction={only[f],7:F4} " +
+                        $"CdA open={faceOpen,8:F4} occluded={faceOccluded,8:F4}"));
+                }
+            }
+            Console.WriteLine(string.Create(ci, $"  TOTAL CdA open={totalOpen:F4} m2  occluded={totalOccluded:F4} m2"));
+        }
+        return 0;
+    }
+
+    /// <summary>
     /// Runs the <c>--drag-cube-probe</c>/<c>--lift-surface-probe</c> diagnostics: standalone
     /// <see cref="DragCubeSampler"/>/<see cref="LiftingSurfaceSampler"/> evaluations against real
     /// <c>PartDatabase.cfg</c>/<c>Physics.cfg</c> data, given explicit inputs on the command line.
@@ -854,6 +936,8 @@ public static class Program
               --atmosphere      Enable atm + synthetic drag (stock atmosphere for Kerbin/Eve/Duna/Jool/
                                 Laythe when --bodies came from StockBodyConfigGenerator; else the body
                                 must define the synthetic atmRho0/atmScaleHeight/atmTop triple)
+              --drag-breakdown  Whole-vessel drag area of --craft per part/face, unoccluded vs
+                                occluded (plan 048), Mach 0.5/1.05/2, density 0.5. Needs --install.
               --drag-cube-probe URL LABEL VX,VY,VZ MACH DENSITY
                                 Standalone diagnostic: print DragCubeSampler force/torque for one
                                 PartDatabase.cfg cube (no vessel/attitude). VX,VY,VZ is the velocity in
@@ -993,6 +1077,7 @@ public sealed class HeadlessSession
     private readonly bool _attitudeEnabled;
     private AttitudeState? _attitude;
     private readonly IReadOnlyList<CraftAssemblyPart>? _bodyFrameParts;
+    private readonly VesselDragOcclusion? _dragOcclusion;
     private readonly IReadOnlyDictionary<string, PartDragCubes>? _dragCubesByPartName;
     private readonly PhysicsConfig? _vesselPhysicsConfig;
     private readonly double? _momentOfInertia;
@@ -1043,9 +1128,11 @@ public sealed class HeadlessSession
         IReadOnlyList<CraftAssemblyPart>? bodyFrameParts = null,
         IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null,
         PhysicsConfig? vesselPhysicsConfig = null,
-        double? momentOfInertia = null)
+        double? momentOfInertia = null,
+        VesselDragOcclusion? dragOcclusion = null)
     {
         _world = world;
+        _dragOcclusion = dragOcclusion;
         _mu = mu;
         _bodyRadius = bodyRadius;
         _bodies = bodies;
@@ -1179,13 +1266,15 @@ public sealed class HeadlessSession
 
         // One untimed warm-up call so JIT/tiering doesn't pollute the measured loop.
         VesselAeroSampler.Sample(
-            Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig);
+            Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig,
+            dragOcclusion: _dragOcclusion);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < iterations; i++)
         {
             VesselAeroSampler.Sample(
-                Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig);
+                Quat.Identity, velocity, mach, density, _bodyFrameParts, _dragCubesByPartName, _vesselPhysicsConfig,
+            dragOcclusion: _dragOcclusion);
         }
         sw.Stop();
 
@@ -1419,6 +1508,7 @@ public sealed class HeadlessSession
         var thrusterFromModule = false;
         AttitudeState? attitude = null;
         IReadOnlyList<CraftAssemblyPart>? bodyFrameParts = null;
+        VesselDragOcclusion? dragOcclusion = null;
         IReadOnlyDictionary<string, PartDragCubes>? dragCubesByPartName = null;
         PhysicsConfig? vesselPhysicsConfig = null;
         double? momentOfInertia = null;
@@ -1570,6 +1660,8 @@ public sealed class HeadlessSession
                     // then AssemblyToBodyPose per part — the same order PhysicsIntegrator.StepWithAttitude's
                     // remarks require of bodyFrameParts (not the reverse).
                     var assembly = CraftAssembly.Build(craft, parts, effectiveDensities);
+                    dragOcclusion = DragOcclusion.Compute(
+                        assembly.Parts, parts.ByName, dragCubesByPartName, VesselAeroSampler.DefaultDragCubeLabel);
                     momentOfInertia = MomentOfInertia.Compute(assembly.Parts, assembly.CentreOfMass);
                     var comRelative = CraftAssembly.RebaseToCentreOfMass(assembly.Parts, assembly.CentreOfMass);
                     var bodyParts = new List<CraftAssemblyPart>(comRelative.Count);
@@ -1639,7 +1731,7 @@ public sealed class HeadlessSession
             thrusterFromModule, dvPrograde, dvNormal, dvRadial, dvAt, hohmannToAlt,
             tryDock, dockDistance, dockMaxRelSpeed, tryUndock, undockAt, undockFraction, undockSep,
             useThermal, surfaceSpawn, warpRate, decoupleAt, decoupleFraction, decoupleSep,
-            attitude, bodyFrameParts, dragCubesByPartName, vesselPhysicsConfig, momentOfInertia);
+            attitude, bodyFrameParts, dragCubesByPartName, vesselPhysicsConfig, momentOfInertia, dragOcclusion);
 
         // Free-play moon SOI placement (after normal spawn about --body).
         if (nearBodyId is int nearId)
@@ -1795,7 +1887,8 @@ public sealed class HeadlessSession
                     bodyFrameParts: _bodyFrameParts,
                     dragCubesByPartName: _dragCubesByPartName,
                     vesselPhysics: _vesselPhysicsConfig,
-                    momentOfInertia: _momentOfInertia);
+                    momentOfInertia: _momentOfInertia,
+                    dragOcclusion: _dragOcclusion);
                 _attitude = _flight.Attitude;
 
                 if (fire)

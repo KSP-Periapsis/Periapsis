@@ -14,16 +14,90 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Ascent drag several times too high — [verified]
+### Ascent drag several times too high — [verified], fixed in 048; small altitude residual
 
 **Found in 047** (flight-log.csv of `launch.craft`, straight up, full throttle, stock atmosphere).
 Burn time (58.4 s) and thrust vs pressure (168.5 → 208.9 kN) now match the reference; the craft still
 ends at 831 m/s / 20.9 km at flameout vs ~1950 m/s / ~45 km. Drag is ~half the thrust for most of the
 burn: 32 kN at 171 m/s/1.1 km, 117 kN at 334 m/s/5.8 km, ~96 kN at 828 m/s/20.8 km — implied CdA
-≈ 2–4 m² for a 1.25 m stack. A steep rise at ~3 km / ~280 m/s (65 → 117 kN in ~7 s) points at the
-transonic term as well as the base cube area. Candidates: drag-cube area selection, occluded
-(attached) faces not removed, Mach/transonic multiplier. Next plan (048).
+≈ 2–4 m² for a 1.25 m stack.
 
+**Cause (048, measured with `Headless --drag-breakdown`):**
+1. Attached faces were not occluded: every part's cube was scored in isolation, so the interior end
+   faces made full drag. Dominant.
+2. **Frame error in `VesselAeroSampler` (found from the first 048 Editor flight, dominant).**
+   Body-frame part poses are conjugated into the body basis (`AssemblyToBodyOrientation`,
+   q' = B q B⁻¹), so an identity stack part stays identity, but the cube's faces are in the part's
+   own axes (+Y = stack axis). Flight along the nose (body +Z) was sampled as part +Z: every stack
+   part met the air with a side face. Drag was then about 3.3 m² whichever way the air came from
+   and whether or not end faces were occluded. The first 048 flight (with occlusion) was identical
+   to 047: 122 kN at 328 m/s / 6 km, 760 m/s at flameout. Fixed by applying B⁻¹ to the part-frame
+   velocity and B to the cube's force and torque.
+3. Parts with no `Default` cube made no drag at all. 153 of 491 resolved part entries have no
+   `Default` cube (the plan's 163 of 505 counted `PartDatabase.cfg` URLs, including 8 with no cube).
+   This hid the `launch.craft` engine, which offset part of cause 1.
+
+`launch.craft` whole-vessel CdA, flow nose-first along +Y, ρ = 0.5:
+
+| Mach | 047 flight (no occlusion, engine missing) | Occluded, all parts (048) |
+|---|---|---|
+| 0.5 | 3.81 m² | 1.39 m² |
+| 1.05 | 3.26 m² | 0.30 m² |
+| 2 | 3.55 m² | 0.17 m² |
+
+**Fix (plan 048):** `DragOcclusion.Compute` reduces facing faces per stack contact, and the
+attaching face per surface contact. `DragCubeLabelChoice` picks a cube for parts with no `Default`.
+Both are wired into `DemoFreePlaySession` (rebuilt when the vessel's part list changes) and Headless
+`--attitude`. Attach links are kept in flight saves.
+
+**Headless reproduction of the Editor session** (same `DemoFreePlaySession.Create` inputs, stock
+bodies and atmosphere from the install, full throttle straight up), after all three fixes:
+
+| t | alt | surface speed | drag | CdA |
+|---|---|---|---|---|
+| 20 s | 3.3 km | 342 m/s (M 1.05) | 12.8 kN | 0.25 m² |
+| 40 s | 15.4 km | 926 m/s | 8.0 kN | 0.07 m² |
+| 60 s (≈ flameout) | 43.2 km | 1845 m/s | 2.3 kN | 0.08 m² |
+
+Before the frame fix the same reproduction matched the Editor log exactly (122 kN at 327 m/s).
+Flameout ≈ 1845 m/s surface (≈ 2020 m/s orbital) and 43 km, against ~1950 m/s / ~45 km: within
+10 % either way.
+
+**Editor F6 flight after the fix** (`launch.craft`, straight up, full throttle): burn 58.4 s, drag
+12.2 kN at 344 m/s / 3.4 km (047: 117 kN at 334 m/s), flameout 1863 m/s surface (1868 m/s orbital)
+at 40.4 km. Speed is 4.4 % under the ~1950 m/s reference; altitude is 10.2 % under ~45 km, just
+outside the plan's 10 %.
+
+**Residual (open):** a flameout altitude about 4.6 km low at nearly the right speed. The reference
+figures are approximate (~), so this may be within their own uncertainty. Candidates, none measured:
+drag area in the first 20 s (0.4–0.6 m² below Mach 0.8, where the stack is slow and drag matters
+most for altitude), the reference's exact launch conditions, or gravity/thrust detail. Get an exact
+reference altitude/speed-vs-time trace before tuning anything.
+
+### Lifting-surface sampling may have the same frame error — [suspected, 048]
+
+`VesselAeroSampler`'s lifting-surface path takes the surface normal and chord as
+`partToVessel.Rotate(UnitY / UnitX / UnitZ)`, with the same conjugated body-frame part rotation that
+put drag cubes on the wrong face (entry above). If those axes are meant in the part's own frame, they
+need the same `AssemblyToBodyBasis` step. Not changed in 048: `launch.craft` has no lifting surfaces,
+so nothing measured it. Check with a winged craft.
+
+### Drag-cube label ignores deployment state — [design gap, 048]
+
+Parts whose cubes are deployment states (`RETRACTED;EXTENDED_A;…`, `A;B`, `0;1`, …) always use one
+fixed label: the retracted/packed one if there is one, otherwise the first stored label. That applies
+to 89 of 491 resolved part entries. Deployed solar panels, antennas, gear and similar keep their
+stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fairing node, else
+`Clean`. Fix when parts have animation/deploy state in the sim.
+
+### Periapsis editor writes non-stock `attN` — [verified, 048]
+
+`EditorAssemblyDraftCraftWriter` writes `attN = <parent's node key>,<parent>` on the child only. Stock
+craft files write `<own short node id>,<other part>` on both parts of a contact (`bottom,…` /
+`top,…`). Drag occlusion is written to handle both conventions (it picks the face from geometry, not
+from the key). Parent detection now comes from `link` lines, which both writers emit. Anything else
+that reads a node key from `attN` must allow for both conventions, or the writer should switch to the
+stock one.
 
 ### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — [verified]
 
