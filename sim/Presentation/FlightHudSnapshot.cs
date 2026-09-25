@@ -95,6 +95,13 @@ public readonly record struct FlightHudSnapshot
     public double CurrentStageFuelFraction { get; init; }
 
     /// <summary>
+    /// Per-stage engine rows (plan 046), highest stage first: engine / activated / burning counts
+    /// and the fuel fraction of that stage's own feed section. Includes stages that have already
+    /// fired and are still attached (the ones burning), unlike <see cref="RemainingStageBlockCount"/>.
+    /// </summary>
+    public IReadOnlyList<Craft.StageEngineStatus>? StageEngines { get; init; }
+
+    /// <summary>
     /// Navball frame and marker directions for the active flight state.
     /// Contains Right, Up, Forward (the rendering frame), plus Prograde, Radial, Normal, and VesselForward markers.
     /// </summary>

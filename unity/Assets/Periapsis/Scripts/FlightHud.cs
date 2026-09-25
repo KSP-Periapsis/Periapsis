@@ -13,14 +13,13 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Flight instrument strip (plan 023a, Block 5): runtime Canvas + TMP displaying
-    /// current flight state, stage stack, and fuel bar. Visible only in Flight mode.
+    /// current flight state, per-stage engine rows, and fuel bar. Visible only in Flight mode.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class FlightHud : MonoBehaviour
     {
         private GameObject _canvasGo;
         private DemoFreePlayHost _host;
-        private int _lastStageBlockCount;
         private TextMeshProUGUI _altitudeText;
         private TextMeshProUGUI _speedText;
         private TextMeshProUGUI _apoapsisText;
@@ -35,7 +34,10 @@ namespace Periapsis.UnityIntegration
         private Image _fuelBarImage;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button> _holdModeButtons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button>();
-        private Transform _stageStackContainer;
+        // Plan 046: per-stage engine rows (burning state + own-section fuel), for staging tests.
+        private RectTransform _stageEnginesPanel;
+        private readonly List<Image> _stageEngineFills = new List<Image>();
+        private readonly List<TextMeshProUGUI> _stageEngineLabels = new List<TextMeshProUGUI>();
         private GameObject _stabilityHoldPanel;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage> _holdModeButtonIcons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage>();
@@ -209,12 +211,7 @@ namespace Periapsis.UnityIntegration
             var fuelFraction = System.Math.Max(0.0, System.Math.Min(1.0, snapshot.Value.CurrentStageFuelFraction));
             _fuelBarImage.fillAmount = (float)fuelFraction;
 
-            // Update stage stack
-            if (snapshot.Value.RemainingStageBlockCount != _lastStageBlockCount)
-            {
-                RebuildStageStack(snapshot.Value.RemainingStageBlockCount);
-                _lastStageBlockCount = snapshot.Value.RemainingStageBlockCount;
-            }
+            UpdateStageEngines(snapshot.Value.StageEngines);
 
             // Update burn execution bar (plan 035)
             UpdateBurnBar(snapshot.Value);
@@ -266,40 +263,6 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        private void RebuildStageStack(int blockCount)
-        {
-            // Clear existing stage blocks
-            foreach (Transform child in _stageStackContainer)
-            {
-                Destroy(child.gameObject);
-            }
-
-            // Build new stage blocks (numbered 1, 2, 3... from bottom up)
-            // Stage 1 is at the bottom (next to fire on Space)
-            for (int i = 1; i <= blockCount; i++)
-            {
-                var blockGo = new GameObject($"StageBlock{i}");
-                blockGo.transform.SetParent(_stageStackContainer, false);
-
-                var rect = blockGo.AddComponent<RectTransform>();
-                rect.anchorMin = new Vector2(0f, 0f);
-                rect.anchorMax = new Vector2(0f, 0f);
-                rect.pivot = new Vector2(0.5f, 0f);
-                // Position blocks vertically; stage 1 is at y=0, stage 2 at y=30, etc.
-                var yPos = (blockCount - i) * 30f;
-                rect.anchoredPosition = new Vector2(0f, yPos);
-                rect.sizeDelta = new Vector2(40f, 25f);
-
-                var text = blockGo.AddComponent<TextMeshProUGUI>();
-                text.text = i.ToString();
-                text.font = TMP_Settings.defaultFontAsset;
-                text.fontSize = 18;
-                text.color = Color.white;
-                text.alignment = TextAlignmentOptions.Center;
-                text.raycastTarget = false;
-            }
-        }
-
         private void EnsureBuilt()
         {
             if (_built)
@@ -327,7 +290,7 @@ namespace Periapsis.UnityIntegration
             mainRect.anchoredPosition = new Vector2(0f, 20f);
             mainRect.sizeDelta = new Vector2(1000f, 150f);
 
-            // Left side: stage stack + fuel bar
+            // Left side: fuel bar
             var leftPanelGo = new GameObject("LeftPanel");
             leftPanelGo.transform.SetParent(mainPanelGo.transform, false);
             var leftRect = leftPanelGo.AddComponent<RectTransform>();
@@ -337,7 +300,7 @@ namespace Periapsis.UnityIntegration
             leftRect.anchoredPosition = new Vector2(0f, 0f);
             leftRect.sizeDelta = new Vector2(80f, 150f);
 
-            // Fuel bar (above stage stack)
+            // Fuel bar
             var fuelBarGo = new GameObject("FuelBar");
             fuelBarGo.transform.SetParent(leftPanelGo.transform, false);
             var fuelBarRect = fuelBarGo.AddComponent<RectTransform>();
@@ -365,18 +328,7 @@ namespace Periapsis.UnityIntegration
             _fuelBarImage.fillMethod = Image.FillMethod.Horizontal;
             _fuelBarImage.fillOrigin = (int)Image.OriginHorizontal.Left;
 
-            // Stage stack container (below fuel bar)
-            var stackContainerGo = new GameObject("StageStackContainer");
-            stackContainerGo.transform.SetParent(leftPanelGo.transform, false);
-            var stackRect = stackContainerGo.AddComponent<RectTransform>();
-            stackRect.anchorMin = new Vector2(0f, 0f);
-            stackRect.anchorMax = new Vector2(1f, 0.8f);
-            stackRect.pivot = new Vector2(0.5f, 0f);
-            stackRect.anchoredPosition = new Vector2(0f, 0f);
-            stackRect.sizeDelta = new Vector2(0f, 0f);
-            _stageStackContainer = stackContainerGo.transform;
-
-            // Stability hold mode selector panel (between stage stack and navball)
+            // Stability hold mode selector panel (between left panel and navball)
             BuildStabilityHoldPanel(mainPanelGo.transform);
 
             // Right side: instruments (altitude, speed, Ap/Pe, throttle, TWR, attitude)
@@ -436,7 +388,123 @@ namespace Periapsis.UnityIntegration
             // Burn execution bar (plan 035): left of navball
             BuildBurnBar(mainPanelGo.transform);
 
-            _lastStageBlockCount = -1;
+            // Per-stage engine rows (plan 046): bottom-left, above the instrument panel
+            var stagePanelGo = new GameObject("StageEnginesPanel");
+            stagePanelGo.transform.SetParent(_canvasGo.transform, false);
+            _stageEnginesPanel = stagePanelGo.AddComponent<RectTransform>();
+            _stageEnginesPanel.anchorMin = new Vector2(0f, 0f);
+            _stageEnginesPanel.anchorMax = new Vector2(0f, 0f);
+            _stageEnginesPanel.pivot = new Vector2(0f, 0f);
+            _stageEnginesPanel.anchoredPosition = new Vector2(10f, 180f);
+            _stageEnginesPanel.sizeDelta = new Vector2(220f, 0f);
+
+        }
+
+        private const float StageRowHeight = 16f;
+
+        /// <summary>
+        /// One row per stage that still has engines: "S1 BURN 1/1 73%" plus a bar for the fuel in
+        /// that stage's own feed section. Orange = burning, yellow = fired but not burning
+        /// (throttle down, or section dry), grey = not fired yet.
+        /// </summary>
+        private void UpdateStageEngines(IReadOnlyList<Periapsis.Sim.Craft.StageEngineStatus> rows)
+        {
+            if (_stageEnginesPanel == null)
+                return;
+            var count = rows == null ? 0 : rows.Count;
+            if (count != _stageEngineFills.Count)
+                RebuildStageEngineRows(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                var row = rows[i];
+                var fraction = (float)System.Math.Max(0.0, System.Math.Min(1.0, row.FuelFraction));
+                string state;
+                Color color;
+                if (row.BurningCount > 0)
+                {
+                    state = "BURN";
+                    color = new Color(1f, 0.55f, 0.1f);
+                }
+                else if (row.ActivatedCount > 0)
+                {
+                    state = fraction > 0f ? "idle" : "DRY";
+                    color = new Color(0.85f, 0.8f, 0.2f);
+                }
+                else
+                {
+                    state = "--";
+                    color = new Color(0.45f, 0.45f, 0.45f);
+                }
+
+                _stageEngineFills[i].fillAmount = fraction;
+                _stageEngineFills[i].color = color;
+                _stageEngineLabels[i].text = string.Format("S{0} {1} {2}/{3} {4:P0}",
+                    row.Stage, state, row.BurningCount, row.EngineCount, fraction);
+            }
+        }
+
+        private void RebuildStageEngineRows(int count)
+        {
+            foreach (Transform child in _stageEnginesPanel)
+                Destroy(child.gameObject);
+            _stageEngineFills.Clear();
+            _stageEngineLabels.Clear();
+            _stageEnginesPanel.sizeDelta = new Vector2(220f, count * StageRowHeight);
+
+            // Rows arrive highest stage first (fires first); it goes at the bottom.
+            for (int i = 0; i < count; i++)
+            {
+                var rowGo = new GameObject("StageEngineRow" + i);
+                rowGo.transform.SetParent(_stageEnginesPanel, false);
+                var rowRect = rowGo.AddComponent<RectTransform>();
+                rowRect.anchorMin = new Vector2(0f, 0f);
+                rowRect.anchorMax = new Vector2(0f, 0f);
+                rowRect.pivot = new Vector2(0f, 0f);
+                rowRect.anchoredPosition = new Vector2(0f, i * StageRowHeight);
+                rowRect.sizeDelta = new Vector2(220f, StageRowHeight - 2f);
+
+                var barGo = new GameObject("Bar");
+                barGo.transform.SetParent(rowGo.transform, false);
+                var barRect = barGo.AddComponent<RectTransform>();
+                barRect.anchorMin = new Vector2(0f, 0f);
+                barRect.anchorMax = new Vector2(0f, 1f);
+                barRect.pivot = new Vector2(0f, 0.5f);
+                barRect.anchoredPosition = Vector2.zero;
+                barRect.sizeDelta = new Vector2(70f, 0f);
+                var bg = barGo.AddComponent<Image>();
+                bg.color = new Color(0.15f, 0.15f, 0.15f, 0.85f);
+                bg.raycastTarget = false;
+
+                var fillGo = new GameObject("Fill");
+                fillGo.transform.SetParent(barGo.transform, false);
+                var fillRect = fillGo.AddComponent<RectTransform>();
+                fillRect.anchorMin = Vector2.zero;
+                fillRect.anchorMax = Vector2.one;
+                fillRect.offsetMin = Vector2.zero;
+                fillRect.offsetMax = Vector2.zero;
+                var fill = fillGo.AddComponent<Image>();
+                fill.type = Image.Type.Filled;
+                fill.fillMethod = Image.FillMethod.Horizontal;
+                fill.fillOrigin = (int)Image.OriginHorizontal.Left;
+                fill.raycastTarget = false;
+                _stageEngineFills.Add(fill);
+
+                var labelGo = new GameObject("Label");
+                labelGo.transform.SetParent(rowGo.transform, false);
+                var labelRect = labelGo.AddComponent<RectTransform>();
+                labelRect.anchorMin = new Vector2(0f, 0f);
+                labelRect.anchorMax = new Vector2(1f, 1f);
+                labelRect.offsetMin = new Vector2(76f, 0f);
+                labelRect.offsetMax = Vector2.zero;
+                var label = labelGo.AddComponent<TextMeshProUGUI>();
+                label.font = TMP_Settings.defaultFontAsset;
+                label.fontSize = 11;
+                label.color = Color.white;
+                label.alignment = TextAlignmentOptions.MidlineLeft;
+                label.raycastTarget = false;
+                _stageEngineLabels.Add(label);
+            }
         }
 
         private void AddDockingButton(Transform parent, string label, Vector2 anchoredPos, UnityEngine.Events.UnityAction onClick)
@@ -497,7 +565,7 @@ namespace Periapsis.UnityIntegration
             // - Clearance to navball: 244-200 = 44px at reference resolution
             // Both edges are aspect-dependent through mainPanel positioning and screen size.
 
-            const float PanelLeftPx = 80f;  // Starts after the 80px stage stack
+            const float PanelLeftPx = 80f;  // Starts after the 80px left panel
             const float PanelWidthPx = 120f;  // Width of the column
             const float ButtonHeightPx = 18f;
             const float ButtonSpacingPx = 2f;

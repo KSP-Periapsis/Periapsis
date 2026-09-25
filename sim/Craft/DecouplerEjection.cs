@@ -1,0 +1,44 @@
+using System.Globalization;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// Separation push of a decoupler, from its part definition's <c>ejectionForce</c> key on a
+/// <c>ModuleDecouple</c> / <c>ModuleAnchoredDecoupler</c> module.
+/// </summary>
+/// <remarks>
+/// [P] <c>ejectionForce</c> is an impulse in kilogram-force seconds (kgf·s). The unit is not
+/// determinable from the data files; it comes from public player documentation (the community
+/// wiki), supplied by the user. So a radial decoupler's 250 is 250 × g₀ ≈ 2,452 N·s, about
+/// 0.4 m/s on a 6 t booster. An earlier cut guessed kN over one 0.02 s tick, which gave twice
+/// that. The impulse is applied once, split equal and opposite between the pieces
+/// (<c>World.DecouplerSplit</c>).
+/// </remarks>
+public static class DecouplerEjection
+{
+    /// <summary>Standard gravity, N per kgf.</summary>
+    public const double NewtonsPerKilogramForce = 9.80665;
+
+    private static readonly string[] DecouplerModules = { "ModuleDecouple", "ModuleAnchoredDecoupler" };
+
+    /// <summary>Ejection impulse in N·s, or 0 when the part declares none.</summary>
+    public static double ImpulseNewtonSeconds(PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = module.GetValues("name");
+            if (names.Count == 0 || System.Array.IndexOf(DecouplerModules, names[0].Trim()) < 0)
+                continue;
+            var raw = module.GetValues("ejectionForce");
+            if (raw.Count > 0
+                && double.TryParse(raw[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var kgfSeconds)
+                && kgfSeconds > 0)
+                return kgfSeconds * NewtonsPerKilogramForce;
+        }
+        return 0;
+    }
+}

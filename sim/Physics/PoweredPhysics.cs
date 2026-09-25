@@ -64,7 +64,8 @@ public static class PoweredPhysics
             double throttle = 1.0,
             Vec3? thrustDirectionOverride = null,
             AttitudeState? attitude = null,
-            double? rotationPeriodSeconds = null)
+            double? rotationPeriodSeconds = null,
+            IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
         Guard.ThrowIfNull(inventory);
         if (mu < 0)
@@ -91,7 +92,7 @@ public static class PoweredPhysics
 
         return StepWithThruster(
             state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile, flowMode,
-            applied, effectiveDirection, rotationPeriodSeconds);
+            applied, effectiveDirection, rotationPeriodSeconds, thrusterGroups);
     }
 
     /// <summary>
@@ -138,7 +139,8 @@ public static class PoweredPhysics
             IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
             double gimbalPitchRadians = 0.0,
             double gimbalYawRadians = 0.0,
-            Vec3 extraWorldAcceleration = default)
+            Vec3 extraWorldAcceleration = default,
+            IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -199,7 +201,7 @@ public static class PoweredPhysics
         return StepWithThrusterAttitude(
             state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction,
-            rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration);
+            rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration, thrusterGroups);
     }
 
     /// <summary>
@@ -271,7 +273,8 @@ public static class PoweredPhysics
         ResourceFlowMode flowMode,
         double throttle,
         Vec3? thrustDirectionOverride,
-        double? rotationPeriodSeconds = null)
+        double? rotationPeriodSeconds = null,
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -282,6 +285,23 @@ public static class PoweredPhysics
         if (density <= 0)
             throw new InvalidOperationException(
                 $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
+
+        // Per-group feed (plan 046 Phase B): drain restricted to each group's tanks. Dry groups
+        // drop out first, so one empty section cannot stall the engines of another.
+        if (thrusterGroups is { Count: > 0 })
+        {
+            thrusterGroups = ActiveEngines.LiveGroups(thrusterGroups, inventory);
+            if (thrusterGroups.Count == 0)
+            {
+                var massDry = inventory.TotalMass;
+                var aDry = SampleExtra(state.Position, state.Velocity, massDry, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+                return (StepMotion(state, mu, deltaTime, massDry, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds), inventory, aDry);
+            }
+            thruster = CombineGroups(thrusterGroups);
+            return StepWithThrusterGroups(
+                state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile,
+                throttle, thrustDirectionOverride, rotationPeriodSeconds, density, thrusterGroups);
+        }
 
         // Drainable only (skips NoFlow tanks; respects vessel flowMode).
         var propMassAvailable = inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
@@ -325,6 +345,94 @@ public static class PoweredPhysics
         return (afterCoast, invAfter, aCoast);
     }
 
+    /// <summary>Sum of the groups' thrust and mass flow as one thruster (plan 046).</summary>
+    private static SimpleThruster CombineGroups(IReadOnlyList<ActiveEngines.ThrusterGroup> groups)
+    {
+        double thrust = 0, mdot = 0;
+        foreach (var g in groups)
+        {
+            thrust += g.Thruster.ThrustForceNewtons;
+            mdot += g.Thruster.PropellantMassFlowKgPerSec;
+        }
+        return new SimpleThruster(groups[0].Thruster.PropellantName,
+            thrust / (mdot * SimpleThruster.StandardGravity), mdot);
+    }
+
+    /// <summary>
+    /// Per-group feed path (plan 046 Phase B). Each group drains from its own feed tanks.
+    /// The caller passes only live groups and a thruster combined from them; t_fire is the minimum
+    /// over groups, the remainder coasts, and the next step drops the group that ran dry.
+    /// </summary>
+    private static (PhysicsState, ResourceInventory, Vec3) StepWithThrusterGroups(
+        PhysicsState state,
+        ResourceInventory inventory,
+        double mu,
+        double deltaTime,
+        SimpleThruster thruster,
+        AtmosphereSource? atmosphere,
+        AeroProfile? aeroProfile,
+        double throttle,
+        Vec3? thrustDirectionOverride,
+        double? rotationPeriodSeconds,
+        double density,
+        IReadOnlyList<ActiveEngines.ThrusterGroup> thrusterGroups)
+    {
+        // t_fire = the minimum over the (all live, see caller) groups.
+        var tFire = deltaTime;
+        foreach (var group in thrusterGroups)
+        {
+            var groupDrainable = inventory.DrainablePropellantMass(thruster.PropellantName, group.FeedTankIndices);
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+            if (groupMdot > 0)
+            {
+                var groupTFire = groupDrainable / groupMdot;
+                tFire = System.Math.Min(tFire, groupTFire);
+            }
+        }
+        tFire = System.Math.Min(tFire, deltaTime);
+
+        if (tFire <= 0)
+        {
+            var mass = inventory.TotalMass;
+            var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            return (coast, inventory, aEmpty);
+        }
+
+        var mass0 = inventory.TotalMass;
+        var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
+        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
+
+        // Burn segment
+        var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
+
+        // Drain per-group
+        var inv = inventory;
+        foreach (var group in thrusterGroups)
+        {
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+            var groupMassBurned = groupMdot * tFire;
+            var groupUnitsBurned = groupMassBurned / density;
+            if (groupUnitsBurned > 0)
+                (inv, _) = inv.Drain(thruster.PropellantName, groupUnitsBurned, group.FeedTankIndices);
+        }
+
+        afterBurn = afterBurn with { Mass = inv.TotalMass };
+
+        if (tFire >= deltaTime)
+            return (afterBurn, inv, aBurn);
+
+        // Coast remainder after empty
+        var coastDt = deltaTime - tFire;
+        var aCoast = SampleExtra(
+            afterBurn.Position, afterBurn.Velocity, inv.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+        var afterCoast = StepMotion(
+            afterBurn, mu, coastDt, inv.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+        afterCoast = afterCoast with { Mass = inv.TotalMass };
+        return (afterCoast, inv, aCoast);
+    }
+
     /// <summary>
     /// Mirrors <see cref="StepWithThruster"/>'s split-burn structure (kept as a separate method
     /// rather than further parameterizing <see cref="StepWithThruster"/>, so the flat-<c>AeroProfile</c>
@@ -350,7 +458,8 @@ public static class PoweredPhysics
         Vec3? thrustDirectionOverride,
         double? rotationPeriodSeconds = null,
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
-        Vec3 extraWorldAcceleration = default)
+        Vec3 extraWorldAcceleration = default,
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
         var tankIdx = inventory.IndexOf(thruster.PropellantName);
         if (tankIdx < 0)
@@ -361,7 +470,17 @@ public static class PoweredPhysics
             throw new InvalidOperationException(
                 $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
 
-        var propMassAvailable = inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
+        // Per-group feed (plan 046 Phase B): drop dry groups and fly on the live ones' combined
+        // thrust. An empty live list means every section is dry, so propMassAvailable is 0: coast.
+        if (thrusterGroups is { Count: > 0 })
+        {
+            thrusterGroups = ActiveEngines.LiveGroups(thrusterGroups, inventory);
+            if (thrusterGroups.Count > 0)
+                thruster = CombineGroups(thrusterGroups);
+        }
+        var propMassAvailable = thrusterGroups is not null
+            ? thrusterGroups.Sum(g => inventory.DrainablePropellantMass(thruster.PropellantName, g.FeedTankIndices))
+            : inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
         if (propMassAvailable <= 0)
         {
             var mass = inventory.TotalMass;
@@ -377,8 +496,25 @@ public static class PoweredPhysics
         }
 
         var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
-        var tFireMax = propMassAvailable / mDot;
-        var tFire = System.Math.Min(deltaTime, tFireMax);
+        double tFire;
+        if (thrusterGroups is not null)
+        {
+            // Per-group t_fire: minimum across groups
+            tFire = deltaTime;
+            foreach (var group in thrusterGroups)
+            {
+                var groupDrainable = inventory.DrainablePropellantMass(thruster.PropellantName, group.FeedTankIndices);
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+                if (groupMdot > 0)
+                    tFire = System.Math.Min(tFire, groupDrainable / groupMdot);
+            }
+            tFire = System.Math.Min(tFire, deltaTime);
+        }
+        else
+        {
+            var tFireMax = propMassAvailable / mDot;
+            tFire = System.Math.Min(deltaTime, tFireMax);
+        }
 
         var mass0 = inventory.TotalMass;
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
@@ -395,9 +531,26 @@ public static class PoweredPhysics
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
 
-        var propMassBurned = mDot * tFire;
-        var unitsBurned = propMassBurned / density;
-        var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
+        // Drain: per-group when groups available, otherwise vessel-wide
+        ResourceInventory invAfter;
+        if (thrusterGroups is not null)
+        {
+            invAfter = inventory;
+            foreach (var group in thrusterGroups)
+            {
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+                var groupMassBurned = groupMdot * tFire;
+                var groupUnitsBurned = groupMassBurned / density;
+                if (groupUnitsBurned > 0)
+                    (invAfter, _) = invAfter.Drain(thruster.PropellantName, groupUnitsBurned, group.FeedTankIndices);
+            }
+        }
+        else
+        {
+            var propMassBurned = mDot * tFire;
+            var unitsBurned = propMassBurned / density;
+            (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
+        }
 
         afterBurnState = afterBurnState with { Mass = invAfter.TotalMass };
 

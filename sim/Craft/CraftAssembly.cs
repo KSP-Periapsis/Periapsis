@@ -276,7 +276,13 @@ public sealed class CraftAssembly
     internal static string? ReadParentInstanceId(CraftPart craftPart)
     {
         Guard.ThrowIfNull(craftPart);
+        // Stack parts name their parent in attN. Surface-attached parts (radial decouplers, the
+        // boosters on them) name it in srfN instead, with the same "node,parentId" shape. Reading
+        // only attN left every surface part parentless, so a radial decoupler had no edge to cut
+        // and staging it separated nothing.
         var attNValues = craftPart.AttachmentNodes;
+        if (attNValues.Count == 0)
+            attNValues = craftPart.GetValues("srfN");
         if (attNValues.Count == 0)
             return null;
         var raw = attNValues[0];
@@ -299,8 +305,9 @@ public sealed class CraftAssembly
         foreach (var p in parts)
         {
             var rebasedPose = new Pose(p.LocalPose.Position - centreOfMass, p.LocalPose.Rotation);
-            rebased.Add(new CraftAssemblyPart(
-                p.PartInstanceId, p.PartName, rebasedPose, p.Mass, p.Stage, p.AftExtentBelowOrigin));
+            // `with` keeps every other field, including ParentInstanceId: a positional copy
+            // silently dropped it, so nothing downstream of a rebase could see the part tree.
+            rebased.Add(p with { LocalPose = rebasedPose });
         }
         return rebased;
     }

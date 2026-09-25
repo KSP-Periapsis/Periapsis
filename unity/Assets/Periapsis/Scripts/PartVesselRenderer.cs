@@ -796,10 +796,16 @@ namespace Periapsis.UnityIntegration
                 if (partDefs != null && partDefs.TryGetValue(p, out var gimbalDef))
                 {
                     // No throttle argument: the sim's deflection is already zero whenever the
-                    // engine is not producing thrust (gimbal capacity is throttle-gated in
+                    // vessel is not producing thrust (gimbal capacity is throttle-gated in
                     // FlightControls.ControlTorque), so the renderer must not re-decide that.
-                    ApplyGimbalAnimation(child, gimbalDef, vessel.GimbalPitchRadians,
-                        vessel.GimbalYawRadians, gimbalRestRotations);
+                    // The deflection is vessel-wide, though, so only engines that are burning
+                    // (plan 046: fired stage, own section not dry) swivel. The rest get zero,
+                    // which also puts them back at their rest pose.
+                    var burning = part.EngineRunning;
+                    ApplyGimbalAnimation(child, gimbalDef,
+                        burning ? vessel.GimbalPitchRadians : 0.0,
+                        burning ? vessel.GimbalYawRadians : 0.0,
+                        gimbalRestRotations);
                 }
 
                 // Plan 039e: wheel animation — per-PART steering/spin/compression, unlike gimbal's
@@ -812,10 +818,13 @@ namespace Periapsis.UnityIntegration
                         wheelRestRotations, wheelRestPositions);
                 }
 
-                // Block 8: exhaust effect update
+                // Block 8: exhaust effect update (plan 046: per-part engine running flag)
                 if (exhaustMap != null && exhaustMap.TryGetValue(p, out var exhaust))
                 {
-                    exhaust.UpdateEffect(throttle, throttle > 0.001f);
+                    // EngineRunning is set by the sim only for engines that burned on the last
+                    // step (activated, own feed section not dry, throttle up) — plan 046.
+                    var partThrottle = part.EngineRunning ? throttle : 0f;
+                    exhaust.UpdateEffect(partThrottle, part.EngineRunning && partThrottle > 0.001f);
                 }
             }
         }
@@ -877,10 +886,8 @@ namespace Periapsis.UnityIntegration
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// Check whether the part has a jettison/shroud module and hide the shroud
-        /// meshes when the bottom node is occupied by another part.
-        /// The vessel body frame has +Z as the stack/nose direction (assembly +Y → body +Z).
-        /// "Below" means lower Z.
+        /// Check whether the part has a jettison/shroud module and show the shroud meshes only
+        /// when another part is stack-mounted directly beneath it (RenderPartSnapshot.HasStackChildBelow).
         /// </summary>
         private static void ApplyShroudVisibility(GameObject clone, PartDefinition partDef,
             int partIndex, IReadOnlyList<RenderPartSnapshot> allParts)
@@ -888,19 +895,11 @@ namespace Periapsis.UnityIntegration
             if (!EnginePartData.TryParseJettison(partDef, out var jettisons))
                 return;
 
-            // Determine if the bottom node is occupied: any other part below this one (lower Z)
-            var thisZ = (float)allParts[partIndex].VesselBodyLocalPosition.Z;
-            bool bottomOccupied = false;
-            for (var j = 0; j < allParts.Count; j++)
-            {
-                if (j == partIndex) continue;
-                var otherZ = (float)allParts[j].VesselBodyLocalPosition.Z;
-                if (otherZ < thisZ)
-                {
-                    bottomOccupied = true;
-                    break;
-                }
-            }
+            // Shroud shows only when something is stack-mounted underneath, exactly as in the
+            // editor (EditorPreviewRenderer.ApplyShroudVisibilityByNode). This used to be "any part
+            // anywhere lower on the vessel" and was also inverted (shown when nothing was below),
+            // so a core engine with side boosters, and nothing under it, wore a shroud.
+            var bottomOccupied = allParts[partIndex].HasStackChildBelow;
 
             // Toggle shroud meshes based on bottom node occupancy
             // For now, just use the first jettison's first name (some parts have multiple fairings)
@@ -910,7 +909,7 @@ namespace Periapsis.UnityIntegration
                 var shroudTransform = FindChildInHierarchy(clone.transform, jettisonName);
                 if (shroudTransform != null)
                 {
-                    shroudTransform.gameObject.SetActive(!bottomOccupied);
+                    shroudTransform.gameObject.SetActive(bottomOccupied);
                 }
             }
         }

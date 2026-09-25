@@ -228,7 +228,20 @@ public sealed class DemoFreePlaySession
 
     private FlightControls _controls;
     private FlightSession? _flight;
-    private SimpleThruster _thruster;
+    private SimpleThruster? _thruster;
+
+    /// <summary>
+    /// Engine part ids that actually produced thrust on the last powered step (plan 046): activated,
+    /// in a feed section that still had propellant, throttle up. Drives plumes and the HUD's
+    /// per-stage "burning" state. Empty whenever the vessel is not burning.
+    /// </summary>
+    private HashSet<string> _burningEnginePartIds = new(StringComparer.Ordinal);
+
+    /// <summary>Engine part ids that burned on the last powered step (plan 046).</summary>
+    public IReadOnlyCollection<string> BurningEnginePartIds => _burningEnginePartIds;
+
+    /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
 
     /// <summary>Atmosphere lookup by body id (from BodyCatalogue at create time).</summary>
     private readonly IReadOnlyDictionary<int, Periapsis.Sim.Aero.AtmosphereSource>? _atmospheresByBodyId;
@@ -323,7 +336,7 @@ public sealed class DemoFreePlaySession
         SimWorld world,
         string bodiesSource,
         string? craftSource,
-        SimpleThruster thruster,
+        SimpleThruster? thruster,
         FlightControls controls,
         FlightSession? flight,
         Vec3 padBodyFixedPosition,
@@ -346,7 +359,8 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null,
         HashSet<string>? decouplerPartNames = null,
-        bool standingOnPadDeck = true)
+        bool standingOnPadDeck = true,
+        IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -380,6 +394,7 @@ public sealed class DemoFreePlaySession
         _batteriesByPartName = batteriesByPartName;
         _ecConsumersByPartName = ecConsumersByPartName;
         _decouplerPartNames = decouplerPartNames;
+        _partCatalogueByName = partCatalogueByName;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -617,8 +632,48 @@ public sealed class DemoFreePlaySession
         && PrimaryPhysics is { } phys
         && IsOnPadDeck(phys);
 
-    /// <summary>Configured vacuum thrust (N) at throttle 1. Independent of current throttle.</summary>
-    public double ThrustForceNewtons => _thruster.ThrustForceNewtons;
+    /// <summary>Configured vacuum thrust (N) at throttle 1. Independent of current throttle. Zero when no engine is activated.</summary>
+    public double ThrustForceNewtons => _thruster?.ThrustForceNewtons ?? 0;
+
+    /// <summary>
+    /// True when the activated engines have no drainable propellant remaining in their feed sections (plan 046).
+    /// Checks per-section feed, not vessel-wide — an engine may be starved even if other sections have fuel.
+    /// The renderer uses this to stop plumes when the engine is starved even though throttle is still commanded.
+    /// </summary>
+    public bool AreEnginesStarved
+    {
+        get
+        {
+            if (_thruster is null) return true;
+            if (PrimaryInventory is not { } inv) return true;
+
+            // Check per-section feed: build thruster groups and see if any group has fuel.
+            if (_partCatalogueByName is not null && World.Vessels.Count > PrimaryVesselIndex)
+            {
+                var entry = World.Vessels[PrimaryVesselIndex];
+                var activated = entry.ActivatedPartIds;
+                var asmParts = entry.AssemblyParts;
+                if (activated is { Count: > 0 } && asmParts is { Count: > 0 })
+                {
+                    var groups = Craft.ActiveEngines.BuildThrusterGroups(
+                        asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv);
+                    if (groups.Count > 0)
+                    {
+                        // Starved only if ALL groups have no drainable fuel
+                        foreach (var group in groups)
+                        {
+                            if (inv.DrainablePropellantMass(_thruster.PropellantName, group.FeedTankIndices) > 0)
+                                return false;
+                        }
+                        return true;
+                    }
+                }
+            }
+
+            // Fallback: no groups (no activated engines or no catalogue) — check vessel-wide
+            return inv.DrainablePropellantMass(_thruster.PropellantName) <= 0;
+        }
+    }
 
     /// <summary>
     /// True when the primary vessel actually applied thrust on the last physics step.
@@ -1187,9 +1242,9 @@ public sealed class DemoFreePlaySession
         // Throttle from current controls.
         var throttle = _controls.Throttle;
 
-        // TWR: thrust / (mass * g). Zero when mass or g is unknown.
+        // TWR: thrust / (mass * g). Zero when mass or gravity is unknown, or engines are starved.
         double twr = 0;
-        if (PrimaryInventory is { } inv && inv.TotalMass > 0)
+        if (PrimaryInventory is { } inv && inv.TotalMass > 0 && !AreEnginesStarved)
         {
             var rm = relState.Position.Magnitude;
             if (rm > 0 && body.Mu > 0)
@@ -1241,9 +1296,21 @@ public sealed class DemoFreePlaySession
 
         // Stage info: remaining blocks and current-stage fuel fraction.
         var blockCount = FlightStagingOverview.RemainingStageBlockCount(PrimaryInventory);
-        var fuelFraction = FlightStagingOverview.CurrentStageFuelFraction(
-            PrimaryInventory,
-            _thruster.PropellantName);
+        var propellantName = _thruster?.PropellantName ?? "";
+        var fuelFraction = string.IsNullOrEmpty(propellantName)
+            ? 0.0
+            : FlightStagingOverview.CurrentStageFuelFraction(PrimaryInventory, propellantName);
+
+        // Per-stage engine rows (plan 046): one per stage that still has engines on the vessel,
+        // with burning state and the fuel in that stage's own feed section.
+        IReadOnlyList<StageEngineStatus> stageEngines = System.Array.Empty<StageEngineStatus>();
+        if (_partCatalogueByName is not null && World.Vessels.Count > PrimaryVesselIndex
+            && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: > 0 } hudParts)
+        {
+            stageEngines = ActiveEngines.StageStatuses(
+                hudParts, World.Vessels[PrimaryVesselIndex].ActivatedPartIds, _burningEnginePartIds,
+                _partCatalogueByName, _decouplerPartNames, PrimaryInventory);
+        }
 
         // Compute surface and orbital speeds.
         double surfaceSpeed = 0;
@@ -1299,6 +1366,7 @@ public sealed class DemoFreePlaySession
                 + selNode.DeltaVNormal * selNode.DeltaVNormal
                 + selNode.DeltaVRadial * selNode.DeltaVRadial);
             if (plannedMag > 1e-12
+                && _thruster is not null
                 && World.Vessels.Count > PrimaryVesselIndex
                 && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory burnInv)
             {
@@ -1350,6 +1418,7 @@ public sealed class DemoFreePlaySession
             EffectiveViewMode = effective,
             RemainingStageBlockCount = blockCount,
             CurrentStageFuelFraction = fuelFraction,
+            StageEngines = stageEngines,
             NavReference = navRef,
             VesselForwardInFrame = vesselForwardInFrame,
             VesselUpInFrame = vesselUpInFrame,
@@ -1750,7 +1819,13 @@ public sealed class DemoFreePlaySession
             wheelsByPartName, loadedPhysics, aeroProfile: null,
             solarPanelsByPartName, batteriesByPartName, ecConsumersByPartName,
             decouplerPartNames,
-            standingOnPadDeck: onPadDeck);
+            standingOnPadDeck: onPadDeck,
+            partCatalogueByName: externalPartCatalogue?.ByName);
+
+        // Plan 046 Phase A: set up activated engine ids at spawn.
+        // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
+        session.InitializeActivatedEnginesAtSpawn();
+
         session._attitude = seededAttitudeState;
         session._ecState = ComputeInitialEcState(world, session);
         return session;
@@ -1822,6 +1897,9 @@ public sealed class DemoFreePlaySession
         _restingSurfaceRadiusMetres = 0;
         IsLanded = true;
         IsCrashed = false;
+
+        // Plan 046 Phase A: initialize activated engines (fallback or empty set)
+        InitializeActivatedEnginesAtSpawn();
 
         // Same aft-clearance correction Create() applies: zero for a runway/nose-supplied spawn
         // (the runway constants already include their own clearance — see
@@ -1967,6 +2045,10 @@ public sealed class DemoFreePlaySession
             return;
         TimeWarp.ValidateRate(warpRate);
 
+        // Only a powered step below refills this; any other path (rails, warp, frozen) burns nothing.
+        if (_burningEnginePartIds.Count > 0)
+            _burningEnginePartIds = new HashSet<string>(StringComparer.Ordinal);
+
         // Space Center hub: scene is completely frozen — no body propagation, no vessel state changes.
         if (Frozen)
             return;
@@ -1999,6 +2081,31 @@ public sealed class DemoFreePlaySession
             // Capture the stage being fired BEFORE ActivateStage drops the counter
             var firedStage = PrimaryInventory?.CurrentStage ?? 0;
 
+            // Plan 046 Phase A: activate engine parts in the fired stage BEFORE decoupler split,
+            // so each child vessel gets only its own activated engines.
+            if (World.Vessels.Count > PrimaryVesselIndex && _partCatalogueByName is not null)
+            {
+                var primary = World.Vessels[PrimaryVesselIndex];
+                var asmParts = primary.AssemblyParts;
+                if (asmParts is { Count: > 0 })
+                {
+                    var activated = new HashSet<string>(
+                        primary.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
+                        StringComparer.Ordinal);
+
+                    foreach (var part in asmParts)
+                    {
+                        if (part.Stage.HasValue && part.Stage.Value == firedStage
+                            && IsEnginePart(part, _partCatalogueByName))
+                        {
+                            activated.Add(part.PartInstanceId);
+                        }
+                    }
+
+                    World.SetActivatedPartIds(PrimaryVesselIndex, activated);
+                }
+            }
+
             if (PrimaryInventory is ResourceInventory staged)
                 World.ReplaceInventory(PrimaryVesselIndex, Staging.ActivateStage(staged));
 
@@ -2024,7 +2131,29 @@ public sealed class DemoFreePlaySession
 
                     if (decouplerIds.Count > 0)
                     {
-                        World.DecouplerSplit(PrimaryVesselIndex, decouplerIds);
+                        // Each decoupler's ejection push, from its part definition.
+                        Dictionary<string, double>? ejection = null;
+                        if (_partCatalogueByName is not null)
+                        {
+                            ejection = new Dictionary<string, double>(StringComparer.Ordinal);
+                            foreach (var part in asmParts)
+                            {
+                                if (decouplerIds.Contains(part.PartInstanceId)
+                                    && _partCatalogueByName.TryGetValue(part.PartName, out var decDef))
+                                {
+                                    var j = DecouplerEjection.ImpulseNewtonSeconds(decDef);
+                                    if (j > 0)
+                                        ejection[part.PartInstanceId] = j;
+                                }
+                            }
+                        }
+                        // The split places both pieces, and gives the debris its attitude, from
+                        // the world record's attitude. Only docking kept that in sync, so staging
+                        // used a stale one: the debris was drawn flipped (90° on a pad launch) and
+                        // started offset. Sync the live attitude first, as TryDockWithTarget does.
+                        World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
+                        World.DecouplerSplit(PrimaryVesselIndex, decouplerIds,
+                            ejectionImpulseByDecouplerId: ejection);
 
                         // Rebuild flight state from the new (re-anchored) vessel
                         if (_flight is { Mode: FlightMode.Physics } fs)
@@ -2039,6 +2168,9 @@ public sealed class DemoFreePlaySession
                     }
                 }
             }
+
+            // Recompute thruster from activated engines (after split, so each vessel has its own)
+            RecomputeThrusterFromActivated();
 
             _controls = _controls with { StageRequested = false };
         }
@@ -2409,7 +2541,7 @@ public sealed class DemoFreePlaySession
 
         return SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
             _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0,
-            primaryForceSnapshot, wheelStatesByInstanceId);
+            primaryForceSnapshot, wheelStatesByInstanceId, _burningEnginePartIds);
     }
 
     /// <summary>
@@ -2555,10 +2687,9 @@ public sealed class DemoFreePlaySession
             .WithAttitude(seededState);
         _attitude = seededState;
         _controls = new FlightControls(0, seeded);
-        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
-            _thruster = DemoEngineModule.ToThruster(spec);
-        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stock))
-            _thruster = stock;
+        // Plan 046 Phase A: use activated-engine thruster instead of first-engine-in-order
+        _thruster = null;
+        InitializeActivatedEnginesAtSpawn();
         CraftSource = absoluteCraftPath;
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
@@ -2647,10 +2778,9 @@ public sealed class DemoFreePlaySession
             .WithAttitude(seededState);
         _attitude = seededState;
         _controls = new FlightControls(0, seeded);
-        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
-            _thruster = DemoEngineModule.ToThruster(spec);
-        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stock))
-            _thruster = stock;
+        // Plan 046 Phase A: use activated-engine thruster instead of first-engine-in-order
+        _thruster = null;
+        InitializeActivatedEnginesAtSpawn();
         CraftSource = absoluteCraftPath;
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
@@ -3127,7 +3257,7 @@ public sealed class DemoFreePlaySession
                         node.DeltaVPrograde * node.DeltaVPrograde
                         + node.DeltaVNormal * node.DeltaVNormal
                         + node.DeltaVRadial * node.DeltaVRadial);
-                    if (dvMag > 1e-12)
+                    if (dvMag > 1e-12 && _thruster is not null)
                     {
                         var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag);
                         burnStartUt = BurnEstimate.BurnStartUniversalTime(
@@ -3254,6 +3384,18 @@ public sealed class DemoFreePlaySession
 
         var assemblyParts = entry.AssemblyParts ?? System.Array.Empty<CraftAssemblyPart>();
 
+        // Plan 046 Phase B: compute thruster groups for per-section fuel feed.
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null;
+        if (_thruster is not null && _partCatalogueByName is not null && assemblyParts.Count > 0)
+        {
+            var activated = entry.ActivatedPartIds;
+            if (activated is { Count: > 0 })
+            {
+                thrusterGroups = ActiveEngines.BuildThrusterGroups(
+                    assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory);
+            }
+        }
+
         // Seed rotational state on first use — a session that entered physics from rails has no
         // AttitudeState yet, and without one the attitude-dynamics path can never activate.
         var attitude = _attitude ?? _flight.Attitude ?? (assemblyParts.Count > 0
@@ -3290,20 +3432,15 @@ public sealed class DemoFreePlaySession
             _lastRcsThrusters = rcsThrusters;
 
             // The total the mount shares are apportioned out of MUST be the thrust this step will
-            // actually apply — `_thruster.ThrustForceNewtons` — and not the sum of the catalogue's
-            // max thrusts over the vessel's engine parts.
-            //
-            // They are not the same number, and the difference is not academic:
-            // DemoEngineModule.TryCreateStockThruster builds the lumped thruster from the FIRST
-            // engine part it finds, so a three-engine craft flies on one engine's thrust (the
-            // limitation 024's Risk table records and deliberately leaves alone). Apportioning
-            // shares out of the catalogue sum instead would hand that craft three engines' worth of
-            // gimbal capacity while one engine's worth of force is applied — torque that the
+            // actually apply — ThrustForceNewtons (sum of activated engines, plan 046) — and not
+            // the sum of the catalogue's max thrusts over the vessel's engine parts.
+            // Apportioning shares out of the catalogue sum instead would hand that craft more
+            // gimbal capacity than the applied thrust could physically produce — torque that the
             // applied thrust could not physically produce, which is exactly the momentum
             // inconsistency 024's Solution section forbids. `_maxThrustByPartName` still decides
             // how the total is DIVIDED between mounts; it must not decide the total.
             var gimbalMounts = BuildGimbalMountsForVessel(
-                assemblyParts, centreOfMass, _thruster.ThrustForceNewtons);
+                assemblyParts, centreOfMass, ThrustForceNewtons);
 
             // AERO WANTS CoM-RELATIVE PARTS IN THE VESSEL BODY FRAME, and `assemblyParts` are
             // neither. VesselAeroSampler's parameter is literally named `comRelativeParts` and its
@@ -3371,7 +3508,8 @@ public sealed class DemoFreePlaySession
                 stabilityAssist: StabilityAssistEnabled,
                 gimbalMounts: gimbalMounts,
                 holdAttitude: _holdAttitude,
-                isGroundedAndWheeled: _isGroundedAndWheeled);
+                isGroundedAndWheeled: _isGroundedAndWheeled,
+                thrusterGroups: thrusterGroups);
 
             // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
             // controls so the navball, camera, and every other _controls.Attitude reader agree with
@@ -3399,8 +3537,26 @@ public sealed class DemoFreePlaySession
                 atmosphere: atmosphere,
                 aeroProfile: aeroProfile,
                 flowMode: ResourceFlowMode.AllVessel,
-                thrustDirectionOverride: _controls.Forward);
+                thrustDirectionOverride: _controls.Forward,
+                thrusterGroups: thrusterGroups);
         }
+
+        // Plan 046: record which engines really burned this step (live groups only).
+        var burning = new HashSet<string>(StringComparer.Ordinal);
+        if (IsThrusting && _controls.Throttle > 0)
+        {
+            if (thrusterGroups is not null)
+            {
+                foreach (var g in ActiveEngines.LiveGroups(thrusterGroups, inventory))
+                    foreach (var idx in g.EnginePartIndices)
+                        burning.Add(assemblyParts[idx].PartInstanceId);
+            }
+            else if (entry.ActivatedPartIds is { } act)
+            {
+                burning.UnionWith(act);
+            }
+        }
+        _burningEnginePartIds = burning;
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
         skipRails.Add(PrimaryVesselIndex);
@@ -3666,6 +3822,81 @@ public sealed class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Check whether an assembly part is an engine (has a stock ModuleEngines or demo.engine module).
+    /// </summary>
+    private static bool IsEnginePart(
+        CraftAssemblyPart part,
+        IReadOnlyDictionary<string, Data.Parts.PartDefinition> partCatalogue)
+    {
+        if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            return false;
+        if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
+            && stockSpec.VacuumIspSeconds > 0)
+            return true;
+        if (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0)
+            return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Recompute <see cref="_thruster"/> from the primary vessel's activated engine parts (plan 046 Phase A).
+    /// Sets _thruster to null when no engines are activated (coast).
+    /// </summary>
+    private void RecomputeThrusterFromActivated()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+        {
+            _thruster = null;
+            return;
+        }
+
+        var primary = World.Vessels[PrimaryVesselIndex];
+        var asmParts = primary.AssemblyParts;
+        var activated = primary.ActivatedPartIds;
+
+        if (asmParts is null || asmParts.Count == 0 || activated is null || activated.Count == 0)
+        {
+            _thruster = null;
+            return;
+        }
+
+        _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName);
+    }
+
+    /// <summary>
+    /// Plan 046 Phase A: initialize activated engine ids at spawn.
+    /// Fallback: if no engine part has a valid istg (probe core or synthetic test craft with demo.engine),
+    /// activate all engines so the craft can fly without pressing Stage.
+    /// Otherwise, start with no activated engines — the player must press Stage to ignite.
+    /// </summary>
+    internal void InitializeActivatedEnginesAtSpawn()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return;
+
+        var primary = World.Vessels[PrimaryVesselIndex];
+        var asmParts = primary.AssemblyParts;
+        if (asmParts is null || asmParts.Count == 0)
+            return;
+
+        if (!ActiveEngines.AnyEngineHasValidStage(asmParts, _partCatalogueByName))
+        {
+            // Fallback: no engine has a valid istg → activate all engines
+            var allEngineIds = ActiveEngines.CollectAllEnginePartIds(asmParts, _partCatalogueByName);
+            if (allEngineIds.Count > 0)
+            {
+                World.SetActivatedPartIds(PrimaryVesselIndex, allEngineIds);
+                RecomputeThrusterFromActivated();
+            }
+        }
+        else
+        {
+            // Normal case: no engines activated until Stage is pressed
+            _thruster = null;
+        }
+    }
+
+    /// <summary>
     /// Build gimbal mounts from assembly parts, catalogue gimbal data, and engine thrust.
     /// Mirrors the pure-function pattern of <see cref="MomentOfInertia.Compute"/> for testability.
     /// Each mount carries its lever arm, cone half-angle, and its share of the vessel's total thrust
@@ -3682,7 +3913,8 @@ public sealed class DemoFreePlaySession
         Vec3 centreOfMass,
         IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName,
         IReadOnlyDictionary<string, double>? maxThrustByPartName,
-        double totalThrustNewtons)
+        double totalThrustNewtons,
+        HashSet<string>? activatedPartIds = null)
     {
         if (gimbalsByPartName is not { Count: > 0 })
             return System.Array.Empty<FlightControls.GimbalMount>();
@@ -3695,6 +3927,9 @@ public sealed class DemoFreePlaySession
 
         foreach (var part in parts)
         {
+            // Phase C: only activated engines get gimbal mounts
+            if (activatedPartIds is not null && !activatedPartIds.Contains(part.PartInstanceId))
+                continue;
             if (part.PartName is null || !gimbalsByPartName.TryGetValue(part.PartName, out var gimbalSpecs))
                 continue;
             if (gimbalSpecs.Count == 0)
@@ -3714,6 +3949,9 @@ public sealed class DemoFreePlaySession
         // Each part's share is divided by its block count so twin-nozzle engines don't double-count.
         foreach (var part in parts)
         {
+            // Phase C: only activated engines get gimbal mounts
+            if (activatedPartIds is not null && !activatedPartIds.Contains(part.PartInstanceId))
+                continue;
             if (part.PartName is null || !gimbalsByPartName.TryGetValue(part.PartName, out var gimbalSpecs))
                 continue;
 
@@ -3767,7 +4005,10 @@ public sealed class DemoFreePlaySession
         Vec3 centreOfMass,
         double totalThrustNewtons)
     {
-        return BuildGimbalMounts(parts, centreOfMass, _gimbalsByPartName, _maxThrustByPartName, totalThrustNewtons);
+        var activated = World.Vessels.Count > PrimaryVesselIndex
+            ? World.Vessels[PrimaryVesselIndex].ActivatedPartIds
+            : null;
+        return BuildGimbalMounts(parts, centreOfMass, _gimbalsByPartName, _maxThrustByPartName, totalThrustNewtons, activated);
     }
 
     /// <summary>

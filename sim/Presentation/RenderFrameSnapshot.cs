@@ -50,7 +50,9 @@ public readonly struct RenderPartSnapshot
         Quat vesselBodyLocalRotation,
         double wheelSteeringAngleRadians = 0.0,
         double wheelSpinAngleRadians = 0.0,
-        double wheelCompressionMetres = 0.0)
+        double wheelCompressionMetres = 0.0,
+        bool engineRunning = false,
+        bool hasStackChildBelow = false)
     {
         PartName = partName;
         VesselBodyLocalPosition = vesselBodyLocalPosition;
@@ -58,7 +60,17 @@ public readonly struct RenderPartSnapshot
         WheelSteeringAngleRadians = wheelSteeringAngleRadians;
         WheelSpinAngleRadians = wheelSpinAngleRadians;
         WheelCompressionMetres = wheelCompressionMetres;
+        EngineRunning = engineRunning;
+        HasStackChildBelow = hasStackChildBelow;
     }
+
+    /// <summary>
+    /// True when another part is stack-attached directly beneath this one in the part tree: a
+    /// child whose origin lies on this part's own stack axis, below it. Drives engine shroud
+    /// visibility (shown only when something is mounted underneath, as in the editor). Surface
+    /// children off to the side, such as radial decouplers, do not count.
+    /// </summary>
+    public bool HasStackChildBelow { get; }
 
     public string PartName { get; }
     public Vec3 VesselBodyLocalPosition { get; }
@@ -78,6 +90,13 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>This part's own live suspension compression, metres. Zero for a non-wheel part.</summary>
     public double WheelCompressionMetres { get; }
+
+    /// <summary>
+    /// True when this part is an activated engine that is currently firing (plan 046 Phase C).
+    /// The renderer uses this to control per-part exhaust plumes — only activated engines with
+    /// fuel show exhaust, regardless of vessel-wide throttle.
+    /// </summary>
+    public bool EngineRunning { get; }
 }
 
 /// <summary>

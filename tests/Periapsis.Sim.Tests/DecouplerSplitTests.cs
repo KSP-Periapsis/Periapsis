@@ -1,3 +1,4 @@
+using Periapsis.Data.Craft;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
@@ -183,5 +184,106 @@ public class DecouplerSplitTests
         Assert.Null(loadedParts[0].ParentInstanceId);
         Assert.Equal("pod_1", loadedParts[1].ParentInstanceId);
         Assert.Equal("dec_2", loadedParts[2].ParentInstanceId);
+    }
+
+    /// <summary>
+    /// Regression: surface-attached parts name their parent in <c>srfN</c>, not <c>attN</c>. Only
+    /// attN was read, so a radial decoupler (and the booster on it) had no parent, there was no
+    /// edge to cut, and staging it separated nothing. Parsed from .craft text, not hand-set ids,
+    /// because the hand-set radial test above could never catch this.
+    /// </summary>
+    [Fact]
+    public void Surface_attached_parts_take_their_parent_from_srfN()
+    {
+        const string craft = """
+            ship = t
+            PART
+            {
+                part = core_1
+                pos = 0,0,0
+                rot = 0,0,0,1
+            }
+            PART
+            {
+                part = radialDecoupler_2
+                pos = 0.6,0,0
+                rot = 0,0,0,1
+                srfN = srfAttach,core_1
+            }
+            PART
+            {
+                part = booster_3
+                pos = 1.3,0,0
+                rot = 0,0,0,1
+                srfN = srfAttach,radialDecoupler_2
+            }
+            """;
+        var parts = CraftAssembly.Build(CraftDocument.Parse(craft)).Parts;
+
+        Assert.Null(parts[0].ParentInstanceId);
+        Assert.Equal("core_1", parts[1].ParentInstanceId);
+        Assert.Equal("radialDecoupler_2", parts[2].ParentInstanceId);
+    }
+
+    /// <summary>
+    /// Ejection impulse: the booster is pushed away from the core (outward, +X here) and the
+    /// core gets the opposite push, so total momentum is unchanged.
+    /// </summary>
+    [Fact]
+    public void Ejection_impulse_pushes_the_pieces_apart_and_conserves_momentum()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("core_1", "core", new Pose(Vec3.Zero, Quat.Identity), 3.0),
+            new CraftAssemblyPart("dec_2", "radialDecoupler", new Pose(new Vec3(0.6, 0, 0), Quat.Identity), 0.5, ParentInstanceId: "core_1"),
+            new CraftAssemblyPart("boost_3", "booster", new Pose(new Vec3(1.3, 0, 0), Quat.Identity), 1.5, ParentInstanceId: "dec_2"),
+        };
+        var inventory = new Periapsis.Sim.Resources.ResourceInventory(5000); // 5 t, split 3 : 2 by part mass
+        world.AddVessel(MakeRails(), inventory, parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        var v0 = world.Vessels[0].Vessel.RelativeState(1e14).Velocity;
+
+        world.DecouplerSplit(0, new HashSet<string> { "dec_2" },
+            ejectionImpulseByDecouplerId: new Dictionary<string, double> { ["dec_2"] = 1000 });
+
+        var vCore = world.Vessels[0].Vessel.RelativeState(1e14).Velocity - v0;
+        var vBoost = world.Vessels[1].Vessel.RelativeState(1e14).Velocity - v0;
+        // 1000 N·s on 2000 kg booster = 0.5 m/s; on 3000 kg core = 1/3 m/s the other way.
+        Assert.True(System.Math.Abs(vBoost.Magnitude - 0.5) < 1e-6, $"booster dv {vBoost.Magnitude}");
+        Assert.True(System.Math.Abs(vCore.Magnitude - 1.0 / 3.0) < 1e-6, $"core dv {vCore.Magnitude}");
+        var momentum = vCore * 3000 + vBoost * 2000;
+        Assert.True(momentum.Magnitude < 1e-6, $"net momentum {momentum.Magnitude}");
+        Assert.True(Vec3.Dot(vBoost, vCore) < 0, "pieces must move apart");
+    }
+
+    /// <summary>
+    /// Stack decouplers get the same ejection treatment: the lower stage is pushed straight
+    /// aft along the stack (assembly -Y, which is vessel-body -Z), not sideways.
+    /// </summary>
+    [Fact]
+    public void Ejection_impulse_on_a_stack_decoupler_pushes_along_the_stack_axis()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("pod_1", "pod", new Pose(new Vec3(0, 4, 0), Quat.Identity), 2.0),
+            new CraftAssemblyPart("dec_2", "Decoupler_1", new Pose(new Vec3(0, 2, 0), Quat.Identity), 0.5, ParentInstanceId: "pod_1"),
+            new CraftAssemblyPart("tank_3", "tank", new Pose(new Vec3(0, 0, 0), Quat.Identity), 1.5, ParentInstanceId: "dec_2"),
+        };
+        world.AddVessel(MakeRails(), new Periapsis.Sim.Resources.ResourceInventory(4000),
+            parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        var v0 = world.Vessels[0].Vessel.RelativeState(1e14).Velocity;
+
+        world.DecouplerSplit(0, new HashSet<string> { "dec_2" },
+            ejectionImpulseByDecouplerId: new Dictionary<string, double> { ["dec_2"] = 100 * 9.80665 });
+
+        var dvStage = world.Vessels[1].Vessel.RelativeState(1e14).Velocity - v0;
+        // Identity attitude: the stack axis in inertial space is body Z; the lower stage goes -Z.
+        Assert.True(dvStage.Z < 0, $"lower stage dv {dvStage}");
+        Assert.True(System.Math.Abs(dvStage.X) < 1e-6 && System.Math.Abs(dvStage.Y) < 1e-6,
+            $"push must be along the stack only, got {dvStage}");
+        // (1e-6: orbital-element round trip at ~7.5 km/s leaves ~1e-8 m/s noise.)
+        // 980.665 N·s on 2000 kg (half of 4 t by part mass) = 0.49 m/s.
+        Assert.True(System.Math.Abs(dvStage.Magnitude - 980.665 / 2000) < 1e-6, $"|dv| {dvStage.Magnitude}");
     }
 }

@@ -104,6 +104,18 @@ public sealed class World
     }
 
     /// <summary>
+    /// Set the activated part ids on a vessel (plan 046 Phase A).
+    /// These are the engine parts that have been fired and produce thrust.
+    /// </summary>
+    public void SetActivatedPartIds(int index, HashSet<string>? activatedPartIds)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { ActivatedPartIds = activatedPartIds };
+    }
+
+    /// <summary>
     /// Set shared mission clock (e.g. after multi-burn rails execute that advances vessel UT).
     /// Does not re-propagate vessels.
     /// </summary>
@@ -506,7 +518,8 @@ public sealed class World
     public int DecouplerSplit(
         int vesselIndex,
         IEnumerable<string> decouplerInstanceIds,
-        double separationDistance = 0.0)
+        double separationDistance = 0.0,
+        IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -647,6 +660,53 @@ public sealed class World
             }
         }
 
+        // Ejection impulse (plan 046 follow-up): each debris piece gets J = Σ ejection impulse of
+        // the decouplers it carries, pushed away from the parent CoM. The primary gets the
+        // opposite total, so momentum is conserved. Masses come from the parent's real mass,
+        // split by each piece's share of catalogue part mass.
+        if (ejectionImpulseByDecouplerId is { Count: > 0 })
+        {
+            var parentCom = ComputeComLocal(parts);
+            var totalPartMass = 0.0;
+            foreach (var p in parts)
+                if (p.Mass is double pm && pm > 0) totalPartMass += pm;
+            var parentMassKg = parent.Inventory?.TotalMass ?? 0.0;
+
+            double PieceMassKg(IReadOnlyList<CraftAssemblyPart> piece)
+            {
+                if (totalPartMass <= 0 || parentMassKg <= 0) return 0;
+                var m = 0.0;
+                foreach (var p in piece)
+                    if (p.Mass is double pm && pm > 0) m += pm;
+                return parentMassKg * m / totalPartMass;
+            }
+
+            var primaryMassKg = PieceMassKg(newVessels[0].Parts);
+            var primaryDv = Vec3.Zero;
+            for (var i = 1; i < newVessels.Count; i++)
+            {
+                var (indices, state, compParts) = newVessels[i];
+                var impulse = 0.0;
+                foreach (var p in compParts)
+                    if (ejectionImpulseByDecouplerId.TryGetValue(p.PartInstanceId, out var j)) impulse += j;
+                var debrisMassKg = PieceMassKg(compParts);
+                if (impulse <= 0 || debrisMassKg <= 0 || primaryMassKg <= 0)
+                    continue;
+
+                var offsetInertial = attitude.Rotate(
+                    CraftAssembly.AssemblyToBodyPosition(ComputeComLocal(compParts) - parentCom));
+                var dir = offsetInertial.SqrMagnitude > 1e-12
+                    ? offsetInertial.Normalized
+                    : (stateA.Position.Magnitude > 1e-9 ? stateA.Position.Normalized : Vec3.UnitX);
+
+                newVessels[i] = (indices, new StateVector(state.Position, state.Velocity + dir * (impulse / debrisMassKg)), compParts);
+                primaryDv -= dir * (impulse / primaryMassKg);
+            }
+
+            var (pIdx, pState, pParts) = newVessels[0];
+            newVessels[0] = (pIdx, new StateVector(pState.Position, pState.Velocity + primaryDv), pParts);
+        }
+
         // Update primary vessel (root component)
         var (primaryIndices, primaryState, primaryParts) = newVessels[0];
         var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
@@ -709,8 +769,48 @@ public sealed class World
             }
         }
 
+        // Partition activated part ids (plan 046 Phase A)
+        HashSet<string>? primaryActivated = null;
+        var debrisActivated = new HashSet<string>?[newVessels.Count - 1];
+        if (parent.ActivatedPartIds is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryActivatedSet = new HashSet<string>(StringComparer.Ordinal);
+            var debrisActivatedSets = new HashSet<string>[newVessels.Count - 1];
+            for (var i = 0; i < debrisActivatedSets.Length; i++)
+                debrisActivatedSets[i] = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var id in parent.ActivatedPartIds)
+            {
+                if (primaryPartIdSet.Contains(id))
+                    primaryActivatedSet.Add(id);
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                debrisActivatedSets[d].Add(id);
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryActivated = primaryActivatedSet.Count > 0 ? primaryActivatedSet : null;
+            for (var i = 0; i < debrisActivatedSets.Length; i++)
+                debrisActivated[i] = debrisActivatedSets[i].Count > 0 ? debrisActivatedSets[i] : null;
+        }
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
-            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails);
+            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -723,7 +823,7 @@ public sealed class World
             var names = indices.Select(idx => parts[idx].PartName).ToList();
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
-                attitude, OnRails: parent.OnRails));
+                attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1]));
             debrisCount++;
         }
 
@@ -1120,7 +1220,8 @@ public readonly record struct WorldVessel(
     string? Sit = null,
     IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null,
     Quat? Attitude = null,
-    bool OnRails = true);
+    bool OnRails = true,
+    HashSet<string>? ActivatedPartIds = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

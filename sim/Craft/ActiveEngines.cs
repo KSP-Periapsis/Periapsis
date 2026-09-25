@@ -1,0 +1,552 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Resources;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// Aggregates activated engines into a combined thruster (plan 046 Phase A).
+/// Pure static helper — no state, no side effects.
+/// </summary>
+/// <remarks>
+/// Each activated engine part contributes its max thrust and mass flow. The combined thruster has:
+/// <list type="bullet">
+/// <item>Thrust = Σ maxThrust</item>
+/// <item>Mass flow = Σ ṁ</item>
+/// <item>Effective Isp = F / (Σṁ · g₀)</item>
+/// <item>Propellant = highest-ratio propellant from the largest-thrust engine</item>
+/// </list>
+/// </remarks>
+public static class ActiveEngines
+{
+    /// <summary>
+    /// Build a combined thruster from the activated engine parts.
+    /// Returns null when no activated engine is found (no thrust available → coast).
+    /// </summary>
+    /// <param name="parts">Assembly parts for the vessel.</param>
+    /// <param name="activatedPartIds">Set of activated part instance ids.</param>
+    /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
+    public static SimpleThruster? BuildThruster(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        if (parts is null || parts.Count == 0)
+            return null;
+        if (activatedPartIds is null || activatedPartIds.Count == 0)
+            return null;
+        if (partCatalogue is null || partCatalogue.Count == 0)
+            return null;
+
+        var totalThrustN = 0.0;
+        var totalMassFlow = 0.0;
+        string? bestPropellant = null;
+        var bestPropellantThrust = 0.0;
+
+        foreach (var part in parts)
+        {
+            if (!activatedPartIds.Contains(part.PartInstanceId))
+                continue;
+            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+                continue;
+
+            // Try stock engine first, then demo.engine
+            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+            {
+                if (stockSpec.VacuumIspSeconds <= 0)
+                    continue;
+
+                var thrustN = stockSpec.MaxThrustNewtons;
+                if (thrustN <= 0)
+                    continue;
+
+                var mdot = thrustN / (stockSpec.VacuumIspSeconds * SimpleThruster.StandardGravity);
+                if (mdot <= 0)
+                    continue;
+
+                totalThrustN += thrustN;
+                totalMassFlow += mdot;
+
+                // Track propellant from the largest-thrust engine
+                if (thrustN > bestPropellantThrust)
+                {
+                    bestPropellantThrust = thrustN;
+                    bestPropellant = FindHighestRatioPropellant(stockSpec.Propellants);
+                }
+            }
+            else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec))
+            {
+                if (demoSpec.IspSeconds <= 0 || demoSpec.MassFlowKgPerSec <= 0)
+                    continue;
+
+                var thrustN = demoSpec.IspSeconds * SimpleThruster.StandardGravity * demoSpec.MassFlowKgPerSec;
+
+                totalThrustN += thrustN;
+                totalMassFlow += demoSpec.MassFlowKgPerSec;
+
+                if (thrustN > bestPropellantThrust)
+                {
+                    bestPropellantThrust = thrustN;
+                    bestPropellant = demoSpec.Resource;
+                }
+            }
+        }
+
+        if (totalThrustN <= 0 || totalMassFlow <= 0)
+            return null;
+
+        var propellant = bestPropellant ?? DemoEngineModule.DefaultResource;
+        return new SimpleThruster(propellant,
+            specificImpulseSeconds: totalThrustN / (totalMassFlow * SimpleThruster.StandardGravity),
+            propellantMassFlowKgPerSec: totalMassFlow);
+    }
+
+    /// <summary>
+    /// Find engine parts among the activated set. Returns their indices in the parts list.
+    /// </summary>
+    public static IReadOnlyList<int> FindActivatedEngineIndices(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        var indices = new List<int>();
+        if (parts is null || activatedPartIds is null || partCatalogue is null)
+            return indices;
+
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (!activatedPartIds.Contains(part.PartInstanceId))
+                continue;
+            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+                continue;
+
+            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
+                && stockSpec.VacuumIspSeconds > 0 && stockSpec.MaxThrustNewtons > 0)
+            {
+                indices.Add(i);
+            }
+            else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec)
+                     && demoSpec.IspSeconds > 0 && demoSpec.MassFlowKgPerSec > 0)
+            {
+                indices.Add(i);
+            }
+        }
+
+        return indices;
+    }
+
+    /// <summary>
+    /// Whether any part in the craft has a valid engine spec (stock or demo.engine).
+    /// Used at spawn to decide the fallback: if no part has a valid istg, activate all engines.
+    /// </summary>
+    public static bool AnyEngineHasValidStage(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        if (parts is null || partCatalogue is null)
+            return false;
+
+        foreach (var part in parts)
+        {
+            if (part.Stage is int stage && stage >= 0)
+            {
+                if (part.PartName is not null && partCatalogue.TryGetValue(part.PartName, out var def))
+                {
+                    if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
+                        && stockSpec.VacuumIspSeconds > 0)
+                        return true;
+                    if (DemoEngineModule.TryFindOnPart(def, out var demoSpec)
+                        && demoSpec.IspSeconds > 0)
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Collect all engine part instance ids (for the fallback: activate all engines when no valid istg).
+    /// </summary>
+    public static HashSet<string> CollectAllEnginePartIds(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (parts is null || partCatalogue is null)
+            return ids;
+
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+                continue;
+
+            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
+                && stockSpec.VacuumIspSeconds > 0)
+            {
+                ids.Add(part.PartInstanceId);
+            }
+            else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec)
+                     && demoSpec.IspSeconds > 0)
+            {
+                ids.Add(part.PartInstanceId);
+            }
+        }
+
+        return ids;
+    }
+
+    private static string? FindHighestRatioPropellant(IReadOnlyList<PropellantEntry> propellants)
+    {
+        if (propellants is null || propellants.Count == 0)
+            return null;
+
+        string? best = null;
+        var bestRatio = -1.0;
+        foreach (var p in propellants)
+        {
+            if (p.Ratio > bestRatio)
+            {
+                bestRatio = p.Ratio;
+                best = p.Name;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// One group of activated engines that share a feed section (plan 046 Phase B).
+    /// All engines in a group drain from the same set of tanks.
+    /// </summary>
+    public sealed class ThrusterGroup
+    {
+        public ThrusterGroup(
+            SimpleThruster thruster,
+            HashSet<int> feedTankIndices,
+            IReadOnlyList<int> enginePartIndices)
+        {
+            Thruster = thruster;
+            FeedTankIndices = feedTankIndices;
+            EnginePartIndices = enginePartIndices;
+        }
+
+        public SimpleThruster Thruster { get; }
+        public HashSet<int> FeedTankIndices { get; }
+        public IReadOnlyList<int> EnginePartIndices { get; }
+    }
+
+    /// <summary>
+    /// Build thruster groups by feed section (plan 046 Phase B).
+    /// Cuts the part tree at decoupler edges, groups activated engines by their section,
+    /// and returns one <see cref="ThrusterGroup"/> per section that has activated engines.
+    /// Each group knows which tank indices it can drain from.
+    /// </summary>
+    /// <param name="parts">Assembly parts for the vessel.</param>
+    /// <param name="activatedPartIds">Set of activated part instance ids.</param>
+    /// <param name="partCatalogue">Part definitions keyed by part name.</param>
+    /// <param name="decouplerPartNames">Part names that are decouplers (edges to cut).</param>
+    /// <param name="inventory">Resource inventory (to map tank OwnerPartInstanceId → tank index).</param>
+    public static IReadOnlyList<ThrusterGroup> BuildThrusterGroups(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        HashSet<string>? decouplerPartNames,
+        ResourceInventory? inventory)
+    {
+        if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
+            return Array.Empty<ThrusterGroup>();
+        if (partCatalogue is null || partCatalogue.Count == 0)
+            return Array.Empty<ThrusterGroup>();
+
+        // Build feed sections by cutting the tree at decoupler edges
+        var sections = BuildFeedSections(parts, decouplerPartNames);
+
+        // Map part instance id → section index
+        var partToSection = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var s = 0; s < sections.Count; s++)
+        {
+            foreach (var partIdx in sections[s])
+                partToSection[parts[partIdx].PartInstanceId] = s;
+        }
+
+        // Map tank OwnerPartInstanceId → tank indices. A part commonly owns several tanks (one
+        // per resource, e.g. fuel + oxidizer), so this must be a list: a single-valued map kept
+        // only the last tank of each part and silently cut the other resource off from the feed.
+        var tanksByOwner = TanksByOwner(inventory);
+
+        // Group activated engines by section
+        var enginesBySection = new Dictionary<int, List<int>>();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (!activatedPartIds.Contains(part.PartInstanceId))
+                continue;
+            if (!partToSection.TryGetValue(part.PartInstanceId, out var sectionIdx))
+                continue;
+
+            // Check if this part is actually an engine
+            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+                continue;
+            var isEngine = (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
+                        || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);
+            if (!isEngine)
+                continue;
+
+            if (!enginesBySection.TryGetValue(sectionIdx, out var list))
+            {
+                list = new List<int>();
+                enginesBySection[sectionIdx] = list;
+            }
+            list.Add(i);
+        }
+
+        if (enginesBySection.Count == 0)
+            return Array.Empty<ThrusterGroup>();
+
+        // Build one ThrusterGroup per section
+        var groups = new List<ThrusterGroup>();
+        foreach (var (sectionIdx, engineIndices) in enginesBySection)
+        {
+            // Build the activated set for just this section's engines
+            var sectionActivated = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var idx in engineIndices)
+                sectionActivated.Add(parts[idx].PartInstanceId);
+
+            var thruster = BuildThruster(parts, sectionActivated, partCatalogue);
+            if (thruster is null)
+                continue;
+
+            // Collect feed tank indices: all tanks whose owner is in this section
+            var feedTanks = new HashSet<int>();
+            foreach (var partIdx in sections[sectionIdx])
+            {
+                if (tanksByOwner.TryGetValue(parts[partIdx].PartInstanceId, out var owned))
+                    feedTanks.UnionWith(owned);
+            }
+
+            // Fallback only when the inventory carries NO ownership at all (old saves, synthetic
+            // vessels): whole vessel. A section that simply owns no tanks must stay dry — falling
+            // back per section let an engine hung under a decoupler drink the other stage's fuel.
+            if (tanksByOwner.Count == 0 && inventory is not null)
+            {
+                for (var i = 0; i < inventory.Tanks.Count; i++)
+                    feedTanks.Add(i);
+            }
+
+            groups.Add(new ThrusterGroup(thruster, feedTanks, engineIndices));
+        }
+
+        return groups;
+    }
+
+    /// <summary>
+    /// Groups from <see cref="BuildThrusterGroups"/> that still have drainable propellant in their
+    /// own feed tanks. A dry section drops out; the others keep burning (plan 046 Phase B).
+    /// </summary>
+    public static IReadOnlyList<ThrusterGroup> LiveGroups(
+        IReadOnlyList<ThrusterGroup> groups,
+        ResourceInventory inventory)
+    {
+        var live = new List<ThrusterGroup>(groups.Count);
+        foreach (var g in groups)
+        {
+            if (inventory.DrainablePropellantMass(g.Thruster.PropellantName, g.FeedTankIndices) > 0)
+                live.Add(g);
+        }
+        return live;
+    }
+
+    /// <summary>
+    /// Per-stage engine/fuel status for the HUD (plan 046): one row per stage that still has an
+    /// engine on the vessel, highest stage first. Fuel is measured over the feed section(s) of that
+    /// stage's engines, in the propellant those engines burn — not by tank <c>Stage</c>, which is 0
+    /// for every unstaged fuel tank and so says nothing about which stage owns the fuel.
+    /// </summary>
+    public static IReadOnlyList<StageEngineStatus> StageStatuses(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string>? activatedPartIds,
+        HashSet<string>? burningPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        HashSet<string>? decouplerPartNames,
+        ResourceInventory? inventory)
+    {
+        if (parts is null || parts.Count == 0 || partCatalogue is null)
+            return Array.Empty<StageEngineStatus>();
+
+        var engineIdsByStage = new SortedDictionary<int, HashSet<string>>();
+        foreach (var part in parts)
+        {
+            if (part.Stage is not int stage || stage < 0)
+                continue;
+            if (!IsEngine(part, partCatalogue))
+                continue;
+            if (!engineIdsByStage.TryGetValue(stage, out var set))
+                engineIdsByStage[stage] = set = new HashSet<string>(StringComparer.Ordinal);
+            set.Add(part.PartInstanceId);
+        }
+
+        var rows = new List<StageEngineStatus>(engineIdsByStage.Count);
+        foreach (var (stage, ids) in engineIdsByStage.Reverse())
+        {
+            var active = 0;
+            var burning = 0;
+            foreach (var id in ids)
+            {
+                if (activatedPartIds is not null && activatedPartIds.Contains(id))
+                    active++;
+                if (burningPartIds is not null && burningPartIds.Contains(id))
+                    burning++;
+            }
+
+            // Treat every engine of the stage as "activated" just for the feed lookup, so an
+            // unfired stage still shows how much fuel is waiting for it.
+            double fraction = 0;
+            var groups = BuildThrusterGroups(parts, ids, partCatalogue, decouplerPartNames, inventory);
+            if (inventory is not null && groups.Count > 0)
+            {
+                var feed = new HashSet<int>();
+                string? propellant = null;
+                foreach (var g in groups)
+                {
+                    feed.UnionWith(g.FeedTankIndices);
+                    propellant ??= g.Thruster.PropellantName;
+                }
+                double amount = 0, max = 0;
+                foreach (var i in feed)
+                {
+                    var t = inventory.Tanks[i];
+                    if (!string.Equals(t.Definition.Name, propellant, StringComparison.Ordinal))
+                        continue;
+                    amount += t.Amount;
+                    max += t.MaxAmount;
+                }
+                if (max > 0)
+                    fraction = amount / max;
+            }
+
+            rows.Add(new StageEngineStatus(stage, ids.Count, active, burning, fraction));
+        }
+        return rows;
+    }
+
+    private static bool IsEngine(CraftAssemblyPart part, IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+    {
+        if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            return false;
+        return (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
+            || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);
+    }
+
+    private static Dictionary<string, List<int>> TanksByOwner(ResourceInventory? inventory)
+    {
+        var map = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        if (inventory is null)
+            return map;
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var owner = inventory.Tanks[i].OwnerPartInstanceId;
+            if (owner is null)
+                continue;
+            if (!map.TryGetValue(owner, out var list))
+                map[owner] = list = new List<int>();
+            list.Add(i);
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// Cut the part tree at decoupler edges and return connected components (feed sections).
+    /// Each section is a list of part indices.
+    /// </summary>
+    private static IReadOnlyList<IReadOnlyList<int>> BuildFeedSections(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string>? decouplerPartNames)
+    {
+        // If no decoupler info or no decouplers, the whole vessel is one section
+        if (decouplerPartNames is null || decouplerPartNames.Count == 0 || parts.Count <= 1)
+        {
+            var all = new List<int>(parts.Count);
+            for (var i = 0; i < parts.Count; i++)
+                all.Add(i);
+            return new[] { all };
+        }
+
+        // Build id → index map
+        var idToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            idToIndex[parts[i].PartInstanceId] = i;
+
+        // Build children map
+        var children = new Dictionary<int, List<int>>();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var parentId = parts[i].ParentInstanceId;
+            if (!string.IsNullOrEmpty(parentId) && idToIndex.TryGetValue(parentId, out var pi))
+            {
+                if (!children.TryGetValue(pi, out var list))
+                {
+                    list = new List<int>();
+                    children[pi] = list;
+                }
+                list.Add(i);
+            }
+        }
+
+        // Cut edges at decouplers
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!decouplerPartNames.Contains(parts[i].PartName ?? ""))
+                continue;
+            var parentId = parts[i].ParentInstanceId;
+            if (string.IsNullOrEmpty(parentId) || !idToIndex.TryGetValue(parentId, out var parentIdx))
+                continue;
+            if (children.TryGetValue(parentIdx, out var parentChildren))
+                parentChildren.Remove(i);
+        }
+
+        // BFS to find connected components
+        var visited = new bool[parts.Count];
+        var components = new List<List<int>>();
+
+        void Bfs(int start, List<int> component)
+        {
+            var queue = new Queue<int>();
+            queue.Enqueue(start);
+            visited[start] = true;
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                component.Add(node);
+                if (children.TryGetValue(node, out var kids))
+                {
+                    foreach (var child in kids)
+                    {
+                        if (!visited[child])
+                        {
+                            visited[child] = true;
+                            queue.Enqueue(child);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (visited[i]) continue;
+            var component = new List<int>();
+            Bfs(i, component);
+            components.Add(component);
+        }
+
+        return components;
+    }
+}
+
+/// <summary>One HUD row: engines of one stage and the fuel their feed section holds (plan 046).</summary>
+public readonly record struct StageEngineStatus(
+    int Stage,
+    int EngineCount,
+    int ActivatedCount,
+    int BurningCount,
+    double FuelFraction);

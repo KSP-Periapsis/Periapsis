@@ -214,7 +214,8 @@ namespace Periapsis.UnityIntegration
                     SimPresentationAdapter.BuildVesselSnapshot(
                         index: 0,
                         name: "Draft",
-                        assemblyParts: snapshot.Parts),
+                        assemblyParts: snapshot.Parts,
+                        rebaseToCentreOfMass: false),
                 };
 
             CurrentFrame = new RenderFrameSnapshot(

@@ -795,37 +795,47 @@ namespace Periapsis.UnityIntegration
                 return false;
             }
 
-            var bestMeshDist = float.MaxValue;
-            var bestMesh = -1;
+            // The nearest PART wins. A part with a mesh collider is measured by its mesh, so a
+            // tank's box corners never steal the hit from a neighbour's real surface. A part
+            // with NO mesh collider (e.g. the radial decoupler: pick box only) is measured by
+            // its box. Otherwise any mesh behind it wins: "mesh beats box at any distance"
+            // used to attach side tanks to the core tank through the decoupler the cursor was on.
+            var bestDist = float.MaxValue;
+            var best = -1;
             var bestBoxDist = float.MaxValue;
             var bestBox = -1;
             var n = count < _surfaceHits.Length ? count : _surfaceHits.Length;
             for (var i = 0; i < n; i++)
             {
                 var h = _surfaceHits[i];
-                if (h.collider == null || FindInstanceIndex(h.transform) < 0)
+                if (h.collider == null)
+                    continue;
+                var instanceIndex = FindInstanceIndex(h.transform);
+                if (instanceIndex < 0)
                     continue;
 
-                if (h.collider.GetComponent<EditorPickBox>() != null)
+                var isBox = h.collider.GetComponent<EditorPickBox>() != null;
+                if (isBox)
                 {
                     if (h.distance < bestBoxDist)
                     {
                         bestBoxDist = h.distance;
                         bestBox = i;
                     }
-                    continue;
+                    if (InstanceHasMeshCollider(instanceIndex))
+                        continue;
                 }
 
-                if (h.distance < bestMeshDist)
+                if (h.distance < bestDist)
                 {
-                    bestMeshDist = h.distance;
-                    bestMesh = i;
+                    bestDist = h.distance;
+                    best = i;
                 }
             }
 
-            if (bestMesh >= 0)
+            if (best >= 0)
             {
-                hit = _surfaceHits[bestMesh];
+                hit = _surfaceHits[best];
                 return true;
             }
 
@@ -836,6 +846,21 @@ namespace Periapsis.UnityIntegration
             }
 
             hit = default(RaycastHit);
+            return false;
+        }
+
+        /// <summary>True when the placed part's clone has a real (non pick-box) collider.</summary>
+        private bool InstanceHasMeshCollider(int instanceIndex)
+        {
+            var preview = PreviewRenderer;
+            if (preview == null || instanceIndex >= preview.Instances.Count || preview.Instances[instanceIndex] == null)
+                return true; // unknown: keep the old "mesh governs" behaviour
+            var colliders = preview.Instances[instanceIndex].GetComponentsInChildren<Collider>();
+            for (var i = 0; i < colliders.Length; i++)
+            {
+                if (colliders[i].GetComponent<EditorPickBox>() == null)
+                    return true;
+            }
             return false;
         }
 
@@ -2137,6 +2162,22 @@ namespace Periapsis.UnityIntegration
                     copyPose = images.Count > i + 1
                         ? images[i + 1]
                         : primaryEntry.AssemblyPose;
+                }
+                else if (draft.TryGetEntry(_candidateParentEntryId, out var fromParentEntry)
+                         && draft.TryGetEntry(destParentId, out var toParentEntry)
+                         && draft.TryGetEntry(primaryId, out var primaryStored))
+                {
+                    // Grouped destination (the parent is itself one of a symmetry set, e.g.
+                    // side tanks on a mirrored pair of radial decouplers): carry the primary's
+                    // STORED pose from its parent onto this sibling parent, in pure assembly
+                    // space. This used to read the ghost's rendered transform through
+                    // UnityTransformToAssemblyPose, which is only right when the preview frame
+                    // equals the assembly frame. When they differ (CoM re-origining), the copy
+                    // was saved shifted by that offset: 4.85 m up on a 2x side-tank pair. The
+                    // primary itself never had this problem, because GhostPoseRelativeToParent
+                    // cancels the offset. Same idea here, without touching the preview at all.
+                    copyPose = EditorSymmetry.MapByParent(
+                        fromParentEntry.AssemblyPose, toParentEntry.AssemblyPose, primaryStored.AssemblyPose);
                 }
                 else
                 {

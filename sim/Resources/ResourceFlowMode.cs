@@ -17,6 +17,12 @@ public enum ResourceFlowMode
     /// <see cref="ResourceInventory.CurrentStage"/>; then lower stages; then list order.
     /// </summary>
     StagePriority = 2,
+
+    /// <summary>
+    /// Own feed section only (plan 046 Phase B). Tanks on the engine's side of any decoupler
+    /// edge. Maps to stock <c>STACK_PRIORITY_SEARCH</c>.
+    /// </summary>
+    StackPrioritySearch = 3,
 }
 
 /// <summary>Map stock-like <c>flowMode</c> tokens to the local enum subset.</summary>
@@ -48,6 +54,10 @@ public static class ResourceFlowModeParser
             || t.Equals("STAGE_PRIORITY", StringComparison.OrdinalIgnoreCase)
             || t.Equals(nameof(ResourceFlowMode.StagePriority), StringComparison.OrdinalIgnoreCase))
             return ResourceFlowMode.StagePriority;
+
+        if (t.Equals("STACK_PRIORITY_SEARCH", StringComparison.OrdinalIgnoreCase)
+            || t.Equals(nameof(ResourceFlowMode.StackPrioritySearch), StringComparison.OrdinalIgnoreCase))
+            return ResourceFlowMode.StackPrioritySearch;
 
         warning = $"Unknown flowMode '{token}'; defaulting to AllVessel.";
         return ResourceFlowMode.AllVessel;

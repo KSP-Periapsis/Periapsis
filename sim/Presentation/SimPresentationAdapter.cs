@@ -31,7 +31,8 @@ public static class SimPresentationAdapter
         double primaryGimbalPitchRadians = 0.0,
         double primaryGimbalYawRadians = 0.0,
         VesselForceSnapshot? primaryForceSnapshot = null,
-        IReadOnlyDictionary<string, WheelState>? primaryWheelStatesByInstanceId = null)
+        IReadOnlyDictionary<string, WheelState>? primaryWheelStatesByInstanceId = null,
+        HashSet<string>? primaryBurningPartIds = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -81,7 +82,10 @@ public static class SimPresentationAdapter
             var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
             var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
-                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates));
+                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
+                // Plume = burning THIS step, not merely activated: an activated engine whose
+                // section is dry, or one riding away on debris, must not show exhaust.
+                i == primaryVesselIndex ? primaryBurningPartIds : null));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -141,12 +145,14 @@ public static class SimPresentationAdapter
         double gimbalPitchRadians = 0.0,
         double gimbalYawRadians = 0.0,
         VesselForceSnapshot? forceSnapshot = null,
-        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null)
+        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
+        HashSet<string>? activatedPartIds = null,
+        bool rebaseToCentreOfMass = true)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId);
+        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot);
@@ -207,7 +213,9 @@ public static class SimPresentationAdapter
     private static IReadOnlyList<RenderPartSnapshot>? BuildRenderParts(
         IReadOnlyList<CraftAssemblyPart>? assemblyParts,
         out double aftClearanceMetres,
-        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null)
+        IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
+        HashSet<string>? activatedPartIds = null,
+        bool rebaseToCentreOfMass = true)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -215,9 +223,26 @@ public static class SimPresentationAdapter
             return null;
         }
 
-        var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
-        aftClearanceMetres = CraftAssembly.AftClearanceFromCentreOfMass(assemblyParts, centreOfMass);
-        var rebased = CraftAssembly.RebaseToCentreOfMass(assemblyParts, centreOfMass);
+        var centreOfMass = rebaseToCentreOfMass ? CraftAssembly.ComputeCom(assemblyParts) : Vec3.Zero;
+        aftClearanceMetres = rebaseToCentreOfMass ? CraftAssembly.AftClearanceFromCentreOfMass(assemblyParts, centreOfMass) : 0.0;
+        var rebased = rebaseToCentreOfMass ? CraftAssembly.RebaseToCentreOfMass(assemblyParts, centreOfMass) : assemblyParts;
+
+        // Parts that have a stack child directly below them (engine shrouds, plan 046 follow-up).
+        // Measured in the parent's own frame so a rotated parent still works: a child on the
+        // parent's -Y axis (within 5 cm laterally) is mounted underneath; one off to the side is
+        // surface-attached and does not count.
+        var byId = new Dictionary<string, CraftAssemblyPart>(StringComparer.Ordinal);
+        foreach (var p in rebased)
+            byId[p.PartInstanceId] = p;
+        var hasChildBelow = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in rebased)
+        {
+            if (c.ParentInstanceId is not { } pid || !byId.TryGetValue(pid, out var parentPart))
+                continue;
+            var local = parentPart.LocalPose.Rotation.Inverse.Rotate(c.LocalPose.Position - parentPart.LocalPose.Position);
+            if (local.Y < -1e-3 && local.X * local.X + local.Z * local.Z < 0.05 * 0.05)
+                hasChildBelow.Add(pid);
+        }
 
         var render = new List<RenderPartSnapshot>(rebased.Count);
         for (var i = 0; i < rebased.Count; i++)
@@ -236,8 +261,13 @@ public static class SimPresentationAdapter
                 compression = wheelState.CompressionMetres;
             }
 
+            // Plan 046 Phase C: per-part engine running flag for exhaust plumes.
+            // A part is "running" when it is in the caller's burning set for this frame.
+            var engineRunning = activatedPartIds is not null
+                && activatedPartIds.Contains(p.PartInstanceId);
+
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
-                steering, spin, compression));
+                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId)));
         }
         return render;
     }

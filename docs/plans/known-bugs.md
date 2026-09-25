@@ -515,3 +515,19 @@ Also replaced 6 deprecated `FindObjectOfType`/`FindObjectsOfType` calls and remo
 (`OrbitLineRenderer._planDirtyDuringAsync`, written in three places and never read;
 `ContentRootService._lastInstallPath`, never used at all). The Unity compile harness now reports
 **zero warnings**, down from 8.
+
+### Stage-0 counter ambiguity — [verified]
+
+**Plan 046.** `ResourceInventory.CurrentStage` cannot express "stage 0 has fired." After the last
+Stage press the counter reads 0 whether stage 0 fired or not. Phase A works around this by tracking
+activated part ids explicitly instead of deriving activation from the counter. The counter still
+drives tank staging and the HUD. A proper fix would change the counter semantics (e.g. start at
+`maxIstg + 1`) but that touches tank staging, the HUD, and the 045 split simultaneously.
+
+### Single-propellant thruster limitation — [verified]
+
+**Plan 046.** `ActiveEngines.BuildThruster` reduces all activated engines to a single propellant
+(the highest-ratio propellant from the largest-thrust engine). If engines disagree on propellant
+(e.g. one burns LiquidFuel, another burns MonoPropellant), only the dominant one is modelled.
+The warning is logged but the secondary propellant is ignored. Mixed-propellant support is deferred
+to a future enhancement.

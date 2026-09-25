@@ -110,17 +110,20 @@ public static class EditorSymmetry
             return new[] { primary, RadialOpposite(pivot, primary, hangarUp ?? Vec3.UnitY) };
         }
 
-        var pivotBody = CraftAssembly.AssemblyToBodyPose(pivot);
-        var primaryBody = CraftAssembly.AssemblyToBodyPose(primary);
-        var frame = CylinderFrame(pivotBody, primaryBody.Position);
-        var local = frame.Inverse.Compose(primaryBody);
+        // Mirror also works directly in the assembly frame, like Radial. The stack is the
+        // pivot's own local +Y in ASSEMBLY space (a standing tank's parts run along assembly
+        // Y). The old path first converted to vessel-body space with AssemblyToBodyPose,
+        // but that conjugates the rotation: an identity pivot stays identity, so its
+        // "local +Y" came out as body +Y, which is assembly Z. The ring then turned
+        // about the wrong axis. A 2x copy of a surface part landed below the tank's
+        // centre by twice the primary's height offset instead of level with it
+        // (radial decouplers on a standing tank: +0.65 m and -0.65 m).
+        var frame = CylinderFrame(pivot, primary.Position);
+        var local = frame.Inverse.Compose(primary);
         var localImages = Images(local, method, radialCount);
         var assembly = new Pose[localImages.Count];
         for (var i = 0; i < localImages.Count; i++)
-        {
-            var body = frame.Compose(localImages[i]);
-            assembly[i] = CraftAssembly.BodyToAssemblyPose(body);
-        }
+            assembly[i] = frame.Compose(localImages[i]);
 
         return assembly;
     }

@@ -38,15 +38,16 @@ public class EditorSymmetryTests
     [Fact]
     public void ImagesAbout_mirror_2_is_the_other_side_of_the_visual_cylinder()
     {
-        // Identity tank: mesh stack is body +Y. Assembly (2,0,1) is body (2,-1,0)
-        // (Rx+90: y'=-z) — to the right, a bit along the cylinder. Mirror 2 must
-        // land at body (-2,-1,0): other side, same station along the stack.
+        // Identity tank: its stack is its local +Y in the ASSEMBLY frame (a saved craft's
+        // stacked parts step down assembly Y). Mirror 2 is the antipode in the XZ girth
+        // plane at the same height. An earlier version worked in vessel-body space and
+        // asserted the copy there, which rang about assembly Z and put copies at
+        // different heights. See the regression test below.
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
         var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
-        var body = ToBody(copy);
-        Assert.Equal(-2, body.Position.X, precision: 9);
-        Assert.Equal(-1, body.Position.Y, precision: 9);
-        Assert.Equal(0, body.Position.Z, precision: 9);
+        Assert.Equal(-2, copy.Position.X, precision: 9);
+        Assert.Equal(0, copy.Position.Y, precision: 9);
+        Assert.Equal(-1, copy.Position.Z, precision: 9);
     }
 
     [Fact]
@@ -144,17 +145,17 @@ public class EditorSymmetryTests
     [Fact]
     public void ImagesAbout_radial_2_flips_across_the_tank_midline_keeping_height_and_foreaft()
     {
-        // Body (2,-1,1): right and forward of an identity tank. Radial keeps
-        // height and forward, flips left/right. Mirror 180 around the stack
-        // would also send it to the back.
+        // Assembly (2,1,1): right of, above and in front of an identity tank. Radial keeps
+        // height and fore/aft and flips left/right. Mirror 180 around the stack also
+        // sends it to the back.
         var primary = new Pose(new Vec3(2, 1, 1), Quat.Identity);
-        var radial = ToBody(EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
-        var mirror = ToBody(EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
-        var primaryBody = ToBody(primary);
+        var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
+        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
 
-        Assert.Equal(-primaryBody.Position.X, radial.Position.X, precision: 9);
-        Assert.Equal(primaryBody.Position.Y, radial.Position.Y, precision: 9);
-        Assert.Equal(primaryBody.Position.Z, radial.Position.Z, precision: 9);
+        Assert.Equal(-primary.Position.X, radial.Position.X, precision: 9);
+        Assert.Equal(primary.Position.Y, radial.Position.Y, precision: 9);
+        Assert.Equal(primary.Position.Z, radial.Position.Z, precision: 9);
+        Assert.Equal(primary.Position.Y, mirror.Position.Y, precision: 9);
         Assert.True(System.Math.Abs(mirror.Position.Z - radial.Position.Z) > 1e-6,
             "Radial must keep fore/aft; Mirror 2x around the stack flips it.");
     }
@@ -222,16 +223,36 @@ public class EditorSymmetryTests
         var primary = new Pose(new Vec3(2, 5, 0), Quat.Identity);
         var images = EditorSymmetry.ImagesAbout(primary, parent, EditorSymmetryMethod.Mirror, 3);
         Assert.Equal(3, images.Count);
-        var parentBody = ToBody(parent);
-        var primaryBody = ToBody(primary);
         foreach (var img in images)
         {
-            var b = ToBody(img);
-            Assert.Equal(primaryBody.Position.Y, b.Position.Y, precision: 9);
-            var dx = b.Position.X - parentBody.Position.X;
-            var dz = b.Position.Z - parentBody.Position.Z;
+            // Same height on the stack (assembly Y), same radius in the XZ girth plane.
+            Assert.Equal(primary.Position.Y, img.Position.Y, precision: 9);
+            var dx = img.Position.X - parent.Position.X;
+            var dz = img.Position.Z - parent.Position.Z;
             Assert.Equal(2, System.Math.Sqrt(dx * dx + dz * dz), precision: 9);
         }
+    }
+
+    [Fact]
+    public void ImagesAbout_mirror_2_radial_decouplers_on_a_standing_tank_stay_level()
+    {
+        // Regression, from a saved craft: two radial decouplers surface-attached to a
+        // standing fuelTank_long (centre y = -7.886) in Mirror 2x. The copy was saved at
+        // y = -8.537 with rot (-1,0,0,0) instead of level with the primary at y = -7.235.
+        // That is a 180 degree turn about Z instead of about the stack.
+        var tank = new Pose(new Vec3(0, -7.886, 0), Quat.Identity);
+        var primary = new Pose(new Vec3(0.628, -7.235, 0), new Quat(0, 1, 0, 0));
+
+        var copy = EditorSymmetry.ImagesAbout(primary, tank, EditorSymmetryMethod.Mirror, 2)[1];
+
+        Assert.Equal(-0.628, copy.Position.X, precision: 9);
+        Assert.Equal(-7.235, copy.Position.Y, precision: 9);
+        Assert.Equal(0, copy.Position.Z, precision: 9);
+        // 180 about Y composed onto the primary's 180 about Y: back to identity. The copy
+        // faces outward on its own side, and its up stays up.
+        Assert.Equal(1, copy.Rotation.Rotate(Vec3.UnitY).Y, precision: 9);
+        var localOutward = primary.Rotation.Inverse.Rotate(Vec3.UnitX);   // primary sits on +X
+        Assert.Equal(-1, copy.Rotation.Rotate(localOutward).X, precision: 9);
     }
 
     [Fact]

@@ -160,6 +160,70 @@ public sealed class ResourceInventory
     }
 
     /// <summary>
+    /// Drainable propellant mass restricted to a set of tank indices (plan 046 Phase B).
+    /// Still excludes per-tank <see cref="ResourceFlowMode.NoFlow"/>.
+    /// </summary>
+    public double DrainablePropellantMass(string resourceName, HashSet<int> allowedTankIndices)
+    {
+        if (allowedTankIndices is null || allowedTankIndices.Count == 0)
+            return 0;
+
+        double m = 0;
+        for (var i = 0; i < Tanks.Count; i++)
+        {
+            if (!allowedTankIndices.Contains(i))
+                continue;
+            if (!string.Equals(Tanks[i].Definition.Name, resourceName, StringComparison.Ordinal))
+                continue;
+            if (Tanks[i].FlowMode == ResourceFlowMode.NoFlow)
+                continue;
+            m += Tanks[i].ContentsMass;
+        }
+        return m;
+    }
+
+    /// <summary>
+    /// Drain resource units restricted to a set of tank indices (plan 046 Phase B).
+    /// Tanks are drained in list order among the allowed set. Per-tank NoFlow is still honoured.
+    /// </summary>
+    public (ResourceInventory Inventory, double DrainedUnits) Drain(
+        string resourceName,
+        double resourceUnits,
+        HashSet<int> allowedTankIndices)
+    {
+        if (resourceUnits <= 0 || allowedTankIndices is null || allowedTankIndices.Count == 0)
+            return (this, 0);
+
+        var list = Tanks.ToArray();
+        var remaining = resourceUnits;
+        double totalDrained = 0;
+
+        for (var i = 0; i < list.Length; i++)
+        {
+            if (remaining <= 0)
+                break;
+            if (!allowedTankIndices.Contains(i))
+                continue;
+            if (!string.Equals(list[i].Definition.Name, resourceName, StringComparison.Ordinal))
+                continue;
+            if (list[i].FlowMode == ResourceFlowMode.NoFlow)
+                continue;
+            if (list[i].Amount <= 0)
+                continue;
+
+            var (tank, drained) = list[i].TryDrain(remaining);
+            list[i] = tank;
+            totalDrained += drained;
+            remaining -= drained;
+        }
+
+        if (totalDrained == 0)
+            return (this, 0);
+
+        return (new ResourceInventory(DryMass, list, CurrentStage), totalDrained);
+    }
+
+    /// <summary>
     /// Indices of tanks that may supply <paramref name="resourceName"/> under <paramref name="mode"/>,
     /// in drain priority order.
     /// </summary>

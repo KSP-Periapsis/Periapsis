@@ -505,7 +505,7 @@ public sealed class FlightSession
         IReadOnlyList<BodyRecord> bodies,
         IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
         ResourceInventory inventory,
-        SimpleThruster thruster,
+        SimpleThruster? thruster,
         bool firing,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
@@ -563,7 +563,7 @@ public sealed class FlightSession
         IReadOnlyList<BodyRecord> bodies,
         IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
         ResourceInventory inventory,
-        SimpleThruster thruster,
+        SimpleThruster? thruster,
         double throttle,
         IReadOnlyDictionary<int, Vec3>? bodyVelocitiesInertial = null,
         bool tryRailsHandoffWhenCoasting = true,
@@ -586,10 +586,10 @@ public sealed class FlightSession
         bool stabilityAssist = false,
         IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null,
         Quat? holdAttitude = null,
-        bool isGroundedAndWheeled = false)
+        bool isGroundedAndWheeled = false,
+        IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
         Guard.ThrowIfNull(inventory);
-        Guard.ThrowIfNull(thruster);
         Guard.ThrowIfNull(bodies);
         Guard.ThrowIfNull(bodyPositionsInertial);
         if (deltaTime < 0)
@@ -798,7 +798,7 @@ public sealed class FlightSession
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
-                    gimbalPitch, gimbalYaw, rcsTranslationAccel);
+                    gimbalPitch, gimbalYaw, rcsTranslationAccel, thrusterGroups: thrusterGroups);
 
                 // Capture the separated control torque components (body frame)
                 lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;
@@ -847,7 +847,7 @@ public sealed class FlightSession
             {
                 (phys, inv, lastAExtra) = PoweredPhysics.Step(
                     phys, inv, body.Mu, dt, thruster, firing, atmosphere, aeroProfile, flowMode,
-                    throttle, thrustDirectionOverride, null, body.RotationPeriod);
+                    throttle, thrustDirectionOverride, null, body.RotationPeriod, thrusterGroups: thrusterGroups);
                 // On the flat aero path, we don't have per-part breakdown, so leave forces/torques as zero.
                 lastThrustAccelWorldFrame = Vec3.Zero;
                 lastAeroAccelWorldFrame = Vec3.Zero;
