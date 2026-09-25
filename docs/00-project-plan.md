@@ -387,6 +387,13 @@ false`, `14` §3 and §8 item 2) has not been done.
       - Sim suite 1165/1165.
       - Open: per-resource flow modes (monopropellant engines should feed vessel-wide), and
         activated-engine save round-trip.
+- [x] Rocket performance parity (plan 047): propellant mix + pressure-dependent Isp + editor readout fix.
+      **Implemented**: `SimpleThruster` carries a propellant mix (mass fractions from volume ratios ×
+      resource densities) and vacuum/sea-level Isp endpoints. `PoweredPhysics` drains all propellants
+      in the mix and evaluates thrust at ambient pressure. `ThrustHUD` fixed unit error (e.Mass was
+      tonnes, now converted to kg), shows SL TWR as headline, and both SL/vacuum Δv. Sim suite
+      1172/1172 green. Headless: `launch.craft` burns 58–60 s with both propellants depleted
+      (reference ~58 s). Open: real-atmosphere/drag parity not yet measured.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

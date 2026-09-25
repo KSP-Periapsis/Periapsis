@@ -243,6 +243,9 @@ public sealed class DemoFreePlaySession
     /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
 
+    /// <summary>Resource densities (kg per unit) for propellant mix conversion (plan 047).</summary>
+    private readonly IReadOnlyDictionary<string, double>? _resourceDensities;
+
     /// <summary>Atmosphere lookup by body id (from BodyCatalogue at create time).</summary>
     private readonly IReadOnlyDictionary<int, Periapsis.Sim.Aero.AtmosphereSource>? _atmospheresByBodyId;
 
@@ -360,7 +363,8 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null,
         HashSet<string>? decouplerPartNames = null,
         bool standingOnPadDeck = true,
-        IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null)
+        IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -395,6 +399,7 @@ public sealed class DemoFreePlaySession
         _ecConsumersByPartName = ecConsumersByPartName;
         _decouplerPartNames = decouplerPartNames;
         _partCatalogueByName = partCatalogueByName;
+        _resourceDensities = resourceDensities;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -636,6 +641,27 @@ public sealed class DemoFreePlaySession
     public double ThrustForceNewtons => _thruster?.ThrustForceNewtons ?? 0;
 
     /// <summary>
+    /// Full-throttle thrust (N) at ambient pressure for radius <paramref name="radius"/> from the
+    /// centre of body <paramref name="bodyId"/> (plan 047: fixed mass flow, Isp follows pressure).
+    /// Vacuum thrust when the body has no atmosphere or its model reports no pressure.
+    /// </summary>
+    private double ThrustAtRadiusNewtons(int bodyId, double radius)
+    {
+        if (_thruster is null)
+            return 0;
+        if (_atmospheresByBodyId is null || !_atmospheresByBodyId.TryGetValue(bodyId, out var atm))
+            return _thruster.ThrustForceNewtonsAtPressure(0);
+        return _thruster.ThrustForceNewtonsAtPressure(AmbientPressureAtm(atm, radius));
+    }
+
+    private static double AmbientPressureAtm(Periapsis.Sim.Aero.AtmosphereSource atm, double radius)
+    {
+        const double PaPerAtm = 101325.0;
+        var sample = atm.SampleAltitude(atm.Altitude(radius));
+        return sample.Pressure is double p ? p / PaPerAtm : 0;
+    }
+
+    /// <summary>
     /// True when the activated engines have no drainable propellant remaining in their feed sections (plan 046).
     /// Checks per-section feed, not vessel-wide — an engine may be starved even if other sections have fuel.
     /// The renderer uses this to stop plumes when the engine is starved even though throttle is still commanded.
@@ -656,13 +682,13 @@ public sealed class DemoFreePlaySession
                 if (activated is { Count: > 0 } && asmParts is { Count: > 0 })
                 {
                     var groups = Craft.ActiveEngines.BuildThrusterGroups(
-                        asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv);
+                        asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv, _resourceDensities);
                     if (groups.Count > 0)
                     {
-                        // Starved only if ALL groups have no drainable fuel
+                        // Starved only if ALL groups have no drainable fuel (mix-aware)
                         foreach (var group in groups)
                         {
-                            if (inv.DrainablePropellantMass(_thruster.PropellantName, group.FeedTankIndices) > 0)
+                            if (inv.HasDrainablePropellant(group.Thruster.PropellantMix, group.FeedTankIndices))
                                 return false;
                         }
                         return true;
@@ -670,8 +696,8 @@ public sealed class DemoFreePlaySession
                 }
             }
 
-            // Fallback: no groups (no activated engines or no catalogue) — check vessel-wide
-            return inv.DrainablePropellantMass(_thruster.PropellantName) <= 0;
+            // Fallback: no groups (no activated engines or no catalogue) — check vessel-wide (mix-aware)
+            return !inv.HasDrainablePropellant(_thruster.PropellantMix);
         }
     }
 
@@ -705,7 +731,7 @@ public sealed class DemoFreePlaySession
             if (mass <= 0 || body.EquatorialRadius is not double R || R <= 0)
                 return 0;
             var g = body.Mu / (R * R);
-            return ThrustForceNewtons / (mass * g);
+            return ThrustAtRadiusNewtons(body.Id, R) / (mass * g);
         }
     }
 
@@ -1250,7 +1276,7 @@ public sealed class DemoFreePlaySession
             if (rm > 0 && body.Mu > 0)
             {
                 var g = body.Mu / (rm * rm);
-                var thrust = ThrustForceNewtons * throttle;
+                var thrust = ThrustAtRadiusNewtons(body.Id, rm) * throttle;
                 twr = thrust / (inv.TotalMass * g);
             }
         }
@@ -1296,10 +1322,26 @@ public sealed class DemoFreePlaySession
 
         // Stage info: remaining blocks and current-stage fuel fraction.
         var blockCount = FlightStagingOverview.RemainingStageBlockCount(PrimaryInventory);
-        var propellantName = _thruster?.PropellantName ?? "";
-        var fuelFraction = string.IsNullOrEmpty(propellantName)
-            ? 0.0
-            : FlightStagingOverview.CurrentStageFuelFraction(PrimaryInventory, propellantName);
+        double fuelFraction = 0;
+        if (_thruster is not null && _thruster.PropellantMix.Count > 0 && PrimaryInventory is not null)
+        {
+            // Compute fuel fraction across all propellants in the mix
+            double totalAmount = 0, totalMax = 0;
+            foreach (var entry in _thruster.PropellantMix)
+            {
+                foreach (var t in PrimaryInventory.Tanks)
+                {
+                    if (!string.Equals(t.Definition.Name, entry.Name, StringComparison.Ordinal))
+                        continue;
+                    if (t.FlowMode == ResourceFlowMode.NoFlow)
+                        continue;
+                    totalAmount += t.Amount;
+                    totalMax += t.MaxAmount;
+                }
+            }
+            if (totalMax > 0)
+                fuelFraction = totalAmount / totalMax;
+        }
 
         // Per-stage engine rows (plan 046): one per stage that still has engines on the vessel,
         // with burning state and the fuel in that stage's own feed section.
@@ -1820,7 +1862,8 @@ public sealed class DemoFreePlaySession
             solarPanelsByPartName, batteriesByPartName, ecConsumersByPartName,
             decouplerPartNames,
             standingOnPadDeck: onPadDeck,
-            partCatalogueByName: externalPartCatalogue?.ByName);
+            partCatalogueByName: externalPartCatalogue?.ByName,
+            resourceDensities: externalResourceDensities);
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -1987,7 +2030,7 @@ public sealed class DemoFreePlaySession
 
         if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
             thruster = DemoEngineModule.ToThruster(spec);
-        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, out var stockThruster))
+        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, resourceDensities, out var stockThruster))
             thruster = stockThruster;
 
         if (spawn.Inventory != null)
@@ -3392,7 +3435,7 @@ public sealed class DemoFreePlaySession
             if (activated is { Count: > 0 })
             {
                 thrusterGroups = ActiveEngines.BuildThrusterGroups(
-                    assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory);
+                    assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities);
             }
         }
 
@@ -3860,7 +3903,7 @@ public sealed class DemoFreePlaySession
             return;
         }
 
-        _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName);
+        _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities);
     }
 
     /// <summary>

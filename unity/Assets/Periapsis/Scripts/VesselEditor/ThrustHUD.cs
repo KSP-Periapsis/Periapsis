@@ -68,33 +68,34 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            // Structural (dry) mass from PART definitions
+            // Structural (dry) mass from PART definitions — all in kg
             var dryMassKg = MassFromEntries(_catalogue, entries);
-            
-            var (thrustN, ispS, propResource) = EngineSpecsFromParts(_catalogue, entries, out var thrustSLN);
-            
-            string twrStr = "—";
-            
-            // Propellant mass from RESOURCE declarations in tank parts
-            var propMassKg = ComputePropellantMass();
-            var wetMass = dryMassKg + propMassKg;
 
-            if (thrustN > 0 && wetMass > 0)
+            var (thrustVacN, ispVacS, thrustSLN, ispSLS) = EngineSpecsFromParts(_catalogue, entries);
+
+            string twrStr = "—";
+
+            // Propellant mass from RESOURCE declarations in tank parts — in kg (densities loaded with tonnesPerUnit: 1000)
+            var propMassKg = ComputePropellantMass();
+            var wetMassKg = dryMassKg + propMassKg;
+
+            if (thrustVacN > 0 && wetMassKg > 0)
             {
-                // Vacuum TWR (primary — matches the original game's editor display)
-                var twrVac = thrustN / (wetMass * G0);
-                var twrSL = thrustSLN / (wetMass * G0);
-                twrStr = $"TWR {twrVac:F2}\n{twrSL:F2} SL";
+                // Sea-level TWR as headline (matches reference game's editor display)
+                var twrSL = thrustSLN / (wetMassKg * G0);
+                var twrVac = thrustVacN / (wetMassKg * G0);
+                twrStr = $"TWR {twrSL:F2} SL\n{twrVac:F2} vac";
             }
 
             string dvStr = "Dv —";
-            if (thrustN > 0 && ispS > 0 && propMassKg > 0 && !string.IsNullOrEmpty(propResource))
+            if (thrustVacN > 0 && propMassKg > 0 && wetMassKg > 0)
             {
-                var dryAfterBurn = wetMass - propMassKg;
-                if (dryAfterBurn > 0 && wetMass > 0)
+                var dryAfterBurn = wetMassKg - propMassKg;
+                if (dryAfterBurn > 0)
                 {
-                    var dvVac = ispS * G0 * Mathf.Log((float)(wetMass / dryAfterBurn));
-                    dvStr = $"Dv {(int)dvVac:F0}";
+                    var dvSL = ispSLS * G0 * Mathf.Log((float)(wetMassKg / dryAfterBurn));
+                    var dvVac = ispVacS * G0 * Mathf.Log((float)(wetMassKg / dryAfterBurn));
+                    dvStr = $"Dv {(int)dvSL} SL\n{(int)dvVac} vac";
                 }
             }
 
@@ -161,35 +162,32 @@ namespace Periapsis.UnityIntegration
             double total = 0;
             foreach (var e in entries)
             {
-                double mass = e.Mass ?? 0;
-                PartDefinition? def = null;
-                if (mass <= 0 && catalogue != null && catalogue.ByName.TryGetValue(e.PartName, out var found))
-                    def = found;
-                if (mass <= 0 && def != null)
+                // e.Mass is in tonnes (from the craft file / PART mass); convert to kg.
+                double massKg = (e.Mass ?? 0) * 1000.0;
+                if (massKg <= 0 && catalogue != null && catalogue.ByName.TryGetValue(e.PartName, out var def))
                 {
                     if (def.Mass is double m && m > 0)
-                        mass = m * 1000;
+                        massKg = m * 1000;
                 }
-                if (mass > 0)
-                    total += mass;
+                if (massKg > 0)
+                    total += massKg;
             }
             return total;
         }
 
-        private static (double thrustN, double ispS, string propResource) EngineSpecsFromParts(
-            PartCatalogue catalogue, IReadOnlyList<EditorAssemblyDraftEntry> entries, out double thrustSLN)
+        private static (double thrustVacN, double ispVacS, double thrustSLN, double ispSLS) EngineSpecsFromParts(
+            PartCatalogue catalogue, IReadOnlyList<EditorAssemblyDraftEntry> entries)
         {
             double totalThrustKN = 0;
             double bestVacIsp = 0;
             double bestSLIsp = 0;
-            string propResource = "";
 
             foreach (var e in entries)
             {
                 if (!catalogue.ByName.TryGetValue(e.PartName, out var partDef))
                     continue;
 
-                // ModuleEngines / ModuleEnginesFX — read full spec for proper unit conversion
+                // ModuleEngines / ModuleEnginesFX — read full spec
                 if (DemoEngineModule.TryParseStockEngine(partDef, out var spec))
                 {
                     totalThrustKN += spec.MaxThrustKiloNewtons;
@@ -197,8 +195,6 @@ namespace Periapsis.UnityIntegration
                     var sIsp = spec.SeaLevelIspSeconds;
                     if (vIsp > bestVacIsp) bestVacIsp = vIsp;
                     if (sIsp > bestSLIsp) bestSLIsp = sIsp;
-                    if (string.IsNullOrEmpty(propResource) && spec.Propellants.Count > 0)
-                        propResource = spec.Propellants[0].Name;
                     continue;
                 }
 
@@ -208,16 +204,16 @@ namespace Periapsis.UnityIntegration
                     var thruster = DemoEngineModule.ToThruster(demoSpec);
                     totalThrustKN += thruster.ThrustForceNewtons / 1000.0;
                     if (demoSpec.IspSeconds > bestVacIsp) bestVacIsp = demoSpec.IspSeconds;
-                    propResource = demoSpec.Resource;
+                    if (demoSpec.IspSeconds > bestSLIsp) bestSLIsp = demoSpec.IspSeconds;
                 }
             }
 
-            // Estimate sea-level thrust by scaling vacuum thrust with ISP ratio
-            thrustSLN = totalThrustKN * 1000;
+            var thrustVacN = totalThrustKN * 1000;
+            var thrustSLN = totalThrustKN * 1000;
             if (bestSLIsp > 0 && bestVacIsp > 0)
                 thrustSLN = totalThrustKN * 1000 * (bestSLIsp / bestVacIsp);
 
-            return (totalThrustKN * 1000, bestVacIsp, propResource);
+            return (thrustVacN, bestVacIsp, thrustSLN, bestSLIsp);
         }
 
         private void BuildUI()

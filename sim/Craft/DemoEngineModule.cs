@@ -231,10 +231,25 @@ public static class DemoEngineModule
     /// Try to create a <see cref="SimpleThruster"/> from the first stock engine
     /// (ModuleEngines / ModuleEnginesFX) found walking craft parts in document order.
     /// Uses vacuum ISP and the propellant with the highest ratio from the spec.
+    /// Backward-compatible single-propellant path (no resource densities → no mix).
     /// </summary>
     public static bool TryCreateStockThruster(
         CraftDocument craft,
         PartCatalogue catalogue,
+        out SimpleThruster thruster)
+    {
+        return TryCreateStockThruster(craft, catalogue, resourceDensities: null, out thruster);
+    }
+
+    /// <summary>
+    /// Try to create a <see cref="SimpleThruster"/> from the first stock engine with a proper
+    /// propellant mix (mass fractions from volume ratios × resource densities) and pressure-dependent Isp.
+    /// When <paramref name="resourceDensities"/> is null, falls back to the single-highest-ratio propellant.
+    /// </summary>
+    public static bool TryCreateStockThruster(
+        CraftDocument craft,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
         out SimpleThruster thruster)
     {
         Guard.ThrowIfNull(craft);
@@ -252,29 +267,78 @@ public static class DemoEngineModule
             if (spec.VacuumIspSeconds <= 0)
                 continue;
 
-            // Propellant: highest ratio entry
-            string? propellantName = null;
-            var bestRatio = -1.0;
-            foreach (var p in spec.Propellants)
-            {
-                if (p.Ratio > bestRatio)
-                {
-                    bestRatio = p.Ratio;
-                    propellantName = p.Name;
-                }
-            }
-            if (string.IsNullOrEmpty(propellantName))
-                propellantName = DefaultResource;
-
             var mdot = spec.MaxThrustNewtons / (spec.VacuumIspSeconds * SimpleThruster.StandardGravity);
             if (mdot <= 0)
                 continue;
 
-            thruster = new SimpleThruster(propellantName, spec.VacuumIspSeconds, mdot);
+            var mix = BuildPropellantMix(spec.Propellants, resourceDensities);
+            thruster = new SimpleThruster(
+                mix, spec.VacuumIspSeconds, mdot,
+                vacuumIspSeconds: spec.VacuumIspSeconds,
+                seaLevelIspSeconds: spec.SeaLevelIspSeconds);
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Convert stock PROPELLANT volume ratios to mass fractions using resource densities.
+    /// When densities are unavailable, falls back to the single highest-ratio propellant.
+    /// </summary>
+    public static IReadOnlyList<PropellantMixEntry> BuildPropellantMix(
+        IReadOnlyList<PropellantEntry> propellants,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (propellants is null || propellants.Count == 0)
+            return new[] { new PropellantMixEntry(DefaultResource, 1.0) };
+
+        if (resourceDensities is null || resourceDensities.Count == 0)
+        {
+            string? best = null;
+            var bestRatio = -1.0;
+            foreach (var p in propellants)
+            {
+                if (p.Ratio > bestRatio)
+                {
+                    bestRatio = p.Ratio;
+                    best = p.Name;
+                }
+            }
+            return new[] { new PropellantMixEntry(best ?? DefaultResource, 1.0) };
+        }
+
+        var totalMassRate = 0.0;
+        foreach (var p in propellants)
+        {
+            var density = resourceDensities.TryGetValue(p.Name, out var d) ? d : 0;
+            totalMassRate += p.Ratio * density;
+        }
+
+        if (totalMassRate <= 0)
+        {
+            string? best = null;
+            var bestRatio = -1.0;
+            foreach (var p in propellants)
+            {
+                if (p.Ratio > bestRatio)
+                {
+                    bestRatio = p.Ratio;
+                    best = p.Name;
+                }
+            }
+            return new[] { new PropellantMixEntry(best ?? DefaultResource, 1.0) };
+        }
+
+        var mix = new PropellantMixEntry[propellants.Count];
+        for (var i = 0; i < propellants.Count; i++)
+        {
+            var p = propellants[i];
+            var density = resourceDensities.TryGetValue(p.Name, out var d) ? d : 0;
+            var massFraction = p.Ratio * density / totalMassRate;
+            mix[i] = new PropellantMixEntry(p.Name, massFraction);
+        }
+        return mix;
     }
 
     private static string? FirstOrNull(ConfigNode node, string key)

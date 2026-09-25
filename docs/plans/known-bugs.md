@@ -14,6 +14,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Ascent drag several times too high — [verified]
+
+**Found in 047** (flight-log.csv of `launch.craft`, straight up, full throttle, stock atmosphere).
+Burn time (58.4 s) and thrust vs pressure (168.5 → 208.9 kN) now match the reference; the craft still
+ends at 831 m/s / 20.9 km at flameout vs ~1950 m/s / ~45 km. Drag is ~half the thrust for most of the
+burn: 32 kN at 171 m/s/1.1 km, 117 kN at 334 m/s/5.8 km, ~96 kN at 828 m/s/20.8 km — implied CdA
+≈ 2–4 m² for a 1.25 m stack. A steep rise at ~3 km / ~280 m/s (65 → 117 kN in ~7 s) points at the
+transonic term as well as the base cube area. Candidates: drag-cube area selection, occluded
+(attached) faces not removed, Mach/transonic multiplier. Next plan (048).
+
+
 ### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — [verified]
 
 **Own feature, deliberately deferred out of 039.** 039's subject is rover driving, which works; this

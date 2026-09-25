@@ -1,17 +1,27 @@
+using Periapsis.Sim.Curves;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 
 namespace Periapsis.Sim.Resources;
 
 /// <summary>
-/// Vacuum rocket thruster using propellant mass flow (SI design constants — not stock).
-/// <c>F = I_sp · g0 · ṁ</c> with <c>g0 = 9.80665</c> m/s².
+/// One propellant in a thruster's mix: name + mass fraction (fractions sum to 1).
+/// </summary>
+public readonly record struct PropellantMixEntry(string Name, double MassFraction);
+
+/// <summary>
+/// Rocket thruster using propellant mass flow (SI design constants — not stock).
+/// <c>F = I_sp(p) · g0 · ṁ</c> with <c>g0 = 9.80665</c> m/s².
+/// Supports a propellant mix (multiple resources drained in proportion) and pressure-dependent Isp.
 /// Direction: fixed inertial unit vector, or prograde from current velocity.
 /// </summary>
 public sealed class SimpleThruster
 {
     public const double StandardGravity = 9.80665;
 
+    /// <summary>
+    /// Single-propellant constructor (backward-compatible). Creates a one-entry mix.
+    /// </summary>
     public SimpleThruster(
         string propellantName,
         double specificImpulseSeconds,
@@ -27,7 +37,10 @@ public sealed class SimpleThruster
             throw new ArgumentOutOfRangeException(nameof(propellantMassFlowKgPerSec));
 
         PropellantName = propellantName.Trim();
+        PropellantMix = new[] { new PropellantMixEntry(PropellantName, 1.0) };
         SpecificImpulseSeconds = specificImpulseSeconds;
+        VacuumIspSeconds = specificImpulseSeconds;
+        SeaLevelIspSeconds = specificImpulseSeconds;
         PropellantMassFlowKgPerSec = propellantMassFlowKgPerSec;
         AimRadialOut = aimRadialOut;
         FixedInertialDirection = aimRadialOut ? null : fixedInertialDirection;
@@ -35,7 +48,79 @@ public sealed class SimpleThruster
             throw new ArgumentException("Fixed direction must be non-zero.", nameof(fixedInertialDirection));
     }
 
+    /// <summary>
+    /// Full constructor: propellant mix + pressure-dependent Isp via vacuum/sea-level endpoints.
+    /// Mass flow is fixed; thrust = Isp(p) · g0 · ṁ.
+    /// </summary>
+    public SimpleThruster(
+        IReadOnlyList<PropellantMixEntry> propellantMix,
+        double specificImpulseSeconds,
+        double propellantMassFlowKgPerSec,
+        Vec3? fixedInertialDirection = null,
+        bool aimRadialOut = false,
+        double vacuumIspSeconds = 0,
+        double seaLevelIspSeconds = 0)
+    {
+        if (propellantMix is null || propellantMix.Count == 0)
+            throw new ArgumentException("Propellant mix must have at least one entry.", nameof(propellantMix));
+        if (propellantMassFlowKgPerSec <= 0)
+            throw new ArgumentOutOfRangeException(nameof(propellantMassFlowKgPerSec));
+
+        foreach (var entry in propellantMix)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Name))
+                throw new ArgumentException("Propellant name required in mix.", nameof(propellantMix));
+            if (entry.MassFraction <= 0)
+                throw new ArgumentOutOfRangeException(nameof(propellantMix), "Mass fraction must be positive.");
+        }
+
+        PropellantMix = propellantMix;
+        PropellantName = propellantMix[0].Name;
+        SpecificImpulseSeconds = specificImpulseSeconds;
+        PropellantMassFlowKgPerSec = propellantMassFlowKgPerSec;
+        AimRadialOut = aimRadialOut;
+        FixedInertialDirection = aimRadialOut ? null : fixedInertialDirection;
+        if (fixedInertialDirection is Vec3 d && d.SqrMagnitude == 0 && !aimRadialOut)
+            throw new ArgumentException("Fixed direction must be non-zero.", nameof(fixedInertialDirection));
+
+        VacuumIspSeconds = vacuumIspSeconds > 0 ? vacuumIspSeconds : specificImpulseSeconds;
+        SeaLevelIspSeconds = seaLevelIspSeconds > 0 ? seaLevelIspSeconds : VacuumIspSeconds;
+    }
+
+    /// <summary>
+    /// Full constructor with an atmosphere curve (HermiteCurve keyed by pressure in atm).
+    /// </summary>
+    public SimpleThruster(
+        IReadOnlyList<PropellantMixEntry> propellantMix,
+        double specificImpulseSeconds,
+        double propellantMassFlowKgPerSec,
+        HermiteCurve atmosphereCurve,
+        Vec3? fixedInertialDirection = null,
+        bool aimRadialOut = false)
+        : this(propellantMix, specificImpulseSeconds, propellantMassFlowKgPerSec,
+               fixedInertialDirection, aimRadialOut)
+    {
+        AtmosphereCurve = atmosphereCurve;
+    }
+
+    /// <summary>The propellant mix (name + mass fraction, fractions sum to ~1).</summary>
+    public IReadOnlyList<PropellantMixEntry> PropellantMix { get; }
+
+    /// <summary>First propellant name (backward-compatible single-name access).</summary>
     public string PropellantName { get; }
+
+    /// <summary>Vacuum Isp (s). Used when pressure = 0 or no atmosphere.</summary>
+    public double VacuumIspSeconds { get; }
+
+    /// <summary>Sea-level Isp (s). Used when pressure = 1 atm.</summary>
+    public double SeaLevelIspSeconds { get; }
+
+    /// <summary>
+    /// Full atmosphere curve (keyed by pressure in atm), when available.
+    /// When null, Isp is interpolated linearly between sea-level and vacuum endpoints.
+    /// </summary>
+    public HermiteCurve? AtmosphereCurve { get; }
+
     public double SpecificImpulseSeconds { get; }
     public double PropellantMassFlowKgPerSec { get; }
 
@@ -43,11 +128,34 @@ public sealed class SimpleThruster
     public Vec3? FixedInertialDirection { get; }
 
     /// <summary>
-    /// When true, thrust along body-relative radial-out (<c>r̂</c>) — free-play surface loft / “up”.
+    /// When true, thrust along body-relative radial-out (<c>r̂</c>) — free-play surface loft / "up".
     /// </summary>
     public bool AimRadialOut { get; }
 
-    /// <summary>Thrust force (N) while flowing at the configured mass rate.</summary>
+    /// <summary>
+    /// Evaluate Isp at the given ambient pressure (atm). Uses the atmosphere curve when available,
+    /// otherwise linear interpolation between sea-level (p=1) and vacuum (p=0) endpoints.
+    /// </summary>
+    public double IspAtPressure(double pressureAtm)
+    {
+        if (AtmosphereCurve is { } curve)
+            return curve.Evaluate(pressureAtm);
+
+        if (pressureAtm <= 0)
+            return VacuumIspSeconds;
+        if (pressureAtm >= 1.0)
+            return SeaLevelIspSeconds;
+        return VacuumIspSeconds + (SeaLevelIspSeconds - VacuumIspSeconds) * pressureAtm;
+    }
+
+    /// <summary>
+    /// Thrust force (N) at the given ambient pressure (atm).
+    /// <c>F = Isp(p) · g0 · ṁ</c>. Mass flow is fixed; thrust varies with pressure.
+    /// </summary>
+    public double ThrustForceNewtonsAtPressure(double pressureAtm)
+        => IspAtPressure(pressureAtm) * StandardGravity * PropellantMassFlowKgPerSec;
+
+    /// <summary>Thrust force (N) at vacuum (p=0). Backward-compatible.</summary>
     public double ThrustForceNewtons => SpecificImpulseSeconds * StandardGravity * PropellantMassFlowKgPerSec;
 
     /// <summary>

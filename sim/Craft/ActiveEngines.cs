@@ -25,10 +25,12 @@ public static class ActiveEngines
     /// <param name="parts">Assembly parts for the vessel.</param>
     /// <param name="activatedPartIds">Set of activated part instance ids.</param>
     /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
+    /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     public static SimpleThruster? BuildThruster(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
-        IReadOnlyDictionary<string, PartDefinition> partCatalogue)
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         if (parts is null || parts.Count == 0)
             return null;
@@ -39,6 +41,10 @@ public static class ActiveEngines
 
         var totalThrustN = 0.0;
         var totalMassFlow = 0.0;
+        IReadOnlyList<PropellantMixEntry>? bestMix = null;
+        var bestMixThrust = 0.0;
+        // ṁ-weighted Isp sums: fixed-flow engines combine as Σ(Isp·ṁ)/Σṁ at any pressure.
+        double vacIspFlowSum = 0, slIspFlowSum = 0;
         string? bestPropellant = null;
         var bestPropellantThrust = 0.0;
 
@@ -65,8 +71,15 @@ public static class ActiveEngines
 
                 totalThrustN += thrustN;
                 totalMassFlow += mdot;
+                vacIspFlowSum += stockSpec.VacuumIspSeconds * mdot;
+                slIspFlowSum += stockSpec.SeaLevelIspSeconds * mdot;
 
-                // Track propellant from the largest-thrust engine
+                if (thrustN > bestMixThrust)
+                {
+                    bestMixThrust = thrustN;
+                    bestMix = DemoEngineModule.BuildPropellantMix(stockSpec.Propellants, resourceDensities);
+                }
+
                 if (thrustN > bestPropellantThrust)
                 {
                     bestPropellantThrust = thrustN;
@@ -82,6 +95,8 @@ public static class ActiveEngines
 
                 totalThrustN += thrustN;
                 totalMassFlow += demoSpec.MassFlowKgPerSec;
+                vacIspFlowSum += demoSpec.IspSeconds * demoSpec.MassFlowKgPerSec;
+                slIspFlowSum += demoSpec.IspSeconds * demoSpec.MassFlowKgPerSec;
 
                 if (thrustN > bestPropellantThrust)
                 {
@@ -93,6 +108,16 @@ public static class ActiveEngines
 
         if (totalThrustN <= 0 || totalMassFlow <= 0)
             return null;
+
+        if (bestMix is not null && bestMix.Count > 0)
+        {
+            return new SimpleThruster(
+                bestMix,
+                specificImpulseSeconds: totalThrustN / (totalMassFlow * SimpleThruster.StandardGravity),
+                propellantMassFlowKgPerSec: totalMassFlow,
+                vacuumIspSeconds: vacIspFlowSum / totalMassFlow,
+                seaLevelIspSeconds: slIspFlowSum / totalMassFlow);
+        }
 
         var propellant = bestPropellant ?? DemoEngineModule.DefaultResource;
         return new SimpleThruster(propellant,
@@ -246,12 +271,14 @@ public static class ActiveEngines
     /// <param name="partCatalogue">Part definitions keyed by part name.</param>
     /// <param name="decouplerPartNames">Part names that are decouplers (edges to cut).</param>
     /// <param name="inventory">Resource inventory (to map tank OwnerPartInstanceId → tank index).</param>
+    /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     public static IReadOnlyList<ThrusterGroup> BuildThrusterGroups(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         HashSet<string>? decouplerPartNames,
-        ResourceInventory? inventory)
+        ResourceInventory? inventory,
+        IReadOnlyDictionary<string, double>? resourceDensities = null)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();
@@ -312,7 +339,7 @@ public static class ActiveEngines
             foreach (var idx in engineIndices)
                 sectionActivated.Add(parts[idx].PartInstanceId);
 
-            var thruster = BuildThruster(parts, sectionActivated, partCatalogue);
+            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities);
             if (thruster is null)
                 continue;
 
@@ -342,6 +369,8 @@ public static class ActiveEngines
     /// <summary>
     /// Groups from <see cref="BuildThrusterGroups"/> that still have drainable propellant in their
     /// own feed tanks. A dry section drops out; the others keep burning (plan 046 Phase B).
+    /// Checks the full propellant mix — a group is live only while every propellant in its mix
+    /// still has drainable mass in its feed tanks.
     /// </summary>
     public static IReadOnlyList<ThrusterGroup> LiveGroups(
         IReadOnlyList<ThrusterGroup> groups,
@@ -350,7 +379,7 @@ public static class ActiveEngines
         var live = new List<ThrusterGroup>(groups.Count);
         foreach (var g in groups)
         {
-            if (inventory.DrainablePropellantMass(g.Thruster.PropellantName, g.FeedTankIndices) > 0)
+            if (inventory.HasDrainablePropellant(g.Thruster.PropellantMix, g.FeedTankIndices))
                 live.Add(g);
         }
         return live;
@@ -405,17 +434,18 @@ public static class ActiveEngines
             if (inventory is not null && groups.Count > 0)
             {
                 var feed = new HashSet<int>();
-                string? propellant = null;
+                var mixNames = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var g in groups)
                 {
                     feed.UnionWith(g.FeedTankIndices);
-                    propellant ??= g.Thruster.PropellantName;
+                    foreach (var entry in g.Thruster.PropellantMix)
+                        mixNames.Add(entry.Name);
                 }
                 double amount = 0, max = 0;
                 foreach (var i in feed)
                 {
                     var t = inventory.Tanks[i];
-                    if (!string.Equals(t.Definition.Name, propellant, StringComparison.Ordinal))
+                    if (!mixNames.Contains(t.Definition.Name))
                         continue;
                     amount += t.Amount;
                     max += t.MaxAmount;

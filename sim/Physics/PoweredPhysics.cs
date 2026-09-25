@@ -276,16 +276,6 @@ public static class PoweredPhysics
         double? rotationPeriodSeconds = null,
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
-        var tankIdx = inventory.IndexOf(thruster.PropellantName);
-        if (tankIdx < 0)
-            throw new InvalidOperationException($"No tank for propellant '{thruster.PropellantName}'.");
-
-        // Density from first matching tank (multi-tank same resource assumes shared density).
-        var density = inventory.Tanks[tankIdx].Definition.Density;
-        if (density <= 0)
-            throw new InvalidOperationException(
-                $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
-
         // Per-group feed (plan 046 Phase B): drain restricted to each group's tanks. Dry groups
         // drop out first, so one empty section cannot stall the engines of another.
         if (thrusterGroups is { Count: > 0 })
@@ -300,12 +290,12 @@ public static class PoweredPhysics
             thruster = CombineGroups(thrusterGroups);
             return StepWithThrusterGroups(
                 state, inventory, mu, deltaTime, thruster, atmosphere, aeroProfile,
-                throttle, thrustDirectionOverride, rotationPeriodSeconds, density, thrusterGroups);
+                throttle, thrustDirectionOverride, rotationPeriodSeconds, thrusterGroups);
         }
 
-        // Drainable only (skips NoFlow tanks; respects vessel flowMode).
-        var propMassAvailable = inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
-        if (propMassAvailable <= 0)
+        // Mix-aware burn time (whichever propellant in the mix runs out first).
+        var burnTimeAvailable = inventory.MixBurnTimeAvailable(thruster.PropellantMix, throttle > 0 ? thruster.PropellantMassFlowKgPerSec * throttle : thruster.PropellantMassFlowKgPerSec, flowMode);
+        if (burnTimeAvailable <= 0)
         {
             var mass = inventory.TotalMass;
             var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
@@ -314,21 +304,23 @@ public static class PoweredPhysics
         }
 
         var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
-        var tFireMax = propMassAvailable / mDot;
-        var tFire = System.Math.Min(deltaTime, tFireMax);
+        var tFire = System.Math.Min(deltaTime, burnTimeAvailable);
+
+        // Pressure-dependent thrust
+        var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
+        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
 
         var mass0 = inventory.TotalMass;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
-        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aThrust = direction * (thrustN / mass0);
         var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
         // Burn segment
         var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
-        // Drain propellant mass → resource units under flowMode
+        // Drain the propellant mix
         var propMassBurned = mDot * tFire;
-        var unitsBurned = propMassBurned / density;
-        var (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
+        var invAfter = inventory.DrainMix(thruster.PropellantMix, propMassBurned, flowMode);
 
         afterBurn = afterBurn with { Mass = invAfter.TotalMass };
 
@@ -345,6 +337,20 @@ public static class PoweredPhysics
         return (afterCoast, invAfter, aCoast);
     }
 
+    /// <summary>
+    /// Sample ambient pressure in atmospheres at the given position. Returns 0 when no atmosphere
+    /// or when the atmosphere model doesn't report pressure (synthetic exponential).
+    /// </summary>
+    private static double SamplePressureAtm(Vec3 position, AtmosphereSource? atmosphere)
+    {
+        if (atmosphere is null)
+            return 0;
+        const double PaPerAtm = 101325.0;
+        var altitude = atmosphere.Value.Altitude(position.Magnitude);
+        var sample = atmosphere.Value.SampleAltitude(altitude);
+        return sample.Pressure.HasValue ? sample.Pressure.Value / PaPerAtm : 0;
+    }
+
     /// <summary>Sum of the groups' thrust and mass flow as one thruster (plan 046).</summary>
     private static SimpleThruster CombineGroups(IReadOnlyList<ActiveEngines.ThrusterGroup> groups)
     {
@@ -354,8 +360,17 @@ public static class PoweredPhysics
             thrust += g.Thruster.ThrustForceNewtons;
             mdot += g.Thruster.PropellantMassFlowKgPerSec;
         }
-        return new SimpleThruster(groups[0].Thruster.PropellantName,
-            thrust / (mdot * SimpleThruster.StandardGravity), mdot);
+        // ṁ-weighted Isp endpoints, so Isp(p)·g0·ṁ of the combination equals the groups' sum.
+        // The mix is only used for display/availability here; each group drains its own mix.
+        double vacFlow = 0, slFlow = 0;
+        foreach (var g in groups)
+        {
+            vacFlow += g.Thruster.VacuumIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
+            slFlow += g.Thruster.SeaLevelIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
+        }
+        return new SimpleThruster(groups[0].Thruster.PropellantMix,
+            thrust / (mdot * SimpleThruster.StandardGravity), mdot,
+            vacuumIspSeconds: vacFlow / mdot, seaLevelIspSeconds: slFlow / mdot);
     }
 
     /// <summary>
@@ -374,18 +389,17 @@ public static class PoweredPhysics
         double throttle,
         Vec3? thrustDirectionOverride,
         double? rotationPeriodSeconds,
-        double density,
         IReadOnlyList<ActiveEngines.ThrusterGroup> thrusterGroups)
     {
-        // t_fire = the minimum over the (all live, see caller) groups.
+        // t_fire = the minimum over the (all live, see caller) groups using mix-aware burn time.
         var tFire = deltaTime;
         foreach (var group in thrusterGroups)
         {
-            var groupDrainable = inventory.DrainablePropellantMass(thruster.PropellantName, group.FeedTankIndices);
             var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
             if (groupMdot > 0)
             {
-                var groupTFire = groupDrainable / groupMdot;
+                var groupTFire = inventory.MixBurnTimeAvailable(
+                    group.Thruster.PropellantMix, groupMdot, group.FeedTankIndices);
                 tFire = System.Math.Min(tFire, groupTFire);
             }
         }
@@ -399,23 +413,26 @@ public static class PoweredPhysics
             return (coast, inventory, aEmpty);
         }
 
+        // Pressure-dependent thrust
+        var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
+        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+
         var mass0 = inventory.TotalMass;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
-        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aThrust = direction * (thrustN / mass0);
         var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
         // Burn segment
         var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
-        // Drain per-group
+        // Drain per-group using the mix
         var inv = inventory;
         foreach (var group in thrusterGroups)
         {
             var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
             var groupMassBurned = groupMdot * tFire;
-            var groupUnitsBurned = groupMassBurned / density;
-            if (groupUnitsBurned > 0)
-                (inv, _) = inv.Drain(thruster.PropellantName, groupUnitsBurned, group.FeedTankIndices);
+            if (groupMassBurned > 0)
+                inv = inv.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
         }
 
         afterBurn = afterBurn with { Mass = inv.TotalMass };
@@ -461,15 +478,6 @@ public static class PoweredPhysics
         Vec3 extraWorldAcceleration = default,
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
     {
-        var tankIdx = inventory.IndexOf(thruster.PropellantName);
-        if (tankIdx < 0)
-            throw new InvalidOperationException($"No tank for propellant '{thruster.PropellantName}'.");
-
-        var density = inventory.Tanks[tankIdx].Definition.Density;
-        if (density <= 0)
-            throw new InvalidOperationException(
-                $"Thruster propellant '{thruster.PropellantName}' has density ≤ 0; cannot convert mass flow to resource units.");
-
         // Per-group feed (plan 046 Phase B): drop dry groups and fly on the live ones' combined
         // thrust. An empty live list means every section is dry, so propMassAvailable is 0: coast.
         if (thrusterGroups is { Count: > 0 })
@@ -478,10 +486,12 @@ public static class PoweredPhysics
             if (thrusterGroups.Count > 0)
                 thruster = CombineGroups(thrusterGroups);
         }
-        var propMassAvailable = thrusterGroups is not null
-            ? thrusterGroups.Sum(g => inventory.DrainablePropellantMass(thruster.PropellantName, g.FeedTankIndices))
-            : inventory.DrainablePropellantMass(thruster.PropellantName, flowMode);
-        if (propMassAvailable <= 0)
+
+        // Mix-aware propellant availability check
+        var hasPropellant = thrusterGroups is not null
+            ? thrusterGroups.Any(g => inventory.HasDrainablePropellant(g.Thruster.PropellantMix, g.FeedTankIndices))
+            : inventory.HasDrainablePropellant(thruster.PropellantMix, flowMode);
+        if (!hasPropellant)
         {
             var mass = inventory.TotalMass;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
@@ -499,26 +509,33 @@ public static class PoweredPhysics
         double tFire;
         if (thrusterGroups is not null)
         {
-            // Per-group t_fire: minimum across groups
+            // Per-group t_fire: minimum across groups using mix-aware burn time
             tFire = deltaTime;
             foreach (var group in thrusterGroups)
             {
-                var groupDrainable = inventory.DrainablePropellantMass(thruster.PropellantName, group.FeedTankIndices);
                 var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
                 if (groupMdot > 0)
-                    tFire = System.Math.Min(tFire, groupDrainable / groupMdot);
+                {
+                    var groupTFire = inventory.MixBurnTimeAvailable(
+                        group.Thruster.PropellantMix, groupMdot, group.FeedTankIndices);
+                    tFire = System.Math.Min(tFire, groupTFire);
+                }
             }
             tFire = System.Math.Min(tFire, deltaTime);
         }
         else
         {
-            var tFireMax = propMassAvailable / mDot;
-            tFire = System.Math.Min(deltaTime, tFireMax);
+            var burnTimeAvailable = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mDot, flowMode);
+            tFire = System.Math.Min(deltaTime, burnTimeAvailable);
         }
+
+        // Pressure-dependent thrust
+        var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
+        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
 
         var mass0 = inventory.TotalMass;
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
-        var aThrust = direction * (thruster.ThrustForceNewtons * throttle / mass0);
+        var aThrust = direction * (thrustN / mass0);
         var aApplied = aThrust + extraWorldAcceleration;
         var (thrustBurn, aeroBurn) = SplitExtraVesselAero(
             state.Position, state.Velocity, mass0, aApplied, attitude, atmosphere,
@@ -531,7 +548,7 @@ public static class PoweredPhysics
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName);
 
-        // Drain: per-group when groups available, otherwise vessel-wide
+        // Drain: per-group when groups available, otherwise vessel-wide — using the mix
         ResourceInventory invAfter;
         if (thrusterGroups is not null)
         {
@@ -540,16 +557,14 @@ public static class PoweredPhysics
             {
                 var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
                 var groupMassBurned = groupMdot * tFire;
-                var groupUnitsBurned = groupMassBurned / density;
-                if (groupUnitsBurned > 0)
-                    (invAfter, _) = invAfter.Drain(thruster.PropellantName, groupUnitsBurned, group.FeedTankIndices);
+                if (groupMassBurned > 0)
+                    invAfter = invAfter.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
             }
         }
         else
         {
             var propMassBurned = mDot * tFire;
-            var unitsBurned = propMassBurned / density;
-            (invAfter, _) = inventory.Drain(thruster.PropellantName, unitsBurned, flowMode);
+            invAfter = inventory.DrainMix(thruster.PropellantMix, propMassBurned, flowMode);
         }
 
         afterBurnState = afterBurnState with { Mass = invAfter.TotalMass };

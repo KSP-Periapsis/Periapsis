@@ -224,6 +224,153 @@ public sealed class ResourceInventory
     }
 
     /// <summary>
+    /// Burn time (seconds) available for a thruster's propellant mix at the given total mass flow.
+    /// Returns the minimum over all propellants: whichever runs out first starves the engine.
+    /// Each propellant's available time = drainable mass / (ṁ · mass fraction).
+    /// </summary>
+    public double MixBurnTimeAvailable(
+        IReadOnlyList<PropellantMixEntry> mix,
+        double totalMassFlowKgPerSec,
+        ResourceFlowMode mode = ResourceFlowMode.AllVessel)
+    {
+        if (mix is null || mix.Count == 0 || totalMassFlowKgPerSec <= 0)
+            return 0;
+
+        var tMin = double.PositiveInfinity;
+        foreach (var entry in mix)
+        {
+            var drainable = DrainablePropellantMass(entry.Name, mode);
+            var mdot = totalMassFlowKgPerSec * entry.MassFraction;
+            if (mdot <= 0)
+                return 0;
+            var t = drainable / mdot;
+            if (t < tMin)
+                tMin = t;
+        }
+        return tMin == double.PositiveInfinity ? 0 : tMin;
+    }
+
+    /// <summary>
+    /// Burn time restricted to a set of tank indices (plan 046 Phase B feed sections).
+    /// </summary>
+    public double MixBurnTimeAvailable(
+        IReadOnlyList<PropellantMixEntry> mix,
+        double totalMassFlowKgPerSec,
+        HashSet<int> allowedTankIndices)
+    {
+        if (mix is null || mix.Count == 0 || totalMassFlowKgPerSec <= 0)
+            return 0;
+
+        var tMin = double.PositiveInfinity;
+        foreach (var entry in mix)
+        {
+            var drainable = DrainablePropellantMass(entry.Name, allowedTankIndices);
+            var mdot = totalMassFlowKgPerSec * entry.MassFraction;
+            if (mdot <= 0)
+                return 0;
+            var t = drainable / mdot;
+            if (t < tMin)
+                tMin = t;
+        }
+        return tMin == double.PositiveInfinity ? 0 : tMin;
+    }
+
+    /// <summary>
+    /// Drain all propellants in a mix proportionally. Each propellant gets
+    /// <c>totalMassBurned · massFraction / density</c> units drained.
+    /// Returns the new inventory.
+    /// </summary>
+    public ResourceInventory DrainMix(
+        IReadOnlyList<PropellantMixEntry> mix,
+        double totalMassBurnedKg,
+        ResourceFlowMode mode = ResourceFlowMode.AllVessel)
+    {
+        if (mix is null || mix.Count == 0 || totalMassBurnedKg <= 0)
+            return this;
+
+        var inv = this;
+        foreach (var entry in mix)
+        {
+            var massBurned = totalMassBurnedKg * entry.MassFraction;
+            if (massBurned <= 0)
+                continue;
+            var tankIdx = inv.IndexOf(entry.Name);
+            if (tankIdx < 0)
+                continue;
+            var density = inv.Tanks[tankIdx].Definition.Density;
+            if (density <= 0)
+                continue;
+            var units = massBurned / density;
+            (inv, _) = inv.Drain(entry.Name, units, mode);
+        }
+        return inv;
+    }
+
+    /// <summary>
+    /// Drain mix restricted to a set of tank indices (plan 046 Phase B).
+    /// </summary>
+    public ResourceInventory DrainMix(
+        IReadOnlyList<PropellantMixEntry> mix,
+        double totalMassBurnedKg,
+        HashSet<int> allowedTankIndices)
+    {
+        if (mix is null || mix.Count == 0 || totalMassBurnedKg <= 0)
+            return this;
+
+        var inv = this;
+        foreach (var entry in mix)
+        {
+            var massBurned = totalMassBurnedKg * entry.MassFraction;
+            if (massBurned <= 0)
+                continue;
+            var tankIdx = inv.IndexOf(entry.Name);
+            if (tankIdx < 0)
+                continue;
+            var density = inv.Tanks[tankIdx].Definition.Density;
+            if (density <= 0)
+                continue;
+            var units = massBurned / density;
+            (inv, _) = inv.Drain(entry.Name, units, allowedTankIndices);
+        }
+        return inv;
+    }
+
+    /// <summary>
+    /// Whether every propellant in the mix still has drainable mass (vessel-wide). One empty
+    /// propellant starves the engine, so a partly-drained mix is not "drainable".
+    /// </summary>
+    public bool HasDrainablePropellant(
+        IReadOnlyList<PropellantMixEntry> mix,
+        ResourceFlowMode mode = ResourceFlowMode.AllVessel)
+    {
+        if (mix is null || mix.Count == 0)
+            return false;
+        foreach (var entry in mix)
+        {
+            if (DrainablePropellantMass(entry.Name, mode) <= 0)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Whether every propellant in the mix still has drainable mass in the given tank indices.
+    /// </summary>
+    public bool HasDrainablePropellant(
+        IReadOnlyList<PropellantMixEntry> mix,
+        HashSet<int> allowedTankIndices)
+    {
+        if (mix is null || mix.Count == 0)
+            return false;
+        foreach (var entry in mix)
+        {
+            if (DrainablePropellantMass(entry.Name, allowedTankIndices) <= 0)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Indices of tanks that may supply <paramref name="resourceName"/> under <paramref name="mode"/>,
     /// in drain priority order.
     /// </summary>

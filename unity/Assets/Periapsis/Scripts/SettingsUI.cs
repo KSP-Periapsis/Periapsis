@@ -15,6 +15,12 @@ namespace Periapsis.UnityIntegration
     {
         private bool _isVisible;
 
+        /// <summary>
+        /// True while the pause menu is open. <see cref="DemoFreePlayHost"/> stops stepping the sim
+        /// (and ignores flight input) while this holds, so the HUD holds still for reading.
+        /// </summary>
+        public static bool IsPaused { get; private set; }
+
         // UI references
         private GameObject _panel;
         private Button _returnHubButton;
@@ -73,9 +79,17 @@ namespace Periapsis.UnityIntegration
         public void Toggle()
         {
             _isVisible = !_isVisible;
+            IsPaused = _isVisible;
             _panel.SetActive(_isVisible);
             if (_isVisible)
                 RefreshFromSettings();
+        }
+
+        void OnDestroy()
+        {
+            // Scene exits from the menu destroy this component while open; never leave the next
+            // scene's sim frozen.
+            IsPaused = false;
         }
 
         private void BuildUI()

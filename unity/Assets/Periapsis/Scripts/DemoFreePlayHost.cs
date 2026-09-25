@@ -798,17 +798,22 @@ namespace Periapsis.UnityIntegration
             var prevBodies = SnapshotBodyPositions(Session);
             var prevVessels = SnapshotVesselInertial(Session);
 
-            HandleWarpKeys();
-            ApplyFlightInput(solarCam);
+            // Pause menu open (Esc): no input, no step. The rest of the frame still runs with a
+            // zero step, so the scene and HUD keep rendering the paused state.
+            if (!SettingsUI.IsPaused)
+            {
+                HandleWarpKeys();
+                ApplyFlightInput(solarCam);
 
-            // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
-            try
-            {
-                Session.Step(Time.deltaTime * timeScale, timeScale);
-            }
-            catch (System.ArgumentOutOfRangeException ex)
-            {
-                Debug.LogWarning("[Periapsis] Session.Step skipped this frame: " + ex.Message);
+                // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
+                try
+                {
+                    Session.Step(Time.deltaTime * timeScale, timeScale);
+                }
+                catch (System.ArgumentOutOfRangeException ex)
+                {
+                    Debug.LogWarning("[Periapsis] Session.Step skipped this frame: " + ex.Message);
+                }
             }
 
             // Plan 042b Block 2: measure facility contacts against the pose the step just produced,
@@ -820,7 +825,7 @@ namespace Periapsis.UnityIntegration
             // ordering that lives in the call site can be read; one that lives in Unity's execution
             // model cannot. 042 relied on the implicit version and the surface hold overwrote every
             // correction.
-            if (_collisionProbe != null)
+            if (_collisionProbe != null && !SettingsUI.IsPaused)
                 _collisionProbe.MeasureAndReport();
 
             var stepDt = Session.UniversalTime - prevUt;

@@ -55,8 +55,9 @@ public static class BurnEstimate
         if (ve <= 0)
             return new BurnEstimateResult(0, 0, false);
 
-        // Active-stage Δv capacity: vₑ · ln(m₀ / (m₀ − m_prop)).
-        var mProp = inventory.DrainablePropellantMass(thruster.PropellantName);
+        // Active-stage Δv capacity: use mix-aware burn time to find total propellant mass.
+        var burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot);
+        var mProp = burnTime * mdot;
         var mDry = m0 - mProp;
         double dvMax;
         if (mDry > 0 && mProp > 0)

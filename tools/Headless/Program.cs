@@ -1435,31 +1435,63 @@ public sealed class HeadlessSession
         if (resourcesPath is not null && resourcesResolved is null)
             throw new FileNotFoundException($"Resources file not found: {Path.GetFullPath(resourcesPath)}");
 
-        IReadOnlyDictionary<string, double>? densities = null;
+        // Block 1 (plan 047): when --craft is given without --parts, load parts and resource
+        // densities from the install root (GameData *.cfg files for part definitions + RESOURCE_DEFINITIONs).
+        IReadOnlyDictionary<string, double>? installDensities = null;
+        PartCatalogue? installCatalogue = null;
+        if (craftResolved is not null && partsResolved is null && !string.IsNullOrWhiteSpace(attitudeInstallRoot))
+        {
+            var gameDataPath = Path.Combine(attitudeInstallRoot, "GameData");
+            if (Directory.Exists(gameDataPath))
+            {
+                var catalogueResult = PartCatalogue.FromDirectory(gameDataPath);
+                if (catalogueResult.Catalogue.Parts.Count > 0)
+                {
+                    // Stock KSP part masses are in tonnes; sim uses kg. Convert.
+                    var convertedParts = new List<PartDefinition>(catalogueResult.Catalogue.Parts.Count);
+                    foreach (var p in catalogueResult.Catalogue.Parts)
+                    {
+                        var massKg = p.Mass.HasValue ? p.Mass.Value * 1000.0 : (double?)null;
+                        convertedParts.Add(new PartDefinition(p.Name, massKg, p.Title, p.Category, p.AttachRules, p.SourceNode));
+                    }
+                    installCatalogue = new PartCatalogue(convertedParts);
+                    Console.Error.WriteLine($"parts: {installCatalogue.Parts.Count} parts from {gameDataPath} (masses converted t→kg)");
+                }
+
+                installDensities = ResourceDefinitionConfig.DensitiesFromDirectory(gameDataPath, tonnesPerUnit: 1000.0);
+                Console.Error.WriteLine($"resources: {installDensities.Count} densities from {gameDataPath}");
+            }
+        }
+
+        IReadOnlyDictionary<string, double>? densities2 = null;
         if (resourcesResolved is not null)
         {
             var defs = ResourceDefinitionConfig.ParseAll(File.ReadAllText(resourcesResolved));
-            densities = CraftResourceBuilder.DensityMap(defs);
+            densities2 = CraftResourceBuilder.DensityMap(defs);
             resourcesSource = resourcesResolved;
         }
+        // Prefer explicit --resources densities; fall back to install GameData densities.
+        var effectiveDensities = densities2 ?? installDensities;
 
-        if (craftResolved is not null && partsResolved is not null)
+        if (craftResolved is not null && (partsResolved is not null || installCatalogue is not null))
         {
             var craft = CraftDocument.Parse(File.ReadAllText(craftResolved));
-            var parts = PartCatalogue.FromText(File.ReadAllText(partsResolved));
+            var parts = partsResolved is not null
+                ? PartCatalogue.FromText(File.ReadAllText(partsResolved))
+                : installCatalogue!;
             CraftSpawnResult spawn;
             if (surfaceSpawn)
             {
                 spawn = CraftSpawn.ToSurface(
                     craft, parts, body, universalTime: 0,
                     padClearanceMetres: CraftSpawn.DefaultPadClearanceMetres,
-                    useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
+                    useAssemblyCom: true, resourceDensities: effectiveDensities, currentStage: currentStage);
             }
             else
             {
                 spawn = CraftSpawn.ToCircularOrbit(
                     craft, parts, body, altitudeAboveSurface, universalTime: 0,
-                    useAssemblyCom: true, resourceDensities: densities, currentStage: currentStage);
+                    useAssemblyCom: true, resourceDensities: effectiveDensities, currentStage: currentStage);
             }
 
             craftSource = craftResolved;
@@ -1473,7 +1505,21 @@ public sealed class HeadlessSession
 
             if (physicsMode)
             {
-                if (DemoEngineModule.TryFindFirst(craft, parts, out var engineSpec))
+                // Try stock engine first (with resource densities for proper mix), then demo.engine
+                if (DemoEngineModule.TryCreateStockThruster(craft, parts, effectiveDensities, out var stockThruster))
+                {
+                    if (surfaceSpawn)
+                        stockThruster = new SimpleThruster(
+                            stockThruster.PropellantMix, stockThruster.SpecificImpulseSeconds,
+                            stockThruster.PropellantMassFlowKgPerSec,
+                            fixedInertialDirection: null,
+                            aimRadialOut: true,
+                            vacuumIspSeconds: stockThruster.VacuumIspSeconds,
+                            seaLevelIspSeconds: stockThruster.SeaLevelIspSeconds);
+                    thruster = stockThruster;
+                    thrusterFromModule = true;
+                }
+                else if (DemoEngineModule.TryFindFirst(craft, parts, out var engineSpec))
                 {
                     thruster = new SimpleThruster(
                         engineSpec.Resource,
@@ -1523,7 +1569,7 @@ public sealed class HeadlessSession
                     // Assembly-frame CoM rebase (Block 1's rule: must run on raw assembly-frame data),
                     // then AssemblyToBodyPose per part — the same order PhysicsIntegrator.StepWithAttitude's
                     // remarks require of bodyFrameParts (not the reverse).
-                    var assembly = CraftAssembly.Build(craft, parts, densities);
+                    var assembly = CraftAssembly.Build(craft, parts, effectiveDensities);
                     momentOfInertia = MomentOfInertia.Compute(assembly.Parts, assembly.CentreOfMass);
                     var comRelative = CraftAssembly.RebaseToCentreOfMass(assembly.Parts, assembly.CentreOfMass);
                     var bodyParts = new List<CraftAssemblyPart>(comRelative.Count);
