@@ -378,6 +378,37 @@ the stock corpus:
 The normal is composed through `CraftAssembly.AssemblyToBodyBasis` the same way the drag-cube path
 does (plan 048): `partToVessel.Rotate(B.Rotate(UnitZ))`.
 
+#### 1.4.4b `ModuleParachute` part modules **[P]** (plan 050)
+
+Five stock parts carry the module (5 of 5 parsed; `ParachuteDataTests`): two drogues and three mains.
+Key names are the evidence; what each key means is a reading.
+
+| Key | Values seen | Reading |
+|---|---|---|
+| `minAirPressureToOpen` | 0.04 main, 0.02 drogue | Ambient pressure (atm) at or above which a staged chute opens (semi-deploys) `[P]` |
+| `deployAltitude` | 1000 main, 2500 drogue | Height above ground (m) at or below which a semi-deployed chute fully deploys `[P]` |
+| `semiDeploymentSpeed` | 0.5 | Packed → semi-deployed transition, fraction per second (2 s) `[H]` |
+| `deploymentSpeed` | 0.12 main, 0.16667 drogue | Semi → fully deployed transition, fraction per second (8.3 s / 6 s) `[H]` |
+| `autoCutSpeed` | 0.5 | Speed (m/s) below which a landed chute is cut `[P]` |
+| `stowedDrag` / `semiDeployedDrag` / `fullyDeployedDrag` | 0.22 / 1–2 / 100–500 | Scalars of an older drag model; the per-state cubes supersede them. Not used `[P]` |
+| `chuteMaxTemp`, `machHeatMultBase`, … | | Chute heating and destruction. Not implemented |
+
+**Drag.** Each chute ships `PACKED`, `SEMIDEPLOYED` and `DEPLOYED` cubes in `PartDatabase.cfg`. The
+sim flies the cube of the chute's state; across each opening transition it blends face areas,
+coefficients, lengths, centre and extent linearly `[H]` (the data gives the end states, not the
+path). Mk16-XL, flow along the stack axis, Mach 0.02, ρ = 1.225 (`--drag-cube-probe`, and the same
+through `VesselAeroSampler`): `PACKED` 0.60 m², `SEMIDEPLOYED` 2.3 m², `DEPLOYED` **93.7 m²** of
+drag area.
+
+**Correction (plan 050).** The plan put the Mk16-XL's `DEPLOYED` drag area at 234 m² and `PACKED` at
+1.50 m², and from that a 7.8 m/s landing. Both figures are 2.5× the probe's own output (2653 N and
+17.0 N at 6.8 m/s); the probe line is the measurement. With 93.7 m², a 1.1 t pod + Mk16-XL descends
+at 14.0 m/s at 200 m in the Headless reproduction, which is what the cubes predict. Whether that
+matches the original game's landing speed is not established here; see `known-bugs.md`.
+
+**Cut `[H]`.** A cut chute stays on the vessel with its `PACKED` cube; nothing detaches. Staging a
+chute while landed opens and cuts it in the same step.
+
 #### 1.4.5 `ModuleReactionWheel` and `ModuleRCSFX` part modules **[C]**
 
 Both are `MODULE` blocks inside a `PART` node, and — like every part module — the config node's own

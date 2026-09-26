@@ -14,10 +14,16 @@ namespace Periapsis.Sim.Aero;
 /// Part instance ids whose lifting surface is off because its required node is occupied (plan 049;
 /// see <see cref="LiftingSurfaceEntry.RequiredFreeNodeKey"/>). Empty when none.
 /// </param>
+/// <param name="CubeOverrides">
+/// Part instance id → override drag cube (plan 050). When present for a part, the override is used
+/// in <see cref="VesselAeroSampler"/> before the label lookup. Allows dynamic cube selection based on
+/// deployment state (e.g., parachutes during opening phases).
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
     IReadOnlyDictionary<string, string> CubeLabels,
-    IReadOnlyCollection<string>? DisabledLiftingSurfaces = null);
+    IReadOnlyCollection<string>? DisabledLiftingSurfaces = null,
+    IReadOnlyDictionary<string, DragCube>? CubeOverrides = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

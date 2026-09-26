@@ -223,9 +223,12 @@ public static class VesselAeroSampler
             bool hadDragCube = false;
             if (dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
             {
-                // Try the preferred label first; fall back to DragCubeLabelChoice (plan 048).
+                // Try override cube first (plan 050); then label lookup (plan 048).
                 DragCube? cube = null;
-                if (dragOcclusion is not null
+                if (dragOcclusion?.CubeOverrides is not null
+                    && dragOcclusion.CubeOverrides.TryGetValue(part.PartInstanceId, out var overrideCube))
+                    cube = overrideCube;
+                if (cube is null && dragOcclusion is not null
                     && dragOcclusion.CubeLabels.TryGetValue(part.PartInstanceId, out var chosenLabel))
                     partCubes.ByLabel.TryGetValue(chosenLabel, out cube);
                 if (cube is null && !partCubes.ByLabel.TryGetValue(dragCubeLabel, out cube))

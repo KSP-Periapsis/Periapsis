@@ -409,6 +409,16 @@ false`, `14` §3 and §8 item 2) has not been done.
       axis and required-free node honoured. Finned launch.craft in the Editor: 30° pitch
       disturbance back under 3° in 2.3 s; flameout 1831 m/s / 38.1 km. Open: lift-scale reference,
       body lift, stall angle, rotor blades.
+- [x] Parachutes (plan 050): `data/Parts/ParachuteData.cs` (`ModuleParachute` keys; 5 of 5 stock
+      chutes parsed), `sim/Craft/ParachuteState.cs` (Stowed → Armed → semi → full → Cut, rates from the
+      module), `sim/Aero/DragCubeBlend.cs` (state → cube, linear blend across transitions) via
+      `VesselDragOcclusion.CubeOverrides`; staging now adds chutes to `ActivatedPartIds`. Mk16-XL
+      `DEPLOYED` drag area 93.7 m² through `VesselAeroSampler` (= the probe; the plan's 234 m² was an
+      arithmetic slip). Headless reproduction, pod + Mk16-XL + decoupler + FL-T200 + LV-T45, chute
+      staged at 6 km: semi-deploys on staging (0.55 atm), full deploy starts at 997 m, 14.0 m/s at
+      200 m, touchdown 13.96 m/s, not crashed, cut 0.02 s after landing; peak deceleration 2.9 g,
+      largest one-step change 6.6 m/s². Sim suite 1216/1216; data suite 569/570 (the one failure, `FacilityTextureDecoderTests.MaterialTextureProperties_IndexIntoEntryTexturePptrs`, fails on a clean tree too). Open: landing-speed reference
+      (`known-bugs.md`), Editor flight, canopy visuals, heating, saves.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

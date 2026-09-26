@@ -267,6 +267,9 @@ public sealed class DemoFreePlaySession
     /// <summary>Lifting-surface join by part name (built from PartCatalogue at create time).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? _liftingSurfacesByPartName;
 
+    /// <summary>Parachute module data per part name, from the part catalogue (plan 050).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? _parachuteDataByPartName;
+
     /// <summary>
     /// Reaction-wheel capacity <b>per part name</b>, from the part catalogue. Joined against the
     /// vessel's own parts each step — never summed across the whole catalogue, which would hand one
@@ -338,6 +341,9 @@ public sealed class DemoFreePlaySession
     /// <summary>Cached list of wheels for the active vessel (plan 039c). Reset when the active vessel changes.</summary>
     private IReadOnlyList<CraftAssemblyPart>? _wheelParts;
 
+    /// <summary>Per-chute deployment state (plan 050), keyed by part instance id. Pruned each step to the primary vessel's own chutes.</summary>
+    private Dictionary<string, Craft.ParachuteState>? _parachuteStates;
+
     /// <summary>True when the active vessel is grounded and has at least one wheel (plan 039c Block 1).</summary>
     private bool _isGroundedAndWheeled;
 
@@ -376,7 +382,8 @@ public sealed class DemoFreePlaySession
         HashSet<string>? decouplerPartNames = null,
         bool standingOnPadDeck = true,
         IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -399,6 +406,7 @@ public sealed class DemoFreePlaySession
         _atmospheresByBodyId = atmospheresByBodyId;
         _dragCubesByPartName = dragCubesByPartName;
         _liftingSurfacesByPartName = liftingSurfacesByPartName;
+        _parachuteDataByPartName = parachuteDataByPartName;
         _reactionWheelsByPartName = reactionWheelsByPartName;
         _rcsByPartName = rcsByPartName;
         _gimbalsByPartName = gimbalsByPartName;
@@ -473,6 +481,12 @@ public sealed class DemoFreePlaySession
     /// Null when no physics step has been completed or when the vessel is on rails.
     /// </summary>
     public IReadOnlyList<FlightControls.RcsThruster>? LastRcsThrusters => _lastRcsThrusters;
+
+    /// <summary>
+    /// Parachute deployment states from the most recent physics step (plan 050), keyed by part instance id.
+    /// Null when no physics step has been completed or when parachute data is unavailable.
+    /// </summary>
+    public IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates => _parachuteStates;
 
     /// <summary>Primary vessel inventory, or null when the probe fallback has no tanks.</summary>
     public ResourceInventory? PrimaryInventory =>
@@ -1655,6 +1669,7 @@ public sealed class DemoFreePlaySession
         var atmospheresByBodyId = cat.Atmospheres;
         IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.ReactionWheelData.TorquePerAxis>? reactionWheelsByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName = null;
         IReadOnlyDictionary<string, IReadOnlyList<Data.Parts.GimbalSpec>>? gimbalsByPartName = null;
@@ -1671,6 +1686,8 @@ public sealed class DemoFreePlaySession
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
         {
             liftingSurfacesByPartName = Data.Parts.LiftingSurfaceData
+                .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
+            parachuteDataByPartName = Data.Parts.ParachuteData
                 .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
             reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
@@ -1875,7 +1892,8 @@ public sealed class DemoFreePlaySession
             decouplerPartNames,
             standingOnPadDeck: onPadDeck,
             partCatalogueByName: externalPartCatalogue?.ByName,
-            resourceDensities: externalResourceDensities);
+            resourceDensities: externalResourceDensities,
+            parachuteDataByPartName: parachuteDataByPartName);
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -2148,10 +2166,13 @@ public sealed class DemoFreePlaySession
                         primary.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
                         StringComparer.Ordinal);
 
+                    // Chutes too (plan 050): ParachuteState arms on this set. Every engine reader
+                    // (ActiveEngines) filters the set by engine module, so a chute id in it is inert there.
                     foreach (var part in asmParts)
                     {
                         if (part.Stage.HasValue && part.Stage.Value == firedStage
-                            && IsEnginePart(part, _partCatalogueByName))
+                            && (IsEnginePart(part, _partCatalogueByName)
+                                || (_parachuteDataByPartName?.ContainsKey(part.PartName) ?? false)))
                         {
                             activated.Add(part.PartInstanceId);
                         }
@@ -3451,6 +3472,10 @@ public sealed class DemoFreePlaySession
             }
         }
 
+        // Plan 050: chutes advance on every physics step, whichever attitude path runs below —
+        // including landed steps, which is where the auto-cut fires.
+        var chuteCubeOverrides = StepParachutes(assemblyParts, entry.ActivatedPartIds, atmosphere, phys, deltaTime);
+
         // Seed rotational state on first use — a session that entered physics from rails has no
         // AttitudeState yet, and without one the attitude-dynamics path can never activate.
         var attitude = _attitude ?? _flight.Attitude ?? (assemblyParts.Count > 0
@@ -3534,6 +3559,12 @@ public sealed class DemoFreePlaySession
                     : null;
             }
 
+            // Parachute cubes follow each chute's state (plan 050). A per-step copy: the cached
+            // record is rebuilt only when the part list changes, and must not keep a stale override.
+            var stepOcclusion = _dragOcclusion is not null && chuteCubeOverrides is not null
+                ? _dragOcclusion with { CubeOverrides = chuteCubeOverrides }
+                : _dragOcclusion;
+
             // Resolve the stability hold target. Three cases:
             // 1. Assist off → no hold attitude at all.
             // 2. Resolver declines (Current mode, reserved modes, or undefined orbital basis) → today's
@@ -3570,7 +3601,7 @@ public sealed class DemoFreePlaySession
                 momentOfInertia: momentOfInertia,
                 controls: _controls,
                 liftingSurfacesByPartName: _liftingSurfacesByPartName,
-                dragOcclusion: _dragOcclusion,
+                dragOcclusion: stepOcclusion,
                 reactionWheelTorque: reactionWheelTorque,
                 rcsThrusters: rcsThrusters,
                 rcsEnabled: RcsEnabled,
@@ -5201,6 +5232,73 @@ public sealed class DemoFreePlaySession
             if (touchdownSurfaceRadius > _restingSurfaceRadiusMetres)
                 _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
         }
+    }
+
+    /// <summary>
+    /// Advance every chute on the primary vessel one step (plan 050) and return the drag cube each
+    /// one flies with this step, keyed by part instance id; null when the vessel has no chutes.
+    /// States of parts that have left the vessel are dropped.
+    /// </summary>
+    private Dictionary<string, Data.Parts.DragCube>? StepParachutes(
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        IReadOnlyCollection<string>? activatedPartIds,
+        Periapsis.Sim.Aero.AtmosphereSource? atmosphere,
+        PhysicsState phys,
+        double deltaTime)
+    {
+        if (_parachuteDataByPartName is not { Count: > 0 } || _dragCubesByPartName is null)
+            return null;
+
+        Dictionary<string, Data.Parts.DragCube>? overrides = null;
+        HashSet<string>? present = null;
+        double pressureAtm = 0, radarM = 0, surfaceSpeed = 0;
+        var inputsReady = false;
+
+        foreach (var part in assemblyParts)
+        {
+            if (!_parachuteDataByPartName.TryGetValue(part.PartName, out var module)
+                || !_dragCubesByPartName.TryGetValue(part.PartName, out var cubes))
+                continue;
+
+            if (!inputsReady)
+            {
+                // phys.Position/Velocity are relative to the dominant body's centre.
+                pressureAtm = atmosphere is { } atm ? AmbientPressureAtm(atm, phys.Position.Magnitude) : 0;
+                TryGetPrimaryAltitudes(out radarM, out _);
+                var body = FindBody(World, phys.DominantBodyId);
+                surfaceSpeed = body.RotationPeriod is double period
+                    ? (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, period)).Magnitude
+                    : phys.Velocity.Magnitude;
+                inputsReady = true;
+            }
+
+            _parachuteStates ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
+            _parachuteStates.TryGetValue(part.PartInstanceId, out var state);
+            state = Craft.ParachuteState.Step(
+                state, module,
+                isStaged: activatedPartIds?.Contains(part.PartInstanceId) ?? false,
+                ambientPressureAtm: pressureAtm,
+                heightAboveGroundMetres: radarM,
+                isLanded: IsLanded,
+                surfaceSpeedMetresPerSecond: surfaceSpeed,
+                dt: deltaTime);
+            _parachuteStates[part.PartInstanceId] = state;
+            (present ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
+
+            if (Aero.DragCubeBlend.ForParachuteState(state, cubes) is { } cube)
+                (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
+        }
+
+        if (_parachuteStates is not null)
+        {
+            if (present is null)
+                _parachuteStates = null;
+            else if (_parachuteStates.Count > present.Count)
+                foreach (var id in _parachuteStates.Keys.Where(k => !present.Contains(k)).ToList())
+                    _parachuteStates.Remove(id);
+        }
+
+        return overrides;
     }
 
     /// <summary>SourceNode is preserved so MODULE / RESOURCE / attachment lookups still work.

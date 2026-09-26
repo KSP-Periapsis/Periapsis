@@ -139,6 +139,44 @@ to 89 of 491 resolved part entries. Deployed solar panels, antennas, gear and si
 stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fairing node, else
 `Clean`. Fix when parts have animation/deploy state in the sim.
 
+**Narrowed by plan 050:** the five `ModuleParachute` parts now fly the cube of their deployment state
+(`PACKED` / `SEMIDEPLOYED` / `DEPLOYED`, blended across transitions) through
+`VesselDragOcclusion.CubeOverrides`. Everything else in the 89 is still open.
+
+### Chute landing speed may be too high — [open question, 050]
+
+With the shipped cubes read as they are for every other part, a Mk1 pod + Mk16-XL (1.1 t) lands at
+14.0 m/s (Headless reproduction; `DEPLOYED` drag area 93.7 m², see `docs/09` §1.4.4b). Plan 050
+expected ~8 m/s, but only from an arithmetic slip, not from a reference. If a stock descent-rate
+reading for the same craft is lower, the gap is a drag scale in the cube path at low Mach (the 048
+ascent, at Mach ~1, matched its reference within 5 %), not a chute bug.
+
+### Chute canopy not drawn — [deferred, 050]
+
+The sim deploys chutes; Unity draws the part's packed model throughout. No canopy mesh or animation.
+
+### Flight HUD shows engine stages only — [design gap, 046; seen in 050 Editor flight]
+
+The flight HUD's stage panel (`FlightHud.UpdateStageEngines`, fed by `ActiveEngines.StageStatuses`)
+lists one row per stage **that has an engine**. `StageStatuses` skips every non-engine part, so a
+stage holding only a chute or only a decoupler has no row, and the player cannot see what the next
+Space press will fire. Staging itself is unaffected: the stage counter still steps through those
+stages (050 Editor flight: the chute staged and deployed correctly with no row shown). Fix: a
+stage-stack snapshot of every stageable part per stage (engines, decouplers, chutes; the editor's
+`PartStagingEligibility` already classifies them), with the engine fuel bar kept as a detail of
+engine rows.
+
+### Chute heating and destruction not modelled — [deferred, 050]
+
+`chuteMaxTemp`, `machHeatMultBase` and the other heat keys are not read. A chute opened at any speed
+survives.
+
+### Chute state not saved — [deferred, 050]
+
+`ParachuteState` lives only in the session. A flight save/load returns every chute to `Stowed`, and
+so does switching away from a vessel and back: the session tracks the active vessel's chutes only, so
+chutes on a separated vessel do not open either.
+
 ### Periapsis editor writes non-stock `attN` — [verified, 048]
 
 `EditorAssemblyDraftCraftWriter` writes `attN = <parent's node key>,<parent>` on the child only. Stock

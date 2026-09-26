@@ -1265,7 +1265,8 @@ namespace Periapsis.UnityIntegration
                     "wheelX", "wheelY", "wheelZ",
                     "gimbalX", "gimbalY", "gimbalZ",
                     "rcsX", "rcsY", "rcsZ",
-                    "gimbalDefPitch", "gimbalDefYaw"
+                    "gimbalDefPitch", "gimbalDefYaw",
+                    "chutes"
                 }));
             }
 
@@ -1378,7 +1379,21 @@ namespace Periapsis.UnityIntegration
             AppendVec(row, gimbal, "F2", inv);
             AppendVec(row, rcs, "F2", inv);
             row.Append(defPitch.ToString("F6", inv)).Append(',');
-            row.Append(defYaw.ToString("F6", inv));
+            row.Append(defYaw.ToString("F6", inv)).Append(',');
+
+            // Parachute states (plan 050): phase:fraction for each chute, separated by |
+            var chutes = Session.ParachuteStates;
+            if (chutes is { Count: > 0 })
+            {
+                var chuteList = new System.Collections.Generic.List<string>();
+                foreach (var entry in chutes)
+                {
+                    var state = entry.Value;
+                    var phaseName = state.Phase.ToString();
+                    chuteList.Add(phaseName + ":" + state.DeployFraction.ToString("F3", inv));
+                }
+                row.Append(string.Join("|", chuteList));
+            }
 
             _flightLog.WriteLine(row.ToString());
             _flightLog.Flush();   // flushed every row: a spin-out often ends in a stop, and a
