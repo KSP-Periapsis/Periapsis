@@ -10,13 +10,13 @@ namespace Periapsis.Sim.Resources;
 public sealed class ResourceInventory
 {
     public ResourceInventory(
-        double dryMass,
+        double dryMassKg,
         IEnumerable<ResourceTank>? tanks = null,
         int currentStage = 0)
     {
-        if (dryMass <= 0)
-            throw new ArgumentOutOfRangeException(nameof(dryMass), "Dry mass must be positive.");
-        DryMass = dryMass;
+        if (dryMassKg <= 0)
+            throw new ArgumentOutOfRangeException(nameof(dryMassKg), "Dry mass must be positive.");
+        DryMassKg = dryMassKg;
         CurrentStage = currentStage;
         Tanks = tanks is null ? Array.Empty<ResourceTank>() : tanks.ToArray();
         foreach (var t in Tanks)
@@ -26,7 +26,7 @@ public sealed class ResourceInventory
         }
     }
 
-    public double DryMass { get; }
+    public double DryMassKg { get; }
 
     /// <summary>Vessel current stage index for <see cref="ResourceFlowMode.StagePriority"/> drain.</summary>
     public int CurrentStage { get; }
@@ -34,25 +34,25 @@ public sealed class ResourceInventory
     public IReadOnlyList<ResourceTank> Tanks { get; }
 
     /// <summary><c>m_dry + Σ ρ q</c>.</summary>
-    public double TotalMass
+    public double TotalMassKg
     {
         get
         {
-            var m = DryMass;
+            var m = DryMassKg;
             foreach (var t in Tanks)
-                m += t.ContentsMass;
+                m += t.ContentsMassKg;
             return m;
         }
     }
 
     public ResourceInventory WithTanks(IReadOnlyList<ResourceTank> tanks) =>
-        new(DryMass, tanks, CurrentStage);
+        new(DryMassKg, tanks, CurrentStage);
 
-    public ResourceInventory WithDryMass(double dryMass) =>
-        new(dryMass, Tanks, CurrentStage);
+    public ResourceInventory WithDryMassKg(double dryMassKg) =>
+        new(dryMassKg, Tanks, CurrentStage);
 
     public ResourceInventory WithCurrentStage(int currentStage) =>
-        new(DryMass, Tanks, currentStage);
+        new(DryMassKg, Tanks, currentStage);
 
     /// <summary>First tank whose definition name matches (ordinal), or −1.</summary>
     public int IndexOf(string resourceName)
@@ -96,7 +96,7 @@ public sealed class ResourceInventory
         foreach (var t in Tanks)
         {
             if (string.Equals(t.Definition.Name, resourceName, StringComparison.Ordinal))
-                m += t.ContentsMass;
+                m += t.ContentsMassKg;
         }
 
         return m;
@@ -113,7 +113,7 @@ public sealed class ResourceInventory
 
         double m = 0;
         foreach (var i in BuildDrainOrder(resourceName, mode))
-            m += Tanks[i].ContentsMass;
+            m += Tanks[i].ContentsMassKg;
         return m;
     }
 
@@ -156,7 +156,7 @@ public sealed class ResourceInventory
         if (totalDrained == 0)
             return (this, 0);
 
-        return (new ResourceInventory(DryMass, list, CurrentStage), totalDrained);
+        return (new ResourceInventory(DryMassKg, list, CurrentStage), totalDrained);
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ public sealed class ResourceInventory
                 continue;
             if (Tanks[i].FlowMode == ResourceFlowMode.NoFlow)
                 continue;
-            m += Tanks[i].ContentsMass;
+            m += Tanks[i].ContentsMassKg;
         }
         return m;
     }
@@ -220,7 +220,7 @@ public sealed class ResourceInventory
         if (totalDrained == 0)
             return (this, 0);
 
-        return (new ResourceInventory(DryMass, list, CurrentStage), totalDrained);
+        return (new ResourceInventory(DryMassKg, list, CurrentStage), totalDrained);
     }
 
     /// <summary>
@@ -297,7 +297,7 @@ public sealed class ResourceInventory
             var tankIdx = inv.IndexOf(entry.Name);
             if (tankIdx < 0)
                 continue;
-            var density = inv.Tanks[tankIdx].Definition.Density;
+            var density = inv.Tanks[tankIdx].Definition.DensityKgPerUnit;
             if (density <= 0)
                 continue;
             var units = massBurned / density;
@@ -326,7 +326,7 @@ public sealed class ResourceInventory
             var tankIdx = inv.IndexOf(entry.Name);
             if (tankIdx < 0)
                 continue;
-            var density = inv.Tanks[tankIdx].Definition.Density;
+            var density = inv.Tanks[tankIdx].Definition.DensityKgPerUnit;
             if (density <= 0)
                 continue;
             var units = massBurned / density;
@@ -441,9 +441,9 @@ public sealed class ResourceInventory
     {
         if (dryMassToDrop < 0)
             throw new ArgumentOutOfRangeException(nameof(dryMassToDrop), "Dry mass to drop must be ≥ 0.");
-        if (dryMassToDrop >= DryMass)
+        if (dryMassToDrop >= DryMassKg)
             throw new InvalidOperationException(
-                $"Cannot jettison dry mass {dryMassToDrop}: remaining dry mass must stay > 0 (current dry = {DryMass}).");
+                $"Cannot jettison dry mass {dryMassToDrop}: remaining dry mass must stay > 0 (current dry = {DryMassKg}).");
 
         HashSet<int>? remove = null;
         if (tankIndicesToRemove is not null && tankIndicesToRemove.Count > 0)
@@ -476,6 +476,6 @@ public sealed class ResourceInventory
             newTanks = kept;
         }
 
-        return new ResourceInventory(DryMass - dryMassToDrop, newTanks, CurrentStage);
+        return new ResourceInventory(DryMassKg - dryMassToDrop, newTanks, CurrentStage);
     }
 }

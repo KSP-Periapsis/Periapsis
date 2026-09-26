@@ -19,7 +19,7 @@ public class EditorAssemblyDraftTests
     public void PlaceRoot_has_no_parent_and_identity_pose()
     {
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
 
         Assert.Equal(rootId, draft.RootEntryId);
         Assert.Single(draft.Entries);
@@ -47,7 +47,7 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft();
         var pose = new Pose(new Vec3(1.5, -0.25, 3), Quat.Identity);
-        var rootId = draft.PlaceRoot("core", pose, mass: 1.0);
+        var rootId = draft.PlaceRoot("core", pose, massTonnes: 1.0);
 
         Assert.Equal(rootId, draft.RootEntryId);
         Assert.Equal(pose, draft.Entries[0].AssemblyPose);
@@ -60,7 +60,7 @@ public class EditorAssemblyDraftTests
         var parkedPose = new Pose(new Vec3(4, 0, 0), Quat.Identity);
         var parkedId = draft.PlaceFree("loose", parkedPose);
         var rootPose = new Pose(new Vec3(0, 2, 0), Quat.Identity);
-        var rootId = draft.InsertRoot("core", rootPose, mass: 1.0);
+        var rootId = draft.InsertRoot("core", rootPose, massTonnes: 1.0);
 
         Assert.Equal(rootId, draft.RootEntryId);
         Assert.Equal(rootId, draft.Entries[0].EntryId);
@@ -129,12 +129,12 @@ public class EditorAssemblyDraftTests
         // 2 units above the root (1 unit to each node + 1 unit back to the child's own
         // centre), by hand: (0,2,0).
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
 
         var parentNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var childNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var childId = draft.Attach(rootId!, parentNode, "tank", childNode, childMass: 2.0);
+        var childId = draft.Attach(rootId!, parentNode, "tank", childNode, childMassTonnes: 2.0);
 
         var child = draft.Entries.Single(e => e.EntryId == childId);
         Assert.Equal(rootId, child.ParentEntryId);
@@ -157,7 +157,7 @@ public class EditorAssemblyDraftTests
         // node points along -Y in its own local frame — not already anti-aligned, so this
         // exercises the shortest-arc rotation rather than the identity shortcut.
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
 
         var parentNode = Node("node_attach", 1, 0, 0, 1, 0, 0);
         var childNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
@@ -198,13 +198,13 @@ public class EditorAssemblyDraftTests
     public void Chaining_a_second_attach_onto_the_first_child_works()
     {
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
 
         var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var firstId = draft.Attach(rootId!, top, "tank1", bottom, childMass: 1.0);
-        var secondId = draft.Attach(firstId, top, "tank2", bottom, childMass: 1.0);
+        var firstId = draft.Attach(rootId!, top, "tank1", bottom, childMassTonnes: 1.0);
+        var secondId = draft.Attach(firstId, top, "tank2", bottom, childMassTonnes: 1.0);
 
         var second = draft.Entries.Single(e => e.EntryId == secondId);
         Assert.Equal(firstId, second.ParentEntryId);
@@ -260,14 +260,14 @@ public class EditorAssemblyDraftTests
     public void Detach_free_placed_part_removes_only_that_part_not_entire_draft()
     {
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
         var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
-        var attachedId = draft.Attach(rootId!, top, "tank", bottom, childMass: 2.0);
+        var attachedId = draft.Attach(rootId!, top, "tank", bottom, childMassTonnes: 2.0);
 
         // Place a free part (inactive, not attached to root tree)
         var freePose = new Pose(new Vec3(5, 0, 0), Quat.Identity);
-        var freeId = draft.PlaceFree("loose_part", freePose, mass: 0.5);
+        var freeId = draft.PlaceFree("loose_part", freePose, massTonnes: 0.5);
 
         Assert.Equal(3, draft.Entries.Count);
         Assert.Equal(rootId, draft.RootEntryId);
@@ -510,10 +510,10 @@ public class EditorAssemblyDraftTests
     public void CentreOfMass_matches_CraftAssembly_rule_for_equivalent_parts()
     {
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("core", mass: 1.0);
+        var rootId = draft.PlaceRoot("core", massTonnes: 1.0);
         var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
-        draft.Attach(rootId!, top, "tank", bottom, childMass: 3.0);
+        draft.Attach(rootId!, top, "tank", bottom, childMassTonnes: 3.0);
 
         var snapshot = draft.Snapshot();
 
@@ -556,10 +556,10 @@ public class EditorAssemblyDraftTests
     public void Snapshot_feeds_SimPresentationAdapter_into_a_valid_RenderFrameSnapshot()
     {
         var draft = new EditorAssemblyDraft();
-        var rootId = draft.PlaceRoot("demo.probeCore", mass: 1.0);
+        var rootId = draft.PlaceRoot("demo.probeCore", massTonnes: 1.0);
         var top = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
-        draft.Attach(rootId!, top, "demo.fuelTank", bottom, childMass: 2.0);
+        draft.Attach(rootId!, top, "demo.fuelTank", bottom, childMassTonnes: 2.0);
 
         var snapshot = draft.Snapshot();
         var vessel = SimPresentationAdapter.BuildVesselSnapshot(

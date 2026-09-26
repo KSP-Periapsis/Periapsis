@@ -47,7 +47,7 @@ public static class BurnEstimate
             return new BurnEstimateResult(0, 0, false);
 
         var mdot = thruster.PropellantMassFlowKgPerSec;
-        var m0 = inventory.TotalMass;
+        var m0 = inventory.TotalMassKg;
         if (mdot <= 0 || m0 <= 0)
             return new BurnEstimateResult(0, 0, false);
 

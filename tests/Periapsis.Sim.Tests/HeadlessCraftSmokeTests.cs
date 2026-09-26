@@ -26,10 +26,10 @@ public class HeadlessCraftSmokeTests
         var session = TestCraftHelper.CreateHeadlessSession();
         Assert.NotNull(session.CraftSource);
         Assert.NotNull(session.Mass);
-        // Headless path does not apply ×1000 tonne→kg conversion.
-        // dry 0.0015 + 0.004 = 0.0055 kg + 80 * 0.005 = 0.4 kg propellant
-        Assert.Equal(0.4055, session.Mass!.Value, precision: 12);
-        Assert.Equal(0.0055, session.DryMass!.Value, precision: 12);
+        // PART text masses are now converted at boundary: 0.0015 t → 1.5 kg, 0.004 t → 4.0 kg.
+        // dry = 1.5 + 4.0 = 5.5 kg; propellant = 80 × 0.005 = 0.4 kg; wet = 5.9 kg.
+        Assert.Equal(5.9, session.Mass!.Value, precision: 12);
+        Assert.Equal(5.5, session.DryMass!.Value, precision: 12);
 
         session.Step(1.0);
         var line = session.FormatLine();

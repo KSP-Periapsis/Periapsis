@@ -44,7 +44,7 @@ public class AscentSmokeTests
 
         var atm = AtmosphereSource.FromExponential(ExponentialAtmosphere.Create(Rho0, ScaleH, HTop, R));
         var aero = AeroProfile.Create(Cd, Area);
-        var lf = new ResourceDefinition("LF", Density: 1.0);
+        var lf = new ResourceDefinition("LF", DensityKgPerUnit: 1.0);
         var inv = new ResourceInventory(
             DryCore + DryBooster,
             new[]
@@ -52,7 +52,7 @@ public class AscentSmokeTests
                 new ResourceTank(lf, PropBooster, PropBooster),
                 new ResourceTank(lf, PropUpper, PropUpper),
             });
-        var mass0 = inv.TotalMass;
+        var mass0 = inv.TotalMassKg;
 
         // Fixed loft direction at +X surface point: modest radial + mostly horizontal
         var thrustDir = new Vec3(0.28, 0.96, 0).Normalized;
@@ -63,7 +63,7 @@ public class AscentSmokeTests
             Position: new Vec3(R + 100, 0, 0),
             Velocity: new Vec3(50, 200, 0),
             UniversalTime: 0,
-            Mass: inv.TotalMass);
+            Mass: inv.TotalMassKg);
 
         double peakAlt = 0;
         var jettisoned = false;
@@ -79,7 +79,7 @@ public class AscentSmokeTests
             {
                 inv = inv.Jettison(DryBooster, tankIndicesToRemove: new[] { 0 });
                 jettisoned = true;
-                state = state with { Mass = inv.TotalMass };
+                state = state with { Mass = inv.TotalMassKg };
             }
 
             var propLeft = inv.PropellantMass("LF");
@@ -103,8 +103,8 @@ public class AscentSmokeTests
         Assert.True(peakAlt > PeakAltFractionOfTop * HTop,
             $"peak altitude {peakAlt:F0} m should exceed {PeakAltFractionOfTop * HTop:F0} m (h_top={HTop})");
         Assert.True(jettisoned, "expected booster jettison after first tank empty");
-        Assert.Equal(DryCore, inv.DryMass, precision: 6);
-        Assert.True(inv.TotalMass < mass0 - 1.0, "mass should fall from propellant + staging");
+        Assert.Equal(DryCore, inv.DryMassKg, precision: 6);
+        Assert.True(inv.TotalMassKg < mass0 - 1.0, "mass should fall from propellant + staging");
 
         // --- 2) Coast above atmosphere until handoff policy (a_extra≈0, h>h_top) ---
         var policy = new HandoffPolicy(

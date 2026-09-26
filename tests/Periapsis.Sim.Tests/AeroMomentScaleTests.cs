@@ -45,9 +45,9 @@ public sealed class AeroMomentScaleTests
 
         var parts = new[]
         {
-            new CraftAssemblyPart("pod_1", "mk1pod_v2", new Pose(new Vec3(0, 0, 0.983), Quat.Identity), Mass: 800.0),
-            new CraftAssemblyPart("tank_1", "fuelTankSmall", new Pose(new Vec3(0, 0, 0.023), Quat.Identity), Mass: 562.5),
-            new CraftAssemblyPart("eng_1", "liquidEngine2_v2", new Pose(new Vec3(0, 0, -0.533), Quat.Identity), Mass: 1500.0),
+            new CraftAssemblyPart("pod_1", "mk1pod_v2", new Pose(new Vec3(0, 0, 0.983), Quat.Identity), MassKg: 800.0),
+            new CraftAssemblyPart("tank_1", "fuelTankSmall", new Pose(new Vec3(0, 0, 0.023), Quat.Identity), MassKg: 562.5),
+            new CraftAssemblyPart("eng_1", "liquidEngine2_v2", new Pose(new Vec3(0, 0, -0.533), Quat.Identity), MassKg: 1500.0),
         };
 
         _out.WriteLine("");

@@ -14,7 +14,7 @@ namespace Periapsis.Sim.Physics;
 /// "good enough that a long, thin craft is harder to spin than a squat one," per
 /// docs/plans/020-vessel-attitude-dynamics.md — it is not a claim of matching real or stock
 /// rotational inertia, and a real inertia tensor is named there as a future upgrade local to this
-/// type. Parts with unknown mass (<see cref="CraftAssemblyPart.Mass"/> is <c>null</c>) are skipped
+/// type. Parts with unknown mass (<see cref="CraftAssemblyPart.MassKg"/> is <c>null</c>) are skipped
 /// entirely, the same handling <see cref="CraftAssembly.ComputeCom"/> already gives them (excluded
 /// from the sum, not treated as zero-mass-contributes-zero).
 ///
@@ -62,7 +62,7 @@ public static class MomentOfInertia
         double sum = 0;
         foreach (var part in parts)
         {
-            if (part.Mass is not double mass)
+            if (part.MassKg is not double mass)
                 continue;
 
             var offset = part.LocalPose.Position - centreOfMass;

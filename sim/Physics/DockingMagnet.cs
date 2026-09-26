@@ -214,7 +214,7 @@ public static class DockingMagnet
                 id,
                 part.PartName,
                 new Pose(asmPos, asmRot),
-                part.Mass,
+                part.MassKg,
                 part.Stage,
                 part.AftExtentBelowOrigin));
         }

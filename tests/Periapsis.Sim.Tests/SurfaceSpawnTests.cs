@@ -51,11 +51,12 @@ public class SurfaceSpawnTests
         }
         """;
 
+    // 0.005 t/unit = 5 kg/unit, the kg value this fixture always meant (plan 053).
     private const string InlineResources = """
         RESOURCE_DEFINITION
         {
             name = LiquidFuel
-            density = 5
+            density = 0.005
         }
         """;
 
@@ -74,11 +75,12 @@ public class SurfaceSpawnTests
         var st = spawn.Vessel.RelativeState(body.Mu);
         Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, st.Position.Magnitude, precision: 3);
         // Rails bookkeeping is circular at pad radius; continuous pad is v=0.
-        Assert.Equal(5.5, spawn.DryMass, precision: 12);
-        Assert.True(spawn.WetMass > spawn.DryMass);
+        // 5.5 t × 1000 = 5500 kg — PART text masses are now converted at boundary
+        Assert.Equal(5500.0, spawn.DryMassKg, precision: 12);
+        Assert.True(spawn.WetMassKg > spawn.DryMassKg);
         Assert.NotEmpty(spawn.Inventory.Tanks);
 
-        var phys = CraftSpawn.SurfacePhysicsState(body, 0, spawn.WetMass);
+        var phys = CraftSpawn.SurfacePhysicsState(body, 0, spawn.WetMassKg);
         Assert.Equal(0, phys.Velocity.Magnitude, precision: 12);
         Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, phys.Position.Magnitude, precision: 12);
         Assert.Equal(R + CraftSpawn.DefaultPadClearanceMetres, phys.Position.X, precision: 12);
@@ -106,7 +108,7 @@ public class SurfaceSpawnTests
         Assert.True(st.Position.X < pad.Magnitude * 0.9, "must not collapse onto +X");
 
         var phys = CraftSpawn.SurfacePhysicsState(
-            body, 0, spawn.WetMass, bodyFixedPosition: pad);
+            body, 0, spawn.WetMassKg, bodyFixedPosition: pad);
         Assert.Equal(0, phys.Velocity.Magnitude, precision: 12);
         Assert.Equal(pad.X, phys.Position.X, precision: 12);
         Assert.Equal(pad.Y, phys.Position.Y, precision: 12);

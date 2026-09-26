@@ -542,7 +542,7 @@ public sealed class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
         var body = FindBody(World, PadBodyId);
-        var mass = PrimaryInventory?.TotalMass ?? 1.0;
+        var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
         var phys = CraftSpawn.SurfacePhysicsState(
             body, UniversalTime, mass, bodyFixedPosition: PadRestBodyFixedPosition);
         SetPrimaryPhysics(phys);
@@ -771,7 +771,7 @@ public sealed class DemoFreePlaySession
                 return 0;
             var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
             var body = FindBody(World, vessel.DominantBodyId);
-            var mass = PrimaryInventory?.TotalMass ?? 0;
+            var mass = PrimaryInventory?.TotalMassKg ?? 0;
             if (mass <= 0 || body.EquatorialRadius is not double R || R <= 0)
                 return 0;
             var g = body.Mu / (R * R);
@@ -901,7 +901,7 @@ public sealed class DemoFreePlaySession
         else
         {
             var body = FindBody(World, vessel.Vessel.DominantBodyId);
-            var mass = vessel.Inventory?.TotalMass ?? 1.0;
+            var mass = vessel.Inventory?.TotalMassKg ?? 1.0;
             var phys = PhysicsState.FromRails(vessel.Vessel, body.Mu, mass);
             _flight = FlightSession.FromPhysics(phys, _flight?.Policy, vessel.Vessel.Name)
                 .WithAttitude(attitudeState);
@@ -1383,14 +1383,14 @@ public sealed class DemoFreePlaySession
 
         // TWR: thrust / (mass * g). Zero when mass or gravity is unknown, or engines are starved.
         double twr = 0;
-        if (PrimaryInventory is { } inv && inv.TotalMass > 0 && !AreEnginesStarved)
+        if (PrimaryInventory is { } inv && inv.TotalMassKg > 0 && !AreEnginesStarved)
         {
             var rm = relState.Position.Magnitude;
             if (rm > 0 && body.Mu > 0)
             {
                 var g = body.Mu / (rm * rm);
                 var thrust = ThrustAtRadiusNewtons(body.Id, rm) * throttle;
-                twr = thrust / (inv.TotalMass * g);
+                twr = thrust / (inv.TotalMassKg * g);
             }
         }
 
@@ -1942,7 +1942,7 @@ public sealed class DemoFreePlaySession
         FlightSession? flight = null;
         if (spawnOnPad && world.Vessels.Count > 0)
         {
-            var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
+            var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
             // Block 12 (Bug B): CraftSpawn.SurfacePhysicsState takes a bare bodyFixedPosition with
             // no knowledge of assembly CoM/AftClearance — mirror the exact same correction
             // CraftSpawn.ToSurface's own bodyFixedPosition branch applies to padPosition, so the
@@ -2069,7 +2069,7 @@ public sealed class DemoFreePlaySession
         var restPosition = onPadDeck
             ? PadRestBodyFixedPosition
             : spawnPosition;
-        var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMass ?? 1.0;
+        var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
         var phys = CraftSpawn.SurfacePhysicsState(
             body, UniversalTime, mass, bodyFixedPosition: restPosition);
         _flight = FlightSession.FromPhysics(phys, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
@@ -2106,8 +2106,7 @@ public sealed class DemoFreePlaySession
             return false;
 
         var craft = CraftDocument.Parse(File.ReadAllText(externalCraftPath));
-        var effectiveParts = ConvertStockPartMassesToSi(externalPartCatalogue);
-        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var assembly = CraftAssembly.Build(craft, externalPartCatalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var assemblyParts = assembly.Parts;
         aftClearance = assembly.AftClearance;
@@ -2125,7 +2124,7 @@ public sealed class DemoFreePlaySession
         var spawn = spawnOnPad
             ? CraftSpawn.ToSurface(
                 craft,
-                effectiveParts,
+                externalPartCatalogue,
                 body,
                 universalTime: world.UniversalTime,
                 allowMissingParts: true,
@@ -2136,7 +2135,7 @@ public sealed class DemoFreePlaySession
                 noseRadial: noseRadial)
             : CraftSpawn.ToCircularOrbit(
                 craft,
-                effectiveParts,
+                externalPartCatalogue,
                 body,
                 altitudeAboveSurface,
                 universalTime: world.UniversalTime,
@@ -2147,9 +2146,9 @@ public sealed class DemoFreePlaySession
         world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
         craftSource = externalCraftPath;
 
-        if (DemoEngineModule.TryFindFirst(craft, effectiveParts, out var spec))
+        if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
             thruster = DemoEngineModule.ToThruster(spec);
-        else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, resourceDensities, out var stockThruster))
+        else if (DemoEngineModule.TryCreateStockThruster(craft, externalPartCatalogue, resourceDensities, out var stockThruster))
             thruster = stockThruster;
 
         return world.Vessels.Count > 0;
@@ -2313,7 +2312,7 @@ public sealed class DemoFreePlaySession
                         {
                             var body = FindBody(World, fs.DominantBodyId);
                             var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
-                            var mass = PrimaryInventory?.TotalMass ?? 1.0;
+                            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
                             var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
                             _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
                                 .WithAttitude(fs.Attitude ?? _attitude);
@@ -2634,7 +2633,7 @@ public sealed class DemoFreePlaySession
         var idx = inventory.IndexOf(resourceName);
         if (idx < 0)
             return 0;
-        var density = inventory.Tanks[idx].Definition.Density;
+        var density = inventory.Tanks[idx].Definition.DensityKgPerUnit;
         return density > 0 ? massKg / density : 0;
     }
 
@@ -2806,8 +2805,7 @@ public sealed class DemoFreePlaySession
             return false;
 
         var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
-        var effectiveParts = ConvertStockPartMassesToSi(catalogue);
-        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var maxIstg = 0;
         foreach (var part in assembly.Parts)
@@ -2820,7 +2818,7 @@ public sealed class DemoFreePlaySession
         _unpacked.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
-            craft, effectiveParts, body, altitudeMetres, ut,
+            craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
             resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
 
@@ -2832,7 +2830,7 @@ public sealed class DemoFreePlaySession
         World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
             assemblyParts: assembly.Parts, attitude: att0);
 
-        var mass = primary.Inventory?.TotalMass ?? 1.0;
+        var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
         var seeded = att0;
         var seededState = new AttitudeState(seeded, Vec3.Zero);
@@ -2881,8 +2879,7 @@ public sealed class DemoFreePlaySession
             return false;
 
         var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
-        var effectiveParts = ConvertStockPartMassesToSi(catalogue);
-        var assembly = CraftAssembly.Build(craft, effectiveParts, resourceDensities);
+        var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var maxIstg = 0;
         foreach (var part in assembly.Parts)
@@ -2897,11 +2894,11 @@ public sealed class DemoFreePlaySession
         _unpacked.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
-            craft, effectiveParts, body, altitudeMetres, ut,
+            craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
             resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
         var target = CraftSpawn.ToCircularOrbit(
-            craft, effectiveParts, body, altitudeMetres, ut,
+            craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
             resourceDensities: resourceDensities, currentStage: maxIstg,
             meanAnomalyRadians: meanAnomalyOffset);
@@ -2920,7 +2917,7 @@ public sealed class DemoFreePlaySession
         World.AddVessel(target.Vessel, target.Inventory, partNames, sit: null,
             assemblyParts: assembly.Parts, attitude: att1);
 
-        var mass = primary.Inventory?.TotalMass ?? 1.0;
+        var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
         const double closingMetresPerSecond = 0.8;
         if (toTarget.SqrMagnitude > 1e-12)
@@ -3028,7 +3025,7 @@ public sealed class DemoFreePlaySession
         var body = FindBody(World, phys.DominantBodyId);
         var survivor = World.Vessels[PrimaryVesselIndex];
         var rel = survivor.Vessel.RelativeState(body.Mu);
-        var mass = survivor.Inventory?.TotalMass ?? phys.Mass;
+        var mass = survivor.Inventory?.TotalMassKg ?? phys.Mass;
         if (mass <= 0)
             mass = phys.Mass;
         phys = phys with { Position = rel.Position, Velocity = rel.Velocity, Mass = mass };
@@ -3776,7 +3773,7 @@ public sealed class DemoFreePlaySession
             {
                 if (!_unpacked.ContainsKey(i))
                 {
-                    var mass = entry.Inventory?.TotalMass ?? 1.0;
+                    var mass = entry.Inventory?.TotalMassKg ?? 1.0;
                     if (mass <= 0)
                         mass = 1.0;
                     _unpacked[i] = PhysicsState.FromRails(entry.Vessel, body.Mu, mass);
@@ -3932,7 +3929,7 @@ public sealed class DemoFreePlaySession
                 part.PartInstanceId,
                 part.PartName,
                 CraftAssembly.AssemblyToBodyPose(comRelative),
-                part.Mass,
+                part.MassKg,
                 part.Stage,
                 part.AftExtentBelowOrigin));
         }
@@ -4404,7 +4401,7 @@ public sealed class DemoFreePlaySession
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
         body = FindBody(World, vessel.DominantBodyId);
         var rel = vessel.RelativeState(body.Mu);
-        var mass = PrimaryInventory?.TotalMass ?? 1.0;
+        var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
         phys = new PhysicsState(body.Id, rel.Position, rel.Velocity, vessel.UniversalTime, mass);
         return true;
     }
@@ -5377,16 +5374,4 @@ public sealed class DemoFreePlaySession
         return overrides;
     }
 
-    /// <summary>SourceNode is preserved so MODULE / RESOURCE / attachment lookups still work.
-    /// </summary>
-    private static PartCatalogue ConvertStockPartMassesToSi(PartCatalogue stock)
-    {
-        var converted = new List<PartDefinition>(stock.Parts.Count);
-        foreach (var p in stock.Parts)
-        {
-            var siMass = p.Mass.HasValue ? (double?)(p.Mass.Value * 1000.0) : null;
-            converted.Add(new PartDefinition(p.Name, siMass, p.Title, p.Category, p.AttachRules, p.SourceNode));
-        }
-        return new PartCatalogue(converted);
-    }
 }

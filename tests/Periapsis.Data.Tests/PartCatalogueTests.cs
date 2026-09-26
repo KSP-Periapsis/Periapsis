@@ -19,7 +19,7 @@ public class PartCatalogueTests
 
         var def = PartDefinition.Parse(text);
         Assert.Equal("mk1pod", def.Name);
-        Assert.Equal(0.8, def.Mass);
+        Assert.Equal(0.8, def.MassTonnes);
         Assert.Equal("Command Pod", def.Title);
         Assert.Equal("Pods", def.Category);
         Assert.Equal("PART", def.SourceNode.Name);
@@ -71,7 +71,7 @@ public class PartCatalogueTests
         var cat = PartCatalogue.FromText(text);
         Assert.Equal(3, cat.Parts.Count);
         Assert.True(cat.ByName.ContainsKey("a"));
-        Assert.Null(cat.ByName["c"].Mass);
+        Assert.Null(cat.ByName["c"].MassTonnes);
     }
 
     [Fact]

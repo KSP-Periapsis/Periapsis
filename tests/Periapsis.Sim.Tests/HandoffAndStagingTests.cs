@@ -95,7 +95,7 @@ public class HandoffAndStagingTests
             Periapsis.Sim.Resources.ResourceTank.Create(lf, 30, 30, stage: 1),
             Periapsis.Sim.Resources.ResourceTank.Create(lf, 50, 50, stage: 0),
         };
-        var inv = new Periapsis.Sim.Resources.ResourceInventory(dryMass: 0.0055, tanks, currentStage: 1);
+        var inv = new Periapsis.Sim.Resources.ResourceInventory(dryMassKg: 0.0055, tanks, currentStage: 1);
         Assert.Equal(1, inv.CurrentStage);
         Assert.Equal(2, inv.Tanks.Count);
         Assert.Equal(1, inv.Tanks[0].Stage);
@@ -135,7 +135,7 @@ public class HandoffAndStagingTests
     {
         var def = new ResourceDefinition("LiquidFuel", 0.005);
         var inv = new ResourceInventory(
-            dryMass: 5.5,
+            dryMassKg: 5.5,
             tanks: new[]
             {
                 ResourceTank.Create(def, 30, 30, stage: 1),
@@ -149,9 +149,9 @@ public class HandoffAndStagingTests
         Assert.Single(after.Tanks);
         Assert.Equal(0, after.Tanks[0].Stage);
         Assert.Equal(50, after.Tanks[0].Amount, precision: 12);
-        Assert.Equal(5.0, after.DryMass, precision: 12);
+        Assert.Equal(5.0, after.DryMassKg, precision: 12);
         // prop mass only stage-0: 50 * 0.005 = 0.25; dry 5.0 → total 5.25
-        Assert.Equal(5.25, after.TotalMass, precision: 12);
+        Assert.Equal(5.25, after.TotalMassKg, precision: 12);
     }
 
     [Fact]

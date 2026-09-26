@@ -125,8 +125,8 @@ namespace Periapsis.UnityIntegration
             var registry = PartRegistry.Instance;
             if (registry != null && !string.IsNullOrEmpty(registry.GameDataPath))
             {
-                _densityMap = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(
-                    registry.GameDataPath, tonnesPerUnit: 1000.0);
+                _densityMap = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(
+                    registry.GameDataPath);
             }
 
             BuildUi();

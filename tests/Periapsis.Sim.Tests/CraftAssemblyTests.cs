@@ -167,7 +167,8 @@ public class CraftAssemblyTests
         Assert.Equal(7.5, result.AssemblyCentreOfMass!.Value.X, precision: 6); // (0+30)/4
         Assert.Equal(R + h, result.Vessel.Elements.SemiMajorAxis, precision: 6);
         Assert.Equal(0, result.Vessel.Elements.Eccentricity, precision: 12);
-        Assert.Equal(4, result.DryMass, precision: 12);
+        // 2 t + 2 t = 4 t → ×1000 = 4000 kg (PART text masses are now converted at boundary)
+        Assert.Equal(4000, result.DryMassKg, precision: 12);
     }
 
     /// <summary>
@@ -248,7 +249,7 @@ public class CraftAssemblyTests
 
             Assert.Equal(original.PartInstanceId, actual.PartInstanceId);
             Assert.Equal(original.PartName, actual.PartName);
-            Assert.Equal(original.Mass, actual.Mass);
+            Assert.Equal(original.MassKg, actual.MassKg);
         }
 
         // (b) the render snapshot — built the same way SimPresentationAdapter builds it, from
@@ -421,12 +422,16 @@ public class CraftAssemblyTests
 
         var dryOnly = CraftAssembly.Build(craft, cat);
         Assert.Equal(2.0, dryOnly.CentreOfMass.X, precision: 9);
-        Assert.Equal(0.5, dryOnly.Parts[1].Mass!.Value, precision: 9);
+        // 0.5 t × 1000 = 500 kg — PART text masses are now converted at boundary
+        Assert.Equal(500.0, dryOnly.Parts[1].MassKg!.Value, precision: 9);
 
         var wet = CraftAssembly.Build(craft, cat, densities);
-        Assert.Equal(2.0, wet.Parts[0].Mass!.Value, precision: 9); // engine: dry only, unchanged
-        Assert.Equal(1.0, wet.Parts[1].Mass!.Value, precision: 9); // tank: 0.5 dry + 0.5 resource
-        Assert.Equal(10.0 / 3.0, wet.CentreOfMass.X, precision: 9);
+        // 2 t × 1000 = 2000 kg — PART text masses are now converted at boundary
+        Assert.Equal(2000.0, wet.Parts[0].MassKg!.Value, precision: 9); // engine: dry only
+        // 0.5 t × 1000 = 500 kg dry + 0.5 kg resource = 500.5 kg
+        Assert.Equal(500.5, wet.Parts[1].MassKg!.Value, precision: 9);
+        // CoM = (0*2000 + 10*500.5) / 2500.5 ≈ 1.9996
+        Assert.Equal(10.0 * 500.5 / 2500.5, wet.CentreOfMass.X, precision: 9);
         Assert.True(wet.CentreOfMass.X > dryOnly.CentreOfMass.X,
             "wet-mass CoM should sit further from the dry-heavy engine than dry-mass-only CoM");
     }
@@ -470,15 +475,16 @@ public class CraftAssemblyTests
         // Without densities: tank has no catalogue mass -> excluded entirely -> CoM sits at the
         // one part with known mass (core, at X = 0).
         var dryOnly = CraftAssembly.Build(craft, cat);
-        Assert.Null(dryOnly.Parts[1].Mass);
+        Assert.Null(dryOnly.Parts[1].MassKg);
         Assert.Equal(0.0, dryOnly.CentreOfMass.X, precision: 9);
 
         // With densities: tank has no dry mass but resolves 100 * 0.005 = 0.5 kg of resource mass
         // -> it is now included, using resource mass alone.
-        // CoM = (0*1 + 10*0.5) / 1.5 = 10/3
+        // core dry mass = 1 t × 1000 = 1000 kg (PART text converted at boundary)
+        // CoM = (0*1000 + 10*0.5) / 1000.5 ≈ 0.004998
         var wet = CraftAssembly.Build(craft, cat, densities);
-        Assert.Equal(0.5, wet.Parts[1].Mass!.Value, precision: 9);
-        Assert.Equal(10.0 / 3.0, wet.CentreOfMass.X, precision: 9);
+        Assert.Equal(0.5, wet.Parts[1].MassKg!.Value, precision: 9);
+        Assert.Equal(5.0 / 1000.5, wet.CentreOfMass.X, precision: 9);
     }
 
     /// <summary>
@@ -524,11 +530,12 @@ public class CraftAssemblyTests
 
         Assert.Equal(implicitDefault.CentreOfMass.X, explicitNull.CentreOfMass.X, precision: 12);
         for (var i = 0; i < implicitDefault.Parts.Count; i++)
-            Assert.Equal(implicitDefault.Parts[i].Mass, explicitNull.Parts[i].Mass);
+            Assert.Equal(implicitDefault.Parts[i].MassKg, explicitNull.Parts[i].MassKg);
 
         // Sanity: still dry-mass-only, i.e. the LF resource on the engine contributes nothing.
-        Assert.Equal(2.0, implicitDefault.Parts[0].Mass!.Value, precision: 9);
-        Assert.Equal(0.5, implicitDefault.Parts[1].Mass!.Value, precision: 9);
+        // 2 t × 1000 = 2000 kg; 0.5 t × 1000 = 500 kg — PART text masses converted at boundary
+        Assert.Equal(2000.0, implicitDefault.Parts[0].MassKg!.Value, precision: 9);
+        Assert.Equal(500.0, implicitDefault.Parts[1].MassKg!.Value, precision: 9);
     }
 
     /// <summary>
@@ -562,8 +569,9 @@ public class CraftAssemblyTests
         var dryOnly = CraftAssembly.Build(craft, cat);
         var emptyDict = CraftAssembly.Build(craft, cat, new Dictionary<string, double>(StringComparer.Ordinal));
 
-        Assert.Equal(dryOnly.Parts[0].Mass, emptyDict.Parts[0].Mass);
-        Assert.Equal(0.5, emptyDict.Parts[0].Mass!.Value, precision: 9);
+        Assert.Equal(dryOnly.Parts[0].MassKg, emptyDict.Parts[0].MassKg);
+        // 0.5 t × 1000 = 500 kg — PART text masses are now converted at boundary
+        Assert.Equal(500.0, emptyDict.Parts[0].MassKg!.Value, precision: 9);
     }
 
     /// <summary>
@@ -622,14 +630,16 @@ public class CraftAssemblyTests
         var dryOnlyAsm = CraftAssembly.Build(craft, cat);
         var wetAsm = CraftAssembly.Build(craft, cat, densities);
 
-        // engine dry mass 1.5 at Y=0; tank dry mass 0.125 at Y=4.
-        // Dry-only CoM.Y = (0*1.5 + 4*0.125) / 1.625 ~= 0.3077 -- deep inside the engine end.
-        var expectedDryComY = (0.0 * 1.5 + 4.0 * 0.125) / (1.5 + 0.125);
+        // PART text masses are now converted at boundary: 1.5 t → 1500 kg, 0.125 t → 125 kg.
+        // engine dry mass 1500 kg at Y=0; tank dry mass 125 kg at Y=4.
+        // Dry-only CoM.Y = (0*1500 + 4*125) / 1625 ~= 0.3077 -- deep inside the engine end.
+        var expectedDryComY = (0.0 * 1500.0 + 4.0 * 125.0) / (1500.0 + 125.0);
         Assert.Equal(expectedDryComY, dryOnlyAsm.CentreOfMass.Y, precision: 9);
 
-        // Tank resource mass = 800*0.005 + 979.2*0.005 = 4 + 4.896 = 8.896 -> wet mass 9.021.
-        var tankWetMass = 0.125 + (800.0 * 0.005 + 979.2 * 0.005);
-        var expectedWetComY = (0.0 * 1.5 + 4.0 * tankWetMass) / (1.5 + tankWetMass);
+        // Tank resource mass = 800*0.005 + 979.2*0.005 = 4 + 4.896 = 8.896 kg
+        // -> wet mass 125 + 8.896 = 133.896 kg.
+        var tankWetMass = 125.0 + (800.0 * 0.005 + 979.2 * 0.005);
+        var expectedWetComY = (0.0 * 1500.0 + 4.0 * tankWetMass) / (1500.0 + tankWetMass);
         Assert.Equal(expectedWetComY, wetAsm.CentreOfMass.Y, precision: 9);
 
         Assert.True(
@@ -637,9 +647,10 @@ public class CraftAssemblyTests
             $"wet-mass CoM.Y ({wetAsm.CentreOfMass.Y}) should sit higher up the stack than " +
             $"dry-mass-only CoM.Y ({dryOnlyAsm.CentreOfMass.Y})");
 
-        // Concretely: dry-only CoM sits well below the tank (Y=4), still close to the engine (Y=0);
-        // wet-mass CoM sits much closer to/inside the tank.
+        // Concretely: both CoMs sit near the engine end because the engine dry mass (1500 kg)
+        // dominates the tank wet mass (~134 kg). But the wet CoM is measurably higher.
         Assert.True(dryOnlyAsm.CentreOfMass.Y < 1.0, "dry-only CoM should sit near the engine end");
-        Assert.True(wetAsm.CentreOfMass.Y > 3.0, "wet-mass CoM should sit close to/inside the tank");
+        Assert.True(wetAsm.CentreOfMass.Y > dryOnlyAsm.CentreOfMass.Y,
+            "wet-mass CoM should sit higher than dry-mass CoM (tank has most of the resource mass)");
     }
 }

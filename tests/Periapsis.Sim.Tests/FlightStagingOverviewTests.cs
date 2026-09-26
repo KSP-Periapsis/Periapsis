@@ -25,7 +25,7 @@ public class FlightStagingOverviewTests
             stage: 1);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { loxTank0, loxTank1 },
             currentStage: 1);  // Spawn at max istg
 
@@ -59,7 +59,7 @@ public class FlightStagingOverviewTests
             stage: 2);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank0, tank1, tank2 },
             currentStage: 2);  // Spawn at max istg
 
@@ -108,7 +108,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -126,7 +126,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -144,7 +144,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 1);  // Current stage is 1, but tank is stage 0
 
@@ -162,7 +162,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -174,7 +174,7 @@ public class FlightStagingOverviewTests
     public void FuelFractionNoTanksReturnsZero()
     {
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: Array.Empty<ResourceTank>(),
             currentStage: 0);
 
@@ -199,7 +199,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -221,7 +221,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -243,7 +243,7 @@ public class FlightStagingOverviewTests
             stage: 0);  // Only stage 0, no higher stages
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 
@@ -258,7 +258,7 @@ public class FlightStagingOverviewTests
     public void RemainingStageBlockCountEmptyInventoryIsZero()
     {
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: Array.Empty<ResourceTank>(),
             currentStage: 0);
 
@@ -291,7 +291,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank1, tank2 },
             currentStage: 0);
 
@@ -313,7 +313,7 @@ public class FlightStagingOverviewTests
             stage: 0);
 
         var inventory = new ResourceInventory(
-            dryMass: 1.0,
+            dryMassKg: 1.0,
             tanks: new[] { tank },
             currentStage: 0);
 

@@ -50,9 +50,9 @@ internal static class AeroFixture
     {
         var parts = new[]
         {
-            new CraftAssemblyPart("pod_1", "pod", new Pose(new Vec3(0, 0, 0.983), Quat.Identity), Mass: 800.0),
-            new CraftAssemblyPart("tank_1", "tank", new Pose(new Vec3(0, 0, 0.023), Quat.Identity), Mass: 562.5),
-            new CraftAssemblyPart("engine_1", "engine", new Pose(new Vec3(0, 0, -0.533), Quat.Identity), Mass: 1500.0),
+            new CraftAssemblyPart("pod_1", "pod", new Pose(new Vec3(0, 0, 0.983), Quat.Identity), MassKg: 800.0),
+            new CraftAssemblyPart("tank_1", "tank", new Pose(new Vec3(0, 0, 0.023), Quat.Identity), MassKg: 562.5),
+            new CraftAssemblyPart("engine_1", "engine", new Pose(new Vec3(0, 0, -0.533), Quat.Identity), MassKg: 1500.0),
         };
 
         // 1.25 m stack: axial faces about 1.23 m^2, side faces the silhouette of each part.

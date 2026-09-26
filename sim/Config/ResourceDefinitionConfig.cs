@@ -6,7 +6,8 @@ namespace Periapsis.Sim.Config;
 
 /// <summary>
 /// Maps config <c>RESOURCE_DEFINITION</c> nodes → <see cref="ResourceDefinition"/>
-/// (docs/09 §1.6 name + density minimum). Density is mass per resource unit (kg/unit SI in sim tests).
+/// (docs/09 §1.6 name + density minimum). The config's <c>density</c> is tonnes per unit; it is
+/// converted once here, so every <see cref="ResourceDefinition"/> holds kg per unit (plan 053).
 /// Unknown pairs are ignored. Not a claim of stock file fidelity beyond the key names used.
 /// </summary>
 public static class ResourceDefinitionConfig
@@ -34,7 +35,8 @@ public static class ResourceDefinitionConfig
                 throw new InvalidOperationException($"{NodeName} density must be ≥ 0.");
         }
 
-        return ResourceDefinition.Create(nameVals[0], density);
+        // Config density is tonnes/unit; ResourceDefinition is sim-facing kg/unit.
+        return ResourceDefinition.Create(nameVals[0], Units.MassUnits.TonnesToKg(density));
     }
 
     /// <summary>All top-level (and nested) <c>RESOURCE_DEFINITION</c> nodes in document order.</summary>
@@ -68,12 +70,11 @@ public static class ResourceDefinitionConfig
     /// <summary>
     /// Walk <c>*.cfg</c> files under a directory, collect all <c>RESOURCE_DEFINITION</c>
     /// nodes, and return a name→density map (first definition per name wins).
-    /// <paramref name="tonnesPerUnit"/> converts stock densities (tonnes/unit) to kg/unit.
+    /// Densities are kg/unit (converted from the config's tonnes/unit in <see cref="FromNode"/>).
     /// Isolates per-file errors: a bad cfg does not abort the walk.
     /// </summary>
-    public static IReadOnlyDictionary<string, double> DensitiesFromDirectory(
-        string directory,
-        double tonnesPerUnit = 1.0)
+    public static IReadOnlyDictionary<string, double> DensitiesKgPerUnitFromDirectory(
+        string directory)
     {
         Guard.ThrowIfNull(directory);
         var map = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -93,7 +94,7 @@ public static class ResourceDefinitionConfig
                 foreach (var def in FromTree(result.File))
                 {
                     if (!map.ContainsKey(def.Name))
-                        map[def.Name] = def.Density * tonnesPerUnit;
+                        map[def.Name] = def.DensityKgPerUnit;
                 }
             }
             catch

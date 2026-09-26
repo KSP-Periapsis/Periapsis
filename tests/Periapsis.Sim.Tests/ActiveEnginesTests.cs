@@ -305,14 +305,14 @@ public class ActiveEnginesTests
         var oneEngine = ActiveEngines.BuildThruster(
             parts, new HashSet<string>(StringComparer.Ordinal) { "engL" }, catalogue)!;
 
-        var state = new PhysicsState(1, new Vec3(1e7, 0, 0), Vec3.Zero, 0, inv.TotalMass);
+        var state = new PhysicsState(1, new Vec3(1e7, 0, 0), Vec3.Zero, 0, inv.TotalMassKg);
         const double dt = 0.01;
         var (after, invAfter, _) = PoweredPhysics.Step(
             state, inv, mu: 0, deltaTime: dt, thruster: combined, firing: true,
             thrustDirectionOverride: Vec3.UnitX, thrusterGroups: groups);
 
         // Only the lower engine's thrust is applied, not zero and not both engines' worth.
-        var expectedDv = oneEngine.ThrustForceNewtons / inv.TotalMass * dt;
+        var expectedDv = oneEngine.ThrustForceNewtons / inv.TotalMassKg * dt;
         Assert.True(System.Math.Abs(after.Velocity.X - expectedDv) < expectedDv * 1e-3,
             $"dv {after.Velocity.X} vs expected {expectedDv}");
         Assert.True(invAfter.Tanks[2].Amount < 100);                       // lower drains

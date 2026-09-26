@@ -30,11 +30,10 @@ public class CraftMassEstimateTests
         var densities = new Dictionary<string, double>(StringComparer.Ordinal) { ["LF"] = 0.005 };
 
         var wet = CraftMassEstimate.EstimateWetMass(craft, parts.ByName, densities);
-        Assert.Equal(0.5, wet.DryMass, precision: 12);
-        Assert.Equal(0.5, wet.ResourceMass, precision: 12); // 100 * 0.005
-        Assert.Equal(1.0, wet.TotalMass, precision: 12);
+        Assert.Equal(0.5, wet.DryMassTonnes, precision: 12);
+        Assert.Equal(0.5, wet.ResourceMassKg, precision: 12); // 100 * 0.005
         Assert.Empty(wet.MissingResourceNames);
-        Assert.True(wet.TotalMass > wet.DryMass);
+        // No total: it summed 0.5 t + 0.5 kg as "1.0" before plan 053 (mixed units).
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public class CraftMassEstimateTests
         var craft = CraftDocument.Parse(craftText);
         var est = CraftMassEstimate.EstimateDryMass(craft, catalogue);
 
-        Assert.Equal(1.75, est.TotalMass, precision: 12);
+        Assert.Equal(1.75, est.TotalMassTonnes, precision: 12);
         Assert.Equal(2, est.PartsWithMass);
         Assert.Equal(2, est.PartCount);
         Assert.Empty(est.MissingNames);
@@ -101,7 +100,7 @@ public class CraftMassEstimateTests
             """);
 
         var est = CraftMassEstimate.EstimateDryMass(craft, catalogue);
-        Assert.Equal(2.0, est.TotalMass, precision: 12);
+        Assert.Equal(2.0, est.TotalMassTonnes, precision: 12);
         Assert.Equal(new[] { "mystery" }, est.MissingNames);
         Assert.True(est.HasMissing);
     }

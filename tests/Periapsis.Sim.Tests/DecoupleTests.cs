@@ -38,7 +38,7 @@ public class DecoupleTests
         var el = new OrbitalElements(R + 200_000, 0, 0, 0, 0, 0, 0, 1);
         world.AddVessel(new RailsVessel(1, el, 0, "Primary"), inv);
 
-        var m0 = inv.TotalMass;
+        var m0 = inv.TotalMassKg;
         Assert.Equal(1, world.Vessels.Count);
 
         var result = world.Decouple(0, fractionMass: 0.5, separationDistance: 15);
@@ -46,8 +46,8 @@ public class DecoupleTests
         Assert.Equal(2, world.Vessels.Count);
         Assert.Contains("debris", world.Vessels[1].Vessel.Name ?? "", StringComparison.Ordinal);
 
-        var mA = world.Vessels[0].Inventory!.TotalMass;
-        var mB = world.Vessels[1].Inventory!.TotalMass;
+        var mA = world.Vessels[0].Inventory!.TotalMassKg;
+        var mB = world.Vessels[1].Inventory!.TotalMassKg;
         Assert.Equal(m0, mA + mB, precision: 9);
 
         // Both have finite orbits

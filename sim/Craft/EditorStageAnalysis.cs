@@ -2,6 +2,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Resources;
+using Periapsis.Sim.Units;
 
 namespace Periapsis.Sim.Craft;
 
@@ -350,10 +351,10 @@ public static class EditorStageAnalysis
         var masses = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var entry in draft.Entries)
         {
-            // Both sources are in tonnes: the editor copies PartDefinition.Mass (the config's
+            // Both sources are in tonnes: the editor copies PartDefinition.MassTonnes (the config's
             // `mass`) into the entry, so the entry value must be converted like the config one.
-            // Reading it as kg made a 0.84 t pod weigh 0.84 kg and inflated Δv ~6x.
-            double massTonnes = entry.Mass ?? 0;
+            // Reading it as kg made a 0.8 t pod weigh 0.8 kg and inflated Δv ~6x.
+            double massTonnes = entry.MassTonnes ?? 0;
             if (massTonnes <= 0 && partCatalogue.TryGetValue(entry.PartName, out var def))
             {
                 var massValues = def.SourceNode.GetValues("mass");
@@ -364,7 +365,7 @@ public static class EditorStageAnalysis
                     massTonnes = configMass;
                 }
             }
-            var mass = massTonnes * 1000.0; // tonnes → kg
+            var mass = MassUnits.TonnesToKg(massTonnes);
             if (resourceDensities != null && partCatalogue.TryGetValue(entry.PartName, out var resDef))
                 mass += StartingResourceMass(resDef, resourceDensities);
             masses[entry.EntryId] = mass;

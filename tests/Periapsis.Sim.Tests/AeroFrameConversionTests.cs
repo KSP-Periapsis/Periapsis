@@ -32,9 +32,9 @@ public sealed class AeroFrameConversionTests
     private static CraftAssemblyPart[] AssemblyParts() =>
         new[]
         {
-            new CraftAssemblyPart("pod_1", "mk1pod_v2", new Pose(new Vec3(0, 0, 0), Quat.Identity), Mass: 800.0),
-            new CraftAssemblyPart("tank_1", "fuelTankSmall", new Pose(new Vec3(0, -0.960, 0), Quat.Identity), Mass: 562.5),
-            new CraftAssemblyPart("eng_1", "liquidEngine2_v2", new Pose(new Vec3(0, -1.5155, 0), Quat.Identity), Mass: 1500.0),
+            new CraftAssemblyPart("pod_1", "mk1pod_v2", new Pose(new Vec3(0, 0, 0), Quat.Identity), MassKg: 800.0),
+            new CraftAssemblyPart("tank_1", "fuelTankSmall", new Pose(new Vec3(0, -0.960, 0), Quat.Identity), MassKg: 562.5),
+            new CraftAssemblyPart("eng_1", "liquidEngine2_v2", new Pose(new Vec3(0, -1.5155, 0), Quat.Identity), MassKg: 1500.0),
         };
 
     /// <summary>
@@ -48,7 +48,7 @@ public sealed class AeroFrameConversionTests
         var total = 0.0;
         foreach (var p in parts)
         {
-            var m = p.Mass ?? 0;
+            var m = p.MassKg ?? 0;
             weighted += p.LocalPose.Position * m;
             total += m;
         }
@@ -66,7 +66,7 @@ public sealed class AeroFrameConversionTests
         var total = 0.0;
         foreach (var p in converted)
         {
-            var m = p.Mass ?? 0;
+            var m = p.MassKg ?? 0;
             weighted += p.LocalPose.Position * m;
             total += m;
         }
@@ -119,7 +119,7 @@ public sealed class AeroFrameConversionTests
         {
             Assert.Equal(assembly[i].PartName, converted[i].PartName);
             Assert.Equal(assembly[i].PartInstanceId, converted[i].PartInstanceId);
-            Assert.Equal(assembly[i].Mass, converted[i].Mass);
+            Assert.Equal(assembly[i].MassKg, converted[i].MassKg);
         }
     }
 }

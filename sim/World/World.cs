@@ -723,15 +723,15 @@ public sealed class World
             var parentCom = ComputeComLocal(parts);
             var totalPartMass = 0.0;
             foreach (var p in parts)
-                if (p.Mass is double pm && pm > 0) totalPartMass += pm;
-            var parentMassKg = parent.Inventory?.TotalMass ?? 0.0;
+                if (p.MassKg is double pm && pm > 0) totalPartMass += pm;
+            var parentMassKg = parent.Inventory?.TotalMassKg ?? 0.0;
 
             double PieceMassKg(IReadOnlyList<CraftAssemblyPart> piece)
             {
                 if (totalPartMass <= 0 || parentMassKg <= 0) return 0;
                 var m = 0.0;
                 foreach (var p in piece)
-                    if (p.Mass is double pm && pm > 0) m += pm;
+                    if (p.MassKg is double pm && pm > 0) m += pm;
                 return parentMassKg * m / totalPartMass;
             }
 
@@ -809,14 +809,14 @@ public sealed class World
 
             // Split dry mass proportionally by part count
             var totalParts = parts.Count;
-            var primaryDryMass = parent.Inventory.DryMass * primaryIndices.Count / totalParts;
-            if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMass;
+            var primaryDryMass = parent.Inventory.DryMassKg * primaryIndices.Count / totalParts;
+            if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
 
             primaryInv = new ResourceInventory(primaryDryMass, primaryTanks, parent.Inventory.CurrentStage);
 
             for (var d = 0; d < debrisTanks.Length; d++)
             {
-                var debrisDryMass = parent.Inventory.DryMass * newVessels[d + 1].Indices.Count / totalParts;
+                var debrisDryMass = parent.Inventory.DryMassKg * newVessels[d + 1].Indices.Count / totalParts;
                 if (debrisDryMass <= 0) debrisDryMass = 0.001;
                 if (debrisTanks[d].Count > 0)
                     debrisInvs[d] = new ResourceInventory(debrisDryMass, debrisTanks[d], parent.Inventory.CurrentStage);
@@ -1062,7 +1062,7 @@ public sealed class World
     {
         var kids = new List<ConfigElement>
         {
-            new ConfigPair("dryMass", ConfigWriter.FormatFloat(inventory.DryMass)),
+            new ConfigPair("dryMass", ConfigWriter.FormatFloat(inventory.DryMassKg)),
             new ConfigPair("currentStage", ConfigWriter.FormatInt(inventory.CurrentStage)),
         };
 
@@ -1071,7 +1071,7 @@ public sealed class World
             var tankKids = new List<ConfigElement>
             {
                 new ConfigPair("name", tank.Definition.Name),
-                new ConfigPair("density", ConfigWriter.FormatFloat(tank.Definition.Density)),
+                new ConfigPair("density", ConfigWriter.FormatFloat(tank.Definition.DensityKgPerUnit)),
                 new ConfigPair("amount", ConfigWriter.FormatFloat(tank.Amount)),
                 new ConfigPair("maxAmount", ConfigWriter.FormatFloat(tank.MaxAmount)),
                 new ConfigPair("stage", ConfigWriter.FormatInt(tank.Stage)),
@@ -1093,8 +1093,8 @@ public sealed class World
             new ConfigPair("rot", BuildQuatString(part.LocalPose.Rotation)),
         };
 
-        if (part.Mass.HasValue)
-            kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.Mass.Value)));
+        if (part.MassKg.HasValue)
+            kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.MassKg.Value)));
         if (part.Stage.HasValue)
             kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
         if (!string.IsNullOrEmpty(part.ParentInstanceId))
@@ -1162,7 +1162,7 @@ public sealed class World
             return b;
         if (b is null)
             return a;
-        var dry = a.DryMass + b.DryMass;
+        var dry = a.DryMassKg + b.DryMassKg;
         var tanks = new List<ResourceTank>(a.Tanks.Count + b.Tanks.Count);
         tanks.AddRange(a.Tanks);
         tanks.AddRange(b.Tanks);
@@ -1177,8 +1177,8 @@ public sealed class World
         ResourceInventory inv,
         double fractionToB)
     {
-        var dryB = inv.DryMass * fractionToB;
-        var dryA = inv.DryMass - dryB;
+        var dryB = inv.DryMassKg * fractionToB;
+        var dryA = inv.DryMassKg - dryB;
         if (dryA <= 0 || dryB <= 0)
             return null;
 
@@ -1338,7 +1338,7 @@ public sealed class World
         var weighted = Vec3.Zero;
         foreach (var p in parts)
         {
-            if (p.Mass is double m && m > 0)
+            if (p.MassKg is double m && m > 0)
             {
                 massSum += m;
                 weighted += p.LocalPose.Position * m;

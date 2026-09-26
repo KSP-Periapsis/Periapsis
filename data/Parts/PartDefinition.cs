@@ -14,7 +14,7 @@ public sealed class PartDefinition
 
     public PartDefinition(
         string name,
-        double? mass,
+        double? massTonnes,
         string? title,
         string? category,
         bool[]? attachRules,
@@ -23,7 +23,7 @@ public sealed class PartDefinition
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Part name is required.", nameof(name));
         Name = name.Trim();
-        Mass = mass;
+        MassTonnes = massTonnes;
         Title = title;
         Category = category;
         AttachRules = attachRules ?? new bool[5];
@@ -33,8 +33,8 @@ public sealed class PartDefinition
     /// <summary>Required stock key <c>name</c> (part type id, not craft instance id).</summary>
     public string Name { get; }
 
-    /// <summary>Dry mass from key <c>mass</c> when present and numeric (stock units as written — often tonnes).</summary>
-    public double? Mass { get; }
+    /// <summary>Dry mass from config key <c>mass</c> in tonnes (stock config units). Never converted in place — use <see cref="Periapsis.Sim.Units.MassUnits"/> at sim boundaries.</summary>
+    public double? MassTonnes { get; }
 
     /// <summary>Raw <c>title</c> string (may be <c>#autoLOC_…</c>; not expanded).</summary>
     public string? Title { get; }

@@ -216,7 +216,7 @@ public class RoverDrivingTests
         const double radius = 600_000.0;
         var position = new Vec3(radius, 0, 0);
         var restingVelocity = BodyFixedFrame.SurfaceVelocity(position, rotationPeriodSeconds: 21600);
-        var mass = session.PrimaryInventory?.TotalMass ?? 1.0;
+        var mass = session.PrimaryInventory?.TotalMassKg ?? 1.0;
         session.SetPrimaryPhysics(new PhysicsState(2, position, restingVelocity, session.UniversalTime, mass));
 
         // Two steps, deliberately: UpdateGroundedAndWheeledClassification reads IsLanded at the

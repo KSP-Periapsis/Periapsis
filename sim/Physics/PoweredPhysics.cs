@@ -84,7 +84,7 @@ public static class PoweredPhysics
         var applied = firing ? throttle : 0.0;
         if (thruster is null || applied == 0)
         {
-            var mass = inventory.TotalMass;
+            var mass = inventory.TotalMassKg;
             var aExtra = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             return (coast, inventory, aExtra);
@@ -187,7 +187,7 @@ public static class PoweredPhysics
         var applied = firing ? throttle : 0.0;
         if (thruster is null || applied == 0)
         {
-            var mass = inventory.TotalMass;
+            var mass = inventory.TotalMassKg;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
                 state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
@@ -287,7 +287,7 @@ public static class PoweredPhysics
             thrusterGroups = ActiveEngines.LiveGroups(thrusterGroups, inventory);
             if (thrusterGroups.Count == 0)
             {
-                var massDry = inventory.TotalMass;
+                var massDry = inventory.TotalMassKg;
                 var aDry = SampleExtra(state.Position, state.Velocity, massDry, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
                 return (StepMotion(state, mu, deltaTime, massDry, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds), inventory, aDry);
             }
@@ -301,7 +301,7 @@ public static class PoweredPhysics
         var burnTimeAvailable = inventory.MixBurnTimeAvailable(thruster.PropellantMix, throttle > 0 ? thruster.PropellantMassFlowKgPerSec * throttle : thruster.PropellantMassFlowKgPerSec, flowMode);
         if (burnTimeAvailable <= 0)
         {
-            var mass = inventory.TotalMass;
+            var mass = inventory.TotalMassKg;
             var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             return (coast, inventory, aEmpty);
@@ -314,7 +314,7 @@ public static class PoweredPhysics
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
         var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
 
-        var mass0 = inventory.TotalMass;
+        var mass0 = inventory.TotalMassKg;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
         var aThrust = direction * (thrustN / mass0);
         var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
@@ -326,7 +326,7 @@ public static class PoweredPhysics
         var propMassBurned = mDot * tFire;
         var invAfter = inventory.DrainMix(thruster.PropellantMix, propMassBurned, flowMode);
 
-        afterBurn = afterBurn with { Mass = invAfter.TotalMass };
+        afterBurn = afterBurn with { Mass = invAfter.TotalMassKg };
 
         if (tFire >= deltaTime)
             return (afterBurn, invAfter, aBurn);
@@ -334,10 +334,10 @@ public static class PoweredPhysics
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
         var aCoast = SampleExtra(
-            afterBurn.Position, afterBurn.Velocity, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            afterBurn.Position, afterBurn.Velocity, invAfter.TotalMassKg, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
         var afterCoast = StepMotion(
-            afterBurn, mu, coastDt, invAfter.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
-        afterCoast = afterCoast with { Mass = invAfter.TotalMass };
+            afterBurn, mu, coastDt, invAfter.TotalMassKg, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+        afterCoast = afterCoast with { Mass = invAfter.TotalMassKg };
         return (afterCoast, invAfter, aCoast);
     }
 
@@ -411,7 +411,7 @@ public static class PoweredPhysics
 
         if (tFire <= 0)
         {
-            var mass = inventory.TotalMass;
+            var mass = inventory.TotalMassKg;
             var aEmpty = SampleExtra(state.Position, state.Velocity, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             var coast = StepMotion(state, mu, deltaTime, mass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
             return (coast, inventory, aEmpty);
@@ -421,7 +421,7 @@ public static class PoweredPhysics
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
         var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
 
-        var mass0 = inventory.TotalMass;
+        var mass0 = inventory.TotalMassKg;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
         var aThrust = direction * (thrustN / mass0);
         var aBurn = SampleExtra(state.Position, state.Velocity, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
@@ -439,7 +439,7 @@ public static class PoweredPhysics
                 inv = inv.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
         }
 
-        afterBurn = afterBurn with { Mass = inv.TotalMass };
+        afterBurn = afterBurn with { Mass = inv.TotalMassKg };
 
         if (tFire >= deltaTime)
             return (afterBurn, inv, aBurn);
@@ -447,10 +447,10 @@ public static class PoweredPhysics
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
         var aCoast = SampleExtra(
-            afterBurn.Position, afterBurn.Velocity, inv.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+            afterBurn.Position, afterBurn.Velocity, inv.TotalMassKg, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
         var afterCoast = StepMotion(
-            afterBurn, mu, coastDt, inv.TotalMass, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
-        afterCoast = afterCoast with { Mass = inv.TotalMass };
+            afterBurn, mu, coastDt, inv.TotalMassKg, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
+        afterCoast = afterCoast with { Mass = inv.TotalMassKg };
         return (afterCoast, inv, aCoast);
     }
 
@@ -498,7 +498,7 @@ public static class PoweredPhysics
             : inventory.HasDrainablePropellant(thruster.PropellantMix, flowMode);
         if (!hasPropellant)
         {
-            var mass = inventory.TotalMass;
+            var mass = inventory.TotalMassKg;
             var (thrustAcc, aeroAcc) = SplitExtraVesselAero(
                 state.Position, state.Velocity, mass, extraWorldAcceleration, attitude, atmosphere,
                 bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
@@ -540,7 +540,7 @@ public static class PoweredPhysics
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
         var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
 
-        var mass0 = inventory.TotalMass;
+        var mass0 = inventory.TotalMassKg;
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
         var aThrust = direction * (thrustN / mass0);
         var aApplied = aThrust + extraWorldAcceleration;
@@ -576,7 +576,7 @@ public static class PoweredPhysics
             invAfter = inventory.DrainMix(thruster.PropellantMix, propMassBurned, flowMode);
         }
 
-        afterBurnState = afterBurnState with { Mass = invAfter.TotalMass };
+        afterBurnState = afterBurnState with { Mass = invAfter.TotalMassKg };
 
         if (tFire >= deltaTime)
             return (afterBurnState, invAfter, aBurn, attitudeAfterBurn, thrustBurn, aeroBurn, burnAero);
@@ -584,17 +584,17 @@ public static class PoweredPhysics
         // Coast remainder after empty
         var coastDt = deltaTime - tFire;
         var (thrustCoast, aeroCoast) = SplitExtraVesselAero(
-            afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMass, extraWorldAcceleration,
+            afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMassKg, extraWorldAcceleration,
             attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
             liftingSurfacesByPartName,
             dragOcclusion: dragOcclusion);
         var aCoast = thrustCoast + aeroCoast;
         var (afterCoastState, attitudeAfterCoast, coastPhaseAero) = PhysicsIntegrator.StepWithAttitude(
-            afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMass, extraWorldAcceleration, controlTorque,
+            afterBurnState, attitudeAfterBurn, mu, coastDt, invAfter.TotalMassKg, extraWorldAcceleration, controlTorque,
             momentOfInertia, vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts,
             dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
             dragOcclusion: dragOcclusion);
-        afterCoastState = afterCoastState with { Mass = invAfter.TotalMass };
+        afterCoastState = afterCoastState with { Mass = invAfter.TotalMassKg };
         // Burn phase first, coast phase second within one step. Report whichever actually sampled
         // aero: the coast phase's figure is the later one and normally the right answer, but a step
         // that was almost entirely burn leaves it zero, and reporting zero there would blink the

@@ -91,7 +91,7 @@ public class StageStackTests
         var gameData = Path.Combine(root, "GameData");
         var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-stagestack-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

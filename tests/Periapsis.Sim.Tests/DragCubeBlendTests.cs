@@ -104,7 +104,7 @@ public class DragCubeBlendTests
         Assert.True(byName.TryGetValue("parachuteLarge", out var cubes), "parachuteLarge must have drag cubes");
         var deployed = cubes!.ByLabel[DragCubeBlend.DeployedLabel];
 
-        var parts = new[] { new CraftAssemblyPart("chute_1", "parachuteLarge", new Pose(Vec3.Zero, Quat.Identity), Mass: 100.0) };
+        var parts = new[] { new CraftAssemblyPart("chute_1", "parachuteLarge", new Pose(Vec3.Zero, Quat.Identity), MassKg: 100.0) };
         var withOverride = new VesselDragOcclusion(
             new Dictionary<string, double[]>(), new Dictionary<string, string>(),
             CubeOverrides: new Dictionary<string, DragCube> { ["chute_1"] = deployed });

@@ -25,14 +25,14 @@ namespace Periapsis.Sim.Vessel;
 public readonly record struct CraftSpawnResult(
     RailsVessel Vessel,
     ResourceInventory Inventory,
-    double DryMass,
+    double DryMassKg,
     int PartCount,
     CraftAssembly? Assembly,
     Vec3? AssemblyCentreOfMass,
     IReadOnlyList<string>? ResourceWarnings = null)
 {
-    public double WetMass => Inventory.TotalMass;
-    public double PropellantMass => Inventory.TotalMass - DryMass;
+    public double WetMassKg => Inventory.TotalMassKg;
+    public double PropellantMassKg => Inventory.TotalMassKg - DryMassKg;
 }
 
 /// <summary>
@@ -120,7 +120,7 @@ public static class CraftSpawn
 
         var built = CraftResourceBuilder.BuildInventory(craft, partCatalogue, resourceDensities, currentStage);
         var inventory = built.Inventory;
-        var dryMass = built.DryMass;
+        var dryMass = built.DryMassKg;
 
         var elements = new OrbitalElements(
             SemiMajorAxis: radiusFromCentre,
@@ -237,7 +237,7 @@ public static class CraftSpawn
 
         var built = CraftResourceBuilder.BuildInventory(craft, partCatalogue, resourceDensities, currentStage);
         var inventory = built.Inventory;
-        var dryMass = built.DryMass;
+        var dryMass = built.DryMassKg;
 
         // Aft-clearance correction (Block 6): padClearanceMetres/bodyFixedPosition describe where
         // the craft's aft end sits, but the tracked point (this method's return value, and hence

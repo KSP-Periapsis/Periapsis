@@ -9,14 +9,14 @@ namespace Periapsis.Sim.Tests;
 /// </summary>
 public class BurnEstimateTests
 {
-    private static readonly ResourceDefinition KeroseneDef = new("Kerosene", Density: 5.0);
+    private static readonly ResourceDefinition KeroseneDef = new("Kerosene", DensityKgPerUnit: 5.0);
 
     private static SimpleThruster MakeThruster(double isp, double mdot) =>
         new("Kerosene", isp, mdot);
 
     private static ResourceInventory MakeInventory(double dryMass, double propellantKg)
     {
-        var units = propellantKg / KeroseneDef.Density;
+        var units = propellantKg / KeroseneDef.DensityKgPerUnit;
         var tank = new ResourceTank(KeroseneDef, units, units);
         return new ResourceInventory(dryMass, new[] { tank });
     }

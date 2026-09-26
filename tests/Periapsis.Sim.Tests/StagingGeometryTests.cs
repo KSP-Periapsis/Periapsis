@@ -35,7 +35,7 @@ public class StagingGeometryTests
         var weighted = Vec3.Zero;
         foreach (var p in parts)
         {
-            if (p.Mass is double m && m > 0)
+            if (p.MassKg is double m && m > 0)
             {
                 massSum += m;
                 weighted += p.LocalPose.Position * m;

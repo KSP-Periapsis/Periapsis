@@ -1,6 +1,7 @@
 using Periapsis.Data.Scene;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Units;
 
 namespace Periapsis.Sim.Craft;
 
@@ -18,7 +19,7 @@ public readonly record struct EditorAssemblyDraftEntry(
     string? ParentEntryId,
     string? ParentNodeKey,
     string? ChildNodeKey,
-    double? Mass,
+    double? MassTonnes,
     string? SymmetryGroupId = null,
     Pose? NaturalAssemblyPose = null,
     int? Stage = null);
@@ -168,15 +169,15 @@ public sealed class EditorAssemblyDraft
     /// orientation — the same fallback <c>CraftAssembly.ReadPose</c> uses for a missing
     /// <c>pos</c>/<c>rot</c>. Throws if a root already exists; <see cref="Detach"/> it first.
     /// </summary>
-    public string PlaceRoot(string partName, double? mass = null) =>
-        PlaceRoot(partName, Pose.Identity, mass);
+    public string PlaceRoot(string partName, double? massTonnes = null) =>
+        PlaceRoot(partName, Pose.Identity, massTonnes);
 
     /// <summary>
     /// Place the first part of the draft at <paramref name="assemblyPose"/>. Throws if any
     /// entry is already present; use <see cref="InsertRoot"/> to put a picked-up root back
     /// in front of leftover parked parts.
     /// </summary>
-    public string PlaceRoot(string partName, Pose assemblyPose, double? mass = null)
+    public string PlaceRoot(string partName, Pose assemblyPose, double? massTonnes = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(partName);
         if (_entries.Count > 0)
@@ -184,7 +185,7 @@ public sealed class EditorAssemblyDraft
                 "Draft already has a root entry; detach it before placing a new one.");
 
         var id = NextEntryId();
-        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, massTonnes, NaturalAssemblyPose: assemblyPose));
         return id;
     }
 
@@ -193,11 +194,11 @@ public sealed class EditorAssemblyDraft
     /// leftover parts still occupy the list. Those leftovers stay unparented (parked). Used
     /// when dropping a part that was picked up as the previous root.
     /// </summary>
-    public string InsertRoot(string partName, Pose assemblyPose, double? mass = null)
+    public string InsertRoot(string partName, Pose assemblyPose, double? massTonnes = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(partName);
         var id = NextEntryId();
-        _entries.Insert(0, new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        _entries.Insert(0, new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, massTonnes, NaturalAssemblyPose: assemblyPose));
         return id;
     }
 
@@ -213,7 +214,7 @@ public sealed class EditorAssemblyDraft
         AttachmentNode parentNode,
         string childPartName,
         AttachmentNode childNode,
-        double? childMass = null)
+        double? childMassTonnes = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(parentEntryId);
         Guard.ThrowIfNullOrWhiteSpace(childPartName);
@@ -224,7 +225,7 @@ public sealed class EditorAssemblyDraft
 
         var parent = _entries[parentIndex];
         var childPose = ComputeChildPose(parent.AssemblyPose, parentNode, childNode);
-        return AttachAt(parentEntryId, parentNode, childPartName, childNode, childPose, childMass);
+        return AttachAt(parentEntryId, parentNode, childPartName, childNode, childPose, childMassTonnes);
     }
 
     /// <summary>
@@ -245,7 +246,7 @@ public sealed class EditorAssemblyDraft
         string childPartName,
         AttachmentNode childNode,
         Pose childAssemblyPose,
-        double? childMass = null)
+        double? childMassTonnes = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(parentEntryId);
         Guard.ThrowIfNullOrWhiteSpace(childPartName);
@@ -260,7 +261,7 @@ public sealed class EditorAssemblyDraft
 
         var id = NextEntryId();
         _entries.Add(new EditorAssemblyDraftEntry(
-            id, childPartName, childAssemblyPose, parentEntryId, parentNode.Key, childNode.Key, childMass,
+            id, childPartName, childAssemblyPose, parentEntryId, parentNode.Key, childNode.Key, childMassTonnes,
             NaturalAssemblyPose: childAssemblyPose));
         return id;
     }
@@ -302,11 +303,11 @@ public sealed class EditorAssemblyDraft
     /// attached to the root tree. The root is always the first entry (index 0); this method
     /// adds subsequent entries with <c>ParentEntryId == null</c>.
     /// </summary>
-    public string PlaceFree(string partName, Pose assemblyPose, double? mass = null)
+    public string PlaceFree(string partName, Pose assemblyPose, double? massTonnes = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(partName);
         var id = NextEntryId();
-        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, mass, NaturalAssemblyPose: assemblyPose));
+        _entries.Add(new EditorAssemblyDraftEntry(id, partName, assemblyPose, null, null, null, massTonnes, NaturalAssemblyPose: assemblyPose));
         return id;
     }
 
@@ -1136,7 +1137,7 @@ public sealed class EditorAssemblyDraft
         foreach (var e in _entries)
             // Carry the parent link: feed-section code (ActiveEngines.BuildFeedSections) walks
             // it, and without it every part became its own section, so engines saw no tanks.
-            parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, e.Mass,
+            parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
                 ParentInstanceId: e.ParentEntryId));
 
         var com = CraftAssembly.ComputeCom(parts);

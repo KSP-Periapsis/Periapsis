@@ -24,7 +24,7 @@ public class VesselCollisionShapeTests
 
     private static CraftAssemblyPart MakePart(string id, Vec3 position, double? mass = 100.0, double? aftExtent = 1.0)
         => new(PartInstanceId: id, PartName: "testPart", LocalPose: new Pose(position, Quat.Identity),
-            Mass: mass, AftExtentBelowOrigin: aftExtent);
+            MassKg: mass, AftExtentBelowOrigin: aftExtent);
 
     [Fact]
     public void Empty_assembly_yields_single_bounding_sphere()
@@ -219,7 +219,7 @@ public class VesselCollisionShapeTests
         var weighted = Vec3.Zero;
         foreach (var part in parts)
         {
-            var m = part.Mass ?? 0.0;
+            var m = part.MassKg ?? 0.0;
             totalMass += m;
             weighted += part.LocalPose.Position * m;
         }

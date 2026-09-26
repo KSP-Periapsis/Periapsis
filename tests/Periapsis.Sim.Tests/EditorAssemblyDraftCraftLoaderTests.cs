@@ -96,11 +96,11 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
 
         // Write to CraftDocument
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
@@ -143,10 +143,10 @@ PART
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
-        draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
-        var freeId = draft.PlaceFree("decouplerPart", new Pose(new Vec3(5, 0, 0), Quat.Identity), mass: 0.1);
-        draft.Attach(freeId, topNode, "dockingPart", bottomNode, childMass: 0.2);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
+        draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
+        var freeId = draft.PlaceFree("decouplerPart", new Pose(new Vec3(5, 0, 0), Quat.Identity), massTonnes: 0.1);
+        draft.Attach(freeId, topNode, "dockingPart", bottomNode, childMassTonnes: 0.2);
         Assert.Equal(4, draft.Entries.Count);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "Spares");
@@ -170,11 +170,11 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var sideNode = Node("node_attach", 1, 0, 0, 1, 0, 0);
 
         // Attach a side node surface mount
-        var childId = draft.Attach(rootId, sideNode, "enginePart", sideNode, childMass: 0.5);
+        var childId = draft.Attach(rootId, sideNode, "enginePart", sideNode, childMassTonnes: 0.5);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "SurfaceShip");
         var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
@@ -203,16 +203,16 @@ PART
         var catalogue = BuildTestCatalogue();
 
         draft.ToolMethod = EditorSymmetryMethod.Radial;
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
 
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
         var sideNode1 = Node("node_attach", 1, 0, 0, 1, 0, 0);
         var sideNode2 = Node("node_attach", -1, 0, 0, -1, 0, 0);
 
-        var id1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
-        var id2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMass: 0.5);
-        var id3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMass: 0.5);
+        var id1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
+        var id2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMassTonnes: 0.5);
+        var id3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMassTonnes: 0.5);
 
         var groupId = draft.FormGroup(new[] { id1, id2, id3 }, EditorSymmetryMethod.Radial);
 
@@ -252,11 +252,11 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var engineId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var engineId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
 
         // Add a stage and assign the engine to it
         draft.AddStage();
@@ -297,12 +297,12 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
         // Attach normally first
-        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
 
         // Now nudge the child's pose away from its attach position by a small offset
         // (simulating what the offset tool would do — within OffsetLimitMetres)
@@ -342,12 +342,12 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
         // Attach with a part that exists in the test catalogue
-        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var childId = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
 
         // Write to CraftDocument
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
@@ -423,12 +423,12 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var decouplerId = draft.Attach(rootId, topNode, "decouplerPart", bottomNode, childMass: 0.1);
-        var engineId = draft.Attach(decouplerId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var decouplerId = draft.Attach(rootId, topNode, "decouplerPart", bottomNode, childMassTonnes: 0.1);
+        var engineId = draft.Attach(decouplerId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
 
         draft.AddStage();
         draft.AddStage();
@@ -460,15 +460,15 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
         var sideNode1 = Node("node_attach", 1, 0, 0, 1, 0, 0);
         var sideNode2 = Node("node_attach", -1, 0, 0, -1, 0, 0);
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-        var child1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
-        var child2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMass: 0.5);
-        var child3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMass: 0.5);
+        var child1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
+        var child2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMassTonnes: 0.5);
+        var child3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMassTonnes: 0.5);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "MultiChildShip");
         var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
@@ -504,7 +504,7 @@ PART
     {
         var catalogue = BuildTestCatalogue();
         var draft = new EditorAssemblyDraft(EditorFacility.VAB);
-        draft.PlaceRoot("structuralPart", mass: 1.0);
+        draft.PlaceRoot("structuralPart", massTonnes: 1.0);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
         var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
@@ -519,7 +519,7 @@ PART
     {
         var catalogue = BuildTestCatalogue();
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        draft.PlaceRoot("structuralPart", mass: 1.0);
+        draft.PlaceRoot("structuralPart", massTonnes: 1.0);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip");
         var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
@@ -534,7 +534,7 @@ PART
     {
         var catalogue = BuildTestCatalogue();
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        draft.PlaceRoot("structuralPart", mass: 1.0);
+        draft.PlaceRoot("structuralPart", massTonnes: 1.0);
 
         // Strip the type header a writer would always emit, to model a craft authored
         // before 038c started recording it. Absent type must read back as the assembly
@@ -572,8 +572,8 @@ PART
             // feature and is written into the craft as symMethod, so leaving it free would make
             // this test fail for the one reason that is not a geometry leak.
             draft.ToolMethod = EditorSymmetryMethod.Mirror;
-            var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
-            draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+            var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
+            draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
             return EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip").ToConfigString();
         }
 

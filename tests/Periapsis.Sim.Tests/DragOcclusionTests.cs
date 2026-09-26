@@ -358,9 +358,9 @@ PART
         Assert.True(AttachmentNode.TryParse("node_stack_top", "0,1,0,0,1,0", out var top));
         Assert.True(AttachmentNode.TryParse("node_stack_bottom", "0,-1,0,0,-1,0", out var bottom));
         var draft = new EditorAssemblyDraft();
-        var podId = draft.PlaceRoot("pod", mass: 1.0);
-        var tankId = draft.Attach(podId, bottom, "tank", top, childMass: 1.0);
-        draft.Attach(tankId, bottom, "eng", top, childMass: 1.0);
+        var podId = draft.PlaceRoot("pod", massTonnes: 1.0);
+        var tankId = draft.Attach(podId, bottom, "tank", top, childMassTonnes: 1.0);
+        draft.Attach(tankId, bottom, "eng", top, childMassTonnes: 1.0);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, partCatalogue, "Stack");
         Assert.Equal(2, doc.Parts[1].GetValues("attN").Count); // tank lists pod and engine

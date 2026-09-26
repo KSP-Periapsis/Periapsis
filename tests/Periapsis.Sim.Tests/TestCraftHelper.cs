@@ -50,7 +50,7 @@ public static class TestCraftHelper
         }
         """;
 
-    // Part masses are in stock KSP tonnes (×1000 → kg by ConvertStockPartMassesToSi).
+    // Part masses are in stock KSP tonnes; CraftAssembly.Build converts to kg at the boundary.
     // 0.0015 t → 1.5 kg, 0.004 t → 4.0 kg. Dry mass = 5.5 kg.
     public const string TestPartsText = """
         PART
@@ -93,23 +93,26 @@ public static class TestCraftHelper
         }
         """;
 
+    // Densities are tonnes/unit like the config they mimic, parsed to kg/unit. These toy craft were
+    // tuned against 5 / 5 / 4 grams per unit (the old parser passed the number through as kg), so the
+    // fixture states those values in tonnes to keep every flight expectation unchanged (plan 053).
     public const string TestResourcesText = """
         RESOURCE_DEFINITION
         {
             name = LiquidFuel
-            density = 0.005
+            density = 0.000005
         }
 
         RESOURCE_DEFINITION
         {
             name = Oxidizer
-            density = 0.005
+            density = 0.000005
         }
 
         RESOURCE_DEFINITION
         {
             name = MonoPropellant
-            density = 0.004
+            density = 0.000004
         }
 
         RESOURCE_DEFINITION

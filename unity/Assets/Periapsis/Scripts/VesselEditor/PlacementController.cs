@@ -1000,7 +1000,7 @@ namespace Periapsis.UnityIntegration
                 newRootId = _controller.Draft.InsertRoot(
                     _inHandPart.Name,
                     assemblyPose,
-                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].Mass : null);
+                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].MassTonnes : null);
                 Debug.Log($"[Periapsis.Placement] Re-placed root '{_inHandPart.Name}'");
             }
             else if (_hasCandidate)
@@ -1040,8 +1040,8 @@ namespace Periapsis.UnityIntegration
                     childPartName: _inHandPart.Name,
                     childNode: _candidateChildNode,
                     childAssemblyPose: computedPose,
-                    childMass: _inHandSubtree != null && _inHandSubtree.Length > 0
-                        ? _inHandSubtree[0].Mass
+                    childMassTonnes: _inHandSubtree != null && _inHandSubtree.Length > 0
+                        ? _inHandSubtree[0].MassTonnes
                         : null);
 
                 Debug.Log($"[Periapsis.Placement] Attach OK — draft now has {_controller.Draft.Entries.Count} entries");
@@ -1053,7 +1053,7 @@ namespace Periapsis.UnityIntegration
                 newRootId = _controller.Draft.PlaceFree(
                     _inHandPart.Name,
                     assemblyPose,
-                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].Mass : null);
+                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].MassTonnes : null);
                 Debug.Log($"[Periapsis.Placement] Free placement of '{_inHandPart.Name}' (not connected to root)");
             }
 
@@ -1567,7 +1567,7 @@ namespace Periapsis.UnityIntegration
                         childPartName: e.PartName,
                         childNode: childNode,
                         childAssemblyPose: childAssemblyPose,
-                        childMass: e.Mass);
+                        childMassTonnes: e.MassTonnes);
 
                     idMap[e.EntryId] = newId;
                     pending.RemoveAt(i);
@@ -2218,8 +2218,8 @@ namespace Periapsis.UnityIntegration
                     _inHandPart.Name,
                     destChild,
                     copyPose,
-                    childMass: _inHandSubtree != null && _inHandSubtree.Length > 0
-                        ? _inHandSubtree[0].Mass
+                    childMassTonnes: _inHandSubtree != null && _inHandSubtree.Length > 0
+                        ? _inHandSubtree[0].MassTonnes
                         : (double?)null);
                 landedRoots.Add(id);
 

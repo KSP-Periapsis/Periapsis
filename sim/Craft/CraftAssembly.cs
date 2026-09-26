@@ -10,7 +10,7 @@ public readonly record struct CraftAssemblyPart(
     string PartInstanceId,
     string PartName,
     Pose LocalPose,
-    double? Mass,
+    double? MassKg,
     int? Stage = null,
     double? AftExtentBelowOrigin = null,
     string? ParentInstanceId = null,
@@ -74,7 +74,7 @@ public sealed class CraftAssembly
     /// Resource name → density (kg/unit), the same map already threaded through
     /// <c>CraftSpawn</c>/<c>DemoFreePlaySession</c>/<c>tools/Headless</c> and consumed by
     /// <c>CraftMassEstimate.EstimateWetMass</c>. When <c>null</c> (the default), every
-    /// <see cref="CraftAssemblyPart.Mass"/> is dry (catalogue) mass only — <b>byte-identical</b> to
+    /// <see cref="CraftAssemblyPart.MassKg"/> is dry (catalogue) mass only — <b>byte-identical</b> to
     /// this method's behaviour before this parameter existed (docs/plans/020-vessel-attitude-
     /// dynamics-task.md, Block 7: this is a strictly additive, opt-in change).
     /// <para>
@@ -83,7 +83,7 @@ public sealed class CraftAssembly
     /// via <see cref="CraftResourceBuilder.ResourcesForInstance"/> (instance <c>RESOURCE</c> nodes,
     /// falling back to the catalogue definition's). This fixes both <see cref="CentreOfMass"/> (dry-
     /// mass-only weighting pulls CoM toward dry-heavy parts like engines, away from mostly-fuel-mass
-    /// tanks) and <c>MomentOfInertia.Compute</c>, which weights by the same <c>Mass</c> field.
+    /// tanks) and <c>MomentOfInertia.Compute</c>, which weights by the same <c>MassKg</c> field.
     /// </para>
     /// <para>
     /// A resource name absent from <paramref name="resourceDensities"/> is skipped (contributes 0),
@@ -147,19 +147,19 @@ public sealed class CraftAssembly
             var pose = ReadPose(cp);
 
             PartDefinition? def = null;
-            double? dryMass = null;
+            double? dryMassKg = null;
             if (catalogue is not null && catalogue.TryGetValue(cp.GetPartName(), out var foundDef))
             {
                 def = foundDef;
-                if (foundDef.Mass is double m && m > 0)
-                    dryMass = m;
+                if (foundDef.MassTonnes is double m && m > 0)
+                    dryMassKg = Units.MassUnits.TonnesToKg(m);
             }
 
-            double? mass = dryMass;
+            double? mass = dryMassKg;
             if (resourceDensities is not null)
             {
                 var resourceMass = ResourceMassForPart(cp, def, resourceDensities);
-                var total = (dryMass ?? 0) + resourceMass;
+                var total = (dryMassKg ?? 0) + resourceMass;
                 mass = total > 0 ? total : null;
             }
 
@@ -505,7 +505,7 @@ public sealed class CraftAssembly
         var weighted = Vec3.Zero;
         foreach (var p in parts)
         {
-            if (p.Mass is double m && m > 0)
+            if (p.MassKg is double m && m > 0)
             {
                 massSum += m;
                 weighted += p.LocalPose.Position * m;

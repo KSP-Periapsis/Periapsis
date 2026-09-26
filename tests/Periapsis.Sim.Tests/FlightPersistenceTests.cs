@@ -198,7 +198,7 @@ public class FlightPersistenceTests
         var gameData = Path.Combine(root, "GameData");
         var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var dragCubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
 

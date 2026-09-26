@@ -208,7 +208,7 @@ public static class EditorAssemblyDraftCraftLoader
 
     private static double? GetPartMass(PartCatalogue catalogue, string partName)
     {
-        if (catalogue.TryGet(partName, out var def) && def is not null && def.Mass is double m && m > 0)
+        if (catalogue.TryGet(partName, out var def) && def is not null && def.MassTonnes is double m && m > 0)
             return m;
         return null;
     }

@@ -17,7 +17,8 @@ public class ResourceDefinitionConfigTests
 
         var def = ResourceDefinitionConfig.Parse(text);
         Assert.Equal("TestPropellant", def.Name);
-        Assert.Equal(0.005, def.Density, precision: 12);
+        // Config density is tonnes/unit; parsing converts to kg/unit (plan 053).
+        Assert.Equal(5.0, def.DensityKgPerUnit, precision: 12);
     }
 
     [Fact]
@@ -39,9 +40,9 @@ public class ResourceDefinitionConfigTests
         var all = ResourceDefinitionConfig.ParseAll(text);
         Assert.Equal(2, all.Count);
         Assert.Equal("LF", all[0].Name);
-        Assert.Equal(1.0, all[0].Density, precision: 12);
+        Assert.Equal(1000.0, all[0].DensityKgPerUnit, precision: 12);
         Assert.Equal("Ox", all[1].Name);
-        Assert.Equal(2.5, all[1].Density, precision: 12);
+        Assert.Equal(2500.0, all[1].DensityKgPerUnit, precision: 12);
     }
 
     [Fact]
@@ -72,6 +73,6 @@ public class ResourceDefinitionConfigTests
 
         var def = ResourceDefinitionConfig.Parse(text);
         Assert.Equal("Mono", def.Name);
-        Assert.Equal(0.004, def.Density, precision: 12);
+        Assert.Equal(4.0, def.DensityKgPerUnit, precision: 12);
     }
 }

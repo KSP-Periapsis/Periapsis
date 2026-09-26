@@ -46,8 +46,9 @@ public class CraftSpawnTests
         Assert.Equal(R + h, result.Vessel.Elements.SemiMajorAxis, precision: 6);
         Assert.Equal(0, result.Vessel.Elements.Eccentricity, precision: 12);
         Assert.Equal(1, result.PartCount);
-        Assert.Equal(0.5, result.DryMass, precision: 12);
-        Assert.Equal(0.5, result.Inventory.TotalMass, precision: 12);
+        // 0.5 t × 1000 = 500 kg — PART text masses are now converted at boundary
+        Assert.Equal(500.0, result.DryMassKg, precision: 12);
+        Assert.Equal(500.0, result.Inventory.TotalMassKg, precision: 12);
 
         Assert.Equal(OrbitSituation.BoundEllipse,
             OrbitSituationClassifier.Classify(result.Vessel.Elements));
@@ -83,8 +84,9 @@ public class CraftSpawnTests
 
         var result = CraftSpawn.ToCircularOrbit(craft, catalogue, Body, altitudeAboveSurface: 200_000, universalTime: 0);
         Assert.Equal(2, result.PartCount);
-        Assert.Equal(3.5, result.DryMass, precision: 12);
-        Assert.Equal(3.5, result.Inventory.DryMass, precision: 12);
+        // 1.0 t + 2.5 t = 3.5 t → ×1000 = 3500 kg — PART text masses are now converted at boundary
+        Assert.Equal(3500.0, result.DryMassKg, precision: 12);
+        Assert.Equal(3500.0, result.Inventory.DryMassKg, precision: 12);
         Assert.True(result.Vessel.Elements.SemiMajorAxis > R);
         Assert.Equal(OrbitSituation.BoundEllipse,
             OrbitSituationClassifier.Classify(result.Vessel.Elements));

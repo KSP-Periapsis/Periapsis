@@ -79,14 +79,14 @@ public class DemoFreePlaySessionFlightTests
         Assert.Equal(FlightMode.Rails, session.FlightMode);
 
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
-        var mass0 = session.PrimaryInventory!.TotalMass;
+        var mass0 = session.PrimaryInventory!.TotalMassKg;
 
         session.Step(10.0);
 
         Assert.Equal(FlightMode.Rails, session.FlightMode);
         Assert.Equal(10.0, session.UniversalTime, precision: 6);
         Assert.Equal(sma0, session.World.Vessels[0].Vessel.Elements.SemiMajorAxis, precision: 6);
-        Assert.Equal(mass0, session.PrimaryInventory.TotalMass, precision: 9);
+        Assert.Equal(mass0, session.PrimaryInventory.TotalMassKg, precision: 9);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class DemoFreePlaySessionFlightTests
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
-        var mass0 = session.PrimaryInventory!.TotalMass;
+        var mass0 = session.PrimaryInventory!.TotalMassKg;
         Assert.True(mass0 > 0);
 
         session.SetControls(session.CurrentControls with { Throttle = 1 });
@@ -103,8 +103,8 @@ public class DemoFreePlaySessionFlightTests
         var sma1 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
         var inv = session.World.Vessels[0].Inventory!;
         Assert.True(sma1 > sma0, $"SMA should rise: {sma0} → {sma1}");
-        Assert.True(inv.TotalMass < mass0, $"wet mass should drop: {mass0} → {inv.TotalMass}");
-        Assert.Equal(inv.TotalMass, session.PrimaryInventory!.TotalMass, precision: 12);
+        Assert.True(inv.TotalMassKg < mass0, $"wet mass should drop: {mass0} → {inv.TotalMassKg}");
+        Assert.Equal(inv.TotalMassKg, session.PrimaryInventory!.TotalMassKg, precision: 12);
         Assert.Equal(session.UniversalTime, session.World.Vessels[0].Vessel.UniversalTime, precision: 9);
     }
 
@@ -114,15 +114,15 @@ public class DemoFreePlaySessionFlightTests
         const double dt = 4.0;
         var full = TestCraftHelper.CreateSession(bodyId: 2);
         var half = TestCraftHelper.CreateSession(bodyId: 2);
-        var mass0 = full.PrimaryInventory!.TotalMass;
+        var mass0 = full.PrimaryInventory!.TotalMassKg;
 
         full.SetControls(full.CurrentControls with { Throttle = 1 });
         half.SetControls(half.CurrentControls with { Throttle = 0.5 });
         full.Step(dt);
         half.Step(dt);
 
-        var burnedFull = mass0 - full.PrimaryInventory!.TotalMass;
-        var burnedHalf = mass0 - half.PrimaryInventory!.TotalMass;
+        var burnedFull = mass0 - full.PrimaryInventory!.TotalMassKg;
+        var burnedHalf = mass0 - half.PrimaryInventory!.TotalMassKg;
         Assert.True(burnedFull > 0, "full throttle should burn propellant");
         Assert.True(burnedHalf > 0, "half throttle should burn propellant");
         Assert.True(burnedHalf < burnedFull, $"half {burnedHalf} should be less than full {burnedFull}");
@@ -134,7 +134,7 @@ public class DemoFreePlaySessionFlightTests
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
         var sma0 = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
-        var mass0 = session.PrimaryInventory!.TotalMass;
+        var mass0 = session.PrimaryInventory!.TotalMassKg;
 
         session.SetControls(session.CurrentControls with { Throttle = 1 });
         session.Step(10.0, warpRate: 10);
@@ -142,7 +142,7 @@ public class DemoFreePlaySessionFlightTests
         Assert.Equal(FlightMode.Rails, session.FlightMode);
         Assert.Equal(10.0, session.UniversalTime, precision: 6);
         Assert.Equal(sma0, session.World.Vessels[0].Vessel.Elements.SemiMajorAxis, precision: 6);
-        Assert.Equal(mass0, session.PrimaryInventory.TotalMass, precision: 9);
+        Assert.Equal(mass0, session.PrimaryInventory.TotalMassKg, precision: 9);
         Assert.Equal(1, session.CurrentControls.Throttle, precision: 12);
     }
 
@@ -155,13 +155,13 @@ public class DemoFreePlaySessionFlightTests
         Assert.Equal(FlightMode.Physics, session.FlightMode);
 
         var smaBurn = session.World.Vessels[0].Vessel.Elements.SemiMajorAxis;
-        var massBurn = session.PrimaryInventory!.TotalMass;
+        var massBurn = session.PrimaryInventory!.TotalMassKg;
 
         session.Step(20.0, warpRate: 100);
         Assert.Equal(FlightMode.Rails, session.FlightMode);
         Assert.Equal(22.0, session.UniversalTime, precision: 6);
         Assert.Equal(smaBurn, session.World.Vessels[0].Vessel.Elements.SemiMajorAxis, precision: 3);
-        Assert.Equal(massBurn, session.PrimaryInventory.TotalMass, precision: 9);
+        Assert.Equal(massBurn, session.PrimaryInventory.TotalMassKg, precision: 9);
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public class DemoFreePlaySessionFlightTests
         // use, not the raw PadBodyFixedPosition — direction unchanged, magnitude extended by
         // AftClearance along that direction. TestCraftHelper's synthetic two-part craft
         // (probeCore dry=1.5 kg at Y=0, fuelTank dry=4.0 kg + 80 units * 0.005 kg/unit = 0.4 kg
-        // resources at Y=2, both from ConvertStockPartMassesToSi/TestResourcesText) gives
+        // resources at Y=2, both from TestPartsText/TestResourcesText) gives
         // wet CoM.Y = (1.5*0 + 4.4*2) / 5.9 = 8.8/5.9 m, and AftClearance = CoM.Y - min(Y=0) =
         // 8.8/5.9 m ≈ 1.491525423728814 m — independently hand-computed here, not read back from
         // session.AftClearance, so this is a real check of the value, not a tautology.
@@ -491,7 +491,7 @@ public class DemoFreePlaySessionFlightTests
         var R = body.EquatorialRadius!.Value;
         var pos = new Vec3(R + 40, 0, 0);
         var v = BodyFixedFrame.SurfaceVelocity(pos, day) + (-pos.Normalized * 5);
-        session.SetPrimaryPhysics(new PhysicsState(body.Id, pos, v, 0, session.PrimaryInventory!.TotalMass));
+        session.SetPrimaryPhysics(new PhysicsState(body.Id, pos, v, 0, session.PrimaryInventory!.TotalMassKg));
 
         for (var i = 0; i < 200; i++)
             session.Step(DemoFreePlaySession.PhysicsMaxStep);
@@ -533,7 +533,7 @@ public class DemoFreePlaySessionFlightTests
             bodiesConfigText: cfg,
             elevationSampler: sampler);
         var pos = new Vec3(R + 40, 0, 0);
-        session.SetPrimaryPhysics(new PhysicsState(5, pos, -pos.Normalized * 5, 0, session.PrimaryInventory!.TotalMass));
+        session.SetPrimaryPhysics(new PhysicsState(5, pos, -pos.Normalized * 5, 0, session.PrimaryInventory!.TotalMassKg));
 
         for (var i = 0; i < 200; i++)
             session.Step(DemoFreePlaySession.PhysicsMaxStep);
@@ -553,7 +553,7 @@ public class DemoFreePlaySessionFlightTests
         var R = body.EquatorialRadius!.Value;
         var pos = new Vec3(R + 30, 0, 0);
         session.SetPrimaryPhysics(new PhysicsState(
-            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMass));
+            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMassKg));
 
         for (var i = 0; i < 20; i++)
         {
@@ -580,7 +580,7 @@ public class DemoFreePlaySessionFlightTests
         var R = body.EquatorialRadius!.Value;
         var pos = new Vec3(R + 30, 0, 0);
         session.SetPrimaryPhysics(new PhysicsState(
-            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMass));
+            body.Id, pos, -pos.Normalized * 200, 0, session.PrimaryInventory!.TotalMassKg));
         session.SetControls(session.CurrentControls with { Throttle = 1 });
 
         for (var i = 0; i < 20; i++)

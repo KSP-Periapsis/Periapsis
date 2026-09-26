@@ -647,7 +647,7 @@ public sealed class FlightSession
             }
 
             if (needPhysics)
-                session = session.EnterPhysics(bodies, inventory.TotalMass);
+                session = session.EnterPhysics(bodies, inventory.TotalMassKg);
         }
 
         if (session.Mode == FlightMode.Rails)
@@ -660,7 +660,7 @@ public sealed class FlightSession
         }
 
         var remaining = deltaTime;
-        var phys = session.ActivePhysics!.Value with { Mass = inventory.TotalMass };
+        var phys = session.ActivePhysics!.Value with { Mass = inventory.TotalMassKg };
         var inv = inventory;
         var coastSteps = session.ConsecutiveCoastSteps;
         var lastAExtra = Vec3.Zero;
@@ -834,7 +834,7 @@ public sealed class FlightSession
             }
 
             phys = RebindSoi(phys, bodies, bodyPositionsInertial, bodyVelocitiesInertial);
-            phys = phys with { Mass = inv.TotalMass };
+            phys = phys with { Mass = inv.TotalMassKg };
 
             if (session.Policy.IsCoasting(lastAExtra.Magnitude))
                 coastSteps++;
@@ -898,7 +898,7 @@ public sealed class FlightSession
         if (tankIdx < 0)
             return (inventory, 0.0);
 
-        var density = inventory.Tanks[tankIdx].Definition.Density;
+        var density = inventory.Tanks[tankIdx].Definition.DensityKgPerUnit;
         if (density <= 0)
             return (inventory, 0.0);
 

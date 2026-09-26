@@ -310,7 +310,7 @@ namespace Periapsis.UnityIntegration
                 if (System.IO.Directory.Exists(gameDataPath))
                 {
                     stockResourceDensities = Periapsis.Sim.Config.ResourceDefinitionConfig
-                        .DensitiesFromDirectory(gameDataPath, tonnesPerUnit: 1000.0);
+                        .DensitiesKgPerUnitFromDirectory(gameDataPath);
                     _resourceDensities = stockResourceDensities;
                     Debug.Log($"[Periapsis] Resource densities: {stockResourceDensities.Count} resources from GameData");
                 }
@@ -547,15 +547,15 @@ namespace Periapsis.UnityIntegration
                 var inv = Session.PrimaryInventory;
                 var thrust = Session.ThrustForceNewtons;
                 var twr = Session.InitialTWR;
-                var dryMass = inv?.DryMass ?? 0;
-                var totalMass = inv?.TotalMass ?? 0;
+                var dryMass = inv?.DryMassKg ?? 0;
+                var totalMass = inv?.TotalMassKg ?? 0;
                 Debug.Log($"[Periapsis] Craft diag: dryMass={dryMass:F2}kg totalMass={totalMass:F2}kg " +
                           $"thrust={thrust:F1}N TWR={twr:F4} tanks={inv?.Tanks?.Count ?? 0}");
                 if (inv != null)
                 {
                     foreach (var tank in inv.Tanks)
                         Debug.Log($"[Periapsis]   tank: {tank.Definition.Name} amount={tank.Amount:F1} " +
-                                  $"density={tank.Definition.Density:F4} mass={tank.ContentsMass:F2}kg");
+                                  $"density={tank.Definition.DensityKgPerUnit:F4} mass={tank.ContentsMassKg:F2}kg");
                 }
             }
 

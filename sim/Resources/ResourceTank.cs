@@ -31,7 +31,7 @@ public readonly record struct ResourceTank(
     }
 
     /// <summary>Mass of contents: ρ·q (zero when density is 0).</summary>
-    public double ContentsMass => Definition.Density * Amount;
+    public double ContentsMassKg => Definition.DensityKgPerUnit * Amount;
 
     public ResourceTank WithAmount(double amount)
     {

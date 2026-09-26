@@ -28,18 +28,19 @@ public class CatalogueIntegrationTests
             RESOURCE_DEFINITION
             {
             	name = SmokeProp
-            	density = 0.5
+            	density = 0.0005
             }
             """;
 
+        // Fixture meant 0.5 kg/unit; config density is tonnes/unit, so 0.0005 (plan 053).
         var cat = BodyCatalogueConfig.Parse(bodyText);
         var prop = ResourceDefinitionConfig.Parse(resText);
         var body = cat[1];
 
         var inv = new ResourceInventory(
-            dryMass: 1000,
+            dryMassKg: 1000,
             tanks: new[] { new ResourceTank(prop, Amount: 10, MaxAmount: 10) });
-        Assert.Equal(1000 + 0.5 * 10, inv.TotalMass, precision: 12);
+        Assert.Equal(1000 + 0.5 * 10, inv.TotalMassKg, precision: 12);
 
         // Circular rails about catalogue body; burn timing via time-to-true-anomaly
         const double a = 7e6;

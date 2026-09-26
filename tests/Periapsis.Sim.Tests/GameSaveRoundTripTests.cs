@@ -172,10 +172,10 @@ public class GameSaveRoundTripTests
         }
 
         Assert.NotNull(actual);
-        Assert.True(System.Math.Abs(expected.DryMass - actual.DryMass) < epsilon,
-            $"{context} DryMass: expected {expected.DryMass}, got {actual.DryMass}");
-        Assert.True(System.Math.Abs(expected.TotalMass - actual.TotalMass) < epsilon,
-            $"{context} TotalMass: expected {expected.TotalMass}, got {actual.TotalMass}");
+        Assert.True(System.Math.Abs(expected.DryMassKg - actual.DryMassKg) < epsilon,
+            $"{context} DryMassKg: expected {expected.DryMassKg}, got {actual.DryMassKg}");
+        Assert.True(System.Math.Abs(expected.TotalMassKg - actual.TotalMassKg) < epsilon,
+            $"{context} TotalMassKg: expected {expected.TotalMassKg}, got {actual.TotalMassKg}");
         Assert.Equal(expected.Tanks.Count, actual.Tanks.Count);
 
         for (var i = 0; i < expected.Tanks.Count; i++)

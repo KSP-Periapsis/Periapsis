@@ -155,7 +155,7 @@ public class VesselAeroSamplerTests
         var cube = new DragCube("Default", faces, new Vec3d(0, 0, 0), new Vec3d(1, 1, 1));
         var byPartName = new Dictionary<string, PartDragCubes> { ["stack"] = SingleVariant("Test/stack", cube) };
 
-        var assemblyPart = new CraftAssemblyPart("stack_1", "stack", new Pose(Vec3.Zero, Quat.Identity), Mass: 1.0);
+        var assemblyPart = new CraftAssemblyPart("stack_1", "stack", new Pose(Vec3.Zero, Quat.Identity), MassKg: 1.0);
         var bodyPart = assemblyPart with { LocalPose = CraftAssembly.AssemblyToBodyPose(assemblyPart.LocalPose) };
 
         var noseFirst = VesselAeroSampler.Sample(
@@ -194,7 +194,7 @@ public class VesselAeroSamplerTests
         var byPartName = new Dictionary<string, PartDragCubes> { ["orderProbe"] = partCubes };
 
         var part = new CraftAssemblyPart(
-            "orderProbe_1", "orderProbe", new Pose(new Vec3(2, 0, 0), partRotation), Mass: 1.0);
+            "orderProbe_1", "orderProbe", new Pose(new Vec3(2, 0, 0), partRotation), MassKg: 1.0);
         var parts = new[] { part };
 
         var velocity = new Vec3(-50, 0, 0);
@@ -249,8 +249,8 @@ public class VesselAeroSamplerTests
     private static CraftAssemblyPart[] ForeAftParts() =>
         new[]
         {
-            new CraftAssemblyPart("fore_1", "fore", new Pose(new Vec3(0, 0, 5), Quat.Identity), Mass: 1.0),
-            new CraftAssemblyPart("aft_1", "aft", new Pose(new Vec3(0, 0, -5), Quat.Identity), Mass: 1.0),
+            new CraftAssemblyPart("fore_1", "fore", new Pose(new Vec3(0, 0, 5), Quat.Identity), MassKg: 1.0),
+            new CraftAssemblyPart("aft_1", "aft", new Pose(new Vec3(0, 0, -5), Quat.Identity), MassKg: 1.0),
         };
 
     /// <summary>
@@ -313,7 +313,7 @@ public class VesselAeroSamplerTests
         var physics = Physics();
         var parts = new[]
         {
-            new CraftAssemblyPart("mystery_1", "mysteryPart", new Pose(new Vec3(0, 0, 1), Quat.Identity), Mass: 1.0),
+            new CraftAssemblyPart("mystery_1", "mysteryPart", new Pose(new Vec3(0, 0, 1), Quat.Identity), MassKg: 1.0),
         };
         var byPartName = new Dictionary<string, PartDragCubes>(); // empty: nothing resolves
 

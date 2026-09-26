@@ -448,6 +448,19 @@ false`, `14` §3 and §8 item 2) has not been done.
       sprite-less `Image`s drew solid boxes / never showed fill (frame, fuel bars); picked-up subtree
       keeps surface children in place; stack snapping no longer disabled while symmetry > 1x. User
       verified in the editor and in flight. Suites: data 570/570, sim 1236/1236.
+- [x] Mass units: one property, one unit (plan 053): every mass-carrying property named with its
+      unit. Config-facing: `PartDefinition.MassTonnes`, `EditorAssemblyDraftEntry.MassTonnes`,
+      `CraftDryMassEstimate.TotalMassTonnes`. Sim-facing: `CraftAssemblyPart.MassKg`,
+      `ResourceInventory.DryMassKg`/`TotalMassKg`, `ResourceDefinition.DensityKgPerUnit`,
+      `ResourceTank.ContentsMassKg`. Boundary helper `sim/Units/MassUnits.TonnesToKg`; conversion
+      at `CraftAssembly.Build` and `CraftResourceBuilder.BuildInventory` only. Deleted
+      `ConvertStockPartMassesToSi` (3 call sites) and headless equivalent — no more catalogue
+      rebuilding. `ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory` drops the
+      `tonnesPerUnit` trap; config densities are converted t/unit → kg/unit once, in
+      `ResourceDefinitionConfig.FromNode`. `CraftWetMassEstimate` no longer sums tonnes with kg.
+      Raw-catalogue check: pod + decoupler + small tank + engine = 1,465 + 1,040 = 2,505 kg
+      (`CraftResourceBuilderRawCatalogueTests`). Flight unchanged vs `main`: 59 of 59 stock craft
+      have identical CoM and MoI, dry/wet within 9e-16 relative. Suites: data 570/570, sim 1244/1244.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

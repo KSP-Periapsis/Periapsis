@@ -1537,18 +1537,11 @@ public sealed class HeadlessSession
                 var catalogueResult = PartCatalogue.FromDirectory(gameDataPath);
                 if (catalogueResult.Catalogue.Parts.Count > 0)
                 {
-                    // Stock KSP part masses are in tonnes; sim uses kg. Convert.
-                    var convertedParts = new List<PartDefinition>(catalogueResult.Catalogue.Parts.Count);
-                    foreach (var p in catalogueResult.Catalogue.Parts)
-                    {
-                        var massKg = p.Mass.HasValue ? p.Mass.Value * 1000.0 : (double?)null;
-                        convertedParts.Add(new PartDefinition(p.Name, massKg, p.Title, p.Category, p.AttachRules, p.SourceNode));
-                    }
-                    installCatalogue = new PartCatalogue(convertedParts);
-                    Console.Error.WriteLine($"parts: {installCatalogue.Parts.Count} parts from {gameDataPath} (masses converted t→kg)");
+                    installCatalogue = catalogueResult.Catalogue;
+                    Console.Error.WriteLine($"parts: {installCatalogue.Parts.Count} parts from {gameDataPath}");
                 }
 
-                installDensities = ResourceDefinitionConfig.DensitiesFromDirectory(gameDataPath, tonnesPerUnit: 1000.0);
+                installDensities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameDataPath);
                 Console.Error.WriteLine($"resources: {installDensities.Count} densities from {gameDataPath}");
             }
         }
@@ -1586,8 +1579,8 @@ public sealed class HeadlessSession
 
             craftSource = craftResolved;
             inventory = spawn.Inventory;
-            mass = spawn.Inventory.TotalMass;
-            dryMass = spawn.DryMass;
+            mass = spawn.Inventory.TotalMassKg;
+            dryMass = spawn.DryMassKg;
             vesselName = spawn.Vessel.Name ?? craft.Ship;
 
             // Keep wet inventory on World for free-play decouple / dock bookkeeping.
@@ -1634,13 +1627,13 @@ public sealed class HeadlessSession
                 {
                     // Continuous pad state (v=0); do not sample Kepler velocity from rails elements.
                     var phys = CraftSpawn.SurfacePhysicsState(
-                        body, universalTime: 0, mass: spawn.Inventory.TotalMass);
+                        body, universalTime: 0, mass: spawn.Inventory.TotalMassKg);
                     flight = FlightSession.FromPhysics(phys, HandoffPolicy.Default, vesselName);
                 }
                 else
                 {
                     flight = FlightSession.FromRails(spawn.Vessel, HandoffPolicy.Default)
-                        .EnterPhysics(bodies, spawn.Inventory.TotalMass);
+                        .EnterPhysics(bodies, spawn.Inventory.TotalMassKg);
                 }
 
                 if (useAttitude)
@@ -1894,7 +1887,7 @@ public sealed class HeadlessSession
                 if (fire)
                     _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
 
-                Mass = _inventory.TotalMass;
+                Mass = _inventory.TotalMassKg;
                 StepThermal(stepDt);
             }
             else
@@ -1915,7 +1908,7 @@ public sealed class HeadlessSession
                 if (fire)
                     _burnSecondsRemaining = System.Math.Max(0, _burnSecondsRemaining - stepDt);
 
-                Mass = _inventory.TotalMass;
+                Mass = _inventory.TotalMassKg;
                 StepThermal(stepDt);
             }
 
@@ -2073,7 +2066,7 @@ public sealed class HeadlessSession
         var oldTanks = _inventory.Tanks.Count;
         _inventory = Staging.ActivateStage(_inventory, _stageDryDrop);
         _stageActivated = true;
-        Mass = _inventory.TotalMass;
+        Mass = _inventory.TotalMassKg;
         Console.Error.WriteLine(
             string.Create(CultureInfo.InvariantCulture,
                 $"stage: {oldStage} -> {_inventory.CurrentStage} tanks={_inventory.Tanks.Count} (was {oldTanks}) UT={universalTime:F3}"));
@@ -2185,7 +2178,7 @@ public sealed class HeadlessSession
             {
                 double sum = 0;
                 foreach (var t in _inventory.Tanks)
-                    sum += t.ContentsMass;
+                    sum += t.ContentsMassKg;
                 prop = sum;
             }
 
@@ -2247,7 +2240,7 @@ public sealed class HeadlessSession
                 ? RadiusOf(p2.DominantBodyId)
                 : (_flight.Rails is not null ? RadiusOf(_flight.Rails.DominantBodyId) : _bodyRadius);
             var alt = r - altBodyR;
-            var mass = _inventory?.TotalMass ?? Mass ?? 0;
+            var mass = _inventory?.TotalMassKg ?? Mass ?? 0;
             var prop = 0.0;
             if (_inventory is not null && _thruster is not null)
                 prop = _inventory.PropellantMass(_thruster.PropellantName);
@@ -2357,7 +2350,7 @@ public sealed class HeadlessSession
             if (inv is not null)
             {
                 _inventory = inv;
-                Mass = inv.TotalMass;
+                Mass = inv.TotalMassKg;
             }
         }
     }
@@ -2417,7 +2410,7 @@ public sealed class HeadlessSession
             if (inv is not null)
             {
                 _inventory = inv;
-                Mass = inv.TotalMass;
+                Mass = inv.TotalMassKg;
             }
         }
 
@@ -2458,7 +2451,7 @@ public sealed class HeadlessSession
             if (inv is not null)
             {
                 _inventory = inv;
-                Mass = inv.TotalMass;
+                Mass = inv.TotalMassKg;
             }
         }
 

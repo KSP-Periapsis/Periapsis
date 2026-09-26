@@ -89,7 +89,7 @@ public class EditorStageAnalysisTests
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var draft = new EditorAssemblyDraft();
         // Build a simple craft: pod → tank → engine
@@ -153,7 +153,7 @@ public class EditorStageAnalysisTests
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var draft = new EditorAssemblyDraft();
         var podId = draft.PlaceRoot("mk1pod_v2");
@@ -202,18 +202,18 @@ public class EditorStageAnalysisTests
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
-        // The editor copies PartDefinition.Mass (tonnes) into each entry; the analysis read it
+        // The editor copies PartDefinition.MassTonnes (tonnes) into each entry; the analysis read it
         // as kg, reporting ~10,900 m/s for this craft. Pod -> decoupler -> small tank -> engine.
         var draft = new EditorAssemblyDraft();
-        var podId = draft.PlaceRoot("mk1pod_v2", catalogue.ByName["mk1pod_v2"].Mass);
+        var podId = draft.PlaceRoot("mk1pod_v2", catalogue.ByName["mk1pod_v2"].MassTonnes);
         draft.AddStage();
         draft.AddStage();
-        var decId = draft.Attach(podId, StackBottom, "Decoupler_1", StackTop, childMass: catalogue.ByName["Decoupler_1"].Mass);
+        var decId = draft.Attach(podId, StackBottom, "Decoupler_1", StackTop, childMassTonnes: catalogue.ByName["Decoupler_1"].MassTonnes);
         draft.AssignStage(decId, 0);
-        var tankId = draft.Attach(decId, StackBottom, "fuelTankSmall", StackTop, childMass: catalogue.ByName["fuelTankSmall"].Mass);
-        var engineId = draft.Attach(tankId, StackBottom, "liquidEngine3_v2", StackTop, childMass: catalogue.ByName["liquidEngine3_v2"].Mass);
+        var tankId = draft.Attach(decId, StackBottom, "fuelTankSmall", StackTop, childMassTonnes: catalogue.ByName["fuelTankSmall"].MassTonnes);
+        var engineId = draft.Attach(tankId, StackBottom, "liquidEngine3_v2", StackTop, childMassTonnes: catalogue.ByName["liquidEngine3_v2"].MassTonnes);
         draft.AssignStage(engineId, 1);
 
         var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
@@ -242,23 +242,23 @@ public class EditorStageAnalysisTests
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
-        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(gameData, tonnesPerUnit: 1000.0);
-        double? M(string n) => catalogue.ByName[n].Mass;
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        double? M(string n) => catalogue.ByName[n].MassTonnes;
 
         // pod -> dec(s0) -> tank -> engine(s1) -> dec(s1) -> tank -> engine(s2).
         // The lower decoupler shares stage 1 with the upper engine, as a player normally stages it.
         var draft = new EditorAssemblyDraft();
         var pod = draft.PlaceRoot("mk1pod_v2", M("mk1pod_v2"));
         draft.AddStage(); draft.AddStage(); draft.AddStage();
-        var decTop = draft.Attach(pod, StackBottom, "Decoupler_1", StackTop, childMass: M("Decoupler_1"));
+        var decTop = draft.Attach(pod, StackBottom, "Decoupler_1", StackTop, childMassTonnes: M("Decoupler_1"));
         draft.AssignStage(decTop, 0);
-        var tankTop = draft.Attach(decTop, StackBottom, "fuelTankSmall", StackTop, childMass: M("fuelTankSmall"));
-        var engTop = draft.Attach(tankTop, StackBottom, "liquidEngine3_v2", StackTop, childMass: M("liquidEngine3_v2"));
+        var tankTop = draft.Attach(decTop, StackBottom, "fuelTankSmall", StackTop, childMassTonnes: M("fuelTankSmall"));
+        var engTop = draft.Attach(tankTop, StackBottom, "liquidEngine3_v2", StackTop, childMassTonnes: M("liquidEngine3_v2"));
         draft.AssignStage(engTop, 1);
-        var decLow = draft.Attach(engTop, StackBottom, "Decoupler_1", StackTop, childMass: M("Decoupler_1"));
+        var decLow = draft.Attach(engTop, StackBottom, "Decoupler_1", StackTop, childMassTonnes: M("Decoupler_1"));
         draft.AssignStage(decLow, 1);
-        var tankLow = draft.Attach(decLow, StackBottom, "fuelTankSmall", StackTop, childMass: M("fuelTankSmall"));
-        var engLow = draft.Attach(tankLow, StackBottom, "liquidEngine2_v2", StackTop, childMass: M("liquidEngine2_v2"));
+        var tankLow = draft.Attach(decLow, StackBottom, "fuelTankSmall", StackTop, childMassTonnes: M("fuelTankSmall"));
+        var engLow = draft.Attach(tankLow, StackBottom, "liquidEngine2_v2", StackTop, childMassTonnes: M("liquidEngine2_v2"));
         draft.AssignStage(engLow, 2);
 
         var decouplerNames = new HashSet<string>(StringComparer.Ordinal);

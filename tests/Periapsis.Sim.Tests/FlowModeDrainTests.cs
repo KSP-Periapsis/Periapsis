@@ -9,19 +9,19 @@ public class FlowModeDrainTests
     [Fact]
     public void NoFlow_tank_never_drains_when_firing()
     {
-        var def = new ResourceDefinition("LF", Density: 1.0);
+        var def = new ResourceDefinition("LF", DensityKgPerUnit: 1.0);
         var inv = new ResourceInventory(100, new[]
         {
             ResourceTank.Create(def, 50, 50, stage: 0, flowMode: ResourceFlowMode.NoFlow),
         });
         var thruster = new SimpleThruster("LF", 200, 5.0, Vec3.UnitX);
-        var state = new PhysicsState(0, Vec3.Zero, Vec3.Zero, 0, inv.TotalMass);
+        var state = new PhysicsState(0, Vec3.Zero, Vec3.Zero, 0, inv.TotalMassKg);
 
         for (var i = 0; i < 10; i++)
             (state, inv, _) = PoweredPhysics.Step(state, inv, mu: 0, deltaTime: 0.1, thruster, firing: true);
 
         Assert.Equal(50, inv.Tanks[0].Amount, precision: 12);
-        Assert.Equal(150, inv.TotalMass, precision: 9);
+        Assert.Equal(150, inv.TotalMassKg, precision: 9);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class FlowModeDrainTests
         var def = new ResourceDefinition("LF", 1.0);
         // List order: stage-0 first, stage-1 second — StagePriority at current=1 must drain stage-1 first
         var inv = new ResourceInventory(
-            dryMass: 100,
+            dryMassKg: 100,
             tanks: new[]
             {
                 ResourceTank.Create(def, 30, 30, stage: 0),
@@ -89,7 +89,7 @@ public class FlowModeDrainTests
             new ResourceTank(def, 20, 20),
         });
         var thruster = new SimpleThruster("LF", 200, 5.0, Vec3.UnitX);
-        var state = new PhysicsState(0, Vec3.Zero, Vec3.Zero, 0, inv.TotalMass);
+        var state = new PhysicsState(0, Vec3.Zero, Vec3.Zero, 0, inv.TotalMassKg);
 
         // 5 kg/s for 1 s → 5 units from first tank
         (state, inv, _) = PoweredPhysics.Step(state, inv, mu: 0, deltaTime: 1.0, thruster, firing: true);

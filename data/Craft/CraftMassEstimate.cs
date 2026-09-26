@@ -6,7 +6,7 @@ namespace Periapsis.Data.Craft;
 
 /// <summary>Result of dry-mass sum over a craft against a part catalogue.</summary>
 public readonly record struct CraftDryMassEstimate(
-    double TotalMass,
+    double TotalMassTonnes,
     IReadOnlyList<string> MissingNames,
     int PartsWithMass,
     int PartCount)
@@ -14,11 +14,15 @@ public readonly record struct CraftDryMassEstimate(
     public bool HasMissing => MissingNames.Count > 0;
 }
 
-/// <summary>Dry + resource mass estimate.</summary>
+/// <summary>
+/// Dry + resource mass estimate. The two halves come in different units (config tonnes, kg from
+/// kg/unit densities) and are deliberately not summed here: the data layer has no unit boundary
+/// helper, and a <c>TotalMass</c> field summed tonnes with kg until plan 053. Callers that need a
+/// total convert <see cref="DryMassTonnes"/> with <c>Periapsis.Sim.Units.MassUnits</c>.
+/// </summary>
 public readonly record struct CraftWetMassEstimate(
-    double DryMass,
-    double ResourceMass,
-    double TotalMass,
+    double DryMassTonnes,
+    double ResourceMassKg,
     IReadOnlyList<string> MissingPartNames,
     IReadOnlyList<string> MissingResourceNames,
     int PartCount)
@@ -34,7 +38,7 @@ public static class CraftMassEstimate
 {
     /// <summary>
     /// For each craft part instance, resolve <see cref="CraftDocument.GetPartName"/> → catalogue entry.
-    /// Sums <see cref="PartDefinition.Mass"/> when present; collects missing type names (unique, first-seen order).
+    /// Sums <see cref="PartDefinition.MassTonnes"/> when present; collects missing type names (unique, first-seen order).
     /// Parts present in catalogue but without a mass key contribute 0 and are not "missing".
     /// </summary>
     public static CraftDryMassEstimate EstimateDryMass(
@@ -59,7 +63,7 @@ public static class CraftMassEstimate
                 continue;
             }
 
-            if (def.Mass is double m)
+            if (def.MassTonnes is double m)
             {
                 total += m;
                 withMass++;
@@ -79,7 +83,7 @@ public static class CraftMassEstimate
     /// <summary>
     /// Dry mass plus resource contents: for each PART child <c>RESOURCE</c> with <c>name</c> + <c>amount</c>,
     /// add density×amount when density is known. Missing resource names collected (skipped).
-    /// <paramref name="resourceDensities"/> maps resource name → mass per unit.
+    /// <paramref name="resourceDensities"/> maps resource name → kg per unit.
     /// </summary>
     public static CraftWetMassEstimate EstimateWetMass(
         CraftDocument craft,
@@ -125,9 +129,8 @@ public static class CraftMassEstimate
         }
 
         return new CraftWetMassEstimate(
-            dry.TotalMass,
+            dry.TotalMassTonnes,
             resourceMass,
-            dry.TotalMass + resourceMass,
             dry.MissingNames,
             missingRes,
             craft.Parts.Count);

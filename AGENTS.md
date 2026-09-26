@@ -103,39 +103,45 @@ Three fixture facts, each of which has silently invalidated a test:
   `session.AttitudeDynamicsActive` if the test is about torque.
 - **Use `spawnOnPad: true` for anything powered.** An orbital fixture hands the vessel back to rails
   as soon as the session judges the step a coast, and the rails path runs no attitude dynamics.
-- **Give tanks real fuel mass.** Stock resource units convert at ~0.005 t each, so `amount = 800` is
-  **4 kg** — the engine burns dry in a fraction of a second and the craft never leaves the pad. This
-  presents as a physics bug and is a fixture bug.
+- **Give tanks real fuel mass.** `TestCraftHelper.TestResourcesText` densities are 0.000005 t/unit
+  (5 g/unit, what the toy craft were tuned against), so `amount = 800` is **4 kg**: the engine burns
+  dry in a fraction of a second and the craft never leaves the pad. Stock densities (0.005 t/unit =
+  5 kg/unit) are 1,000x heavier. This presents as a physics bug and is a fixture bug.
 
 `tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` documents the first two at their point of use;
 read it before writing a new flight fixture.
 
 ## Mass units: tonnes vs kg
 
-This has shipped wrong more than once, and each time it looked like a physics or Δv bug. The
-install's configs store **mass in tonnes**. The sim computes **in kg**. Every crossing between the
-two has to convert, and nothing in the type system catches a missed one.
+Every mass-carrying property holds exactly one unit, and its name says which. A reader who sees
+`entry.MassTonnes * densityKgPerUnit` can tell it is wrong without opening another file.
 
-- **Tonnes:** `PartDefinition.Mass` (the config's `mass` key, 1:1). It is copied unchanged into
-  `EditorAssemblyDraftEntry.Mass` and `CraftAssemblyPart.Mass` — so a draft entry's `Mass` is
-  **tonnes**, not kg, even though it sits beside kg-valued sim code.
-- **Resource densities:** config values are tonnes per unit (~0.005 for fuel).
-  `ResourceDefinitionConfig.DensitiesFromDirectory(..., tonnesPerUnit: 1000.0)` returns
-  **kg per unit**; with the default `tonnesPerUnit: 1.0` it returns tonnes per unit. Check which one
-  a caller asked for before multiplying by it.
-- **kg:** thrust/mass-flow maths (`SimpleThruster`, Δv, TWR), `ResourceInventory` dry mass.
+| Property / parameter | Unit | Notes |
+|---|---|---|
+| `PartDefinition.MassTonnes` | t | Always the config value. Never converted in place |
+| `EditorAssemblyDraftEntry.MassTonnes` | t | Editor-side, mirrors the config and `.craft` |
+| `CraftDryMassEstimate.TotalMassTonnes` | t | Data layer sums config values |
+| `CraftWetMassEstimate.DryMassTonnes` / `ResourceMassKg` | t / kg | Split by name; no total (it summed t + kg before 053) |
+| `CraftAssemblyPart.MassKg` | kg | Sim-side. `CraftAssembly.Build` converts |
+| `ResourceInventory.DryMassKg` / `TotalMassKg` | kg | |
+| `ResourceTank.ContentsMassKg` | kg | |
+| `ResourceDefinition.DensityKgPerUnit` | kg/unit | `ResourceDefinitionConfig.FromNode` converts the config's t/unit |
+| `ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(dir)` | kg/unit | No unit argument |
+| `CraftInventoryBuild.DryMassKg` / `PropellantMassKg` / `WetMassKg` | kg | |
+| `CraftSpawnResult.DryMassKg` / `WetMassKg` / `PropellantMassKg` | kg | |
+| Physics state `Mass` (`PhysicsState`, `FlightSession`) | kg | Out of scope — already SI |
+
+**Rule:** config-facing values stay in the config's unit (tonnes) and are named so. Sim-facing values
+are kg and named so. Conversion happens once, at `sim/Units/MassUnits.TonnesToKg` (masses and densities alike), never by
+rebuilding a catalogue in place. `grep` for `* 1000` on masses should find only `MassUnits.cs`.
 
 Past incidents, for recognising the symptom:
 - A flight test fixture tank with `amount = 800` held 4 kg, and the engine burned dry instantly
   (see "Give tanks real fuel mass" above).
-- Plan 052 editor Δv read `EditorAssemblyDraftEntry.Mass` as kg. The pod weighed 0.84 kg instead of
-  840 kg, so the craft looked almost entirely fuel, and a ~1,700 m/s stage showed 10,906 m/s. Fixed in
-  `EditorStageAnalysis.ComputePartMasses`, with a hand-computed regression test in
-  `EditorStageAnalysisTests`.
-
-When writing mass code: name variables with the unit (`massTonnes`, `massKg`), convert once at the
-boundary, and add a test asserting a **hand-computed** number. A test that only checks "positive" or
-"total equals sum of stages" passes at any unit error.
+- Plan 052 editor Δv read `EditorAssemblyDraftEntry.Mass` as kg. The pod weighed 0.8 kg instead of
+  800 kg, so the craft looked almost entirely fuel, and a ~1,700 m/s stage showed 10,906 m/s.
+- `CraftResourceBuilder` with the raw catalogue produced dry 1.465 + fuel 1,040 = 1,041.5 "kg" for a
+  2,505 kg craft — tonnes + kg mixed. Fixed by converting at the boundary (plan 053).
 
 ## Unity runtime gotchas
 

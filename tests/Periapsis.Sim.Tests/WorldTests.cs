@@ -98,8 +98,8 @@ public class WorldTests
         Assert.Equal("A", world.Vessels[0].Vessel.Name);
         Assert.NotNull(world.Vessels[0].Inventory);
         var inv = world.Vessels[0].Inventory!;
-        Assert.Equal(150, inv.DryMass, precision: 12);
-        Assert.Equal(150, inv.TotalMass, precision: 12);
+        Assert.Equal(150, inv.DryMassKg, precision: 12);
+        Assert.Equal(150, inv.TotalMassKg, precision: 12);
     }
 
     [Fact]
@@ -233,15 +233,15 @@ public class WorldTests
 
         Assert.True(world.TryDock(0, 1, 1e5, 100).Success);
         Assert.Single(world.Vessels);
-        var combined = world.Vessels[0].Inventory!.TotalMass;
+        var combined = world.Vessels[0].Inventory!.TotalMassKg;
 
         const double sep = 50.0;
         var undock = world.Undock(0, fractionMass: 0.5, separationDistance: sep);
         Assert.True(undock.Success, undock.Reason);
         Assert.Equal(2, world.Vessels.Count);
 
-        var mA = world.Vessels[0].Inventory!.TotalMass;
-        var mB = world.Vessels[1].Inventory!.TotalMass;
+        var mA = world.Vessels[0].Inventory!.TotalMassKg;
+        var mB = world.Vessels[1].Inventory!.TotalMassKg;
         Assert.Equal(combined, mA + mB, precision: 6);
 
         var mu = Mu;

@@ -17,9 +17,9 @@ public readonly record struct PartResourceSpec(
 /// <summary>Result of building wet inventory from craft + parts + densities.</summary>
 public readonly record struct CraftInventoryBuild(
     ResourceInventory Inventory,
-    double DryMass,
-    double PropellantMass,
-    double WetMass,
+    double DryMassKg,
+    double PropellantMassKg,
+    double WetMassKg,
     IReadOnlyList<string> Warnings,
     IReadOnlyList<string> UnknownResourceNames);
 
@@ -95,7 +95,7 @@ public static class CraftResourceBuilder
         densities ??= new Dictionary<string, double>(StringComparer.Ordinal);
 
         var dryEst = CraftMassEstimate.EstimateDryMass(craft, partCatalogue);
-        var dryMass = dryEst.TotalMass > 0 ? dryEst.TotalMass : 1.0;
+        var dryMassKg = dryEst.TotalMassTonnes > 0 ? Units.MassUnits.TonnesToKg(dryEst.TotalMassTonnes) : 1.0;
 
         var tanks = new List<ResourceTank>();
         var warnings = new List<string>();
@@ -137,9 +137,9 @@ public static class CraftResourceBuilder
             }
         }
 
-        var inv = new ResourceInventory(dryMass, tanks, currentStage);
-        var propMass = inv.TotalMass - dryMass;
-        return new CraftInventoryBuild(inv, dryMass, propMass, inv.TotalMass, warnings, unknown);
+        var inv = new ResourceInventory(dryMassKg, tanks, currentStage);
+        var propMass = inv.TotalMassKg - dryMassKg;
+        return new CraftInventoryBuild(inv, dryMassKg, propMass, inv.TotalMassKg, warnings, unknown);
     }
 
     /// <summary>Overload using <see cref="PartCatalogue.ByName"/>.</summary>
@@ -160,7 +160,7 @@ public static class CraftResourceBuilder
     {
         var map = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var d in definitions)
-            map.TryAdd(d.Name, d.Density);
+            map.TryAdd(d.Name, d.DensityKgPerUnit);
         return map;
     }
 

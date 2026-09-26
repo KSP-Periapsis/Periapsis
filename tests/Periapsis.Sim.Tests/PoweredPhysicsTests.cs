@@ -23,7 +23,7 @@ public class PoweredPhysicsTests
 
         var def = new ResourceDefinition("LF", rho);
         var inv = new ResourceInventory(dry, new[] { new ResourceTank(def, q0, q0) });
-        var m0 = inv.TotalMass;
+        var m0 = inv.TotalMassKg;
         var thruster = new SimpleThruster("LF", isp, mDot, fixedInertialDirection: Vec3.UnitX);
 
         var state = new PhysicsState(
@@ -40,7 +40,7 @@ public class PoweredPhysicsTests
             (state, inv, _) = PoweredPhysics.Step(state, inv, mu: 0, dt, thruster, firing: true);
         }
 
-        var mf = inv.TotalMass;
+        var mf = inv.TotalMassKg;
         var dv = state.Velocity.Magnitude;
         var dvIdeal = isp * G0 * System.Math.Log(m0 / mf);
         var relErr = System.Math.Abs(dv - dvIdeal) / dvIdeal;
@@ -58,7 +58,7 @@ public class PoweredPhysicsTests
         var rails = new RailsVessel(1, new OrbitalElements(a, 0, 0, 0, 0, 0, 0, 1), 0);
         var def = new ResourceDefinition("LF", 1.0);
         var inv = new ResourceInventory(1000, new[] { new ResourceTank(def, 50, 50) });
-        var state = PhysicsState.FromRails(rails, mu, inv.TotalMass);
+        var state = PhysicsState.FromRails(rails, mu, inv.TotalMassKg);
         var e0 = 0.5 * state.Velocity.SqrMagnitude - mu / state.Position.Magnitude;
 
         var thruster = new SimpleThruster("LF", specificImpulseSeconds: 250, propellantMassFlowKgPerSec: 2.0);
@@ -78,7 +78,7 @@ public class PoweredPhysicsTests
         var def = new ResourceDefinition("LF", 1.0);
         var inv = new ResourceInventory(100, new[] { new ResourceTank(def, 1.0, 10) });
         var thruster = new SimpleThruster("LF", 200, propellantMassFlowKgPerSec: 10.0, Vec3.UnitY);
-        var state = new PhysicsState(0, new Vec3(1e7, 0, 0), new Vec3(0, 1000, 0), 0, inv.TotalMass);
+        var state = new PhysicsState(0, new Vec3(1e7, 0, 0), new Vec3(0, 1000, 0), 0, inv.TotalMassKg);
 
         var v0 = state.Velocity;
         // One step burns remaining 1 kg in 0.1 s at 10 kg/s (then coasts remainder)
@@ -100,13 +100,13 @@ public class PoweredPhysicsTests
         var def = new ResourceDefinition("Ox", 2.0);
         var inv = new ResourceInventory(500, new[] { new ResourceTank(def, Amount: 10, MaxAmount: 10) });
         var thruster = new SimpleThruster("Ox", 300, 4.0, Vec3.UnitZ);
-        var state = new PhysicsState(0, Vec3.Zero, Vec3.UnitX * 100, 0, inv.TotalMass);
+        var state = new PhysicsState(0, Vec3.Zero, Vec3.UnitX * 100, 0, inv.TotalMassKg);
 
         (state, inv, _) = PoweredPhysics.Step(state, inv, 0, deltaTime: 1.0, thruster, firing: true);
         // burned 4 kg propellant mass → 2 resource units
         Assert.Equal(8.0, inv.Tanks[0].Amount, precision: 9);
-        Assert.Equal(500 + 2.0 * 8.0, inv.TotalMass, precision: 9);
-        Assert.Equal(inv.TotalMass, state.Mass, precision: 9);
+        Assert.Equal(500 + 2.0 * 8.0, inv.TotalMassKg, precision: 9);
+        Assert.Equal(inv.TotalMassKg, state.Mass, precision: 9);
     }
 
     [Fact]
@@ -134,6 +134,6 @@ public class PoweredPhysicsTests
         Assert.Equal(0, inv.Tanks[0].Amount, precision: 8);
         // After empty, coasting handoff may return to rails
         Assert.True(session.Mode is FlightMode.Physics or FlightMode.Rails);
-        Assert.Equal(1000.0, inv.TotalMass, precision: 6);
+        Assert.Equal(1000.0, inv.TotalMassKg, precision: 6);
     }
 }
