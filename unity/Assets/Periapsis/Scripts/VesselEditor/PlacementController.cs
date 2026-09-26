@@ -123,6 +123,11 @@ namespace Periapsis.UnityIntegration
         // throw away the part that was just picked from a row.
         private bool _pickedFromCatalogueThisFrame;
 
+        // Plan 052 Block 8: double-click to centre camera on a part.
+        private float _lastLeftClickTime;
+        private string _lastLeftClickEntryId;
+        private const float DoubleClickWindow = 0.3f;
+
         // Right-press tracking: a still click drops an in-hand part; a drag is camera-only.
         private bool _rightPressArmed;
         private bool _rightDragged;
@@ -354,10 +359,14 @@ namespace Periapsis.UnityIntegration
             var ghostRot = CurrentFreeRotation();
 
             // A picked-up root stays a root on drop — do not snap it on as a child.
-            var surfaceOnly = _controller != null && _controller.Draft.RadialCount > 1;
-
+            // Stack nodes are searched whatever the symmetry count. CORRECTION: this used to skip
+            // the stack search whenever RadialCount > 1, on the assumption that any placement
+            // under symmetry is a radial copy. A symmetry setting left above 1x then made every
+            // stack part un-snappable (017d hit it once via Clear(); a picked-up tank with three
+            // radial decouplers could not go back on its decoupler). Symmetry for a stack attach
+            // is decided in CollectSymmetryCopies instead.
             var previewRenderer = PreviewRenderer;
-            if (!_inHandWasRoot && !surfaceOnly && previewRenderer != null)
+            if (!_inHandWasRoot && previewRenderer != null)
             {
                 for (int parentIndex = 0; parentIndex < previewRenderer.Instances.Count; parentIndex++)
                 {
@@ -623,22 +632,12 @@ namespace Periapsis.UnityIntegration
                 var normal = _surfaceHitNormal.sqrMagnitude > 1e-8f
                     ? _surfaceHitNormal.normalized
                     : Vector3.up;
-                if (_inHandFromCraft)
-                {
-                    // Copied/picked assembly: keep the floating orientation and sit outside
-                    // along the hit normal. Aligning node_attach onto -normal from the
-                    // captured body pose yaws the pair ~90° against how it hung in the air.
-                    ghostWorldRot = currentRot;
-                    ghostWorldPos = _surfaceHitPoint + normal * childLocal.magnitude;
-                }
-                else
-                {
-                    // Catalogue part (identity base): rotate so node_attach faces into the
-                    // hull, then put that node on the hit. Skipping this leaves the offset
-                    // along world +X and the tank sinks halfway into whatever face you click.
-                    ghostWorldRot = AlignNodeToWorldDir(currentRot, childLocalDir, -normal);
-                    ghostWorldPos = _surfaceHitPoint - ghostWorldRot * childLocal;
-                }
+                // Plan 052 Block 9: always align node_attach to the surface normal,
+                // whether the part came from the catalogue or was picked up. The player's
+                // rotate offset (_inHandRotation) is applied on top of the base alignment.
+                var baseRot = AlignNodeToWorldDir(Quaternion.identity, childLocalDir, -normal);
+                ghostWorldRot = _inHandRotation * baseRot;
+                ghostWorldPos = _surfaceHitPoint - ghostWorldRot * childLocal;
                 return;
             }
 
@@ -1233,6 +1232,24 @@ namespace Periapsis.UnityIntegration
                 + " parent=" + entry.ParentEntryId
                 + " isRoot=" + string.Equals(entry.EntryId, _controller.Draft.RootEntryId, System.StringComparison.Ordinal));
 
+            // Plan 052 Block 8: double-click on a part centres the camera pivot on it.
+            var now = Time.unscaledTime;
+            if (string.Equals(entry.EntryId, _lastLeftClickEntryId, System.StringComparison.Ordinal)
+                && (now - _lastLeftClickTime) < DoubleClickWindow)
+            {
+                var cam = FindFirstObjectByType<EditorOrbitCamera>();
+                if (cam != null)
+                {
+                    cam.CentreOnWorldPoint(hit.point);
+                    Debug.Log($"[Periapsis.Move] double-click centred camera on '{entry.PartName}' Y={hit.point.y:F1}");
+                }
+                _lastLeftClickTime = 0f;
+                _lastLeftClickEntryId = null;
+                return; // consume the double-click, don't pick up
+            }
+            _lastLeftClickTime = now;
+            _lastLeftClickEntryId = entry.EntryId;
+
             if (duplicate && tool == EditorHangarTool.Place)
             {
                 Debug.Log("[Periapsis.Move] Shift-duplicate (Place)");
@@ -1515,14 +1532,23 @@ namespace Periapsis.UnityIntegration
                         continue;
                     }
 
-                    // Compute the descendant's pose from the node geometry rather than
-                    // reading the clone's Unity transform. The clone's world position is
-                    // in the CoM-rebased render frame and drifts as parts are added, so
-                    // using it directly causes descendants to land at wrong positions
-                    // (e.g. jumping into the centre of the parent part).
+                    // Keep the descendant's pose relative to its parent from before the pick-up:
+                    // new = newParent ∘ (oldParent⁻¹ ∘ oldChild), from the stored assembly poses
+                    // (not the clone's Unity transform, which is in the CoM-rebased render frame
+                    // and drifts as parts are added).
+                    // CORRECTION: this used ComputeChildPose(newParent, parentNode, childNode).
+                    // That is right for stack nodes (fixed points) but a surface-attached child
+                    // uses the parent's generic srf node, so every radial child got the same pose:
+                    // three radial decouplers on a picked-up tank came back stacked on one side.
                     var newParentId = idMap[e.ParentEntryId];
                     SimPose childAssemblyPose;
-                    if (_controller.Draft.TryGetEntry(newParentId, out var newParentEntry))
+                    if (_controller.Draft.TryGetEntry(newParentId, out var newParentEntry)
+                        && TryGetPoseInSubtree(e.ParentEntryId, out var oldParentPose))
+                    {
+                        var relative = oldParentPose.Inverse.Compose(e.AssemblyPose);
+                        childAssemblyPose = newParentEntry.AssemblyPose.Compose(relative);
+                    }
+                    else if (_controller.Draft.TryGetEntry(newParentId, out newParentEntry))
                     {
                         childAssemblyPose = EditorAssemblyDraft.ComputeChildPose(
                             newParentEntry.AssemblyPose, parentNode, childNode);
@@ -1747,6 +1773,11 @@ namespace Periapsis.UnityIntegration
                 CollectSiblingTreeCopies(draft, members, copies);
                 return copies;
             }
+
+            // A stack attach onto a single (ungrouped) parent is one part: there is nowhere to
+            // fan copies to around one stack node. Only surface attaches fan out.
+            if (!_surfaceAttach)
+                return copies;
 
             var primary = UnityTransformToAssemblyPose(_inHandClone.transform);
             var parentT = FindInstanceTransform(_candidateParentEntryId);
@@ -2058,7 +2089,8 @@ namespace Periapsis.UnityIntegration
                 copyMaps.Add(primaryIdMap);
 
             var copies = CollectSymmetryCopies();
-            if (draft.RadialCount > 1 && copies.Count == 0)
+            // A stack attach onto an ungrouped parent legitimately has no copies.
+            if (draft.RadialCount > 1 && _surfaceAttach && copies.Count == 0)
             {
                 Debug.LogWarning(
                     $"[Periapsis.Placement] CommitSymmetryCopies: CollectSymmetryCopies() "
@@ -2085,7 +2117,10 @@ namespace Periapsis.UnityIntegration
                     continue;
                 }
 
+                // Copies mate the way the primary did: surface nodes only for a surface attach.
+                // A stack attach onto a symmetric set keeps the primary's stack nodes.
                 if (draft.RadialCount > 1
+                    && _surfaceAttach
                     && TryGetSurfaceNode(_inHandPart, out var surfChild)
                     && draft.TryGetEntry(destParentId, out var destParentEntry)
                     && _catalogueUI != null
@@ -2234,6 +2269,24 @@ namespace Periapsis.UnityIntegration
                 parentNode,
                 parentPart.AttachRules);
             return result.IsLegal;
+        }
+
+        private bool TryGetPoseInSubtree(string entryId, out SimPose pose)
+        {
+            if (_inHandSubtree != null)
+            {
+                for (var i = 0; i < _inHandSubtree.Length; i++)
+                {
+                    if (_inHandSubtree[i].EntryId == entryId)
+                    {
+                        pose = _inHandSubtree[i].AssemblyPose;
+                        return true;
+                    }
+                }
+            }
+
+            pose = default;
+            return false;
         }
 
         private string PartNameInSubtree(string entryId)

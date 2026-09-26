@@ -143,6 +143,26 @@ public sealed class BodyTextureCatalog
     }
 
     /// <summary>
+    /// Look up the first texture matching a name within a specific source file (e.g.
+    /// <c>sharedassets6.assets</c>). Returns null if not found in that file. Used to disambiguate
+    /// category glyphs that exist in multiple .assets files — the staging atlas requires them
+    /// from <c>sharedassets6.assets</c> only (plan 052 §B).
+    /// </summary>
+    public TextureEntry? FindFirstInFile(string name, string sourceFile)
+    {
+        Guard.ThrowIfNullOrEmpty(name);
+        Guard.ThrowIfNullOrEmpty(sourceFile);
+        if (!_byName.TryGetValue(name, out var list))
+            return null;
+        foreach (var entry in list)
+        {
+            if (string.Equals(entry.SourceFile, sourceFile, StringComparison.Ordinal))
+                return entry;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Find textures whose name contains the given substring (case-insensitive).
     /// Useful for discovering body texture naming patterns.
     /// </summary>

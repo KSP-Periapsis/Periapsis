@@ -5,6 +5,52 @@ using Periapsis.Sim.Resources;
 namespace Periapsis.Sim.Craft;
 
 /// <summary>
+/// Visual state of an engine for icon tinting (plan 052 §C).
+/// </summary>
+public enum EngineIconState
+{
+    /// <summary>Not yet activated.</summary>
+    NotFired = 0,
+
+    /// <summary>Activated and currently burning.</summary>
+    Burning = 1,
+
+    /// <summary>Activated but not burning (flame-out or idle).</summary>
+    FiredIdle = 2,
+
+    /// <summary>Feed section is dry.</summary>
+    Dry = 3,
+}
+
+/// <summary>
+/// Visual state of a parachute for icon tinting (plan 052 §C).
+/// </summary>
+public enum ChuteIconState
+{
+    /// <summary>Packed, not yet staged.</summary>
+    Stowed = 0,
+
+    /// <summary>Staged, waiting for deployment conditions.</summary>
+    Armed = 1,
+
+    /// <summary>Canopy is out (semi-deployed or fully deployed).</summary>
+    Open = 2,
+
+    /// <summary>Canopy has been cut.</summary>
+    Cut = 3,
+}
+
+/// <summary>
+/// One icon tile in a stage row: a kind, a state, and a count of parts sharing that combination
+/// (plan 052 §A). Parts with the same kind and state collapse into one group.
+/// </summary>
+public readonly record struct StageIconGroup(
+    StageIconKind Kind,
+    EngineIconState EngineState,
+    ChuteIconState ChuteState,
+    int Count);
+
+/// <summary>
 /// Per-stage snapshot of stageable parts and their status for the flight HUD (plan 051 Block 4).
 /// Replaces the engine-only <see cref="StageEngineStatus"/> with a unified view of all stageable parts:
 /// engines, decouplers, chutes, and fairings.
@@ -38,6 +84,13 @@ public readonly record struct StageStackRow
     /// point at exactly the same stage.
     /// </summary>
     public bool IsNextStageToFire { get; init; }
+
+    /// <summary>
+    /// Icon groups for this stage (plan 052 §A): parts with the same kind and state collapse to
+    /// one group with a count. Ordered engines, boosters, decouplers, chutes, unknown.
+    /// Empty when the stage has no stageable parts.
+    /// </summary>
+    public IReadOnlyList<StageIconGroup> IconGroups { get; init; }
 }
 
 /// <summary>
@@ -57,6 +110,7 @@ public static class StageStack
     /// <param name="parachutePartNames">Part names that are parachutes.</param>
     /// <param name="inventory">Resource inventory for fuel calculations.</param>
     /// <param name="nextStageToFire">The stage that will fire on the next Space press (from CurrentStage).</param>
+    /// <param name="parachuteStates">Per-instance parachute states for chute icon state (plan 052).</param>
     public static IReadOnlyList<StageStackRow> BuildStageStack(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string>? activatedPartIds,
@@ -65,12 +119,13 @@ public static class StageStack
         HashSet<string>? decouplerPartNames,
         HashSet<string>? parachutePartNames,
         ResourceInventory? inventory,
-        int nextStageToFire)
+        int nextStageToFire,
+        IReadOnlyDictionary<string, ParachuteState>? parachuteStates = null)
     {
         if (parts is null || parts.Count == 0 || partCatalogue is null)
             return Array.Empty<StageStackRow>();
 
-        // Group all stageable parts by stage
+        // Group all stageable parts by stage, tracking icon kind per part
         var partsByStage = new SortedDictionary<int, StagePartCounts>();
         foreach (var part in parts)
         {
@@ -95,14 +150,19 @@ public static class StageStack
                     counts.ActivatedEngineCount++;
                 if (burningPartIds?.Contains(part.PartInstanceId) ?? false)
                     counts.BurningEngineCount++;
+
+                var kind = StageIconClassifier.Classify(def);
+                counts.EnginePartKindById[part.PartInstanceId] = kind;
             }
             else if (decouplerPartNames?.Contains(partName) ?? false)
             {
                 counts.DecouplerCount++;
+                counts.DecouplerKind = StageIconClassifier.Classify(def);
             }
             else if (parachutePartNames?.Contains(partName) ?? false)
             {
                 counts.ParachuteCount++;
+                counts.ParachutePartIds.Add(part.PartInstanceId);
             }
         }
 
@@ -119,6 +179,9 @@ public static class StageStack
 
             double fuelFraction = ComputeFuelFraction(counts.EnginePartIds, parts, inventory, partCatalogue, decouplerPartNames);
 
+            // Build icon groups (plan 052 §A)
+            var iconGroups = BuildIconGroups(counts, activatedPartIds, burningPartIds, fuelFraction, parachuteStates);
+
             rows.Add(new StageStackRow
             {
                 Stage = stage,
@@ -128,11 +191,102 @@ public static class StageStack
                 DecouplerCount = counts.DecouplerCount,
                 ParachuteCount = counts.ParachuteCount,
                 FuelFraction = fuelFraction,
-                IsNextStageToFire = stage == nextStageToFire
+                IsNextStageToFire = stage == nextStageToFire,
+                IconGroups = iconGroups,
             });
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// Build icon groups for one stage: parts with the same kind and state collapse to one group
+    /// with a count. Ordered engines, boosters, decouplers, chutes, unknown (plan 052 §A).
+    /// </summary>
+    private static IReadOnlyList<StageIconGroup> BuildIconGroups(
+        StagePartCounts counts,
+        HashSet<string>? activatedPartIds,
+        HashSet<string>? burningPartIds,
+        double fuelFraction,
+        IReadOnlyDictionary<string, ParachuteState>? parachuteStates)
+    {
+        // Key: (kind, engineState, chuteState) → count
+        var groups = new Dictionary<(StageIconKind, EngineIconState, ChuteIconState), int>();
+
+        // Engines: group by kind and state
+        foreach (var (partId, kind) in counts.EnginePartKindById)
+        {
+            var activated = activatedPartIds?.Contains(partId) ?? false;
+            var burning = burningPartIds?.Contains(partId) ?? false;
+
+            EngineIconState state;
+            if (!activated)
+                state = EngineIconState.NotFired;
+            else if (burning)
+                state = EngineIconState.Burning;
+            else if (fuelFraction < 1e-9)
+                state = EngineIconState.Dry;
+            else
+                state = EngineIconState.FiredIdle;
+
+            var key = (kind, state, ChuteIconState.Stowed);
+            groups.TryGetValue(key, out var c);
+            groups[key] = c + 1;
+        }
+
+        // Decouplers: always NotFired (they have no state beyond fired/unfired)
+        if (counts.DecouplerCount > 0)
+        {
+            var key = (counts.DecouplerKind, EngineIconState.NotFired, ChuteIconState.Stowed);
+            groups.TryGetValue(key, out var c);
+            groups[key] = c + counts.DecouplerCount;
+        }
+
+        // Parachutes: state from the vessel's chute states
+        foreach (var partId in counts.ParachutePartIds)
+        {
+            var chuteState = ChuteIconState.Stowed;
+            if (parachuteStates != null && parachuteStates.TryGetValue(partId, out var ps))
+            {
+                chuteState = ps.Phase switch
+                {
+                    ParachutePhase.Stowed => ChuteIconState.Stowed,
+                    ParachutePhase.Armed => ChuteIconState.Armed,
+                    ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
+                        or ParachutePhase.Deploying or ParachutePhase.Deployed => ChuteIconState.Open,
+                    ParachutePhase.Cut => ChuteIconState.Cut,
+                    _ => ChuteIconState.Stowed,
+                };
+            }
+            else if (activatedPartIds?.Contains(partId) ?? false)
+            {
+                // Staged but no state record yet → armed.
+                chuteState = ChuteIconState.Armed;
+            }
+
+            var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState);
+            groups.TryGetValue(key, out var c);
+            groups[key] = c + 1;
+        }
+
+        if (groups.Count == 0)
+            return Array.Empty<StageIconGroup>();
+
+        // Order: engines/boosters first, then decouplers, then chutes, then unknown.
+        var ordered = groups
+            .OrderBy(g => g.Key.Item1 switch
+            {
+                StageIconKind.LiquidEngine => 0,
+                StageIconKind.SolidBooster => 1,
+                StageIconKind.DecouplerStack => 2,
+                StageIconKind.DecouplerRadial => 3,
+                StageIconKind.Parachute => 4,
+                _ => 5,
+            })
+            .Select(g => new StageIconGroup(g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Value))
+            .ToList();
+
+        return ordered;
     }
 
     private static bool IsEngine(PartDefinition part)
@@ -182,9 +336,12 @@ public static class StageStack
     private sealed class StagePartCounts
     {
         public HashSet<string> EnginePartIds { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StageIconKind> EnginePartKindById { get; } = new(StringComparer.Ordinal);
         public int ActivatedEngineCount { get; set; }
         public int BurningEngineCount { get; set; }
         public int DecouplerCount { get; set; }
+        public StageIconKind DecouplerKind { get; set; } = StageIconKind.DecouplerStack;
         public int ParachuteCount { get; set; }
+        public HashSet<string> ParachutePartIds { get; } = new(StringComparer.Ordinal);
     }
 }

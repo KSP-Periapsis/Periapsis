@@ -90,6 +90,9 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        /// <summary>Height of the editor top bar, in reference-resolution pixels.</summary>
+        public const float TopBarHeight = 44f;
+
         private void BuildUI()
         {
             var canvasGo = new GameObject("SaveLoadUICanvas");
@@ -99,7 +102,21 @@ namespace Periapsis.UnityIntegration
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f; // same scaling as the catalogue canvas, so TopBarHeight lines up
             canvasGo.AddComponent<GraphicRaycaster>();
+
+            // Full-width top bar behind the name field and buttons; the catalogue panel starts
+            // below it (PartCatalogueUI reads TopBarHeight) instead of the controls sitting on it.
+            var barGo = new GameObject("TopBar");
+            barGo.transform.SetParent(canvasGo.transform, false);
+            var barRect = barGo.AddComponent<RectTransform>();
+            barRect.anchorMin = new Vector2(0f, 1f);
+            barRect.anchorMax = new Vector2(1f, 1f);
+            barRect.pivot = new Vector2(0.5f, 1f);
+            barRect.anchoredPosition = Vector2.zero;
+            barRect.sizeDelta = new Vector2(0f, TopBarHeight);
+            var barImage = barGo.AddComponent<Image>();
+            barImage.color = new Color(0.08f, 0.08f, 0.1f, 0.95f);
 
             var panel = new GameObject("SaveLoadUIPanel");
             panel.transform.SetParent(canvasGo.transform, false);
@@ -107,7 +124,7 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMin = new Vector2(0f, 1f);
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 1f);
-            panelRect.anchoredPosition = new Vector2(12f, -12f);
+            panelRect.anchoredPosition = new Vector2(8f, -(TopBarHeight - 36f) / 2f);
             // Wide enough for the ship-name field plus both Save and Load buttons.
             panelRect.sizeDelta = new Vector2(380f, 36f);
             var img = panel.AddComponent<Image>();

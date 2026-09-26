@@ -422,6 +422,7 @@ public sealed class EditorAssemblyDraft
 
         _entries.RemoveAll(e => toRemove.Contains(e.EntryId));
         DissolveSmallGroups();
+        RemoveEmptyStages();
         return taken;
     }
 
@@ -449,6 +450,7 @@ public sealed class EditorAssemblyDraft
 
         _entries.RemoveAll(e => set.Contains(e.EntryId));
         DissolveSmallGroups();
+        RemoveEmptyStages();
         return taken;
     }
 
@@ -994,6 +996,51 @@ public sealed class EditorAssemblyDraft
             _groupSymmetryMethods.Remove(gid);
     }
 
+    /// <summary>
+    /// Remove any stage slot that no longer has any member entries, and renumber the remaining
+    /// stages to close the gaps (plan 052 §D). Called automatically after entries leave the draft
+    /// via <see cref="DetachTaking"/> or <see cref="DetachTakingIds"/>. A pick-up and put-back
+    /// (<see cref="RestoreEntries"/>) does not trigger this — the stage is preserved for the
+    /// returning entries.
+    /// </summary>
+    private void RemoveEmptyStages()
+    {
+        if (_stageCount == 0)
+            return;
+
+        // Find which stages still have members
+        var occupiedStages = new HashSet<int>();
+        foreach (var e in _entries)
+        {
+            if (e.Stage is int s)
+                occupiedStages.Add(s);
+        }
+
+        // Build a mapping from old stage → new stage (compacting gaps)
+        var stageMap = new Dictionary<int, int>();
+        var newStage = 0;
+        for (var old = 0; old < _stageCount; old++)
+        {
+            if (occupiedStages.Contains(old))
+            {
+                stageMap[old] = newStage;
+                newStage++;
+            }
+        }
+
+        if (newStage == _stageCount)
+            return; // no empty stages
+
+        // Apply the renumbering
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].Stage is int s && stageMap.TryGetValue(s, out var ns))
+                _entries[i] = _entries[i] with { Stage = ns };
+        }
+
+        _stageCount = newStage;
+    }
+
     private string NextGroupId() =>
         "g" + (_nextGroupId++).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1087,7 +1134,10 @@ public sealed class EditorAssemblyDraft
     {
         var parts = new List<CraftAssemblyPart>(_entries.Count);
         foreach (var e in _entries)
-            parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, e.Mass));
+            // Carry the parent link: feed-section code (ActiveEngines.BuildFeedSections) walks
+            // it, and without it every part became its own section, so engines saw no tanks.
+            parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, e.Mass,
+                ParentInstanceId: e.ParentEntryId));
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);

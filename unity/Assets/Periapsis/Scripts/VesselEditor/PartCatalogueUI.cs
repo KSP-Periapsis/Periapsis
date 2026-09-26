@@ -80,6 +80,12 @@ namespace Periapsis.UnityIntegration
         private ScrollRect _scrollView;
         private List<PartDefinition> _allParts = new List<PartDefinition>();
 
+        // Plan 052 Block 7: left vertical icon bar with category glyphs
+        private Transform _iconBarRoot;
+        private readonly Dictionary<string, Button> _categoryButtons = new Dictionary<string, Button>();
+        private readonly Dictionary<string, Image> _categoryButtonImages = new Dictionary<string, Image>();
+        private string _activeCategory;
+
         /// <summary>
         /// The loaded catalogue (name → <see cref="PartDefinition"/> lookup), exposed so other
         /// hangar panels can resolve a part's config without re-scanning GameData themselves —
@@ -173,14 +179,14 @@ namespace Periapsis.UnityIntegration
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Root panel — anchored left, fixed width, stretches full height.
-            // Sized for a 3-column preview grid (017d §Scope-decisions #3); see CreatePartCell
-            // for the matching per-cell/icon sizing (170×200 cells, 130px icons).
             _panel = CreatePanel(canvasGo.transform, "CataloguePanel", new Vector2(560, 0));
             var panelRect = _panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0f, 0f);
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 0.5f);
             panelRect.anchoredPosition = Vector2.zero;
+            // Start below the save/load top bar rather than running up underneath it.
+            panelRect.offsetMax = new Vector2(panelRect.offsetMax.x, -EditorSaveLoadUI.TopBarHeight);
 
             var panelLayout = _panel.AddComponent<VerticalLayoutGroup>();
             panelLayout.padding = new RectOffset(8, 8, 8, 8);
@@ -189,16 +195,45 @@ namespace Periapsis.UnityIntegration
             panelLayout.childForceExpandHeight = false;
 
             // Title
-            _titleText = CreateText(_panel.transform, "Title", "Part Catalogue", 28, FontStyles.Bold);
+            _titleText = CreateText(_panel.transform, "Title", "Parts", 22, FontStyles.Bold);
             var titleLE = _titleText.gameObject.AddComponent<LayoutElement>();
-            titleLE.preferredHeight = 38;
+            titleLE.preferredHeight = 28;
             titleLE.flexibleWidth = 1;
 
-            // Row wrapping the scroll view and a reserved column for the visible scrollbar,
-            // so the scrollbar sits outside the scroll GO's own Mask instead of being clipped
-            // by it (and doesn't overlap grid cells).
+            // Horizontal row: icon bar (left) + scroll area (right)
+            var bodyRowGo = new GameObject("BodyRow");
+            bodyRowGo.transform.SetParent(_panel.transform, false);
+            bodyRowGo.AddComponent<RectTransform>();
+            var bodyRowLE = bodyRowGo.AddComponent<LayoutElement>();
+            bodyRowLE.flexibleWidth = 1;
+            bodyRowLE.flexibleHeight = 1;
+            bodyRowLE.minHeight = 100;
+            var bodyRowLayout = bodyRowGo.AddComponent<HorizontalLayoutGroup>();
+            bodyRowLayout.spacing = 4;
+            bodyRowLayout.childForceExpandWidth = false;
+            bodyRowLayout.childForceExpandHeight = true;
+
+            // Left: vertical icon bar (one button per category)
+            var iconBarGo = new GameObject("IconBar");
+            iconBarGo.transform.SetParent(bodyRowGo.transform, false);
+            var iconBarRect = iconBarGo.AddComponent<RectTransform>();
+            var iconBarLE = iconBarGo.AddComponent<LayoutElement>();
+            iconBarLE.preferredWidth = 40;
+            iconBarLE.flexibleWidth = 0;
+            var iconBarImage = iconBarGo.AddComponent<Image>();
+            iconBarImage.color = new Color(0.1f, 0.1f, 0.12f, 0.9f);
+            var iconBarLayout = iconBarGo.AddComponent<VerticalLayoutGroup>();
+            iconBarLayout.padding = new RectOffset(2, 2, 4, 4);
+            iconBarLayout.spacing = 2;
+            iconBarLayout.childForceExpandWidth = true;
+            iconBarLayout.childForceExpandHeight = false;
+            iconBarLayout.childControlWidth = true;
+            iconBarLayout.childControlHeight = false;
+            _iconBarRoot = iconBarGo.transform;
+
+            // Right: scroll view with the part grid
             var scrollRowGo = new GameObject("ScrollRow");
-            scrollRowGo.transform.SetParent(_panel.transform, false);
+            scrollRowGo.transform.SetParent(bodyRowGo.transform, false);
             scrollRowGo.AddComponent<RectTransform>();
             var scrollRowLE = scrollRowGo.AddComponent<LayoutElement>();
             scrollRowLE.flexibleWidth = 1;
@@ -209,8 +244,7 @@ namespace Periapsis.UnityIntegration
             scrollRowLayout.childForceExpandWidth = false;
             scrollRowLayout.childForceExpandHeight = true;
 
-            // Scroll view — the ScrollRect sits on its own GO with a Mask for clipping.
-            // The Mask+Image on this GO acts as the viewport; no separate viewport child needed.
+            // Scroll view
             var scrollGo = new GameObject("ScrollView");
             scrollGo.transform.SetParent(scrollRowGo.transform, false);
             var scrollRect = scrollGo.AddComponent<RectTransform>();
@@ -220,10 +254,9 @@ namespace Periapsis.UnityIntegration
             scrollLE.flexibleHeight = 1;
             scrollLE.minHeight = 100;
 
-            // Mask + Image on the scroll GO itself clips the content
             var scrollImg = scrollGo.AddComponent<Image>();
             scrollImg.color = new Color(0.12f, 0.12f, 0.12f, 0.9f);
-            scrollImg.raycastTarget = true; // needed for scroll wheel events
+            scrollImg.raycastTarget = true;
             var mask = scrollGo.AddComponent<Mask>();
             mask.showMaskGraphic = true;
 
@@ -231,13 +264,10 @@ namespace Periapsis.UnityIntegration
             _scrollView.horizontal = false;
             _scrollView.vertical = true;
             _scrollView.movementType = ScrollRect.MovementType.Clamped;
-            // Tuned for the 260px-tall grid rows (was 150, sized for the old 38px text rows —
-            // that made scrolling a wheel notch barely move a grid row).
             _scrollView.scrollSensitivity = 600f;
-            // Use the scroll GO's own rect as viewport for scroll bounds calculation
             _scrollView.viewport = scrollRect;
 
-            // Content — child of the scroll GO, top-anchored, sized by children
+            // Content — single grid for the active category
             var contentGo = new GameObject("Content");
             contentGo.transform.SetParent(scrollGo.transform, false);
             var contentRect = contentGo.AddComponent<RectTransform>();
@@ -245,9 +275,14 @@ namespace Periapsis.UnityIntegration
             contentRect.anchorMax = new Vector2(1f, 1f);
             contentRect.pivot = new Vector2(0.5f, 1f);
             contentRect.sizeDelta = new Vector2(0f, 0f);
+            // Content only stacks the per-category grids (one active at a time); each grid lays
+            // out its own cells. A grid here squeezed the whole active category into one
+            // 160x200 cell, so Content never grew taller than the viewport and could not scroll.
             var contentLayout = contentGo.AddComponent<VerticalLayoutGroup>();
             contentLayout.padding = new RectOffset(4, 4, 4, 4);
-            contentLayout.spacing = 2;
+            contentLayout.spacing = 8;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
             contentLayout.childForceExpandWidth = true;
             contentLayout.childForceExpandHeight = false;
             var contentFitter = contentGo.AddComponent<ContentSizeFitter>();
@@ -255,8 +290,7 @@ namespace Periapsis.UnityIntegration
 
             _scrollView.content = contentRect;
 
-            // Visible vertical scrollbar — its own fixed-width column reserved by
-            // scrollRowLayout, not a child of scrollGo (which would clip it via Mask).
+            // Scrollbar
             var scrollbarGo = new GameObject("Scrollbar");
             scrollbarGo.transform.SetParent(scrollRowGo.transform, false);
             scrollbarGo.AddComponent<RectTransform>();
@@ -285,8 +319,6 @@ namespace Periapsis.UnityIntegration
             scrollbarColors.pressedColor = new Color(0.9f, 0.9f, 1f, 1f);
             scrollbar.colors = scrollbarColors;
 
-            // Permanent (not auto-hide/expand) since the column is already reserved by
-            // scrollRowLayout — auto-expand would try to resize the viewport itself too.
             _scrollView.verticalScrollbar = scrollbar;
             _scrollView.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
         }
@@ -420,23 +452,24 @@ namespace Periapsis.UnityIntegration
         {
             var contentParent = _scrollView.content.transform;
 
-            // Clear any existing rows and collapse state
+            // Clear existing content
             foreach (Transform child in contentParent)
-            {
                 Destroy(child.gameObject);
-            }
+            foreach (Transform child in _iconBarRoot)
+                Destroy(child.gameObject);
+
             _categoryExpanded.Clear();
             _categoryContainers.Clear();
             _categoryArrows.Clear();
             _categoryPartNames.Clear();
             _categoriesPreloaded.Clear();
+            _categoryButtons.Clear();
+            _categoryButtonImages.Clear();
             foreach (var coroutine in _preloadCoroutines)
                 StopCoroutine(coroutine);
             _preloadCoroutines.Clear();
 
-            // Rebuild the name lookup PlacementController (Block 6) uses to resolve an
-            // already-placed part's name back to its PartDefinition. First definition wins on
-            // a duplicate name, matching PartCatalogue's own tie-break rule.
+            // Rebuild name lookup
             _partsByName.Clear();
             foreach (var part in parts)
             {
@@ -447,23 +480,224 @@ namespace Periapsis.UnityIntegration
             // Group parts by category
             var grouped = GroupByCategory(parts);
 
-            // Populate sections in fixed category order
+            // Build icon bar buttons (one per category that has parts)
+            var categoriesWithParts = new List<string>();
             foreach (var categoryName in FixedCategories)
             {
+                if (grouped.ContainsKey(categoryName))
+                    categoriesWithParts.Add(categoryName);
+            }
+            if (grouped.ContainsKey(CatchAllCategoryName))
+                categoriesWithParts.Add(CatchAllCategoryName);
+
+            StageIconAtlas.EnsureLoaded();
+
+            foreach (var categoryName in categoriesWithParts)
+            {
+                BuildIconButton(_iconBarRoot, categoryName);
+            }
+
+            // Pre-create all category grids (hidden except active), so switching is instant
+            foreach (var categoryName in categoriesWithParts)
+            {
                 if (grouped.TryGetValue(categoryName, out var categoryParts))
+                    CreateCategoryGrid(contentParent, categoryName, categoryParts);
+            }
+
+            // Activate first category by default
+            if (categoriesWithParts.Count > 0)
+            {
+                var first = string.IsNullOrEmpty(_activeCategory) ? categoriesWithParts[0] : _activeCategory;
+                if (!categoriesWithParts.Contains(first))
+                    first = categoriesWithParts[0];
+                SetActiveCategory(first);
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(contentParent as RectTransform);
+        }
+
+        /// <summary>
+        /// Build one icon-bar button for a category. Uses the StageIconAtlas glyph when
+        /// available, falls back to a text label.
+        /// </summary>
+        private void BuildIconButton(Transform parent, string categoryName)
+        {
+            var btnGo = new GameObject("CatBtn_" + categoryName);
+            btnGo.transform.SetParent(parent, false);
+            var btnRect = btnGo.AddComponent<RectTransform>();
+            btnRect.sizeDelta = new Vector2(36, 36);
+            var btnLE = btnGo.AddComponent<LayoutElement>();
+            btnLE.preferredWidth = 36;
+            btnLE.preferredHeight = 36;
+
+            var btnImage = btnGo.AddComponent<Image>();
+            btnImage.color = new Color(0.2f, 0.2f, 0.22f);
+            btnImage.raycastTarget = true;
+
+            var button = btnGo.AddComponent<Button>();
+            button.targetGraphic = btnImage;
+            var colors = button.colors;
+            colors.normalColor = new Color(0.2f, 0.2f, 0.22f);
+            colors.highlightedColor = new Color(0.35f, 0.35f, 0.4f);
+            colors.pressedColor = new Color(0.4f, 0.5f, 0.6f);
+            button.colors = colors;
+
+            _categoryButtons[categoryName] = button;
+            _categoryButtonImages[categoryName] = btnImage;
+
+            // Try atlas glyph first
+            var glyphKey = CategoryNameToGlyphKey(categoryName);
+            var glyph = StageIconAtlas.CategoryGlyph(glyphKey, true);
+            if (glyph != null)
+            {
+                var iconGo = new GameObject("Icon");
+                iconGo.transform.SetParent(btnGo.transform, false);
+                var iconRect = iconGo.AddComponent<RectTransform>();
+                iconRect.anchorMin = Vector2.zero;
+                iconRect.anchorMax = Vector2.one;
+                iconRect.offsetMin = new Vector2(4, 4);
+                iconRect.offsetMax = new Vector2(-4, -4);
+                var iconImg = iconGo.AddComponent<Image>();
+                iconImg.raycastTarget = false;
+                ApplyCategoryGlyph(iconImg, glyphKey, false);
+            }
+            else
+            {
+                // Fallback: text label (first 2 chars)
+                var labelGo = new GameObject("Label");
+                labelGo.transform.SetParent(btnGo.transform, false);
+                var labelRect = labelGo.AddComponent<RectTransform>();
+                labelRect.anchorMin = Vector2.zero;
+                labelRect.anchorMax = Vector2.one;
+                labelRect.offsetMin = Vector2.zero;
+                labelRect.offsetMax = Vector2.zero;
+                var label = labelGo.AddComponent<TextMeshProUGUI>();
+                label.text = categoryName.Length > 3 ? categoryName.Substring(0, 3) : categoryName;
+                label.font = TMP_Settings.defaultFontAsset;
+                label.fontSize = 10;
+                label.color = Color.white;
+                label.alignment = TextAlignmentOptions.Center;
+                label.raycastTarget = false;
+            }
+
+            button.onClick.AddListener(() => SetActiveCategory(categoryName));
+        }
+
+        /// <summary>
+        /// Map a catalogue category name to the lowercase glyph key used by StageIconAtlas.
+        /// </summary>
+        // Tint for an inactive category glyph: dimmed, but still readable on the dark icon bar.
+        private static readonly Color InactiveGlyphTint = new Color(0.6f, 0.62f, 0.68f, 1f);
+
+        /// <summary>
+        /// The unselected glyph artwork is dark, drawn for a light button, so it vanishes on the
+        /// dark icon bar. Both states use the bright selected artwork; inactive is dimmed by tint.
+        /// Falls back to the unselected artwork, untinted, when a category has no selected variant.
+        /// </summary>
+        private static void ApplyCategoryGlyph(Image img, string glyphKey, bool active)
+        {
+            var bright = StageIconAtlas.CategoryGlyph(glyphKey, true);
+            var hasBright = bright != null && bright != StageIconAtlas.CategoryGlyph(glyphKey, false);
+            img.sprite = bright;
+            img.color = active || !hasBright ? Color.white : InactiveGlyphTint;
+        }
+
+        private static string CategoryNameToGlyphKey(string categoryName)
+        {
+            switch (categoryName)
+            {
+                case "Pods": return "pods";
+                case "FuelTank": return "fueltank";
+                case "Engine": return "engine";
+                case "Control": return "cmdctrl";
+                case "Structural": return "structural";
+                case "Coupling": return "coupling";
+                case "Payload": return "payload";
+                case "Aero": return "aerodynamics";
+                case "Ground": return "ground";
+                case "Thermal": return "thermal";
+                case "Electrical": return "electrical";
+                case "Communication": return "communication";
+                case "Science": return "science";
+                case "Cargo": return "cargo";
+                case "Utility": return "utility";
+                default: return categoryName.ToLowerInvariant();
+            }
+        }
+
+        /// <summary>
+        /// Switch the visible grid to the given category. Updates icon bar selection highlight.
+        /// </summary>
+        private void SetActiveCategory(string categoryName)
+        {
+            _activeCategory = categoryName;
+
+            // Show/hide category grids
+            foreach (var kv in _categoryContainers)
+            {
+                kv.Value.SetActive(kv.Key == categoryName);
+            }
+
+            // Update icon bar selection highlight
+            foreach (var kv in _categoryButtonImages)
+            {
+                var isActive = kv.Key == categoryName;
+                kv.Value.color = isActive
+                    ? new Color(0.3f, 0.45f, 0.6f)
+                    : new Color(0.2f, 0.2f, 0.22f);
+
+                var iconImg = kv.Value.transform.Find("Icon");
+                if (iconImg != null)
                 {
-                    CreateCategorySection(contentParent, categoryName, categoryParts);
+                    var img = iconImg.GetComponent<Image>();
+                    if (img != null)
+                        ApplyCategoryGlyph(img, CategoryNameToGlyphKey(kv.Key), isActive);
                 }
             }
 
-            // Add catch-all section for unrecognized categories
-            if (grouped.TryGetValue(CatchAllCategoryName, out var otherParts))
-            {
-                CreateCategorySection(contentParent, CatchAllCategoryName, otherParts);
-            }
+            // Preload the active category's previews
+            PreloadCategoryIfNeeded(categoryName);
+
+            // Reset scroll position
+            if (_scrollView != null)
+                _scrollView.verticalNormalizedPosition = 1f;
 
             // Force layout rebuild
-            LayoutRebuilder.ForceRebuildLayoutImmediate(contentParent as RectTransform);
+            if (_scrollView?.content != null)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollView.content);
+        }
+
+        /// <summary>
+        /// Create the grid container for one category. All categories are created upfront;
+        /// only the active one is shown (plan 052 Block 7).
+        /// </summary>
+        private void CreateCategoryGrid(Transform contentParent, string categoryName, List<PartDefinition> parts)
+        {
+            var containerGo = new GameObject("Grid_" + categoryName);
+            containerGo.transform.SetParent(contentParent, false);
+            var containerRect = containerGo.AddComponent<RectTransform>();
+            containerRect.sizeDelta = new Vector2(0, 0);
+            var containerLayout = containerGo.AddComponent<GridLayoutGroup>();
+            containerLayout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            containerLayout.constraintCount = PreviewColumns;
+            containerLayout.cellSize = new Vector2(PartCellWidth, PartCellHeight);
+            containerLayout.spacing = new Vector2(8, 8);
+            var containerLE = containerGo.AddComponent<LayoutElement>();
+            containerLE.flexibleWidth = 1;
+            containerLE.flexibleHeight = 0;
+            // No ContentSizeFitter: Content's VerticalLayoutGroup sizes this grid from its
+            // preferred height (a fitter under a layout group fights it).
+
+            _categoryContainers[categoryName] = containerGo;
+            containerGo.SetActive(false); // hidden until activated
+
+            var partNames = new List<string>(parts.Count);
+            foreach (var part in parts.OrderBy(p => GetDisplayName(p)))
+            {
+                CreatePartCell(containerGo.transform, part);
+                partNames.Add(part.Name);
+            }
+            _categoryPartNames[categoryName] = partNames;
         }
 
         /// <summary>
@@ -530,146 +764,29 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
-        private void CreateCategorySection(Transform contentParent, string categoryName, List<PartDefinition> parts)
-        {
-            // Category header — clickable to collapse/expand
-            var headerGo = new GameObject(categoryName + "_Header");
-            headerGo.transform.SetParent(contentParent, false);
-            var headerRect = headerGo.AddComponent<RectTransform>();
-            headerRect.sizeDelta = new Vector2(0, 38);
-            var headerLE = headerGo.AddComponent<LayoutElement>();
-            headerLE.preferredHeight = 38;
-            headerLE.flexibleWidth = 1;
-            var headerImage = headerGo.AddComponent<Image>();
-            headerImage.color = new Color(0.25f, 0.25f, 0.25f);
-            headerImage.raycastTarget = true;
-
-            var headerButton = headerGo.AddComponent<Button>();
-            headerButton.targetGraphic = headerImage;
-            var headerColors = headerButton.colors;
-            headerColors.normalColor = new Color(0.25f, 0.25f, 0.25f);
-            headerColors.highlightedColor = new Color(0.35f, 0.35f, 0.35f);
-            headerColors.pressedColor = new Color(0.4f, 0.4f, 0.4f);
-            headerButton.colors = headerColors;
-
-            // Arrow + category name in a horizontal layout
-            var headerContentGo = new GameObject("HeaderContent");
-            headerContentGo.transform.SetParent(headerGo.transform, false);
-            var headerContentRect = headerContentGo.AddComponent<RectTransform>();
-            headerContentRect.anchorMin = Vector2.zero;
-            headerContentRect.anchorMax = Vector2.one;
-            headerContentRect.sizeDelta = Vector2.zero;
-            var headerContentLayout = headerContentGo.AddComponent<HorizontalLayoutGroup>();
-            headerContentLayout.padding = new RectOffset(6, 6, 2, 2);
-            headerContentLayout.spacing = 4;
-            headerContentLayout.childForceExpandWidth = false;
-            headerContentLayout.childForceExpandHeight = false;
-            headerContentLayout.childAlignment = TextAnchor.MiddleLeft;
-
-            var arrowText = CreateText(headerContentGo.transform, "Arrow", "\u25BC", 22, FontStyles.Normal);
-            arrowText.raycastTarget = false;
-            var arrowLE = arrowText.gameObject.AddComponent<LayoutElement>();
-            arrowLE.preferredWidth = 22;
-
-            var headerText = CreateText(headerContentGo.transform, "Text", categoryName, 22, FontStyles.Bold);
-            headerText.alignment = TextAlignmentOptions.Left;
-            headerText.raycastTarget = false;
-            var headerTextLE = headerText.gameObject.AddComponent<LayoutElement>();
-            headerTextLE.flexibleWidth = 1;
-
-            // Container for part cells — toggled by header click. A 3-column grid (017d
-            // §Scope-decisions #3) of preview cells rather than a single-column list, so
-            // parts are recognisable at a glance.
-            var containerGo = new GameObject(categoryName + "_Rows");
-            containerGo.transform.SetParent(contentParent, false);
-            var containerRect = containerGo.AddComponent<RectTransform>();
-            containerRect.sizeDelta = new Vector2(0, 0);
-            var containerLayout = containerGo.AddComponent<GridLayoutGroup>();
-            containerLayout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            containerLayout.constraintCount = PreviewColumns;
-            containerLayout.cellSize = new Vector2(170, 210);
-            containerLayout.spacing = new Vector2(8, 8);
-            var containerLE = containerGo.AddComponent<LayoutElement>();
-            containerLE.flexibleWidth = 1;
-            containerLE.flexibleHeight = 0; // sized by children via ContentSizeFitter
-            var containerFitter = containerGo.AddComponent<ContentSizeFitter>();
-            containerFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            // Default: collapsed
-            _categoryExpanded[categoryName] = false;
-            _categoryContainers[categoryName] = containerGo;
-            _categoryArrows[categoryName] = arrowText;
-            containerGo.SetActive(false);
-            arrowText.text = ">";
-
-            // Part cells go inside the container
-            var partNames = new List<string>(parts.Count);
-            foreach (var part in parts.OrderBy(p => GetDisplayName(p)))
-            {
-                CreatePartCell(containerGo.transform, part);
-                partNames.Add(part.Name);
-            }
-            _categoryPartNames[categoryName] = partNames;
-
-            // Wire header click to toggle
-            headerButton.onClick.AddListener(() => ToggleCategory(categoryName, arrowText));
-        }
-
-        private void ToggleCategory(string categoryName, TextMeshProUGUI arrowText)
-        {
-            var isExpanded = !_categoryExpanded[categoryName];
-            _categoryExpanded[categoryName] = isExpanded;
-
-            if (_categoryContainers.TryGetValue(categoryName, out var container))
-            {
-                container.SetActive(isExpanded);
-            }
-
-            arrowText.text = isExpanded ? "v" : ">";
-
-            // Accordion: opening a category closes whichever other one was open, so the grid
-            // doesn't grow into one long scroll of every category at once.
-            if (isExpanded)
-            {
-                foreach (var other in new List<string>(_categoryExpanded.Keys))
-                {
-                    if (other == categoryName || !_categoryExpanded[other])
-                        continue;
-
-                    _categoryExpanded[other] = false;
-                    if (_categoryContainers.TryGetValue(other, out var otherContainer))
-                        otherContainer.SetActive(false);
-                    if (_categoryArrows.TryGetValue(other, out var otherArrow))
-                        otherArrow.text = ">";
-                }
-
-                PreloadCategoryIfNeeded(categoryName);
-            }
-
-            // Force layout rebuild so the scroll content resizes
-            if (_scrollView?.content != null)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollView.content);
-            }
-        }
-
-        // Preview texture size in pixels — tiny thumbnails suffice for grid cells;
-        // 32² = ~1 KB per preview (down from ~41 KB at 160²), saving >97 %.
+        // Preview texture size in pixels — tiny thumbnails suffice for grid cells.
         private const int PreviewTextureSize = 32;
 
         // Number of preview columns in a grid layout.
         private const int PreviewColumns = 3;
 
+        // Three cells plus spacing must fit beside the icon bar and scrollbar in the 560px
+        // panel (~474px usable), or the third column slides under the scrollbar.
+        // Height = padding 10 + preview + spacing 10 + name 40 + padding 10.
+        private const float PartCellWidth = 144f;
+        private const float PartPreviewSize = 112f;
+        private const float PartCellHeight = PartPreviewSize + 70f;
+
         private void CreatePartCell(Transform contentParent, PartDefinition part)
         {
-            // Grid cell: preview on top, name below. Sized to fit inside the 170×210
-            // GridLayoutGroup cell set up in CreateCategorySection.
+            // Grid cell: preview on top, name below. Sized to the PartCellWidth×PartCellHeight
+            // GridLayoutGroup cell set up in CreateCategoryGrid.
             var rowGo = new GameObject($"Part_{part.Name}");
             rowGo.transform.SetParent(contentParent, false);
             var rowRect = rowGo.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(170, 210);
+            rowRect.sizeDelta = new Vector2(PartCellWidth, PartCellHeight);
             var rowLE = rowGo.AddComponent<LayoutElement>();
-            rowLE.preferredHeight = 210;
+            rowLE.preferredHeight = PartCellHeight;
             rowLE.flexibleWidth = 1;
 
             var rowImage = rowGo.AddComponent<Image>();
@@ -700,10 +817,10 @@ namespace Periapsis.UnityIntegration
             var iconGo = new GameObject("Icon");
             iconGo.transform.SetParent(rowGo.transform, false);
             var iconRect = iconGo.AddComponent<RectTransform>();
-            iconRect.sizeDelta = new Vector2(130, 130);
+            iconRect.sizeDelta = new Vector2(PartPreviewSize, PartPreviewSize);
             var iconLE = iconGo.AddComponent<LayoutElement>();
-            iconLE.preferredHeight = 130;
-            iconLE.preferredWidth = 130;
+            iconLE.preferredHeight = PartPreviewSize;
+            iconLE.preferredWidth = PartPreviewSize;
             var iconPlaceholder = iconGo.AddComponent<Image>();
             iconPlaceholder.color = new Color(0.1f, 0.1f, 0.12f);
             iconPlaceholder.raycastTarget = false;

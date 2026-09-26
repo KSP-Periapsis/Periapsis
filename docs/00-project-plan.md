@@ -431,6 +431,23 @@ false`, `14` §3 and §8 item 2) has not been done.
       Suites: data 570/570, sim 1227/1227. Headless ascent (`launch.craft`) and 050 recovery flight
       identical to `main` (flameout 58.38 s / 1721.07 m/s; touchdown 14.264 m/s). Open: Editor checks
       (scenes rebuild for StartMenu `SettingsPaneUI`, HUD rows, save/load, hub clamp, jettison).
+- [x] Stage icons and editor usability (plan 052): `StageIconKind` enum + classifier (explicit
+      `stagingIcon` key first, module rules fallback; 66 stageable parts classified in corpus: 29
+      liquid engines, 10 solid boosters, 13 stack decouplers, 5 radial decouplers, 5 parachutes, 4
+      unknown). Flight HUD: icon tiles per stage (no text fallback — the install is always present,
+      `AGENTS.md`), tint by engine/chute state, `×N` badge, cyan frame on the next stage; the
+      current-stage fuel bar sits beside the active row with a percentage. Editor stage analysis
+      (`EditorStageAnalysis.Analyse()`): per-stage Δv (vacuum) and TWR (sea level), decouplers
+      separate before their stage burns, burned propellant carried to later stages; hand-computed
+      regression tests (single stage ~1,724 m/s; three stages with the decoupler staged alongside
+      the next engine). Editor staging panel: bottom-right quarter, scrolls, total Δv as footer
+      (`ThrustHUD` removed). Empty-stage removal on detach, preserved on put-back. Part catalogue:
+      icon bar with category glyphs, top bar for save/load, working scroll. Editor camera:
+      Shift+scroll, middle-drag, Page Up/Down vertical pan. Fixes found in testing: draft entry mass
+      is tonnes (was read as kg → 10,906 m/s); editor snapshot carries parent links (feed sections);
+      sprite-less `Image`s drew solid boxes / never showed fill (frame, fuel bars); picked-up subtree
+      keeps surface children in place; stack snapping no longer disabled while symmetry > 1x. User
+      verified in the editor and in flight. Suites: data 570/570, sim 1236/1236.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

@@ -177,8 +177,6 @@ namespace Periapsis.UnityIntegration
 
             RebuildPreview();
 
-            // Auto-attach thrust/dV HUD (falls through if no catalogue/registry available).
-            gameObject.AddComponent<ThrustHUD>();
             if (GetComponent<SymmetryToolbar>() == null)
                 gameObject.AddComponent<SymmetryToolbar>();
             if (GetComponent<EditorStagingUI>() == null)

@@ -43,6 +43,22 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Farthest allowed distance, in metres.")]
         public float maxDistanceMetres = 500f;
 
+        [Header("Vertical pan (plan 052 Block 8)")]
+        [Tooltip("Metres per scroll notch when Shift is held.")]
+        public float verticalScrollStep = 2f;
+
+        [Tooltip("Metres per pixel of middle-drag vertical.")]
+        public float verticalDragSpeed = 0.05f;
+
+        [Tooltip("Metres per Page Up/Down press.")]
+        public float verticalPageStep = 5f;
+
+        [Tooltip("Minimum orbit centre Y (floor).")]
+        public float minOrbitY = 0f;
+
+        [Tooltip("Maximum orbit centre Y (ceiling).")]
+        public float maxOrbitY = 60f;
+
         [Header("Start orientation")]
         [Tooltip("Non-zero by default so all three axes are foreshortened, not just one edge-on. " +
             "Yaw (around world Y) does most of the work here — it's what separates the X and Z " +
@@ -84,25 +100,21 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public void FrameRoom(Vector3 roomSize, float anchorY, EditorFacility facility)
         {
-            // The narrow horizontal extent is what constrains an interior view: standing back far
-            // enough to fit the LONG axis of a hangar puts the camera outside the building looking
-            // at its shell. Sizing off the short axis keeps the view inside the room.
             var shortSpan = Mathf.Min(roomSize.x, roomSize.z);
             if (shortSpan <= 0.01f) return;
 
-            // Start inside the build volume, at a fraction of the room's half-width, so the craft
-            // fills a sensible part of the frame and the walls sit behind it. Zoom limits still let
-            // the player pull back through the wall for an overview.
             distanceMetres = Mathf.Clamp(shortSpan * 0.45f, minDistanceMetres, maxDistanceMetres);
 
-            // Look at the assembly origin — the height the build volume puts the craft at — rather
-            // than a fraction of the room, or the camera studies empty floor while the craft hangs
-            // above it.
             orbitCentre = new Vector3(0f, anchorY > 0.01f ? anchorY : Mathf.Clamp(roomSize.y * 0.25f, 2f, 30f), 0f);
+
+            // Vertical clamp from room bounds (plan 052 Block 8).
+            minOrbitY = 0f;
+            maxOrbitY = Mathf.Max(roomSize.y * 0.9f, 10f);
+
             ApplyTransform();
 
             Debug.Log($"[Periapsis] EditorOrbitCamera: framed {facility} room {roomSize} -> " +
-                $"distance {distanceMetres:F1}m, centre {orbitCentre}");
+                $"distance {distanceMetres:F1}m, centre {orbitCentre}, Y range [{minOrbitY:F0}..{maxOrbitY:F0}]");
         }
 
         void LateUpdate()
@@ -114,8 +126,11 @@ namespace Periapsis.UnityIntegration
         private void HandleInput()
         {
             var mouse = Mouse.current;
+            var keyboard = Keyboard.current;
             if (mouse == null)
                 return;
+
+            var shiftHeld = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
 
             // Right-click drag to orbit.
             if (mouse.rightButton.isPressed)
@@ -126,15 +141,59 @@ namespace Periapsis.UnityIntegration
                 pitch = Mathf.Clamp(pitch, -85f, 85f);
             }
 
-            // Scroll to zoom — but not when the pointer is over a UI element (catalogue panel).
+            // Middle-click drag for vertical pan (plan 052 Block 8).
+            if (mouse.middleButton.isPressed)
+            {
+                var deltaY = mouse.delta.y.ReadValue();
+                var verticalDelta = -deltaY * verticalDragSpeed;
+                orbitCentre = new Vector3(
+                    orbitCentre.x,
+                    Mathf.Clamp(orbitCentre.y + verticalDelta, minOrbitY, maxOrbitY),
+                    orbitCentre.z);
+            }
+
+            // Scroll: Shift+scroll = vertical pan, plain scroll = zoom.
+            // But not when the pointer is over a UI element (catalogue panel).
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
             var scroll = mouse.scroll.y.ReadValue();
             if (Mathf.Abs(scroll) > 0.01f)
             {
-                var factor = 1f - zoomStepFraction * Mathf.Sign(scroll);
-                distanceMetres = Mathf.Clamp(distanceMetres * factor, minDistanceMetres, maxDistanceMetres);
+                if (shiftHeld)
+                {
+                    // Vertical pan
+                    var verticalDelta = Mathf.Sign(scroll) * verticalScrollStep;
+                    orbitCentre = new Vector3(
+                        orbitCentre.x,
+                        Mathf.Clamp(orbitCentre.y + verticalDelta, minOrbitY, maxOrbitY),
+                        orbitCentre.z);
+                }
+                else
+                {
+                    // Zoom
+                    var factor = 1f - zoomStepFraction * Mathf.Sign(scroll);
+                    distanceMetres = Mathf.Clamp(distanceMetres * factor, minDistanceMetres, maxDistanceMetres);
+                }
+            }
+
+            // Page Up/Down for vertical step (plan 052 Block 8).
+            if (keyboard != null)
+            {
+                if (keyboard.pageUpKey.wasPressedThisFrame)
+                {
+                    orbitCentre = new Vector3(
+                        orbitCentre.x,
+                        Mathf.Clamp(orbitCentre.y + verticalPageStep, minOrbitY, maxOrbitY),
+                        orbitCentre.z);
+                }
+                if (keyboard.pageDownKey.wasPressedThisFrame)
+                {
+                    orbitCentre = new Vector3(
+                        orbitCentre.x,
+                        Mathf.Clamp(orbitCentre.y - verticalPageStep, minOrbitY, maxOrbitY),
+                        orbitCentre.z);
+                }
             }
         }
 
@@ -144,6 +203,18 @@ namespace Periapsis.UnityIntegration
             var offset = rotation * new Vector3(0f, 0f, -distanceMetres);
             transform.position = orbitCentre + offset;
             transform.LookAt(orbitCentre, Vector3.up);
+        }
+
+        /// <summary>
+        /// Centre the orbit pivot height on a world-space point (plan 052 Block 8).
+        /// Called when the player double-clicks a part in the editor viewport.
+        /// </summary>
+        public void CentreOnWorldPoint(Vector3 worldPoint)
+        {
+            orbitCentre = new Vector3(
+                orbitCentre.x,
+                Mathf.Clamp(worldPoint.y, minOrbitY, maxOrbitY),
+                orbitCentre.z);
         }
     }
 }

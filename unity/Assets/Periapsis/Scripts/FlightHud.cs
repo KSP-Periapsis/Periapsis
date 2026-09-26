@@ -32,12 +32,14 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _warpText;
         private TextMeshProUGUI _dockingText;
         private Image _fuelBarImage;
+        private RectTransform _fuelBarRect;
+        private TextMeshProUGUI _fuelBarLabel;
+        private const float FuelBarWidth = 60f;
+        private const float FuelBarHeight = 6f;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button> _holdModeButtons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button>();
         // Plan 051 Block 4: per-stage stack rows (engines, decouplers, chutes with counts and next-stage marker).
         private RectTransform _stageEnginesPanel;
-        private readonly List<Image> _stageEngineFills = new List<Image>();
-        private readonly List<TextMeshProUGUI> _stageEngineLabels = new List<TextMeshProUGUI>();
         private GameObject _stabilityHoldPanel;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage> _holdModeButtonIcons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, RawImage>();
@@ -207,10 +209,6 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
-            // Update fuel bar
-            var fuelFraction = System.Math.Max(0.0, System.Math.Min(1.0, snapshot.Value.CurrentStageFuelFraction));
-            _fuelBarImage.fillAmount = (float)fuelFraction;
-
             UpdateStageStack(snapshot.Value.StageStack);
 
             // Update burn execution bar (plan 035)
@@ -303,12 +301,14 @@ namespace Periapsis.UnityIntegration
             // Fuel bar
             var fuelBarGo = new GameObject("FuelBar");
             fuelBarGo.transform.SetParent(leftPanelGo.transform, false);
+            // Moved into the stage stack once it exists (below): it sits right of the active
+            // stage's tiles, placed each frame by PositionStageFuelBar.
             var fuelBarRect = fuelBarGo.AddComponent<RectTransform>();
-            fuelBarRect.anchorMin = new Vector2(0f, 1f);
-            fuelBarRect.anchorMax = new Vector2(1f, 1f);
-            fuelBarRect.pivot = new Vector2(0.5f, 1f);
-            fuelBarRect.anchoredPosition = new Vector2(0f, 0f);
-            fuelBarRect.sizeDelta = new Vector2(0f, 20f);
+            fuelBarRect.anchorMin = Vector2.zero;
+            fuelBarRect.anchorMax = Vector2.zero;
+            fuelBarRect.pivot = new Vector2(0f, 0.5f);
+            fuelBarRect.sizeDelta = new Vector2(FuelBarWidth, FuelBarHeight);
+            _fuelBarRect = fuelBarRect;
 
             // Fuel bar background
             var fuelBg = fuelBarGo.AddComponent<Image>();
@@ -324,9 +324,22 @@ namespace Periapsis.UnityIntegration
             fuelFillRect.offsetMax = Vector2.zero;
             _fuelBarImage = fuelFillGo.AddComponent<Image>();
             _fuelBarImage.color = new Color(0.2f, 0.8f, 0.2f);
-            _fuelBarImage.type = Image.Type.Filled;
-            _fuelBarImage.fillMethod = Image.FillMethod.Horizontal;
-            _fuelBarImage.fillOrigin = (int)Image.OriginHorizontal.Left;
+
+            // Percentage just right of the bar.
+            var fuelLabelGo = new GameObject("Percent");
+            fuelLabelGo.transform.SetParent(fuelBarGo.transform, false);
+            var fuelLabelRect = fuelLabelGo.AddComponent<RectTransform>();
+            fuelLabelRect.anchorMin = new Vector2(1f, 0.5f);
+            fuelLabelRect.anchorMax = new Vector2(1f, 0.5f);
+            fuelLabelRect.pivot = new Vector2(0f, 0.5f);
+            fuelLabelRect.anchoredPosition = new Vector2(4f, 0f);
+            fuelLabelRect.sizeDelta = new Vector2(40f, 14f);
+            _fuelBarLabel = fuelLabelGo.AddComponent<TextMeshProUGUI>();
+            _fuelBarLabel.font = TMP_Settings.defaultFontAsset;
+            _fuelBarLabel.fontSize = 11;
+            _fuelBarLabel.color = Color.white;
+            _fuelBarLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            _fuelBarLabel.raycastTarget = false;
 
             // Stability hold mode selector panel (between left panel and navball)
             BuildStabilityHoldPanel(mainPanelGo.transform);
@@ -397,138 +410,108 @@ namespace Periapsis.UnityIntegration
             _stageEnginesPanel.pivot = new Vector2(0f, 0f);
             _stageEnginesPanel.anchoredPosition = new Vector2(10f, 180f);
             _stageEnginesPanel.sizeDelta = new Vector2(220f, 0f);
+            _fuelBarRect.SetParent(_stageEnginesPanel, false);
 
         }
 
-        private const float StageRowHeight = 16f;
+        // Plan 052 Block 5: one row per stage, one tile per icon group.
+        private readonly List<StageTileBuilder> _stageTileBuilders = new List<StageTileBuilder>();
+        private int _lastStageRowCount = -1;
 
         /// <summary>
-        /// One row per stage with all stageable parts (engines, decouplers, parachutes).
-        /// Format: "S1 CHUTE x1", "S2 DECOUPLE x1", "S3 ENGINE 1/1 73%".
-        /// Engines have a fuel bar; other parts show a simple indicator bar.
-        /// The row where IsNextStageToFire is true is highlighted in cyan.
+        /// One row per stage, each showing that stage's icon tiles grouped by (kind, state). Icons
+        /// only: an install path is always required, so there is no text fallback (AGENTS.md,
+        /// "The install is always present").
         /// </summary>
         private void UpdateStageStack(IReadOnlyList<Periapsis.Sim.Craft.StageStackRow> rows)
         {
             if (_stageEnginesPanel == null)
                 return;
+
+            // Retries until the texture catalogue exists; after that it is a no-op.
+            StageIconAtlas.EnsureLoaded();
             var count = rows == null ? 0 : rows.Count;
-            if (count != _stageEngineFills.Count)
-                RebuildStageEngineRows(count);
+
+            if (count != _lastStageRowCount)
+            {
+                RebuildStageRows(count);
+                _lastStageRowCount = count;
+            }
 
             for (int i = 0; i < count; i++)
-            {
-                var row = rows[i];
-                var fraction = (float)System.Math.Max(0.0, System.Math.Min(1.0, row.FuelFraction));
+                UpdateIconRow(i, rows[i]);
 
-                // Build the label based on part types
-                System.Text.StringBuilder labelBuilder = new System.Text.StringBuilder();
-                labelBuilder.AppendFormat("S{0}", row.Stage);
-
-                bool hasEngines = row.EngineCount > 0;
-                bool hasDecouplers = row.DecouplerCount > 0;
-                bool hasChutes = row.ParachuteCount > 0;
-
-                if (hasEngines)
-                    labelBuilder.AppendFormat(" ENGINE {0}/{1} {2:P0}", row.BurningEngineCount, row.EngineCount, fraction);
-                if (hasDecouplers)
-                    labelBuilder.AppendFormat(" DECOUPLE x{0}", row.DecouplerCount);
-                if (hasChutes)
-                    labelBuilder.AppendFormat(" CHUTE x{0}", row.ParachuteCount);
-
-                // Determine color: cyan if next-to-fire, otherwise based on engine state
-                Color color;
-                if (row.IsNextStageToFire)
-                {
-                    color = new Color(0f, 1f, 1f);  // Cyan for next-to-fire
-                }
-                else if (hasEngines)
-                {
-                    if (row.BurningEngineCount > 0)
-                    {
-                        color = new Color(1f, 0.55f, 0.1f);  // Orange = burning
-                    }
-                    else if (row.ActivatedEngineCount > 0)
-                    {
-                        color = fraction > 0f ? new Color(0.85f, 0.8f, 0.2f) : new Color(0.8f, 0.4f, 0.4f);  // Yellow = fired, Red = dry
-                    }
-                    else
-                    {
-                        color = new Color(0.45f, 0.45f, 0.45f);  // Grey = not fired
-                    }
-                }
-                else
-                {
-                    color = new Color(0.45f, 0.45f, 0.45f);  // Grey for non-engine stages
-                }
-
-                // Show fuel bar only for engine stages
-                _stageEngineFills[i].fillAmount = hasEngines ? fraction : 1f;
-                _stageEngineFills[i].color = color;
-                _stageEngineLabels[i].text = labelBuilder.ToString();
-            }
+            PositionStageFuelBar(rows);
         }
 
-        private void RebuildStageEngineRows(int count)
+        /// <summary>
+        /// Park the current-stage fuel bar just right of the active row's tiles: the row with
+        /// burning engines, else the next stage to fire. Hidden with no rows. Rows sit at
+        /// y = i * RowHeight, as built by RebuildStageRows.
+        /// </summary>
+        private void PositionStageFuelBar(IReadOnlyList<Periapsis.Sim.Craft.StageStackRow> rows)
+        {
+            if (_fuelBarRect == null)
+                return;
+
+            var target = -1;
+            if (rows != null)
+            {
+                for (int i = 0; i < rows.Count && target < 0; i++)
+                    if (rows[i].BurningEngineCount > 0) target = i;
+                for (int i = 0; i < rows.Count && target < 0; i++)
+                    if (rows[i].IsNextStageToFire) target = i;
+            }
+
+            var show = target >= 0;
+            if (_fuelBarRect.gameObject.activeSelf != show)
+                _fuelBarRect.gameObject.SetActive(show);
+            if (!show)
+                return;
+
+            var groups = rows[target].IconGroups;
+            var tileCount = groups == null ? 0 : groups.Count;
+            var x = tileCount * (StageTileBuilder.TileSize + StageTileBuilder.TileSpacing) + 4f;
+            var y = target * StageTileBuilder.RowHeight + (StageTileBuilder.RowHeight - 2f) / 2f;
+            _fuelBarRect.anchoredPosition = new Vector2(x, y);
+
+            // The bar describes the row it sits beside: that stage's feed-section fuel.
+            var fraction = Mathf.Clamp01((float)rows[target].FuelFraction);
+            StageTileBuilder.SetHorizontalFill(_fuelBarImage, fraction);
+            if (_fuelBarLabel != null)
+                _fuelBarLabel.text = Mathf.RoundToInt(fraction * 100f) + "%";
+        }
+
+        private void UpdateIconRow(int index, Periapsis.Sim.Craft.StageStackRow row)
+        {
+            var builder = _stageTileBuilders[index];
+            var groups = row.IconGroups ?? System.Array.Empty<Periapsis.Sim.Craft.StageIconGroup>();
+            builder.SyncTileCount(groups.Count);
+            for (int g = 0; g < groups.Count; g++)
+                builder.UpdateTile(g, groups[g], row.IsNextStageToFire, (float)row.FuelFraction);
+        }
+
+        private void RebuildStageRows(int count)
         {
             foreach (Transform child in _stageEnginesPanel)
-                Destroy(child.gameObject);
-            _stageEngineFills.Clear();
-            _stageEngineLabels.Clear();
-            _stageEnginesPanel.sizeDelta = new Vector2(220f, count * StageRowHeight);
+            {
+                if (child != _fuelBarRect) // the fuel bar lives here too and survives rebuilds
+                    Destroy(child.gameObject);
+            }
+            _stageTileBuilders.Clear();
+            _stageEnginesPanel.sizeDelta = new Vector2(220f, count * StageTileBuilder.RowHeight);
 
-            // Rows arrive in firing order (highest stage first, which fires next); it goes at the bottom.
             for (int i = 0; i < count; i++)
             {
-                var rowGo = new GameObject("StageEngineRow" + i);
+                var rowGo = new GameObject("StageRow" + i);
                 rowGo.transform.SetParent(_stageEnginesPanel, false);
                 var rowRect = rowGo.AddComponent<RectTransform>();
-                rowRect.anchorMin = new Vector2(0f, 0f);
-                rowRect.anchorMax = new Vector2(0f, 0f);
-                rowRect.pivot = new Vector2(0f, 0f);
-                rowRect.anchoredPosition = new Vector2(0f, i * StageRowHeight);
-                rowRect.sizeDelta = new Vector2(220f, StageRowHeight - 2f);
-
-                var barGo = new GameObject("Bar");
-                barGo.transform.SetParent(rowGo.transform, false);
-                var barRect = barGo.AddComponent<RectTransform>();
-                barRect.anchorMin = new Vector2(0f, 0f);
-                barRect.anchorMax = new Vector2(0f, 1f);
-                barRect.pivot = new Vector2(0f, 0.5f);
-                barRect.anchoredPosition = Vector2.zero;
-                barRect.sizeDelta = new Vector2(70f, 0f);
-                var bg = barGo.AddComponent<Image>();
-                bg.color = new Color(0.15f, 0.15f, 0.15f, 0.85f);
-                bg.raycastTarget = false;
-
-                var fillGo = new GameObject("Fill");
-                fillGo.transform.SetParent(barGo.transform, false);
-                var fillRect = fillGo.AddComponent<RectTransform>();
-                fillRect.anchorMin = Vector2.zero;
-                fillRect.anchorMax = Vector2.one;
-                fillRect.offsetMin = Vector2.zero;
-                fillRect.offsetMax = Vector2.zero;
-                var fill = fillGo.AddComponent<Image>();
-                fill.type = Image.Type.Filled;
-                fill.fillMethod = Image.FillMethod.Horizontal;
-                fill.fillOrigin = (int)Image.OriginHorizontal.Left;
-                fill.raycastTarget = false;
-                _stageEngineFills.Add(fill);
-
-                var labelGo = new GameObject("Label");
-                labelGo.transform.SetParent(rowGo.transform, false);
-                var labelRect = labelGo.AddComponent<RectTransform>();
-                labelRect.anchorMin = new Vector2(0f, 0f);
-                labelRect.anchorMax = new Vector2(1f, 1f);
-                labelRect.offsetMin = new Vector2(76f, 0f);
-                labelRect.offsetMax = Vector2.zero;
-                var label = labelGo.AddComponent<TextMeshProUGUI>();
-                label.font = TMP_Settings.defaultFontAsset;
-                label.fontSize = 11;
-                label.color = Color.white;
-                label.alignment = TextAlignmentOptions.MidlineLeft;
-                label.raycastTarget = false;
-                _stageEngineLabels.Add(label);
+                rowRect.anchorMin = Vector2.zero;
+                rowRect.anchorMax = Vector2.zero;
+                rowRect.pivot = Vector2.zero;
+                rowRect.anchoredPosition = new Vector2(0f, i * StageTileBuilder.RowHeight);
+                rowRect.sizeDelta = new Vector2(220f, StageTileBuilder.RowHeight - 2f);
+                _stageTileBuilders.Add(new StageTileBuilder(rowRect));
             }
         }
 

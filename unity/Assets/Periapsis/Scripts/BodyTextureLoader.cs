@@ -22,6 +22,7 @@ namespace Periapsis.UnityIntegration
     {
         private static BodyTextureCatalog _catalog;
         private static readonly Dictionary<string, Texture2D> _cache = new();
+        private static readonly Dictionary<string, Texture2D> _fileCache = new();
 
         /// <summary>Parallel dictionary: decoded byte[] stored during background loading.</summary>
         private static readonly ConcurrentDictionary<string, DecodedTexture> _preheatCache = new();
@@ -276,8 +277,49 @@ namespace Periapsis.UnityIntegration
                     UnityEngine.Object.Destroy(tex);
             }
             _cache.Clear();
+            foreach (var tex in _fileCache.Values)
+            {
+                if (tex != null)
+                    UnityEngine.Object.Destroy(tex);
+            }
+            _fileCache.Clear();
             _preheatCache.Clear();
             _catalog = null;
+            StageIconAtlas.Reset();
+        }
+
+        /// <summary>
+        /// Get the underlying texture catalogue, or null if not yet initialised.
+        /// Used by <see cref="StageIconAtlas"/> to look up textures by file.
+        /// </summary>
+        public static BodyTextureCatalog GetCatalog() => _catalog;
+
+        /// <summary>
+        /// Create a Unity Texture2D from a specific catalogue entry (not cached by name).
+        /// Used by <see cref="StageIconAtlas"/> for atlas/glyph textures that need file-restricted lookup.
+        /// </summary>
+        public static Texture2D TryLoadFromCatalog(TextureEntry entry)
+        {
+            if (entry == null || _catalog == null)
+                return null;
+
+            // Keyed by file + name, not the shared name cache: a same-named texture from another
+            // .assets file must not satisfy a file-restricted lookup.
+            var key = entry.SourceFile + "/" + entry.Name;
+            if (_fileCache.TryGetValue(key, out var cached) && cached != null)
+                return cached;
+
+            var decoded = _catalog.ReadDecoded(entry);
+            if (decoded == null)
+                return null;
+
+            var tex = CreateUnityTexture(decoded);
+            if (tex != null)
+            {
+                tex.name = entry.Name;
+                _fileCache[key] = tex;
+            }
+            return tex;
         }
 
         /// <summary>List all texture names containing a substring (for discovery/debugging).</summary>

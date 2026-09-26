@@ -33,6 +33,13 @@ file is rules and workflow, not setup.
   strings a loader must byte-match (shader names, `.mbm` magic bytes, asset paths) are quoted data
   literals, not prose.
 - No hardcoded install path in tooling — always a runtime argument/setting.
+- **The install is always present at runtime. Do not write no-install fallbacks.** Periapsis ships
+  no game content, so it cannot run without the player's install; a configured install path is a
+  hard requirement, not an optional enhancement. Do not add "if the install/atlas/texture catalogue
+  is missing, show text instead" branches to UI or presentation code. Plan 052 added one (text
+  stage rows beside the icon tiles) and it was removed as clutter. A missing *individual* asset
+  (one texture name not found) is still logged; a missing install is not a mode to support. Tests
+  keep their `KspCorpus.InstallRoot == null` early return, which is about CI machines, not the game.
 - **Never compare floats/doubles with `==`.** Always use epsilon comparison: `Math.Abs(a - b) < epsilon`
   or a helper like `Numeric.EpsilonEquals`. Floating-point arithmetic accumulates rounding errors,
   so exact equality checks fail unpredictably. Choose epsilon based on context (e.g., 1e-9 for angles,
@@ -102,6 +109,33 @@ Three fixture facts, each of which has silently invalidated a test:
 
 `tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` documents the first two at their point of use;
 read it before writing a new flight fixture.
+
+## Mass units: tonnes vs kg
+
+This has shipped wrong more than once, and each time it looked like a physics or Δv bug. The
+install's configs store **mass in tonnes**. The sim computes **in kg**. Every crossing between the
+two has to convert, and nothing in the type system catches a missed one.
+
+- **Tonnes:** `PartDefinition.Mass` (the config's `mass` key, 1:1). It is copied unchanged into
+  `EditorAssemblyDraftEntry.Mass` and `CraftAssemblyPart.Mass` — so a draft entry's `Mass` is
+  **tonnes**, not kg, even though it sits beside kg-valued sim code.
+- **Resource densities:** config values are tonnes per unit (~0.005 for fuel).
+  `ResourceDefinitionConfig.DensitiesFromDirectory(..., tonnesPerUnit: 1000.0)` returns
+  **kg per unit**; with the default `tonnesPerUnit: 1.0` it returns tonnes per unit. Check which one
+  a caller asked for before multiplying by it.
+- **kg:** thrust/mass-flow maths (`SimpleThruster`, Δv, TWR), `ResourceInventory` dry mass.
+
+Past incidents, for recognising the symptom:
+- A flight test fixture tank with `amount = 800` held 4 kg, and the engine burned dry instantly
+  (see "Give tanks real fuel mass" above).
+- Plan 052 editor Δv read `EditorAssemblyDraftEntry.Mass` as kg. The pod weighed 0.84 kg instead of
+  840 kg, so the craft looked almost entirely fuel, and a ~1,700 m/s stage showed 10,906 m/s. Fixed in
+  `EditorStageAnalysis.ComputePartMasses`, with a hand-computed regression test in
+  `EditorStageAnalysisTests`.
+
+When writing mass code: name variables with the unit (`massTonnes`, `massKg`), convert once at the
+boundary, and add a test asserting a **hand-computed** number. A test that only checks "positive" or
+"total equals sum of stages" passes at any unit error.
 
 ## Unity runtime gotchas
 

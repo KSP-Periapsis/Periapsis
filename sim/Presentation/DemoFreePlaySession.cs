@@ -1470,7 +1470,8 @@ public sealed class DemoFreePlaySession
 
             stageStack = StageStack.BuildStageStack(
                 hudParts, World.Vessels[PrimaryVesselIndex].ActivatedPartIds, _burningEnginePartIds,
-                _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage);
+                _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage,
+                parachuteStates: World.Vessels[PrimaryVesselIndex].ParachuteStates);
         }
 
         // Compute surface and orbital speeds.

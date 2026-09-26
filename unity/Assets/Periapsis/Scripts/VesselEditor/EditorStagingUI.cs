@@ -70,15 +70,35 @@ namespace Periapsis.UnityIntegration
         private static readonly Color SecondaryChipColor = new Color(0.18f, 0.18f, 0.18f, 0.6f);
         private static readonly Color SecondaryTextColor = new Color(0.65f, 0.65f, 0.65f, 1f);
 
-        // ThrustHUD.cs anchors the same bottom-right corner, anchoredPosition (-12, 12),
-        // sizeDelta (200, 86) — stack above it rather than sharing its slot.
-        private const float ThrustHudHeight = 86f;
-        private const float Gap = 10f;
+        private const float PanelWidth = 280f;
+        private const float EdgeMargin = 12f;
+
+        // Wheel scroll speed for the stage list. Unity's default (1, about a pixel per notch) is
+        // unusably slow; like the part list (600 for 200 px cards) and the settings pane (200),
+        // this is sized to the content: ~1.5 stage rows (60–80 px each) per notch.
+        private const float StageListScrollSensitivity = 120f;
 
         private VesselEditorController _controller;
         private PartCatalogueUI _catalogueUi;
         private RectTransform _listRoot;
         private readonly List<GameObject> _rowObjects = new List<GameObject>();
+        private IReadOnlyDictionary<string, double> _densityMap;
+        private TextMeshProUGUI _footerText;
+
+        // Sum of the per-stage Δv from the latest analysis, or null when there is none. Shown in
+        // the panel footer, so the total always agrees with the rows it sums.
+        private double? _totalDeltaV;
+
+        private readonly Dictionary<int, EditorStageAnalysis.StageAnalysisRow> _stageAnalysis =
+            new Dictionary<int, EditorStageAnalysis.StageAnalysisRow>();
+
+        // Sea-level TWR reference: the home body's gravitational parameter and radius.
+        private const double HomeBodyMu = 3.5316e12;
+        private const double HomeBodyRadiusMetres = 600000;
+
+        // Built once from the catalogue: decouplers cut the fuel feed, so the analysis needs them.
+        private HashSet<string> _decouplerNames;
+        private HashSet<string> _parachuteNames;
 
         /// <summary>
         /// Entry ids that have already been through <see cref="AutoStagePrimaryParts"/> once —
@@ -101,6 +121,14 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
+            // Load resource densities for Δv/TWR analysis (plan 052 Block 6).
+            var registry = PartRegistry.Instance;
+            if (registry != null && !string.IsNullOrEmpty(registry.GameDataPath))
+            {
+                _densityMap = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesFromDirectory(
+                    registry.GameDataPath, tonnesPerUnit: 1000.0);
+            }
+
             BuildUi();
             RebuildRows(force: true);
         }
@@ -119,16 +147,20 @@ namespace Periapsis.UnityIntegration
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f; // same as the top bar's canvas, so TopBarHeight lines up
             canvasGo.AddComponent<GraphicRaycaster>();
 
             var panel = new GameObject("StagingPanel");
             panel.transform.SetParent(canvasGo.transform, false);
             var panelRect = panel.AddComponent<RectTransform>();
+            // Bottom-right quarter: from the screen's horizontal centreline down to the bottom
+            // edge, clear of the top-right toolbars. The list scrolls inside; the craft-total Δv
+            // is the footer (it used to be a separate ThrustHUD box below this panel).
             panelRect.anchorMin = new Vector2(1f, 0f);
-            panelRect.anchorMax = new Vector2(1f, 0f);
-            panelRect.pivot = new Vector2(1f, 0f);
-            panelRect.anchoredPosition = new Vector2(-12f, 12f + ThrustHudHeight + Gap);
-            panelRect.sizeDelta = new Vector2(280f, 360f);
+            panelRect.anchorMax = new Vector2(1f, 0.5f);
+            panelRect.pivot = new Vector2(1f, 0.5f);
+            panelRect.offsetMin = new Vector2(-EdgeMargin - PanelWidth, EdgeMargin);
+            panelRect.offsetMax = new Vector2(-EdgeMargin, 0f);
             var panelImage = panel.AddComponent<Image>();
             panelImage.color = PanelColor;
 
@@ -138,12 +170,15 @@ namespace Periapsis.UnityIntegration
             outer.childForceExpandWidth = true;
             outer.childForceExpandHeight = false;
             outer.childControlWidth = true;
-            outer.childControlHeight = false;
+            outer.childControlHeight = true;
 
             var header = new GameObject("Header");
             header.transform.SetParent(panel.transform, false);
             var headerRect = header.AddComponent<RectTransform>();
             headerRect.sizeDelta = new Vector2(0, 22);
+            var headerLE = header.AddComponent<LayoutElement>();
+            headerLE.preferredHeight = 22;
+            headerLE.flexibleHeight = 0;
             var headerLayout = header.AddComponent<HorizontalLayoutGroup>();
             headerLayout.spacing = 4;
             headerLayout.childForceExpandWidth = false;
@@ -154,9 +189,86 @@ namespace Periapsis.UnityIntegration
                 _controller.Draft.AddStage();
             });
 
+            // Scroll area: takes all height below the header. The Mask clips rows, and the list
+            // (its content) is top-anchored and grows downward, so it can never ride up over the
+            // header. Before, the list sat in the panel's layout uncontrolled and grew about its
+            // centre, overlapping the "+ Stage" row once the stack was taller than the panel.
+            var scrollRow = new GameObject("ScrollRow");
+            scrollRow.transform.SetParent(panel.transform, false);
+            scrollRow.AddComponent<RectTransform>();
+            var scrollRowLE = scrollRow.AddComponent<LayoutElement>();
+            scrollRowLE.flexibleHeight = 1;
+            scrollRowLE.minHeight = 40;
+            var scrollRowLayout = scrollRow.AddComponent<HorizontalLayoutGroup>();
+            scrollRowLayout.spacing = 2;
+            scrollRowLayout.childControlWidth = true;
+            scrollRowLayout.childControlHeight = true;
+            scrollRowLayout.childForceExpandWidth = false;
+            scrollRowLayout.childForceExpandHeight = true;
+
+            var viewportGo = new GameObject("Viewport");
+            viewportGo.transform.SetParent(scrollRow.transform, false);
+            var viewportRect = viewportGo.AddComponent<RectTransform>();
+            var viewportLE = viewportGo.AddComponent<LayoutElement>();
+            viewportLE.flexibleWidth = 1;
+            var viewportImage = viewportGo.AddComponent<Image>();
+            viewportImage.color = new Color(0f, 0f, 0f, 0.01f); // raycast target for the wheel
+            viewportGo.AddComponent<RectMask2D>();
+            var scroll = viewportGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = StageListScrollSensitivity;
+            scroll.viewport = viewportRect;
+
+            var scrollbarGo = new GameObject("Scrollbar");
+            scrollbarGo.transform.SetParent(scrollRow.transform, false);
+            scrollbarGo.AddComponent<RectTransform>();
+            var scrollbarLE = scrollbarGo.AddComponent<LayoutElement>();
+            scrollbarLE.preferredWidth = 8;
+            scrollbarLE.flexibleWidth = 0;
+            var trackImage = scrollbarGo.AddComponent<Image>();
+            trackImage.color = new Color(0.22f, 0.22f, 0.26f, 0.9f);
+            var handleGo = new GameObject("Handle");
+            handleGo.transform.SetParent(scrollbarGo.transform, false);
+            var handleRect = handleGo.AddComponent<RectTransform>();
+            handleRect.anchorMin = Vector2.zero;
+            handleRect.anchorMax = Vector2.one;
+            handleRect.sizeDelta = Vector2.zero;
+            var handleImage = handleGo.AddComponent<Image>();
+            handleImage.color = new Color(0.7f, 0.7f, 0.78f, 1f);
+            var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.handleRect = handleRect;
+            scroll.verticalScrollbar = scrollbar;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+
             var listGo = new GameObject("List");
-            listGo.transform.SetParent(panel.transform, false);
+            listGo.transform.SetParent(viewportGo.transform, false);
             _listRoot = listGo.AddComponent<RectTransform>();
+            _listRoot.anchorMin = new Vector2(0f, 1f);
+            _listRoot.anchorMax = new Vector2(1f, 1f);
+            _listRoot.pivot = new Vector2(0.5f, 1f);
+            _listRoot.anchoredPosition = Vector2.zero;
+            _listRoot.sizeDelta = Vector2.zero;
+            scroll.content = _listRoot;
+
+            // Footer: craft-total Δv, the sum of the stage rows above.
+            var footerGo = new GameObject("Footer");
+            footerGo.transform.SetParent(panel.transform, false);
+            footerGo.AddComponent<RectTransform>();
+            var footerLE = footerGo.AddComponent<LayoutElement>();
+            footerLE.preferredHeight = 24;
+            footerLE.flexibleHeight = 0;
+            _footerText = footerGo.AddComponent<TextMeshProUGUI>();
+            _footerText.font = TMP_Settings.defaultFontAsset;
+            _footerText.fontSize = 16;
+            _footerText.fontStyle = FontStyles.Bold;
+            _footerText.alignment = TextAlignmentOptions.MidlineRight;
+            _footerText.color = Color.white;
+            _footerText.raycastTarget = false;
+            _footerText.text = "Total dV -";
             var listLayout = listGo.AddComponent<VerticalLayoutGroup>();
             listLayout.spacing = 3;
             listLayout.childForceExpandWidth = true;
@@ -199,6 +311,12 @@ namespace Periapsis.UnityIntegration
             // top of this panel: real KSP puts the active stage ("0") at the BOTTOM, closest to
             // the launch control, with later stages stacked above it. Build in reverse so the
             // on-screen order matches that, without changing what GetStages() itself returns.
+            RefreshStageAnalysis(draft);
+            if (_footerText != null)
+                _footerText.text = _totalDeltaV is double total && total > 0
+                    ? $"Total dV {(int)total} m/s"
+                    : "Total dV -";
+
             var stages = draft.GetStages();
             for (var i = stages.Count - 1; i >= 0; i--)
                 BuildStageRow(draft, stages[i]);
@@ -368,6 +486,46 @@ namespace Periapsis.UnityIntegration
             return false;
         }
 
+        /// <summary>
+        /// Run <see cref="EditorStageAnalysis.Analyse"/> once for the whole draft and index the
+        /// result by raw stage, so each row looks its numbers up instead of re-analysing.
+        /// </summary>
+        private void RefreshStageAnalysis(EditorAssemblyDraft draft)
+        {
+            _stageAnalysis.Clear();
+            _totalDeltaV = null;
+            var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
+            if (catalogue == null || draft.StageCount == 0)
+                return;
+            if (_decouplerNames == null)
+            {
+                _decouplerNames = new HashSet<string>(StringComparer.Ordinal);
+                _parachuteNames = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var def in catalogue.Parts)
+                {
+                    if (PartStagingEligibility.IsDecouplerOrClamp(def))
+                        _decouplerNames.Add(def.Name);
+                    if (PartStagingEligibility.IsParachute(def))
+                        _parachuteNames.Add(def.Name);
+                }
+            }
+            try
+            {
+                var rows = EditorStageAnalysis.Analyse(
+                    draft, catalogue.ByName, _densityMap,
+                    bodyMu: HomeBodyMu, bodyRadius: HomeBodyRadiusMetres,
+                    decouplerPartNames: _decouplerNames, parachutePartNames: _parachuteNames);
+                foreach (var a in rows)
+                    _stageAnalysis[a.Stage] = a;
+                _totalDeltaV = EditorStageAnalysis.TotalDeltaV(rows);
+            }
+            catch (System.Exception ex)
+            {
+                // Rows still render without the readout, but the failure is visible.
+                Debug.LogWarning($"[Periapsis] EditorStagingUI: stage analysis failed: {ex}");
+            }
+        }
+
         private void BuildStageRow(EditorAssemblyDraft draft, EditorStageRow row)
         {
             // Raw Stage integers keep the file-format direction (higher fires earlier, matches
@@ -377,6 +535,15 @@ namespace Periapsis.UnityIntegration
             // the real stock UI convention rather than the raw istg-style value directly.
             var displayNumber = draft.StageCount - 1 - row.Index;
             var isActive = row.Index == draft.StageCount - 1;
+
+            // Per-stage Δv and TWR, computed once per rebuild in RefreshStageAnalysis (plan 052 Block 6).
+            double stageDv = 0;
+            double stageTwr = 0;
+            if (_stageAnalysis.TryGetValue(row.Index, out var analysisRow))
+            {
+                stageDv = analysisRow.DeltaVMetresPerSecond;
+                stageTwr = analysisRow.ThrustToWeightRatio;
+            }
 
             var rowGo = new GameObject("Stage" + row.Index);
             rowGo.transform.SetParent(_listRoot, false);
@@ -408,13 +575,31 @@ namespace Periapsis.UnityIntegration
             headLayout.spacing = 4;
             headLayout.childForceExpandWidth = false;
             headLayout.childForceExpandHeight = true;
+            headLayout.childControlWidth = true;
             var title = isActive ? "Stage " + displayNumber + " (current)" : "Stage " + displayNumber;
             var stageDrag = headGo.AddComponent<EditorStagingStageDragItem>();
             stageDrag.StageIndex = row.Index;
             stageDrag.DisplayLabel = title;
             var stageIndex = row.Index;
             stageDrag.OnHoverChanged = on => HighlightEntries(GetEntryIds(draft.GetStageHighlightSet(stageIndex)), on);
-            AddLabel(headGo.transform, title, 180, TextAlignmentOptions.Left);
+            AddLabel(headGo.transform, title, 140, TextAlignmentOptions.Left);
+
+            // Flexible spacer: pushes the Δv/TWR readout and the remove button to the right edge.
+            // Without it a stage with no engine (no readout) left the button mid-row.
+            var spacerGo = new GameObject("Spacer");
+            spacerGo.transform.SetParent(headGo.transform, false);
+            spacerGo.AddComponent<RectTransform>();
+            spacerGo.AddComponent<LayoutElement>().flexibleWidth = 1;
+
+            // Δv and TWR readout (plan 052 Block 6)
+            if (stageDv > 0 || stageTwr > 0)
+            {
+                var dvTwrText = $"dV {(int)stageDv}  TWR {stageTwr:F1}";
+                var dvLabel = AddLabel(headGo.transform, dvTwrText, 100, TextAlignmentOptions.Right);
+                // TWR red below 1.0 on the first-firing (active) stage
+                if (isActive && stageTwr > 0 && stageTwr < 1.0)
+                    dvLabel.color = new Color(1f, 0.3f, 0.3f);
+            }
 
             var removeButton = AddButton(headGo.transform, "-", 22, delegate
             {
@@ -603,7 +788,7 @@ namespace Periapsis.UnityIntegration
             return img;
         }
 
-        private static void AddLabel(Transform parent, string caption, float width, TextAlignmentOptions alignment, float fontSize = 12f, Color? color = null)
+        private static TextMeshProUGUI AddLabel(Transform parent, string caption, float width, TextAlignmentOptions alignment, float fontSize = 12f, Color? color = null)
         {
             var go = new GameObject("Label");
             go.transform.SetParent(parent, false);
@@ -619,6 +804,7 @@ namespace Periapsis.UnityIntegration
             text.color = color ?? Color.white;
             text.alignment = alignment;
             text.raycastTarget = false;
+            return text;
         }
     }
 }
