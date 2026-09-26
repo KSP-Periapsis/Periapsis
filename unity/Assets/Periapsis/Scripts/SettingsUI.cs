@@ -251,8 +251,23 @@ namespace Periapsis.UnityIntegration
                     WorldState.ActiveSaveSlot = slot;
                 }
 
+                // Live flight state (orbit, attitude, throttle, manoeuvre plan) lives on the session;
+                // put it on the vessel record so it is saved (051).
+                session.PrepareWorldForSave();
                 var saveText = world.ToFlightSaveText();
                 GameSaveService.WritePersistentSave(slot, saveText);
+
+                // The camera pose goes beside the save, so a resume frames the craft as it was (051).
+                var solarCam = host.GetComponent<SolarSystemCamera>();
+                if (solarCam != null)
+                {
+                    GameSaveService.WriteCameraState(slot, new GameSaveService.CameraState
+                    {
+                        OrbitMetres = solarCam.orbitMetres,
+                        Pitch = solarCam.pitch,
+                        Yaw = solarCam.yaw,
+                    });
+                }
 
                 var meta = new Periapsis.Sim.Save.GameSave(
                     slot.DisplayName,

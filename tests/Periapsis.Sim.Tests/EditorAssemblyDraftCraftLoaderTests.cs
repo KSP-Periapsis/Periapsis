@@ -131,6 +131,37 @@ PART
     }
 
     /// <summary>
+    /// 051: free-placed parts (and anything attached to them) are editor scratch. Saving leaves them
+    /// out, so the file loads; before, they were written as parentless PART nodes and the load
+    /// failed with "unresolved parent attachment". The launch path uses the same writer.
+    /// </summary>
+    [Fact]
+    public void Write_leaves_out_free_parts_so_the_file_loads()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+        var freeId = draft.PlaceFree("decouplerPart", new Pose(new Vec3(5, 0, 0), Quat.Identity), mass: 0.1);
+        draft.Attach(freeId, topNode, "dockingPart", bottomNode, childMass: 0.2);
+        Assert.Equal(4, draft.Entries.Count);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "Spares");
+
+        Assert.Equal(new[] { "structuralPart", "enginePart" },
+            doc.Parts.Select(p => p.PartValue.Substring(0, p.PartValue.LastIndexOf('_'))));
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+        var loaded = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result).Draft;
+        Assert.Equal(2, loaded.Entries.Count);
+
+        // The draft being edited keeps its free parts.
+        Assert.Equal(4, draft.Entries.Count);
+    }
+
+    /// <summary>
     /// Round-trip test: a surface-mounted part (child attached via node_attach / srfN).
     /// </summary>
     [Fact]

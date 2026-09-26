@@ -1,6 +1,6 @@
 # 026-control-authority-saturation.md — Let the controller reach the craft's real torque
 
-**Status: READY.** Full plan, ready to delegate. See companion `026-control-authority-saturation-task.md`.
+**Status: DONE.** Merged to main as 8aedb77.
 **Created:** 2026-09-03
 **Depends on:** 021d (reaction wheels and RCS), 024 (gimbal), and the attitude-hold slice that
 landed early inside 024's branch (`docs/09-simulation-core.md` §1.4.5, "Stability assist holds an

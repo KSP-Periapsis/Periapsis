@@ -1,6 +1,6 @@
 # 023d-manoeuvre-nodes.md — Planning nodes and ghost orbits
 
-**Status: READY.** Full plan, ready to delegate. See companion `023d-manoeuvre-nodes-task.md`.
+**Status: DONE.** Implemented (per 00-project-plan.md §4.3).
 **Created:** 2026-09-01
 **Part of:** `docs/plans/023-flight-hud-and-orbital-ops.md` (read it first)
 **Depends on:** 023a (023b optional for hold-to-burn)

@@ -94,7 +94,7 @@ public static class EditorAssemblyDraftCraftLoader
             var partMass = GetPartMass(catalogue, partName);
 
             // Determine parent and parent node key via attN/srfN/attm.
-            var (parentEntryId, parentNodeKey) = ResolveParent(part, entryIdByPartValue);
+            var (parentEntryId, parentNodeKey) = ResolveParent(part, craft, entryIdByPartValue);
             if (parentEntryId is null || parentNodeKey is null)
             {
                 unresolvedProblems.Add($"Part '{part.PartValue}': unresolved parent attachment.");
@@ -215,44 +215,81 @@ public static class EditorAssemblyDraftCraftLoader
 
     private static (string? ParentEntryId, string? ParentNodeKey) ResolveParent(
         CraftPart part,
+        CraftDocument craft,
         Dictionary<string, string> entryIdByPartValue)
     {
-        var attN = part.GetFirst("attN");
         var srfN = part.GetFirst("srfN");
         var attmRaw = part.GetFirst("attm");
         var attm = int.TryParse(attmRaw, out var a) ? a : 0;
 
-        string? parentNodeKey = null;
-        string? parentPartValue = null;
-
-        // Determine which of attN/srfN to use based on attm, with fallback.
         if (attm == 1 && srfN is not null)
         {
             // Surface attachment: srfN is always "srfAttach,<parentPartValue>"
-            parentNodeKey = "node_attach";
-            parentPartValue = ParseAttachmentPartValue(srfN);
-        }
-        else if (attm == 0 && attN is not null)
-        {
-            // Node attachment: attN is "<parentNodeKey>,<parentPartValue>"
-            (parentNodeKey, parentPartValue) = ParseAttachmentPair(attN);
-        }
-        else if (srfN is not null)
-        {
-            // Fallback: only srfN present
-            parentNodeKey = "node_attach";
-            parentPartValue = ParseAttachmentPartValue(srfN);
-        }
-        else if (attN is not null)
-        {
-            // Fallback: only attN present
-            (parentNodeKey, parentPartValue) = ParseAttachmentPair(attN);
+            return Lookup(ParseAttachmentPartValue(srfN), "node_attach", entryIdByPartValue);
         }
 
+        // Node attachment. attN is "<own node>,<other part>" and a part lists one per occupied
+        // stack node: its parent's and its children's. The parent is the one already placed
+        // (file order puts parents first). The parent's node is read from the parent's own attN
+        // entry that points back at this part (the stock convention); a file written before 051
+        // named the parent's node in the child's attN and has no back-pointer, so that value is
+        // the fallback.
+        foreach (var raw in part.GetValues("attN"))
+        {
+            var (nodeName, otherValue) = ParseAttachmentPair(raw);
+            if (otherValue is null || !entryIdByPartValue.ContainsKey(otherValue))
+                continue;
+
+            var parentNodeName = FindBackPointerNode(craft, otherValue, part.PartValue) ?? nodeName;
+            return Lookup(otherValue, NormalizeStackKey(parentNodeName), entryIdByPartValue);
+        }
+
+        if (srfN is not null)
+            return Lookup(ParseAttachmentPartValue(srfN), "node_attach", entryIdByPartValue);
+
+        return (null, null);
+    }
+
+    private static (string? ParentEntryId, string? ParentNodeKey) Lookup(
+        string? parentPartValue,
+        string? parentNodeKey,
+        Dictionary<string, string> entryIdByPartValue)
+    {
         if (parentPartValue is null || !entryIdByPartValue.TryGetValue(parentPartValue, out var entryId))
             return (null, null);
-
         return (entryId, parentNodeKey);
+    }
+
+    /// <summary>
+    /// The node name in <paramref name="parentPartValue"/>'s <c>attN</c> list whose other part is
+    /// <paramref name="childPartValue"/>, or null when the parent has no such entry.
+    /// </summary>
+    private static string? FindBackPointerNode(CraftDocument craft, string parentPartValue, string childPartValue)
+    {
+        foreach (var candidate in craft.Parts)
+        {
+            if (!string.Equals(candidate.PartValue, parentPartValue, StringComparison.Ordinal))
+                continue;
+            foreach (var raw in candidate.GetValues("attN"))
+            {
+                var (nodeName, otherValue) = ParseAttachmentPair(raw);
+                if (string.Equals(otherValue, childPartValue, StringComparison.Ordinal))
+                    return nodeName;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Stock files name stack nodes without the <c>node_stack_</c> prefix (<c>bottom</c>); part
+    /// definitions key them with it. Older Periapsis files already carry the prefix.
+    /// </summary>
+    private static string? NormalizeStackKey(string? nodeName)
+    {
+        if (string.IsNullOrEmpty(nodeName) || AttachmentNode.IsAttachmentKey(nodeName))
+            return nodeName;
+        return "node_stack_" + nodeName;
     }
 
     private static (string? NodeKey, string? PartValue) ParseAttachmentPair(string raw)

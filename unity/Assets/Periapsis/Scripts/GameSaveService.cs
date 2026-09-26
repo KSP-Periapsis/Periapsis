@@ -324,6 +324,62 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        /// <summary>Flight camera pose saved beside a slot's persistent save (051).</summary>
+        public struct CameraState
+        {
+            public double OrbitMetres;
+            public float Pitch;
+            public float Yaw;
+        }
+
+        private const string CameraFileName = "camera.cfg";
+
+        /// <summary>
+        /// Write the flight camera pose next to the slot's persistent save. Presentation state, so it
+        /// lives here and not in the sim's save text (ADR-002).
+        /// </summary>
+        public static void WriteCameraState(SaveSlot slot, CameraState state)
+        {
+            if (slot == null || string.IsNullOrEmpty(slot.DirectoryPath))
+                return;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            Directory.CreateDirectory(slot.DirectoryPath);
+            File.WriteAllText(Path.Combine(slot.DirectoryPath, CameraFileName),
+                "orbitMetres = " + state.OrbitMetres.ToString("R", inv) + "\n" +
+                "pitch = " + state.Pitch.ToString("R", inv) + "\n" +
+                "yaw = " + state.Yaw.ToString("R", inv) + "\n");
+        }
+
+        /// <summary>The slot's saved camera pose, or null when none was saved (older saves) or it is unreadable.</summary>
+        public static CameraState? ReadCameraState(SaveSlot slot)
+        {
+            if (slot == null || string.IsNullOrEmpty(slot.DirectoryPath))
+                return null;
+            var path = Path.Combine(slot.DirectoryPath, CameraFileName);
+            if (!File.Exists(path))
+                return null;
+            try
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                var values = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var line in File.ReadAllLines(path))
+                {
+                    var eq = line.IndexOf('=');
+                    if (eq > 0)
+                        values[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+                }
+                if (values.TryGetValue("orbitMetres", out var o) && double.TryParse(o, System.Globalization.NumberStyles.Float, inv, out var orbit) && orbit > 0
+                    && values.TryGetValue("pitch", out var p) && float.TryParse(p, System.Globalization.NumberStyles.Float, inv, out var pitch)
+                    && values.TryGetValue("yaw", out var y) && float.TryParse(y, System.Globalization.NumberStyles.Float, inv, out var yaw))
+                    return new CameraState { OrbitMetres = orbit, Pitch = pitch, Yaw = yaw };
+            }
+            catch (IOException ex)
+            {
+                Debug.LogWarning("[Periapsis.GameSaveService] Failed to read camera state: " + ex.Message);
+            }
+            return null;
+        }
+
         /// <summary>
         /// Update a slot's metadata (e.g. when saving in-flight).
         /// Writes the updated meta.json to disk.

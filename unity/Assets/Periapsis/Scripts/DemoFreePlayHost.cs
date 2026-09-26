@@ -410,6 +410,11 @@ namespace Periapsis.UnityIntegration
             if (dragCubeLabelReport != null)
                 Debug.Log("[Periapsis] " + dragCubeLabelReport);
 
+            // 051: RCS direction resolution failure, reported once instead of per-part console spam.
+            var rcsResolutionFailure = Session.RcsResolutionFailure;
+            if (rcsResolutionFailure != null)
+                Debug.LogWarning("[Periapsis] " + rcsResolutionFailure);
+
             // Remember which building this flight launched from, so Revert-to-launch-site
             // (RevertToPad) can put the craft back on the SAME surface instead of always the pad —
             // see WorldState.LastLaunchSite. Not written on a Space Center entry (no craft) or a
@@ -483,20 +488,11 @@ namespace Periapsis.UnityIntegration
                         // Load all vessels from the saved world
                         foreach (var loadedVessel in loadedWorld.Vessels)
                         {
-                            // Every field the save round-trips is forwarded, OnRails included.
-                            // AddVessel's onRails parameter defaults to true, so omitting it would
-                            // silently mark a resumed physics-mode vessel as on rails — the save
-                            // stores the mode correctly and the loss would happen here, in the one
-                            // consumer. Passing it explicitly is what makes block 5's flight-mode
-                            // fidelity actually reach the player.
-                            Session.World.AddVessel(
-                                loadedVessel.Vessel,
-                                loadedVessel.Inventory,
-                                loadedVessel.PartNames,
-                                loadedVessel.Sit,
-                                loadedVessel.AssemblyParts,
-                                loadedVessel.Attitude,
-                                loadedVessel.OnRails);
+                            // The whole record is forwarded, so every field the save round-trips
+                            // reaches the player: OnRails (block 5), and since 051 the lit engines,
+                            // chute states and manoeuvre plan. A field-by-field copy here silently
+                            // dropped whichever fields it forgot, and the save itself was correct.
+                            Session.World.AddVessel(loadedVessel);
                         }
 
                         // Set the mission clock to the save's UT. SetUniversalTime is the right call
@@ -511,6 +507,10 @@ namespace Periapsis.UnityIntegration
                         // save UT and silently restore them to the wrong positions. That failure
                         // looks like a working resume, which is what makes it expensive.
                         Session.World.SetUniversalTime(loadedWorld.UniversalTime);
+
+                        // Lit engines and the manoeuvre plan came back on the vessel records; the
+                        // session's own thruster and plan are rebuilt from them (051).
+                        Session.ApplyLoadedVesselState();
 
                         Debug.Log($"[Periapsis] Resume: Loaded {Session.World.Vessels.Count} vessel(s) " +
                                 $"from save at UT={Session.World.UniversalTime:F1}");
@@ -565,7 +565,28 @@ namespace Periapsis.UnityIntegration
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam != null && Session.VesselCount > 0)
             {
-                if (Session.SpawnedOnPad)
+                var savedCamera = isResume && _entryIntent.SaveSlot != null
+                    ? GameSaveService.ReadCameraState(_entryIntent.SaveSlot)
+                    : null;
+                if (savedCamera is GameSaveService.CameraState cam)
+                {
+                    // Resume frames the craft as it was saved (051).
+                    solarCam.orbitMetres = cam.OrbitMetres;
+                    solarCam.distance = (float)(cam.OrbitMetres * WorldScale.Factor);
+                    solarCam.pitch = cam.Pitch;
+                    solarCam.yaw = cam.Yaw;
+                    solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
+                }
+                else if (isResume && Session.FlightMode == Periapsis.Sim.Physics.FlightMode.Physics)
+                {
+                    // A save with no camera pose (pre-051) of a craft in flight: the orbital framing
+                    // below puts the camera 0.35 × the distance from the body's centre, hundreds of
+                    // kilometres out for a craft mid-ascent. Frame it like a launch instead.
+                    solarCam.orbitMetres = SolarSystemCamera.PadLaunchOrbitMetres;
+                    solarCam.distance = (float)(SolarSystemCamera.PadLaunchOrbitMetres * WorldScale.Factor);
+                    solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
+                }
+                else if (Session.SpawnedOnPad)
                 {
                     solarCam.orbitMetres = SolarSystemCamera.PadLaunchOrbitMetres;
                     solarCam.distance = (float)SolarSystemCamera.PadLaunchOrbitMetres;

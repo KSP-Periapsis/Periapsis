@@ -214,13 +214,8 @@ verifications that did not exist; a claimed verification is treated as a claim t
 Anything visual or in-Editor you cannot verify at all. List those as outstanding for a human rather
 than asserting them.
 
-## Known issues (deferred)
+## Known issues (resolved)
 
-- **Vessel orbit line choppy during burns (FPS 250→70-90).** The 20 Hz rebuild throttle on
-  `GetOrRebuildVesselPath` reduced the worst cost but the orbit line still feels choppy when the
-  engine is firing. Likely causes: (a) `ForwardOrbitPath.Sample` at 2048 samples is still expensive
-  even at 20 Hz, (b) the `GetNodeBasisAtEpoch` call in `UpdateNodeMarkersAndArrows` recomputes the
-  full chained propagation per node per frame (O(N²)), (c) LineRenderer buffer uploads every frame
-  even when the cached path hasn't changed. Investigate reducing sample count during burns, caching
-  the basis alongside the chained segments, and skipping LineRenderer uploads when the path is
-  unchanged. See `docs/10-presentation-layer.md` §3.2 for the 20 Hz throttle principle.
+- **Vessel orbit line choppy during burns (plan 033).** Fixed by sampling at 256 points while burning
+  and 2048 while coasting (`DemoFreePlaySession.IsThrusting`), and by batching node basis computation
+  (`GetAllNodeBasesAtEpoch` called once per frame instead of N times). See known-bugs.md Resolved section.

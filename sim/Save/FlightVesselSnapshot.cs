@@ -24,7 +24,12 @@ public sealed class FlightVesselSnapshot
         Quat? attitude = null,
         int? stagingIndex = null,
         bool onRails = true,
-        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null)
+        IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
+        IReadOnlyDictionary<string, ParachuteState>? parachuteStates = null,
+        IReadOnlyList<ManoeuvreNode>? manoeuvreNodes = null,
+        int manoeuvreSelectedIndex = -1,
+        HashSet<string>? activatedPartIds = null,
+        double? throttle = null)
     {
         Name = name;
         Sit = sit;
@@ -35,6 +40,11 @@ public sealed class FlightVesselSnapshot
         StagingIndex = stagingIndex;
         OnRails = onRails;
         AssemblyParts = assemblyParts ?? Array.Empty<CraftAssemblyPart>();
+        ParachuteStates = parachuteStates;
+        ManoeuvreNodes = manoeuvreNodes;
+        ManoeuvreSelectedIndex = manoeuvreSelectedIndex;
+        ActivatedPartIds = activatedPartIds;
+        Throttle = throttle;
     }
 
     public string? Name { get; }
@@ -64,6 +74,21 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Part attachment tree (assembly geometry), or empty if not stored.</summary>
     public IReadOnlyList<CraftAssemblyPart> AssemblyParts { get; }
+
+    /// <summary>Parachute deployment states by part instance id, or null if not stored.</summary>
+    public IReadOnlyDictionary<string, ParachuteState>? ParachuteStates { get; }
+
+    /// <summary>Manoeuvre plan nodes, or null if not stored.</summary>
+    public IReadOnlyList<ManoeuvreNode>? ManoeuvreNodes { get; }
+
+    /// <summary>Selected manoeuvre node index, or -1 if none selected.</summary>
+    public int ManoeuvreSelectedIndex { get; }
+
+    /// <summary>Activated engine part ids, or null if not stored.</summary>
+    public HashSet<string>? ActivatedPartIds { get; }
+
+    /// <summary>Commanded throttle at save time (0..1), or null if not stored.</summary>
+    public double? Throttle { get; }
 
     /// <summary>
     /// Map to on-rails vessel. <c>REF</c> must match a body id with μ.

@@ -457,8 +457,6 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            Debug.Log($"[Periapsis.Placement] Parent node: {nearestParentNode.Value.Key} dir=({NodeLocalDirection(nearestParentNode.Value)})");
-            Debug.Log($"[Periapsis.Placement] Child node: {nearestChildNode.Key} dir=({NodeLocalDirection(nearestChildNode)})");
 
             var compatibility = AttachmentCompatibility.Evaluate(
                 inHandNode: nearestChildNode,
@@ -481,13 +479,6 @@ namespace Periapsis.UnityIntegration
             // Compute ghost pose so child node aligns with parent node
             ComputeGhostPose(ghostWorldPos, out var ghostPos, out var ghostRot);
             _inHandClone.transform.SetPositionAndRotation(ghostPos, ghostRot);
-
-            // Log the actual node positions after snapping
-            var parentNodeWorldPos = parentInstance.transform.TransformPoint(NodeLocalPosition(nearestParentNode.Value));
-            var childNodeWorldPos = _inHandClone.transform.TransformPoint(NodeLocalPosition(nearestChildNode));
-            Debug.Log($"[Periapsis.Placement] After snap - Parent node world pos: {parentNodeWorldPos}");
-            Debug.Log($"[Periapsis.Placement] After snap - Child node world pos: {childNodeWorldPos}");
-            Debug.Log($"[Periapsis.Placement] Snapped to node: {nearestParentNode.Value.Key} (dist={Mathf.Sqrt(nearestDistSq):F2})");
         }
 
         /// <summary>

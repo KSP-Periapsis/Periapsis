@@ -83,7 +83,6 @@ public static class DecodedTextureCache
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[DecodedTextureCache] Failed to save texture: {ex.Message}");
             // Clean up temp file if it exists
             if (!string.IsNullOrEmpty(cachePath))
             {

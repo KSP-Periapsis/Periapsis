@@ -1,7 +1,6 @@
 # 023e-body-hohmann-planner.md — Hohmann transfer to another body
 
-**Status: READY.** Full plan, ready to delegate. See companion
-`023e-body-hohmann-planner-task.md`.
+**Status: DONE.** Implemented (per 00-project-plan.md §4.3).
 **Created:** 2026-09-01
 **Part of:** `docs/plans/023-flight-hud-and-orbital-ops.md` (read it first)
 **Depends on:** 023d

@@ -79,6 +79,19 @@ public sealed class ManoeuvrePlan
         return true;
     }
 
+    /// <summary>
+    /// Replace every node with <paramref name="nodes"/> and select <paramref name="selectedIndex"/>
+    /// (051: loading a save). A save is authoritative, so the placement checks of
+    /// <see cref="TryAddNode"/> do not apply; out-of-range selections select nothing.
+    /// </summary>
+    public void Restore(IEnumerable<ManoeuvreNode> nodes, int selectedIndex)
+    {
+        _nodes.Clear();
+        _nodes.AddRange(nodes);
+        _nodes.Sort((a, b) => a.UniversalTime.CompareTo(b.UniversalTime));
+        _selectedIndex = selectedIndex >= 0 && selectedIndex < _nodes.Count ? selectedIndex : -1;
+    }
+
     /// <summary>Remove the currently selected node. No-op when nothing is selected.</summary>
     public void RemoveSelected()
     {
@@ -559,13 +572,15 @@ public sealed class ManoeuvrePlan
         double endUt,
         int maxSamples)
     {
+        var currentBody = FindBody(bodies, vessel.DominantBodyId);
+        var surfaceRadius = currentBody.EquatorialRadius ?? 0;
         var sampleResult = ForwardOrbitPath.Sample(
             vessel, bodies, bodyPositions, bodyVelocities,
             startUt: vessel.UniversalTime,
-            maxSamples);
+            maxSamples,
+            surfaceRadius: surfaceRadius);
 
         // Detect interplanetary departure (reusing current Preview logic).
-        var currentBody = FindBody(bodies, vessel.DominantBodyId);
         var parentId = currentBody.ParentId;
         bool isInterplanetary = sampleResult.NextBodyId.HasValue
             && parentId.HasValue
@@ -576,10 +591,11 @@ public sealed class ManoeuvrePlan
             return sampleResult;
 
         // Compute the heliocentric transfer arc from the SOI exit point.
+        // Limit to the next node's time if one exists (chained segments).
         var exitTime = sampleResult.Current[sampleResult.Current.Count - 1].Ut;
         var transferPoints = ComputeTransferArc(
             vessel, bodies, bodyPositions, bodyVelocities,
-            currentBody, exitTime, maxSamples / 2);
+            currentBody, exitTime, maxSamples / 2, nextNodeTime: endUt);
 
         if (transferPoints.Count < 2)
             return sampleResult;
@@ -640,14 +656,16 @@ public sealed class ManoeuvrePlan
             }
         }
 
+        var currentBody = FindBody(bodies, postBurn.DominantBodyId);
+        var surfaceRadius = currentBody.EquatorialRadius ?? 0;
         var sampleResult = ForwardOrbitPath.Sample(
             postBurn, bodies, bodyPositions, bodyVelocities,
             startUt: postBurn.UniversalTime,
-            maxSamples);
+            maxSamples,
+            surfaceRadius: surfaceRadius);
 
         // Detect interplanetary departure: post-burn orbit exits the current body's
         // SOI into the parent body (e.g., leaves a planet for the Sun).
-        var currentBody = FindBody(bodies, postBurn.DominantBodyId);
         var parentId = currentBody.ParentId;
         bool isInterplanetary = sampleResult.NextBodyId.HasValue
             && parentId.HasValue
@@ -679,6 +697,7 @@ public sealed class ManoeuvrePlan
     /// Compute a heliocentric transfer arc from the SOI exit point.
     /// Converts the post-burn state at exit time to parent-body orbital elements,
     /// then samples the resulting orbit for half a period (or a reasonable span).
+    /// If <paramref name="nextNodeTime"/> is specified and falls within the span, limits the arc to that time.
     /// </summary>
     private static IReadOnlyList<ForwardOrbitPath.Point> ComputeTransferArc(
         RailsVessel postBurn,
@@ -687,7 +706,8 @@ public sealed class ManoeuvrePlan
         IReadOnlyDictionary<int, Vec3>? bodyVelocities,
         BodyRecord currentBody,
         double exitTime,
-        int maxSamples)
+        int maxSamples,
+        double nextNodeTime = double.MaxValue)
     {
         if (maxSamples < 3 || currentBody.ParentId is not int parentId)
             return Array.Empty<ForwardOrbitPath.Point>();
@@ -759,6 +779,14 @@ public sealed class ManoeuvrePlan
 
         if (span <= 0 || !double.IsFinite(span))
             return Array.Empty<ForwardOrbitPath.Point>();
+
+        // Limit the span to the next node time if it's sooner (for chained segments).
+        if (nextNodeTime < double.MaxValue && nextNodeTime > exitTime)
+        {
+            var timeToNextNode = nextNodeTime - exitTime;
+            if (timeToNextNode < span)
+                span = timeToNextNode;
+        }
 
         // Sample the heliocentric orbit.
         var samples = System.Math.Min(maxSamples, 128);

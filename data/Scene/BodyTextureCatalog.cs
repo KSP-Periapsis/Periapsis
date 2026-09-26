@@ -56,7 +56,6 @@ public sealed class BodyTextureCatalog
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[BodyTextureCatalog] failed to read {assetsPath}: {ex.Message}");
             return;
         }
 
@@ -67,7 +66,6 @@ public sealed class BodyTextureCatalog
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[BodyTextureCatalog] failed to parse {assetsPath}: {ex.Message}");
             return;
         }
 

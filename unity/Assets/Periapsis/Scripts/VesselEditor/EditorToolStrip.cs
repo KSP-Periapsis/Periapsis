@@ -8,7 +8,7 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Place / Move / Rotate / Re-Root strip (docs/plans/017c-editor-offset-and-rotate.md).
-    /// Re-Root is visible and disabled. Catalogue pick forces Place.
+    /// Re-Root is not shown until it is implemented. Catalogue pick forces Place.
     /// </summary>
     public class EditorToolStrip : MonoBehaviour
     {
@@ -21,7 +21,6 @@ namespace Periapsis.UnityIntegration
         private Image _placeImage;
         private Image _moveImage;
         private Image _rotateImage;
-        private Image _rerootImage;
         private Image _debugMarkerImage;
 
         void Start()
@@ -76,10 +75,7 @@ namespace Periapsis.UnityIntegration
             _placeImage = AddButton(panel.transform, "Place", delegate { SetTool(EditorHangarTool.Place); });
             _moveImage = AddButton(panel.transform, "Move", delegate { SetTool(EditorHangarTool.Move); });
             _rotateImage = AddButton(panel.transform, "Rotate", delegate { SetTool(EditorHangarTool.Rotate); });
-            _rerootImage = AddButton(panel.transform, "Re-Root", null);
-            var rerootButton = _rerootImage.GetComponent<Button>();
-            rerootButton.interactable = false;
-            _rerootImage.color = new Color(0.18f, 0.18f, 0.18f, 1f);
+            // No Re-Root button until re-rooting is implemented (051): inert chrome read as broken.
 
             var clearImage = AddButton(panel.transform, "Clear", delegate { ClearDraft(); });
             clearImage.color = new Color(0.45f, 0.25f, 0.25f, 1f);

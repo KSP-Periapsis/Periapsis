@@ -35,9 +35,6 @@ public static class BodyHeightMapCatalog
             var binding = TryReadBinding(sf, objStart, objEnd);
             if (binding != null)
                 results.Add(binding);
-            else
-                System.Diagnostics.Debug.WriteLine(
-                    $"[BodyHeightMapCatalog] _Height instance at {objStart} did not resolve to a binding");
         }
 
         return results;
@@ -76,8 +73,6 @@ public static class BodyHeightMapCatalog
             // Cross-file reference — resolvable through AssetWorkspace (docs/14 §7.17).
             // docs/14 §7.14.5 reports 11 of 11 elevation bindings resolving in-file, so this
             // branch may never fire for elevation data.
-            System.Diagnostics.Debug.WriteLine(
-                $"[BodyHeightMapCatalog] _Height at {objStart} references another file (fileId={mapFileId}) — not resolvable yet");
             return null;
         }
 

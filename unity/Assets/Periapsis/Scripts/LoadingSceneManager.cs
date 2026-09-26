@@ -54,6 +54,12 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private int _currentPhaseIndex = 0;
 
+        /// <summary>
+        /// Measured duration (milliseconds) for each phase, collected during this run.
+        /// Used to compute next run's weights via PlayerPrefs.
+        /// </summary>
+        private List<long> _phaseMeasuredMilliseconds;
+
         #region MonoBehaviour lifecycle
 
         void Start()
@@ -94,29 +100,16 @@ namespace Periapsis.UnityIntegration
 
             // Initialize the phase model: each phase with its weight on the bar.
             // Weights must sum to 1.0; each phase reports 0-1 completion within its segment.
-            _phases = new List<PhaseInfo>
-            {
-                // Weights are apportioned from a MEASURED warm run, not guessed: index 163ms,
-                // decode 840ms, apply 424ms, warming 344ms, construction 9232ms. Construction
-                // dominates a warm load, and the preview phase is 516 offscreen camera passes,
-                // so those two carry most of the bar. Previews' share is provisional until its
-                // duration is measured — tune it once, from a real run.
-                //
-                // A static apportionment cannot be right for both a cold and a warm run: cold
-                // decode is ~68s and warm decode is under 1s. Driving weights from the previous
-                // run's measured durations is the proper fix and is a recorded follow-up.
-                new PhaseInfo { Name = "Preparing", Weight = 0.02f },      // 0-2%
-                new PhaseInfo { Name = "Index", Weight = 0.03f },          // 2-5%
-                new PhaseInfo { Name = "Decoding", Weight = 0.15f },       // 5-20%
-                new PhaseInfo { Name = "Applying", Weight = 0.05f },       // 20-25%
-                new PhaseInfo { Name = "Warming", Weight = 0.05f },        // 25-30% (worker phase, parallel)
-                new PhaseInfo { Name = "Constructing", Weight = 0.30f },   // 30-60% (main-thread, dominates warm)
-                new PhaseInfo { Name = "Facilities", Weight = 0.10f },     // 60-70% (facility template prewarm; provisional — 037 fold-in)
-                new PhaseInfo { Name = "Previews", Weight = 0.25f },       // 70-95% (516 camera passes)
-                new PhaseInfo { Name = "Navball", Weight = 0.03f },        // 95-98%
-                new PhaseInfo { Name = "Finishing", Weight = 0.02f },      // 98-100%
-            };
+            // Try to load measured weights from the previous run's PlayerPrefs; fall back to static defaults.
+            _phases = LoadPhaseWeights();
             _currentPhaseIndex = 0;
+
+            // Initialize storage for measured durations this run (will be saved at the end).
+            _phaseMeasuredMilliseconds = new List<long>(_phases.Count);
+            for (int i = 0; i < _phases.Count; i++)
+            {
+                _phaseMeasuredMilliseconds.Add(0);
+            }
 
             UpdatePhaseProgress(0f, "Preparing…");
 
@@ -312,6 +305,10 @@ namespace Periapsis.UnityIntegration
             var elapsed = stopwatch.ElapsedMilliseconds;
             Debug.Log($"[Loading] Index phase complete: {parseCount} parses, {index?.KeySet.Count ?? 0} parts in {elapsed} ms");
 
+            // Record measured duration for weight calculation on next run
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = elapsed;
+
             // Hand index to PartLoader
             if (index != null)
             {
@@ -368,6 +365,10 @@ namespace Periapsis.UnityIntegration
             Debug.Log($"[Loading] Decode complete: {completedCount} succeeded, {faultedCount} failed, " +
                       $"{cacheHits}/{cacheTotal} cache hits in {elapsed} ms");
 
+            // Record measured duration for weight calculation on next run
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = elapsed;
+
             // Flush the manifest after all registrations
             if (cacheManager != null)
                 cacheManager.FlushManifest();
@@ -391,33 +392,62 @@ namespace Periapsis.UnityIntegration
             yield return null; // Let frame render
 
             stopwatch.Stop();
-            Debug.Log($"[Loading] Apply phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var applyElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Apply phase complete in {applyElapsed} ms");
+
+            // Record Apply phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = applyElapsed;
 
             // Part warming phase: pre-warm mesh/texture caches on worker threads
             stopwatch.Restart();
+            _currentPhaseIndex = 4; // Warming phase
             yield return RunPartWarmingPhase(registry);
             stopwatch.Stop();
-            Debug.Log($"[Loading] Part warming phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var warmingElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Part warming phase complete in {warmingElapsed} ms");
+
+            // Record Warming phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = warmingElapsed;
 
             // Part construction phase: build templates on main thread
             stopwatch.Restart();
+            _currentPhaseIndex = 5; // Constructing phase
             yield return RunPartConstructionPhase(registry);
             stopwatch.Stop();
-            Debug.Log($"[Loading] Part construction phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var constructionElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Part construction phase complete in {constructionElapsed} ms");
+
+            // Record Construction phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = constructionElapsed;
 
             // Facility prewarm phase: build the hub site's inert structure templates on the main
             // thread under a frame budget, so SpaceCenter entry attaches them instead of
             // extracting them progressively (037 fold-in; plan 030's "loading is the slow place").
             stopwatch.Restart();
+            _currentPhaseIndex = 6; // Facilities phase
             yield return RunFacilityPrewarmPhase();
             stopwatch.Stop();
-            Debug.Log($"[Loading] Facility prewarm phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var facilitiesElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Facility prewarm phase complete in {facilitiesElapsed} ms");
+
+            // Record Facilities phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = facilitiesElapsed;
 
             // Preview pre-render phase: render all previews at the shared size
             stopwatch.Restart();
+            _currentPhaseIndex = 7; // Previews phase
             yield return RunPreviewPreRenderPhase(registry);
             stopwatch.Stop();
-            Debug.Log($"[Loading] Preview pre-render phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var previewElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Preview pre-render phase complete in {previewElapsed} ms");
+
+            // Record Preview phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = previewElapsed;
 
             // Navball phase: parse the .mu file
             stopwatch.Restart();
@@ -430,10 +460,16 @@ namespace Periapsis.UnityIntegration
             NavballAssets.EnsureLoaded(installRoot);
             UpdatePhaseProgressWithinPhase("Loading navball…", 1, 1);
             stopwatch.Stop();
-            Debug.Log($"[Loading] Navball phase complete in {stopwatch.ElapsedMilliseconds} ms");
+            var navballElapsed = stopwatch.ElapsedMilliseconds;
+            Debug.Log($"[Loading] Navball phase complete in {navballElapsed} ms");
+
+            // Record Navball phase measurement
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = navballElapsed;
 
             // Final phase: handoff to WorldScene
             _currentPhaseIndex = 9; // Finishing phase
+            stopwatch.Restart();
             UpdatePhaseProgressWithinPhase("Launching…", 0, 1);
             yield return null;
 
@@ -457,6 +493,16 @@ namespace Periapsis.UnityIntegration
                     Debug.LogWarning($"[Loading] Failed to save fingerprint: {ex.Message}");
                 }
             }
+
+            stopwatch.Stop();
+            var finishingElapsed = stopwatch.ElapsedMilliseconds;
+
+            // Record Finishing phase measurement and save weights for next run
+            if (_currentPhaseIndex < _phaseMeasuredMilliseconds.Count)
+                _phaseMeasuredMilliseconds[_currentPhaseIndex] = finishingElapsed;
+
+            // Save measured phase weights to PlayerPrefs for next run
+            SavePhaseWeights(_phaseMeasuredMilliseconds);
 
             UpdatePhaseProgressWithinPhase("Launching…", 1, 1);
 
@@ -1202,6 +1248,104 @@ namespace Periapsis.UnityIntegration
                 foreach (var n in kv.Value.normal) names.Add(n);
             }
             return new List<string>(names);
+        }
+
+        /// <summary>
+        /// Load phase weights from the previous run's measured durations (stored in PlayerPrefs).
+        /// Falls back to static default weights if no stored data or data is invalid.
+        /// </summary>
+        private List<PhaseInfo> LoadPhaseWeights()
+        {
+            // Default static weights (measured from a warm run, not guessed).
+            var defaultPhases = new List<PhaseInfo>
+            {
+                new PhaseInfo { Name = "Preparing", Weight = 0.02f },      // 0-2%
+                new PhaseInfo { Name = "Index", Weight = 0.03f },          // 2-5%
+                new PhaseInfo { Name = "Decoding", Weight = 0.15f },       // 5-20%
+                new PhaseInfo { Name = "Applying", Weight = 0.05f },       // 20-25%
+                new PhaseInfo { Name = "Warming", Weight = 0.05f },        // 25-30%
+                new PhaseInfo { Name = "Constructing", Weight = 0.30f },   // 30-60%
+                new PhaseInfo { Name = "Facilities", Weight = 0.10f },     // 60-70%
+                new PhaseInfo { Name = "Previews", Weight = 0.25f },       // 70-95%
+                new PhaseInfo { Name = "Navball", Weight = 0.03f },        // 95-98%
+                new PhaseInfo { Name = "Finishing", Weight = 0.02f },      // 98-100%
+            };
+
+            try
+            {
+                // Try to load stored total and per-phase durations
+                var storedTotal = PlayerPrefs.GetString("LoadingPhasesTotal", "");
+                if (string.IsNullOrEmpty(storedTotal))
+                    return defaultPhases;
+
+                // Parse stored data: format is "total_ms:phase1_ms,phase2_ms,...".
+                var parts = storedTotal.Split(':');
+                if (parts.Length != 2)
+                    return defaultPhases;
+
+                if (!long.TryParse(parts[0], out var totalMs) || totalMs <= 0)
+                    return defaultPhases;
+
+                var phaseMsStrings = parts[1].Split(',');
+                if (phaseMsStrings.Length != defaultPhases.Count)
+                    return defaultPhases;
+
+                var phaseMs = new List<long>();
+                for (int i = 0; i < phaseMsStrings.Length; i++)
+                {
+                    if (!long.TryParse(phaseMsStrings[i], out var ms) || ms < 0)
+                        return defaultPhases;
+                    phaseMs.Add(ms);
+                }
+
+                // Normalize measured durations to weights
+                var phases = new List<PhaseInfo>(defaultPhases.Count);
+                for (int i = 0; i < defaultPhases.Count; i++)
+                {
+                    var weight = totalMs > 0 ? (float)phaseMs[i] / totalMs : 0f;
+                    weight = Mathf.Clamp01(weight);
+                    phases.Add(new PhaseInfo { Name = defaultPhases[i].Name, Weight = weight });
+                }
+
+                Debug.Log($"[Loading] Loaded phase weights from PlayerPrefs (total {totalMs}ms)");
+                return phases;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Loading] Failed to load stored phase weights: {ex.Message}");
+                return defaultPhases;
+            }
+        }
+
+        /// <summary>
+        /// Save measured phase durations to PlayerPrefs for the next run.
+        /// Stores as "total_ms:phase1_ms,phase2_ms,...".
+        /// </summary>
+        private void SavePhaseWeights(List<long> phaseMeasuredMs)
+        {
+            if (phaseMeasuredMs == null || phaseMeasuredMs.Count == 0)
+                return;
+
+            try
+            {
+                var totalMs = 0L;
+                foreach (var ms in phaseMeasuredMs)
+                    totalMs += ms;
+
+                if (totalMs <= 0)
+                    return;
+
+                var phasesStr = string.Join(",", phaseMeasuredMs);
+                var storedValue = $"{totalMs}:{phasesStr}";
+                PlayerPrefs.SetString("LoadingPhasesTotal", storedValue);
+                PlayerPrefs.Save();
+
+                Debug.Log($"[Loading] Saved phase weights to PlayerPrefs (total {totalMs}ms)");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Loading] Failed to save phase weights: {ex.Message}");
+            }
         }
 
         #endregion

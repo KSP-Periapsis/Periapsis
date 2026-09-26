@@ -619,16 +619,16 @@ Public protocols only: no private original rendering hooks, no requirement to lo
 
 ## 5. Open questions
 
-| # | Question | Blocks | Settlement |
-|---|---|---|---|
-| P1 | UV V-axis convention for stock meshes vs DDS | all textured rendering | one-part render test (`03` §4) |
-| P2 | Remaining 13 old-format shader indices → names | old `.mu` materials | correlation method in `02` §7.2 |
-| P3 | Minimal Lingoona grammar subset worth implementing | non-English quality | product; English ok with positional only |
-| P4 | Terrain elevation: independent design specifics (noise params, LOD thresholds) — data analysis is exhausted, per §1.3 | planetary surface fidelity | design decision + `11` behavioural observation, not further data analysis |
-| P5 | UI framework (uGUI vs UI Toolkit vs hybrid) | editor/HUD effort | engineering choice |
-| P6 | Whether to runtime-load DDS from GameData vs import cache | first-run UX / perf | prototype |
-| P7 | Particle / FX system scope for M3 vs M5 | polish | milestone planning |
-| P8 | IVA camera and prop interaction depth | crew immersion | after external flight |
+| # | Question | Blocks | Settlement | Status |
+|---|---|---|---|---|
+| P1 | UV V-axis convention for stock meshes vs DDS | all textured rendering | one-part render test (`03` §4) | **Settled** (00-project-plan.md §10 item 14) |
+| P2 | Remaining 13 old-format shader indices → names | old `.mu` materials | correlation method in `02` §7.2 | Open |
+| P3 | Minimal Lingoona grammar subset worth implementing | non-English quality | product; English ok with positional only | Open |
+| P4 | Terrain elevation: independent design specifics (noise params, LOD thresholds) — data analysis is exhausted, per §1.3 | planetary surface fidelity | design decision + `11` behavioural observation, not further data analysis | Open |
+| P5 | UI framework (uGUI vs UI Toolkit vs hybrid) | editor/HUD effort | engineering choice | **Decided** (uGUI used in practice) |
+| P6 | Whether to runtime-load DDS from GameData vs import cache | first-run UX / perf | prototype | Open |
+| P7 | Particle / FX system scope for M3 vs M5 | polish | milestone planning | Open |
+| P8 | IVA camera and prop interaction depth | crew immersion | after external flight | Open |
 
 ---
 

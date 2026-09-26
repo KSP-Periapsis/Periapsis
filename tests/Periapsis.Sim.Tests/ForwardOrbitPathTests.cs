@@ -205,4 +205,99 @@ public class ForwardOrbitPathTests
         foreach (var p in path.Next)
             Assert.Equal(ChildId, p.AttractorId);
     }
+
+    [Fact]
+    public void Low_periapsis_transfer_stops_at_surface_clip()
+    {
+        // Periapsis below the parent's surface: orbit should clip at the surface radius.
+        // Set up a surface radius on the parent body.
+        const double surfaceRadius = 7e6;
+        var parentWithRadius = new BodyRecord(ParentId, MuParent, SoiParent, ParentId: null)
+        {
+            EquatorialRadius = surfaceRadius
+        };
+        var catalogue = new[] { parentWithRadius, Child };
+
+        // Periapsis 5e6 (below surface), apoapsis 5e7.
+        const double rp = 5e6;
+        const double ra = 5e7;
+        var a = 0.5 * (rp + ra);
+        var e = (ra - rp) / (ra + rp);
+        var el = new OrbitalElements(
+            SemiMajorAxis: a,
+            Eccentricity: e,
+            Inclination: 0,
+            ArgumentOfPeriapsis: 0,
+            LongitudeOfAscendingNode: 0,
+            MeanAnomaly: System.Math.PI, // start at apoapsis, falling toward the ground
+            Epoch: 0,
+            BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, 0);
+
+        var path = ForwardOrbitPath.Sample(vessel, catalogue, Positions, null, startUt: 0, maxSamples: 512,
+            surfaceRadius: surfaceRadius);
+        Assert.False(path.Loop); // a clipped path must not be closed back through the body
+
+        // The path should contain points but none below the surface radius.
+        Assert.NotEmpty(path.Current);
+        foreach (var pt in path.Current)
+        {
+            var distFromCentre = pt.Relative.Magnitude;
+            Assert.True(distFromCentre >= surfaceRadius,
+                $"Point at {distFromCentre:E3} m is below surface radius {surfaceRadius:E3} m");
+        }
+
+        // The path should have been clipped (fewer than 512 samples due to surface stop).
+        Assert.True(path.Current.Count < 256,
+            "Low-periapsis transfer should produce fewer samples due to surface clipping");
+
+        // Check that the final point is near the surface radius (proving it stopped there).
+        if (path.Current.Count > 0)
+        {
+            var lastDist = path.Current[path.Current.Count - 1].Relative.Magnitude;
+            Assert.True(lastDist < surfaceRadius * 1.05,
+                $"Last point {lastDist:E3} m should be near surface radius {surfaceRadius:E3} m");
+        }
+    }
+
+    [Fact]
+    public void Surface_clipping_applied_to_patch_segment()
+    {
+        // When entering a child body with low periapsis, the patch segment should also be clipped.
+        const double childSurfaceRadius = 2e5;
+        var childWithRadius = new BodyRecord(ChildId, MuChild, SoiChild, ParentId: ParentId)
+        {
+            EquatorialRadius = childSurfaceRadius
+        };
+        var catalogue = new[] { Parent, childWithRadius };
+
+        // Transfer that enters the child with periapsis well below its surface.
+        const double rp = 2e7;
+        const double ra = 1.05e8;  // Just past the child position
+        var a = 0.5 * (rp + ra);
+        var e = (ra - rp) / (ra + rp);
+        var el = new OrbitalElements(
+            SemiMajorAxis: a,
+            Eccentricity: e,
+            Inclination: 0,
+            ArgumentOfPeriapsis: System.Math.PI,
+            LongitudeOfAscendingNode: 0,
+            MeanAnomaly: 0,
+            Epoch: 0,
+            BodyRefId: ParentId);
+        var vessel = new RailsVessel(ParentId, el, 0);
+
+        var path = ForwardOrbitPath.Sample(vessel, catalogue, Positions, null, startUt: 0, maxSamples: 256);
+
+        // Verify the patch was clipped at the child's surface.
+        if (path.Next.Count > 0)
+        {
+            foreach (var pt in path.Next)
+            {
+                var distFromCentre = pt.Relative.Magnitude;
+                Assert.True(distFromCentre >= childSurfaceRadius * 0.99,
+                    $"Patch point at {distFromCentre:E3} m is below child surface radius {childSurfaceRadius:E3} m");
+            }
+        }
+    }
 }

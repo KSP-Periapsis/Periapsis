@@ -14,79 +14,18 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Ascent drag several times too high — [verified], fixed in 048; small altitude residual
+### Ascent drag — altitude residual — [open]
 
-**Found in 047** (flight-log.csv of `launch.craft`, straight up, full throttle, stock atmosphere).
-Burn time (58.4 s) and thrust vs pressure (168.5 → 208.9 kN) now match the reference; the craft still
-ends at 831 m/s / 20.9 km at flameout vs ~1950 m/s / ~45 km. Drag is ~half the thrust for most of the
-burn: 32 kN at 171 m/s/1.1 km, 117 kN at 334 m/s/5.8 km, ~96 kN at 828 m/s/20.8 km — implied CdA
-≈ 2–4 m² for a 1.25 m stack.
+**Resolved (plan 048):** drag occlusion from attachment graph; cube label fallback; frame fix to
+`VesselAeroSampler` (B⁻¹ to part velocity, B to cube force/torque).
 
-**Cause (048, measured with `Headless --drag-breakdown`):**
-1. Attached faces were not occluded: every part's cube was scored in isolation, so the interior end
-   faces made full drag. Dominant.
-2. **Frame error in `VesselAeroSampler` (found from the first 048 Editor flight, dominant).**
-   Body-frame part poses are conjugated into the body basis (`AssemblyToBodyOrientation`,
-   q' = B q B⁻¹), so an identity stack part stays identity, but the cube's faces are in the part's
-   own axes (+Y = stack axis). Flight along the nose (body +Z) was sampled as part +Z: every stack
-   part met the air with a side face. Drag was then about 3.3 m² whichever way the air came from
-   and whether or not end faces were occluded. The first 048 flight (with occlusion) was identical
-   to 047: 122 kN at 328 m/s / 6 km, 760 m/s at flameout. Fixed by applying B⁻¹ to the part-frame
-   velocity and B to the cube's force and torque.
-3. Parts with no `Default` cube made no drag at all. 153 of 491 resolved part entries have no
-   `Default` cube (the plan's 163 of 505 counted `PartDatabase.cfg` URLs, including 8 with no cube).
-   This hid the `launch.craft` engine, which offset part of cause 1.
-
-`launch.craft` whole-vessel CdA, flow nose-first along +Y, ρ = 0.5:
-
-| Mach | 047 flight (no occlusion, engine missing) | Occluded, all parts (048) |
-|---|---|---|
-| 0.5 | 3.81 m² | 1.39 m² |
-| 1.05 | 3.26 m² | 0.30 m² |
-| 2 | 3.55 m² | 0.17 m² |
-
-**Fix (plan 048):** `DragOcclusion.Compute` reduces facing faces per stack contact, and the
-attaching face per surface contact. `DragCubeLabelChoice` picks a cube for parts with no `Default`.
-Both are wired into `DemoFreePlaySession` (rebuilt when the vessel's part list changes) and Headless
-`--attitude`. Attach links are kept in flight saves.
-
-**Headless reproduction of the Editor session** (same `DemoFreePlaySession.Create` inputs, stock
-bodies and atmosphere from the install, full throttle straight up), after all three fixes:
-
-| t | alt | surface speed | drag | CdA |
-|---|---|---|---|---|
-| 20 s | 3.3 km | 342 m/s (M 1.05) | 12.8 kN | 0.25 m² |
-| 40 s | 15.4 km | 926 m/s | 8.0 kN | 0.07 m² |
-| 60 s (≈ flameout) | 43.2 km | 1845 m/s | 2.3 kN | 0.08 m² |
-
-Before the frame fix the same reproduction matched the Editor log exactly (122 kN at 327 m/s).
-Flameout ≈ 1845 m/s surface (≈ 2020 m/s orbital) and 43 km, against ~1950 m/s / ~45 km: within
-10 % either way.
-
-**Editor F6 flight after the fix** (`launch.craft`, straight up, full throttle): burn 58.4 s, drag
-12.2 kN at 344 m/s / 3.4 km (047: 117 kN at 334 m/s), flameout 1863 m/s surface (1868 m/s orbital)
-at 40.4 km. Speed is 4.4 % under the ~1950 m/s reference; altitude is 10.2 % under ~45 km, just
-outside the plan's 10 %.
-
-**Residual (open):** a flameout altitude about 4.6 km low at nearly the right speed. The reference
+**Residual:** a flameout altitude about 4.6 km low at nearly the right speed. The reference
 figures are approximate (~), so this may be within their own uncertainty. Candidates, none measured:
 drag area in the first 20 s (0.4–0.6 m² below Mach 0.8, where the stack is slow and drag matters
 most for altitude), the reference's exact launch conditions, or gravity/thrust detail. Get an exact
 reference altitude/speed-vs-time trace before tuning anything.
 
-### Lifting-surface sampling had the same frame error — [verified, fixed in 049; flight check pending]
-
-`VesselAeroSampler`'s lifting-surface path used `partToVessel.Rotate(UnitY)` as the surface normal
-and `ComputeAngleOfAttack` used part +X as chord / +Z as normal — neither composed through
-`AssemblyToBodyBasis`, and the normal axis (Y) disagreed with the corpus evidence (Z for 58 of 66
-lifting parts). Fixed in plan 049: normal = `partToVessel.Rotate(B.Rotate(UnitZ))`, sin α = v̂ · n̂,
-chord axis dropped. Lift opposes the flow's normal component (stabilising for fins).
-
-The "8 of 66 with their broad face on Y" (pods/heat shields) turned out not to be a limitation: those
-modules declare their own axis (`transformDir = Y`, `transformSign = -1`), curve set
-(`CapsuleBottom`) and a node that must be free (`bottom`). 049 reads all three. Without that, the
-pod on the finned `launch.craft` produced destabilising lift once the lift scale was corrected
-(below), even though its bottom node carries the tank.
+### Lifting-surface lift scale — [open after 049, still measuring]
 
 ### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
 
@@ -151,41 +90,35 @@ expected ~8 m/s, but only from an arithmetic slip, not from a reference. If a st
 reading for the same craft is lower, the gap is a drag scale in the cube path at low Mach (the 048
 ascent, at Mach ~1, matched its reference within 5 %), not a chute bug.
 
-### Chute canopy not drawn — [deferred, 050]
+### Chute canopy not drawn — [deferred, 050] — **next plan after 052 (user priority, 2026-09-26)**
 
 The sim deploys chutes; Unity draws the part's packed model throughout. No canopy mesh or animation.
+The user wants it soon: the canopy is information, not decoration. It is how the player sees that the
+chute is out and working (semi-deployed vs fully deployed vs cut).
 
-### Flight HUD shows engine stages only — [design gap, 046; seen in 050 Editor flight]
+Plan 053 scope:
+- identify the canopy transform and the deploy animation clips in the chute `.mu` files, by dumping
+  the candidates and asking the user, not by inference (memory: dump assets for visual ID);
+- drive visibility and scale/animation from `ParachuteState` (phase + `DeployFraction`) already on
+  the vessel record;
+- orient the canopy into the airflow;
+- hide it on cut.
 
-The flight HUD's stage panel (`FlightHud.UpdateStageEngines`, fed by `ActiveEngines.StageStatuses`)
-lists one row per stage **that has an engine**. `StageStatuses` skips every non-engine part, so a
-stage holding only a chute or only a decoupler has no row, and the player cannot see what the next
-Space press will fire. Staging itself is unaffected: the stage counter still steps through those
-stages (050 Editor flight: the chute staged and deployed correctly with no row shown). Fix: a
-stage-stack snapshot of every stageable part per stage (engines, decouplers, chutes; the editor's
-`PartStagingEligibility` already classifies them), with the engine fuel bar kept as a detail of
-engine rows.
+052's HUD tint (armed yellow / open green / cut red) is the stopgap.
 
 ### Chute heating and destruction not modelled — [deferred, 050]
 
 `chuteMaxTemp`, `machHeatMultBase` and the other heat keys are not read. A chute opened at any speed
 survives.
 
-### Chute state not saved — [deferred, 050]
+### Chutes on non-primary vessels do not step — [verified, narrowed in 051]
 
-`ParachuteState` lives only in the session. A flight save/load returns every chute to `Stowed`, and
-so does switching away from a vessel and back: the session tracks the active vessel's chutes only, so
-chutes on a separated vessel do not open either.
-
-### Periapsis editor writes non-stock `attN` — [verified, 048]
-
-`EditorAssemblyDraftCraftWriter` writes `attN = <parent's node key>,<parent>` on the child only. Stock
-craft files write `<own short node id>,<other part>` on both parts of a contact (`bottom,…` /
-`top,…`). Drag occlusion is written to handle both conventions (it picks the face from geometry, not
-from the key). Parent detection now comes from `link` lines, which both writers emit. Anything else
-that reads a node key from `attN` must allow for both conventions, or the writer should switch to the
-stock one.
-
+Chute state now lives on the world vessel record, is split by part ownership on staging, survives
+vessel switches, and is saved (051). What remains: only the primary vessel's chutes advance, because
+only it gets aero, so a chute on a separated piece stays in whatever phase it had at separation. The
+legacy `World.Undock` / `Decouple` / `TailSplit` / `TryDock` paths also rebuild vessel records
+without chute states or activated ids (pre-existing for activated ids); staging uses
+`DecouplerSplit`, which carries both.
 ### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — [verified]
 
 **Own feature, deliberately deferred out of 039.** 039's subject is rover driving, which works; this
@@ -330,76 +263,45 @@ for what it chose and why.
    **12 m of arc at 600 km**. If the display frame's rotation comes from that float while its
    projection comes from `RotationAngleAt(ut)` in double, the two disagree by metres — a worse
    jitter than the one being fixed. **One θ source, in double, for both.**
-2. **`PlaceholderRenderer.TryAttachLanded` still uses the lossy path.** L98–115 places a landed
-   placeholder vessel via `BodyRenderer.TryPlaceOnBody` → `TransformPoint` on the `Spin` transform
-   (~1.2e6 scale at a ~600,000 offset) — the exact mechanism just removed from
-   `PartVesselRenderer.PoseRoot`. The two renderers are mutually exclusive, so this only shows when
-   part meshes fail to load, but it is the same bug left in place. **This one is actionable now,
-   independently of the body-fixed frame.**
-3. **The anchor's rotation and position come from different sources.**
+2. **The anchor's rotation and position come from different sources.**
    `DemoFreePlayHost.cs:1988–1989` sets position from the double projection but rotation from
    `_kscAnchorBodySpin.rotation` (a float32 transform read-back), with `_kscAnchorSurfaceAlign`
    baked at `PlaceKscAnchor` time from `BodyFixedToMeshLocal` output. If `Spin` stops carrying the
    body's rotation in surface mode, this must be re-derived or the whole space-centre site rotates
    off the ground — and `HubCameraOrbit` reads `_target.up`/`_target.rotation` from that same
    anchor.
-4. **`skyPull` mutates the projected body centre** (`BodyRenderer.cs:983–991`, rescaling when past
+3. **`skyPull` mutates the projected body centre** (`BodyRenderer.cs:983–991`, rescaling when past
    0.85 × farClip). The whole premise is that the body centre becomes *constant*; this is a live
    branch that would silently relocate it.
-5. **Two different origin-selection rules in one file.** `GetBodyDisplayPosition` re-resolves the
+4. **Two different origin-selection rules in one file.** `GetBodyDisplayPosition` re-resolves the
    effective origin as `posSource == InterpolatedPositions && InterpolatedOrigin.HasValue`
    (L133–136); `GetVesselDisplayPosition` uses plain `InterpolatedOrigin ?? origin` (L241). Also,
    θ must be sampled at a time consistent with whichever snapshot the positions came from — the
    interpolated body positions are a prev/curr *mix* while `RotationAngleAt(ut)` is a single UT.
    Moot today only because the interpolation is degenerate (above); it bites the moment that is
    fixed.
-6. **`Rover` vs `Surface` asymmetry.** `TryRadialCameraUp` accepts both (`SolarSystemCamera.cs:696–697`)
+5. **`Rover` vs `Surface` asymmetry.** `TryRadialCameraUp` accepts both (`SolarSystemCamera.cs:696–697`)
    but `FlightGroundCollider` accepts only `Rover` (`:104`); the correction note at
    `SolarSystemCamera.cs:675–682` records that excluding Rover from the camera was itself a bug.
    Whichever predicate gates the display frame, this is a live trap.
-7. **Size exaggeration assumes an inertial body centre.** `BodyRenderer.cs:1000–1023` derives
+6. **Size exaggeration assumes an inertial body centre.** `BodyRenderer.cs:1000–1023` derives
    `sizeTier` from `cameraDistance < trueDisplayRadius * 2f` and scales `Spin` by
    `exaggeratedRadius * 2f`. Not verified at exactly 1:1 — if the mesh is exaggerated at all in
    surface mode, terrain relief will not match `FlightGroundCollider`'s true-metre patch.
-8. **Eight independent copies of the Y↔Z swap**, none shared: `DisplayScale` ×3,
+7. **Seven independent copies of the Y↔Z swap**, none shared: `DisplayScale` ×3,
    `SurfaceModeController.SimToUnity`, `FlightGroundCollider.SimToUnity`,
    `BodyRenderer.BodyFixedToMeshLocal`, `SolarSystemCamera.SimToUnityDir`,
    `BodyRenderer.TryInertialSunDirection`. Note `SimToDisplay(Vector3)` (L58) does **not** swap —
-   callers pre-swap. A new body-fixed projection becomes the ninth unless this is consolidated first.
-9. **Burn-arrow direction is derived by differencing two projections**
+   callers pre-swap. A new body-fixed projection becomes the eighth unless this is consolidated first.
+8. **Burn-arrow direction is derived by differencing two projections**
    (`OrbitLineRenderer.cs:779–789`, a 1000 m probe against a ~600,000-magnitude float32). Rotation
-   is linear so it survives `FromInertial`, but it is the same cancellation class as risk 2.
-10. **`SolarSystemCameraLateRig.cs` was not read.** Late-order camera rig in the same folder;
+   is linear so it survives `FromInertial`, but it is the same cancellation class as risk 1.
+9. **`SolarSystemCameraLateRig.cs` was not read.** Late-order camera rig in the same folder;
     check for a fourth camera-up derivation before finalising.
 
 Also worth consolidating while in there: `PlaceholderRenderer` and `PartVesselRenderer` each carry
 their own private `CameraLocalToDisplay` and `SimToUnityDir` — two copies of one convention that
 must change together.
-
-### Debug instrumentation left in shipped hot paths — [verified]
-
-Investigation aids from three consecutive `debug:` commits (`3bcced2`, `00d92f6`, `992328b`) are
-still in the tree. None is behind a flag. Cheapest real win on this list: no design questions, and
-the loader cost is measurable.
-
-| Location | Cost |
-|---|---|
-| `unity/…/PartRegistry.cs:132-166` | **Three** `GetComponentsInChildren<MeshFilter>()` calls plus an unconditional `Debug.Log` *per mesh filter*, on every part instantiation — the path that builds all 516 catalogue templates. One call is cache-miss-only; two run on every clone. |
-| `unity/…/PartLoader.cs:232-239` | Per-mesh `Debug.Log` loop after every `BuildObjectHierarchy`. |
-| `sim/Physics/FlightSession.cs:19` | `private static double _lastRcsDiagLogWall` — a **mutable static in the sim layer**, which is otherwise side-effect-free. |
-| `sim/Physics/FlightSession.cs:741,783` | `System.Console.WriteLine` diagnostics in the physics step. |
-| `sim/Presentation/DemoFreePlaySession.cs:1252-1270` | Four `Console.WriteLine` sites in RCS resolution. |
-| `data/Scene/OrbitReader.cs:52-60`, `data/Scene/CelestialBodyReader.cs:76-80` | `Debug.WriteLine` per body, per scene load. |
-| `unity/…/SpaceCenter/SpaceCenterController.cs:107-109` | Logs every 60 frames while waiting for anchor placement. |
-
-**Latent bug inside the leftover diagnostic:** `_lastRcsDiagLogWall` is a single `static` field
-shared as a throttle by two *independent* sites (`FlightSession.cs:738` and `:780`). Whichever fires
-first suppresses the other for 0.5 s, so neither diagnostic can be relied on to have logged.
-
-**Corroborated by direct observation, not just by reading:** every `dotnet test` run spams
-`[RCS resolve] skipped: installRoot=<null>, entries=0` dozens of times (that is
-`DemoFreePlaySession.cs:1270`), and the Editor console carries
-`[PartRegistry] Template mesh 6: 'RCSthruster', 130 vertices` from `PartRegistry.cs:154`.
 
 ### Space-centre buildings and ground have no collision — [verified], expected for 036d
 
@@ -420,13 +322,6 @@ Until the 33 site prefabs get colliders, any craft within ~50 m of the hub will 
 behaviour rather than firm grip. Not fixable without either decoding collider data from the
 reference install or hand-authoring approximations. Deferred per the original plan scope.
 
-### Untextured space-centre buildings — [reported], resolved by 036e/036f
-
-Buildings render with a neutral grey tint pending texture decode and wiring. **Resolved:** 036e
-decodes `m_SavedProperties` and binds building materials onto Standard; 036f maps the ground
-planes' splat terrain materials (blend mask + near/far grass + tarmac, no `_MainTex`) onto the
-project's own `Periapsis/GroundSplat` shader. Neither substitutes for an in-Editor visual sweep —
-that remains a per-flight verification, per AGENTS.md.
 
 ### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
 per-vertex mask probe
@@ -448,14 +343,6 @@ tonight ("not a big deal right now"); deferred.
 12 facility prefabs carry `SkinnedMeshRenderer` components with `m_BindPose` element order undetermined
 (`docs/14` §7.19.9, `docs/20` §12 item 7). They render in their rest pose rather than animated.
 This is expected until skeletal animation is implemented.
-
-### Hub camera has no ground clamp — [verified]
-
-`unity/…/SpaceCenter/SpaceCenterController.cs:537-544`. `ClampCameraDistance` is a placeholder that
-returns `currentDistance` unchanged, with the **only literal `TODO` in the entire `sim/` + `data/` +
-`unity/Assets/Periapsis/` tree** sitting above it. The player can scroll the hub camera through and
-under the ground. Deferred in `docs/plans/022b-space-center-site.md:4` and `docs/00-project-plan.md`
-§7 (*"real terrain, hub-camera altitude clamp, and screen-size floor remain deferred"*).
 
 ### Atmospheric density profile is too fat at altitude — [blocked]
 
@@ -509,22 +396,6 @@ grip check assumes; the two-`Move()`-call split reintroducing a small uncancelle
 per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
 the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
 
-### Manoeuvre ghost line: three visualisation faults — [reported], cosmetic
-
-`docs/plans/023d-manoeuvre-nodes-task.md:94-122`, marked *"Not fixed. Both issues are cosmetic and
-don't affect the actual manoeuvre execution."*
-
-1. **Low poly at periapsis** — uniform sampling (2048 points over the full orbit) leaves low polygon
-   density where the orbit moves fastest, so the line reads jagged near the node. *May have been
-   partially addressed by the adaptive-sampling fix below — worth re-checking; the doc was never
-   updated either way.*
-2. **Line may pass through the planet** — the post-burn trajectory is drawn in the current SOI
-   without accounting for the body's position at future times, so a low-periapsis transfer can draw
-   straight through the world.
-3. **Solar orbit shows a full orbit instead of the transfer arc** — after SOI exit the ghost line
-   draws a complete heliocentric orbit from the exit point rather than just the arc, cluttering
-   interplanetary transfers.
-
 ### Vessel–vessel collision is a bounding sphere, not part geometry — [reported]
 
 `docs/plans/023c-docking-and-translation-rcs.md:138` and `sim/Physics/VesselActivationRanges.cs:8`
@@ -537,57 +408,61 @@ colliders are Future Enhancement 1.
 
 | Location | Issue |
 |---|---|
-| `unity/…/PartVesselRenderer.cs:813` | *"For now, just use the first jettison's first name"* — parts with multiple `ModuleJettison` blocks or multi-name fairings only toggle one shroud mesh. |
-| `unity/…/SolarSystemCamera.cs:21` vs `:328` | Class doc says *"V is camera-up (do not bind here)"*; `:328` binds V to `Session.CycleViewMode`. Contract violated in code. Recorded as *"pre-existing and untouched"* in `docs/00-project-plan.md` §4.1. |
-| `sim/Craft/EditorAssemblyDraftCraftWriter.cs:15,27-30,83` | `SizeStub = "1,1,1"` — every saved `.craft` carries a fabricated `size`; `missionFlag` and `vesselType` are stubs too. Breaks round-trip fidelity with the reference format. |
-| `sim/Craft/EditorAssemblyDraft.cs:111` | Re-Root button is inert chrome — present in the strip, deliberately unimplemented (`docs/plans/017c-editor-offset-and-rotate.md:5`). |
+| `sim/Craft/EditorAssemblyDraftCraftWriter.cs` | `missionFlag` and `vesselType` are stubs (`size` is real since 051). |
 | `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
-| `unity/…/LoadingSceneManager.cs:95-106` | Loading-bar phase weights are a static apportionment, so the bar lies: cold decode is ~68 s, warm under 1 s. Driving weights from the previous run's measured durations is a recorded follow-up. |
-| `docs/00-project-plan.md` §4.1 | Settings `TMP_Dropdown` popups are cloned inside the scroll viewport's `RectMask2D`, so Quality/VSync **may clip at some scroll positions**. `overrideSorting` fixes draw order, not geometric clipping. Unverified in-Editor. |
-| `docs/00-project-plan.md` §4.1 | StartMenu scene does not yet contain `SettingsPaneUI`; `Periapsis/Build Scenes` needs a rerun. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
 
-### Manoeuvre plans are session-only — [reported]
+### Editor: cannot attach a chute to the pod top on a loaded craft — [reported 2026-09-26], needs repro
 
-`docs/plans/033-manoeuvre-node-editing.md` Future Enhancement 5: nodes are not persisted in the save
-file, so the player loses the whole plan on save/load. Closest thing on this list to a defect rather
-than a missing feature.
+The user could not add a parachute to the top of the pod in `orbit.craft` (a file written by the 051
+writer). Ruled out:
+- the file: `EditorAssemblyDraftCraftLoader` loads it with the real catalogue, and the pod's
+  `node_stack_top` is not occupied in the draft;
+- attach rules: the pod is `1,0,1,1,0`, the chute `1,0,0,1,0`, and both nodes are size 0.
 
-### Documentation status lines that contradict the code — [reported]
+So the block is in `PlacementController`'s snap path (`EvaluateCandidate`: 0.5 m snap radius, the
+raycast target part, `IsNodeOccupied`, `AttachmentCompatibility`). A later session in the same
+Editor did attach a chute to a pod top. Needs the exact steps: fresh load versus in-session, and
+whether the ghost snaps at all. The per-click `[Periapsis.Move]` traces in `PlacementController`
+stay until this is diagnosed; the per-frame snap logs were removed.
 
-These mislead the next person triaging, which is its own kind of bug. Several read as undone work
-that is actually done.
+### Plan acceptance boxes left unchecked — [reported]
 
-- `docs/plans/033-manoeuvre-node-editing-task.md:217` still lists "Vessel orbit line choppy during
-  burns" under *Known issues (deferred)* — **fixed**, see below.
-- `docs/00-project-plan.md` §4.1 claims `PartVesselRenderer` renders only `PartNames[0]` and that
-  multi-part assembly is "not yet implemented". Stale: the file now has `_vesselChildren`,
-  `RebuildChildren`, `ReposeChildren`, `CreatePartPlaceholder` and per-part CoM/CoT markers.
-- `docs/00-project-plan.md` §8 (risk register) and §4.1 both cite "2 pre-existing
-  `CoastingHoldTests` failures" as unrelated noise — **fixed** (they were a missing corpus guard),
-  and the suite is green.
-- `docs/plans/026-control-authority-saturation.md:3` says "Status: READY" (never delegated) while
-  `docs/plans/023b-stability-hold-modes.md:6` says 026 landed as `8aedb77`. The code agrees with 023b.
-- `docs/plans/021d-reaction-wheels-and-rcs.md:3` says "Status: PLAN" although its own `:156` says
-  "Fixed in 023c" — and the fix is real. Its `:180` historical write-up still reads as a live claim.
-- `docs/plans/029-rcs-translation-and-torque.md:3` says "COMPLETE. Merged to main 2026-09-07" with
-  **all 13** "Done when" boxes unchecked.
-- `docs/plans/028-orbit-line-visibility.md:3` says "Status: FIXED" while 3 of 4 acceptance boxes are
-  unchecked, each tagged "(needs Unity verification)".
-- `docs/plans/023b…:3` says "READY", the umbrella `023-…:3` says 023d–023e "not started", and
-  `docs/00-project-plan.md` §4.3 says "023a–023e implemented". Three docs, three states.
-- `docs/plans/023d-manoeuvre-nodes.md:3` and `023e-body-hohmann-planner.md:3` both say "Status:
-  READY. Full plan, ready to delegate" despite dated implementation notes and both being shipped.
-- `docs/plans/015-multipart-vessel.md:3` says "Status: implementing."
-- `docs/plans/QUESTION.md` opens by calling part 2b "an unstarted one" — largely superseded:
-  `docs/15-celestial-body-data.md` §8 shows items 1, 4, 5, 6 closed and all six classical elements
-  decoded. Only SOI genuinely survives, and it is derivable.
-- `docs/10-presentation-layer.md` §5 lists **P1–P8 as open** with no status column, though P1 is "de
-  facto settled" (`docs/00-project-plan.md` §10 item 14) and P5 is decided in practice. It reads as eight
-  live blockers.
-- `docs/14-planetary-scene-data.md` §8 item 0: `docs/10-presentation-layer.md` §1.3 / ADR-013 *"rests
-  on a premise this document has withdrawn"*. `docs/07-architecture-decisions.md:234` carries the
-  correction inline; `docs/10` §1.3 apparently does not.
+051 corrected the stale status lines (see the plans' own headers). Three items are not status-line
+edits and need someone to check the behaviour first:
+
+- `docs/plans/029-rcs-translation-and-torque.md` — marked COMPLETE with acceptance boxes unchecked.
+- `docs/plans/028-orbit-line-visibility.md` — marked FIXED with 3 of 4 acceptance boxes unchecked.
+- `docs/14-planetary-scene-data.md` §8 item 0 — still states a withdrawn premise;
+  `docs/07-architecture-decisions.md:234` carries the correction.
+### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
+
+In the 051 Editor test the hub's buildings streamed in slowly again. The facility prewarm (037) should
+have them as templates. Check first:
+- whether the hub ran with `facilityTier` = 3 (the only prewarmed tier);
+- whether the session skipped the LoadingScene;
+- whether `TakeStructureTemplate` misses (entry above, "Facility prewarm covers only the default tier").
+
+051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
+expecting that log.
+
+### Quicksave / quickload on F5 / F9 — [requested 2026-09-26], own small plan
+
+The user wants the usual game quicksave on F5 and quickload on F9. Today F5 is
+`flight.dev_spawn_docking_pair` (the dock-pair developer fixture) and F9 is `debug.toggle_com_markers`
+(`InputBindings.cs:331, 407`); the user asked for both debug bindings to go, not move. Pieces that
+exist since 051:
+- quicksave = `DemoFreePlaySession.PrepareWorldForSave` → `World.ToFlightSaveText` →
+  `GameSaveService.WritePersistentSave` plus `WriteCameraState`, as `SettingsUI.OnSaveGame` does,
+  into a dedicated quicksave slot;
+- quickload = the resume path in `DemoFreePlayHost` (reload `WorldScene` with a resume intent on that
+  slot; `ApplyLoadedVesselState` rebuilds the session).
+
+**The debug actions move to a Debug section in the Esc menu (user, 2026-09-26):** buttons instead of
+F-keys, starting with "Spawn docking pair" and "Toggle CoM markers". Other debug-only bindings
+(`debug.*`, `flight.dev_*` in `InputBindings`) are candidates to move the same way.
+
+Still open: whether quickload needs a confirm, and what to show when no quicksave exists.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
@@ -616,12 +491,109 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
   session, so templates are single-use by design. A template whose node fell back to cold is never
   consumed and stays (GameObject trees included) in the static store for the session; there is no
   release hook if the hub is never entered. Minor memory, no functional effect.
-- `FacilityModelBuilder.BuildHierarchy`'s per-node `Debug.Log` ("applied N real material(s)…") now
-  also fires during the LoadingScene, adding console noise at load.
 
 ---
 
 ## Resolved
+
+### Flight HUD showed engine stages only (plan 046) — fixed in 051
+
+The stage panel listed only stages holding an engine, so a chute-only or decoupler-only stage had no
+row. **Fixed in 051:** `sim/Craft/StageStack.cs` lists every stageable part per stage (engines via
+`PartStagingEligibility`, decouplers, chutes) and marks the stage the next Space press fires, taken
+from the same `CurrentStage` the firing code reads; `FlightHud.UpdateStageStack` draws one row per
+stage. Pinned by `StageStackTests`, which checks the marker against what staging actually activates
+and splits (3 rows; engine, then decoupler, then chute), not against the snapshot.
+
+### Periapsis editor wrote non-stock `attN` (plan 048) — fixed in 051
+
+The writer put `<parent's node key>,<parent>` on the child only. **Fixed in 051:** it writes the stock
+`<own short node id>,<other part>` on both parts of a stack contact. The editor loader was the one
+reader that took a node key from `attN` as the parent's node; it now finds the parent's node from the
+parent's back-pointing `attN` entry and falls back to the old reading for pre-051 files.
+`CraftAssembly` and `DragOcclusion` already read both. Pinned by
+`Write_stack_contact_lists_own_node_on_both_parts`, the loader round-trip suite, and
+`EditorWrittenCraft_StockAttN_OccludesSameFacesAsOneSidedConvention` (same face reductions as the
+one-sided convention). `size` is now the drag-cube-extent bounds of the assembly, not `1,1,1`.
+
+### Debug instrumentation left in shipped hot paths — fixed in 051
+
+The per-mesh `PartRegistry`/`PartLoader` logs, the `FlightSession` `Console` diagnostics and their
+shared `static` throttle, the RCS-resolve `Console` spam, the per-body `Debug.WriteLine`s in `data/`,
+the `SpaceCenterController` wait/attach logs and the facility per-node log are gone. Warnings and
+errors stay. An RCS resolution failure is reported once through
+`DemoFreePlaySession.RcsResolutionFailure` (logged by the host as a warning, like
+`DragCubeLabelReport`). `grep` for `Console.Write`, `Debug.Write` and `Debug.Log` over `sim/` and
+`data/` returns nothing.
+
+### Hub camera had no ground clamp — fixed in 051
+
+`SpaceCenterController.ClampCameraDistance` was a stub, and nothing called it. **Fixed in 051** in the
+class that owns the camera pose: `HubCameraOrbit` raises its pitch floor so the camera stays at least
+`groundMargin` (2 m) above the anchor's ground plane (height = lookAtHeight + distance x sin(pitch)).
+Plane geometry, not a raycast, because the site has no colliders. The dead stub is removed.
+
+### Manoeuvre ghost line: three visualisation faults (plan 023d) — fixed or found fixed in 051
+
+1. **Low poly at periapsis:** already fixed. `ForwardOrbitPath.Sample` steps uniformly in true
+   anomaly for bound orbits, which clusters points at periapsis
+   (`Adaptive_sampling_clusters_points_near_periapsis`).
+2. **Line through the planet:** fixed in 051. The manoeuvre preview and chained segments stop at the
+   first sample below the body's equatorial radius, and a clipped path is no longer marked as a
+   closed loop (`Low_periapsis_transfer_stops_at_surface_clip`). Residual: it clips at the equatorial
+   radius, not the terrain contact radius, so over high ground it can end a little below the surface.
+3. **Full heliocentric orbit after SOI exit:** already bounded to half a period by
+   `ManoeuvrePlan.ComputeTransferArc`; 051 also stops it at the next node's UT in a chained plan.
+   There is no encounter prediction to stop at, so "stop at the next encounter" waits for one.
+
+### Manoeuvre plans were session-only (plan 033) — fixed in 051
+
+The plan is written to the primary vessel's `VESSEL` node on save (`PERIAPSIS_MANOEUVRE_NODES`,
+`PERIAPSIS_MANOEUVRE_SELECTED_INDEX`) and restored on resume through
+`DemoFreePlaySession.ApplyLoadedVesselState`. The same save now keeps lit engines
+(`PERIAPSIS_ACTIVATED_PART_IDS`), which were also lost (every engine dark after a load), and chute
+states (`PERIAPSIS_PARACHUTE_STATES`). All keys are optional on load.
+
+**Corrected after the first Editor test (save mid-ascent):** orientation was lost, the engine was
+off, and the camera came back hundreds of km out. The first cut only restored the records. Four
+causes:
+- the record's attitude was synced only on staging and docking, so a save wrote the spawn attitude;
+- the record's `OnRails` flag was never updated while the session flew in physics, so a mid-ascent
+  save wrote `mode = Rails`;
+- throttle was not saved;
+- the session kept the flight state it was created with, since resume replaced only the world
+  records.
+
+Fixes:
+- `PrepareWorldForSave` (called by the save button) writes the live orbit, mode, attitude,
+  throttle (`PERIAPSIS_THROTTLE`) and plan onto the record;
+- `ApplyLoadedVesselState` rebuilds the physics state, attitude, controls and thruster from it;
+- the camera pose is saved per slot (`camera.cfg`) and restored. Pre-051 saves of a craft in flight
+  get launch framing instead of the orbital zoom-out.
+
+Pinned by `FlightPersistenceTests.Resume_keeps_attitude_position_throttle_and_the_lit_engine`. It
+resumes through the host's path into a session spawned in orbit and checks the attitude (|dot| = 1
+to 1e-9), the altitude (within 1 m), the throttle, and thrust on the first step. The engine stays
+dark when the key is stripped. The camera restore is Unity-side and has no test yet.
+
+### Facility texture test failed on `main` (036e/036f) — fixed in 051
+
+`MaterialTextureProperties_IndexIntoEntryTexturePptrs` counted null PPtrs as invalid indices. Every
+index is in range; 10 of 1859 texture slots are legitimately unbound: 9 are empty in the source data
+and 1 (`pool._ReflectionTex`) points at a Cubemap (ClassId 89), not a Texture2D. The decoder was
+right. The test now asserts 0 out of range and exactly those 10 unbound, with the reasons.
+
+### Smaller code-level items (plan 051) — fixed
+
+- `PartVesselRenderer` toggles every jettison name of every `ModuleJettison` block, not the first.
+- `SolarSystemCamera` class doc now says V cycles the view mode, which is what the code does.
+- The inert Re-Root button is no longer shown in the editor strip.
+- Loading-bar phase weights come from the previous run's measured phase durations (per machine,
+  `PlayerPrefs`), falling back to the static weights on the first run.
+- StartMenu already has `SettingsPaneUI` (confirmed in the Editor by the user); the "needs a scene
+  rebuild" row was stale.
+- Settings dropdown clipping: not real in the current layout. Since the tab redesign only the
+  Controls section has a scroll viewport; the Graphics dropdowns are not under any `RectMask2D`.
 
 ### Vessel orbit line choppy during burns (plan 033) — fixed
 
@@ -703,3 +675,26 @@ drives tank staging and the HUD. A proper fix would change the counter semantics
 (e.g. one burns LiquidFuel, another burns MonoPropellant), only the dominant one is modelled.
 The warning is logged but the secondary propellant is ignored. Mixed-propellant support is deferred
 to a future enhancement.
+
+### Lifting-surface sampling frame error (plan 049) — fixed
+
+`VesselAeroSampler`'s lifting-surface path used `partToVessel.Rotate(UnitY)` as the surface normal
+and `ComputeAngleOfAttack` used part +X as chord / +Z as normal — neither composed through
+`AssemblyToBodyBasis`, and the normal axis disagreed with the corpus evidence. **Fixed in plan 049:**
+normal = `partToVessel.Rotate(B.Rotate(UnitZ))`, sin α = v̂ · n̂, chord axis dropped. Module curve set,
+axis and required-free node now honoured. Finned `launch.craft` in the Editor: 30° pitch disturbance
+back under 3° in 2.3 s. Confirmed in 049 Editor flight.
+
+### Untextured space-centre buildings (plan 036e/036f) — fixed
+
+Buildings rendered with a neutral grey tint pending texture decode and wiring. **Resolved:**
+036e decodes `m_SavedProperties` and binds building materials onto Standard; 036f maps the ground
+planes' splat terrain materials (blend mask + near/far grass + tarmac, no `_MainTex`) onto the
+project's own `Periapsis/GroundSplat` shader.
+
+### `PlaceholderRenderer` uses the double-precision path (plan 041) — fixed
+
+`PlaceholderRenderer` for landed placeholder vessels was using `BodyRenderer.TryPlaceOnBody` →
+`TransformPoint` on the Spin transform at ~600,000 display units, subject to float32 quantization.
+**Fixed in plan 041:** landed craft now use the double-precision (sim − origin) × Factor path, the same
+change made to `PartVesselRenderer.PoseRoot`. See `unity/Assets/Periapsis/Scripts/PlaceholderRenderer.cs:86-91`.

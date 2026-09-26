@@ -1,12 +1,6 @@
 # 021d-reaction-wheels-and-rcs.md — Real reaction-wheel and RCS torque, wired into the live session
 
-**Status: PLAN.** Companion task doc: `docs/plans/021d-reaction-wheels-and-rcs-task.md`. Last of a
-four-plan series (`021a`–`021d`) scoped together after testing `020`'s vessel-attitude work in Unity
-surfaced several related gaps — see `021a-atmosphere-corotation.md`, `021b-live-lifting-surfaces.md`,
-and `021c-part-shape-moment-of-inertia.md` for the others. **Depends on all three** — it is the
-integration point that wires everything into the live Unity session at once, so implement it only
-after `021a`, `021b`, and `021c` are merged. Follow-on to `019-atmosphere-and-drag.md` and
-`020-vessel-attitude-dynamics.md`.
+**Status: DONE.** Merged into 023c (175871c: docking and translation RCS).
 
 ## Goal
 

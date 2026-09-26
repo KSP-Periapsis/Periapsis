@@ -209,8 +209,12 @@ PART
         var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
         var id1 = draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
-        var id2 = draft.PlaceFree("enginePart", new Pose(new Vec3(1, 0, 0), Quat.Identity), mass: 0.5);
-        var id3 = draft.PlaceFree("enginePart", new Pose(new Vec3(-1, 0, 0), Quat.Identity), mass: 0.5);
+        // Radially attached, not free-placed: free parts are left out of the file since 051.
+        var srfRight = Node("node_attach", 1, 0, 0, 1, 0, 0);
+        var srfLeft = Node("node_attach", -1, 0, 0, -1, 0, 0);
+        var childSrf = Node("node_attach", 0, 0, 0, -1, 0, 0);
+        var id2 = draft.Attach(rootId, srfRight, "enginePart", childSrf, childMass: 0.5);
+        var id3 = draft.Attach(rootId, srfLeft, "enginePart", childSrf, childMass: 0.5);
 
         var groupId = draft.FormGroup(new[] { id1, id2, id3 }, EditorSymmetryMethod.Radial);
 
@@ -553,5 +557,59 @@ PART
 
         Assert.NotNull(doc.Type);
         Assert.Equal("SPH", doc.Type);
+    }
+
+    /// <summary>
+    /// 051: <c>attN</c> is written the stock way, <c>&lt;own node&gt;,&lt;other part&gt;</c>, on both
+    /// parts of a stack contact. Node ids are short (<c>top</c>), as in the reference files.
+    /// </summary>
+    [Fact]
+    public void Write_stack_contact_lists_own_node_on_both_parts()
+    {
+        var draft = new EditorAssemblyDraft();
+        var rootId = draft.PlaceRoot("structuralPart", mass: 1.0);
+        var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
+        var bottomNode = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
+        draft.Attach(rootId, topNode, "enginePart", bottomNode, childMass: 0.5);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, BuildTestCatalogue(), "TestVessel");
+
+        var root = doc.Parts[0];
+        var engine = doc.Parts[1];
+        Assert.Equal(new[] { $"top,{engine.PartValue}" }, root.GetValues("attN"));
+        Assert.Equal(new[] { $"bottom,{root.PartValue}" }, engine.GetValues("attN"));
+    }
+
+    /// <summary>
+    /// 051: <c>size</c> is the assembly's bounding box over the parts' drag-cube extents, not the
+    /// old <c>1,1,1</c> stub. Two 1.25 m cubes stacked 2 m apart span 1.25 x 3.25 x 1.25.
+    /// </summary>
+    [Fact]
+    public void Write_size_is_bounds_of_part_drag_cube_extents()
+    {
+        var catalogue = PartCatalogue.FromText(@"
+PART
+{
+    name = box
+    mass = 1
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+    DRAG_CUBE
+    {
+        cube = Default, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,0, 1.25,1.25,1.25
+    }
+}
+");
+        var draft = new EditorAssemblyDraft();
+        var rootId = draft.PlaceRoot("box", mass: 1.0);
+        draft.Attach(rootId, Node("node_stack_top", 0, 1, 0, 0, 1, 0),
+            "box", Node("node_stack_bottom", 0, -1, 0, 0, -1, 0), childMass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "Boxes");
+
+        var size = doc.Size!.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(1.25, size[0], 6);
+        Assert.Equal(3.25, size[1], 6);
+        Assert.Equal(1.25, size[2], 6);
     }
 }

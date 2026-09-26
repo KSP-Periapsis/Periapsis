@@ -27,6 +27,9 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Point above the anchor's position that the camera looks at, metres.")]
         public float lookAtHeight = 10f;
 
+        [Tooltip("Minimum camera height above the anchor's ground plane, metres.")]
+        public float groundMargin = 12f;
+
         public float rotateSpeed = 3f;
         public float zoomSpeed = 1f;
         public float minDistance = 30f;
@@ -86,6 +89,12 @@ namespace Periapsis.UnityIntegration
             var up = _target.up;  // surface normal
             var lookAt = _target.position + up * lookAtHeight;
 
+            // Keep the camera above the ground (051). The site has no colliders, so this is plane
+            // geometry: the anchor's origin and up define the ground, and the camera sits
+            // lookAtHeight + distance * sin(pitch) above it. Raising the pitch floor rather than
+            // shortening the distance leaves zoom alone and never fights the input clamp above.
+            pitch = Mathf.Max(pitch, MinimumPitch(distance, lookAtHeight, groundMargin));
+
             // The anchor IS the surface frame — up is the outward radial, forward a surface
             // tangent (see DemoFreePlayHost.PlaceKscAnchor). Use it directly rather than
             // rebuilding one from world axes: projecting world-forward onto the surface plane
@@ -102,6 +111,18 @@ namespace Periapsis.UnityIntegration
             
             // Camera looks at the target, with its up aligned to the surface normal
             _camera.transform.LookAt(lookAt, up);
+        }
+
+        /// <summary>
+        /// Lowest pitch (degrees) at which a camera <paramref name="distance"/> metres from a look-at
+        /// point <paramref name="lookAtHeight"/> above the ground stays <paramref name="margin"/> above it.
+        /// </summary>
+        internal static float MinimumPitch(float distance, float lookAtHeight, float margin)
+        {
+            if (distance <= 1e-3f)
+                return -90f;
+            var sine = Mathf.Clamp((margin - lookAtHeight) / distance, -1f, 1f);
+            return Mathf.Asin(sine) * Mathf.Rad2Deg;
         }
     }
 }

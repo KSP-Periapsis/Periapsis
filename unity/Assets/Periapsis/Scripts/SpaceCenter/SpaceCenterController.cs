@@ -147,7 +147,6 @@ namespace Periapsis.UnityIntegration
         /// <summary>Entry point — build terrain and structures once the anchor exists.</summary>
         private void OnAnchorReady()
         {
-            Debug.Log("[Periapsis] SC: OnAnchorReady called, _siteRoot=" + (_siteRoot != null ? "non-null" : "null"));
             try
             {
                 // Resolve pad body by id (not indexing — bodies list is not keyed).
@@ -169,10 +168,8 @@ namespace Periapsis.UnityIntegration
                     return;
                 }
                 var rec = body.Value;
-                Debug.Log($"[Periapsis] SC: resolved body={rec.Name ?? $"id{rec.Id}"}, radius={radiusMetres:F0}m");
 
                 StartCoroutine(BuildStructuresCoroutine(rec, radiusMetres));
-                Debug.Log($"[Periapsis] SC: Site ready on {rec.Name ?? $"body {rec.Id}"}. Structures building progressively.");
             }
             catch (System.Exception ex)
             {
@@ -190,13 +187,7 @@ namespace Periapsis.UnityIntegration
             // mode (origin pinned to the pad) and in flight mode with a craft parked at the pad it
             // legitimately sits at ≈0, and a magnitude test would spin here forever.
             if (!_host.KscAnchorPlaced)
-            {
-                if (Time.frameCount % 60 == 0)
-                    Debug.Log("[Periapsis] SC: waiting for KSC anchor placement.");
                 return;
-            }
-
-            Debug.Log("[Periapsis] SC: attaching site root under anchor.");
 
             var contentService = FindFirstObjectByType<ContentRootService>();
             var installRoot = contentService?.Roots?.InstallRoot;
@@ -264,8 +255,6 @@ namespace Periapsis.UnityIntegration
                                   + "at the anchor's own position (uncorrected).");
             }
 
-            Debug.Log($"[Periapsis] SC: _siteRoot worldPos=({_siteRoot.position.x:F2}, {_siteRoot.position.y:F2}, {_siteRoot.position.z:F2}), anchor worldPos=({_host.KscTransform.position.x:F2}, {_host.KscTransform.position.y:F2}, {_host.KscTransform.position.z:F2})");
-
             // Build terrain and structures now that the anchor exists.
             OnAnchorReady();
         }
@@ -304,7 +293,7 @@ namespace Periapsis.UnityIntegration
         // the hierarchy dumps that verified this milestone), so a flat apron disc under the whole
         // site was both redundant and a visible mismatch against the real ground meshes' own
         // shading. Removed rather than kept "just in case" — nothing in this file assumes it
-        // still exists once it's gone (checked ClampCameraDistance, DestroySite, LateUpdate below).
+        // still exists once it's gone (checked DestroySite, LateUpdate below; the camera's ground clamp is HubCameraOrbit's).
 
         private readonly Dictionary<string, GameObject> _structureGo = new();
 
@@ -945,16 +934,6 @@ namespace Periapsis.UnityIntegration
                 metres.x / parentLossy.x,
                 metres.y / parentLossy.y,
                 metres.z / parentLossy.z);
-        }
-
-        /// <summary>Return the minimum safe orbit distance for the current camera pose.</summary>
-        public float ClampCameraDistance(Transform cameraTransform, float currentDistance, Transform lookAtTarget)
-        {
-            if (_siteRoot == null)
-                return currentDistance; // No site yet — passthrough.
-
-            // TODO: Raycast against facility/ground colliders, clamp if below ground.
-            return currentDistance;
         }
 
         // -----------------------------------------------------------------------

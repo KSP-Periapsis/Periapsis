@@ -18,7 +18,7 @@ namespace Periapsis.UnityIntegration
     /// Tab / Shift+Tab cycle bodies then crafts then none (plan 010 S3).
     /// [ / ] cycle crafts only. Backspace clears focus (keeps last body as origin).
     /// 0 focuses the primary craft. Double-click a body or craft to focus it.
-    /// M lerps to map / orbit framing and back. V is camera-up (do not bind here).
+    /// M lerps to map / orbit framing and back. V cycles the view mode (Surface / Orbit / Docking).
     /// Exposes <see cref="CameraOriginInertial"/> for the presentation adapter.
     /// </summary>
     [RequireComponent(typeof(DemoFreePlayHost))]

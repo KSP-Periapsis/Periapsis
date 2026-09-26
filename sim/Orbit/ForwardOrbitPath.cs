@@ -65,6 +65,7 @@ public static class ForwardOrbitPath
     /// <summary>
     /// Sample the path. <paramref name="positionsNow"/> / <paramref name="velocitiesNow"/>
     /// seed bodies that have no ephemeris (static fixtures) and the "now" snapshot.
+    /// <paramref name="surfaceRadius"/> clips points whose distance from the attractor falls below this radius.
     /// </summary>
     public static Result Sample(
         RailsVessel vessel,
@@ -72,7 +73,8 @@ public static class ForwardOrbitPath
         IReadOnlyDictionary<int, Vec3> positionsNow,
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
         double startUt,
-        int maxSamples)
+        int maxSamples,
+        double surfaceRadius = 0)
     {
         Guard.ThrowIfNull(vessel);
         Guard.ThrowIfNull(bodies);
@@ -112,6 +114,7 @@ public static class ForwardOrbitPath
         }
 
         double prevT = startUt;
+        var clipped = false;
         for (var i = 0; i < maxSamples; i++)
         {
             double t;
@@ -155,6 +158,14 @@ public static class ForwardOrbitPath
             var dominant = SphereOfInfluence.SelectDominant(bodies, inertial.Position, pos);
             var pt = new Point(t, rel.Position, current.Id);
 
+            // Surface clipping: the path ends at the ground. The first sample is the vessel's own
+            // position, never clipped, so a path always has a start.
+            if (i > 0 && surfaceRadius > 0 && rel.Position.SqrMagnitude < surfaceRadius * surfaceRadius)
+            {
+                clipped = true;
+                break;
+            }
+
             if (i == 0 || dominant == current.Id)
             {
                 currentPts.Add(pt);
@@ -181,11 +192,13 @@ public static class ForwardOrbitPath
             return empty;
 
         if (newBodyId is null)
-            return new Result(currentPts, Array.Empty<Point>(), null, loop: bound);
+            return new Result(currentPts, Array.Empty<Point>(), null, loop: bound && !clipped);
 
+        var nextBody = FindBody(bodies, newBodyId.Value);
+        var nextSurfaceRadius = nextBody.EquatorialRadius ?? 0;
         var next = TryBuildPatch(
             bodies, newBodyId.Value, tCross, inertialCross,
-            positionsNow, velocitiesNow, maxSamples / 2);
+            positionsNow, velocitiesNow, maxSamples / 2, nextSurfaceRadius);
         return new Result(currentPts, next, newBodyId, loop: false);
     }
 
@@ -196,7 +209,8 @@ public static class ForwardOrbitPath
         StateVector? inertialCross,
         IReadOnlyDictionary<int, Vec3> positionsNow,
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
-        int samples)
+        int samples,
+        double surfaceRadius = 0)
     {
         if (inertialCross is not StateVector inertial || samples < 3)
             return Array.Empty<Point>();
@@ -258,6 +272,13 @@ public static class ForwardOrbitPath
             }
             catch (ArgumentOutOfRangeException)
             {
+                break;
+            }
+
+            // Surface clipping: stop if the point is below the surface radius.
+            if (surfaceRadius > 0 && rel.Position.SqrMagnitude < surfaceRadius * surfaceRadius)
+            {
+                // Point is below the surface; stop sampling.
                 break;
             }
 

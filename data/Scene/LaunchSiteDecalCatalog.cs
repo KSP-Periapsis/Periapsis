@@ -35,9 +35,6 @@ public static class LaunchSiteDecalCatalog
             var binding = TryReadBinding(sf, objStart, objEnd);
             if (binding != null)
                 results.Add(binding);
-            else
-                System.Diagnostics.Debug.WriteLine(
-                    $"[LaunchSiteDecalCatalog] instance at {objStart} did not resolve to a binding");
         }
 
         return results;
@@ -77,8 +74,6 @@ public static class LaunchSiteDecalCatalog
         if (mapFileId != 0)
         {
             // Cross-file reference — resolvable through AssetWorkspace (docs/14 §7.17).
-            System.Diagnostics.Debug.WriteLine(
-                $"[LaunchSiteDecalCatalog] instance at {objStart} references another file (fileId={mapFileId})");
             return null;
         }
 

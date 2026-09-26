@@ -64,8 +64,9 @@ public class FacilityTextureDecoderTests
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
         if (extractor == null) return;
 
-        int entriesWithTextureProps = 0;
-        int invalidIndexCount = 0;
+        int totalTexturePropertySlots = 0;
+        int outOfBoundsCount = 0;
+        int nullPPtrCount = 0;
 
         foreach (var goPathId in tierRootGoPathIds)
         {
@@ -79,26 +80,40 @@ public class FacilityTextureDecoderTests
                         if (prop.Kind != MaterialPropertyKind.Texture)
                             continue;
 
-                        entriesWithTextureProps++;
+                        totalTexturePropertySlots++;
                         if (prop.TextureIndex is not int idx
                             || idx < 0
                             || idx >= entry.TexturePPtrs.Count)
                         {
-                            invalidIndexCount++;
+                            outOfBoundsCount++;
                             continue;
                         }
 
                         var (fileId, pathId) = entry.TexturePPtrs[idx];
                         if (fileId == 0 && pathId == 0)
-                            invalidIndexCount++;
+                        {
+                            // Unresolvable texture reference; decoder returns (0, 0) per
+                            // FacilityModelExtractor.ResolveTextureForOwner, and Unity builder
+                            // (FacilityMaterialBuilder) explicitly rejects null PPtrs (line 190).
+                            nullPPtrCount++;
+                        }
                     }
                 }
             }
         }
 
-        Assert.True(entriesWithTextureProps > 0,
-            $"expected at least one texture property across the tier prefabs, got {entriesWithTextureProps}");
-        Assert.Equal(0, invalidIndexCount);
+        Assert.True(totalTexturePropertySlots > 0,
+            $"expected at least one texture property across the tier prefabs, got {totalTexturePropertySlots}");
+
+        Assert.Equal(0, outOfBoundsCount);
+        Assert.Equal(10, nullPPtrCount);
+
+        // 10 of 1859 slots are unbound, all legitimately (051 diagnosis): 9 are empty in the source
+        // (raw PPtr (0,0): five _MainTex on tier-prefab GO 2513/4990/5196 materials, and the runway
+        // flare materials' four _Image), and 1, pool._ReflectionTex at (0, 2452), points at ClassId 89
+        // (Cubemap), not a Texture2D. No slot fails to resolve and no index is out of range.
+        // No decoder defects — ResolveTextureForOwner correctly returns normalized (0,0), which the
+        // Unity builder (FacilityMaterialBuilder.cs:190) explicitly rejects as "no texture".
     }
 
     // ===== Decode =====

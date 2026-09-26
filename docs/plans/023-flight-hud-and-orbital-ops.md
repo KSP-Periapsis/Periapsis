@@ -1,6 +1,6 @@
 # 023-flight-hud-and-orbital-ops.md — Flight HUD, Hold Modes, Docking and Transfer Planning (umbrella)
 
-**Status: in progress** — `023a`, `023f`, `023b`, and `023c` implemented; `023d`–`023e` not started.
+**Status: DONE** — `023a`, `023b`, `023c`, `023d`, `023e`, and `023f` all implemented (per 00-project-plan.md §4.3).
 Architecture and shared decisions for the five parts.
 This file has no task doc; nothing is implemented *directly* from it. Each part (`023a`–`023e`) has
 its own plan and task doc and cites this file instead of repeating it.

@@ -901,15 +901,18 @@ namespace Periapsis.UnityIntegration
             // so a core engine with side boosters, and nothing under it, wore a shroud.
             var bottomOccupied = allParts[partIndex].HasStackChildBelow;
 
-            // Toggle shroud meshes based on bottom node occupancy
-            // For now, just use the first jettison's first name (some parts have multiple fairings)
-            if (jettisons.Count > 0 && jettisons[0].JettisonNames.Length > 0)
+            // Toggle shroud meshes based on bottom node occupancy: every jettison name of every
+            // ModuleJettison block. A part may have multiple blocks (e.g., a core engine with lateral
+            // panels), and each block's jettisonName may be comma-separated (already split by the parser).
+            foreach (var jettisonSpec in jettisons)
             {
-                var jettisonName = jettisons[0].JettisonNames[0];
-                var shroudTransform = FindChildInHierarchy(clone.transform, jettisonName);
-                if (shroudTransform != null)
+                foreach (var jettisonName in jettisonSpec.JettisonNames)
                 {
-                    shroudTransform.gameObject.SetActive(bottomOccupied);
+                    var shroudTransform = FindChildInHierarchy(clone.transform, jettisonName);
+                    if (shroudTransform != null)
+                    {
+                        shroudTransform.gameObject.SetActive(bottomOccupied);
+                    }
                 }
             }
         }

@@ -327,6 +327,61 @@ public class DragOcclusionTests
     }
 
     [Fact]
+    public void EditorWrittenCraft_StockAttN_OccludesSameFacesAsOneSidedConvention()
+    {
+        // 051: the editor now writes `attN = <own node>,<other>` on both parts of a stack contact.
+        // The same pod/tank/engine stack must occlude exactly the faces the one-sided test above
+        // expects: both conventions describe one physical stack.
+        var partCatalogue = PartCatalogue.FromText(@"
+PART
+{
+    name = pod
+    mass = 1
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+}
+PART
+{
+    name = tank
+    mass = 1
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+}
+PART
+{
+    name = eng
+    mass = 1
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+}
+");
+        Assert.True(AttachmentNode.TryParse("node_stack_top", "0,1,0,0,1,0", out var top));
+        Assert.True(AttachmentNode.TryParse("node_stack_bottom", "0,-1,0,0,-1,0", out var bottom));
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("pod", mass: 1.0);
+        var tankId = draft.Attach(podId, bottom, "tank", top, childMass: 1.0);
+        draft.Attach(tankId, bottom, "eng", top, childMass: 1.0);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, partCatalogue, "Stack");
+        Assert.Equal(2, doc.Parts[1].GetValues("attN").Count); // tank lists pod and engine
+
+        var assembly = CraftAssembly.Build(doc, partCatalogue);
+        var cube = MakePartCubes("c", MakeCube("Default", area: 1.0));
+        var dragCubes = MakeDragCubes(("pod", cube), ("tank", cube), ("eng", cube));
+        var reductions = Reductions(assembly.Parts, partCatalogue.ByName, dragCubes);
+
+        var pod = doc.Parts[0].PartValue;
+        var tank = doc.Parts[1].PartValue;
+        var eng = doc.Parts[2].PartValue;
+        Assert.Equal(1.0, reductions[pod][3], 6);  // pod bottom
+        Assert.Equal(0.0, reductions[pod][2], 6);  // pod nose open
+        Assert.Equal(1.0, reductions[tank][2], 6); // tank top
+        Assert.Equal(1.0, reductions[tank][3], 6); // tank bottom
+        Assert.Equal(1.0, reductions[eng][2], 6);  // engine top
+        Assert.Equal(0.0, reductions[eng][3], 6);  // engine tail open
+    }
+
+    [Fact]
     public void CapsuleBottomLift_OffWhileBottomNodeCarriesAPart()
     {
         // Plan 049: nodeEnabled + attachNodeName = bottom. The pod's lift acts only while nothing

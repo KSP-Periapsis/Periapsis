@@ -25,12 +25,10 @@ public sealed class BodyCatalogue
 
         // Read orbital elements from orbit components
         var orbits = OrbitReader.ReadOrbits(sf);
-        System.Diagnostics.Debug.WriteLine($"[BodyCatalogue] Found {orbits.Count} orbit components");
 
         var orbitByName = new Dictionary<string, OrbitData>(StringComparer.Ordinal);
         foreach (var orbit in orbits)
         {
-            System.Diagnostics.Debug.WriteLine($"[BodyCatalogue] Orbit for: {orbit.BodyName}");
             // Normalize "Eloo" to "Eeloo" (docs/14 §7.6 misspelling)
             var normalizedName = orbit.BodyName == "Eloo" ? "Eeloo" : orbit.BodyName;
             orbitByName[normalizedName] = orbit;
@@ -45,12 +43,6 @@ public sealed class BodyCatalogue
             catalog._byName[body.Name] = full;
             if (orbitData == null && body.Name != "Sun")
                 bodiesWithoutOrbits.Add(body.Name);
-        }
-
-        if (bodiesWithoutOrbits.Count > 0)
-        {
-            System.Diagnostics.Debug.WriteLine(
-                $"[BodyCatalogue] Bodies without orbit data: {string.Join(", ", bodiesWithoutOrbits)}");
         }
 
         // Resolve parent relationships for SOI derivation

@@ -153,7 +153,6 @@ var meshFilter = nodeGo.GetComponent<MeshFilter>();
                             // FacilityTextureLoader before this runs; binding here is keyed via
                             // TextureRefKey so the decoder and the binder can never disagree.
                             assignedMaterials = FacilityMaterialBuilder.BuildMaterials(rawMaterials, facilityTint);
-                            Debug.Log($"[Periapsis] SC: applied {assignedMaterials.Length} real material(s) to '{node.Name}'");
                         }
                         else
                         {

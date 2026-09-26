@@ -1,6 +1,8 @@
-# QUESTION — Why PLANETARY-DATA.md Part 2b is blocked
+# QUESTION — Why PLANETARY-DATA.md Part 2b was blocked
 
-Part 2b (orbital elements, SOI, body names, atmosphere data) is not a partially-solved problem — it is an unstarted one. None of the data has been found in the reference install yet.
+**Status: Largely resolved.** Six classical orbital elements (1, sma/ecc/inc/lpe/lan/mna) are now decoded
+and documented in `docs/15-celestial-body-data.md` §8. Items 4, 5, 6 closed. Only SOI (2) genuinely survives
+as open and is derivable from known elements.
 
 ## Still open (docs/15 §6)
 

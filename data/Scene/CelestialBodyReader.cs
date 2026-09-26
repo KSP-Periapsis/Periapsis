@@ -73,11 +73,6 @@ public static class CelestialBodyReader
             // Read internal name from customDataStart+0 (docs/15 §3)
             string internalName = ReadInternalName(sf.RawBytes, mbBase.Value.CustomDataStart, objEnd);
 
-            // Debug: log the customDataStart and name
-            System.Diagnostics.Debug.WriteLine(
-                $"[CelestialBody] objStart={objStart} customDataStart={mbBase.Value.CustomDataStart} " +
-                $"name='{internalName}' objSize={obj.ByteSize}");
-
             // Fall back to GameObject name if internal name is empty
             string bodyName = !string.IsNullOrEmpty(internalName)
                 ? internalName

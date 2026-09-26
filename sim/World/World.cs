@@ -74,6 +74,16 @@ public sealed class World
         _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude, onRails));
     }
 
+    /// <summary>
+    /// Add a whole vessel record, every field included (051: resuming a save must not drop lit
+    /// engines, chute state or the manoeuvre plan the way a field-by-field copy does).
+    /// </summary>
+    public void AddVessel(WorldVessel entry)
+    {
+        Guard.ThrowIfNull(entry.Vessel);
+        _vessels.Add(entry);
+    }
+
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
     public void ReplaceVessel(int index, RailsVessel vessel)
     {
@@ -113,6 +123,45 @@ public sealed class World
             throw new ArgumentOutOfRangeException(nameof(index));
         var entry = _vessels[index];
         _vessels[index] = entry with { ActivatedPartIds = activatedPartIds };
+    }
+
+    /// <summary>Set the parachute states on a vessel (plan 051 Block 3).</summary>
+    public void SetParachuteStates(int index, IReadOnlyDictionary<string, Craft.ParachuteState>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { ParachuteStates = states };
+    }
+
+    /// <summary>Set the manoeuvre plan on a vessel (plan 051 Block 3).</summary>
+    public void SetManoeuvreNodes(int index, IReadOnlyList<Vessel.ManoeuvreNode>? nodes, int selectedIndex)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { ManoeuvreNodes = nodes, ManoeuvreSelectedIndex = selectedIndex };
+    }
+
+    /// <summary>
+    /// Set whether the vessel is on rails or in physics (051). The session flies the primary vessel
+    /// in physics without touching this flag, so a save wrote the spawn mode until it was synced.
+    /// </summary>
+    public void SetOnRails(int index, bool onRails)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { OnRails = onRails };
+    }
+
+    /// <summary>Set the commanded throttle carried into a save (051).</summary>
+    public void SetThrottle(int index, double? throttle)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { Throttle = throttle };
     }
 
     /// <summary>
@@ -248,7 +297,12 @@ public sealed class World
                 Sit: snap.Sit,
                 AssemblyParts: snap.AssemblyParts,
                 Attitude: snap.Attitude,
-                OnRails: snap.OnRails));
+                OnRails: snap.OnRails,
+                ActivatedPartIds: snap.ActivatedPartIds,
+                ParachuteStates: snap.ParachuteStates,
+                ManoeuvreNodes: snap.ManoeuvreNodes,
+                ManoeuvreSelectedIndex: snap.ManoeuvreSelectedIndex,
+                Throttle: snap.Throttle));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -809,8 +863,48 @@ public sealed class World
                 debrisActivated[i] = debrisActivatedSets[i].Count > 0 ? debrisActivatedSets[i] : null;
         }
 
+        // Partition parachute states (plan 051 Block 3)
+        var primaryParachuteStates = (Dictionary<string, Craft.ParachuteState>?)null;
+        var debrisParachuteStates = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
+        if (parent.ParachuteStates is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryChuteDict = new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
+            var debrisChuteDict = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
+
+            foreach (var id in parent.ParachuteStates.Keys)
+            {
+                if (primaryPartIdSet.Contains(id))
+                {
+                    primaryChuteDict[id] = parent.ParachuteStates[id];
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                (debrisChuteDict[d] ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[id] = parent.ParachuteStates[id];
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryParachuteStates = primaryChuteDict.Count > 0 ? primaryChuteDict : null;
+            debrisParachuteStates = debrisChuteDict;
+        }
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
-            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated);
+            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
+            ParachuteStates: primaryParachuteStates);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -823,7 +917,8 @@ public sealed class World
             var names = indices.Select(idx => parts[idx].PartName).ToList();
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
-                attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1]));
+                attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
+                ParachuteStates: debrisParachuteStates[i - 1]));
             debrisCount++;
         }
 
@@ -884,6 +979,51 @@ public sealed class World
 
         // Flight mode: rails (true) or physics (false)
         kids.Add(new ConfigPair("mode", entry.OnRails ? "Rails" : "Physics"));
+
+        // Serialize activated part ids (plan 051 Block 3)
+        if (entry.ActivatedPartIds is { Count: > 0 })
+        {
+            var ids = string.Join(",", entry.ActivatedPartIds);
+            kids.Add(new ConfigPair("PERIAPSIS_ACTIVATED_PART_IDS", ids));
+        }
+
+        // Serialize parachute states (plan 051 Block 3)
+        if (entry.ParachuteStates is { Count: > 0 })
+        {
+            var parachuteKids = new List<ConfigElement>();
+            foreach (var (partId, chuteState) in entry.ParachuteStates)
+            {
+                parachuteKids.Add(new ConfigNode("PARACHUTE", new ConfigElement[]
+                {
+                    new ConfigPair("partId", partId),
+                    new ConfigPair("phase", chuteState.Phase.ToString()),
+                    new ConfigPair("deployFraction", ConfigWriter.FormatFloat(chuteState.DeployFraction)),
+                }));
+            }
+            kids.Add(new ConfigNode("PERIAPSIS_PARACHUTE_STATES", parachuteKids));
+        }
+
+        // Serialize manoeuvre nodes (plan 051 Block 3)
+        if (entry.ManoeuvreNodes is { Count: > 0 })
+        {
+            var nodeKids = new List<ConfigElement>();
+            foreach (var node in entry.ManoeuvreNodes)
+            {
+                nodeKids.Add(new ConfigNode("NODE", new ConfigElement[]
+                {
+                    new ConfigPair("ut", ConfigWriter.FormatFloat(node.UniversalTime)),
+                    new ConfigPair("prograde", ConfigWriter.FormatFloat(node.DeltaVPrograde)),
+                    new ConfigPair("normal", ConfigWriter.FormatFloat(node.DeltaVNormal)),
+                    new ConfigPair("radial", ConfigWriter.FormatFloat(node.DeltaVRadial)),
+                }));
+            }
+            kids.Add(new ConfigNode("PERIAPSIS_MANOEUVRE_NODES", nodeKids));
+            if (entry.ManoeuvreSelectedIndex >= 0)
+                kids.Add(new ConfigPair("PERIAPSIS_MANOEUVRE_SELECTED_INDEX", ConfigWriter.FormatInt(entry.ManoeuvreSelectedIndex)));
+        }
+
+        if (entry.Throttle is double throttle)
+            kids.Add(new ConfigPair("PERIAPSIS_THROTTLE", ConfigWriter.FormatFloat(throttle)));
 
         // Serialize assembly parts as PART nodes if present
         var asmParts = entry.AssemblyParts;
@@ -1228,7 +1368,11 @@ public readonly record struct WorldVessel(
     IReadOnlyList<CraftAssemblyPart>? AssemblyParts = null,
     Quat? Attitude = null,
     bool OnRails = true,
-    HashSet<string>? ActivatedPartIds = null);
+    HashSet<string>? ActivatedPartIds = null,
+    IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates = null,
+    IReadOnlyList<Vessel.ManoeuvreNode>? ManoeuvreNodes = null,
+    int ManoeuvreSelectedIndex = -1,
+    double? Throttle = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

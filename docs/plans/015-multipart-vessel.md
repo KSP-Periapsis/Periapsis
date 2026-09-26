@@ -1,7 +1,6 @@
 # 015-multipart-vessel.md — Draw every part, not just the root
 
-**Status: implementing.** 014 is closed. This replaces the M2 sketch of the
-same name. No editor, no symmetry, no `.craft` writer — those stay 017 / 018.
+**Status: DONE.** Merged to main as ee8e0fc.
 
 ## Goal
 

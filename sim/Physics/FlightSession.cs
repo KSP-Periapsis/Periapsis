@@ -16,8 +16,6 @@ namespace Periapsis.Sim.Physics;
 /// </summary>
 public sealed class FlightSession
 {
-    private static double _lastRcsDiagLogWall;
-
     private FlightSession(
         FlightMode mode,
         RailsVessel? rails,
@@ -736,18 +734,6 @@ public sealed class FlightSession
                         controlTorque = controlTorque + translation.CoupledTorque;
                         rcsTorque_Captured = rcsTorque_Captured + translation.CoupledTorque;
 
-                        // Diagnostic: log coupled torque when non-zero (throttled to avoid spam).
-                        var now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
-                        if (translation.CoupledTorque.SqrMagnitude > 1e-6 && now - _lastRcsDiagLogWall > 0.5)
-                        {
-                            var cmd = new Vec3(c.TranslateRight, c.TranslateUp, c.TranslateForward);
-                            System.Console.WriteLine(
-                                $"[RCS coupling] cmd=({cmd.X:F3},{cmd.Y:F3},{cmd.Z:F3}) " +
-                                $"coupledTorque=({translation.CoupledTorque.X:F2},{translation.CoupledTorque.Y:F2},{translation.CoupledTorque.Z:F2}) " +
-                                $"omega=({currentAttitude.AngularVelocity.X:F3},{currentAttitude.AngularVelocity.Y:F3},{currentAttitude.AngularVelocity.Z:F3})");
-                            _lastRcsDiagLogWall = now;
-                        }
-
                         var residualWorldForce = currentAttitude.Orientation.Rotate(result.ResidualTranslationForce);
 
                         // Torque and translation share the same RCS parts. Sum the mass flows
@@ -774,24 +760,6 @@ public sealed class FlightSession
                         if (phys.Mass > 0)
                             rcsTranslationAccel = translation.WorldForce / phys.Mass;
                     }
-                }
-
-                // Diagnostic: log every 0.5s when RCS is on and craft has angular velocity.
-                // Shows full torque breakdown to find what's braking rotation.
-                var nowOuter = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
-                if (rcsEnabled && currentAttitude.AngularVelocity.SqrMagnitude > 0.01
-                    && nowOuter - _lastRcsDiagLogWall > 0.5)
-                {
-                    var diag = controls;
-                    System.Console.WriteLine(
-                        $"[RCS braking] torque=({controlTorque.X:F4},{controlTorque.Y:F4},{controlTorque.Z:F4}) " +
-                        $"omega=({currentAttitude.AngularVelocity.X:F3},{currentAttitude.AngularVelocity.Y:F3},{currentAttitude.AngularVelocity.Z:F3}) " +
-                        $"cmd=({diag?.PitchRate:F2},{diag?.YawRate:F2},{diag?.RollRate:F2}) " +
-                        $"trans=({diag?.TranslateRight:F2},{diag?.TranslateUp:F2},{diag?.TranslateForward:F2}) " +
-                        $"rw=({lastReactionWheelTorqueBodyFrame.X:F2},{lastReactionWheelTorqueBodyFrame.Y:F2},{lastReactionWheelTorqueBodyFrame.Z:F2}) " +
-                        $"rcs=({lastRcsTorqueBodyFrame.X:F2},{lastRcsTorqueBodyFrame.Y:F2},{lastRcsTorqueBodyFrame.Z:F2}) " +
-                        $"sas={stabilityAssist}");
-                    _lastRcsDiagLogWall = nowOuter;
                 }
 
                 Aero.VesselAeroResult aeroBreakdown;

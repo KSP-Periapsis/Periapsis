@@ -232,24 +232,7 @@ namespace Periapsis.UnityIntegration
 
             if (model.RootObject != null)
             {
-                Debug.Log($"[Periapsis] Building hierarchy for '{partName}' with {model.Meshes.Count} total meshes");
-                Debug.Log($"[Periapsis] RootObject '{model.RootObject.Name}' has {model.RootObject.Meshes.Count} meshes, {model.RootObject.Children.Count} children");
-                
-                // Log all mesh names in the model
-                for (int i = 0; i < model.Meshes.Count; i++)
-                {
-                    Debug.Log($"[Periapsis] Model mesh {i}: '{model.Meshes[i].Name}' with {model.Meshes[i].VertexCount} vertices");
-                }
-                
                 BuildObjectHierarchy(go, model.RootObject, materials);
-                
-                // Debug: check what mesh filters were created
-                var meshFilters = go.GetComponentsInChildren<MeshFilter>();
-                Debug.Log($"[Periapsis] After BuildObjectHierarchy for '{partName}': {meshFilters.Length} mesh filters");
-                foreach (var mf in meshFilters)
-                {
-                    Debug.Log($"[Periapsis]   MeshFilter on '{mf.gameObject.name}': mesh='{mf.sharedMesh?.name ?? "null"}', {mf.sharedMesh?.vertexCount ?? 0} vertices");
-                }
             }
             else
             {

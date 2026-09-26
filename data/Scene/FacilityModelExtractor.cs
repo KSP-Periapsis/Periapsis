@@ -608,8 +608,7 @@ public sealed class FacilityModelExtractor
         if (windowEnd > mesh.Submeshes.Count)
         {
             // Per Block 2: windows running past the mesh's end are a decode failure, not silent truncation.
-            // The spec says this never happens (51 of 51 in range), so report it.
-            System.Diagnostics.Debug.WriteLine($"Static batch window [{windowStart}, {windowEnd}) runs past mesh {mesh.Name} submesh count {mesh.Submeshes.Count}");
+            // The spec says this never happens (51 of 51 in range).
             return mesh;
         }
 

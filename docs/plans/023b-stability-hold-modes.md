@@ -1,6 +1,6 @@
 # 023b-stability-hold-modes.md — Stability assist hold targets
 
-**Status: READY** (was NEEDS REVISION, was READY).
+**Status: DONE.** Merged to main as d14815d.
 **Created:** 2026-09-01. **Revised:** 2026-09-03.
 **Part of:** `docs/plans/023-flight-hud-and-orbital-ops.md` (read it first)
 **Depends on:** 023a, 021d, 026 — all three implemented; 026 landed as `8aedb77`, so the

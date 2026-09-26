@@ -34,7 +34,7 @@ namespace Periapsis.UnityIntegration
         private Image _fuelBarImage;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button> _holdModeButtons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button>();
-        // Plan 046: per-stage engine rows (burning state + own-section fuel), for staging tests.
+        // Plan 051 Block 4: per-stage stack rows (engines, decouplers, chutes with counts and next-stage marker).
         private RectTransform _stageEnginesPanel;
         private readonly List<Image> _stageEngineFills = new List<Image>();
         private readonly List<TextMeshProUGUI> _stageEngineLabels = new List<TextMeshProUGUI>();
@@ -211,7 +211,7 @@ namespace Periapsis.UnityIntegration
             var fuelFraction = System.Math.Max(0.0, System.Math.Min(1.0, snapshot.Value.CurrentStageFuelFraction));
             _fuelBarImage.fillAmount = (float)fuelFraction;
 
-            UpdateStageEngines(snapshot.Value.StageEngines);
+            UpdateStageStack(snapshot.Value.StageStack);
 
             // Update burn execution bar (plan 035)
             UpdateBurnBar(snapshot.Value);
@@ -388,8 +388,8 @@ namespace Periapsis.UnityIntegration
             // Burn execution bar (plan 035): left of navball
             BuildBurnBar(mainPanelGo.transform);
 
-            // Per-stage engine rows (plan 046): bottom-left, above the instrument panel
-            var stagePanelGo = new GameObject("StageEnginesPanel");
+            // Per-stage stack rows (plan 051 Block 4): bottom-left, above the instrument panel
+            var stagePanelGo = new GameObject("StageStackPanel");
             stagePanelGo.transform.SetParent(_canvasGo.transform, false);
             _stageEnginesPanel = stagePanelGo.AddComponent<RectTransform>();
             _stageEnginesPanel.anchorMin = new Vector2(0f, 0f);
@@ -403,11 +403,12 @@ namespace Periapsis.UnityIntegration
         private const float StageRowHeight = 16f;
 
         /// <summary>
-        /// One row per stage that still has engines: "S1 BURN 1/1 73%" plus a bar for the fuel in
-        /// that stage's own feed section. Orange = burning, yellow = fired but not burning
-        /// (throttle down, or section dry), grey = not fired yet.
+        /// One row per stage with all stageable parts (engines, decouplers, parachutes).
+        /// Format: "S1 CHUTE x1", "S2 DECOUPLE x1", "S3 ENGINE 1/1 73%".
+        /// Engines have a fuel bar; other parts show a simple indicator bar.
+        /// The row where IsNextStageToFire is true is highlighted in cyan.
         /// </summary>
-        private void UpdateStageEngines(IReadOnlyList<Periapsis.Sim.Craft.StageEngineStatus> rows)
+        private void UpdateStageStack(IReadOnlyList<Periapsis.Sim.Craft.StageStackRow> rows)
         {
             if (_stageEnginesPanel == null)
                 return;
@@ -419,28 +420,52 @@ namespace Periapsis.UnityIntegration
             {
                 var row = rows[i];
                 var fraction = (float)System.Math.Max(0.0, System.Math.Min(1.0, row.FuelFraction));
-                string state;
+
+                // Build the label based on part types
+                System.Text.StringBuilder labelBuilder = new System.Text.StringBuilder();
+                labelBuilder.AppendFormat("S{0}", row.Stage);
+
+                bool hasEngines = row.EngineCount > 0;
+                bool hasDecouplers = row.DecouplerCount > 0;
+                bool hasChutes = row.ParachuteCount > 0;
+
+                if (hasEngines)
+                    labelBuilder.AppendFormat(" ENGINE {0}/{1} {2:P0}", row.BurningEngineCount, row.EngineCount, fraction);
+                if (hasDecouplers)
+                    labelBuilder.AppendFormat(" DECOUPLE x{0}", row.DecouplerCount);
+                if (hasChutes)
+                    labelBuilder.AppendFormat(" CHUTE x{0}", row.ParachuteCount);
+
+                // Determine color: cyan if next-to-fire, otherwise based on engine state
                 Color color;
-                if (row.BurningCount > 0)
+                if (row.IsNextStageToFire)
                 {
-                    state = "BURN";
-                    color = new Color(1f, 0.55f, 0.1f);
+                    color = new Color(0f, 1f, 1f);  // Cyan for next-to-fire
                 }
-                else if (row.ActivatedCount > 0)
+                else if (hasEngines)
                 {
-                    state = fraction > 0f ? "idle" : "DRY";
-                    color = new Color(0.85f, 0.8f, 0.2f);
+                    if (row.BurningEngineCount > 0)
+                    {
+                        color = new Color(1f, 0.55f, 0.1f);  // Orange = burning
+                    }
+                    else if (row.ActivatedEngineCount > 0)
+                    {
+                        color = fraction > 0f ? new Color(0.85f, 0.8f, 0.2f) : new Color(0.8f, 0.4f, 0.4f);  // Yellow = fired, Red = dry
+                    }
+                    else
+                    {
+                        color = new Color(0.45f, 0.45f, 0.45f);  // Grey = not fired
+                    }
                 }
                 else
                 {
-                    state = "--";
-                    color = new Color(0.45f, 0.45f, 0.45f);
+                    color = new Color(0.45f, 0.45f, 0.45f);  // Grey for non-engine stages
                 }
 
-                _stageEngineFills[i].fillAmount = fraction;
+                // Show fuel bar only for engine stages
+                _stageEngineFills[i].fillAmount = hasEngines ? fraction : 1f;
                 _stageEngineFills[i].color = color;
-                _stageEngineLabels[i].text = string.Format("S{0} {1} {2}/{3} {4:P0}",
-                    row.Stage, state, row.BurningCount, row.EngineCount, fraction);
+                _stageEngineLabels[i].text = labelBuilder.ToString();
             }
         }
 
@@ -452,7 +477,7 @@ namespace Periapsis.UnityIntegration
             _stageEngineLabels.Clear();
             _stageEnginesPanel.sizeDelta = new Vector2(220f, count * StageRowHeight);
 
-            // Rows arrive highest stage first (fires first); it goes at the bottom.
+            // Rows arrive in firing order (highest stage first, which fires next); it goes at the bottom.
             for (int i = 0; i < count; i++)
             {
                 var rowGo = new GameObject("StageEngineRow" + i);

@@ -1679,10 +1679,12 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            // Look up the attractor body's equatorial radius for surface clipping.
-            // Points inside the body radius are skipped so the line does not pass
-            // through the planet sphere.
-            var bodyRadius = GetBodyEquatorialRadius(attractorId, world);
+            // No surface clipping here (051). Skipping the samples inside the body joined the two
+            // surface crossings with a straight chord, drawn across the landscape for every
+            // sub-orbital trajectory. The whole ellipse is drawn instead, periapsis inside the
+            // body included, which is the honest picture of a trajectory that has not reached orbit.
+            // The manoeuvre preview is cut at the surface in the sim (ForwardOrbitPath), so it has
+            // no inside samples to draw.
 
             if (_projectBuffer.Length < n)
                 _projectBuffer = new Vector3[n];
@@ -1694,9 +1696,6 @@ namespace Periapsis.UnityIntegration
             {
                 var src = loop ? pts[(start + i) % pts.Count] : pts[start + i];
 
-                // Skip points inside the attracting body's radius.
-                if (bodyRadius > 0 && src.Relative.SqrMagnitude < bodyRadius * bodyRadius)
-                    continue;
 
                 _projectBuffer[writeIdx] = DisplayScale.SimToDisplay((parent + src.Relative) - origin);
                 writeIdx++;
@@ -1722,19 +1721,6 @@ namespace Periapsis.UnityIntegration
 
             line.loop = false;
             UploadPositions(line, writeIdx);
-        }
-
-        /// <summary>
-        /// Look up a body's equatorial radius (sim metres). Returns 0 when unknown.
-        /// </summary>
-        private static double GetBodyEquatorialRadius(int bodyId, Sim.World.World world)
-        {
-            foreach (var b in world.Bodies)
-            {
-                if (b.Id == bodyId && b.EquatorialRadius is double r && r > 0)
-                    return r;
-            }
-            return 0;
         }
 
         private static int StartIndex(IReadOnlyList<ForwardOrbitPath.Point> pts, double ut)
@@ -1960,7 +1946,6 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var bodyRadius = GetBodyEquatorialRadius(attractorId, world);
             if (_projectBuffer.Length < n)
                 _projectBuffer = new Vector3[n];
 
@@ -1982,11 +1967,8 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < n; i++)
             {
                 var src = loop ? pts[(start + i) % pts.Length] : pts[start + i];
-                // Surface clipping: distance from the captured body centre (orbit shape
-                // is unchanged by drift, only its inertial position moves).
-                var distFromBody = (src.Relative - capturedBodyPos).SqrMagnitude;
-                if (bodyRadius > 0 && distFromBody < bodyRadius * bodyRadius)
-                    continue;
+                // No surface clipping (051): same chord problem as the path above; manoeuvre
+                // segments are already cut at the surface in the sim.
 
                 _projectBuffer[writeIdx] = DisplayScale.SimToDisplay((src.Relative + drift) - origin);
                 writeIdx++;

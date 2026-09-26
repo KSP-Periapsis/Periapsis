@@ -255,6 +255,15 @@ public sealed class DemoFreePlaySession
         ? null
         : Aero.DragCubeLabelChoice.FallbackReport(_dragCubesByPartName, Aero.VesselAeroSampler.DefaultDragCubeLabel);
 
+    /// <summary>
+    /// Why RCS thruster directions could not be resolved (051), or null when they were or the craft
+    /// has no RCS. Thrusters then fall back to omnidirectional. The host logs it once at creation,
+    /// like <see cref="DragCubeLabelReport"/>.
+    /// </summary>
+    public string? RcsResolutionFailure => _rcsResolutionFailure;
+
+    private string? _rcsResolutionFailure;
+
     /// <summary>Resource densities (kg per unit) for propellant mix conversion (plan 047).</summary>
     private readonly IReadOnlyDictionary<string, double>? _resourceDensities;
 
@@ -341,9 +350,6 @@ public sealed class DemoFreePlaySession
     /// <summary>Cached list of wheels for the active vessel (plan 039c). Reset when the active vessel changes.</summary>
     private IReadOnlyList<CraftAssemblyPart>? _wheelParts;
 
-    /// <summary>Per-chute deployment state (plan 050), keyed by part instance id. Pruned each step to the primary vessel's own chutes.</summary>
-    private Dictionary<string, Craft.ParachuteState>? _parachuteStates;
-
     /// <summary>True when the active vessel is grounded and has at least one wheel (plan 039c Block 1).</summary>
     private bool _isGroundedAndWheeled;
 
@@ -383,7 +389,8 @@ public sealed class DemoFreePlaySession
         bool standingOnPadDeck = true,
         IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null,
+        string? rcsResolutionFailure = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -420,6 +427,7 @@ public sealed class DemoFreePlaySession
         _decouplerPartNames = decouplerPartNames;
         _partCatalogueByName = partCatalogueByName;
         _resourceDensities = resourceDensities;
+        _rcsResolutionFailure = rcsResolutionFailure;
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -485,14 +493,24 @@ public sealed class DemoFreePlaySession
     /// <summary>
     /// Parachute deployment states from the most recent physics step (plan 050), keyed by part instance id.
     /// Null when no physics step has been completed or when parachute data is unavailable.
+    /// Read from the primary vessel's world record (051), so it follows staging splits, vessel
+    /// switches and saves.
     /// </summary>
-    public IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates => _parachuteStates;
+    public IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates =>
+        World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].ParachuteStates : null;
 
     /// <summary>Primary vessel inventory, or null when the probe fallback has no tanks.</summary>
     public ResourceInventory? PrimaryInventory =>
         World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].Inventory
             : null;
+
+    /// <summary>
+    /// The stage number that will fire on the next Space press (from <see cref="PrimaryInventory.CurrentStage"/>).
+    /// Exposed for the HUD to mark the next-stage row without re-deriving it. Must use the same value
+    /// the firing code uses in <see cref="Step"/>.
+    /// </summary>
+    public int CurrentStage => PrimaryInventory?.CurrentStage ?? 0;
 
     /// <summary>
     /// When true, a powered step still burns for thrust but the pre-step inventory
@@ -831,6 +849,75 @@ public sealed class DemoFreePlaySession
     public void SetViewMode(FlightViewMode mode) => ViewMode = mode;
 
     // ── Manoeuvre plan convenience (plan 023d, Block 2) ──────────────
+    // ── Save / resume (051) ──────────────────────────────────────────
+    // While flying, the primary vessel's live state is session state: the physics state, the
+    // attitude, the throttle and the manoeuvre plan. The world vessel record carries it into and
+    // out of a save. The host calls these at those two points.
+
+    /// <summary>
+    /// Write the primary vessel's live state onto its world record so a save captures it: the live
+    /// physics state as its orbit, whether it is in physics or on rails, the current attitude (otherwise synced only on staging and
+    /// docking, so a save wrote the spawn attitude), the throttle and the manoeuvre plan.
+    /// </summary>
+    public void PrepareWorldForSave()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        if (_flight?.ActivePhysics is { } live)
+        {
+            var body = FindBody(World, live.DominantBodyId);
+            World.ReplaceVessel(PrimaryVesselIndex, RailsFromPhysics(live, body, _flight.Name));
+        }
+        World.SetOnRails(PrimaryVesselIndex, _flight?.ActivePhysics is null);
+        World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
+        World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
+        World.SetManoeuvreNodes(
+            PrimaryVesselIndex,
+            ManoeuvrePlan.Count > 0 ? ManoeuvrePlan.Nodes.ToArray() : null,
+            ManoeuvrePlan.SelectedIndex);
+    }
+
+    /// <summary>
+    /// Re-derive session state from the world's vessel records after they were replaced by a
+    /// loaded save: the flight state, attitude and throttle, the thruster from the saved lit engines
+    /// (it is otherwise rebuilt only on a stage press, so a resumed craft would stay dark), and the
+    /// manoeuvre plan.
+    /// </summary>
+    public void ApplyLoadedVesselState()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var vessel = World.Vessels[PrimaryVesselIndex];
+
+        // The session's flight state still describes the craft it was created with. Rebuild it
+        // from the loaded record: physics from the saved orbit (a craft saved mid-ascent is still
+        // in physics), the saved attitude with no spin, and the saved throttle.
+        var attitude = vessel.Attitude ?? EffectiveAttitude;
+        var attitudeState = new AttitudeState(attitude, Vec3.Zero);
+        if (vessel.OnRails)
+        {
+            _flight = FlightSession.FromRails(vessel.Vessel);
+        }
+        else
+        {
+            var body = FindBody(World, vessel.Vessel.DominantBodyId);
+            var mass = vessel.Inventory?.TotalMass ?? 1.0;
+            var phys = PhysicsState.FromRails(vessel.Vessel, body.Mu, mass);
+            _flight = FlightSession.FromPhysics(phys, _flight?.Policy, vessel.Vessel.Name)
+                .WithAttitude(attitudeState);
+        }
+        _attitude = attitudeState;
+        _controls = new FlightControls(vessel.Throttle ?? 0, attitude);
+        SpawnedOnPad = false;
+        _standingOnPadDeck = false;
+        IsLanded = false;
+
+        RecomputeThrusterFromActivated();
+        ManoeuvrePlan.Restore(
+            vessel.ManoeuvreNodes ?? System.Array.Empty<Vessel.ManoeuvreNode>(),
+            vessel.ManoeuvreSelectedIndex);
+    }
+
 
     /// <summary>
     /// Place a manoeuvre node a quarter orbital period ahead of the primary vessel's current
@@ -1369,15 +1456,21 @@ public sealed class DemoFreePlaySession
                 fuelFraction = totalAmount / totalMax;
         }
 
-        // Per-stage engine rows (plan 046): one per stage that still has engines on the vessel,
-        // with burning state and the fuel in that stage's own feed section.
-        IReadOnlyList<StageEngineStatus> stageEngines = System.Array.Empty<StageEngineStatus>();
+        // Per-stage stack rows (plan 051 Block 4): one per stage in firing order with counts of all
+        // stageable parts (engines, decouplers, parachutes), fuel fraction, and the next-stage marker.
+        IReadOnlyList<StageStackRow> stageStack = System.Array.Empty<StageStackRow>();
         if (_partCatalogueByName is not null && World.Vessels.Count > PrimaryVesselIndex
             && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: > 0 } hudParts)
         {
-            stageEngines = ActiveEngines.StageStatuses(
+            var nextStage = PrimaryInventory?.CurrentStage ?? 0;
+            var parachutePartNames = new HashSet<string>(StringComparer.Ordinal);
+            if (_parachuteDataByPartName is not null)
+                foreach (var name in _parachuteDataByPartName.Keys)
+                    parachutePartNames.Add(name);
+
+            stageStack = StageStack.BuildStageStack(
                 hudParts, World.Vessels[PrimaryVesselIndex].ActivatedPartIds, _burningEnginePartIds,
-                _partCatalogueByName, _decouplerPartNames, PrimaryInventory);
+                _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage);
         }
 
         // Compute surface and orbital speeds.
@@ -1486,7 +1579,7 @@ public sealed class DemoFreePlaySession
             EffectiveViewMode = effective,
             RemainingStageBlockCount = blockCount,
             CurrentStageFuelFraction = fuelFraction,
-            StageEngines = stageEngines,
+            StageStack = stageStack,
             NavReference = navRef,
             VesselForwardInFrame = vesselForwardInFrame,
             VesselUpInFrame = vesselUpInFrame,
@@ -1683,6 +1776,7 @@ public sealed class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null;
         HashSet<string>? decouplerPartNames = null;
 
+        string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
         {
             liftingSurfacesByPartName = Data.Parts.LiftingSurfaceData
@@ -1696,27 +1790,20 @@ public sealed class DemoFreePlaySession
             var rcsInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
             if (!string.IsNullOrEmpty(rcsInstallRoot) && rcsByPartName is { Count: > 0 })
             {
-                // Log pre-resolution state for diagnostics.
-                foreach (var kv in rcsByPartName)
-                    System.Console.WriteLine($"[RCS resolve] {kv.Key}: model={kv.Value.ModelPath ?? "<null>"}, transform={kv.Value.ThrusterTransformName ?? "<null>"}");
-
                 try
                 {
                     rcsByPartName = Data.Parts.RcsData.ResolveDirections(rcsByPartName, rcsInstallRoot);
-
-                    // Log post-resolution state.
-                    foreach (var kv in rcsByPartName)
-                        System.Console.WriteLine($"[RCS resolve] {kv.Key}: directions={kv.Value.Directions?.Count ?? 0}");
                 }
                 catch (Exception ex)
                 {
-                    System.Console.WriteLine($"[RCS resolve] EXCEPTION: {ex.GetType().Name}: {ex.Message}");
+                    rcsResolutionFailure = $"{ex.GetType().Name}: {ex.Message}";
                     // Graceful fallback: directions remain empty, omnidirectional behaviour.
                 }
             }
-            else
+            else if (rcsByPartName is { Count: > 0 })
             {
-                System.Console.WriteLine($"[RCS resolve] skipped: installRoot={rcsInstallRoot ?? "<null>"}, entries={rcsByPartName?.Count ?? 0}");
+                rcsResolutionFailure =
+                    $"RCS thruster directions not resolved: {InstallRootEnvironmentVariable} is not set";
             }
 
             gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
@@ -1893,7 +1980,8 @@ public sealed class DemoFreePlaySession
             standingOnPadDeck: onPadDeck,
             partCatalogueByName: externalPartCatalogue?.ByName,
             resourceDensities: externalResourceDensities,
-            parachuteDataByPartName: parachuteDataByPartName);
+            parachuteDataByPartName: parachuteDataByPartName,
+            rcsResolutionFailure: rcsResolutionFailure);
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -2062,18 +2150,6 @@ public sealed class DemoFreePlaySession
             thruster = DemoEngineModule.ToThruster(spec);
         else if (DemoEngineModule.TryCreateStockThruster(craft, effectiveParts, resourceDensities, out var stockThruster))
             thruster = stockThruster;
-
-        if (spawn.Inventory != null)
-        {
-            var dbgMass = spawn.Inventory.TotalMass;
-            var dbgThrust = thruster.ThrustForceNewtons;
-            var dbgR = body.EquatorialRadius ?? 1.0;
-            var dbgG = body.Mu / (dbgR * dbgR);
-            var dbgTwr = dbgMass > 0 ? dbgThrust / (dbgMass * dbgG) : 0;
-            System.Diagnostics.Debug.WriteLine(
-                $"[Periapsis] Craft: mass={dbgMass:F1}kg thrust={dbgThrust:F1}N " +
-                $"g={dbgG:F3}m/s² TWR={dbgTwr:F4}");
-        }
 
         return world.Vessels.Count > 0;
     }
@@ -5250,7 +5326,13 @@ public sealed class DemoFreePlaySession
             return null;
 
         Dictionary<string, Data.Parts.DragCube>? overrides = null;
-        HashSet<string>? present = null;
+        // Chute state lives on the world vessel record (051). Step a fresh copy and write it back
+        // whole, so the record never aliases a dictionary this method mutates; parts that have left
+        // the vessel drop out because only present chutes are copied forward.
+        var previous = World.Vessels.Count > PrimaryVesselIndex
+            ? World.Vessels[PrimaryVesselIndex].ParachuteStates
+            : null;
+        Dictionary<string, Craft.ParachuteState>? next = null;
         double pressureAtm = 0, radarM = 0, surfaceSpeed = 0;
         var inputsReady = false;
 
@@ -5272,8 +5354,8 @@ public sealed class DemoFreePlaySession
                 inputsReady = true;
             }
 
-            _parachuteStates ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
-            _parachuteStates.TryGetValue(part.PartInstanceId, out var state);
+            Craft.ParachuteState state = default;
+            previous?.TryGetValue(part.PartInstanceId, out state);
             state = Craft.ParachuteState.Step(
                 state, module,
                 isStaged: activatedPartIds?.Contains(part.PartInstanceId) ?? false,
@@ -5282,21 +5364,14 @@ public sealed class DemoFreePlaySession
                 isLanded: IsLanded,
                 surfaceSpeedMetresPerSecond: surfaceSpeed,
                 dt: deltaTime);
-            _parachuteStates[part.PartInstanceId] = state;
-            (present ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
+            (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
 
             if (Aero.DragCubeBlend.ForParachuteState(state, cubes) is { } cube)
                 (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
         }
 
-        if (_parachuteStates is not null)
-        {
-            if (present is null)
-                _parachuteStates = null;
-            else if (_parachuteStates.Count > present.Count)
-                foreach (var id in _parachuteStates.Keys.Where(k => !present.Contains(k)).ToList())
-                    _parachuteStates.Remove(id);
-        }
+        if (World.Vessels.Count > PrimaryVesselIndex)
+            World.SetParachuteStates(PrimaryVesselIndex, next);
 
         return overrides;
     }

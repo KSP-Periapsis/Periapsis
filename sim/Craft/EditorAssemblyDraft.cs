@@ -311,6 +311,35 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// A copy holding only the root and the entries connected to it, in the same order, with the
+    /// same stages, symmetry groups and tool state. Free-placed parts and anything attached to them
+    /// are left out: they are editor scratch, not part of the craft, so saving or launching must not
+    /// see them (a parentless non-root part made the saved file fail to load, and flew with the
+    /// craft). This draft is not changed.
+    /// </summary>
+    public EditorAssemblyDraft CopyConnectedToRoot()
+    {
+        var copy = new EditorAssemblyDraft(_facility)
+        {
+            _nextEntryId = _nextEntryId,
+            _nextGroupId = _nextGroupId,
+            _stageCount = _stageCount,
+            _toolMethod = _toolMethod,
+            _radialCount = _radialCount,
+            _surfaceSnap = _surfaceSnap,
+            _hangarTool = _hangarTool,
+        };
+        foreach (var e in _entries)
+        {
+            if (IsConnectedToRoot(e.EntryId))
+                copy._entries.Add(e);
+        }
+        foreach (var kv in _groupSymmetryMethods)
+            copy._groupSymmetryMethods[kv.Key] = kv.Value;
+        return copy;
+    }
+
+    /// <summary>
     /// True if <paramref name="entryId"/> is the root or can trace its parent chain back to
     /// the root (index 0). Free-placed parts (ParentEntryId == null, not index 0) return false.
     /// </summary>

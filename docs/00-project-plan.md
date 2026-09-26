@@ -419,6 +419,18 @@ false`, `14` §3 and §8 item 2) has not been done.
       200 m, touchdown 13.96 m/s, not crashed, cut 0.02 s after landing; peak deceleration 2.9 g,
       largest one-step change 6.6 m/s². Sim suite 1216/1216; data suite 569/570 (the one failure, `FacilityTextureDecoderTests.MaterialTextureProperties_IndexIntoEntryTexturePptrs`, fails on a clean tree too). Open: landing-speed reference
       (`known-bugs.md`), Editor flight, canopy visuals, heating, saves.
+- [x] Known-bugs sweep (plan 051): every fixable `known-bugs.md` entry fixed or found fixed, and moved to
+      Resolved with evidence. Flight saves now keep lit engines, chute states and the manoeuvre plan
+      (`PERIAPSIS_*` keys on `VESSEL`, all optional), and a resumed engine burns on the first step
+      (`FlightPersistenceTests`: dark when the key is stripped). Chute state moved onto the world
+      vessel record and split on staging. The HUD stage stack lists engine/decoupler/chute stages
+      and marks the stage Space fires (`StageStackTests`). The editor writes stock `attN` on both
+      parts and a real `size`; the loader reads both conventions. The manoeuvre ghost line stops at
+      the surface. Hub camera ground clamp. Instrumentation removed (`sim/`+`data/` have no Console/Debug
+      writes). The facility texture test now passes: 10 of 1859 slots are legitimately unbound.
+      Suites: data 570/570, sim 1227/1227. Headless ascent (`launch.craft`) and 050 recovery flight
+      identical to `main` (flameout 58.38 s / 1721.07 m/s; touchdown 14.264 m/s). Open: Editor checks
+      (scenes rebuild for StartMenu `SettingsPaneUI`, HUD rows, save/load, hub clamp, jettison).
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---
@@ -533,9 +545,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       (scenes are gitignored and generated; `StartMenuUI` lazy-creates one, so the button works, but
       `Periapsis/Build Scenes` should be rerun). The Graphics dropdowns are the first `TMP_Dropdown` in the
       repo and their popups are cloned inside the scroll viewport's `RectMask2D`, so **Quality/VSync may clip
-      at some scroll positions** — `overrideSorting` fixes draw order, not geometric clipping. Also
-      pre-existing and untouched: `SolarSystemCamera`'s class doc says "V is camera-up (do not bind here)"
-      while `:325` binds V to `CycleViewMode`.
+      at some scroll positions** — `overrideSorting` fixes draw order, not geometric clipping. `SolarSystemCamera`
+      class doc fixed: V cycles the view mode (Surface / Orbit / Docking), not camera-up.
       **Tooling correction to AGENTS.md:** Unity-side C# *can* be compile-checked without the Editor, and
       when the Editor is running the `unity-mcp` relay compiles it for real. A throwaway csproj referencing
       `<UnityInstall>/Managed/UnityEngine/*.dll`, `Managed/UnityEditor/*.dll` (not the aggregate
@@ -545,12 +556,11 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       `Plugins/`. `Unity_RunCommand` then executes against the live Editor, which is how the
       `FullScreenMode` values and all 71 catalog key names were verified; note it blocks
       `System.Reflection`, so use direct type references instead. Verified state: harness 0 errors (1
-      pre-existing warning), Unity `scriptCompilationFailed=False`, 454 data tests green, and the 2
-      `CoastingHoldTests` failures are pre-existing on pristine `main` (attitude/warp, unrelated).
-- [x]/[ ] Scene-graph construction from loaded `.mu` hierarchies. **Single part only.** `PartLoader`/
-      `MeshConverter`/`PartInstance` build a real mesh+material GameObject for one part; `PartVesselRenderer`
-      renders only a vessel's root part (`PartNames[0]`) — multi-part hierarchy assembly (child parts
-      positioned relative to root/parent) is not yet implemented.
+      pre-existing warning), Unity `scriptCompilationFailed=False`, 1496 sim tests green, 0 failures
+      (`CoastingHoldTests` fixed per known-bugs.md Resolved section).
+- [x] Scene-graph construction from loaded `.mu` hierarchies, including multi-part assembly. `PartLoader`/
+      `MeshConverter`/`PartInstance` build real mesh+material GameObjects; `PartVesselRenderer` renders
+      vessels with `_vesselChildren`, `RebuildChildren`, `ReposeChildren`, and `CreatePartPlaceholder` (plan 015).
 - [x]/[ ] Planetary terrain: quadsphere + heightmaps. **Globe and close-range LOD (plan 014) are implemented;** full-planet streaming remains 006 Milestone 3. The premise
       was overturned by `14` draft 11 (see the correction retained below) and the product repo has since
       shipped the feature end-to-end: `data/Geometry/Quadsphere.cs` (mesh generator), `data/Scene/`

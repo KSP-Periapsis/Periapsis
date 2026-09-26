@@ -107,9 +107,16 @@ public static class FlightSave
         var stagingIndex = ExtractStagingIndex(vessel);
         var onRails = ExtractOnRails(vessel);
         var assemblyParts = ExtractAssemblyParts(vessel);
+        var activatedPartIds = ExtractActivatedPartIds(vessel);
+        var parachuteStates = ExtractParachuteStates(vessel);
+        var manoeuvreData = ExtractManoeuvreNodes(vessel);
+        double? throttle = double.TryParse(FirstPair(vessel, "PERIAPSIS_THROTTLE"),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+            out var t) ? System.Math.Clamp(t, 0.0, 1.0) : null;
 
         snapshot = new FlightVesselSnapshot(
-            name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts);
+            name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
+            parachuteStates, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle);
         return true;
     }
 
@@ -310,6 +317,124 @@ public static class FlightSave
                 System.Globalization.CultureInfo.InvariantCulture, out var z))
             return null;
         return new Vec3(x, y, z);
+    }
+
+    /// <summary>Extract activated part ids from PERIAPSIS_ACTIVATED_PART_IDS key (plan 051 Block 3).</summary>
+    private static HashSet<string>? ExtractActivatedPartIds(ConfigNode vessel)
+    {
+        var ids = FirstPair(vessel, "PERIAPSIS_ACTIVATED_PART_IDS");
+        if (string.IsNullOrWhiteSpace(ids))
+            return null;
+        var parts = ids.Split(',');
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            var trimmed = part.Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+                result.Add(trimmed);
+        }
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract parachute states from PERIAPSIS_PARACHUTE_STATES node (plan 051 Block 3).</summary>
+    private static IReadOnlyDictionary<string, Craft.ParachuteState>? ExtractParachuteStates(ConfigNode vessel)
+    {
+        ConfigNode? parachuteNode = null;
+        foreach (var child in vessel.Nodes)
+        {
+            if (string.Equals(child.Name, "PERIAPSIS_PARACHUTE_STATES", StringComparison.Ordinal))
+            {
+                parachuteNode = child;
+                break;
+            }
+        }
+
+        if (parachuteNode is null)
+            return null;
+
+        var result = new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
+        foreach (var parachuteChild in parachuteNode.Nodes)
+        {
+            if (!string.Equals(parachuteChild.Name, "PARACHUTE", StringComparison.Ordinal))
+                continue;
+
+            var partId = FirstPair(parachuteChild, "partId");
+            var phaseStr = FirstPair(parachuteChild, "phase");
+            var fractionStr = FirstPair(parachuteChild, "deployFraction");
+
+            if (string.IsNullOrWhiteSpace(partId) || string.IsNullOrWhiteSpace(phaseStr))
+                continue;
+
+            var phase = Craft.ParachutePhase.Stowed;
+            if (Enum.TryParse<Craft.ParachutePhase>(phaseStr, out var p))
+                phase = p;
+
+            var fraction = 0.0;
+            if (fractionStr != null && double.TryParse(fractionStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var f))
+                fraction = f;
+
+            result[partId] = new Craft.ParachuteState(phase, fraction);
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Manoeuvre nodes and selected index (plan 051 Block 3).</summary>
+    private record struct ManoeuvreData(IReadOnlyList<Vessel.ManoeuvreNode>? Nodes, int SelectedIndex);
+
+    /// <summary>Extract manoeuvre nodes and selected index from PERIAPSIS_MANOEUVRE_NODES (plan 051 Block 3).</summary>
+    private static ManoeuvreData ExtractManoeuvreNodes(ConfigNode vessel)
+    {
+        ConfigNode? nodeContainer = null;
+        foreach (var child in vessel.Nodes)
+        {
+            if (string.Equals(child.Name, "PERIAPSIS_MANOEUVRE_NODES", StringComparison.Ordinal))
+            {
+                nodeContainer = child;
+                break;
+            }
+        }
+
+        var selectedIndexStr = FirstPair(vessel, "PERIAPSIS_MANOEUVRE_SELECTED_INDEX");
+        var selectedIndex = -1;
+        if (selectedIndexStr != null && int.TryParse(selectedIndexStr,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var idx))
+            selectedIndex = idx;
+
+        if (nodeContainer is null)
+            return new ManoeuvreData(null, selectedIndex);
+
+        var nodes = new List<Vessel.ManoeuvreNode>();
+        foreach (var nodeChild in nodeContainer.Nodes)
+        {
+            if (!string.Equals(nodeChild.Name, "NODE", StringComparison.Ordinal))
+                continue;
+
+            var utStr = FirstPair(nodeChild, "ut");
+            var progStr = FirstPair(nodeChild, "prograde");
+            var normStr = FirstPair(nodeChild, "normal");
+            var radStr = FirstPair(nodeChild, "radial");
+
+            if (string.IsNullOrWhiteSpace(utStr) || string.IsNullOrWhiteSpace(progStr) ||
+                string.IsNullOrWhiteSpace(normStr) || string.IsNullOrWhiteSpace(radStr))
+                continue;
+
+            if (!double.TryParse(utStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var ut) ||
+                !double.TryParse(progStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var prog) ||
+                !double.TryParse(normStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var norm) ||
+                !double.TryParse(radStr, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var rad))
+                continue;
+
+            nodes.Add(new Vessel.ManoeuvreNode(ut, prog, norm, rad));
+        }
+
+        return new ManoeuvreData(nodes.Count > 0 ? nodes : null, selectedIndex);
     }
 }
 

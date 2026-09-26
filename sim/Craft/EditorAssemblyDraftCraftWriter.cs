@@ -25,10 +25,68 @@ public static class EditorAssemblyDraftCraftWriter
     private const string VersionMarker = "Periapsis 0.1";
 
     /// <summary>
-    /// Placeholder bounding-box value (docs/01 §12.3 vector format).
-    /// Real bounds computation deferred to a future plan.
+    /// Compute the craft's bounding box from the aggregate of all parts' drag-cube extents
+    /// (each part's extent transformed by its pose in the assembly).
     /// </summary>
-    private const string SizeStub = "1,1,1";
+    private static string ComputeSize(
+        EditorAssemblyDraft draft,
+        PartCatalogue catalogue)
+    {
+        double minX = double.MaxValue, maxX = double.MinValue;
+        double minY = double.MaxValue, maxY = double.MinValue;
+        double minZ = double.MaxValue, maxZ = double.MinValue;
+
+        foreach (var entry in draft.Entries)
+        {
+            if (!catalogue.TryGet(entry.PartName, out var partDef) || partDef is null)
+                continue;
+
+            var cubes = partDef.TryGetDragCubes();
+            if (cubes is null || cubes.Count == 0)
+                continue;
+
+            var cube = cubes[0]; // Use the first (Default) cube
+            var extentX = cube.Extent.X / 2.0;
+            var extentY = cube.Extent.Y / 2.0;
+            var extentZ = cube.Extent.Z / 2.0;
+
+            // Transform the cube's bounds to assembly space
+            var localCorners = new[]
+            {
+                new Vec3(-extentX, -extentY, -extentZ),
+                new Vec3(-extentX, -extentY, extentZ),
+                new Vec3(-extentX, extentY, -extentZ),
+                new Vec3(-extentX, extentY, extentZ),
+                new Vec3(extentX, -extentY, -extentZ),
+                new Vec3(extentX, -extentY, extentZ),
+                new Vec3(extentX, extentY, -extentZ),
+                new Vec3(extentX, extentY, extentZ),
+            };
+
+            foreach (var corner in localCorners)
+            {
+                var worldCorner = entry.AssemblyPose.TransformPoint(corner);
+                minX = System.Math.Min(minX, worldCorner.X);
+                maxX = System.Math.Max(maxX, worldCorner.X);
+                minY = System.Math.Min(minY, worldCorner.Y);
+                maxY = System.Math.Max(maxY, worldCorner.Y);
+                minZ = System.Math.Min(minZ, worldCorner.Z);
+                maxZ = System.Math.Max(maxZ, worldCorner.Z);
+            }
+        }
+
+        if (double.IsInfinity(minX))
+        {
+            // No parts with drag cubes found, use default stub
+            return "1,1,1";
+        }
+
+        var sizeX = maxX - minX;
+        var sizeY = maxY - minY;
+        var sizeZ = maxZ - minZ;
+
+        return $"{ConfigWriter.FormatFloat(sizeX)},{ConfigWriter.FormatFloat(sizeY)},{ConfigWriter.FormatFloat(sizeZ)}";
+    }
 
     /// <summary>
     /// Write an <see cref="EditorAssemblyDraft"/> to a <see cref="CraftDocument"/>
@@ -62,6 +120,10 @@ public static class EditorAssemblyDraftCraftWriter
         if (draft.Entries.Count == 0)
             throw new ArgumentException("Cannot write an empty draft (no entries).", nameof(draft));
 
+        // Free-placed parts are not part of the craft. Written, they became parentless PART nodes the
+        // loader rejects, and a launch flew them along (051).
+        draft = draft.CopyConnectedToRoot();
+
         // Generate IDs for header persistentId and per-part ids.
         var headerSeed = new Random().Next();
         var partSeed = new Random().Next();
@@ -84,7 +146,7 @@ public static class EditorAssemblyDraftCraftWriter
             new("version", VersionMarker),
             new("description", description ?? ""),
             new("type", type ?? FacilityTypeName(draft.Facility)),
-            new("size", SizeStub),
+            new("size", ComputeSize(draft, catalogue)),
             new("steamPublishedFileId", "0"),
             new("persistentId", ConfigWriter.FormatInt(headerSeed)),
             new("rot", QuaternionToString(draft.Entries[0].AssemblyPose.Rotation)),
@@ -101,7 +163,7 @@ public static class EditorAssemblyDraftCraftWriter
             partIds[entryId] = partValue;
         }
 
-        // Build parent→children map for link emission.
+        // Build parent→children map for link emission and attN writing (stock convention).
         var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var entry in draft.Entries)
         {
@@ -163,7 +225,8 @@ public static class EditorAssemblyDraftCraftWriter
             }
         }
 
-        // attN / srfN: parent attachment (only non-root entries)
+        // attN / srfN: attachment to parent (stock convention: own node,other part on both parts).
+        // Only non-root entries list their parent.
         if (entry.ParentEntryId is not null && entry.ParentNodeKey is not null)
         {
             if (AttachmentNode.IsSurfaceKey(entry.ParentNodeKey))
@@ -173,8 +236,34 @@ public static class EditorAssemblyDraftCraftWriter
             }
             else
             {
-                if (partIds.TryGetValue(entry.ParentEntryId, out var parentPartValue))
-                    pairs.Add(new ConfigPair("attN", $"{entry.ParentNodeKey},{parentPartValue}"));
+                // Stock convention: write <own node>,<parent> using the child's own node
+                if (partIds.TryGetValue(entry.ParentEntryId, out var parentPartValue)
+                    && entry.ChildNodeKey is not null)
+                {
+                    var shortNodeKey = entry.ChildNodeKey.StartsWith("node_stack_", StringComparison.Ordinal)
+                        ? entry.ChildNodeKey.Substring("node_stack_".Length)
+                        : entry.ChildNodeKey;
+                    pairs.Add(new ConfigPair("attN", $"{shortNodeKey},{parentPartValue}"));
+                }
+            }
+        }
+
+        // attN: attachment to children (stock convention: own node,other part on both parts).
+        // Parent writes attN entries for each child that connects via a stack node.
+        if (childrenByParent.TryGetValue(entry.EntryId, out var myChildren))
+        {
+            foreach (var childId in myChildren)
+            {
+                var childEntry = draft.Entries.FirstOrDefault(e => string.Equals(e.EntryId, childId, StringComparison.Ordinal));
+                if (childEntry.ParentNodeKey is not null
+                    && !AttachmentNode.IsSurfaceKey(childEntry.ParentNodeKey)
+                    && partIds.TryGetValue(childId, out var childPartValue))
+                {
+                    var shortNodeKey = childEntry.ParentNodeKey.StartsWith("node_stack_", StringComparison.Ordinal)
+                        ? childEntry.ParentNodeKey.Substring("node_stack_".Length)
+                        : childEntry.ParentNodeKey;
+                    pairs.Add(new ConfigPair("attN", $"{shortNodeKey},{childPartValue}"));
+                }
             }
         }
 

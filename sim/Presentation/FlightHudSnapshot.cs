@@ -95,11 +95,11 @@ public readonly record struct FlightHudSnapshot
     public double CurrentStageFuelFraction { get; init; }
 
     /// <summary>
-    /// Per-stage engine rows (plan 046), highest stage first: engine / activated / burning counts
-    /// and the fuel fraction of that stage's own feed section. Includes stages that have already
-    /// fired and are still attached (the ones burning), unlike <see cref="RemainingStageBlockCount"/>.
+    /// Per-stage stack rows (plan 051 Block 4), highest stage first: counts of all stageable parts
+    /// (engines, decouplers, parachutes) per stage, fuel fraction, and the next-stage-to-fire marker.
+    /// Replaces the engine-only snapshot with a unified view of all stageable parts.
     /// </summary>
-    public IReadOnlyList<Craft.StageEngineStatus>? StageEngines { get; init; }
+    public IReadOnlyList<Craft.StageStackRow>? StageStack { get; init; }
 
     /// <summary>
     /// Navball frame and marker directions for the active flight state.
