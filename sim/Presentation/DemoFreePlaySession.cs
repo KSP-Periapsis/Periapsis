@@ -3530,7 +3530,7 @@ public sealed class DemoFreePlaySession
                 _dragOcclusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
                     ? Aero.DragOcclusion.Compute(
                         assemblyParts, _partCatalogueByName, _dragCubesByPartName,
-                        Aero.VesselAeroSampler.DefaultDragCubeLabel)
+                        Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
                     : null;
             }
 

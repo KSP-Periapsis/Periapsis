@@ -1054,13 +1054,16 @@ namespace Periapsis.UnityIntegration
             // and steer downstream, while grounded and wheeled (plan 039c), not here.
             var brake = keyboard[InputBindings.Flight.Brake].isPressed ? 1.0 : 0.0;
 
+            var stageRequested = keyboard[InputBindings.Flight.Stage].wasPressedThisFrame;
+            PeriapsisHarness.ApplyInputOverrides(ref pitch, ref stageRequested);
+
             Session.SetControls(new FlightControls(
                 throttle,
                 prev.Attitude,
                 pitch,
                 yaw,
                 roll,
-                StageRequested: keyboard[InputBindings.Flight.Stage].wasPressedThisFrame,
+                StageRequested: stageRequested,
                 TranslateRight: translateRight,
                 TranslateUp: translateUp,
                 TranslateForward: translateForward,
@@ -1213,7 +1216,7 @@ namespace Periapsis.UnityIntegration
         public string FlightLogPath =>
             System.IO.Path.Combine(Application.persistentDataPath, "flight-log.csv");
 
-        private void CloseFlightLog()
+        internal void CloseFlightLog()
         {
             if (_flightLog == null)
                 return;

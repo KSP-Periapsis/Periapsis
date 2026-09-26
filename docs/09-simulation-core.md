@@ -337,15 +337,46 @@ their `.cfg` with:
 | Key | Type | Role |
 |---|---|---|
 | `name = ModuleLiftingSurface` | string (module type) | Identifies the module among other MODULE children |
-| `deflectionLiftCoeff` | float, m² | Reference wing surface area; used directly as the area input to `LIFTING_SURFACE_CURVES` evaluation |
+| `deflectionLiftCoeff` | float, lift rating | Wing area = 3.51 × this value (plan 049, `[P]`; see below). Earlier revisions read it as m² directly |
+| `liftingSurfaceCurve` | string (optional) | `LIFTING_SURFACE_CURVES` set to evaluate; absent → `Default`. Stock: `CapsuleBottom` on 9 parts, `Custom` on 6 rotor blades (inline curves, not supported: those surfaces make no lift) |
+| `transformDir` / `transformSign` | `X`/`Y`/`Z`, ±1 (optional) | Part-local axis of the surface normal; absent → +Z. Stock: `Y`, `-1` on the 9 capsule bottoms and 8 EVA crew parts; no wing declares it |
+| `nodeEnabled` + `attachNodeName` | bool, node id (optional) | Surface acts only while that node is free (`[H]` on meaning). Stock: `True`, `bottom` on the 9 capsule bottoms |
 | `dragAtMaxAoA` / `dragAtMinAoA` | float (optional) | Drag coefficients at max/min AoA bounds — commented-out or absent on several stock parts; not used by this implementation (handled by Physics.cfg defaults) |
 
-No per-part curve-set name exists in the module data; all parts default to the `"Default"` set from
-`Physics.cfg`. Surface orientation is inferred from the part's own pose in the craft assembly
-(rather than an explicit axis vector on the module), consistent with how drag cubes already use
-part-local frame vectors for force direction. Confirmed across multiple stock part files: `MainWing.cfg`
-(`deflectionLiftCoeff = 7.8` → 27.41 m²), `delta.cfg` (`5.0` → 16.5 m²), `basicFin.cfg` (`0.12` →
-0.42 m²). The `useInternalDragModel = True` key is present but does not affect this implementation.
+**Correction (plan 049).** This section used to say no module names a curve set and that
+orientation has no explicit axis on the module. Both were wrong: the check only looked at wings.
+15 stock modules name a curve set and 17 declare `transformDir`/`transformSign` (table above). The
+area pairing below was also recorded without being applied: `deflectionLiftCoeff` 7.8 ↔ 27.41 m²
+(`MainWing.cfg`), 5.0 ↔ 16.5 m² (`delta.cfg`), 0.12 ↔ 0.42 m² (`basicFin.cfg`), i.e. area ≈ 3.5 ×
+the coefficient. A public description of the game's behaviour gives 1.0 ↔ 3.51 m², adopted as
+`LiftingSurfaceData.SquareMetresPerLiftRating`. The `useInternalDragModel` key does not affect this
+implementation.
+
+**Lift scale `[H]` (plan 049).** Lift = Cl × liftMach × q × area, **without** `liftMultiplier`.
+`Physics.cfg`'s comment says Cl is also multiplied by the global lift multiplier (0.036); with it,
+the finned test rocket's fins made 105 N at q = 18 kPa and AoA ≈ 31° (about 1 % of a flat plate)
+and had no measurable effect in flight. Without it they make flat-plate-scale lift and damp a pitch
+disturbance (plan 049 task doc, Block 3). A public description of the game's lift formula has no
+multiplier either. Overturn with a stock-UI lift readout for one surface at a stated speed and AoA.
+`liftDragMultiplier` (0.015) is still applied to induced drag; the same question is open for it.
+
+**Surface axes [P], fixed in plan 049.** The part-local axes for a lifting surface, measured from
+the stock corpus:
+
+- **Normal = part +Z** unless the module declares `transformDir`/`transformSign`. The drag-cube
+  face with the largest area is the Z face for 58 of 66 lifting parts (all wings, fins, canards,
+  control surfaces) and none of them declares an axis. The other 8 are capsule bottoms/heat
+  shields, whose broad face is Y, and they declare `transformDir = Y`, `transformSign = -1`: the
+  data and the default agree.
+- **Span = part +X.** The `node_attach` direction for lifting parts with one is +X for 47 of 52
+  (−X for 2; the remaining 3 are fuselage adapters attaching on Z−). The surface attaches at its
+  root, so the attach direction is the span.
+- **Chord = part +Y.** The remaining in-plane axis. Not used by the sampler (sin α from the normal
+  alone is sufficient; the chord would only matter for which way lift acts *within* the plane, and
+  `LiftingSurfaceSampler.LiftDirection` derives that from the flow and the normal).
+
+The normal is composed through `CraftAssembly.AssemblyToBodyBasis` the same way the drag-cube path
+does (plan 048): `partToVessel.Rotate(B.Rotate(UnitZ))`.
 
 #### 1.4.5 `ModuleReactionWheel` and `ModuleRCSFX` part modules **[C]**
 

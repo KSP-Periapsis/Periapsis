@@ -10,9 +10,14 @@ namespace Periapsis.Sim.Aero;
 /// </summary>
 /// <param name="FaceAreaReductions">Part instance id → double[6] area reductions, faces 0..5. Parts with none are absent.</param>
 /// <param name="CubeLabels">Part instance id → chosen drag-cube label. Parts with no cubes are absent.</param>
+/// <param name="DisabledLiftingSurfaces">
+/// Part instance ids whose lifting surface is off because its required node is occupied (plan 049;
+/// see <see cref="LiftingSurfaceEntry.RequiredFreeNodeKey"/>). Empty when none.
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
-    IReadOnlyDictionary<string, string> CubeLabels);
+    IReadOnlyDictionary<string, string> CubeLabels,
+    IReadOnlyCollection<string>? DisabledLiftingSurfaces = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -66,7 +71,8 @@ public static class DragOcclusion
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName,
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
-        string preferredLabel)
+        string preferredLabel,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
     {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(partDefinitionsByName);
@@ -173,7 +179,38 @@ public static class DragOcclusion
             AddReduction(reductions, parts[c.B].PartInstanceId, faceB, stackOverlap);
         }
 
-        return new VesselDragOcclusion(reductions, labels);
+        // Lifting surfaces that need a free node (capsule bottoms, heat shields): off when a stack
+        // contact lies along that node, found the same way as the fairing node above.
+        var disabled = new HashSet<string>(StringComparer.Ordinal);
+        if (liftingSurfacesByPartName is not null)
+        {
+            for (var i = 0; i < parts.Count; i++)
+            {
+                if (!liftingSurfacesByPartName.TryGetValue(parts[i].PartName, out var surface)
+                    || surface.RequiredFreeNodeKey is not { } nodeKey)
+                    continue;
+                if (StackContactAlong(i, nodeKey))
+                    disabled.Add(parts[i].PartInstanceId);
+            }
+        }
+
+        return new VesselDragOcclusion(reductions, labels, disabled);
+
+        bool StackContactAlong(int i, string nodeKey)
+        {
+            var dir = NodeDirection(parts[i], nodeKey, partDefinitionsByName);
+            if (dir.SqrMagnitude == 0)
+                return false;
+            foreach (var c in contacts.Values)
+            {
+                if (c.Surface || (c.A != i && c.B != i))
+                    continue;
+                var toOther = DirectionToOther(parts[i], parts[c.A == i ? c.B : c.A]);
+                if (Vec3.Dot(toOther, dir) > 0.5 * toOther.Magnitude * dir.Magnitude)
+                    return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>Direction from <paramref name="part"/>'s origin to <paramref name="other"/>'s, in <paramref name="part"/>'s frame.</summary>

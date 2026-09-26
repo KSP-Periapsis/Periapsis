@@ -275,22 +275,39 @@ public static class VesselAeroSampler
                 }
             }
 
-            // Lifting-surface contribution (plan 021b): parts with a ModuleLiftingSurface module
-            // produce lift and induced drag via the per-part curve-set evaluator. Evaluated independently
-            // of drag cubes (same pattern as the existing dual-path design).
+            // Lifting-surface contribution (plan 021b, frame fix: plan 049): parts with a
+            // ModuleLiftingSurface module produce lift and induced drag via the per-part curve-set
+            // evaluator. The surface normal is the part's own +Z axis [P] (58 of 66 lifting parts
+            // have their broad face on Z; the remaining 8 are pods/heat shields with body lift),
+            // composed through the body basis the same way the drag-cube path does (plan 048).
+            // sin(α) = v̂ · n̂; the chord axis is not needed. The angle is negated so that lift
+            // opposes the flow's component along the normal (pushes the surface back toward edge-on).
             if (liftingSurfacesByPartName is not null
-                && liftingSurfacesByPartName.TryGetValue(part.PartName, out var surfData))
+                && liftingSurfacesByPartName.TryGetValue(part.PartName, out var surfData)
+                && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
+                && physics.LiftingSurfaceCurves.TryGetValue(surfData.CurveSetName, out var curveSet))
             {
                 var partToVessel = orientation * part.LocalPose.Rotation;
-                var angleOfAttack = ComputeAngleOfAttack(orientation, part, velocityRelativeToAtmosphere);
-                var liftSample = LiftingSurfaceSampler.Sample(
-                    physics.LiftingSurfaceCurves[surfData.CurveSetName],
-                    angleOfAttack, speed, mach, density, surfData.Area, physics);
+                var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
 
-                // Surface normal in vessel frame: use the part-local +Y rotated into vessel frame
-                // via partToVessel (orientation * LocalPose.Rotation). LiftDirection handles
-                // parallel cases safely.
-                var surfaceNormalVessel = partToVessel.Rotate(Vec3.UnitY);
+                // Surface normal: the module's axis (transformDir/transformSign, default +Z) through
+                // the body basis, then through partToVessel.
+                var axisLocal = surfData.NormalAxis switch
+                {
+                    'X' => Vec3.UnitX,
+                    'Y' => Vec3.UnitY,
+                    _ => Vec3.UnitZ,
+                } * surfData.NormalSign;
+                var surfaceNormalVessel = partToVessel.Rotate(bodyBasis.Rotate(axisLocal));
+
+                // sin(α) = v̂ · n̂. Negate so lift opposes the normal component of the flow.
+                var vHat = velocityRelativeToAtmosphere.Normalized;
+                var sinAlpha = Vec3.Dot(vHat, surfaceNormalVessel);
+                var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
+
+                var liftSample = LiftingSurfaceSampler.Sample(
+                    curveSet,
+                    angleOfAttack, speed, mach, density, surfData.Area, physics);
 
                 var liftForceVessel = LiftingSurfaceSampler.Force(
                     liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
@@ -311,36 +328,4 @@ public static class VesselAeroSampler
         return new VesselAeroResult(netForce, netTorque, dragForce, dragTorque, liftForce, liftTorque);
     }
 
-    /// <summary>
-    /// Compute the angle of attack for a part: the angle between the reversed airflow direction
-    /// and the part's local +X axis (the forward/chord direction in stock KSP part frames).
-    /// Returns radians; positive means the airflow hits the bottom of the chord plane (positive lift).
-    /// </summary>
-    private static double ComputeAngleOfAttack(
-        Quat orientation,
-        CraftAssemblyPart part,
-        Vec3 velocityInVesselFrame)
-    {
-        // Velocity relative to airflow (reversed) in vessel frame.
-        var v = -velocityInVesselFrame;
-        if (v.SqrMagnitude == 0)
-            return 0.0;
-
-        var vHat = v.Normalized;
-
-        // Part's own +X axis rotated into vessel frame — this is the chord direction.
-        var partToVessel = orientation * part.LocalPose.Rotation;
-        var chordDir = partToVessel.Rotate(Vec3.UnitX);
-
-        var cosAlpha = Vec3.Dot(vHat, chordDir);
-        // Clamp to [-1, 1] for numerical safety.
-        cosAlpha = System.Math.Clamp(cosAlpha, -1.0, 1.0);
-
-        // Signed AoA via atan2(sinα, cosα) where sinα is determined by the cross product's
-        // projection onto the surface normal (+Z of part-local frame).
-        var normalDir = partToVessel.Rotate(Vec3.UnitZ);
-        var sinAlpha = Vec3.Dot(Vec3.Cross(vHat, chordDir), normalDir);
-
-        return System.Math.Atan2(sinAlpha, cosAlpha);
-    }
 }

@@ -327,6 +327,28 @@ public class DragOcclusionTests
     }
 
     [Fact]
+    public void CapsuleBottomLift_OffWhileBottomNodeCarriesAPart()
+    {
+        // Plan 049: nodeEnabled + attachNodeName = bottom. The pod's lift acts only while nothing
+        // is attached below it (launch.craft: the tank hangs off it, so the pod must not lift).
+        var catalogue = MakeCatalogue(Cylinder("pod"), Cylinder("tank"));
+        var cube = MakePartCubes("c", MakeCube("Default", area: 1.0));
+        var dragCubes = MakeDragCubes(("pod", cube), ("tank", cube));
+        var lifts = new Dictionary<string, LiftingSurfaceEntry>
+        {
+            ["pod"] = new("pod", 1.2, "CapsuleBottom", 'Y', -1, "node_stack_bottom"),
+        };
+        var pod = MakePart("pod_1", "pod", new Pose(new Vec3(0, 2, 0), Quat.Identity), Stack("node_stack_bottom", "tank_2"));
+        var tank = MakePart("tank_2", "tank", new Pose(Vec3.Zero, Quat.Identity), Stack("node_stack_top", "pod_1"));
+
+        var stacked = DragOcclusion.Compute(new[] { pod, tank }, catalogue, dragCubes, "Default", lifts);
+        var alone = DragOcclusion.Compute(new[] { pod }, catalogue, dragCubes, "Default", lifts);
+
+        Assert.Contains("pod_1", stacked.DisabledLiftingSurfaces!);
+        Assert.DoesNotContain("pod_1", alone.DisabledLiftingSurfaces!);
+    }
+
+    [Fact]
     public void RootListingChildInAttN_HasNoParent()
     {
         // A root part lists its child in attN (stock SPH craft do this). The parent comes from

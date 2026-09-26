@@ -403,7 +403,12 @@ false`, `14` §3 and §8 item 2) has not been done.
       The first Editor flight exposed a frame error in `VesselAeroSampler` (cubes sampled side-on);
       fixed. Editor F6 flight: burn 58.4 s, drag 12.2 kN at 344 m/s (047: 117 kN), flameout
       1863 m/s / 40.4 km (reference ~1950 / ~45: speed −4.4 %, altitude −10.2 %). Sim suite
-      1194/1194. Open: altitude residual; deployment-state labels; lifting-surface frame check.
+      1194/1194. Open: altitude residual; deployment-state labels. Lifting surfaces (plan 049): frame fixed
+      (normal from the module's axis, default part +Z, through the body basis; sin α = v̂ · n̂);
+      area = 3.51 × deflectionLiftCoeff [P]; no liftMultiplier on lift [H]; module curve set,
+      axis and required-free node honoured. Finned launch.craft in the Editor: 30° pitch
+      disturbance back under 3° in 2.3 s; flameout 1831 m/s / 38.1 km. Open: lift-scale reference,
+      body lift, stall angle, rotor blades.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

@@ -477,6 +477,87 @@ namespace Periapsis.UnityIntegration
             return true;
         }
 
+        // --- Flight-control test support (plan 049) ---
+
+        // Live-loop input overrides (plan 049). DemoFreePlayHost rebuilds FlightControls from the
+        // keyboard every frame, so a SetControls from here survives at most one frame. The host
+        // calls ApplyInputOverrides while building the controls; these fields feed it.
+        private static bool _stagePending;
+        private static float _pulseStart = float.NaN;
+        private static float _pulseEnd = float.NaN;
+        private static double _pulsePitch;
+
+        /// <summary>
+        /// Schedule a pitch input of <paramref name="pitch"/> for <paramref name="durationSeconds"/>
+        /// game seconds, starting <paramref name="delaySeconds"/> from now. Timed in the host's frame
+        /// loop, so the pulse length does not depend on MCP call latency.
+        /// </summary>
+        public static void SchedulePitchPulse(float delaySeconds, float durationSeconds, double pitch = 1.0)
+        {
+            _pulseStart = Time.time + delaySeconds;
+            _pulseEnd = _pulseStart + durationSeconds;
+            _pulsePitch = pitch;
+        }
+
+        /// <summary>Press the stage key once, on the next frame of the live loop.</summary>
+        public static void PressStage() => _stagePending = true;
+
+        /// <summary>Called by the host while it builds FlightControls from the keyboard.</summary>
+        internal static void ApplyInputOverrides(ref double pitch, ref bool stageRequested)
+        {
+            if (_stagePending)
+            {
+                stageRequested = true;
+                _stagePending = false;
+            }
+            var t = Time.time;
+            if (!float.IsNaN(_pulseStart) && t >= _pulseStart && t < _pulseEnd)
+                pitch = _pulsePitch;
+        }
+
+        /// <summary>
+        /// Set throttle [0, 1] and pitch input [-1, 1], keeping every other control. Returns false
+        /// if no session exists. The live game loop keeps stepping; read the result from the F6 log.
+        /// </summary>
+        public static bool SetControls(double throttle, double pitchInput)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+            {
+                Debug.LogError("[Periapsis.Harness] No flight session — launch first.");
+                return false;
+            }
+            var c = host.Session.CurrentControls;
+            host.Session.SetControls(new Sim.Physics.FlightControls(
+                throttle, c.Attitude, pitchInput, c.YawRate, c.RollRate,
+                StageRequested: c.StageRequested,
+                TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                TranslateForward: c.TranslateForward, Brake: c.Brake));
+            return true;
+        }
+
+        /// <summary>Turn stability assist on or off. Returns false if no session exists.</summary>
+        public static bool SetStabilityAssist(bool enabled)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return false;
+            host.Session.StabilityAssistEnabled = enabled;
+            return true;
+        }
+
+        /// <summary>Start or stop the F6 flight-data CSV. Returns the log path, or null with no host.</summary>
+        public static string SetFlightLog(bool enabled)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null)
+                return null;
+            host.logFlightData = enabled;
+            if (!enabled)
+                host.CloseFlightLog();
+            return host.FlightLogPath;
+        }
+
         /// <summary>
         /// Step the sim <paramref name="count"/> times at <paramref name="dt"/> seconds each.
         /// Returns false if no session exists.

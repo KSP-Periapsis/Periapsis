@@ -33,6 +33,14 @@ public sealed class LiftingSurfaceData
     /// <c>deflectionLiftCoeff</c> (reference area) and resolved curve-set name are extracted.
     /// Returns the joined data plus a corpus count of matched vs total parts with MODULE nodes.
     /// </summary>
+    /// <summary>
+    /// Wing area per unit of <c>deflectionLiftCoeff</c> (plan 049, <c>[P]</c>). The coefficient is a
+    /// lift rating, not an area: the stock part files' own comments pair it with areas 3.3–3.5× larger
+    /// (<c>basicFin</c> 0.12 ↔ 0.42 m², <c>MainWing</c> 7.8 ↔ 27.41 m², <c>delta</c> 5.0 ↔ 16.5 m²),
+    /// and a public description of the game's behaviour gives 1.0 ↔ 3.51 m².
+    /// </summary>
+    public const double SquareMetresPerLiftRating = 3.51;
+
     public static LiftingSurfaceData Build(IReadOnlyList<PartDefinition> parts)
     {
         Guard.ThrowIfNull(parts);
@@ -60,6 +68,12 @@ public sealed class LiftingSurfaceData
         }
 
         return new LiftingSurfaceData(entries, totalModules);
+    }
+
+    private static string? First(Config.ConfigNode node, string key)
+    {
+        var values = node.GetValues(key);
+        return values.Count > 0 && !string.IsNullOrWhiteSpace(values[0]) ? values[0].Trim() : null;
     }
 
     private static bool TryParse(PartDefinition part, out LiftingSurfaceEntry? entry)
@@ -96,11 +110,27 @@ public sealed class LiftingSurfaceData
                 return false;
             }
 
-            // Curve-set: not specified in any inspected module; always defaults to "Default".
+            var curve = First(node, "liftingSurfaceCurve") ?? DefaultCurveSet;
+            var axis = 'Z';
+            var dir = First(node, "transformDir");
+            if (dir is { Length: 1 } && "XYZ".IndexOf(char.ToUpperInvariant(dir[0])) >= 0)
+                axis = char.ToUpperInvariant(dir[0]);
+            var sign = 1;
+            if (int.TryParse(First(node, "transformSign"), System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedSign) && parsedSign < 0)
+                sign = -1;
+            string? requiredFreeNode = null;
+            if (string.Equals(First(node, "nodeEnabled"), "True", StringComparison.OrdinalIgnoreCase)
+                && First(node, "attachNodeName") is { Length: > 0 } nodeName)
+                requiredFreeNode = nodeName.StartsWith("node_", StringComparison.Ordinal) ? nodeName : "node_stack_" + nodeName;
+
             entry = new LiftingSurfaceEntry(
                 PartName: part.JoinKey,
-                Area: area,
-                CurveSetName: DefaultCurveSet);
+                Area: area * SquareMetresPerLiftRating,
+                CurveSetName: curve,
+                NormalAxis: axis,
+                NormalSign: sign,
+                RequiredFreeNodeKey: requiredFreeNode);
             return true;
         }
 
@@ -142,7 +172,24 @@ public readonly record struct LiftingSurfaceEntry(
     /// <summary>Reference (wing) area in m², from <c>deflectionLiftCoeff</c>.</summary>
     double Area,
     /// <summary>
-    /// Which <c>LIFTING_SURFACE_CURVES</c> set from <c>Physics.cfg</c> to evaluate.
-    /// Defaults to <c>"Default"</c> since no module in the stock corpus specifies one.
+    /// Which <c>LIFTING_SURFACE_CURVES</c> set from <c>Physics.cfg</c> to evaluate: the module's
+    /// <c>liftingSurfaceCurve</c>, else <c>"Default"</c>. (Corrected in plan 049: this used to say
+    /// no stock module names one and was always <c>"Default"</c>. 9 stock parts name
+    /// <c>CapsuleBottom</c> and 6 rotor blades name <c>Custom</c>; the earlier check only looked at
+    /// wings.)
     /// </summary>
-    string CurveSetName);
+    string CurveSetName,
+    /// <summary>
+    /// Part-local axis of the surface normal, <c>'X'</c>/<c>'Y'</c>/<c>'Z'</c>: the module's
+    /// <c>transformDir</c>, else <c>'Z'</c> (plan 049: wings declare none, and their broad drag-cube
+    /// face is Z for 58 of 58).
+    /// </summary>
+    char NormalAxis = 'Z',
+    /// <summary>The module's <c>transformSign</c> (±1), else +1.</summary>
+    int NormalSign = 1,
+    /// <summary>
+    /// Part-definition key of a node that must be free for the surface to act (module
+    /// <c>nodeEnabled = True</c> + <c>attachNodeName</c>), else null. <c>[H]</c> on meaning: a capsule
+    /// bottom or heat shield only meets the air while nothing is attached below it.
+    /// </summary>
+    string? RequiredFreeNodeKey = null);

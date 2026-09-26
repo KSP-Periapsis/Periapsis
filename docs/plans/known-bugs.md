@@ -74,13 +74,62 @@ drag area in the first 20 s (0.4–0.6 m² below Mach 0.8, where the stack is sl
 most for altitude), the reference's exact launch conditions, or gravity/thrust detail. Get an exact
 reference altitude/speed-vs-time trace before tuning anything.
 
-### Lifting-surface sampling may have the same frame error — [suspected, 048]
+### Lifting-surface sampling had the same frame error — [verified, fixed in 049; flight check pending]
 
-`VesselAeroSampler`'s lifting-surface path takes the surface normal and chord as
-`partToVessel.Rotate(UnitY / UnitX / UnitZ)`, with the same conjugated body-frame part rotation that
-put drag cubes on the wrong face (entry above). If those axes are meant in the part's own frame, they
-need the same `AssemblyToBodyBasis` step. Not changed in 048: `launch.craft` has no lifting surfaces,
-so nothing measured it. Check with a winged craft.
+`VesselAeroSampler`'s lifting-surface path used `partToVessel.Rotate(UnitY)` as the surface normal
+and `ComputeAngleOfAttack` used part +X as chord / +Z as normal — neither composed through
+`AssemblyToBodyBasis`, and the normal axis (Y) disagreed with the corpus evidence (Z for 58 of 66
+lifting parts). Fixed in plan 049: normal = `partToVessel.Rotate(B.Rotate(UnitZ))`, sin α = v̂ · n̂,
+chord axis dropped. Lift opposes the flow's normal component (stabilising for fins).
+
+The "8 of 66 with their broad face on Y" (pods/heat shields) turned out not to be a limitation: those
+modules declare their own axis (`transformDir = Y`, `transformSign = -1`), curve set
+(`CapsuleBottom`) and a node that must be free (`bottom`). 049 reads all three. Without that, the
+pod on the finned `launch.craft` produced destabilising lift once the lift scale was corrected
+(below), even though its bottom node carries the tank.
+
+### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
+
+Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**
+against 34.4 kN drag. A flat plate of 0.12 m² at that angle would make roughly 2 kN per fin. Fin
+stability in flight comes entirely from the fins' drag cubes (lift on vs off: AoA 1.0° vs 0.9° at
+16 s).
+
+The code follows `Physics.cfg`'s own description (Cl × liftMach × q × wing area × `liftMultiplier`
+= 0.036), and the result does not depend on kPa/kN units. Two readings of the data are unsettled:
+- **Area.** `deflectionLiftCoeff` is used as area, but the part files' comments pair it with an
+  area 3.3–3.5× larger (0.12 ↔ 0.42 m², 7.8 ↔ 27.41 m², 5.0 ↔ 16.5 m²; docs/09 records both
+  without reconciling them).
+- **Scale.** Even ×3.5 leaves a fin at a few hundred newtons. `bodyLiftMultiplier = 18` against
+  `liftMultiplier = 0.036` (×500) suggests the two are applied to differently scaled inputs.
+
+**Changed in 049 (user-supplied public description of the game's lift, plus the part-file area
+comments):** area = 3.51 × `deflectionLiftCoeff` (`[P]`) and no `liftMultiplier` on lift (`[H]`).
+The fins now make flat-plate-scale lift and damp a pitch disturbance clearly faster than their drag
+alone (task doc, Block 3). **Still open:** confirm the scale against a stock-UI lift readout for
+one surface at a stated speed and AoA; `liftDragMultiplier` on induced drag is the same question.
+
+### Body lift from drag cubes not implemented — [design gap, 049]
+
+`Physics.cfg` ships a `BodyLift` curve set and `bodyLiftMultiplier = 18` ("lift from
+non-lifting/control-surface parts"), and the user reports that bodies do lift in the reference game.
+`DragCubeSampler` produces pure drag. Tanks, fuselages and nose cones therefore make no lift.
+Needed for spaceplanes and for realistic high-AoA rocket behaviour. Own plan.
+
+### Lift stall angle — [observation, 049]
+
+The user reports lift peaking and falling off between 15° and 20° in the reference game. The shipped
+`Default` lift curve peaks at sin α = 0.5 (30°, Cl 0.90), and the sampler evaluates it directly. If
+the stall is earlier in the game, some step between AoA and the curve differs from this reading.
+Needs a measurement, not a curve edit.
+
+### Rotor/propeller blades make no lift — [design gap, 049]
+
+6 stock blades name `liftingSurfaceCurve = Custom` with inline curves. The reader keeps the name and
+the sampler skips surfaces whose curve set `Physics.cfg` does not define, so these make no lift.
+
+**Follow-up (not in 049):** no mid-air spawn for a glider lift-vs-weight test. File for when an
+air-spawn point exists.
 
 ### Drag-cube label ignores deployment state — [design gap, 048]
 
