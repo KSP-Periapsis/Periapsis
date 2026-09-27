@@ -105,6 +105,13 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Vessel index → part index → exhaust effect component.
         /// </summary>
+        /// <summary>
+        /// Plan 054: vessel index → part index → the chute's canopy presenter. Built in
+        /// <see cref="RebuildChildren"/> like <see cref="_exhaustEffects"/>, cleared with it.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, ChuteCanopyPresenter>> _chutePresenters =
+            new Dictionary<int, Dictionary<int, ChuteCanopyPresenter>>();
+
         private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
             new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
 
@@ -448,6 +455,7 @@ namespace Periapsis.UnityIntegration
             _vesselPartDefs.Remove(i);
             _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
+            _chutePresenters.Remove(i);
             _comMarkers.Remove(i);
             _cotMarkers.Remove(i);
             _vesselEngines.Remove(i);
@@ -486,6 +494,7 @@ namespace Periapsis.UnityIntegration
             _wheelRestRotations.Remove(i);
             _wheelRestPositions.Remove(i);
             _exhaustEffects.Remove(i);
+            _chutePresenters.Remove(i);
             _vesselEngines.Remove(i);
 
             var root = _vesselRoots.TryGetValue(i, out var r) ? r.transform : null;
@@ -501,6 +510,8 @@ namespace Periapsis.UnityIntegration
             var wheelRestPositions = new Dictionary<string, Vector3>();
             // Block 8: (thrust transform, maxThrust) per engine part, for the CoT marker.
             var engines = new List<(Transform Thrust, double MaxThrust)>();
+            // Plan 054: canopy presenters for chute parts.
+            var chuteMap = new Dictionary<int, ChuteCanopyPresenter>();
 
             if (hasParts && vessel.Parts != null)
             {
@@ -521,6 +532,15 @@ namespace Periapsis.UnityIntegration
                     // Block 6: shroud visibility
                     if (partDef != null)
                         ApplyShroudVisibility(clone, partDef, p, vessel.Parts);
+
+                    // Plan 054: chute cap/canopy from sim state.
+                    if (partDef != null && ParachuteData.TryParseVisual(partDef, out var chuteSpec))
+                    {
+                        registry.TryGetTemplate(partName, out var template);
+                        var presenter = ChuteCanopyPresenter.Attach(clone, chuteSpec, template?.Model);
+                        if (presenter != null)
+                            chuteMap[p] = presenter;
+                    }
 
                     // Block 8: exhaust effect + CoT weight (same thrust transform, reused — not
                     // re-derived — for the centre-of-thrust debug marker).
@@ -663,6 +683,7 @@ namespace Periapsis.UnityIntegration
             // Store tracking state
             if (partDefs.Count > 0) _vesselPartDefs[i] = partDefs;
             if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
+            if (chuteMap.Count > 0) _chutePresenters[i] = chuteMap;
             if (engines.Count > 0) _vesselEngines[i] = engines;
             if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
             if (wheelRestRotations.Count > 0) _wheelRestRotations[i] = wheelRestRotations;
@@ -771,6 +792,15 @@ namespace Periapsis.UnityIntegration
 
             _vesselPartDefs.TryGetValue(i, out var partDefs);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
+            _chutePresenters.TryGetValue(i, out var chuteMap);
+            Vector3? airflowWorld = null;
+            if (chuteMap != null && vessel.CameraLocalAirflow is Periapsis.Sim.Math.Float3 flow)
+            {
+                // Camera-local → Unity via the same swap the root's own rotation uses, then into
+                // world through the root's parent (the frame root.localRotation is expressed in).
+                var d = SimToUnityDir(flow);
+                airflowWorld = root.transform.parent != null ? root.transform.parent.TransformDirection(d) : d;
+            }
             _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
             _wheelRestRotations.TryGetValue(i, out var wheelRestRotations);
             _wheelRestPositions.TryGetValue(i, out var wheelRestPositions);
@@ -826,6 +856,10 @@ namespace Periapsis.UnityIntegration
                     var partThrottle = part.EngineRunning ? throttle : 0f;
                     exhaust.UpdateEffect(partThrottle, part.EngineRunning && partThrottle > 0.001f);
                 }
+
+                // Plan 054: chute cap/canopy.
+                if (chuteMap != null && chuteMap.TryGetValue(p, out var chute) && chute != null)
+                    chute.Apply(part.Parachute, airflowWorld, vessel.AirspeedMetresPerSecond, Time.deltaTime);
             }
         }
 

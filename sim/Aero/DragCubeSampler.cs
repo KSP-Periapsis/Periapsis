@@ -190,7 +190,11 @@ public static class DragCubeSampler
             if (facing <= 0)
                 continue;
 
-            var shapedCd = cdCurve.Evaluate(face.Coefficient);
+            // DRAG_CD extrapolation (plan 054): the curve's last key is (1, 1) with tangent 1, so
+            // extrapolating past it makes the curve read as identity for coefficients above 1.
+            // Deployed chute faces have Cd 6.5–8.6; without extrapolation they all clamp to 1,
+            // losing ~7.5x of drag. Other curves keep the clamp (no evidence for a change).
+            var shapedCd = cdCurve.Evaluate(face.Coefficient, extrapolate: true);
             if (shapedCd < 0)
                 shapedCd = 0;
             var cd = cdPower == 1 ? shapedCd : System.Math.Pow(shapedCd, cdPower);

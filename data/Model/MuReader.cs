@@ -19,8 +19,10 @@ public sealed class MuParseResult
         long totalIndices,
         int bytesConsumed,
         int fileLength,
-        string? stopTag = null)
+        string? stopTag = null,
+        int animationCount = 0)
     {
+        AnimationCount = animationCount;
         ByteExact = byteExact;
         Error = error;
         Version = version;
@@ -44,6 +46,8 @@ public sealed class MuParseResult
     public int MeshCount { get; }
     public int MaterialCount { get; }
     public int TextureCount { get; }
+    /// <summary>Tag-2 animation chunks walked (docs/02 §8.10).</summary>
+    public int AnimationCount { get; }
     public long TotalVertices { get; }
     public long TotalIndices { get; }
     public int BytesConsumed { get; }
@@ -159,7 +163,8 @@ public static class MuReader
                 stats.TotalVertices,
                 stats.TotalIndices,
                 r.Position,
-                data.Length);
+                data.Length,
+                animationCount: stats.AnimationCount);
         }
         catch (Exception ex)
         {
@@ -190,7 +195,8 @@ public static class MuReader
             stats.TotalIndices,
             pos,
             data.Length,
-            stopTag);
+            stopTag,
+            stats.AnimationCount);
     }
 
     private sealed class Stats
@@ -199,6 +205,7 @@ public static class MuReader
         public int MeshCount;
         public int MaterialCount;
         public int TextureCount;
+        public int AnimationCount;
         public long TotalVertices;
         public long TotalIndices;
     }
@@ -371,6 +378,7 @@ public static class MuReader
                 r.ReadUInt32();
                 if (!TryReadAnimation(r, out error))
                     return false;
+                stats.AnimationCount++;
                 return true;
 
             case 32:

@@ -461,6 +461,21 @@ false`, `14` §3 and §8 item 2) has not been done.
       Raw-catalogue check: pod + decoupler + small tank + engine = 1,465 + 1,040 = 2,505 kg
       (`CraftResourceBuilderRawCatalogueTests`). Flight unchanged vs `main`: 59 of 59 stock craft
       have identical CoM and MoI, dry/wet within 9e-16 relative. Suites: data 570/570, sim 1244/1244.
+- [ ] Chute canopy and descent rate (plan 054): **Part B landed, item still open** — `DRAG_CD`
+      extrapolates past its last key (`HermiteCurve.Evaluate(time, extrapolate: true)`, high end
+      only, only `DRAG_CD` uses it). Pod + Mk16 descent: ~20 → **6.52 m/s** vs the 5.2 m/s reference
+      (+25.3 %, `DescentRateTests`, pinned 1 %). Residual ~1.57x drag; lead candidate is the face/axis
+      mapping (sideways drag 1.35x axial on the deployed chute, `known-bugs.md`). Before/after table
+      for all 26 of 787 cubes with a face Cd > 1 in `known-bugs.md`. 048 ascent tests unchanged.
+      **Part A built, awaiting in-flight check** — tag-2 clips decoded into `ModelExtract.Animations`
+      (`data/Model/ModelAnimation.cs`): **161 of 161 tag-2 chunks** in the 701 walker-byte-exact files
+      (152 files; 192 clips, 13,098 curves, 99,100 keys), extractor and walker counts equal
+      (`MuAnimationCorpusTests`). Loader already built the true transform tree (`BuildObjectHierarchy`).
+      `ParachuteData.TryParseVisual`: 5 of 5 stock chutes resolve cap, canopy and both clips in their
+      model. `ChuteCanopyPose` (sim, phase table + clip sampling, tested) drives the Unity
+      `ChuteCanopyPresenter`; the render snapshot now carries per-part chute state and per-vessel
+      surface airflow. Canopy trails along the airflow on its local +Z; `invertCanopy` unapplied [H].
+      Suites: data 572/572, sim 1262/1262.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
 
 ---

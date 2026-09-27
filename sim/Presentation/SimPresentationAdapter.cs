@@ -81,11 +81,15 @@ public static class SimPresentationAdapter
             var gimbalYaw = i == primaryVesselIndex ? primaryGimbalYawRadians : 0.0;
             var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
             var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
+            var airflow = SurfaceAirflow(world, entry.Vessel, origin, out var airspeed);
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
                 entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
                 // Plume = burning THIS step, not merely activated: an activated engine whose
                 // section is dry, or one riding away on debris, must not show exhaust.
-                i == primaryVesselIndex ? primaryBurningPartIds : null));
+                i == primaryVesselIndex ? primaryBurningPartIds : null,
+                parachuteStatesByInstanceId: entry.ParachuteStates,
+                cameraLocalAirflow: airflow,
+                airspeedMetresPerSecond: airspeed));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -147,15 +151,18 @@ public static class SimPresentationAdapter
         VesselForceSnapshot? forceSnapshot = null,
         IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
         HashSet<string>? activatedPartIds = null,
-        bool rebaseToCentreOfMass = true)
+        bool rebaseToCentreOfMass = true,
+        IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
+        Float3? cameraLocalAirflow = null,
+        double airspeedMetresPerSecond = 0.0)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass);
+        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
-            gimbalPitchRadians, gimbalYawRadians, forceSnapshot);
+            gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)
@@ -215,7 +222,8 @@ public static class SimPresentationAdapter
         out double aftClearanceMetres,
         IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
         HashSet<string>? activatedPartIds = null,
-        bool rebaseToCentreOfMass = true)
+        bool rebaseToCentreOfMass = true,
+        IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -266,8 +274,13 @@ public static class SimPresentationAdapter
             var engineRunning = activatedPartIds is not null
                 && activatedPartIds.Contains(p.PartInstanceId);
 
+            Craft.ParachuteState? chute = null;
+            if (parachuteStatesByInstanceId != null
+                && parachuteStatesByInstanceId.TryGetValue(p.PartInstanceId, out var chuteState))
+                chute = chuteState;
+
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
-                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId)));
+                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute));
         }
         return render;
     }
@@ -280,6 +293,29 @@ public static class SimPresentationAdapter
         if (radial.SqrMagnitude < 1e-12)
             return new Float3(0f, 1f, 0f);
         return CameraLocalDirection(inertial, radial, origin);
+    }
+
+    /// <summary>
+    /// Plan 054: direction the air moves past the vessel relative to the rotating surface
+    /// (minus the surface-relative velocity), camera-local. Null when the vessel is at rest
+    /// relative to the surface.
+    /// </summary>
+    private static Float3? SurfaceAirflow(SimWorld world, RailsVessel vessel, Vec3 origin, out double airspeed)
+    {
+        airspeed = 0.0;
+        var body = FindBody(world, vessel.DominantBodyId);
+        world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var centre);
+        var bodyVel = Vec3.Zero;
+        if (world.BodyVelocities is not null)
+            world.BodyVelocities.TryGetValue(vessel.DominantBodyId, out bodyVel);
+
+        var st = vessel.InertialState(body.Mu, centre, bodyVel);
+        var relative = st.Position - centre;
+        var surfaceVelocity = st.Velocity - bodyVel - Frames.BodyFixedFrame.SurfaceVelocity(relative, body.RotationPeriod);
+        airspeed = surfaceVelocity.Magnitude;
+        if (airspeed < 1e-6)
+            return null;
+        return CameraLocalDirection(st.Position, -surfaceVelocity, origin);
     }
 
     private static Float3 PlaceholderForward(SimWorld world, RailsVessel vessel, Vec3 origin)

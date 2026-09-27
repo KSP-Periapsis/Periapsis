@@ -30,12 +30,13 @@ public static class MuMeshExtractor
         var meshes = new List<MeshData>();
         var materials = new List<MaterialData>();
         var textures = new List<string>();
+        var animations = new List<ModelAnimation>();
         float[]? rootScale = null;
         float[]? rootRotation = null;
         ObjectNode? rootObject = null;
 
         // Root object
-        if (!TryReadObjectNode(r, version, meshes, depth: 0, out rootObject, out var err))
+        if (!TryReadObjectNode(r, version, meshes, animations, depth: 0, out rootObject, out var err))
             throw new InvalidDataException(err ?? "root object failed");
 
         // Extract root scale and rotation from the root object for backward compatibility
@@ -50,7 +51,7 @@ public static class MuMeshExtractor
             // §8.9: recognise naked (un-prefixed) valid object headers at the file level too.
             if (LooksLikeObjectHeader(r))
             {
-                if (!TryReadObjectNode(r, version, meshes, depth: 1, out var siblingObject, out err))
+                if (!TryReadObjectNode(r, version, meshes, animations, depth: 1, out var siblingObject, out err))
                     throw new InvalidDataException(err ?? "object failed");
                 // Note: sibling objects at file level are not added to rootObject.Children
                 // They are separate top-level objects (rare in practice)
@@ -63,7 +64,7 @@ public static class MuMeshExtractor
             if (tag == 0)
             {
                 r.ReadUInt32();
-                if (!TryReadObjectNode(r, version, meshes, depth: 1, out var tag0Object, out err))
+                if (!TryReadObjectNode(r, version, meshes, animations, depth: 1, out var tag0Object, out err))
                     throw new InvalidDataException(err ?? "tag-0 object failed");
                 // Note: tag-0 objects at file level are not added to rootObject.Children
                 continue;
@@ -89,7 +90,7 @@ public static class MuMeshExtractor
             break;
         }
 
-        return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject);
+        return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject, animations);
     }
 
     /// <summary>
@@ -144,6 +145,7 @@ public static class MuMeshExtractor
         MuBinaryReader r,
         uint version,
         List<MeshData> allMeshes,
+        List<ModelAnimation> allAnimations,
         int depth,
         out ObjectNode? node,
         out string? error)
@@ -173,7 +175,7 @@ public static class MuMeshExtractor
                 // §8.9: recognise naked (un-prefixed) valid object headers as well as tag-0 children.
                 if (LooksLikeObjectHeader(r))
                 {
-                    if (!TryReadObjectNode(r, version, allMeshes, depth + 1, out var childNode, out error))
+                    if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error))
                         return false;
                     if (childNode != null)
                         children.Add(childNode);
@@ -196,7 +198,7 @@ public static class MuMeshExtractor
                 if (!IsKnownObjectChunkTag(tag))
                     break;
 
-                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, ref lastVc, ref haveMesh, depth, objectName, children, out error))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, out error))
                     return false;
             }
 
@@ -230,6 +232,7 @@ public static class MuMeshExtractor
         uint version,
         List<MeshData> allMeshes,
         List<MeshData> objectMeshes,
+        List<ModelAnimation> allAnimations,
         ref uint lastVc,
         ref bool haveMesh,
         int depth,
@@ -242,7 +245,7 @@ public static class MuMeshExtractor
         {
             case 0:
                 r.ReadUInt32();
-                if (!TryReadObjectNode(r, version, allMeshes, depth + 1, out var childNode, out error))
+                if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error))
                     return false;
                 if (childNode != null)
                     children.Add(childNode);
@@ -311,7 +314,11 @@ public static class MuMeshExtractor
                 return true;
             case 2:
                 r.ReadUInt32();
-                return TrySkipAnimation(r, out error);
+                if (!TryReadAnimationData(r, out var anim, out error))
+                    return false;
+                if (anim is not null)
+                    allAnimations.Add(anim);
+                return true;
             case 32:
                 r.ReadUInt32();
                 if (!haveMesh)
@@ -578,6 +585,24 @@ public static class MuMeshExtractor
                     error = $"unknown shader index {index}";
                     return false;
                 }
+                if (index == 9)
+                {
+                    // Plan 054, docs/02 §7.2: index 9 reads as two texture slots (index, 2-float
+                    // scale, 2-float offset) then one scalar — main texture, normal map, alpha cutoff
+                    // [P]. Property names are the Unity literals the named-shader form uses.
+                    var mainIdx = unchecked((int)r.ReadUInt32());
+                    var mainSo = ReadFloats(r, 4);
+                    var bumpIdx = unchecked((int)r.ReadUInt32());
+                    var bumpSo = ReadFloats(r, 4);
+                    var cutoff = ReadFloats(r, 1);
+                    material = new MaterialData(name, shaderName: null, new[]
+                    {
+                        new MaterialProperty("_MainTex", MaterialPropertyKind.Texture, mainSo, mainIdx),
+                        new MaterialProperty("_BumpMap", MaterialPropertyKind.Texture, bumpSo, bumpIdx),
+                        new MaterialProperty("_Cutoff", MaterialPropertyKind.Scalar, cutoff),
+                    }, (int)index);
+                    return true;
+                }
                 r.Skip(payload);
                 material = new MaterialData(name, shaderName: null, Array.Empty<MaterialProperty>(), (int)index);
             }
@@ -629,27 +654,57 @@ public static class MuMeshExtractor
         return true;
     }
 
-    private static bool TrySkipAnimation(MuBinaryReader r, out string? error)
+    private static bool TryReadAnimationData(MuBinaryReader r, out ModelAnimation? animation, out string? error)
     {
         error = null;
+        animation = null;
         var clipCount = r.ReadUInt32();
+        if (clipCount > 256)
+        {
+            error = $"implausible clipCount {clipCount}";
+            return false;
+        }
+        var clips = new List<AnimationClip>((int)clipCount);
         for (uint c = 0; c < clipCount; c++)
         {
-            _ = r.ReadString();
-            r.Skip(28);
+            var clipName = r.ReadString();
+            r.Skip(28); // 7 × uint32 clip metadata
             var curveCount = r.ReadUInt32();
+            if (curveCount > 100_000)
+            {
+                error = $"implausible curveCount {curveCount}";
+                return false;
+            }
+            var curves = new List<AnimationCurve>((int)curveCount);
             for (uint k = 0; k < curveCount; k++)
             {
-                _ = r.ReadString();
-                _ = r.ReadString();
-                r.Skip(12);
+                var targetPath = r.ReadString();
+                var property = r.ReadString();
+                r.Skip(12); // 3 × uint32
                 var keyCount = r.ReadUInt32();
-                r.Skip(checked((int)keyCount * 5 * 4));
+                if (keyCount > 1_000_000 || r.Remaining < (long)keyCount * 5 * 4)
+                {
+                    error = $"tag 2 keys truncated or implausible (keyCount {keyCount})";
+                    return false;
+                }
+                var keys = new List<AnimationKeyframe>((int)keyCount);
+                for (var ki = 0; ki < keyCount; ki++)
+                {
+                    var time = r.ReadSingle();
+                    var value = r.ReadSingle();
+                    var inSlope = r.ReadSingle();
+                    var outSlope = r.ReadSingle();
+                    var tangentMode = r.ReadUInt32();
+                    keys.Add(new AnimationKeyframe(time, value, inSlope, outSlope, tangentMode));
+                }
+                curves.Add(new AnimationCurve(targetPath ?? "", property ?? "", keys));
             }
+            clips.Add(new AnimationClip(clipName ?? "", curves));
         }
 
-        _ = r.ReadString();
-        r.Skip(5);
+        var defaultClipName = r.ReadString();
+        r.Skip(5); // trailer (docs/02 §8.10 correction)
+        animation = new ModelAnimation(clips, defaultClipName ?? "");
         return true;
     }
 

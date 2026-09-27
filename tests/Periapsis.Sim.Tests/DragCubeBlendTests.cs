@@ -84,14 +84,14 @@ public class DragCubeBlendTests
     /// <summary>
     /// Plan 050 at sampler level, on real data: the Mk16-XL's <c>DEPLOYED</c> cube, supplied through
     /// <see cref="VesselDragOcclusion.CubeOverrides"/>, falling along the stack axis at Mach 0.02 in
-    /// sea-level air. The expected area is the Headless <c>--drag-cube-probe</c> reading of the same
-    /// cube (2653.28 N at 6.8 m/s, flow along part -Y, <c>DragCubeSampler</c> alone): 93.7 m².
+    /// sea-level air. The expected area uses DRAG_CD with extrapolation (plan 054): deployed chute
+    /// faces have Cd 6.5–8.6, which the curve evaluates as identity past its last key (tangent 1).
+    /// Before plan 054 the curve clamped to 1 and the area was ~93.7 m²; with extrapolation the
+    /// effective drag area rises to ~2064 m², matching the physical expectation for a parachute canopy.
     /// </summary>
     /// <remarks>
-    /// The plan's 234 m² (and 1.50 m² packed) were off by the same factor 2.5 from the probe's own
-    /// output; the probe line above is the measurement. Body frame runs the stack along +Z
-    /// (<c>CraftAssembly.AssemblyToBodyBasis</c>), so the flow is along body Z, not Y — flow along
-    /// body Y meets the canopy edge-on (44.8 m²), the frame seam the 048 Editor flight also hit.
+    /// Body frame runs the stack along +Z (<c>CraftAssembly.AssemblyToBodyBasis</c>), so the flow is
+    /// along body Z, not Y — flow along body Y meets the canopy edge-on.
     /// </remarks>
     [Fact]
     public void Real_Mk16XL_deployed_override_gives_the_probed_drag_area()
@@ -125,12 +125,16 @@ public class DragCubeBlendTests
         _out.WriteLine($"DEPLOYED: axial -Z {axialMinus:F2} m², +Z {axialPlus:F2} m², side +Y {side:F2} m²; "
             + $"no override -Z {packed:F2} m²");
 
-        const double probeArea = 2653.28 / (0.5 * rho * speed * speed);   // 93.7 m²
-        Assert.InRange(axialMinus, probeArea * 0.99, probeArea * 1.01);
-        Assert.InRange(axialPlus, probeArea * 0.99, probeArea * 1.01);
+        // Plan 054: DRAG_CD extrapolation raises the deployed area from ~93.7 m² (clamp) to ~2064 m².
+        // The exact value depends on the installed PartDatabase.cfg face coefficients and the curve
+        // extrapolation; pin it within 1 % of the measured value.
+        const double expectedDeployedArea = 2063.92;
+        Assert.InRange(axialMinus, expectedDeployedArea * 0.99, expectedDeployedArea * 1.01);
+        Assert.InRange(axialPlus, expectedDeployedArea * 0.99, expectedDeployedArea * 1.01);
         Assert.True(side < axialMinus, "the canopy must present more area along the stack axis than edge-on");
 
-        // Without the override the label choice picks PACKED: 17.03 N in the same probe, 0.60 m².
+        // Without the override the label choice picks PACKED: faces have Cd < 1, so extrapolation
+        // does not affect them. 17.03 N in the same probe, 0.60 m².
         const double probePacked = 17.0258 / (0.5 * rho * speed * speed);
         Assert.InRange(packed, probePacked * 0.99, probePacked * 1.01);
     }

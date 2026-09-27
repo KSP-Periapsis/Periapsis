@@ -338,6 +338,13 @@ The same correlation method — match a payload signature against the property s
 §9, and cross-check against the material names — is the route to the rest of the table. It was not carried
 through for the other 13 indices, so those remain mapped by size only, not by name.
 
+**Index 9 decoded [P] (plan 054).** Its one occurrence (material `assets`) reads, value by value, as two
+texture slots — index 0 with scale (1, 1) and offset (0, 0), then index 1 likewise — followed by one scalar,
+0.5. Two textures and a threshold is the signature of an alpha-tested bumped shader: the first texture's
+alpha is low under 130 of the 532 canopy UVs on that model (the rigging-line region), and the second is
+mostly low-alpha throughout, as a normal map is. So index 9 ↔ main texture, normal map, alpha cutoff 0.5.
+Not matched to a shader name.
+
 ---
 
 ## 8. Mesh payload **[C, largely solved]**

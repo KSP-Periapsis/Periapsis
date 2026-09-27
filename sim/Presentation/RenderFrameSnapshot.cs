@@ -52,8 +52,10 @@ public readonly struct RenderPartSnapshot
         double wheelSpinAngleRadians = 0.0,
         double wheelCompressionMetres = 0.0,
         bool engineRunning = false,
-        bool hasStackChildBelow = false)
+        bool hasStackChildBelow = false,
+        Craft.ParachuteState? parachute = null)
     {
+        Parachute = parachute;
         PartName = partName;
         VesselBodyLocalPosition = vesselBodyLocalPosition;
         VesselBodyLocalRotation = vesselBodyLocalRotation;
@@ -97,6 +99,12 @@ public readonly struct RenderPartSnapshot
     /// fuel show exhaust, regardless of vessel-wide throttle.
     /// </summary>
     public bool EngineRunning { get; }
+
+    /// <summary>
+    /// This part's parachute state (plan 054), or null when the part has no chute or the vessel
+    /// carries no chute states. Drives the canopy presenter.
+    /// </summary>
+    public Craft.ParachuteState? Parachute { get; }
 }
 
 /// <summary>
@@ -116,8 +124,12 @@ public readonly struct RenderVesselSnapshot
         double aftClearanceMetres = 0.0,
         double gimbalPitchRadians = 0.0,
         double gimbalYawRadians = 0.0,
-        VesselForceSnapshot? forceSnapshot = null)
+        VesselForceSnapshot? forceSnapshot = null,
+        Float3? cameraLocalAirflow = null,
+        double airspeedMetresPerSecond = 0.0)
     {
+        CameraLocalAirflow = cameraLocalAirflow;
+        AirspeedMetresPerSecond = airspeedMetresPerSecond;
         Index = index;
         Name = name;
         CameraLocalPosition = cameraLocalPosition;
@@ -185,6 +197,15 @@ public readonly struct RenderVesselSnapshot
     /// or when the vessel is on rails. Frames are documented on the snapshot type itself.
     /// </summary>
     public VesselForceSnapshot? ForceSnapshot { get; }
+
+    /// <summary>
+    /// Unit direction the surface-relative air moves past the vessel (minus the surface-relative
+    /// velocity), camera-local (plan 054). Null when unknown. A deployed canopy trails along it.
+    /// </summary>
+    public Float3? CameraLocalAirflow { get; }
+
+    /// <summary>Surface-relative speed, m/s, that <see cref="CameraLocalAirflow"/> came from.</summary>
+    public double AirspeedMetresPerSecond { get; }
 }
 
 /// <summary>

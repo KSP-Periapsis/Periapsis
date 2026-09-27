@@ -127,6 +127,43 @@ public sealed class ParachuteData
     /// <summary>Total PARTs inspected that carry at least one <c>MODULE</c> node.</summary>
     public int TotalModuleParts => _totalModuleParts;
 
+    /// <summary>
+    /// Plan 054: the presentation keys of a part's <c>ModuleParachute</c> — which transforms are the
+    /// cap and canopy, and which model clips pose the canopy. False when the part has no such
+    /// module or the module names no canopy.
+    /// </summary>
+    public static bool TryParseVisual(PartDefinition part, out ParachuteVisualSpec spec)
+    {
+        Guard.ThrowIfNull(part);
+        spec = default;
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
+                continue;
+
+            string First(string key)
+            {
+                var v = node.GetValues(key);
+                return v.Count > 0 ? v[0].Trim() : string.Empty;
+            }
+
+            var canopy = First("canopyName");
+            if (canopy.Length == 0)
+                return false;
+            spec = new ParachuteVisualSpec(
+                CapName: First("capName"),
+                CanopyName: canopy,
+                SemiDeployedAnimation: First("semiDeployedAnimation"),
+                FullyDeployedAnimation: First("fullyDeployedAnimation"),
+                InvertCanopy: string.Equals(First("invertCanopy"), "true", StringComparison.OrdinalIgnoreCase));
+            return true;
+        }
+        return false;
+    }
+
     private readonly List<ParachuteEntry> _entries;
     private readonly int _totalModuleParts;
 
@@ -151,3 +188,16 @@ public readonly record struct ParachuteEntry(
     double SemiDeploymentSpeed,
     double DeploymentSpeed,
     double AutoCutSpeed);
+
+/// <summary>Presentation keys of one <c>ModuleParachute</c> (plan 054). Names are byte-matched transform/clip names.</summary>
+/// <param name="CapName">Transform hidden once the chute opens (may be empty).</param>
+/// <param name="CanopyName">Transform the deploy clips scale.</param>
+/// <param name="SemiDeployedAnimation">Clip posing the semi-deployed canopy.</param>
+/// <param name="FullyDeployedAnimation">Clip posing the fully deployed canopy.</param>
+/// <param name="InvertCanopy">The shipped flag; its meaning is not established (plan 054, [H]).</param>
+public readonly record struct ParachuteVisualSpec(
+    string CapName,
+    string CanopyName,
+    string SemiDeployedAnimation,
+    string FullyDeployedAnimation,
+    bool InvertCanopy);

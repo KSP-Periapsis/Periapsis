@@ -289,7 +289,8 @@ public sealed class ModelExtract
         IReadOnlyList<string> textureRefs,
         float[]? rootScale = null,
         float[]? rootRotation = null,
-        ObjectNode? rootObject = null)
+        ObjectNode? rootObject = null,
+        IReadOnlyList<ModelAnimation>? animations = null)
     {
         ModelName = modelName;
         Version = version;
@@ -299,6 +300,7 @@ public sealed class ModelExtract
         RootScale = rootScale;
         RootRotation = rootRotation;
         RootObject = rootObject;
+        Animations = animations ?? Array.Empty<ModelAnimation>();
     }
 
     public string? ModelName { get; }
@@ -325,6 +327,11 @@ public sealed class ModelExtract
     /// Null for legacy extracts. Use this to build the proper Unity hierarchy with per-object transforms.
     /// </summary>
     public ObjectNode? RootObject { get; }
+
+    /// <summary>
+    /// Decoded tag-2 animation clips (plan 054). Empty when the file has no animations.
+    /// </summary>
+    public IReadOnlyList<ModelAnimation> Animations { get; }
 
     public int TotalVertices => Meshes.Sum(m => m.VertexCount);
     public int TotalIndices => Meshes.Sum(m => m.IndexCount);

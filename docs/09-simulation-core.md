@@ -307,6 +307,18 @@ form remains part of the general curve syntax (`01` §6, needed elsewhere, e.g. 
 temperature curve read from `CelestialBody`'s `AnimationCurve`, `16` §3), but nothing in
 `Physics.cfg` itself exercises it. Curve evaluation rules otherwise still follow `01` §6.
 
+**`DRAG_CD` extrapolation `[H]` (plan 054).** The curve's last key is `(1, 1, inTangent=1,
+outTangent=1)`. Deployed chute faces have coefficients 6.5–8.6 (26 of 787 install cubes have a
+face Cd > 1). Clamping past the last key reads all of them as Cd 1, losing ~7.5× of drag and
+producing a ~20 m/s landing instead of the reference 5.2 m/s. With extrapolation the measured
+descent is 6.52 m/s (`DescentRateTests`); the remaining ~1.57× drag gap is open (`known-bugs.md`). Extending linearly along the last
+key's out-tangent (slope 1) makes the curve read as identity past Cd 1: a face with coefficient
+6.5 evaluates to 6.5. The clamp is **refuted** by the 5.2 m/s reference descent rate.
+Extrapolation is opt-in on `HermiteCurve.Evaluate(time, extrapolate: true)` and applies past the
+**last** key only; below the first key the curve still clamps (no evidence for the low end). Only
+`DRAG_CD` uses it. Every other curve keeps the clamp — nothing else has evidence for a change. The 048 ascent
+reference (Mach ~1, within 5%) is unaffected because its parts have no face Cd > 1.
+
 #### 1.4.3 Lifting-surface curve sets **[C]**
 
 Under `LIFTING_SURFACE_CURVES`, four named sets appear:

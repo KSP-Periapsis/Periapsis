@@ -54,4 +54,46 @@ public class ParachuteDataTests
         Assert.Equal(0.12, large.DeploymentSpeed, 9);
         Assert.Equal(0.5, large.AutoCutSpeed, 9);
     }
+    /// <summary>
+    /// Plan 054: every stock chute names a canopy, and each named clip and transform exists in its
+    /// model. Denominator: parts carrying <c>ModuleParachute</c>.
+    /// </summary>
+    [Fact]
+    public void Corpus_every_chute_visual_spec_resolves_in_its_model()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
+        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+
+        int withModule = 0, resolved = 0;
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.SourceNode.Nodes.Any(n => n.Name == ParachuteData.ModuleNodeName
+                    && n.GetValues("name") is { Count: > 0 } names && names[0] == ParachuteData.ModuleName))
+                continue;
+            withModule++;
+            Assert.True(ParachuteData.TryParseVisual(part, out var spec), part.JoinKey);
+
+            // The cfg whose part name matches sits beside its model.mu.
+            var cfg = System.IO.Directory.GetFiles(partsPath, "*.cfg", System.IO.SearchOption.AllDirectories)
+                .First(f => System.Text.RegularExpressions.Regex.IsMatch(System.IO.File.ReadAllText(f),
+                    @"^\s*name\s*=\s*" + System.Text.RegularExpressions.Regex.Escape(part.Name) + @"\s*$",
+                    System.Text.RegularExpressions.RegexOptions.Multiline));
+            var dir = System.IO.Path.GetDirectoryName(cfg)!;
+            var model = Periapsis.Data.Model.MuMeshExtractor.ExtractFile(System.IO.Path.Combine(dir, "model.mu"));
+            var nodeNames = new System.Collections.Generic.HashSet<string>();
+            void Walk(Periapsis.Data.Model.ObjectNode n) { nodeNames.Add(n.Name); foreach (var c in n.Children) Walk(c); }
+            Walk(model.RootObject!);
+            var clips = model.Animations.SelectMany(a => a.Clips).Select(c => c.Name).ToHashSet();
+
+            var ok = nodeNames.Contains(spec.CanopyName) && nodeNames.Contains(spec.CapName)
+                && clips.Contains(spec.SemiDeployedAnimation) && clips.Contains(spec.FullyDeployedAnimation);
+            _out.WriteLine($"  {part.JoinKey}: cap={spec.CapName} canopy={spec.CanopyName} semi={spec.SemiDeployedAnimation} "
+                + $"full={spec.FullyDeployedAnimation} invert={spec.InvertCanopy} resolved={ok}");
+            if (ok) resolved++;
+        }
+        _out.WriteLine($"visual spec resolved: {resolved} of {withModule}");
+        Assert.Equal(withModule, resolved);
+    }
 }

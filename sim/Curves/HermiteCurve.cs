@@ -86,13 +86,28 @@ public sealed class HermiteCurve
     public IReadOnlyList<Keyframe> Keyframes => _keyframes;
 
     /// <summary>Evaluates the curve at <paramref name="time"/>, clamping outside the keyframe range.</summary>
-    public double Evaluate(double time)
+    public double Evaluate(double time) => Evaluate(time, extrapolate: false);
+
+    /// <summary>
+    /// Evaluates the curve at <paramref name="time"/>. When <paramref name="extrapolate"/> is true,
+    /// extends linearly along the last keyframe's out-tangent past the last key instead of clamping.
+    /// Below the first key it still clamps: only the high end has evidence (plan 054).
+    /// Used by <c>DRAG_CD</c> (plan 054): the last key is (1, 1) with tangent 1, so extrapolation
+    /// makes the curve read as identity for coefficients above 1 — matching the physical expectation
+    /// that a parachute face with Cd 6.5 should evaluate to ~6.5, not clamp to 1.
+    /// </summary>
+    public double Evaluate(double time, bool extrapolate)
     {
         var n = _keyframes.Count;
         if (time <= _keyframes[0].Time)
             return _keyframes[0].Value;
         if (time >= _keyframes[n - 1].Time)
-            return _keyframes[n - 1].Value;
+        {
+            if (!extrapolate || n == 1)
+                return _keyframes[n - 1].Value;
+            // Linear extrapolation along the last keyframe's out-tangent.
+            return _keyframes[n - 1].Value + _effectiveOutTangent[n - 1] * (time - _keyframes[n - 1].Time);
+        }
 
         // Find the segment [i, i+1] such that keyframes[i].Time <= time <= keyframes[i+1].Time.
         var lo = 0;

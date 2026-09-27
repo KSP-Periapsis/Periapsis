@@ -65,11 +65,42 @@ namespace Periapsis.UnityIntegration
                     mat.color = new Color(1, 1, 1, 0); // Transparent white
                 }
 
+                ApplyAlphaCutout(mat, data);
+
                 mat.name = data.Name ?? $"Material_{i}";
                 result[i] = mat;
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Plan 054: alpha-tested materials (named <c>KSP/Alpha/Cutoff*</c> shaders, and old-format
+        /// shader index 9, docs/02 §7.2) render in Standard's cutout mode at the file's own
+        /// <c>_Cutoff</c> (0.5 when absent). Everything else stays opaque, as before.
+        /// </summary>
+        private static void ApplyAlphaCutout(Material mat, MaterialData data)
+        {
+            var named = data.ShaderName != null
+                && data.ShaderName.StartsWith("KSP/Alpha/Cutoff", System.StringComparison.Ordinal);
+            if (!named && data.ShaderIndex != 9)
+                return;
+
+            var cutoff = 0.5f;
+            foreach (var p in data.Properties)
+                if (p.Name == "_Cutoff" && p.Floats != null && p.Floats.Length > 0)
+                    cutoff = p.Floats[0];
+
+            mat.SetFloat("_Mode", 1f);
+            mat.SetOverrideTag("RenderType", "TransparentCutout");
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+            mat.SetInt("_ZWrite", 1);
+            mat.EnableKeyword("_ALPHATEST_ON");
+            mat.DisableKeyword("_ALPHABLEND_ON");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            mat.SetFloat("_Cutoff", cutoff);
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
         }
     }
 }

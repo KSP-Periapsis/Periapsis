@@ -82,21 +82,96 @@ stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fai
 (`PACKED` / `SEMIDEPLOYED` / `DEPLOYED`, blended across transitions) through
 `VesselDragOcclusion.CubeOverrides`. Everything else in the 89 is still open.
 
-### Chute landing speed may be too high — [open question, 050]
+### Chute canopy texture wrong on four chutes — [open, reported 2026-09-27 after plan 054]
 
-With the shipped cubes read as they are for every other part, a Mk1 pod + Mk16-XL (1.1 t) lands at
-14.0 m/s (Headless reproduction; `DEPLOYED` drag area 93.7 m², see `docs/09` §1.4.4b). Plan 050
-expected ~8 m/s, but only from an arithmetic slip, not from a reference. If a stock descent-rate
-reading for the same craft is lower, the gap is a drag scale in the cube path at low Mach (the 048
-ascent, at Mach ~1, matched its reference within 5 %), not a chute bug.
+The Mk16 (`parachuteSingle`) canopy looks right. The Mk25, Mk16-XL, Mk2-R and Mk12-R canopies draw
+with the wrong texture; their alpha cutout works. These four models are the ones with **two
+materials** (`chute`/`casing` plus `canopy`) and `MainTexIndex` null on both (old-format shader index
+1, payload skipped), so `MaterialBuilder` binds the first texture to every material. The canopy
+material probably needs the other texture. Next step: decode index 1's 20-byte payload (likely one
+texture slot + one value, docs/02 §7.2) and bind by it; dump candidates and ask if unclear.
 
-### Chute canopy not drawn — [deferred, 050] — **next plan after 052 (user priority, 2026-09-26)**
+### Mk2-R chute will not surface-attach to a pod — [open, reported 2026-09-27]
+
+In the editor the Mk2-R (`parachuteRadial`) cannot be surface-attached to a command pod: surface
+mount onto the pod looks broken. Not yet investigated (pod surface-attach rules or collider vs chute
+`attachRules`).
+
+### Radial chutes attach inside-out and turn the wrong way on round tanks — [open, reported 2026-09-27]
+
+Surface-attaching a radial chute to a tank puts it on with its outside facing in, and dragging it
+around the tank's curve rotates it the wrong way. Looks like the surface-attach normal or the part's
+`srfAttach` node direction has its sign flipped in the editor's placement math.
+
+### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
+
+User reference from the original: Mk1 pod + one Mk16 lands at **5.2 m/s**. Before plan 054 we
+landed at ~20 m/s. Plan 054 made `DRAG_CD` extrapolate past its last key (tangent 1, so identity for
+Cd > 1) instead of clamping; below the first key it still clamps. `DescentRateTests` now measures
+**6.52 m/s at sea level, 25.3 % above the reference** (pinned within 1 %). The plan closes this item
+only within 10 %, so it stays open.
+
+**In flight (user, 2026-09-27):** pod + one Mk16 lands at **7.2 m/s surface speed**, against 6.52 m/s
+in `DescentRateTests` and 5.2 m/s in the original. Readings at KSC, ~100 m above ground/sea level, in
+a stable descent with no swinging, so attitude and altitude are ruled out. The flight atmosphere
+gives 1.2129 kg/m³ at 100 m (1.2250 at 0 m), only 1 % below the test's fixed value, worth ~0.5 %
+in speed, so density is ruled out too. The test-to-flight gap (a further ~1.22x drag) is therefore in
+the flight drag path itself. Lead: the test passes **empty occlusion maps**, while flight occludes
+the stacked pod and chute against each other. Also check that the chute's cube is fully `DEPLOYED`
+(not mid-blend) at the reading. Rebuild the instrument on the real flight step, then chase the
+original 5.2 m/s.
+
+**Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Ranked candidates:
+1. **Face/axis mapping (`docs/09` Q5a) — lead.** Sampled exactly as flight samples it (body-frame
+   parts, identity orientation), the pod + deployed Mk16 at terminal speed gives **8,771 N along the
+   stack axis and 11,874 N / 11,868 N sideways**. A canopy should present its largest area to axial
+   flow, so this is backwards. If the axial reading took the sideways value, drag would rise ~1.35x
+   and the descent would land near 5.6 m/s. Not patched: it touches every part's drag, including
+   the 048 ascent reference.
+2. Low-Mach `DRAG_MULTIPLIER` 0.5.
+3. Leeward face handling.
+4. The altitude of the reference reading.
+
+**Every cube with a face Cd > 1** (26 of 787). Drag area in m², max / min over the six axis flows,
+Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054:
+
+| Cube | Before | After |
+|---|---|---|
+| `parachuteSingle` DEPLOYED | 60.8 / 44.6 | 456.1 / 336.6 |
+| `parachuteSingle` SEMIDEPLOYED | 0.57 / 0.44 | 0.57 / 0.52 |
+| `parachuteLarge` DEPLOYED | 93.7 / 44.8 | 2063.9 / 606.4 |
+| `parachuteRadial` DEPLOYED | 26.3 / 12.7 | 1342.1 / 399.1 |
+| `parachuteDrogue` DEPLOYED | 10.0 / 5.2 | 30.8 / 9.9 |
+| `radialDrogue` DEPLOYED | 6.56 / 3.16 | 46.3 / 13.8 |
+| `radialDrogue` SEMIDEPLOYED | 0.82 / 0.55 | 1.30 / 0.65 |
+| `GearLarge` Deployed | 3.96 / 1.55 | 6.92 / 1.77 |
+| `GearMedium` Deployed | 2.50 / 1.18 | 4.33 / 1.34 |
+| `GearSmall` Deployed | 1.04 / 0.52 | 1.82 / 0.58 |
+| `SmallGearBay` Deployed | 0.51 / 0.19 | 0.90 / 0.22 |
+| `kv1Pod`–`kv3Pod` Default | 2.19 / 2.02 | 2.28 / 2.11 |
+| Asteroid/comet TypeD → TypeI (12 cubes) | 3.76 → 48.4 | 5.06 → 836 |
+
+The asteroid/comet shapes change most outside the chutes (TypeI: 17x). No reference exists for
+them; that is expected from the reading, not verified.
+
+### Chute canopy not drawn — [plan 054 built; open until the user confirms in flight]
 
 The sim deploys chutes; Unity draws the part's packed model throughout. No canopy mesh or animation.
 The user wants it soon: the canopy is information, not decoration. It is how the player sees that the
 chute is out and working (semi-deployed vs fully deployed vs cut).
 
-Plan 053 scope:
+**Plan 054:** `ChuteCanopyPresenter` hides the cap and shows the canopy from semi-deploy until cut,
+scales it with the model's own `semiDeploy*`/`fullyDeploy*` clips sampled at `DeployFraction`, and
+turns it to trail along the surface-relative airflow (canopy local +Z, from the chute dump: the axis
+the clips stretch). Open points: the airflow sign and `invertCanopy` (unapplied, meaning unknown)
+are unconfirmed until seen in flight.
+
+**Rigging lines drew solid (user, 2026-09-27):** every part material was built opaque. The Mk1's
+material is old-format shader index 9, now decoded as main texture + normal map + cutoff 0.5
+(`docs/02` §7.2) and rendered alpha-tested. Named `KSP/Alpha/Cutoff*` materials (23 refs) take the
+same path. The other four chutes' canopy textures carry no alpha under their UVs, so they stay opaque.
+
+Scope (moved to plan 054 when 053 became mass units):
 - identify the canopy transform and the deploy animation clips in the chute `.mu` files, by dumping
   the candidates and asking the user, not by inference (memory: dump assets for visual ID);
 - drive visibility and scale/animation from `ParachuteState` (phase + `DeployFraction`) already on

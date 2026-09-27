@@ -101,4 +101,73 @@ public class HermiteCurveTests
         Assert.Equal(42.0, curve.Evaluate(5));
         Assert.Equal(42.0, curve.Evaluate(10));
     }
+
+    // --- Extrapolation mode (plan 054) ---------------------------------------------------
+    //
+    // DRAG_CD's last key is (1, 1, inTangent=1, outTangent=1). With extrapolation, evaluating
+    // at coefficient 6.5 should give ~6.5 (identity), not clamp to 1.
+    //
+    // Fixture: K0(t=0.05, v=0.0025), K1(t=0.4, v=0.15), K2(t=0.9, v=0.89), K3(t=1, v=1, outTangent=1)
+    // Past K3 with tangent 1: value(1+x) = 1 + 1·x = 1 + x, i.e. identity for x > 0.
+
+    private static readonly HermiteCurve DragCdLike = new(new[]
+    {
+        Keyframe.Explicit(0.05, 0.0025, 0, 0),
+        Keyframe.Explicit(0.4, 0.15, 0, 0),
+        Keyframe.Explicit(0.9, 0.89, 0, 0),
+        Keyframe.Explicit(1.0, 1.0, 1, 1),
+    });
+
+    [Fact]
+    public void Extrapolate_past_last_key_follows_out_tangent()
+    {
+        // At t=6.5 (past last key t=1, tangent=1): value = 1 + 1*(6.5-1) = 6.5
+        Assert.Equal(6.5, DragCdLike.Evaluate(6.5, extrapolate: true), precision: 9);
+        Assert.Equal(8.6, DragCdLike.Evaluate(8.6, extrapolate: true), precision: 9);
+    }
+
+    [Fact]
+    public void Extrapolate_before_first_key_still_clamps()
+    {
+        // Only the high end extrapolates; below the first key the value clamps.
+        Assert.Equal(0.0025, DragCdLike.Evaluate(-1.0, extrapolate: true), precision: 9);
+    }
+
+    [Fact]
+    public void Extrapolate_false_still_clamps_to_boundary()
+    {
+        // Default behaviour unchanged: clamp.
+        Assert.Equal(1.0, DragCdLike.Evaluate(6.5));
+        Assert.Equal(0.0025, DragCdLike.Evaluate(-1.0));
+    }
+
+    [Fact]
+    public void Extrapolate_inside_range_matches_normal_evaluate()
+    {
+        // Inside the key range, extrapolation mode makes no difference.
+        Assert.Equal(DragCdLike.Evaluate(0.5), DragCdLike.Evaluate(0.5, extrapolate: true), precision: 12);
+        Assert.Equal(DragCdLike.Evaluate(0.05), DragCdLike.Evaluate(0.05, extrapolate: true), precision: 12);
+        Assert.Equal(DragCdLike.Evaluate(1.0), DragCdLike.Evaluate(1.0, extrapolate: true), precision: 12);
+    }
+
+    [Fact]
+    public void Extrapolate_single_keyframe_returns_constant()
+    {
+        var curve = new HermiteCurve(new[] { Keyframe.Explicit(5, 42, 1, 1) });
+        // Single keyframe: no tangent to extrapolate along, stays constant.
+        Assert.Equal(42.0, curve.Evaluate(-10, extrapolate: true));
+        Assert.Equal(42.0, curve.Evaluate(10, extrapolate: true));
+    }
+
+    [Fact]
+    public void Extrapolate_ignores_nonzero_in_tangent_at_first_key()
+    {
+        // First key has inTangent=2, but the low end clamps regardless.
+        var curve = new HermiteCurve(new[]
+        {
+            Keyframe.Explicit(0, 10, 2, 0),
+            Keyframe.Explicit(1, 5, 0, 0),
+        });
+        Assert.Equal(10.0, curve.Evaluate(-3, extrapolate: true), precision: 9);
+    }
 }
