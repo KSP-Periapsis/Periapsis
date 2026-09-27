@@ -281,4 +281,69 @@ public class FlightPersistenceTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Resume_of_a_craft_saved_on_the_pad_is_back_on_the_pad_deck()
+    {
+        // 056: a quicksave on the pad came back 50 m up with no space centre. The resume reset
+        // SpawnedOnPad, so the pad deck (and the host's site build, which keys off it) was gone.
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+
+        var dataDir = Path.Combine(root, "KSP_x64_Data");
+        var gameData = Path.Combine(root, "GameData");
+        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
+        var dragCubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
+
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-persist-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "engine.craft");
+        File.WriteAllText(craftPath, EngineCraftText);
+        try
+        {
+            DemoFreePlaySession NewSession(bool onPad) => DemoFreePlaySession.Create(
+                bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"),
+                bodiesConfigText: bodiesText,
+                spawnOnPad: onPad,
+                externalCraftPath: craftPath,
+                externalPartCatalogue: catalogue,
+                externalResourceDensities: densities,
+                physicsConfig: physics,
+                dragCubes: dragCubes);
+
+            var onPad = NewSession(onPad: true);
+            onPad.SetControls(onPad.CurrentControls with { Throttle = 0 });
+            for (var i = 0; i < 50; i++)
+                onPad.Step(0.02);
+            Assert.True(onPad.IsLanded);
+            Assert.True(onPad.TryGetPrimaryAltitudes(out _, out var savedAltitude));
+            onPad.PrepareWorldForSave();
+            var saveText = onPad.World.ToFlightSaveText();
+
+            var resumed = NewSession(onPad: false);
+            var loaded = SimWorld.FromFlightSave(
+                saveText, resumed.World.Bodies, resumed.World.BodyPositions, resumed.World.BodyVelocities);
+            while (resumed.World.Vessels.Count > 0)
+                resumed.World.RemoveVessel(resumed.World.Vessels.Count - 1);
+            foreach (var v in loaded.Vessels)
+                resumed.World.AddVessel(v);
+            resumed.World.SetUniversalTime(loaded.UniversalTime);
+            resumed.ApplyLoadedVesselState();
+
+            Assert.True(resumed.SpawnedOnPad, "a craft loaded inside the pad footprint is on the pad");
+            for (var i = 0; i < 100; i++)
+                resumed.Step(0.02);
+            Assert.True(resumed.TryGetPrimaryAltitudes(out _, out var resumedAltitude));
+            _out.WriteLine($"altitude saved {savedAltitude:F2} m, after 2 s resumed {resumedAltitude:F2} m, landed={resumed.IsLanded}");
+            Assert.True(resumed.IsLanded);
+            Assert.True(System.Math.Abs(resumedAltitude - savedAltitude) < 0.5);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

@@ -30,6 +30,11 @@ namespace Periapsis.UnityIntegration
         private Button _exitToMenuButton;
         private Button _exitGameButton;
 
+        // Debug section (plan 056)
+        private GameObject _debugGroup;
+        private Button _spawnDockingPairButton;
+        private Button _toggleComMarkersButton;
+
         // Quit confirmation panel
         private GameObject _quitConfirmPanel;
         // 0 = none, 1 = exit to menu, 2 = exit game
@@ -129,6 +134,21 @@ namespace Periapsis.UnityIntegration
             _saveGameButton = CreateButton(layout.transform, "SaveGameButton", "Save Game");
             _saveGameButton.onClick.AddListener(OnSaveGame);
 
+            // Debug section (plan 056): developer fixtures moved off F-keys into the Esc menu.
+            _debugGroup = new GameObject("DebugGroup");
+            _debugGroup.transform.SetParent(layout.transform, false);
+            var debugLayout = _debugGroup.AddComponent<VerticalLayoutGroup>();
+            debugLayout.padding = new RectOffset(0, 0, 4, 4);
+            debugLayout.spacing = 4;
+            debugLayout.childForceExpandWidth = true;
+            debugLayout.childForceExpandHeight = false;
+
+            CreateText(debugLayout.transform, "DebugLabel", "Debug", 14, FontStyles.Bold);
+            _spawnDockingPairButton = CreateButton(debugLayout.transform, "SpawnDockingPairButton", "Spawn docking pair");
+            _spawnDockingPairButton.onClick.AddListener(OnSpawnDockingPair);
+            _toggleComMarkersButton = CreateButton(debugLayout.transform, "ToggleComMarkersButton", "Toggle CoM markers");
+            _toggleComMarkersButton.onClick.AddListener(OnToggleComMarkers);
+
             // Scene exits
             _exitToMenuButton = CreateButton(layout.transform, "ExitToMenuButton", "Exit to Main Menu");
             _exitToMenuButton.onClick.AddListener(OnExitToMainMenu);
@@ -170,6 +190,9 @@ namespace Periapsis.UnityIntegration
                 _saveGameButton.gameObject.SetActive(hasWorld);
                 _saveGameButton.interactable = hasWorld;
             }
+            // Debug section: flight only (plan 056).
+            if (_debugGroup != null)
+                _debugGroup.SetActive(inFlight);
             // Exit buttons are always visible — the player must never be trapped
             // in a scene with no way out, regardless of world mode.
             if (_exitToMenuButton != null)
@@ -221,67 +244,37 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            try
+            var slot = WorldState.ActiveSaveSlot;
+            if (slot == null)
             {
-                var session = host.Session;
-                if (session == null)
-                {
-                    Debug.LogError("[Periapsis] Session not available for saving.");
-                    return;
-                }
-
-                var world = session.World;
-                if (world == null)
-                {
-                    Debug.LogError("[Periapsis] World not available for saving.");
-                    return;
-                }
-
-                // Auto-create a slot when the player reached flight without going through the
-                // start menu (e.g. editor handoff or playing the scene directly in the Editor).
-                var slot = WorldState.ActiveSaveSlot;
-                if (slot == null)
-                {
-                    Debug.Log("[Periapsis] No active save slot — creating default.");
-                    slot = GameSaveService.CreateSlot(
-                        "Quick Save",
-                        world.UniversalTime,
-                        world.Vessels.Count,
-                        WorldState.CurrentMode.ToString());
-                    WorldState.ActiveSaveSlot = slot;
-                }
-
-                // Live flight state (orbit, attitude, throttle, manoeuvre plan) lives on the session;
-                // put it on the vessel record so it is saved (051).
-                session.PrepareWorldForSave();
-                var saveText = world.ToFlightSaveText();
-                GameSaveService.WritePersistentSave(slot, saveText);
-
-                // The camera pose goes beside the save, so a resume frames the craft as it was (051).
-                var solarCam = host.GetComponent<SolarSystemCamera>();
-                if (solarCam != null)
-                {
-                    GameSaveService.WriteCameraState(slot, new GameSaveService.CameraState
-                    {
-                        OrbitMetres = solarCam.orbitMetres,
-                        Pitch = solarCam.pitch,
-                        Yaw = solarCam.yaw,
-                    });
-                }
-
-                var meta = new Periapsis.Sim.Save.GameSave(
-                    slot.DisplayName,
-                    world.UniversalTime,
-                    world.Vessels.Count,
+                Debug.Log("[Periapsis] No active save slot — creating default.");
+                slot = GameSaveService.CreateSlot(
+                    "Flight save",
+                    host.Session?.World?.UniversalTime ?? 0,
+                    host.Session?.World?.Vessels?.Count ?? 0,
                     WorldState.CurrentMode.ToString());
-                GameSaveService.UpdateSlotMetadata(slot, meta);
+                WorldState.ActiveSaveSlot = slot;
+            }
 
+            var error = GameSaveService.SaveToSlot(slot, host);
+            if (error != null)
+                Debug.LogError($"[Periapsis] OnSaveGame error: {error}");
+            else
                 Debug.Log($"[Periapsis] Game saved to slot '{slot.DisplayName}'");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError($"[Periapsis] OnSaveGame error: {ex.Message}\n{ex.StackTrace}");
-            }
+        }
+
+        private void OnSpawnDockingPair()
+        {
+            var host = FindFirstObjectByType<DemoFreePlayHost>();
+            if (host != null)
+                host.SpawnOrbitalDockingPair();
+        }
+
+        private void OnToggleComMarkers()
+        {
+            var renderer = FindFirstObjectByType<PartVesselRenderer>();
+            if (renderer != null)
+                renderer.ToggleDebugMarkers();
         }
 
         private void OnExitToMainMenu()

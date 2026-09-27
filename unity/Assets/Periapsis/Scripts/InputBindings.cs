@@ -328,7 +328,8 @@ namespace Periapsis.UnityIntegration
             public static Key WarpSlower => GetKey("flight.warp_slower");
             public static Key WarpReset => GetKey("flight.warp_reset");
             public static Key WarpResetAlt => GetKey("flight.warp_reset_alt");
-            public static Key DevSpawnDockingPair => GetKey("flight.dev_spawn_docking_pair");
+            public static Key Quicksave => GetKey("flight.quicksave");
+            public static Key Quickload => GetKey("flight.quickload");
             public static Key DevToggleCsvLog => GetKey("flight.dev_toggle_csv_log");
             public static Key DevDumpTorque => GetKey("flight.dev_dump_torque");
             public static Key DevInfinitePropellant => GetKey("flight.dev_infinite_propellant");
@@ -404,7 +405,6 @@ namespace Periapsis.UnityIntegration
         {
             public static Key ToggleFairings => GetKey("debug.toggle_fairings");
             public static Key ToggleShrouds => GetKey("debug.toggle_shrouds");
-            public static Key ToggleComMarkers => GetKey("debug.toggle_com_markers");
             public static Key ToggleForceOverlay => GetKey("debug.toggle_force_overlay");
             public static Key LoadRandomPart => GetKey("debug.load_random_part");
         }

@@ -76,7 +76,8 @@ public sealed class InputActionDefinition
 /// Defaults were read out of the source at the call sites, not copied from the previous draft of plan
 /// 032d — that draft was wrong in nine places, including labelling <c>F5</c> "quickload" when
 /// <c>DemoFreePlayHost.cs:548</c> binds it to <c>SpawnOrbitalDockingPair()</c>, a developer fixture.
-/// There is no quicksave or quickload key anywhere in this codebase.
+/// Plan 056 replaced that fixture binding with <c>flight.quicksave</c> on F5 and added
+/// <c>flight.quickload</c> on F9.
 /// </para>
 /// <para>
 /// Direction words in the display names follow the sign convention stated in the source itself
@@ -197,7 +198,8 @@ public static class InputActionCatalog
         list.Add(Action("flight.warp_slower", "Warp slower", "Comma"));
         list.Add(Action("flight.warp_reset", "Warp reset to 1x", "Slash"));
         list.Add(Action("flight.warp_reset_alt", "Warp reset (numpad)", "NumpadDivide"));
-        list.Add(Dev("flight.dev_spawn_docking_pair", "Spawn orbital docking pair", "F5"));
+        list.Add(Action("flight.quicksave", "Quicksave", "F5"));
+        list.Add(Action("flight.quickload", "Quickload", "F9"));
         list.Add(Dev("flight.dev_toggle_csv_log", "Toggle flight-data CSV log", "F6"));
         list.Add(Dev("flight.dev_dump_torque", "Dump torque balance to console", "F7"));
         list.Add(Dev("flight.dev_infinite_propellant", "Infinite propellant (cheat)", "F8"));
@@ -251,7 +253,6 @@ public static class InputActionCatalog
         // ---- Debug and viewer toggles ----
         list.Add(Action("debug.toggle_fairings", "Toggle fairings", "F"));
         list.Add(Action("debug.toggle_shrouds", "Toggle shrouds", "G"));
-        list.Add(Action("debug.toggle_com_markers", "Toggle CoM/CoT markers", "F9"));
         list.Add(Action("debug.toggle_force_overlay", "Toggle force-vector overlay", "F10"));
         list.Add(Action("debug.load_random_part", "Load random part", "N"));
 

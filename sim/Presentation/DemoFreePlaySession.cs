@@ -894,6 +894,7 @@ public sealed class DemoFreePlaySession
         // in physics), the saved attitude with no spin, and the saved throttle.
         var attitude = vessel.Attitude ?? EffectiveAttitude;
         var attitudeState = new AttitudeState(attitude, Vec3.Zero);
+        var onPad = false;
         if (vessel.OnRails)
         {
             _flight = FlightSession.FromRails(vessel.Vessel);
@@ -905,10 +906,14 @@ public sealed class DemoFreePlaySession
             var phys = PhysicsState.FromRails(vessel.Vessel, body.Mu, mass);
             _flight = FlightSession.FromPhysics(phys, _flight?.Policy, vessel.Vessel.Name)
                 .WithAttitude(attitudeState);
+            // A craft saved standing on (or just above) the pad comes back on the pad (056): the
+            // deck is what holds it, and the host builds the space centre only for a pad craft.
+            // Resetting this unconditionally left a pad quicksave with no deck and no site.
+            onPad = IsInPadFootprint(phys);
         }
         _attitude = attitudeState;
         _controls = new FlightControls(vessel.Throttle ?? 0, attitude);
-        SpawnedOnPad = false;
+        SpawnedOnPad = onPad;
         _standingOnPadDeck = false;
         IsLanded = false;
 

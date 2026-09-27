@@ -164,10 +164,9 @@ namespace Periapsis.UnityIntegration
         private readonly HashSet<int> _cotAvailable = new HashSet<int>();
 
         /// <summary>
-        /// Shared visibility flag for every vessel's CoM/CoT markers, toggled by the
-        /// <c>debug.toggle_com_markers</c> binding (<see cref="UpdateDebugMarkerToggle"/> — F9 by
-        /// default, player-remappable since plan 032d). Defaults to hidden — a debug overlay should
-        /// not be on by default.
+        /// Shared visibility flag for every vessel's CoM/CoT markers, toggled by
+        /// <see cref="ToggleDebugMarkers"/> from the Debug section of the Esc menu (plan 056).
+        /// Defaults to hidden — a debug overlay should not be on by default.
         /// </summary>
         private bool _debugMarkersVisible;
 
@@ -209,23 +208,15 @@ namespace Periapsis.UnityIntegration
             var frame = _host.LastFrame;
             if (frame == null) return;
 
-            UpdateDebugMarkerToggle();
             UpdateVessels(frame);
         }
 
         /// <summary>
-        /// Block 8: the <c>debug.toggle_com_markers</c> binding (F9 by default, remappable since plan
-        /// 032d) toggles both marker kinds' visibility together, across every vessel. This was once
-        /// <c>L</c>, which plan 023c reassigned to translate-right. Edge-triggered, matching the
-        /// <c>wasPressedThisFrame</c> pattern already used in
-        /// <c>DemoFreePlayHost.ApplyFlightInput</c>/<c>HandleWarpKeys</c>.
+        /// Toggle CoM/CoT marker visibility across every vessel. Called from the Debug section
+        /// of the Esc menu (plan 056). Previously polled the F9 key directly.
         /// </summary>
-        private void UpdateDebugMarkerToggle()
+        public void ToggleDebugMarkers()
         {
-            var keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard[InputBindings.DebugToggles.ToggleComMarkers].wasPressedThisFrame)
-                return;
-
             _debugMarkersVisible = !_debugMarkersVisible;
             foreach (var kv in _comMarkers)
             {

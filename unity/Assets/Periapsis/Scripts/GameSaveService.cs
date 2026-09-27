@@ -32,6 +32,12 @@ namespace Periapsis.UnityIntegration
         private const string MetaFileName = "meta.json";
         private const string PersistentSaveFileName = "persistent.sfs";
 
+        /// <summary>Fixed slug for the quicksave slot (F5). Never suffixed.</summary>
+        private const string QuicksaveSlug = "quicksave";
+
+        /// <summary>Display name shown in the load list for the quicksave slot.</summary>
+        public const string QuicksaveDisplayName = "Quicksave";
+
         /// <summary>
         /// Root directory for save slots:
         /// <c>%LOCALAPPDATA%/Periapsis/Saves/</c> (e.g. <c>C:\Users\...\AppData\Local\Periapsis\Saves\</c>).
@@ -256,6 +262,12 @@ namespace Periapsis.UnityIntegration
             Directory.CreateDirectory(root);
 
             var baseSlug = Slugify(displayName);
+
+            // The quicksave slug is reserved for F5. A player-named slot that would collide
+            // (e.g. displayName "Quicksave") gets suffixed so F5 never overwrites it.
+            if (baseSlug == QuicksaveSlug)
+                baseSlug = baseSlug + "-player";
+
             var slug = baseSlug;
             var slotDir = Path.Combine(root, slug);
 
@@ -393,6 +405,96 @@ namespace Periapsis.UnityIntegration
 
             slot.Meta = meta;
             WriteMetaFile(slot.MetaPath, meta);
+        }
+
+        /// <summary>
+        /// Shared save routine used by both the Esc-menu Save button and the F5 quicksave.
+        /// Prepares the world, writes persistent.sfs, camera state and updated metadata to the
+        /// given slot. Returns null on success, or a human-readable reason on failure.
+        /// Does not touch <c>WorldState.ActiveSaveSlot</c> — callers decide that.
+        /// </summary>
+        public static string SaveToSlot(SaveSlot slot, DemoFreePlayHost host)
+        {
+            if (slot == null) return "No save slot.";
+            if (host == null) return "No flight host.";
+
+            var session = host.Session;
+            if (session == null) return "Session not available.";
+
+            var world = session.World;
+            if (world == null) return "World not available.";
+
+            try
+            {
+                session.PrepareWorldForSave();
+                var saveText = world.ToFlightSaveText();
+                WritePersistentSave(slot, saveText);
+
+                var solarCam = host.GetComponent<SolarSystemCamera>();
+                if (solarCam != null)
+                {
+                    WriteCameraState(slot, new CameraState
+                    {
+                        OrbitMetres = solarCam.orbitMetres,
+                        Pitch = solarCam.pitch,
+                        Yaw = solarCam.yaw,
+                    });
+                }
+
+                var meta = new GameSave(
+                    slot.DisplayName,
+                    world.UniversalTime,
+                    world.Vessels.Count,
+                    WorldState.CurrentMode.ToString());
+                UpdateSlotMetadata(slot, meta);
+
+                return null;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogException(ex);
+                return ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Return the fixed quicksave slot, creating it if it does not yet exist on disk.
+        /// The slug is always <c>quicksave</c> — never suffixed — so F5 always overwrites the
+        /// same directory. Does not set <c>WorldState.ActiveSaveSlot</c>.
+        /// </summary>
+        public static SaveSlot GetOrCreateQuicksaveSlot(double universalTime, int vesselCount, string worldMode)
+        {
+            var slotDir = Path.Combine(SavesRoot, QuicksaveSlug);
+            var existing = TryGetSlot(slotDir);
+            if (existing != null)
+                return existing;
+
+            Directory.CreateDirectory(SavesRoot);
+            Directory.CreateDirectory(slotDir);
+
+            var metaPath = Path.Combine(slotDir, MetaFileName);
+            var meta = new GameSave(QuicksaveDisplayName, universalTime, vesselCount, worldMode);
+            WriteMetaFile(metaPath, meta);
+
+            return new SaveSlot
+            {
+                DisplayName = QuicksaveDisplayName,
+                Slug = QuicksaveSlug,
+                DirectoryPath = slotDir,
+                MetaPath = metaPath,
+                PersistentSavePath = Path.Combine(slotDir, PersistentSaveFileName),
+                Meta = meta,
+            };
+        }
+
+        /// <summary>
+        /// Return the quicksave slot if it exists on disk, otherwise null.
+        /// Used by F9 to decide between "No quicksave yet" and loading.
+        /// </summary>
+        public static SaveSlot TryGetQuicksaveSlot()
+        {
+            var slotDir = Path.Combine(SavesRoot, QuicksaveSlug);
+            return TryGetSlot(slotDir);
         }
 
         /// <summary>

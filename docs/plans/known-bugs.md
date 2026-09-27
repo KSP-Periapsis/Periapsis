@@ -534,23 +534,25 @@ have them as templates. Check first:
 051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
 expecting that log.
 
-### Quicksave / quickload on F5 / F9 — [requested 2026-09-26], own small plan
+### ~~Quicksave / quickload on F5 / F9~~ — [resolved, plan 056]
 
-The user wants the usual game quicksave on F5 and quickload on F9. Today F5 is
-`flight.dev_spawn_docking_pair` (the dock-pair developer fixture) and F9 is `debug.toggle_com_markers`
-(`InputBindings.cs:331, 407`); the user asked for both debug bindings to go, not move. Pieces that
-exist since 051:
-- quicksave = `DemoFreePlaySession.PrepareWorldForSave` → `World.ToFlightSaveText` →
-  `GameSaveService.WritePersistentSave` plus `WriteCameraState`, as `SettingsUI.OnSaveGame` does,
-  into a dedicated quicksave slot;
-- quickload = the resume path in `DemoFreePlayHost` (reload `WorldScene` with a resume intent on that
-  slot; `ApplyLoadedVesselState` rebuilds the session).
+Implemented in plan 056. F5 quicksaves to a fixed "Quicksave" slot; F9 quickloads from it via the
+resume path. Short on-screen message confirms each action. The debug bindings that occupied F5 and
+F9 moved to a Debug section in the Esc menu (Spawn docking pair, Toggle CoM markers).
 
-**The debug actions move to a Debug section in the Esc menu (user, 2026-09-26):** buttons instead of
-F-keys, starting with "Spawn docking pair" and "Toggle CoM markers". Other debug-only bindings
-(`debug.*`, `flight.dev_*` in `InputBindings`) are candidates to move the same way.
+Remaining `debug.*` / `flight.dev_*` bindings still on keys (candidates for a later Esc-menu pass):
+- `flight.dev_toggle_csv_log` (F6), `flight.dev_dump_torque` (F7),
+  `flight.dev_infinite_propellant` (F8)
+- `debug.toggle_fairings` (F), `debug.toggle_shrouds` (G), `debug.toggle_force_overlay` (F10),
+  `debug.load_random_part` (N)
 
-Still open: whether quickload needs a confirm, and what to show when no quicksave exists.
+### `SpawnedOnPad` setter clears the resting radius on every set — [found 2026-09-27, plan 056 review]
+
+`sim/Presentation/DemoFreePlaySession.cs`, `SpawnedOnPad` setter: `if (!value)` has no braces, so
+only `_standingOnPadDeck = false` is conditional and `_restingSurfaceRadiusMetres = 0` runs on
+every assignment, including `true`. Indentation says both were meant to be conditional. Harmless on
+the paths seen so far (every `true` assignment is a fresh spawn or load), but a latent trap for a
+facility-rest craft. Fix with braces plus a test that setting `true` keeps the resting radius.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

@@ -15,8 +15,9 @@ public class InputActionCatalogTests
     {
         // Pinned deliberately. The catalog was built from a line-by-line audit of every input poll site
         // in unity/Assets (plan 032d), so a change in this number means an action was added or dropped
-        // and that should be a conscious edit to this test, not a silent drift. 71 -> 72: plan 039f
-        // added flight.brake, a conscious addition (the wheel brake), not drift.
+        // and that should be a conscious edit to this test, not a silent drift. 72 -> 72: plan 056
+        // added flight.quicksave + flight.quickload, removed flight.dev_spawn_docking_pair +
+        // debug.toggle_com_markers — net zero.
         Assert.Equal(72, InputActionCatalog.All.Count);
     }
 
@@ -270,36 +271,25 @@ public class InputActionCatalogTests
             {
                 "flight.dev_infinite_propellant",
                 "flight.dev_dump_torque",
-                "flight.dev_spawn_docking_pair",
                 "flight.dev_toggle_csv_log",
             }.OrderBy(x => x, StringComparer.Ordinal),
             dev);
     }
 
     [Fact]
-    public void SpawnDockingPair_IsF5_AndIsNotLabelledQuickload()
+    public void QuicksaveAndQuickload_AreFlightActions_OnF5AndF9()
     {
-        // The previous draft of plan 032d called F5 "quickload". DemoFreePlayHost.cs:548 binds it to
-        // SpawnOrbitalDockingPair(), a developer fixture; there is no quicksave or quickload key in the
-        // codebase at all. Pinned so the mislabelling cannot come back.
-        var action = InputActionCatalog.Find("flight.dev_spawn_docking_pair");
+        var quicksave = InputActionCatalog.Find("flight.quicksave");
+        var quickload = InputActionCatalog.Find("flight.quickload");
 
-        Assert.NotNull(action);
-        Assert.Equal("F5", action!.DefaultKeyName);
-        Assert.DoesNotContain("quickload", action.DisplayName, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("quicksave", action.DisplayName, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void NoAction_IsNamedAfterAQuicksaveOrQuickloadThatDoesNotExist()
-    {
-        var offenders = InputActionCatalog.All
-            .Where(a => a.Id.Contains("quicksave", StringComparison.OrdinalIgnoreCase)
-                     || a.Id.Contains("quickload", StringComparison.OrdinalIgnoreCase))
-            .Select(a => a.Id)
-            .ToList();
-
-        Assert.Empty(offenders);
+        Assert.NotNull(quicksave);
+        Assert.NotNull(quickload);
+        Assert.Equal("F5", quicksave!.DefaultKeyName);
+        Assert.Equal("F9", quickload!.DefaultKeyName);
+        Assert.Equal("flight", quicksave.Context);
+        Assert.Equal("flight", quickload.Context);
+        Assert.False(quicksave.IsDeveloperAction);
+        Assert.False(quickload.IsDeveloperAction);
     }
 
     #endregion

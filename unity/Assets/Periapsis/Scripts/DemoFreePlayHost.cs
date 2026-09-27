@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
@@ -786,8 +787,13 @@ namespace Periapsis.UnityIntegration
             if (Session == null) return;
 
             var keyboard = Keyboard.current;
-            if (keyboard != null && keyboard[InputBindings.Flight.DevSpawnDockingPair].wasPressedThisFrame)
-                SpawnOrbitalDockingPair();
+            if (keyboard != null && WorldState.CurrentMode == WorldMode.Flight)
+            {
+                if (keyboard[InputBindings.Flight.Quicksave].wasPressedThisFrame)
+                    HandleQuicksave();
+                if (keyboard[InputBindings.Flight.Quickload].wasPressedThisFrame)
+                    HandleQuickload();
+            }
 
             var solarCam = GetComponent<SolarSystemCamera>();
 
@@ -2079,5 +2085,45 @@ namespace Periapsis.UnityIntegration
         }
 
         // #endregion
+
+        // ===== Quicksave / Quickload (plan 056) =====
+
+        private void HandleQuicksave()
+        {
+            var session = Session;
+            if (session == null || session.World == null)
+                return;
+
+            var slot = GameSaveService.GetOrCreateQuicksaveSlot(
+                session.World.UniversalTime,
+                session.World.Vessels.Count,
+                WorldState.CurrentMode.ToString());
+
+            var error = GameSaveService.SaveToSlot(slot, this);
+            if (error != null)
+            {
+                FlightMessage.Show("Quicksave failed: " + error);
+                Debug.LogError($"[Periapsis] Quicksave failed: {error}");
+            }
+            else
+            {
+                FlightMessage.Show("Quicksaved");
+                Debug.Log($"[Periapsis] Quicksaved to slot '{slot.DisplayName}'");
+            }
+        }
+
+        private void HandleQuickload()
+        {
+            var slot = GameSaveService.TryGetQuicksaveSlot();
+            if (slot == null)
+            {
+                FlightMessage.Show("No quicksave yet");
+                return;
+            }
+
+            FlightMessage.ShowAfterSceneLoad("Quickloaded");
+            EditorLaunchHandoff.RequestResume(slot);
+            SceneManager.LoadScene("WorldScene");
+        }
     }
 }
