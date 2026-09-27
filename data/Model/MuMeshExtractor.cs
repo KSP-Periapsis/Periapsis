@@ -169,6 +169,7 @@ public static class MuMeshExtractor
 
             uint lastVc = 0;
             var haveMesh = false;
+            int[]? rendererMaterials = null;
 
             while (!r.Eof)
             {
@@ -198,7 +199,7 @@ public static class MuMeshExtractor
                 if (!IsKnownObjectChunkTag(tag))
                     break;
 
-                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, out error))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error))
                     return false;
             }
 
@@ -208,7 +209,8 @@ public static class MuMeshExtractor
                 rotation ?? new float[4],
                 scale ?? new float[] { 1, 1, 1 },
                 objectMeshes,
-                children);
+                children,
+                materialIndices: rendererMaterials);
 
             return true;
         }
@@ -238,6 +240,7 @@ public static class MuMeshExtractor
         int depth,
         string objectName,
         List<ObjectNode> children,
+        ref int[]? rendererMaterials,
         out string? error)
     {
         error = null;
@@ -261,7 +264,7 @@ public static class MuMeshExtractor
                 return true;
             case 8:
                 r.ReadUInt32();
-                return TrySkipRenderer(r, out error);
+                return TryReadRenderer(r, out rendererMaterials, out error);
             case 23:
                 r.ReadUInt32();
                 r.Skip(40 - 4);
@@ -569,42 +572,58 @@ public static class MuMeshExtractor
                     }
                 }
 
-                material = new MaterialData(name, shader, props);
+                var newFamily = FamilyFromShaderName(shader);
+                material = new MaterialData(name, shader, props, family: newFamily);
             }
             else
             {
                 var index = r.ReadUInt32();
-                var payload = index switch
-                {
-                    1 => 20, 2 => 40, 3 => 40, 4 => 60, 5 => 56, 6 => 76, 7 => 96,
-                    8 => 24, 9 => 44, 10 => 20, 11 => 44, 12 => 36, 13 => 36, 15 => 40,
-                    _ => -1,
-                };
-                if (payload < 0)
+                if (!OldFormatLayouts.TryGetValue((int)index, out var layout))
                 {
                     error = $"unknown shader index {index}";
                     return false;
                 }
-                if (index == 9)
+
+                var props = new List<MaterialProperty>(layout.Length);
+                var wordsConsumed = 0;
+                foreach (var entry in layout.Entries)
                 {
-                    // Plan 054, docs/02 §7.2: index 9 reads as two texture slots (index, 2-float
-                    // scale, 2-float offset) then one scalar — main texture, normal map, alpha cutoff
-                    // [P]. Property names are the Unity literals the named-shader form uses.
-                    var mainIdx = unchecked((int)r.ReadUInt32());
-                    var mainSo = ReadFloats(r, 4);
-                    var bumpIdx = unchecked((int)r.ReadUInt32());
-                    var bumpSo = ReadFloats(r, 4);
-                    var cutoff = ReadFloats(r, 1);
-                    material = new MaterialData(name, shaderName: null, new[]
+                    switch (entry.Block)
                     {
-                        new MaterialProperty("_MainTex", MaterialPropertyKind.Texture, mainSo, mainIdx),
-                        new MaterialProperty("_BumpMap", MaterialPropertyKind.Texture, bumpSo, bumpIdx),
-                        new MaterialProperty("_Cutoff", MaterialPropertyKind.Scalar, cutoff),
-                    }, (int)index);
-                    return true;
+                        case OldBlock.TextureSlot:
+                        {
+                            var texIdx = unchecked((int)r.ReadUInt32());
+                            var scaleOff = ReadFloats(r, 4);
+                            var resolved = texIdx == -1 ? (int?)null : texIdx;
+                            props.Add(new MaterialProperty(entry.Property, MaterialPropertyKind.Texture, scaleOff, resolved));
+                            wordsConsumed += 5;
+                            break;
+                        }
+                        case OldBlock.Color:
+                        {
+                            var rgba = ReadFloats(r, 4);
+                            props.Add(new MaterialProperty(entry.Property, MaterialPropertyKind.Color, rgba));
+                            wordsConsumed += 4;
+                            break;
+                        }
+                        case OldBlock.Scalar:
+                        {
+                            var val = ReadFloats(r, 1);
+                            props.Add(new MaterialProperty(entry.Property, MaterialPropertyKind.Scalar, val));
+                            wordsConsumed += 1;
+                            break;
+                        }
+                    }
                 }
-                r.Skip(payload);
-                material = new MaterialData(name, shaderName: null, Array.Empty<MaterialProperty>(), (int)index);
+
+                if (wordsConsumed * 4 != layout.PayloadBytes)
+                {
+                    error = $"index {index}: layout {layout.PayloadBytes}B but consumed {wordsConsumed * 4}B";
+                    return false;
+                }
+
+                var family = OldIndexToFamily((int)index);
+                material = new MaterialData(name, shaderName: null, props.ToArray(), (int)index, family);
             }
 
             return true;
@@ -635,9 +654,14 @@ public static class MuMeshExtractor
         return true;
     }
 
-    private static bool TrySkipRenderer(MuBinaryReader r, out string? error)
+    /// <summary>
+    /// Tag 8 renderer (docs/02 §8.8.1): the object's material-table indices, one per submesh.
+    /// Plan 055: read rather than skipped, so each renderer binds its own materials.
+    /// </summary>
+    private static bool TryReadRenderer(MuBinaryReader r, out int[]? materialIndices, out string? error)
     {
         error = null;
+        materialIndices = null;
         if (r.Remaining < 6)
         {
             error = "renderer truncated";
@@ -648,7 +672,11 @@ public static class MuMeshExtractor
         var n = r.ReadByte();
         r.Skip(3);
         if (n >= 1)
-            r.Skip(n * 4);
+        {
+            materialIndices = new int[n];
+            for (var i = 0; i < n; i++)
+                materialIndices[i] = unchecked((int)r.ReadUInt32());
+        }
         else
             r.Skip(6);
         return true;
@@ -794,5 +822,153 @@ public static class MuMeshExtractor
         }
 
         return false;
+    }
+
+    // ── Plan 055: table-driven old-format material decode ──────────────────
+
+    private enum OldBlock { TextureSlot, Color, Scalar }
+
+    private readonly record struct OldLayoutEntry(OldBlock Block, string Property);
+
+    private readonly record struct OldFormatLayout(int PayloadBytes, OldLayoutEntry[] Entries)
+    {
+        public int Length => Entries.Length;
+        public OldLayoutEntry this[int i] => Entries[i];
+    }
+
+    /// <summary>
+    /// Old-format (v0–3) shader index → payload layout. Each index has a fixed list of
+    /// (block kind, Unity property literal) entries. The words are read in order and the
+    /// total must equal the known payload size. Layouts from plan 055 investigation
+    /// (docs/02 §7.2). All property-name assignments are [P] — the byte layouts are
+    /// constrained by size, but which Unity property each slot maps to is from signature
+    /// matching and not yet independently verified. Index 15 is [P, strong] per docs/02.
+    /// </summary>
+    private static readonly Dictionary<int, OldFormatLayout> OldFormatLayouts = new()
+    {
+        // Index 1: slot → KSP/Diffuse (texture only)
+        [1] = new OldFormatLayout(20, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+        }),
+        // Index 2: slot C s → KSP/Specular
+        [2] = new OldFormatLayout(40, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_SpecColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
+        }),
+        // Index 3: slot slot → KSP/Bumped (diffuse + normal map)
+        [3] = new OldFormatLayout(40, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_BumpMap"),
+        }),
+        // Index 4: slot slot C s → KSP/Bumped Specular
+        [4] = new OldFormatLayout(60, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_BumpMap"),
+            new OldLayoutEntry(OldBlock.Color, "_SpecColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
+        }),
+        // Index 5: slot slot C → KSP/Emissive/Diffuse
+        [5] = new OldFormatLayout(56, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_Emissive"),
+            new OldLayoutEntry(OldBlock.Color, "_EmissiveColor"),
+        }),
+        // Index 6: slot C s slot C → KSP/Emissive/Specular
+        [6] = new OldFormatLayout(76, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_SpecColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_Emissive"),
+            new OldLayoutEntry(OldBlock.Color, "_EmissiveColor"),
+        }),
+        // Index 7: slot slot C s slot C → KSP/Emissive/Bumped Specular
+        [7] = new OldFormatLayout(96, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_BumpMap"),
+            new OldLayoutEntry(OldBlock.Color, "_SpecColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_Emissive"),
+            new OldLayoutEntry(OldBlock.Color, "_EmissiveColor"),
+        }),
+        // Index 8: slot s → KSP/Alpha/Cutoff
+        [8] = new OldFormatLayout(24, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Cutoff"),
+        }),
+        // Index 9: slot slot s → alpha-tested bumped (plan 054, folded into table)
+        [9] = new OldFormatLayout(44, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.TextureSlot, "_BumpMap"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Cutoff"),
+        }),
+        // Index 10: slot → transparent texture-only
+        [10] = new OldFormatLayout(20, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+        }),
+        // Index 11: slot C s s → translucent specular
+        [11] = new OldFormatLayout(44, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_Color"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Opacity"),
+        }),
+        // Index 12: slot C → unlit tinted
+        [12] = new OldFormatLayout(36, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_TintColor"),
+        }),
+        // Index 13: slot C → unlit / emissive colour
+        [13] = new OldFormatLayout(36, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_EmissiveColor"),
+        }),
+        // Index 15: slot C s → KSP/Particles/Additive [P, strong]
+        [15] = new OldFormatLayout(40, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_TintColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Opacity"),
+        }),
+    };
+
+    /// <summary>
+    /// Map old-format shader index to a <see cref="MaterialFamily"/>.
+    /// </summary>
+    private static MaterialFamily OldIndexToFamily(int index) => index switch
+    {
+        8 or 9 => MaterialFamily.Cutout,
+        10 or 11 => MaterialFamily.Transparent,
+        15 => MaterialFamily.Additive,
+        12 or 13 => MaterialFamily.Unlit,
+        _ => MaterialFamily.Opaque,
+    };
+
+    /// <summary>
+    /// Derive <see cref="MaterialFamily"/> from a new-format shader name string.
+    /// </summary>
+    private static MaterialFamily FamilyFromShaderName(string? shader)
+    {
+        if (shader == null) return MaterialFamily.Opaque;
+        if (shader.Contains("Cutoff", StringComparison.Ordinal)) return MaterialFamily.Cutout;
+        if (shader.Contains("Particles/Additive", StringComparison.Ordinal)) return MaterialFamily.Additive;
+        if (shader.Contains("Transparent", StringComparison.Ordinal)
+            || shader.Contains("Translucent", StringComparison.Ordinal))
+            return MaterialFamily.Transparent;
+        if (shader.Contains("Unlit", StringComparison.Ordinal)) return MaterialFamily.Unlit;
+        return MaterialFamily.Opaque;
     }
 }

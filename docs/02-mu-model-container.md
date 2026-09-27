@@ -1,6 +1,6 @@
 # The `.mu` Model Container Format
 
-**Status:** draft 10 — every chunk type in the corpus is decoded, and the **object hierarchy's shape is now
+**Status:** draft 11 — every chunk type in the corpus is decoded, and the **object hierarchy's shape is now
 established, not just its byte extent**: tag 1 is the object close marker (§8.9.1), which settles the
 parent/child attachment rule §8.9 could only guess at. Byte-exactness is unchanged at **701 of 702 files
 (99.9%)** — the close-marker rule consumes identical bytes, which is exactly why settling it required
@@ -8,10 +8,11 @@ oracles outside byte consumption. Two byte-neutral chunk-sizing errors were corr
 trailer §8.10, zero-material tag 8 §8.8.1), and with them the "naked object header" construct earlier drafts
 described **does not exist**: all 6,296 objects in the corpus are introduced by a tag-0 marker. Container
 framing, header, materials, textures, meshes, animation, skinning and per-vertex arrays all confirmed; tag 8
-is variable-length (§8.8.1); file-level **tag 12 is optional** (§5.4). Outstanding: **one** residual file
-(`decouplerRadialHDM.mu`, 28-byte gap — §8.9); 62 animation paths in 6 files (5 of them skinned) still
-disagree with the hierarchy at immediate-child strictness; the 11th transform float's meaning, which leaves a
-scale-axis ambiguity on 182 objects (§10 item 5); 13 old shader indices unmapped; tag 8 flag semantics and
+is variable-length (§8.8.1); file-level **tag 12 is optional** (§5.4). **All 14 old-format shader indices
+decoded** (§7.2, plan 055): 370/370 payloads exact, property-name assignments [P]. Outstanding: **one**
+residual file (`decouplerRadialHDM.mu`, 28-byte gap — §8.9); 62 animation paths in 6 files (5 of them
+skinned) still disagree with the hierarchy at immediate-child strictness; the 11th transform float's
+meaning, which leaves a scale-axis ambiguity on 182 objects (§10 item 5); tag 8 flag semantics and
 mesh-header `13` unknown.
 **Derived from:** the shipped binary model files only (`GameData/**/*.mu`, 702 files, Steam build 03190).
 Draft 9 mesh corrections (multi-submesh index markers, mesh sub-tag 20 = bone-weight payload, zero-vertex
@@ -329,21 +330,61 @@ Payload size is **single-valued per index** across the corpus, which confirms th
 
 Index 14 does not occur.
 
-**Index 15 is decoded completely [C]**, by reading its bytes directly: a texture slot (index, then 2-float
-scale, then 2-float offset), then an RGBA colour, then one scalar — 10 values, 40 bytes. That property
-signature (one texture, one colour, one scalar) matches `KSP/Particles/Additive` exactly, and index 15's
-materials are all engine plume and fireball effects, so **index 15 ↔ `KSP/Particles/Additive` [P, strong]**.
+**All 14 indices decoded [P] (plan 055).** Each payload is a sequence of three building blocks:
 
-The same correlation method — match a payload signature against the property sets of the 27 named shaders in
-§9, and cross-check against the material names — is the route to the rest of the table. It was not carried
-through for the other 13 indices, so those remain mapped by size only, not by name.
+- **Texture slot (5 words / 20 B):** texture-table index (`0xFFFFFFFF` = none), then 2-float scale and
+  2-float offset. Scale is (1, 1) and offset (0, 0) at every slot except index 12, where scale is 0.5
+  in some instances.
+- **Colour (4 words / 16 B):** RGBA floats in [0, 1], the fourth usually exactly 1.
+- **Scalar (1 word / 4 B):** a float.
 
-**Index 9 decoded [P] (plan 054).** Its one occurrence (material `assets`) reads, value by value, as two
-texture slots — index 0 with scale (1, 1) and offset (0, 0), then index 1 likewise — followed by one scalar,
-0.5. Two textures and a threshold is the signature of an alpha-tested bumped shader: the first texture's
-alpha is low under 130 of the 532 canopy UVs on that model (the rigging-line region), and the second is
-mostly low-alpha throughout, as a normal map is. So index 9 ↔ main texture, normal map, alpha cutoff 0.5.
-Not matched to a shader name.
+The property names are the Unity literals the named-shader form of the same format uses. Which literal
+attaches to which slot is **[P]** — derived from matching payload signatures against §9's named shaders
+and cross-checked against material names. The texture-slot reading itself is well constrained: in index 3,
+the second slot's index is one higher than the first in every instance (1→2, 4→5, 0→1), which is what a
+(diffuse, normal map) pair from a shared texture table looks like.
+
+**The `_BumpMap` role [P, strong]**, by a per-pixel test only a normal map passes: decode each texture's
+top mip and require that (2A−1)² + (2G−1)² ≤ 1.1 for ≥ 99 % of pixels with mean A and G within 0.15 of 0.5
+(alpha/green-packed), or that the RGB triple decodes to a unit vector with z > 0 for ≥ 95 % of pixels. **65 of
+65** distinct `_BumpMap` textures (71 slots, 0 sharing their material's `_MainTex`) pass as alpha/green-packed,
+0 as RGB-direct. The control, **4 of 249** distinct `_MainTex` textures, passes. In the packed textures
+mean R and B are **0.5 ± 0.01 in 62 of 65** and **1.0 in 3 of 65** (constancy per pixel not measured). That matters to a renderer whose normal unpack
+multiplies R by A: 62 of 65 must be repacked first.
+
+*Correction.* An earlier draft of this section called 64 of 71 bump slots "DXT5nm" because their mean
+RGB was near (0.5, 0.5, 0.5), and 7 "RGBA-direct" because it was (1.0, 0.5, 1.0). Both readings were wrong.
+Flat grey is not a normal-map signature: 61 of 362 diffuse slots matched it too. The (1, 0.5, 1) textures are
+alpha/green-packed like the rest; only their R/B fill differs. The mean-RGB test never looked at alpha,
+where X is stored.
+
+| Index | Layout | Properties | Occurrences | Closest named shader (§9) |
+|---|---|---|---|---|
+| 1 | slot | `_MainTex` | 123 | `KSP/Diffuse` [P] |
+| 2 | slot C s | `_MainTex`, `_SpecColor` [P], `_Shininess` [P] | 95 | `KSP/Specular` [P] |
+| 3 | slot slot | `_MainTex`, `_BumpMap` [P] | 28 | `KSP/Bumped` [P] |
+| 4 | slot slot C s | `_MainTex`, `_BumpMap` [P], `_SpecColor` [P], `_Shininess` [P] | 36 | `KSP/Bumped Specular` [P] |
+| 5 | slot slot C | `_MainTex`, `_Emissive` [P], `_EmissiveColor` [P] | 11 | `KSP/Emissive/Diffuse` [P] |
+| 6 | slot C s slot C | `_MainTex`, `_SpecColor` [P], `_Shininess` [P], `_Emissive` [P], `_EmissiveColor` [P] | 19 | `KSP/Emissive/Specular` [P] |
+| 7 | slot slot C s slot C | `_MainTex`, `_BumpMap` [P], `_SpecColor` [P], `_Shininess` [P], `_Emissive` [P], `_EmissiveColor` [P] | 8 | `KSP/Emissive/Bumped Specular` [P] |
+| 8 | slot s | `_MainTex`, `_Cutoff` [P] | 5 | `KSP/Alpha/Cutoff` [P] |
+| 9 | slot slot s | `_MainTex`, `_BumpMap` [P], `_Cutoff` [P] | 1 | alpha-tested bumped [P] |
+| 10 | slot | `_MainTex` | 6 | transparent texture-only [P] |
+| 11 | slot C s s | `_MainTex`, `_Color` [P], `_Shininess` [P], `_Opacity` [P] | 6 | `KSP/Alpha/Translucent` [P] |
+| 12 | slot C | `_MainTex`, `_TintColor` [P] | 18 | unlit tinted [P] |
+| 13 | slot C | `_MainTex`, `_EmissiveColor` [P] | 4 | unlit / emissive colour [P] |
+| 15 | slot C s | `_MainTex`, `_TintColor` [P], `_Opacity` [P] | 10 | `KSP/Particles/Additive` [P, strong] |
+
+**Exact consumption: 370 of 370** old-format payloads decode with zero unconsumed bytes. **481 of 481**
+texture slots are either `0xFFFFFFFF` (none) or below the file's texture count, with all scale/offset
+values finite. 259 of 702 files (37%) contain at least one old-format material.
+
+Index 9 was decoded first (plan 054) and is now folded into the same table. Its one occurrence
+(material `assets` on the Mk1 chute) reads as two texture slots then one scalar (0.5), matching the
+alpha-tested bumped reading.
+
+`_Opacity` (indices 11 and 15) is decoded but not mapped onto a Unity material parameter; its effect
+on the Standard shader's transparency is not established. Recorded as a deferred mapping.
 
 ---
 
@@ -651,6 +692,13 @@ the tag-2 trailer in §8.10. **Falsification test actually run:** applying `size
 across all 702 files leaves whole-file byte-exactness at **701 of 702** (no regression) and takes the count
 of un-prefixed "naked" object headers corpus-wide from **8 to 0** (`parenting` mode; the other 149 were the
 tag-2 trailer).
+
+**The `N` indices are the object's material-table entries, one per submesh [P, strong] (plan 055).** Across the
+corpus, **2,811** renderers carry **2,813** indices, **0** of them outside their file's material table. Their
+count equals the object's visual (non-collider) submesh count in **2,809 of 2,811**. One renderer lists 1 index
+for 2 submeshes and one lists 2 for 1; both are unexplained. On the four two-material chutes, the `canopy`
+object's renderer is the only one naming the canopy material. A reader that ignores these indices and gives
+every renderer the whole material table draws each single-submesh object with material 0.
 
 **N is overwhelmingly 1** — 2435 of 2436 renderer chunks reachable by the simple per-object-span scan used
 for the rest of this table. **Exactly one is N=2** (`Squad/Parts/CompoundParts/strutConnector/model.mu`),
@@ -1195,8 +1243,11 @@ Ordered by how much they block an implementation.
    at immediate-child strictness; a further 94 paths name objects absent from their file and are
    unresolvable under any rule. Two byte-neutral chunk-sizing errors were found and corrected in the course
    of this and are the reason the "naked object header" construct of §8.9 no longer exists (§8.8.1, §8.10).
-3. **Shader index → shader name** for 13 of the 14 old-format indices (§7.2). Index 15 is mapped
-   (`KSP/Particles/Additive`); the correlation method is established but not carried out for the rest.
+3. ~~**Shader index → shader name** for 13 of the 14 old-format indices (§7.2).~~ **Closed in plan 055.**
+   All 14 indices decoded into property lists (370/370 exact); property-name assignments [P] from
+   signature matching. `_BumpMap` role [P, strong]: 65/65 distinct bump textures satisfy the
+   per-pixel unit-normal constraint (alpha/green-packed), vs 4/249 main textures. Exact name matches
+   to §9 shaders remain [P].
 4. **Remaining unidentified fields:**
    - Tag 8's two leading flag bytes (§8.8.1) — distribution known; meaning still unknown.
    - The **2**-byte suffix when tag 8 has zero materials (§8.8.1; was recorded as a 6-byte constant, which
@@ -1298,6 +1349,12 @@ called `.mbm` critical on the strength of its reference count; that was wrong.
 | Mesh vertices sampled for array identification | 90,373 |
 | Distinct shader names referenced | 27 |
 | Distinct material property names | 63 |
+| Old-format files (v0–3) with at least one material | 259 of 702 (37%) |
+| Old-format materials decoded (plan 055) | **370 of 370**, 0 unconsumed bytes |
+| Old-format texture slots valid | **481 of 481**, 0 invalid, 0 non-finite |
+| Distinct `_BumpMap` textures passing the unit-normal test (A/G-packed) | **65 of 65** (R = 0.5 in 62, R = 1 in 3) |
+| Distinct `_MainTex` textures passing it (control) | 4 of 249 |
+| `_BumpMap` slots same texture as `_MainTex` | **0 of 71** |
 | Distinct Unity tag strings | 3 |
 | Animation target path strings | 12,383 |
 | Texture references by extension | 714 `.mbm`, 393 `.png`, 234 `.tga` |

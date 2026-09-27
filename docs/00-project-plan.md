@@ -240,7 +240,10 @@ intent and not licence.
 - [x] **Skinned meshes (tag 9) fully decoded — 27/27.** Runtime skinning still needed for crew models.
       `02` §8.12.
 - [x] **Mesh sub-tag 20** — bone-weight block (not vertex colour); empty when `vertexCount = 0` (`02` §8.2.2).
-- [ ] Shader index → name for the 13 unmapped old-format indices.
+- [x] **Shader index → property layout for all 14 old-format indices** (plan 055). All 370 payloads
+      decode exact; 481/481 texture slots valid; 65/65 distinct `_BumpMap` textures pass a per-pixel
+      unit-normal test (alpha/green-packed) vs 4/249 `_MainTex` controls. Property-name assignments are [P] from signature matching;
+      `docs/02` §7.2 updated.
 - [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). Current bar **701/702**;
       sole residual `decouplerRadialHDM.mu` (`02` §8.9). Done for 702/702 when that residual closes.
 

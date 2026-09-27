@@ -82,14 +82,27 @@ stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fai
 (`PACKED` / `SEMIDEPLOYED` / `DEPLOYED`, blended across transitions) through
 `VesselDragOcclusion.CubeOverrides`. Everything else in the 89 is still open.
 
-### Chute canopy texture wrong on four chutes — [open, reported 2026-09-27 after plan 054]
+### Chute canopy texture wrong on four chutes — [fixed in plan 055, confirmed by user 2026-09-27]
 
-The Mk16 (`parachuteSingle`) canopy looks right. The Mk25, Mk16-XL, Mk2-R and Mk12-R canopies draw
-with the wrong texture; their alpha cutout works. These four models are the ones with **two
-materials** (`chute`/`casing` plus `canopy`) and `MainTexIndex` null on both (old-format shader index
-1, payload skipped), so `MaterialBuilder` binds the first texture to every material. The canopy
-material probably needs the other texture. Next step: decode index 1's 20-byte payload (likely one
-texture slot + one value, docs/02 §7.2) and bind by it; dump candidates and ask if unclear.
+The Mk25, Mk16-XL, Mk2-R and Mk12-R canopies drew with the casing texture. There were two causes, and both
+had to be fixed. (1) Old-format material payloads were skipped, so no material named its texture. Plan 055
+decodes all 14 indices, and the canopy material resolves to texture 1 (370/370 payloads, docs/02 §7.2).
+(2) This one was not in the plan's diagnosis: `PartLoader` gave every renderer the whole material array. A
+single-submesh canopy therefore drew with material 0, the casing, whatever the decode said. The tag-8
+renderer's material indices are now read (docs/02 §8.8.1) and each renderer binds only its own. A corpus
+test covers it: 2,813 indices, 0 out of range, and the canopy object is the only user of the canopy material
+on all four chutes. Confirmed visually on the Mk25.
+
+### Normal maps show no visible surface detail — [open, reported 2026-09-27 after plan 055]
+
+Radiator panels (and presumably every bumped part) look flat. The data side checks out: the radiator
+material (old-format index 3) names `radPanel_N_NRM.dds`; that texture passes the per-pixel unit-normal
+test (65/65 bump textures, docs/02 §7.2); `MaterialBuilder` repacks it to (A, G, B, 1) and enables
+`_NORMALMAP`; part meshes now get `RecalculateTangents`. The live material was never inspected. Next step:
+in a running scene, read a bumped renderer's material (keywords, `_BumpMap` bound, `_BumpScale`) and
+the mesh's tangent count, and read back the repacked texture. The suspects, in order: (1) the repack
+(Blit/ReadPixels orientation or the channel swap), (2) tangents, (3) Standard material setup, e.g. a
+missing keyword refresh on runtime materials. Swap in a known test normal map to separate (1) from (2–3).
 
 ### Mk2-R chute will not surface-attach to a pod — [open, reported 2026-09-27]
 

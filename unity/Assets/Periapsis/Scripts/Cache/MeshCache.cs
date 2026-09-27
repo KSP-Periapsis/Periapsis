@@ -161,6 +161,10 @@ namespace Periapsis.UnityIntegration.Cache
                     mesh.SetTriangles(tris, i);
                 }
 
+                // Plan 055: tangents are not cached; derive them as the uncached path does.
+                if (mesh.uv != null && mesh.uv.Length > 0)
+                    mesh.RecalculateTangents();
+
                 mesh.RecalculateBounds();
                 return mesh;
             }

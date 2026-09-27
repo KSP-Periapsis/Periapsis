@@ -138,7 +138,8 @@ public sealed class ObjectNode
         bool hasMeshCollider = false,
         SceneBoxCollider? boxCollider = null,
         SceneSphereCollider? sphereCollider = null,
-        SceneCapsuleCollider? capsuleCollider = null)
+        SceneCapsuleCollider? capsuleCollider = null,
+        IReadOnlyList<int>? materialIndices = null)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         Position = position ?? throw new ArgumentNullException(nameof(position));
@@ -153,6 +154,7 @@ public sealed class ObjectNode
         BoxCollider = boxCollider;
         SphereCollider = sphereCollider;
         CapsuleCollider = capsuleCollider;
+        MaterialIndices = materialIndices;
     }
 
     /// <summary>Object name from the .mu file.</summary>
@@ -210,6 +212,11 @@ public sealed class ObjectNode
     /// Coordinates are in the owning GameObject's local space (§7.21.3).
     /// </summary>
     public SceneCapsuleCollider? CapsuleCollider { get; }
+    /// <summary>
+    /// Model material-table indices from this object's renderer (tag 8), one per submesh;
+    /// null when the object has no renderer chunk (docs/02 §8.8.1).
+    /// </summary>
+    public IReadOnlyList<int>? MaterialIndices { get; }
 }
 
 /// <summary>Material property kinds from docs/02 §7.1 type tags.</summary>
@@ -239,6 +246,20 @@ public sealed class MaterialProperty
     public int? TextureIndex { get; }
 }
 
+/// <summary>
+/// Material rendering family, derived from the shader index (old format, v0–3) or
+/// shader name string (new format, v4–5). Controls how the Unity material is configured
+/// (opaque, cutout, transparent, additive, unlit).
+/// </summary>
+public enum MaterialFamily
+{
+    Opaque,
+    Cutout,
+    Transparent,
+    Additive,
+    Unlit,
+}
+
 /// <summary>Neutral material DTO.</summary>
 public sealed class MaterialData
 {
@@ -246,12 +267,14 @@ public sealed class MaterialData
         string? name,
         string? shaderName,
         IReadOnlyList<MaterialProperty> properties,
-        int? shaderIndex = null)
+        int? shaderIndex = null,
+        MaterialFamily family = MaterialFamily.Opaque)
     {
         Name = name;
         ShaderName = shaderName;
         Properties = properties ?? Array.Empty<MaterialProperty>();
         ShaderIndex = shaderIndex;
+        Family = family;
     }
 
     public string? Name { get; }
@@ -259,6 +282,8 @@ public sealed class MaterialData
     /// <summary>Old-format shader index (v0–3) when name string absent.</summary>
     public int? ShaderIndex { get; }
     public IReadOnlyList<MaterialProperty> Properties { get; }
+    /// <summary>Rendering family (opaque, cutout, transparent, additive, unlit).</summary>
+    public MaterialFamily Family { get; }
 
     /// <summary>Texture table index bound to <c>_MainTex</c> when present.</summary>
     public int? MainTexIndex

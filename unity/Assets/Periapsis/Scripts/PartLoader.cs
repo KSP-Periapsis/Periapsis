@@ -374,6 +374,29 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 055: the object's own materials, from its renderer's material-table indices
+        /// (docs/02 §8.8.1), one per submesh. Assigning the whole model array instead made every
+        /// one-submesh renderer draw with material 0 (the chute canopies drew the casing).
+        /// Falls back to the whole array only when the object has no renderer indices.
+        /// </summary>
+        private static Material[] SelectRendererMaterials(ObjectNode node, Material[] materials)
+        {
+            var indices = node.MaterialIndices;
+            if (indices == null || indices.Count == 0)
+                return materials;
+
+            var picked = new Material[indices.Count];
+            for (var i = 0; i < indices.Count; i++)
+            {
+                var m = indices[i];
+                picked[i] = m >= 0 && m < materials.Length
+                    ? materials[m]
+                    : new Material(Shader.Find("Standard")) { color = Color.magenta };
+            }
+            return picked;
+        }
+
+        /// <summary>
         /// Build Unity hierarchy from ObjectNode tree, applying per-object transforms.
         /// Each ObjectNode becomes a GameObject with its local position, rotation, and scale.
         /// Meshes belonging to each node are combined and attached to that node's GameObject.
@@ -406,7 +429,6 @@ namespace Periapsis.UnityIntegration
                              (node.Name.IndexOf("COL", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                               node.Name.IndexOf("collider", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
-            var isCollider = hasCollisionFlag || nameMatch;
 
             if (nameMatch && !hasCollisionFlag)
             {
@@ -465,12 +487,25 @@ namespace Periapsis.UnityIntegration
             }
 
             // Handle meshes: colliders get MeshCollider, visual objects get MeshFilter/MeshRenderer
+            // Plan 055: an object can hold a visual mesh AND a collision mesh (radiator panels:
+            // 185 renderers corpus-wide). Treating the whole object as a collider when any mesh
+            // was flagged dropped the visual mesh, so those panels drew nothing. Split by flag;
+            // the name-match fallback (no flag at all) still makes every mesh a collider.
+            var nameOnly = nameMatch && !hasCollisionFlag;
+            var colliderMeshes = new List<MeshData>();
+            var visualMeshes = new List<MeshData>();
+            foreach (var md in node.Meshes)
+            {
+                if (nameOnly || md.IsCollision) colliderMeshes.Add(md);
+                else visualMeshes.Add(md);
+            }
+
             if (node.Meshes.Count > 0)
             {
-                if (isCollider)
+                if (colliderMeshes.Count > 0)
                 {
                     // Create collider mesh and add MeshCollider
-                    var colliderMesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name + "_Collider");
+                    var colliderMesh = ConvertMeshDataListToUnityMesh(colliderMeshes, node.Name + "_Collider");
                     if (colliderMesh != null)
                     {
                         // Get-or-add with an EXPLICIT null check. The null-coalescing
@@ -487,10 +522,10 @@ namespace Periapsis.UnityIntegration
                         }
                     }
                 }
-                else
+                if (visualMeshes.Count > 0)
                 {
                     // Visual mesh
-                    var mesh = ConvertMeshDataListToUnityMesh(new List<MeshData>(node.Meshes), node.Name);
+                    var mesh = ConvertMeshDataListToUnityMesh(visualMeshes, node.Name);
                     if (mesh != null)
                     {
                         // Get-or-add with an EXPLICIT == null check. The ?? operator
@@ -509,7 +544,7 @@ namespace Periapsis.UnityIntegration
                         {
                             if (materials != null && materials.Length > 0)
                             {
-                                meshRenderer.materials = materials;
+                                meshRenderer.materials = SelectRendererMaterials(node, materials);
                             }
                             else
                             {
@@ -625,6 +660,12 @@ namespace Periapsis.UnityIntegration
             unityMesh.subMeshCount = allSubmeshes.Count;
             for (var i = 0; i < allSubmeshes.Count; i++)
                 unityMesh.SetTriangles(allSubmeshes[i], i);
+
+            // Plan 055: Standard's normal-map path needs tangents; without them a bound _BumpMap
+            // shades wrongly. Derived from normals + UV0 rather than taken from the file, whose
+            // tangent handedness convention is not established.
+            if (allUvs.Count > 0)
+                unityMesh.RecalculateTangents();
 
             unityMesh.RecalculateBounds();
             return unityMesh;
