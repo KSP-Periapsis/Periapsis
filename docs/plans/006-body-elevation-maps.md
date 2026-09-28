@@ -359,6 +359,10 @@ face to sphere, and the UV convention are ours to choose; they are not reconstru
 
 ### Milestone 3 — quadsphere LOD (large; separate plan)
 
+**Status: implemented by plan 058** (2026-09-28) — cube-sphere quadtree, worker-thread chunk builds, memory
+and disk caching, skirts for level cracks. Not done: cross-face balancing (cube-edge cracks) and a
+surface-relative camera; both in `known-bugs.md`.
+
 Camera-distance-driven subdivision, per-patch mesh generation off the main thread, patch caching,
 crack-free edges between adjacent levels, and a surface-relative camera. This is the real terrain system
 and it deserves its own plan and its own ADR-013 resolution. Do not start it inside this one.

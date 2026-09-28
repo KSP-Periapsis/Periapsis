@@ -14,6 +14,54 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Quadtree terrain: cracks along the 12 cube edges — [verified in code, plan 058]
+
+`TerrainQuadtree.EnforceBalance` only balances same-face neighbours (`SameFaceNeighbours` returns null
+across a face edge), so two chunks either side of a cube edge can differ by any number of levels. Skirts
+hide small gaps; a large level difference along an edge can still show a crack. Fix: cross-face neighbour
+lookup (map (face, x, y) across the edge using the `FaceBasis` table) in both balance and a test.
+
+### Quadtree terrain: texture seam at longitude ±180° off the ramp — [verified in code, plan 058]
+
+`TerrainChunk.EquirectUv` wraps inside any chunk straddling the antimeridian, so one row of triangles
+interpolates U across the whole texture. Invisible under `TERRAIN_COLOR` (ramp reads `uv2` elevation),
+visible on bodies without the ramp or under Height Debug. Fix: unwrap U per chunk (shift by ±1 when a
+chunk's vertices span > 0.5).
+
+### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
+
+8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
+500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
+
+### Editor Mono heap reaches ~17–28 GB — Editor-side, not the game — [measured 2026-09-28]
+
+Measured over MCP (`Profiler.GetMonoHeapSizeLong` / `GetMonoUsedSizeLong`, live = used after `GC.Collect`):
+
+| State | Live | Heap |
+|---|---|---|
+| Fresh Editor, never entered Play, t = 348 s (444 collections so far) | 348 MB | 20.9 GB |
+| Another fresh Editor, idle, t = 46 s | 993 MB (9.3 GB before the collect) | 16.5 GB |
+| Same, LoadingScene done | 1.39 GB | 17.1 GB |
+| Same, flight on the pad, 189 terrain chunks | 1.50 GB (native 3.5 GB, ≈ all GPU driver) | 18.7 GB |
+
+So the game itself is ~1.5 GB live and a launch adds ~1.7 GB of heap; the peak is built **before Play**. Mono's
+Boehm GC never returns heap to the OS, so the process keeps whatever peak garbage reached.
+
+CORRECTION: earlier versions blamed first the 058 sampler garbage, then "a transient allocation during load".
+The never-played Editor reading refutes both.
+
+Likely cause (not yet proven per event): **domain reloads driven by the AI Assistant MCP bridge**
+(`com.unity.ai.assistant` 2.19.0-pre.2). Editor.log for the 20.9 GB session shows 4 forced
+"Reloading assemblies due to reload request … after forced synchronous recompile" (9–15 s each), each after an
+MCP relay client connected (two client ids in one session), and 74 `AssetDatabase.Refresh()` calls — the
+package's `GetConsoleLogs` tool refreshes on every call (`GetConsoleLogsTool.cs:67`), which turns into a
+recompile + reload whenever synced DLLs or scripts changed. Forcing a reload from MCP kills the bridge (it lives
+in the domain), so the per-reload heap cost has to be measured with a user-triggered reload: read the heap,
+recompile once by hand, read it again.
+
+Mitigations to try: fewer console reads from agents between edits; batch script/DLL changes so one reload
+covers them; Editor restart when the heap is high. None of this affects a player build.
+
 ### Ascent drag — altitude residual — [open]
 
 **Resolved (plan 048):** drag occlusion from attachment graph; cube label fallback; frame fix to

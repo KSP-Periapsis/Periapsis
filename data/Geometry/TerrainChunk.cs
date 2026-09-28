@@ -1,0 +1,330 @@
+namespace Periapsis.Data.Geometry;
+
+/// <summary>
+/// Generates mesh data for one terrain chunk in the quadtree (plan 058).
+/// Each chunk is a 32×32 quad grid on one cube face, projected onto the sphere and displaced
+/// by an elevation sampler. Positions are relative to the chunk centre for float32 precision.
+/// Includes a skirt (one extra row of quads per edge, dropped radially inward) to hide cracks
+/// between LOD levels.
+/// <para>
+/// Generation is split in two: <see cref="SampleGrid"/> (the expensive part, one sampler call per
+/// grid vertex, and the only part <see cref="TerrainChunkCache"/> stores) and
+/// <see cref="Build"/> (cheap arithmetic from those elevations).
+/// </para>
+/// </summary>
+public static class TerrainChunk
+{
+    public const int QuadsPerSide = 32;
+    public const int VertsPerSide = QuadsPerSide + 1;
+    public const int GridVertexCount = VertsPerSide * VertsPerSide;
+    private const int SkirtVertexCount = 4 * VertsPerSide;
+
+    /// <summary>Chunk mesh output. Positions are relative to <see cref="CentreWorld"/>.</summary>
+    public readonly struct MeshData
+    {
+        public Vec3d[] PositionsLocal { get; }
+        public Vec3d CentreWorld { get; }
+        public (double U, double V)[] Uvs { get; }
+        /// <summary>Shared per cube face (see <see cref="SharedTriangles"/>): do not modify.</summary>
+        public int[] Triangles { get; }
+        public double[] ElevationsMetres { get; }
+        public double MinElevationMetres { get; }
+        public double MaxElevationMetres { get; }
+
+        public MeshData(
+            Vec3d[] positionsLocal, Vec3d centreWorld,
+            (double U, double V)[] uvs, int[] triangles, double[] elevationsMetres,
+            double minElevationMetres, double maxElevationMetres)
+        {
+            PositionsLocal = positionsLocal;
+            CentreWorld = centreWorld;
+            Uvs = uvs;
+            Triangles = triangles;
+            ElevationsMetres = elevationsMetres;
+            MinElevationMetres = minElevationMetres;
+            MaxElevationMetres = maxElevationMetres;
+        }
+    }
+
+    /// <summary>
+    /// Generate the mesh for one chunk. Positions are relative to the chunk centre (on the
+    /// sphere surface, no elevation) for float32 precision at fine LOD levels.
+    /// </summary>
+    /// <param name="key">Quadtree node key.</param>
+    /// <param name="bodyRadiusMetres">Body radius for the dimensionless displacement ratio.</param>
+    /// <param name="elevationMetresSampler">(lat, lon) → elevation in metres, or null for a sphere.</param>
+    /// <param name="displacementScale">Exaggeration multiplier.</param>
+    /// <param name="skirtDepthMetres">How far the skirt drops radially inward from the edge.</param>
+    /// <param name="includeSkirt">False for water (see <see cref="GenerateWater"/>).</param>
+    public static MeshData Generate(
+        TerrainQuadtreeKey key,
+        double bodyRadiusMetres,
+        Func<double, double, double>? elevationMetresSampler = null,
+        double displacementScale = 1.0,
+        double skirtDepthMetres = 100.0,
+        bool includeSkirt = true)
+    {
+        if (bodyRadiusMetres <= 0)
+            throw new ArgumentOutOfRangeException(nameof(bodyRadiusMetres), "must be positive");
+        return Build(key, bodyRadiusMetres, SampleGrid(key, elevationMetresSampler),
+            displacementScale, skirtDepthMetres, includeSkirt);
+    }
+
+    /// <summary>
+    /// Sea-level water for one chunk (plan 058 Block 3): the same grid and triangulation as
+    /// <see cref="Generate"/> at elevation 0, so the coastline follows the terrain's own
+    /// triangles. No skirt: water is drawn transparent without depth writes, where a skirt
+    /// would show as a see-through wall, and the sphere-only edge mismatch between levels is
+    /// the chord sag difference (under 0.2 m at level 5 on the home body).
+    /// </summary>
+    public static MeshData GenerateWater(TerrainQuadtreeKey key, double bodyRadiusMetres) =>
+        Generate(key, bodyRadiusMetres, elevationMetresSampler: null, includeSkirt: false);
+
+    /// <summary>
+    /// Elevation in metres at each of the <see cref="GridVertexCount"/> grid vertices, row-major
+    /// (j = v index, i = u index). All zeros when <paramref name="elevationMetresSampler"/> is null.
+    /// </summary>
+    public static double[] SampleGrid(TerrainQuadtreeKey key, Func<double, double, double>? elevationMetresSampler)
+    {
+        var grid = new double[GridVertexCount];
+        if (elevationMetresSampler == null)
+            return grid;
+
+        GridOrigin(key, out double uStart, out double vStart, out double step);
+        for (int j = 0; j < VertsPerSide; j++)
+        {
+            for (int i = 0; i < VertsPerSide; i++)
+            {
+                var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
+                var (lat, lon) = LatLon(dir);
+                grid[j * VertsPerSide + i] = elevationMetresSampler(lat, lon);
+            }
+        }
+        return grid;
+    }
+
+    /// <summary>Build a chunk mesh from elevations produced by <see cref="SampleGrid"/> (or loaded
+    /// from <see cref="TerrainChunkCache"/>).</summary>
+    public static MeshData Build(
+        TerrainQuadtreeKey key,
+        double bodyRadiusMetres,
+        double[] gridElevationsMetres,
+        double displacementScale = 1.0,
+        double skirtDepthMetres = 100.0,
+        bool includeSkirt = true)
+    {
+        if (bodyRadiusMetres <= 0)
+            throw new ArgumentOutOfRangeException(nameof(bodyRadiusMetres), "must be positive");
+        if (gridElevationsMetres == null || gridElevationsMetres.Length != GridVertexCount)
+            throw new ArgumentException($"must hold {GridVertexCount} elevations", nameof(gridElevationsMetres));
+
+        GridOrigin(key, out double uStart, out double vStart, out double step);
+        double edgeLen = TerrainQuadtree.NodeEdgeLength(key);
+
+        // Chunk centre (at body radius, no elevation) for local coordinates.
+        var centreDir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + edgeLen * 0.5, vStart + edgeLen * 0.5);
+        var centreWorld = centreDir * bodyRadiusMetres;
+
+        int totalVerts = includeSkirt ? GridVertexCount + SkirtVertexCount : GridVertexCount;
+        var positions = new Vec3d[totalVerts];
+        var uvs = new (double, double)[totalVerts];
+        var elevations = new double[totalVerts];
+
+        double minElev = double.MaxValue;
+        double maxElev = double.MinValue;
+
+        for (int j = 0; j < VertsPerSide; j++)
+        {
+            for (int i = 0; i < VertsPerSide; i++)
+            {
+                int idx = j * VertsPerSide + i;
+                var sphereDir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
+                var (lat, lon) = LatLon(sphereDir);
+
+                double elevation = gridElevationsMetres[idx];
+                double radius = bodyRadiusMetres * (1.0 + elevation / bodyRadiusMetres * displacementScale);
+
+                elevations[idx] = elevation;
+                if (elevation < minElev) minElev = elevation;
+                if (elevation > maxElev) maxElev = elevation;
+
+                positions[idx] = sphereDir * radius - centreWorld;
+                uvs[idx] = EquirectUv(lat, lon);
+            }
+        }
+
+        if (!includeSkirt)
+            return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, false), elevations, minElev, maxElev);
+
+        // Skirt vertices: one row per edge (south, east, north, west), dropped radially inward.
+        for (int k = 0; k < VertsPerSide; k++)
+        {
+            AddSkirtVertex(positions, uvs, elevations, SkirtIndex(0, k), k, centreWorld, skirtDepthMetres);
+            AddSkirtVertex(positions, uvs, elevations, SkirtIndex(1, k), k * VertsPerSide + (VertsPerSide - 1), centreWorld, skirtDepthMetres);
+            AddSkirtVertex(positions, uvs, elevations, SkirtIndex(2, k), (VertsPerSide - 1) * VertsPerSide + k, centreWorld, skirtDepthMetres);
+            AddSkirtVertex(positions, uvs, elevations, SkirtIndex(3, k), k * VertsPerSide, centreWorld, skirtDepthMetres);
+        }
+
+        return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, true), elevations, minElev, maxElev);
+    }
+
+    // Per face: [0] grid only (water), [1] grid plus skirt (terrain). Filled on first use; a race
+    // only builds an identical array twice.
+    private static readonly int[]?[,] TriangleCache = new int[]?[6, 2];
+
+    /// <summary>
+    /// Index buffer shared by every chunk on a face (plan 058 Block 3b). Grid winding depends only
+    /// on the face's (u, v, normal) handedness, so it is resolved once, on the undisplaced level-0
+    /// chunk of that face, instead of by a cross product per triangle per chunk. That also makes
+    /// skirt winding identical everywhere, where a per-chunk test on near-vertical skirt walls
+    /// could flip with local terrain.
+    /// </summary>
+    public static int[] SharedTriangles(int face, bool includeSkirt)
+    {
+        if (face < 0 || face > 5)
+            throw new ArgumentOutOfRangeException(nameof(face), face, "must be 0..5");
+        int slot = includeSkirt ? 1 : 0;
+        var cached = TriangleCache[face, slot];
+        if (cached != null)
+            return cached;
+
+        var reference = BuildReferencePositions(face, includeSkirt, out var centreWorld);
+        var triangles = BuildTriangles(reference, centreWorld, includeSkirt);
+        TriangleCache[face, slot] = triangles;
+        return triangles;
+    }
+
+    private static Vec3d[] BuildReferencePositions(int face, bool includeSkirt, out Vec3d centreWorld)
+    {
+        // Unit sphere; skirt dropped by a small fraction so its walls have area.
+        var key = new TerrainQuadtreeKey(face, 0, 0, 0);
+        GridOrigin(key, out double uStart, out double vStart, out double step);
+        centreWorld = TerrainQuadtree.CubeToSphereDir(face, 0, 0);
+        var positions = new Vec3d[includeSkirt ? GridVertexCount + SkirtVertexCount : GridVertexCount];
+        for (int j = 0; j < VertsPerSide; j++)
+            for (int i = 0; i < VertsPerSide; i++)
+                positions[j * VertsPerSide + i] =
+                    TerrainQuadtree.CubeToSphereDir(face, uStart + i * step, vStart + j * step) - centreWorld;
+        if (includeSkirt)
+        {
+            var uvs = new (double, double)[positions.Length];
+            var elev = new double[positions.Length];
+            for (int k = 0; k < VertsPerSide; k++)
+            {
+                AddSkirtVertex(positions, uvs, elev, SkirtIndex(0, k), k, centreWorld, 0.01);
+                AddSkirtVertex(positions, uvs, elev, SkirtIndex(1, k), k * VertsPerSide + (VertsPerSide - 1), centreWorld, 0.01);
+                AddSkirtVertex(positions, uvs, elev, SkirtIndex(2, k), (VertsPerSide - 1) * VertsPerSide + k, centreWorld, 0.01);
+                AddSkirtVertex(positions, uvs, elev, SkirtIndex(3, k), k * VertsPerSide, centreWorld, 0.01);
+            }
+        }
+        return positions;
+    }
+
+    private static int[] BuildTriangles(Vec3d[] positions, Vec3d centreWorld, bool includeSkirt)
+    {
+        int gridTriCount = QuadsPerSide * QuadsPerSide * 6;
+        int skirtTriCount = includeSkirt ? 4 * QuadsPerSide * 6 : 0;
+        var triangles = new int[gridTriCount + skirtTriCount];
+        int triIdx = 0;
+
+        for (int j = 0; j < QuadsPerSide; j++)
+        {
+            for (int i = 0; i < QuadsPerSide; i++)
+            {
+                int i00 = j * VertsPerSide + i;
+                int i10 = j * VertsPerSide + (i + 1);
+                int i01 = (j + 1) * VertsPerSide + i;
+                int i11 = (j + 1) * VertsPerSide + (i + 1);
+
+                EmitTriangle(positions, centreWorld, triangles, ref triIdx, i00, i10, i01);
+                EmitTriangle(positions, centreWorld, triangles, ref triIdx, i10, i11, i01);
+            }
+        }
+
+        if (!includeSkirt)
+            return triangles;
+
+        for (int k = 0; k < QuadsPerSide; k++)
+        {
+            // South (row 0) and east (col 32).
+            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx, k, k + 1, SkirtIndex(0, k), SkirtIndex(0, k + 1));
+            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
+                k * VertsPerSide + (VertsPerSide - 1), (k + 1) * VertsPerSide + (VertsPerSide - 1),
+                SkirtIndex(1, k), SkirtIndex(1, k + 1));
+            // North (row 32) and west (col 0).
+            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
+                (VertsPerSide - 1) * VertsPerSide + k, (VertsPerSide - 1) * VertsPerSide + k + 1,
+                SkirtIndex(2, k), SkirtIndex(2, k + 1));
+            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
+                k * VertsPerSide, (k + 1) * VertsPerSide, SkirtIndex(3, k), SkirtIndex(3, k + 1));
+        }
+
+        return triangles;
+    }
+
+    private static void EmitSkirtQuad(
+        Vec3d[] positions, Vec3d centreWorld, int[] triangles, ref int triIdx, int m0, int m1, int s0, int s1)
+    {
+        EmitTriangle(positions, centreWorld, triangles, ref triIdx, m0, s0, m1);
+        EmitTriangle(positions, centreWorld, triangles, ref triIdx, m1, s0, s1);
+    }
+
+    private static int SkirtIndex(int edge, int k) => GridVertexCount + edge * VertsPerSide + k;
+
+    private static void GridOrigin(TerrainQuadtreeKey key, out double uStart, out double vStart, out double step)
+    {
+        double edgeLen = TerrainQuadtree.NodeEdgeLength(key);
+        uStart = -1.0 + key.X * edgeLen;
+        vStart = -1.0 + key.Y * edgeLen;
+        step = edgeLen / QuadsPerSide;
+    }
+
+    private static (double Lat, double Lon) LatLon(Vec3d dir) =>
+        (Math.Asin(Math.Clamp(dir.Y, -1.0, 1.0)), Math.Atan2(dir.X, dir.Z));
+
+    private static void AddSkirtVertex(
+        Vec3d[] positions, (double, double)[] uvs, double[] elevations,
+        int skirtIdx, int mainIdx, Vec3d centreWorld, double skirtDepth)
+    {
+        var mainWorld = positions[mainIdx] + centreWorld;
+        var dir = mainWorld.Normalized();
+        positions[skirtIdx] = mainWorld - dir * skirtDepth - centreWorld;
+        uvs[skirtIdx] = uvs[mainIdx];
+        elevations[skirtIdx] = elevations[mainIdx];
+    }
+
+    private static void EmitTriangle(
+        Vec3d[] positions, Vec3d centreWorld, int[] triangles, ref int triIdx,
+        int a, int b, int c)
+    {
+        var p0 = positions[a];
+        var p1 = positions[b];
+        var p2 = positions[c];
+
+        // Cross product is the same in local or world space (translation-invariant).
+        var faceNormal = (p1 - p0).Cross(p2 - p0);
+
+        // Outward reference: average world-space position.
+        var outward = (p0 + p1 + p2) * (1.0 / 3.0) + centreWorld;
+
+        if (faceNormal.Dot(outward) < 0)
+        {
+            triangles[triIdx++] = a;
+            triangles[triIdx++] = c;
+            triangles[triIdx++] = b;
+        }
+        else
+        {
+            triangles[triIdx++] = a;
+            triangles[triIdx++] = b;
+            triangles[triIdx++] = c;
+        }
+    }
+
+    private static (double U, double V) EquirectUv(double lat, double lon)
+    {
+        double u = lon / (2.0 * Math.PI) + 0.5;
+        double v = 0.5 + lat / Math.PI;
+        return (u, v);
+    }
+}

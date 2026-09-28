@@ -55,6 +55,11 @@ public class CacheLayout
     /// </summary>
     public const string PreviewsSubdir = "previews";
 
+    /// <summary>
+    /// Subdirectory for terrain chunk elevation grids (plan 058), one folder per inputs hash.
+    /// </summary>
+    public const string TerrainSubdir = "terrain";
+
     #endregion
 
     #region File names
@@ -201,6 +206,18 @@ public class CacheLayout
     }
 
     /// <summary>
+    /// Gets the directory for one inputs hash's terrain chunk files (plan 058). The size cap in
+    /// <c>TerrainChunkCache</c> spans every hash folder under <see cref="TerrainSubdir"/>.
+    /// </summary>
+    public string GetTerrainChunkDirectory(string inputsHash)
+    {
+        Guard.ThrowIfNullOrEmpty(inputsHash);
+        ValidatePathSegment(inputsHash);
+        _ = _initialized.Value; // Ensure initialization has occurred
+        return Path.Combine(GetCacheRootPath(), TerrainSubdir, inputsHash);
+    }
+
+    /// <summary>
     /// Gets the directory path for all previews.
     /// </summary>
     public string GetPreviewsDirectoryPath()
@@ -268,6 +285,7 @@ public class CacheLayout
         Directory.CreateDirectory(Path.Combine(_cacheRoot, TexturesSubdir, FacilitiesSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, IndexSubdir));
         Directory.CreateDirectory(Path.Combine(_cacheRoot, PreviewsSubdir));
+        Directory.CreateDirectory(Path.Combine(_cacheRoot, TerrainSubdir));
 
         // Write README.txt if it doesn't already exist
         var readmePath = Path.Combine(_cacheRoot, ReadmeFileName);
@@ -287,6 +305,7 @@ public class CacheLayout
                 readmeContent.AppendLine("  textures/facilities/ - Decoded KSC building texture blobs");
                 readmeContent.AppendLine("  index/           - Persisted part configuration index");
                 readmeContent.AppendLine("  previews/        - Rendered part catalogue thumbnails");
+                readmeContent.AppendLine("  terrain/         - Terrain chunk elevation grids (per input hash)");
                 readmeContent.AppendLine();
                 readmeContent.AppendLine("It is safe to delete this entire folder. Doing so will cause a slow");
                 readmeContent.AppendLine("initial load on the next run as assets are re-converted from source.");

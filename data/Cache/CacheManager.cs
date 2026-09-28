@@ -29,6 +29,11 @@ public class CacheManager : IDisposable
     public string GetCacheRootPath() => _layout.GetCacheRootPath();
 
     /// <summary>
+    /// Gets the directory for one inputs hash's terrain chunk files (plan 058).
+    /// </summary>
+    public string GetTerrainChunkDirectory(string inputsHash) => _layout.GetTerrainChunkDirectory(inputsHash);
+
+    /// <summary>
     /// Gets the full path for a mesh cache file.
     /// </summary>
     public string GetMeshCachePath(string hash)

@@ -417,6 +417,19 @@ public class CacheLayoutTests
     }
 
     [Fact]
+    public void GetTerrainChunkDirectory_is_under_terrain_and_rejects_path_segments()
+    {
+        var provider = new MockCachePathProvider(_testCacheRoot);
+        var layout = new CacheLayout(provider);
+
+        var dir = layout.GetTerrainChunkDirectory("10b12f0e61acf5ecdc63ccf1993c49a3");
+
+        Assert.Equal(Path.Combine(_testCacheRoot, "terrain", "10b12f0e61acf5ecdc63ccf1993c49a3"), dir);
+        Assert.True(Directory.Exists(Path.Combine(_testCacheRoot, "terrain")));
+        Assert.ThrowsAny<ArgumentException>(() => layout.GetTerrainChunkDirectory("../escape"));
+    }
+
+    [Fact]
     public void Constants_are_accessible_for_validation()
     {
         // Ensure the constants used by CacheLayout are as expected

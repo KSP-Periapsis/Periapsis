@@ -1,6 +1,10 @@
 # 014-close-range-terrain.md — The dirt under the pad should look like a coast, not a roof
 
-**Status: implemented.** Closed after FreePlay iteration: 16-bit launch-site decal in
+**Status: superseded by plan 058** (2026-09-28): the rings, the 64-sub globe and the square punch are
+removed; one quadtree terrain draws from the texture swap down to the pad. The 16-bit decal and site
+levelling carry over unchanged. Original status follows.
+
+**Status (before 058): implemented.** Closed after FreePlay iteration: 16-bit launch-site decal in
 `BodyElevationSampler`, shared-vert rings below ~10 km, 64-sub displaced globe from
 ~100 km, square punch so globe/rings do not z-fight, star pulled onto the far clip at
 Factor `1/6000`. Full-planet LOD remains 006 Milestone 3. Next product work is the

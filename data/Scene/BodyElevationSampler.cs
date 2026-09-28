@@ -108,6 +108,76 @@ public sealed class BodyElevationSampler
         _flattens.Add(flatten);
     }
 
+    /// <summary>
+    /// Bytes identifying every input <see cref="TryGetRenderElevationMetres"/> reads for
+    /// <paramref name="bodyId"/>: its elevation maps (payload, size, scale, offset), its decals
+    /// (payload and every tuning field, including the settable ones) and its levelled sites.
+    /// Terrain caches hash this (plan 058 Block 3b), so any change to what is drawn invalidates
+    /// them. Call after sites are registered; a site added later changes the result.
+    /// </summary>
+    public byte[] RenderInputsFingerprint(int bodyId)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(bodyId);
+        if (BodyMapNames.TryGetValue(bodyId, out var mapNames))
+        {
+            foreach (var mapName in mapNames)
+            {
+                w.Write(mapName);
+                if (!_bindingsByMapName.TryGetValue(mapName, out var binding))
+                {
+                    w.Write(false);
+                    continue;
+                }
+                w.Write(true);
+                WriteMap(w, binding.Map);
+                w.Write(binding.A);
+                w.Write(binding.B);
+            }
+        }
+        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
+        {
+            var decal = _decals[di];
+            if (decal.BodyId != bodyId)
+                continue;
+            WriteMap(w, decal.Map);
+            w.Write(decal.DiscRadiusMetres);
+            w.Write(decal.CentreX);
+            w.Write(decal.CentreY);
+            w.Write(decal.CentreZ);
+            w.Write(decal.ScaleCandidate48);
+            w.Write(decal.ScaleCandidate64);
+            w.Write(decal.ScaleCandidate84);
+            w.Write(decal.MetresKnob);
+            w.Write(decal.LittleEndian);
+            w.Write(decal.SoftEdgeMetres);
+        }
+        foreach (var f in _flattens)
+        {
+            if (f.BodyId != bodyId)
+                continue;
+            w.Write(f.LatitudeRadians);
+            w.Write(f.LongitudeRadians);
+            w.Write(f.BodyRadiusMetres);
+            w.Write(f.InnerRadiusMetres);
+            w.Write(f.OuterRadiusMetres);
+            w.Write(f.RenderDropMetres);
+        }
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    private static void WriteMap(BinaryWriter w, SceneMapAssetData map)
+    {
+        w.Write(map.Name ?? "");
+        w.Write(map.Width);
+        w.Write(map.Height);
+        w.Write(map.BytesPerTexel);
+        w.Write(map.Payload.Length);
+        w.Write(map.Payload);
+    }
+
     /// <summary>Levelled sites registered via <see cref="AddSiteFlatten"/>.</summary>
     public IReadOnlyList<SiteFlatten> SiteFlattens => _flattens;
 
@@ -253,8 +323,9 @@ public sealed class BodyElevationSampler
         if (!any)
             return false;
 
-        foreach (var decal in _decals)
+        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
         {
+            var decal = _decals[di];
             if (decal.BodyId != bodyId)
                 continue;
             var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
@@ -328,8 +399,9 @@ public sealed class BodyElevationSampler
             total += SampleOne(binding, latitudeRadians, longitudeRadians);
         }
 
-        foreach (var decal in _decals)
+        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
         {
+            var decal = _decals[di];
             if (decal.BodyId != bodyId)
                 continue;
             var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
@@ -404,8 +476,14 @@ public sealed class BodyElevationSampler
         double fx = u * map.Width - 0.5;
         double fy = v * map.Height - 0.5;
 
-        var (xOffsets, xWeights) = MitchellNetravaliFilter.GetAxisTaps(fx);
-        var (yOffsets, yWeights) = MitchellNetravaliFilter.GetAxisTaps(fy);
+        // stackalloc, not the array-returning overload: this runs per elevation sample on the
+        // terrain worker threads (plan 058).
+        Span<int> xOffsets = stackalloc int[4];
+        Span<int> yOffsets = stackalloc int[4];
+        Span<double> xWeights = stackalloc double[4];
+        Span<double> yWeights = stackalloc double[4];
+        MitchellNetravaliFilter.GetAxisTaps(fx, xOffsets, xWeights);
+        MitchellNetravaliFilter.GetAxisTaps(fy, yOffsets, yWeights);
 
         double weightedSum = 0;
 
@@ -451,8 +529,14 @@ public sealed class BodyElevationSampler
         double fx = u * map.Width - 0.5;
         double fy = v * map.Height - 0.5;
 
-        var (xOffsets, xWeights) = MitchellNetravaliFilter.GetAxisTaps(fx);
-        var (yOffsets, yWeights) = MitchellNetravaliFilter.GetAxisTaps(fy);
+        // stackalloc, not the array-returning overload: this runs per elevation sample on the
+        // terrain worker threads (plan 058).
+        Span<int> xOffsets = stackalloc int[4];
+        Span<int> yOffsets = stackalloc int[4];
+        Span<double> xWeights = stackalloc double[4];
+        Span<double> yWeights = stackalloc double[4];
+        MitchellNetravaliFilter.GetAxisTaps(fx, xOffsets, xWeights);
+        MitchellNetravaliFilter.GetAxisTaps(fy, yOffsets, yWeights);
 
         double weightedSum = 0;
         for (int j = 0; j < 4; j++)

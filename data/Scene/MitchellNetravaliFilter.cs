@@ -76,4 +76,23 @@ public static class MitchellNetravaliFilter
 
         return (offsets, weights);
     }
+
+    /// <summary>
+    /// Allocation-free form of <see cref="GetAxisTaps(double)"/>: writes the same four indices and
+    /// weights into caller-owned spans (typically <c>stackalloc</c>). The per-sample terrain path runs
+    /// this millions of times on worker threads, where the array-returning form produced ~400 bytes
+    /// of garbage per elevation sample and stalled the game in collections (plan 058).
+    /// </summary>
+    public static void GetAxisTaps(double fractionalCoordinate, Span<int> offsets, Span<double> weights)
+    {
+        if (offsets.Length < 4 || weights.Length < 4)
+            throw new ArgumentException("need room for 4 taps");
+        int baseIndex = (int)Math.Floor(fractionalCoordinate);
+        for (int i = 0; i < 4; i++)
+        {
+            int index = baseIndex - 1 + i;
+            offsets[i] = index;
+            weights[i] = Kernel(index - fractionalCoordinate);
+        }
+    }
 }
