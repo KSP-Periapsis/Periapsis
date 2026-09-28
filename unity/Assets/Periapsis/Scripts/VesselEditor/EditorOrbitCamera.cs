@@ -119,6 +119,7 @@ namespace Periapsis.UnityIntegration
 
         void LateUpdate()
         {
+            FollowCraftHorizontally();
             HandleInput();
             ApplyTransform();
         }
@@ -203,6 +204,62 @@ namespace Periapsis.UnityIntegration
             var offset = rotation * new Vector3(0f, 0f, -distanceMetres);
             transform.position = orbitCentre + offset;
             transform.LookAt(orbitCentre, Vector3.up);
+            ApplyViewportCentreShift();
+        }
+
+        private EditorPreviewRenderer _preview;
+
+        /// <summary>
+        /// Keep the orbit pivot on the craft's horizontal centre (render bounds of the placed
+        /// parts), so orbiting turns round the craft wherever it stands in the room. The pivot
+        /// height stays the player's (scroll/pan, CentreOnWorldPoint). With no parts placed the
+        /// pivot is left where it is.
+        /// </summary>
+        private void FollowCraftHorizontally()
+        {
+            if (_preview == null) _preview = FindFirstObjectByType<EditorPreviewRenderer>();
+            if (_preview == null) return;
+            var has = false;
+            var bounds = new Bounds();
+            foreach (var instance in _preview.Instances)
+            {
+                if (instance == null) continue;
+                foreach (var r in instance.GetComponentsInChildren<Renderer>())
+                {
+                    if (!r.enabled) continue;
+                    if (!has) { bounds = r.bounds; has = true; }
+                    else bounds.Encapsulate(r.bounds);
+                }
+            }
+            if (!has) return;
+            orbitCentre = new Vector3(bounds.center.x, orbitCentre.y, bounds.center.z);
+        }
+
+        private Camera _camera;
+        private PartCatalogueUI _catalogue;
+
+        /// <summary>
+        /// Off-centre projection: the orbit centre is drawn at the middle of the viewport left
+        /// free by the catalogue panel, not the middle of the whole screen. The camera still looks
+        /// at the orbit centre, so orbit and zoom are unchanged; ScreenPointToRay uses the same
+        /// projection, so picking stays consistent.
+        /// </summary>
+        private void ApplyViewportCentreShift()
+        {
+            if (_camera == null) _camera = GetComponent<Camera>();
+            if (_camera == null) return;
+            if (_catalogue == null) _catalogue = FindFirstObjectByType<PartCatalogueUI>();
+
+            var width = (float)Screen.width;
+            var left = _catalogue != null && width > 0f ? Mathf.Clamp01(_catalogue.ScreenRightEdge / width) : 0f;
+
+            _camera.ResetProjectionMatrix();
+            if (left <= 0f) return;
+            // Free area spans [left, 1] of the screen; its centre in NDC is `left`. A view-space
+            // point on the axis lands at NDC x = -m02, so set m02 = -left.
+            var p = _camera.projectionMatrix;
+            p.m02 = -left;
+            _camera.projectionMatrix = p;
         }
 
         /// <summary>

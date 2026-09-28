@@ -109,6 +109,23 @@ public readonly record struct AttachmentCompatibility(
             AttachmentConfidence.Guessed);
     }
 
+    /// <summary>
+    /// Whether a part accepts surface attachments on its collider.
+    /// Based on attachRules position 3: 149/565 five-value attachRules in the install have
+    /// position 3 = false (almost all leaf accessories: antennas, lights, sensors, RCS blocks,
+    /// solar panels, radial chutes, engines, fuel lines, struts, docking ports). Pods, tanks
+    /// and structural parts carry 1. Position 3 = "accepts surface attachments" at [H]
+    /// (category pattern, not behaviourally confirmed; Q-01-02 will settle it).
+    /// </summary>
+    public static bool AcceptsSurfaceAttachments(bool[] attachRules)
+    {
+        if (attachRules == null)
+            throw new ArgumentNullException(nameof(attachRules));
+        if (attachRules.Length != 5)
+            throw new ArgumentException("attachRules must be exactly 5 elements", nameof(attachRules));
+        return attachRules[3];
+    }
+
     private static bool EvaluateSizeClassCompatibility(int? inHandSize, int? placedSize)
     {
         // Missing size-class on either side: treat permissively (always legal).

@@ -104,17 +104,21 @@ the mesh's tangent count, and read back the repacked texture. The suspects, in o
 (Blit/ReadPixels orientation or the channel swap), (2) tangents, (3) Standard material setup, e.g. a
 missing keyword refresh on runtime materials. Swap in a known test normal map to separate (1) from (2–3).
 
-### Mk2-R chute will not surface-attach to a pod — [open, reported 2026-09-27]
+### Mk2-R chute will not surface-attach to a pod — [fixed in plan 057]
 
-In the editor the Mk2-R (`parachuteRadial`) cannot be surface-attached to a command pod: surface
-mount onto the pod looks broken. Not yet investigated (pod surface-attach rules or collider vs chute
-`attachRules`).
+The pod had no `node_attach`, so `EvaluateSurfaceCandidate` rejected it as a surface target. Fix:
+a part accepts surface attachments when its `attachRules` position 3 is `1` (149/565 parts in the
+install have position 3 = `0`, almost all leaf accessories; pods, tanks and structural parts carry
+`1`). The target's own `node_attach` is no longer required. Tagged `[H]` pending `Q-01-02`.
 
-### Radial chutes attach inside-out and turn the wrong way on round tanks — [open, reported 2026-09-27]
+### Radial chutes attach inside-out and turn the wrong way on round tanks — [fixed in plan 057]
 
-Surface-attaching a radial chute to a tank puts it on with its outside facing in, and dragging it
-around the tank's curve rotates it the wrong way. Looks like the surface-attach normal or the part's
-`srfAttach` node direction has its sign flipped in the editor's placement math.
+The surface-attach ghost pose aligned `node_attach` with `−normal` for all parts, but parts whose
+mesh extends along `+node_attach` (chutes, sensors, batteries) ended up inside-out. Fix: compute the
+renderer bounds centroid of the ghost clone; if the centroid lies on the `+node_attach` side, align
+with `+normal` instead. Parts whose mesh lies against `node_attach` (decouplers, fins, solar panels,
+struts) keep the original `−normal`. "Turns the wrong way on round tanks" was the same inversion
+mirroring roll as the part moved around the cylinder.
 
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 

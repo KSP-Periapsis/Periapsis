@@ -104,6 +104,8 @@ namespace Periapsis.UnityIntegration
         // WASD/QE extra rotation, always starts at identity. Multiplied on top of
         // <see cref="_inHandBaseRotation"/> while free-hovering.
         private Quaternion _inHandRotation = Quaternion.identity;
+        // Plan 057: Q/E roll about the surface normal while surface-attaching, in degrees.
+        private float _surfaceRoll;
 
         // Orientation of the assembly as picked or copied (identity for a catalogue pick).
         private Quaternion _inHandBaseRotation = Quaternion.identity;
@@ -326,6 +328,7 @@ namespace Periapsis.UnityIntegration
             _restoreOnCancel = null;
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
+            _surfaceRoll = 0f;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -632,11 +635,48 @@ namespace Periapsis.UnityIntegration
                 var normal = _surfaceHitNormal.sqrMagnitude > 1e-8f
                     ? _surfaceHitNormal.normalized
                     : Vector3.up;
-                // Plan 052 Block 9: always align node_attach to the surface normal,
-                // whether the part came from the catalogue or was picked up. The player's
-                // rotate offset (_inHandRotation) is applied on top of the base alignment.
-                var baseRot = AlignNodeToWorldDir(Quaternion.identity, childLocalDir, -normal);
-                ghostWorldRot = _inHandRotation * baseRot;
+                // Plan 057: detect whether the mesh extends along or against the node_attach
+                // direction. Parts whose mesh lies along +node_attach (chutes, sensors, batteries)
+                // need node_attach aligned with +normal so the mesh points outward. Parts whose
+                // mesh lies against node_attach (decouplers, fins, solar panels, struts) need
+                // the original -normal alignment. Measured by the renderer bounds centroid
+                // computed in the ghost clone's local space (world-space AABBs shift with rotation).
+                var targetDir = -normal;
+                if (_inHandClone != null)
+                {
+                    var localBounds = new Bounds();
+                    var hasBounds = false;
+                    foreach (var r in _inHandClone.GetComponentsInChildren<Renderer>())
+                    {
+                        // Only the in-hand part's own visible meshes: hidden renderers (e.g. a
+                        // stowed canopy) and a picked-up subtree's extra clones would skew it.
+                        if (!r.enabled || IsUnderExtraClone(r.transform))
+                            continue;
+                        var meshLocal = TransformAABBToLocal(r.transform, _inHandClone.transform, r.localBounds);
+                        if (!hasBounds) { localBounds = meshLocal; hasBounds = true; }
+                        else localBounds.Encapsulate(meshLocal);
+                    }
+                    if (hasBounds && localBounds.center.sqrMagnitude > 1e-8f)
+                    {
+                        var dot = Vector3.Dot(localBounds.center.normalized, childLocalDir);
+                        if (dot > 0)
+                            targetDir = normal;
+                    }
+                }
+                // The pose is rebuilt from scratch each frame so nothing drifts: the node
+                // direction goes onto targetDir, and the part's own up (projected off the node
+                // axis) goes onto the parent's axis projected into the surface plane. Moving round
+                // a pod or tank then only changes heading, never tilt. Q/E roll about the surface
+                // normal (_surfaceRoll); the world-axis _inHandRotation does not apply here.
+                var partRef = Vector3.ProjectOnPlane(Vector3.up, childLocalDir);
+                if (partRef.sqrMagnitude < 1e-6f)
+                    partRef = Vector3.ProjectOnPlane(Vector3.forward, childLocalDir);
+                var worldRef = Vector3.ProjectOnPlane(parentTransform.up, targetDir);
+                if (worldRef.sqrMagnitude < 1e-6f)
+                    worldRef = Vector3.ProjectOnPlane(parentTransform.forward, targetDir);
+                var baseRot = Quaternion.LookRotation(targetDir, worldRef)
+                    * Quaternion.Inverse(Quaternion.LookRotation(childLocalDir, partRef));
+                ghostWorldRot = Quaternion.AngleAxis(_surfaceRoll, normal) * baseRot;
                 ghostWorldPos = _surfaceHitPoint - ghostWorldRot * childLocal;
                 return;
             }
@@ -666,6 +706,44 @@ namespace Periapsis.UnityIntegration
             if (currentDir.sqrMagnitude < 1e-8f || targetWorldDir.sqrMagnitude < 1e-8f)
                 return currentRot;
             return Quaternion.FromToRotation(currentDir.normalized, targetWorldDir.normalized) * currentRot;
+        }
+
+        private bool IsUnderExtraClone(Transform t)
+        {
+            foreach (var extra in _inHandExtraClones)
+            {
+                if (extra != null && t.IsChildOf(extra.transform))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Transform a renderer's local-space AABB (<see cref="Renderer.localBounds"/>, in
+        /// <paramref name="fromTransform"/>'s space) into the local space of
+        /// <paramref name="localRoot"/> by transforming all 8 corners. The result does not
+        /// depend on the ghost's world pose. CORRECTION: this used to be fed the world-space
+        /// <c>Renderer.bounds</c> and then applied <paramref name="fromTransform"/> to it a
+        /// second time, so the centroid, and with it the inside-out decision, changed with
+        /// where the ghost stood in the world: right on one test, backwards on the next.
+        /// </summary>
+        private static Bounds TransformAABBToLocal(Transform fromTransform, Transform localRoot, Bounds localBounds)
+        {
+            var corners = new Vector3[8];
+            var ext = localBounds.extents;
+            var ctr = localBounds.center;
+            for (var i = 0; i < 8; i++)
+            {
+                var c = ctr;
+                c.x += (i & 1) != 0 ? ext.x : -ext.x;
+                c.y += (i & 2) != 0 ? ext.y : -ext.y;
+                c.z += (i & 4) != 0 ? ext.z : -ext.z;
+                corners[i] = localRoot.InverseTransformPoint(fromTransform.TransformPoint(c));
+            }
+            var local = new Bounds(corners[0], Vector3.zero);
+            for (var i = 1; i < 8; i++)
+                local.Encapsulate(corners[i]);
+            return local;
         }
 
         /// <summary>
@@ -698,33 +776,137 @@ namespace Periapsis.UnityIntegration
             var parentEntry = entries[parentIndex];
             if (!_catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
                 return;
-            if (!TryGetSurfaceNode(parentPart, out var parentNode))
+            // Plan 057: target accepts surface attachments when position 3 is true
+            // (pod-like parts with no node_attach can now receive surface mounts).
+            if (!AttachmentCompatibility.AcceptsSurfaceAttachments(parentPart.AttachRules))
                 return;
-
-            var compatibility = AttachmentCompatibility.Evaluate(
-                inHandNode: childNode,
-                inHandAttachRules: _inHandPart.AttachRules,
-                placedNode: parentNode,
-                placedAttachRules: parentPart.AttachRules);
-            if (!compatibility.IsLegal)
-                return;
+            // If the target has its own node_attach, use the full Evaluate path (existing behaviour).
+            // Otherwise, the target side is already decided by AcceptsSurfaceAttachments (position 3).
+            // We only need to check the in-hand surface gate (position 1). A synthetic node_attach
+            // would wrongly trigger the placed-side position 1 gate, which the pod fails (pos1=0).
+            var hasTargetSurfaceNode = TryGetSurfaceNode(parentPart, out var parentNode);
+            if (hasTargetSurfaceNode)
+            {
+                var compatibility = AttachmentCompatibility.Evaluate(
+                    inHandNode: childNode,
+                    inHandAttachRules: _inHandPart.AttachRules,
+                    placedNode: parentNode,
+                    placedAttachRules: parentPart.AttachRules);
+                if (!compatibility.IsLegal)
+                    return;
+            }
+            else
+            {
+                // No target node_attach: check only the in-hand surface gate (position 1).
+                if (_inHandPart.AttachRules == null || _inHandPart.AttachRules.Length < 5 || !_inHandPart.AttachRules[1])
+                    return;
+            }
 
             _candidateParentEntryId = parentEntry.EntryId;
-            _candidateParentNode = parentNode;
+            _candidateParentNode = hasTargetSurfaceNode
+                ? parentNode
+                : new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
             _candidateChildNode = childNode;
             var hitPoint = hit.point;
             var hitNormal = hit.normal.sqrMagnitude > 1e-8f ? hit.normal.normalized : Vector3.up;
-            if (SurfaceSnapActiveThisFrame())
+            var preview = PreviewRenderer;
+            var parentRoot = preview != null && parentIndex < preview.Instances.Count && preview.Instances[parentIndex] != null
+                ? preview.Instances[parentIndex].transform
+                : null;
+            // Plan 057: the collider is a coarse stand-in (the pod's is a cylinder, its mesh a
+            // cone), so the attach point and normal come from the rendered mesh when the same
+            // ray hits it. The in-hand part then lies flat on the visible surface.
+            if (parentRoot != null && TryRaycastRenderMesh(parentRoot, ray, out var meshPoint, out var meshNormal))
             {
-                var preview = PreviewRenderer;
-                if (preview != null && parentIndex < preview.Instances.Count && preview.Instances[parentIndex] != null)
-                    SnapSurfaceHitToOctant(preview.Instances[parentIndex].transform, ref hitPoint, ref hitNormal);
+                hitPoint = meshPoint;
+                hitNormal = meshNormal;
+            }
+            if (SurfaceSnapActiveThisFrame() && parentRoot != null)
+            {
+                SnapSurfaceHitToOctant(parentRoot, ref hitPoint, ref hitNormal);
+                // The octant snap returns a purely radial normal; re-probe the mesh inward along
+                // it so a sloped surface keeps its slope at the snapped angle.
+                var probe = new Ray(hitPoint + hitNormal * 5f, -hitNormal);
+                if (TryRaycastRenderMesh(parentRoot, probe, out var snapPoint, out var snapNormal))
+                {
+                    hitPoint = snapPoint;
+                    hitNormal = snapNormal;
+                }
             }
 
             _surfaceHitPoint = hitPoint;
             _surfaceHitNormal = hitNormal;
             _surfaceAttach = true;
             _hasCandidate = true;
+        }
+
+        /// <summary>
+        /// Nearest hit of <paramref name="ray"/> on the visible meshes under <paramref name="root"/>.
+        /// Normal is the triangle's geometric normal, turned to face the ray origin. Meshes that
+        /// are not CPU-readable are skipped, so the caller keeps the collider hit.
+        /// </summary>
+        private static bool TryRaycastRenderMesh(Transform root, Ray ray, out Vector3 point, out Vector3 normal)
+        {
+            point = default;
+            normal = default;
+            var best = float.PositiveInfinity;
+            foreach (var mf in root.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = mf.sharedMesh;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mesh == null || !mesh.isReadable || mr == null || !mr.enabled)
+                    continue;
+                var t = mf.transform;
+                var o = t.InverseTransformPoint(ray.origin);
+                var d = t.InverseTransformDirection(ray.direction);
+                var verts = mesh.vertices;
+                var tris = mesh.triangles;
+                for (var i = 0; i + 2 < tris.Length; i += 3)
+                {
+                    var a = verts[tris[i]];
+                    var b = verts[tris[i + 1]];
+                    var c = verts[tris[i + 2]];
+                    if (!RayTriangle(o, d, a, b, c, out var u))
+                        continue;
+                    var wp = t.TransformPoint(o + d * u);
+                    var dist = Vector3.Dot(wp - ray.origin, ray.direction);
+                    if (dist <= 0f || dist >= best)
+                        continue;
+                    var n = t.TransformDirection(Vector3.Cross(b - a, c - a));
+                    if (n.sqrMagnitude < 1e-12f)
+                        continue;
+                    n.Normalize();
+                    if (Vector3.Dot(n, ray.direction) > 0f)
+                        n = -n;
+                    best = dist;
+                    point = wp;
+                    normal = n;
+                }
+            }
+            return best < float.PositiveInfinity;
+        }
+
+        // Moller-Trumbore, double-sided.
+        private static bool RayTriangle(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t)
+        {
+            t = 0f;
+            var e1 = b - a;
+            var e2 = c - a;
+            var p = Vector3.Cross(d, e2);
+            var det = Vector3.Dot(e1, p);
+            if (Mathf.Abs(det) < 1e-12f)
+                return false;
+            var inv = 1f / det;
+            var s = o - a;
+            var u = Vector3.Dot(s, p) * inv;
+            if (u < 0f || u > 1f)
+                return false;
+            var q = Vector3.Cross(s, e1);
+            var v = Vector3.Dot(d, q) * inv;
+            if (v < 0f || u + v > 1f)
+                return false;
+            t = Vector3.Dot(e2, q) * inv;
+            return t > 0f;
         }
 
         private bool SurfaceSnapActiveThisFrame()
@@ -750,7 +932,17 @@ namespace Periapsis.UnityIntegration
             point = new Vector3((float)snapped.Position.X, (float)snapped.Position.Y, (float)snapped.Position.Z);
             var radial = snapped.Radial;
             if (radial.SqrMagnitude > 1e-16)
-                normal = new Vector3((float)radial.X, (float)radial.Y, (float)radial.Z).normalized;
+            {
+                // Plan 057: keep the collider normal's slope along the part axis (a cone's
+                // surface tilts), only its heading snaps. CORRECTION: this used to replace the
+                // normal with the pure radial, so a radial part on the pod's cone stood upright
+                // instead of lying against the slope.
+                var radialDir = new Vector3((float)radial.X, (float)radial.Y, (float)radial.Z).normalized;
+                var axis = parent.up;
+                var axial = Vector3.Dot(normal, axis);
+                var horizontal = Mathf.Sqrt(Mathf.Max(0f, 1f - axial * axial));
+                normal = (radialDir * horizontal + axis * axial).normalized;
+            }
         }
 
         private static bool TryGetSurfaceNode(PartDefinition part, out AttachmentNode node)
@@ -877,6 +1069,16 @@ namespace Periapsis.UnityIntegration
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.forward) * _inHandRotation;
             if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.forward) * _inHandRotation;
+            // Plan 057: on a surface, Q/E roll the part about the surface normal (its own
+            // mounting axis), not world Y.
+            if (_surfaceAttach)
+            {
+                if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
+                    _surfaceRoll = (_surfaceRoll + angle) % 360f;
+                if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
+                    _surfaceRoll = (_surfaceRoll - angle) % 360f;
+                return;
+            }
             if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.up) * _inHandRotation;
             if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
@@ -1088,6 +1290,7 @@ namespace Periapsis.UnityIntegration
             _restoreOnCancel = null;
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
+            _surfaceRoll = 0f;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -1115,6 +1318,7 @@ namespace Periapsis.UnityIntegration
             _restoreOnCancel = null;
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
+            _surfaceRoll = 0f;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -1341,6 +1545,7 @@ namespace Periapsis.UnityIntegration
                 _restoreOnCancel = CopyEntries(taken);
                 _inHandSubtree = CopyEntries(subtree);
                 _inHandRotation = Quaternion.identity;
+                _surfaceRoll = 0f;
                 _inHandBaseRotation = worldPoses[0].rotation;
                 _inHandFromCraft = true;
                 _inHandWasRoot = pickingRoot;
@@ -1404,6 +1609,7 @@ namespace Periapsis.UnityIntegration
             _restoreOnCancel = null;
             _inHandSubtree = CopyEntries(subtree);
             _inHandRotation = Quaternion.identity;
+            _surfaceRoll = 0f;
             _inHandBaseRotation = worldPoses[0].rotation;
             _inHandFromCraft = true;
             _inHandWasRoot = false;
@@ -2119,6 +2325,7 @@ namespace Periapsis.UnityIntegration
 
                 // Copies mate the way the primary did: surface nodes only for a surface attach.
                 // A stack attach onto a symmetric set keeps the primary's stack nodes.
+                // Plan 057: dest parent needs no node_attach — position 3 suffices.
                 if (draft.RadialCount > 1
                     && _surfaceAttach
                     && TryGetSurfaceNode(_inHandPart, out var surfChild)
@@ -2126,10 +2333,13 @@ namespace Periapsis.UnityIntegration
                     && _catalogueUI != null
                     && _catalogueUI.TryGetPartByName(destParentEntry.PartName, out var destParentPart)
                     && destParentPart != null
-                    && TryGetSurfaceNode(destParentPart, out var surfParent))
+                    && AttachmentCompatibility.AcceptsSurfaceAttachments(destParentPart.AttachRules))
                 {
-                    destNode = surfParent;
                     destChild = surfChild;
+                    if (TryGetSurfaceNode(destParentPart, out var surfParent))
+                        destNode = surfParent;
+                    // else: destNode stays as _candidateParentNode (the primary's node,
+                    // which is "node_attach" — IsNodeOccupied always returns false for it).
                 }
 
                 if (draft.IsNodeOccupied(destParentId, destNode.Key))

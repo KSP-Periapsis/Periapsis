@@ -128,6 +128,15 @@ public static class EditorAssemblyDraftCraftLoader
                 }
             }
 
+            // Plan 057: a surface attachment needs no node_attach on the parent (a pod accepts
+            // radial parts on its collider). Synthesise the same placeholder surface node the
+            // editor mates against; the saved pose, not this node, places the part.
+            if (!foundParentNode && AttachmentNode.IsSurfaceKey(parentNodeKey))
+            {
+                parentNodeValue = new AttachmentNode(parentNodeKey, 0, 0, 0, 0, 1, 0, null);
+                foundParentNode = true;
+            }
+
             if (!foundParentNode)
             {
                 unresolvedProblems.Add($"Part '{part.PartValue}': parent node '{parentNodeKey}' not found on parent '{parentEntry.PartName}'.");

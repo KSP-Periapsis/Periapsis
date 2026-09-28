@@ -159,6 +159,23 @@ namespace Periapsis.UnityIntegration
             return rect != null && RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);
         }
 
+        /// <summary>
+        /// Screen-space x of the catalogue panel's right edge, in pixels (0 when not built or
+        /// hidden). The editor camera shifts its view centre by this so the craft is centred in
+        /// the free viewport, not behind the panel.
+        /// </summary>
+        public float ScreenRightEdge
+        {
+            get
+            {
+                if (_panel == null || !_panel.activeInHierarchy)
+                    return 0f;
+                var corners = new Vector3[4];
+                _panel.GetComponent<RectTransform>().GetWorldCorners(corners);
+                return Mathf.Max(0f, corners[2].x);
+            }
+        }
+
         void Start()
         {
             BuildUI();

@@ -70,6 +70,14 @@ PART
 }
 PART
 {
+    name = podPart
+    mass = 0.8
+    title = Pod
+    node_stack_top = 0,1,0, 0,1,0, 1
+    node_stack_bottom = 0,-1,0, 0,-1,0, 1
+}
+PART
+{
     name = clampPart
     mass = 0.3
     title = Launch Clamp
@@ -190,6 +198,30 @@ PART
         Assert.NotNull(loadedDraft.Entries[1].ParentEntryId);
         Assert.Equal(loadedDraft.Entries[0].EntryId, loadedDraft.Entries[1].ParentEntryId);
         Assert.Equal("node_attach", loadedDraft.Entries[1].ParentNodeKey);
+    }
+
+    /// <summary>
+    /// Plan 057: a part surface-attached onto a parent with no node_attach of its own (a pod)
+    /// saves with srfN = node_attach and must load back, not fail on the missing parent node.
+    /// </summary>
+    [Fact]
+    public void Load_surface_mount_onto_parent_without_node_attach_round_trip()
+    {
+        var draft = new EditorAssemblyDraft();
+        var catalogue = BuildTestCatalogue();
+
+        var rootId = draft.PlaceRoot("podPart", massTonnes: 0.8);
+        var synthetic = new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+        var childSide = Node("node_attach", 1, 0, 0, 1, 0, 0);
+        draft.Attach(rootId, synthetic, "enginePart", childSide, childMassTonnes: 0.5);
+
+        var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "PodChute");
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        var success = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(2, success.Draft.Entries.Count);
+        Assert.Equal(success.Draft.Entries[0].EntryId, success.Draft.Entries[1].ParentEntryId);
+        Assert.Equal("node_attach", success.Draft.Entries[1].ParentNodeKey);
     }
 
     /// <summary>
