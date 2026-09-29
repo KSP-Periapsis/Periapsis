@@ -452,29 +452,34 @@ namespace Periapsis.UnityIntegration
 
         private void RefreshResumeButton()
         {
-            var slots = GameSaveService.EnumerateSlots();
-            if (slots.Count == 0)
+            if (_resumeButton != null)
+                _resumeButton.interactable = NewestResumableSlot() != null;
+        }
+
+        /// <summary>
+        /// The newest slot that holds a saved game (<c>persistent.sfs</c>). A slot New Game created
+        /// but that was never saved has only <c>meta.json</c>; taking it just because it is newest
+        /// made Resume fail to read and fall back to a placeholder session (playtest 2026-09-29).
+        /// </summary>
+        private static GameSaveService.SaveSlot NewestResumableSlot()
+        {
+            foreach (var slot in GameSaveService.EnumerateSlots())
             {
-                if (_resumeButton != null)
-                    _resumeButton.interactable = false;
+                if (!string.IsNullOrEmpty(slot.PersistentSavePath) && System.IO.File.Exists(slot.PersistentSavePath))
+                    return slot;
             }
-            else
-            {
-                if (_resumeButton != null)
-                    _resumeButton.interactable = true;
-            }
+            return null;
         }
 
         private void OnResume()
         {
-            var slots = GameSaveService.EnumerateSlots();
-            if (slots.Count == 0)
+            var slot = NewestResumableSlot();
+            if (slot == null)
             {
                 Debug.LogWarning("[Periapsis.StartMenuUI] No saves to resume.");
                 return;
             }
 
-            var slot = slots[0];
             Debug.Log($"[Periapsis.StartMenuUI] Resuming save: {slot.DisplayName}");
 
             // Hand off to the world scene with a resume intent for this slot.

@@ -67,9 +67,9 @@ namespace Periapsis.UnityIntegration
         /// with optional pre-rotation through a body-fixed frame.
         ///
         /// When <paramref name="thetaRadians"/> is NaN the inertial path (no rotation)
-        /// is used. Otherwise the offset is rotated by R_z(−θ) before float-scale cast,
-        /// so display space co-rotates with the planet. Z-up → Y-up axis swap applied.
-        /// (plan 041).
+        /// is used. Otherwise the offset is rotated by R_z(−θ) (FromInertial) before
+        /// float-scale cast, so display space co-rotates with the planet. Z-up → Y-up
+        /// axis swap applied. (plan 041).
         /// </summary>
         public static Vector3 SimToDisplay(Vector3 simOffset, double thetaRadians)
         {
@@ -80,7 +80,8 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Internal helper: rotate a Vector3 by R_z(−θ) and return Vector3.
-        /// Used by both SimToDisplay(Vector3) overloads.
+        /// Used by both SimToDisplay(Vector3) overloads. Matches <see cref="RotateBodyFixed"/>
+        /// and <see cref="BodyFixedFrame.FromInertial"/>.
         /// </summary>
         private static Vector3 RotateBodyFixedFromVector(Vector3 v, double thetaRadians)
         {
@@ -88,9 +89,10 @@ namespace Periapsis.UnityIntegration
                 return v;
             var c = System.Math.Cos(thetaRadians);
             var s = System.Math.Sin(thetaRadians);
+            // R_z(−θ): X' = X·cos(θ) + Y·sin(θ), Y' = −X·sin(θ) + Y·cos(θ)
             return new Vector3(
                 (float)(v.x * c + v.y * s),
-               -(float)(v.x * s) + (float)(v.y * c),
+                (float)(-v.x * s + v.y * c),
                 v.z);
         }
 
@@ -111,10 +113,10 @@ namespace Periapsis.UnityIntegration
         /// with optional pre-rotation through a body-fixed frame.
         ///
         /// When <paramref name="thetaRadians"/> is NaN the inertial path (no rotation)
-        /// is used. Otherwise the offset is rotated by R_z(−θ) — the inverse body
-        /// rotation — *before* the float-scale cast, so display space co-rotates with
-        /// the planet. This makes a surface-pinned position constant in float32 and
-        /// eliminates quantization shimmer at Factor == 1 (plan 041).
+        /// is used. Otherwise the offset is rotated by R_z(−θ) (FromInertial) — the
+        /// inverse body rotation — *before* the float-scale cast, so display space
+        /// co-rotates with the planet. This makes a surface-pinned position constant
+        /// in float32 and eliminates quantization shimmer at Factor == 1 (plan 041).
         /// Y↔Z swap (Z-up sim → Y-up Unity).
         /// </summary>
         public static Vector3 SimToDisplay(Vec3 simOffset, double thetaRadians)
@@ -133,7 +135,27 @@ namespace Periapsis.UnityIntegration
         /// <see cref="Sim.Bodies.BodyRecord.RotationAngleAt"/> so the caller supplies one
         /// authoritative double value per frame. Must happen *before* the float-scale cast
         /// so display space co-rotates with the planet (plan 041).
+        /// <para>
+        /// This is <see cref="BodyFixedFrame.FromInertial"/> — verified identical by unit test.
+        /// After plan 059, <c>ToInertial</c> is R_z(+θ) (prograde), so the inverse is R_z(−θ).
+        /// </para>
         /// </summary>
+        /// <summary>
+        /// A sim direction (inertial axes, sim Z-up) as a Unity display direction, through the same
+        /// body-fixed rotation positions use in surface/rover mode. NaN θ → inertial.
+        /// <para>
+        /// Orientations must take the same path as positions: rotating a landed craft's position into
+        /// the ground-locked frame but not its forward/up kept it at a fixed inertial attitude while
+        /// the ground turned under it (playtest 2026-09-29, visible under rails warp on the pad).
+        /// </para>
+        /// </summary>
+        public static Vector3 SimDirToDisplay(Periapsis.Sim.Math.Float3 dir, double thetaRadians)
+        {
+            var r = RotateBodyFixed(new Vec3(dir.X, dir.Y, dir.Z), thetaRadians);
+            var u = new Vector3((float)r.X, (float)r.Z, (float)r.Y);
+            return u.sqrMagnitude > 1e-12f ? u.normalized : Vector3.forward;
+        }
+
         internal static Vec3 RotateBodyFixed(Vec3 v, double thetaRadians)
         {
             if (double.IsNaN(thetaRadians))
@@ -141,12 +163,12 @@ namespace Periapsis.UnityIntegration
 
             var c = System.Math.Cos(thetaRadians);
             var s = System.Math.Sin(thetaRadians);
-            // R_z(−θ): X' = X·cos(θ) − Y·sin(θ), Y' = X·sin(θ) + Y·cos(θ)
+            // R_z(−θ): X' = X·cos(θ) + Y·sin(θ), Y' = −X·sin(θ) + Y·cos(θ)
             // This is the INVERSE of ToInertial (which applies R_z(+θ)).
             // Verified identical to BodyFixedFrame.FromInertial(v, thetaRadians).
             return new Vec3(
-                v.X * c - v.Y * s,
-                 v.X * s + v.Y * c,
+                v.X * c + v.Y * s,
+                -v.X * s + v.Y * c,
                 v.Z);
         }
 

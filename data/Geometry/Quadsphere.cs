@@ -316,9 +316,7 @@ public static class Quadsphere
         // quarter-turn (meant to match Unity's primitive-sphere unwrap) left the
         // space-centre pad ~90° CCW of the landmass it sits on. Sampler SampleOne
         // must stay in lockstep.
-        double u = lon / (2.0 * Math.PI) + 0.5;
-        double v = 0.5 + lat / Math.PI;
-        return (u, v);
+        return (EquirectMap.U(lon), EquirectMap.V(lat));
     }
 
     /// <summary>

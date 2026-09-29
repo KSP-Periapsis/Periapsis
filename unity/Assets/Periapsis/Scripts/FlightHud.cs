@@ -446,8 +446,14 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Park the current-stage fuel bar just right of the active row's tiles: the row with
-        /// burning engines, else the next stage to fire. Hidden with no rows. Rows sit at
-        /// y = i * RowHeight, as built by RebuildStageRows.
+        /// burning engines, else the row with activated (lit) engines, else the next stage to fire.
+        /// Hidden with no rows. Rows sit at y = i * RowHeight, as built by RebuildStageRows.
+        /// <para>
+        /// The activated-engine step is the fix for a playtest report (2026-09-29): cutting the
+        /// throttle stops every engine "burning", so the bar jumped to the next stage to fire — a
+        /// bare decoupler at 0 % — and the running stage's fuel disappeared. A lit engine at zero
+        /// throttle is still the stage being flown.
+        /// </para>
         /// </summary>
         private void PositionStageFuelBar(IReadOnlyList<Periapsis.Sim.Craft.StageStackRow> rows)
         {
@@ -459,6 +465,8 @@ namespace Periapsis.UnityIntegration
             {
                 for (int i = 0; i < rows.Count && target < 0; i++)
                     if (rows[i].BurningEngineCount > 0) target = i;
+                for (int i = 0; i < rows.Count && target < 0; i++)
+                    if (rows[i].ActivatedEngineCount > 0) target = i;
                 for (int i = 0; i < rows.Count && target < 0; i++)
                     if (rows[i].IsNextStageToFire) target = i;
             }
@@ -894,7 +902,11 @@ namespace Periapsis.UnityIntegration
                 _burnBarLabel.text = $"{snapshot.ManoeuvreNodeRemainingDeltaV.Value:F0} m/s";
             }
 
-            _burnBarStagingLabel.text = snapshot.BurnStagingRequired ? "> STAGE" : "";
+            // Staging cue is a line of the same bottom-aligned label, above the text: a separate label at a
+            // fixed offset overlapped the two-line countdown (playtest 2026-09-29).
+            if (snapshot.BurnStagingRequired)
+                _burnBarLabel.text = "<size=9><color=#FF9933>> STAGE</color></size>\n" + _burnBarLabel.text;
+            _burnBarStagingLabel.text = "";
         }
 
         private static string FormatDuration(double seconds)

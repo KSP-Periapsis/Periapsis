@@ -452,9 +452,10 @@ public sealed class ManoeuvrePlan
         StateVector relative;
         try
         {
-            relative = nodeUt > originatingState.UniversalTime
-                ? TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt)
-                : originatingState.RelativeState(body.Mu);
+            // Always at the node's own epoch, forward or back: Kepler propagation runs either way,
+            // and a passed node must keep its basis rather than borrow the vessel's current one
+            // (playtest 2026-09-29 — the marker stays put until the node is deleted).
+            relative = TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt);
         }
         catch (ArgumentOutOfRangeException)
         {
@@ -496,9 +497,7 @@ public sealed class ManoeuvrePlan
             StateVector relative;
             try
             {
-                relative = nodeUt > originatingState.UniversalTime
-                    ? TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt)
-                    : originatingState.RelativeState(body.Mu);
+                relative = TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt);
             }
             catch (ArgumentOutOfRangeException)
             {

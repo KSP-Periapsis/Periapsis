@@ -193,10 +193,10 @@ public class HohmannPlannerSessionTests
     // ── TryPlanHohmannTo ─────────────────────────────────────────────
 
     [Fact]
-    public void TryPlanHohmannTo_valid_target_adds_two_nodes()
+    public void TryPlanHohmannTo_valid_target_adds_only_the_transfer_burn()
     {
         // Vessel orbits Planet A. Plan a Hohmann transfer to Moon β (id=31).
-        // This should add two manoeuvre nodes (departure + arrival burns).
+        // Adds one node — the transfer burn — whose Δv is the one reported.
         var session = TestCraftHelper.CreateSession(
             bodyId: PlanetAId,
             altitudeAboveSurface: 200_000,
@@ -209,12 +209,13 @@ public class HohmannPlannerSessionTests
             out var waitTime, out var totalDeltaV);
 
         Assert.True(ok, failureReason ?? "TryPlanHohmannTo should succeed.");
-        Assert.Equal(initialCount + 2, session.ManoeuvrePlan.Count);
+        Assert.Equal(initialCount + 1, session.ManoeuvrePlan.Count);
         Assert.True(waitTime >= 0, "Wait time should be non-negative.");
         Assert.True(totalDeltaV > 0, "Total Δv should be positive.");
 
         // The first node (departure burn) should be selected.
         Assert.NotNull(session.ManoeuvrePlan.SelectedNode);
+        Assert.Equal(totalDeltaV, System.Math.Abs(session.ManoeuvrePlan.SelectedNode!.Value.DeltaVPrograde), 6);
     }
 
     [Fact]

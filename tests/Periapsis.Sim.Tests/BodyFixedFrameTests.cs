@@ -112,12 +112,12 @@ public class BodyFixedFrameTests
     }
 
     [Fact]
-    public void ToInertial_quarter_turn_takes_plus_x_to_minus_y()
+    public void ToInertial_quarter_turn_takes_plus_x_to_plus_y()
     {
-        // R_z(−π/2): matches BodyRenderer Unity yaw +90° after Y↔Z.
+        // R_z(+π/2): prograde spin, body-fixed +X rotates toward +Y (east).
         var inertial = BodyFixedFrame.ToInertial(new Vec3(100.0, 0.0, 0.0), System.Math.PI / 2);
         Assert.Equal(0.0, inertial.X, 9);
-        Assert.Equal(-100.0, inertial.Y, 9);
+        Assert.Equal(100.0, inertial.Y, 9);
         Assert.Equal(0.0, inertial.Z, 9);
     }
 
@@ -196,7 +196,7 @@ public class BodyFixedFrameTests
     /// </summary>
     private static (double u, double v) ComputeUvExactlyAsSampleOne(double latitudeRadians, double longitudeRadians)
     {
-        double u = longitudeRadians / (2.0 * System.Math.PI) + 0.5;
+        double u = Periapsis.Data.Geometry.EquirectMap.U(longitudeRadians); // plan 059
         u -= System.Math.Floor(u); // wrap to [0, 1)
 
         double v = 0.5 - latitudeRadians / System.Math.PI;

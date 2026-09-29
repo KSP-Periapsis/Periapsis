@@ -116,7 +116,18 @@ namespace Periapsis.UnityIntegration
         public static BodyElevationSampler GetElevationSampler()
         {
             if (_elevationSampler == null && _bindings != null)
+            {
                 _elevationSampler = BodyElevationSampler.BuildFromBindings(_bindings, _decals);
+                // Plan 059 interim: put the home body's sea level on its painted coastline
+                // (measured; see BodyElevationSampler.SetSeaLevelCorrection). Set here, once, before
+                // any caller samples, so the sampler stays read-only for the terrain workers.
+                foreach (var binding in _bindings)
+                {
+                    if (binding.Map.Name == "kerbin_height_new")
+                        _elevationSampler.SetSeaLevelCorrection(binding.Map.Name,
+                            BodyElevationSampler.HomeSeaLevelByteShift / 255.0 * binding.A);
+                }
+            }
             return _elevationSampler;
         }
 

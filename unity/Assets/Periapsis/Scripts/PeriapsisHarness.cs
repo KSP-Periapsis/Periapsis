@@ -258,6 +258,58 @@ namespace Periapsis.UnityIntegration
         /// normalized vessel position (the vessel sits at the floating origin, so normalizing it
         /// yields noise — a mistake made while diagnosing 042b).</para>
         /// </summary>
+        /// <summary>
+        /// Which way the sea is, as the navball sees it (plan 059). From the pad, step
+        /// <paramref name="stepMetres"/> along the navball frame's north / east / south / west
+        /// (<see cref="Periapsis.Sim.Presentation.NavReference"/> at the pad, the frame the player
+        /// reads headings from), map each point through the sim's own
+        /// <c>FromInertial</c> → <c>ToElevationSpherical</c> chain and read the render elevation
+        /// sampler. Also reports the pad's surface-velocity heading. A correct world has the sea
+        /// (negative elevation) toward heading ~90° and surface velocity at heading 90°.
+        /// </summary>
+        public static string DescribeGeography(double stepMetres = 5000)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            var sampler = BodyHeightMapLoader.GetElevationSampler();
+            if (sampler == null)
+                return "no elevation sampler";
+
+            Periapsis.Sim.Bodies.BodyRecord body = default;
+            bool found = false;
+            foreach (var b in session.World.Bodies)
+                if (b.Id == session.PadBodyId) { body = b; found = true; }
+            if (!found)
+                return "no pad body";
+
+            double theta = body.RotationAngleAt(session.UniversalTime);
+            var padInertial = Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(session.PadBodyFixedPosition, theta);
+            var frame = Periapsis.Sim.Presentation.NavReference.Compute(
+                padInertial, Periapsis.Sim.Math.Vec3.Zero, Periapsis.Sim.Math.Quat.Identity,
+                Periapsis.Sim.Presentation.FlightViewMode.Surface, body.RotationPeriod);
+
+            var sb = new StringBuilder();
+            sb.Append("theta ").Append((theta * 180 / System.Math.PI).ToString("F3")).Append(" deg; ");
+            var names = new[] { "N 0", "E 90", "S 180", "W 270" };
+            var dirs = new[] { frame.Forward, frame.Right, frame.Forward * -1, frame.Right * -1 };
+            for (int i = 0; i < 4; i++)
+            {
+                var q = Periapsis.Sim.Frames.BodyFixedFrame.FromInertial(padInertial + dirs[i] * stepMetres, theta);
+                var sph = Periapsis.Sim.Frames.BodyFixedFrame.ToElevationSpherical(q);
+                string e = sampler.TryGetRenderElevationMetres(body.Id, sph.LatitudeRadians, sph.LongitudeRadians, out var m)
+                    ? m.ToString("F0") + " m" : "n/a";
+                sb.Append(names[i]).Append(": ").Append(e).Append(i < 3 ? ", " : "; ");
+            }
+
+            var vs = Periapsis.Sim.Frames.BodyFixedFrame.SurfaceVelocity(padInertial, body.RotationPeriod);
+            double hdg = System.Math.Atan2(Periapsis.Sim.Math.Vec3.Dot(vs, frame.Right), Periapsis.Sim.Math.Vec3.Dot(vs, frame.Forward)) * 180 / System.Math.PI;
+            if (hdg < 0) hdg += 360;
+            sb.Append("surface velocity ").Append(vs.Magnitude.ToString("F1")).Append(" m/s at heading ").Append(hdg.ToString("F1"));
+            return sb.ToString();
+        }
+
         public static string Describe()
         {
             var sb = new StringBuilder();

@@ -96,6 +96,10 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private Quaternion _kscAnchorSurfaceAlign = Quaternion.identity;
 
+        /// <summary>Yaw applied to the space-centre site about its local up (plan 059); see the
+        /// remarks where <see cref="_kscAnchorSurfaceAlign"/> is set for the measurement.</summary>
+        private const float SiteHeadingCorrectionDegrees = 90f;
+
         /// <summary>
         /// True once <see cref="PlaceKscAnchor"/> has succeeded and <see cref="KscTransform"/> is
         /// being driven per-frame. Consumers must gate on THIS rather than on the anchor's world
@@ -774,8 +778,58 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        [Tooltip("Flight autosave interval in real seconds; 0 disables the timer (quit still saves).")]
+        public float flightAutosaveIntervalSeconds = 300f;
+
+        private float _flightAutosaveTimer;
+
+        /// <summary>
+        /// Write the current flight to the active save slot (or an "Autosave" slot when there is
+        /// none), so Resume returns to it. Flight only, and only with a vessel: a space-centre
+        /// session has nothing a save would carry (playtest 2026-09-29 — stopping the game wrote
+        /// nothing, and Resume picked an empty new-game slot).
+        /// </summary>
+        private void AutosaveFlight(string reason)
+        {
+            if (WorldState.CurrentMode != WorldMode.Flight || Session == null || Session.VesselCount == 0)
+                return;
+
+            var slot = WorldState.ActiveSaveSlot;
+            if (slot == null)
+            {
+                foreach (var existing in GameSaveService.EnumerateSlots())
+                    if (existing.DisplayName == "Autosave") { slot = existing; break; }
+                if (slot == null)
+                    slot = GameSaveService.CreateSlot("Autosave", Session.World.UniversalTime,
+                        Session.VesselCount, WorldMode.Flight.ToString());
+                WorldState.ActiveSaveSlot = slot;
+            }
+
+            var error = GameSaveService.SaveToSlot(slot, this);
+            if (error != null)
+                Debug.LogWarning($"[Periapsis] Autosave ({reason}) failed: {error}");
+            else
+                Debug.Log($"[Periapsis] Autosaved ({reason}) to '{slot.DisplayName}' at UT={Session.World.UniversalTime:F1}");
+        }
+
+        void OnApplicationQuit()
+        {
+            // Also runs when Play mode stops in the Editor.
+            AutosaveFlight("quit");
+        }
+
         void Update()
         {
+            if (flightAutosaveIntervalSeconds > 0f)
+            {
+                _flightAutosaveTimer += Time.unscaledDeltaTime;
+                if (_flightAutosaveTimer >= flightAutosaveIntervalSeconds)
+                {
+                    _flightAutosaveTimer = 0f;
+                    AutosaveFlight("interval");
+                }
+            }
+
             // Anchor placement needs BodyRenderer's body transform, which does not exist yet
             // when Start() enters hub mode. Retry until it does.
             TryPlaceKscAnchorIfPending();
@@ -2012,7 +2066,13 @@ namespace Periapsis.UnityIntegration
             var localTangent = Vector3.Cross(localUp, Vector3.right);
             if (localTangent.sqrMagnitude < 1e-8f)
                 localTangent = Vector3.Cross(localUp, Vector3.forward);
-            _kscAnchorSurfaceAlign = Quaternion.LookRotation(localTangent.normalized, localUp);
+            // Plan 059: the tangent above is an arbitrary mesh axis, and it left the site turned 90°:
+            // runway End09 → End27 measured heading 000° and VAB → pad bearing 000° in the navball
+            // frame (harness, 2026-09-28), where the original runs the runway east–west (End09 at the
+            // west end, heading 090°) with the pad east of the VAB. Yaw the site about its own up by
+            // SiteHeadingCorrectionDegrees (about the anchor, i.e. the pad, so the pad stays put).
+            _kscAnchorSurfaceAlign = Quaternion.LookRotation(localTangent.normalized, localUp)
+                * Quaternion.AngleAxis(SiteHeadingCorrectionDegrees, Vector3.up);
 
             RefreshKscAnchorPlacement();
 
@@ -2075,7 +2135,13 @@ namespace Periapsis.UnityIntegration
             // Derive rotation from the sim's own double θ, not from the Unity body mesh spin.
             // In surface mode BodyRenderer zeroes Spin's yaw for the body-fixed frame (plan 041),
             // so reading it would lose the planet's rotation entirely.
-            var spinQuat = Quaternion.Euler(0f, (float)thetaNow, 0f);
+            // Plan 059: negated to match the body mesh visual rotation (R_y(−θ) in Unity).
+            // CORRECTION (2026-09-29): this passed θ in radians to Euler (degrees) and applied it in
+            // surface mode too, where the body mesh is not spun (spinY = 0) — the site yawed by a
+            // few degrees over a day against its own ground. Same rule as BodyRenderer's spinY now.
+            var spinQuat = double.IsNaN(siteTheta)
+                ? Quaternion.Euler(0f, -(float)(thetaNow * Mathf.Rad2Deg), 0f)
+                : Quaternion.identity;
             at.rotation = spinQuat * _kscAnchorSurfaceAlign;
         }
 

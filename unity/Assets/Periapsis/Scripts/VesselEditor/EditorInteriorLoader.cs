@@ -216,6 +216,9 @@ namespace Periapsis.UnityIntegration
 
                 var anchorY = AnchorCraftToBuildVolume(result.BuildVolume);
                 FrameCameraOnRoom(room.size, anchorY);
+
+                var parent = _interiorRoot.parent != null ? _interiorRoot.parent : _interiorRoot;
+                lightCount = KeepKeyLights(parent.position + Vector3.up * anchorY);
             }
 
             _interiorBuilt = true;
@@ -554,6 +557,125 @@ namespace Periapsis.UnityIntegration
 
             Debug.Log($"[Periapsis] EditorInteriorLoader: build volume {volume.ExtentX * 2f:F0} x {volume.ExtentY * 2f:F0} x {volume.ExtentZ * 2f:F0} m; assembly origin at {volume.CentreY:F1} m");
             return volume.CentreY;
+        }
+
+        /// <summary>
+        /// Lights kept per interior. The files author 50-odd realtime lights per building; with
+        /// Standard materials in forward rendering every per-pixel light is another full pass per
+        /// object, which doubled GPU time in the VAB (12.5 → 26.1 ms median, measured with
+        /// pixelLightCount 0 vs 4, 2026-09-28; the lights' shadows made no measurable difference).
+        /// A few lights from different directions are enough to build by.
+        /// <para>
+        /// CORRECTION: cutting to 4 lights alone did nothing (19.1 ms GPU), because every object already
+        /// took at most 4 per-pixel lights. What costs is per-pixel lights per object, so only the
+        /// first key light is per-pixel and the rest are vertex lights, evaluated inside the base pass:
+        /// 9.9 ms GPU, 5 % of frames over 16.7 ms instead of 89 % (same camera, 2026-09-28).
+        /// </para>
+        /// </summary>
+        [SerializeField]
+        [Range(1, 8)]
+        private int keyLightCount = 4;
+
+        /// <summary>
+        /// Extra brightness on the kept lights, on top of the automatic compensation for the lights
+        /// switched off (see <see cref="KeepKeyLights"/>). 1 = compensation only.
+        /// </summary>
+        [SerializeField]
+        [Range(0.5f, 4f)]
+        private float keyLightIntensityScale = 1f;
+
+        /// <summary>Cap on the automatic compensation, so one weak kept light is not blown out.</summary>
+        private const float MaxKeyLightCompensation = 4f;
+
+        /// <summary>
+        /// Keep <see cref="keyLightCount"/> of the interior's lights, chosen so the build area is lit
+        /// from several sides, and switch the rest off. Candidates are point and spot lights whose
+        /// range reaches <paramref name="buildCentre"/> (spots only when aimed at it). The first pick
+        /// is the strongest there; each next pick maximises strength × how far its direction from
+        /// the build centre is from every direction already chosen, so the set spreads around the
+        /// craft instead of clustering. The first (strongest) is per-pixel, the others vertex lights;
+        /// all have shadows off — shadows are what leave dark spots on a craft under construction.
+        /// Returns the number kept.
+        /// </summary>
+        private int KeepKeyLights(Vector3 buildCentre)
+        {
+            var lights = _interiorRoot.GetComponentsInChildren<Light>();
+            var candidates = new List<(Light Light, Vector3 Dir, float Strength)>();
+            foreach (var l in lights)
+            {
+                if (!l.enabled || l.type == LightType.Directional || l.intensity <= 0f)
+                    continue;
+                var toCentre = buildCentre - l.transform.position;
+                float d = toCentre.magnitude;
+                if (d < 1e-3f || d >= l.range)
+                    continue;
+                if (l.type == LightType.Spot &&
+                    Vector3.Angle(l.transform.forward, toCentre) > l.spotAngle * 0.5f)
+                    continue;
+                float falloff = 1f - d / l.range;
+                candidates.Add((l, -toCentre / d, l.intensity * falloff * falloff));
+            }
+
+            var kept = new List<(Light Light, Vector3 Dir, float Strength)>();
+            while (kept.Count < keyLightCount && candidates.Count > 0)
+            {
+                int best = -1;
+                float bestScore = -1f;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    float spread = 1f;
+                    foreach (var k in kept)
+                        spread = Mathf.Min(spread, 0.5f * (1f - Vector3.Dot(candidates[i].Dir, k.Dir)));
+                    float score = candidates[i].Strength * (kept.Count == 0 ? 1f : spread);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = i;
+                    }
+                }
+                kept.Add(candidates[best]);
+                candidates.RemoveAt(best);
+            }
+
+            if (kept.Count == 0)
+            {
+                // Nothing reaches the build area: leave the authored lights alone rather than go dark.
+                Debug.LogWarning($"[Periapsis] EditorInteriorLoader: no light reaches the build area; keeping all {lights.Length}");
+                return lights.Length;
+            }
+
+            // Compensate for what was switched off: scale the kept lights so their summed strength at
+            // the build centre matches every candidate's. Without this the room reads dark (user,
+            // 2026-09-28) — 4 of ~50 lights deliver a fraction of the authored light.
+            float totalStrength = 0f, keptStrength = 0f;
+            foreach (var c in candidates) totalStrength += c.Strength;
+            foreach (var k in kept) { totalStrength += k.Strength; keptStrength += k.Strength; }
+            float compensation = keptStrength > 0f
+                ? Mathf.Clamp(totalStrength / keptStrength, 1f, MaxKeyLightCompensation)
+                : 1f;
+            float intensityScale = compensation * keyLightIntensityScale;
+
+            var keep = new HashSet<Light>();
+            for (int i = 0; i < kept.Count; i++)
+            {
+                var light = kept[i].Light;
+                keep.Add(light);
+                light.shadows = LightShadows.None;
+                light.renderMode = i == 0 ? LightRenderMode.ForcePixel : LightRenderMode.ForceVertex;
+                light.intensity *= intensityScale;
+            }
+            int off = 0;
+            foreach (var l in lights)
+            {
+                if (keep.Contains(l) || !l.enabled)
+                    continue;
+                l.enabled = false;
+                off++;
+            }
+
+            Debug.Log($"[Periapsis] EditorInteriorLoader: kept {kept.Count} key lights of {lights.Length} " +
+                      $"({off} switched off), intensity x{intensityScale:F2} (compensation {compensation:F2}): " + string.Join(", ", kept.ConvertAll(k => $"{k.Light.name} {k.Light.type} {k.Light.renderMode}")));
+            return kept.Count;
         }
 
         /// <summary>

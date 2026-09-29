@@ -140,6 +140,14 @@ public sealed class DemoFreePlaySession
     public const double SiteFlattenOuterRadiusMetres = 5000.0;
 
     /// <summary>
+    /// Interim ground height at the space centre (plan 059): the natural elevation the site had
+    /// before the map-longitude correction (114 m drawn + 1 m render drop, measured with the harness
+    /// 2026-09-28). The corrected map has sea there; see <c>SiteFlatten.CentreElevationMetres</c>.
+    /// Remove once the space-centre decal's height fields are decoded.
+    /// </summary>
+    public const double InterimSpaceCentreElevationMetres = 115.0;
+
+    /// <summary>
     /// The levelled site under the space centre, ready to hand to
     /// <c>BodyElevationSampler.AddSiteFlatten</c>.
     /// <para>
@@ -185,7 +193,8 @@ public sealed class DemoFreePlaySession
             BodyRadiusMetres: bodyRadiusMetres,
             InnerRadiusMetres: SiteFlattenInnerRadiusMetres,
             OuterRadiusMetres: SiteFlattenOuterRadiusMetres,
-            RenderDropMetres: SiteTerrainRenderDropMetres);
+            RenderDropMetres: SiteTerrainRenderDropMetres,
+            CentreElevationMetres: InterimSpaceCentreElevationMetres);
     }
 
     /// <summary>
@@ -1168,14 +1177,13 @@ public sealed class DemoFreePlaySession
 
     /// <summary>
     /// Plan a Hohmann transfer from the primary vessel's current orbit to <paramref name="targetBodyId"/>
-    /// and add both manoeuvre nodes (departure burn + arrival burn) to the plan.
-    /// The first node (departure) is auto-selected.
+    /// and add the transfer (departure) burn to the plan, selected.
     /// </summary>
     /// <param name="targetBodyId">Target body to transfer to.</param>
     /// <param name="failureReason">Reason for failure, or null on success.</param>
     /// <param name="waitTime">Wait time in seconds until departure burn (0 on failure).</param>
-    /// <param name="totalDeltaV">Total Δv in m/s for both burns (0 on failure).</param>
-    /// <returns>True when both nodes were added; false with a reason otherwise.</returns>
+    /// <param name="totalDeltaV">Δv in m/s of the transfer burn — the added node's (0 on failure).</param>
+    /// <returns>True when the node was added; false with a reason otherwise.</returns>
     public bool TryPlanHohmannTo(int targetBodyId, out string? failureReason,
         out double waitTime, out double totalDeltaV)
     {
@@ -1214,20 +1222,10 @@ public sealed class DemoFreePlaySession
             return false;
         }
 
-        // Add arrival burn (node 2).
-        if (!ManoeuvrePlan.TryAddNode(
-                plan.Node2.UniversalTime,
-                plan.Node2.DeltaVPrograde,
-                plan.Node2.DeltaVNormal,
-                plan.Node2.DeltaVRadial,
-                vessel.UniversalTime,
-                vessel.Elements,
-                out var _))
-        {
-            // Node 1 was added but node 2 failed — still return false.
-            failureReason ??= "Failed to add arrival burn node.";
-            return false;
-        }
+        // Only the transfer burn. The planner's second node circularises about the parent at the
+        // target's orbital radius, which is not a burn anyone flies once the target's SOI captures the
+        // vessel; adding it made the panel's Δv (both burns) disagree with the node's (playtest
+        // 2026-09-29: 1186.7 vs 826.9 for a low-orbit-to-moon transfer).
 
         // Select the first node (departure burn) — it has the earlier UT.
         // Nodes are sorted by UT after each add, so re-find node 1 by its field values rather
@@ -1244,7 +1242,7 @@ public sealed class DemoFreePlaySession
             ManoeuvrePlan.SelectIndex(node1Index);
 
         waitTime = plan.WaitTime;
-        totalDeltaV = plan.Transfer.TotalDeltaVMagnitude;
+        totalDeltaV = System.Math.Abs(plan.Node1.DeltaVPrograde);
         return true;
     }
 
@@ -1349,16 +1347,11 @@ public sealed class DemoFreePlaySession
         if (TryTargetWorldDirection() is { } targetDir)
             navRef = navRef with { TargetDirection = targetDir };
 
-        // Manoeuvre burn direction (plan 023d): convert the selected node's local-frame Δv to an
-        // inertial unit vector so the navball can show where to burn.
-        if (ManoeuvrePlan.SelectedNode is { } mn
-            && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
-        {
-            var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
-            var burnInertial = basis.ToInertial(mn.DeltaVPrograde, mn.DeltaVNormal, mn.DeltaVRadial);
-            if (burnInertial.SqrMagnitude > 0)
-                navRef = navRef with { ManoeuvreDirection = burnInertial.Normalized };
-        }
+        // Manoeuvre burn direction (plan 023d): the selected node's Δv as an inertial unit vector,
+        // in the node's own orbital basis — see NodeBurnDirection for why not the current one.
+        if (ManoeuvrePlan.SelectedIndex >= 0
+            && NodeBurnDirection(ManoeuvrePlan.SelectedIndex) is { } burnDir)
+            navRef = navRef with { ManoeuvreDirection = burnDir };
 
         // Heading / pitch / roll against the navball frame. The math is pure and lives in
         // NavReference so it is directly testable — see NavReference.HeadingPitchRoll for the sign
@@ -1644,21 +1637,27 @@ public sealed class DemoFreePlaySession
     /// the two ends come out 2427.4 m apart against docs/17 §7.1's tabulated 2427.8 m.
     /// </para>
     /// <para>
-    /// The strip runs north–south in this frame (the two ends share a longitude and differ only in
-    /// latitude), which is why docs/17 §7.1's "east–west from End09/End27" reading does not apply
-    /// directly: that inherits the same unresolved compass assumption.
+    /// CORRECTION (plan 059): the measurement above was taken on a site turned 90° by an arbitrary
+    /// mesh tangent in the anchor placement, so the strip came out north–south and this remark used
+    /// to set docs/17 §7.1's "east–west from End09/End27" aside. §7.1 was right. With the site yawed
+    /// +90° about the pad (<c>DemoFreePlayHost.SiteHeadingCorrectionDegrees</c>; measured after: End09
+    /// → End27 heading 090.0°, VAB → pad 090.0°), these values are the earlier measurement's
+    /// offsets from the pad rotated by exactly +90° (clockwise seen from above) in the local
+    /// east/north plane — an exact transform of a 2e-6° measurement, rather than a re-read of the
+    /// float32 mesh positions, which came out ~7 % short. The strip is 2427 m long either way.
+    /// Previously: threshold (−0.264044, −74.605035), far end (−0.032262, −74.605128).
     /// </para>
     /// </summary>
-    public const double StockRunwayLatitudeDegrees = -0.264044;
+    public const double StockRunwayLatitudeDegrees = -0.049551;
 
     /// <summary>Runway threshold longitude — see <see cref="StockRunwayLatitudeDegrees"/>.</summary>
-    public const double StockRunwayLongitudeDegrees = -74.605035;
+    public const double StockRunwayLongitudeDegrees = -74.724810;
 
     /// <summary>Far end of the strip (<c>End27</c>), used only to aim the craft along it.</summary>
-    public const double StockRunwayFarEndLatitudeDegrees = -0.032262;
+    public const double StockRunwayFarEndLatitudeDegrees = -0.049458;
 
     /// <summary>Far end longitude — see <see cref="StockRunwayFarEndLatitudeDegrees"/>.</summary>
-    public const double StockRunwayFarEndLongitudeDegrees = -74.605128;
+    public const double StockRunwayFarEndLongitudeDegrees = -74.493028;
 
     /// <summary>
     /// How far below <see cref="PadBodyFixedPosition"/> the runway threshold sits (measured:
@@ -2413,12 +2412,21 @@ public sealed class DemoFreePlaySession
                 _burnAccumulatedDeltaV = 0;
                 _burnTargetNodeIndex = targetIndex;
 
-                // Capture inertial burn direction once at burn start (for hold mode).
-                if (TryGetPrimaryRelativeState(out var relState, out _)
+                // Capture the inertial burn direction once at burn start (for hold mode), in the
+                // node's own basis like the navball marker (NodeBurnDirection) — a burn started half
+                // its duration early must still point where the marker was lined up.
+                OrbitalBasis? nodeBasis = World.Vessels.Count > PrimaryVesselIndex
+                    ? ManoeuvrePlan.GetNodeBasisAtEpoch(targetIndex, World.Vessels[PrimaryVesselIndex].Vessel,
+                        World.Bodies, World.BodyPositions, World.BodyVelocities)
+                    : null;
+                if (nodeBasis is { } nb)
+                {
+                    _burnExecution.Begin(node, nb);
+                }
+                else if (TryGetPrimaryRelativeState(out var relState, out _)
                     && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
                 {
-                    var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
-                    _burnExecution.Begin(node, basis);
+                    _burnExecution.Begin(node, OrbitalBasis.FromState(relState.Position, relState.Velocity));
                 }
                 else
                 {
@@ -2546,19 +2554,66 @@ public sealed class DemoFreePlaySession
         if (_burnExecution.IsActive && _burnExecution.BurnDirection.SqrMagnitude > 1e-18)
             return _burnExecution.BurnDirection;
 
-        if (ManoeuvrePlan.Count > 0
-            && NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity))
-        {
-            var node = ManoeuvrePlan.Nodes[0];
-            var basis = OrbitalBasis.FromState(relState.Position, relState.Velocity);
-            var burnInertial = basis.ToInertial(
-                node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
-            if (burnInertial.SqrMagnitude > 0)
-                return burnInertial.Normalized;
-        }
+        if (ManoeuvrePlan.Count > 0)
+            return NodeBurnDirection(0);
 
         return null;
     }
+
+    /// <summary>
+    /// Inertial unit direction of node <paramref name="nodeIndex"/>'s burn — the spot the navball
+    /// marker shows, fixed until the node is deleted or edited.
+    /// <list type="bullet">
+    /// <item>Once that node's burn has started, the direction captured at ignition (the one the
+    /// hold flies), so the marker does not creep while the burn changes the orbit.</item>
+    /// <item>Otherwise the node's Δv in the orbital basis at the node's own epoch
+    /// (<see cref="ManoeuvrePlan.GetNodeBasisAtEpoch"/>: chained trajectory, prior nodes folded in,
+    /// propagated forward or back to the node).</item>
+    /// <item>If that cannot be computed this frame, the last direction computed for the same node —
+    /// never the vessel's current basis.</item>
+    /// </list>
+    /// <para>
+    /// CORRECTION (playtest 2026-09-29): this first used the current state's basis, so the marker
+    /// swept across the ball during the coast to a circularisation node; then it still fell back to
+    /// the current basis past the node's epoch, mid-burn, and on failure. The user's rule: the marker
+    /// always stays on its spot unless the node is deleted.
+    /// </para>
+    /// </summary>
+    private Vec3? NodeBurnDirection(int nodeIndex)
+    {
+        if (nodeIndex < 0 || nodeIndex >= ManoeuvrePlan.Count)
+            return null;
+        if (_lastNodeBurnDirection.Count > ManoeuvrePlan.Count + 8)
+        {
+            var live = new HashSet<ManoeuvreNode>(ManoeuvrePlan.Nodes);
+            foreach (var stale in _lastNodeBurnDirection.Keys.Where(k => !live.Contains(k)).ToList())
+                _lastNodeBurnDirection.Remove(stale);
+        }
+        var node = ManoeuvrePlan.Nodes[nodeIndex];
+
+        if (_burnExecution.IsActive && _burnTargetNodeIndex == nodeIndex
+            && _burnExecution.BurnDirection.SqrMagnitude > 1e-18)
+            return _burnExecution.BurnDirection.Normalized;
+
+        if (World.Vessels.Count > PrimaryVesselIndex
+            && ManoeuvrePlan.GetNodeBasisAtEpoch(
+                nodeIndex, World.Vessels[PrimaryVesselIndex].Vessel,
+                World.Bodies, World.BodyPositions, World.BodyVelocities) is { } basis)
+        {
+            var burn = basis.ToInertial(node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
+            if (burn.SqrMagnitude > 0)
+            {
+                _lastNodeBurnDirection[node] = burn.Normalized;
+                return burn.Normalized;
+            }
+        }
+
+        return _lastNodeBurnDirection.TryGetValue(node, out var last) ? last : null;
+    }
+
+    /// <summary>Last good burn direction per node (keyed by the node value, so an edit is a new
+    /// key); see <see cref="NodeBurnDirection"/>. Pruned to the plan's current nodes.</summary>
+    private readonly Dictionary<ManoeuvreNode, Vec3> _lastNodeBurnDirection = new();
 
     /// <summary>
     /// Advance rotation alone under real control torque — the rails-coast counterpart to the
@@ -3439,11 +3494,31 @@ public sealed class DemoFreePlaySession
         if (body.EquatorialRadius is not double radius || radius <= 0)
             return requestedRate;
 
+        // Standing still on the surface: rails warp is allowed (player, playtest 2026-09-29). Step's
+        // rails path already parks a landed craft with HoldOnSurface instead of propagating a conic,
+        // so there is nothing to fall through. Moving (a rolling rover), throttled or crashed does not
+        // qualify and keeps the space-boundary rule.
+        if (IsStandingStill(state, body))
+            return requestedRate;
+
         var altitude = state.Position.Magnitude - radius;
         if (altitude <= SpaceBoundary.AltitudeMetres(body))
             return 1.0;
 
         return requestedRate;
+    }
+
+    /// <summary>Surface speed below which a landed craft counts as standing still for warp.</summary>
+    public const double StandingStillSurfaceSpeedMetresPerSecond = 0.1;
+
+    private bool IsStandingStill(StateVector state, BodyRecord body)
+    {
+        if (!IsLanded || IsCrashed || _controls.Throttle > 0)
+            return false;
+        var surfaceVelocity = body.RotationPeriod is double period
+            ? BodyFixedFrame.SurfaceVelocity(state.Position, period)
+            : Vec3.Zero;
+        return (state.Velocity - surfaceVelocity).Magnitude < StandingStillSurfaceSpeedMetresPerSecond;
     }
 
     /// <summary>
@@ -4747,7 +4822,9 @@ public sealed class DemoFreePlaySession
         var dTheta = thetaNow - body.RotationAngleAt(ut0);
         if (dTheta == 0)
             return;
-        var spin = Quat.FromAxisAngle(Vec3.UnitZ, -dTheta);
+        // Plan 059: prograde spin (+dTheta about +Z). The craft attitude must co-rotate
+        // with the body, so the quaternion rotates by +dTheta (was -dTheta for retrograde).
+        var spin = Quat.FromAxisAngle(Vec3.UnitZ, dTheta);
         _controls = _controls with { Attitude = (spin * _controls.Attitude).Normalized };
 
         // Carry the dynamics attitude with the rotating body too. Rotating only the kinematic copy

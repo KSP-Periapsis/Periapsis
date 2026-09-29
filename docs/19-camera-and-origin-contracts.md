@@ -301,12 +301,25 @@ everything else by exactly the frame rotation rate.
 ### Rotation convention detail
 
 `BodyFixedFrame.ToInertial(bodyFixed, θ)` applies R_z(+θ): converts from body-fixed to inertial.
+The spin is **prograde** (anticlockwise seen from +Z/north), matching the real planet's rotation
+direction (plan 059).
 ```
-X' = X·cos(θ) + Y·sin(θ),    Y' = −X·sin(θ) + Y·cos(θ)    [R_z(+θ)]
+X' = X·cos(θ) − Y·sin(θ),    Y' = X·sin(θ) + Y·cos(θ)    [R_z(+θ)]
 ```
 `DisplayScale.RotateBodyFixed(v, θ)` applies R_z(−θ): the inverse — converts display-space vectors
 back to body-fixed so they stay constant when pinned to rotating surface.
 ```
-X' = X·cos(θ) − Y·sin(θ),    Y' = X·sin(θ) + Y·cos(θ)     [R_z(−θ)]
+X' = X·cos(θ) + Y·sin(θ),    Y' = −X·sin(θ) + Y·cos(θ)     [R_z(−θ)]
 ```
-These are verified inverses: `FromInertial(vec, θ) == ToInertial(vec, −θ)`. Confirmed by unit tests showing round-trip within 0.01 m at large UT. **Sign trap:** R_z(+θ) and R_z(−θ) differ only in the sign of every `s` term. An implementation that accidentally uses R_z(+θ) for the inverse causes objects to rotate opposite to the planet's spin (KSC rotating west while ground rotates east, landed vessel sinking into runway). Always verify against `BodyFixedFrame.FromInertial`.
+These are verified inverses: `FromInertial(vec, θ) == ToInertial(vec, −θ)`. Confirmed by unit tests showing round-trip within 0.01 m at large UT. **Sign trap:** R_z(+θ) and R_z(−θ) differ only in the sign of every `s` term. An implementation that accidentally uses the same sign for both causes objects to rotate opposite to the planet's spin (KSC rotating west while ground rotates east, landed vessel sinking into runway). Always verify against `BodyFixedFrame.FromInertial`.
+
+**Navball handedness** (plan 059): `NavReference` builds `right = Forward × Up` (east = north × up),
+so heading 90° is geographic east. The triad (right, up, forward) is left-handed:
+`Cross(right, up) = −forward`. This is the same convention as the reference instrument.
+
+**Correction, 2026-09-28:** the previous version of this section stated `ToInertial` was R_z(−θ)
+(retrograde spin). The old code actually implemented R_z(−θ) as documented, but the navball's
+`right = Up × Forward` produced geographic *west* as heading 90° — the world was a mirror image
+of the real one. Plan 059 flipped `ToInertial` to R_z(+θ) (prograde), `SurfaceVelocity` to
+ω = +2π/T ẑ, `RotateBodyFixed` to match the new inverse, and the navball triad to
+`right = Forward × Up` (east). `CarryAttitude`'s co-rotation quaternion was flipped from −dθ to +dθ.

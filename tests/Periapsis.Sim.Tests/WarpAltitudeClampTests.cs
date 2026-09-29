@@ -67,6 +67,25 @@ public sealed class WarpAltitudeClampTests
     }
 
     [Fact]
+    public void High_warp_is_allowed_standing_still_on_the_surface_and_the_craft_stays_put()
+    {
+        // Player, playtest 2026-09-29: "we should be allowed to timewarp above 5x when standing still
+        // on the surface". The rails path parks a landed craft, so it must not drift or fall.
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
+        Assert.True(session.IsLanded);
+        Assert.Equal(100.0, session.ClampWarpRate(100.0));
+
+        Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
+        for (int i = 0; i < 20; i++)
+            session.Step(1.0 * 100.0, warpRate: 100.0);
+
+        Assert.True(session.IsLanded, "craft must still be landed after rails warp");
+        Assert.False(session.IsCrashed);
+        Assert.True(session.TryGetPrimaryRelativeState(out var after, out _));
+        Assert.InRange(after.Position.Magnitude - before.Position.Magnitude, -0.5, 0.5);
+    }
+
+    [Fact]
     public void The_boundary_the_clamp_uses_is_the_bodys_own_and_differs_for_an_airless_moon()
     {
         // Pins the body-awareness the player asked for: one rule, two altitudes, taken from

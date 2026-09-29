@@ -95,8 +95,8 @@ namespace Periapsis.UnityIntegration
                         : DisplayScale.GetVesselDisplayPosition(i, world, origin, posCache))
                     : CameraLocalToDisplay(v.CameraLocalPosition);
                 t.localRotation = Quaternion.LookRotation(
-                    SimToUnityDir(v.CameraLocalForward),
-                    SimToUnityDir(v.CameraLocalUp));
+                    DisplayScale.SimDirToDisplay(v.CameraLocalForward, vTheta),
+                    DisplayScale.SimDirToDisplay(v.CameraLocalUp, vTheta));
                 var focused = cam != null && cam.focusVesselIndex == i;
                 var inSolarOrbit = false;
                 if (world != null && i < world.Vessels.Count)
@@ -115,13 +115,5 @@ namespace Periapsis.UnityIntegration
         private static Vector3 CameraLocalToDisplay(Periapsis.Sim.Math.Float3 f) =>
             DisplayScale.SimToDisplay(new Vector3(f.X, f.Z, f.Y));
 
-        /// <summary>
-        /// Direction only: Y↔Z swap and normalize. Do not scale by Factor.
-        /// </summary>
-        private static Vector3 SimToUnityDir(Periapsis.Sim.Math.Float3 f)
-        {
-            var v = new Vector3(f.X, f.Z, f.Y);
-            return v.sqrMagnitude > 1e-12f ? v.normalized : Vector3.forward;
-        }
     }
 }

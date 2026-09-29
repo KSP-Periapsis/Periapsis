@@ -789,7 +789,7 @@ namespace Periapsis.UnityIntegration
             {
                 // Camera-local → Unity via the same swap the root's own rotation uses, then into
                 // world through the root's parent (the frame root.localRotation is expressed in).
-                var d = SimToUnityDir(flow);
+                var d = DisplayScale.SimDirToDisplay(flow, SurfaceFrameTheta(_host.Session.World));
                 airflowWorld = root.transform.parent != null ? root.transform.parent.TransformDirection(d) : d;
             }
             _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
@@ -1404,25 +1404,17 @@ namespace Periapsis.UnityIntegration
             // In surface/rover mode additionally rotate through the focused body's inverse
             // frame so the display-space vessel position stays constant alongside the ground
             // (plan 041). NaN → inertial path unchanged.
-            double vesselTheta = double.NaN;
-            if (_host.Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover)
-            {
-                var focusCam = GetComponent<SolarSystemCamera>();
-                foreach (var b in (world?.Bodies ?? System.Array.Empty<Sim.Bodies.BodyRecord>()))
-                    if (b.Id == focusCam.LodFocusBodyId)
-                    {
-                        vesselTheta = b.RotationAngleAt(_host.LastFrame.UniversalTime);
-                        break;
-                    }
-            }
+            double vesselTheta = SurfaceFrameTheta(world);
             t.localPosition = world != null
                 ? (vesselTheta != double.NaN
                     ? DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache, vesselTheta)
                     : DisplayScale.GetVesselDisplayPosition(vesselIndex, world, origin, cache))
                 : CameraLocalToDisplay(vessel.CameraLocalPosition);
+            // Same frame as the position above: in surface/rover mode the attitude goes through the
+            // body-fixed rotation too, so a landed craft turns with the ground.
             t.localRotation = Quaternion.LookRotation(
-                SimToUnityDir(vessel.CameraLocalForward),
-                SimToUnityDir(vessel.CameraLocalUp));
+                DisplayScale.SimDirToDisplay(vessel.CameraLocalForward, vesselTheta),
+                DisplayScale.SimDirToDisplay(vessel.CameraLocalUp, vesselTheta));
 
             // Block 13: apply the ground residual to ROOT's own position (never a child's — see
             // _groundResidualsMetres' doc comment), now that both localPosition and localRotation
@@ -1516,12 +1508,21 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Direction only: Y↔Z swap and normalize. Do not scale by Factor.
+        /// The focused body's rotation angle when the display is ground-locked (surface/rover mode),
+        /// else NaN (inertial). Positions and directions must both use it.
         /// </summary>
-        private static Vector3 SimToUnityDir(Periapsis.Sim.Math.Float3 f)
+        private double SurfaceFrameTheta(Sim.World.World world)
         {
-            var v = new Vector3(f.X, f.Z, f.Y);
-            return v.sqrMagnitude > 1e-12f ? v.normalized : Vector3.forward;
+            if (!(_host.Session.EffectiveViewMode is FlightViewMode.Surface or FlightViewMode.Rover))
+                return double.NaN;
+            var focusCam = GetComponent<SolarSystemCamera>();
+            if (focusCam == null || world == null)
+                return double.NaN;
+            foreach (var b in world.Bodies)
+                if (b.Id == focusCam.LodFocusBodyId)
+                    return b.RotationAngleAt(_host.LastFrame.UniversalTime);
+            return double.NaN;
         }
+
     }
 }

@@ -147,10 +147,11 @@ public static class NavReference
         // the ball as the local horizon rotates underneath it.
         up = radialOut;
         forward = SurfaceNorthOnHorizon(positionRelative, radialOut);
-        // Right = Up x Forward, then Forward re-derived as Right x Up, so the triad is exactly
-        // orthonormal and Cross(Right, Up) == Forward.
-        right = Vec3.Cross(up, forward).Normalized;
-        forward = Vec3.Cross(right, up).Normalized;
+        // Right = Forward x Up (east = north × up), then Forward re-derived as Up x Right,
+        // so the triad is exactly orthonormal and right-handed with geographic east.
+        // Plan 059: was Up x Forward (west), flipped so heading 90° is geographic east.
+        right = Vec3.Cross(forward, up).Normalized;
+        forward = Vec3.Cross(up, right).Normalized;
 
         {
             // Prograde and normal use the orbital definitions when they exist (a craft on the deck

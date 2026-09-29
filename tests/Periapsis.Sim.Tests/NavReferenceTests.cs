@@ -143,11 +143,12 @@ public class NavReferenceTests
         AssertNearZero(Vec3.Dot(frame.Right, frame.Forward), "Right . Forward");
         AssertNearZero(Vec3.Dot(frame.Up, frame.Forward), "Up . Forward");
 
-        // Right-handed: Right x Up == Forward (within tolerance).
+        // Plan 059: right = Forward x Up (east), forward re-derived as Up x Right.
+        // This gives a left-handed triad: Right x Up == -Forward (heading 90° = east).
         var cross = Vec3.Cross(frame.Right, frame.Up);
-        Assert.Equal(frame.Forward.X, cross.X, precision: 9);
-        Assert.Equal(frame.Forward.Y, cross.Y, precision: 9);
-        Assert.Equal(frame.Forward.Z, cross.Z, precision: 9);
+        Assert.Equal(-frame.Forward.X, cross.X, precision: 9);
+        Assert.Equal(-frame.Forward.Y, cross.Y, precision: 9);
+        Assert.Equal(-frame.Forward.Z, cross.Z, precision: 9);
 
         Assert.Null(frame.TargetDirection);
         Assert.Null(frame.ManoeuvreDirection);

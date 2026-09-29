@@ -28,6 +28,49 @@ namespace Periapsis.UnityIntegration
             return Build(data.Positions, data.Uvs, data.Triangles, data.ElevationsMetres, "Quadsphere");
         }
 
+        /// <summary>
+        /// Build a Unity mesh from <see cref="LatLongSphere"/> data (plan 059 Block A).
+        /// Uses the pre-computed analytic normals and tangents rather than recalculating them.
+        /// No axis swap: the data is already in Unity's Y-up axes, like every other body mesh here.
+        /// </summary>
+        public static Mesh Build(LatLongSphere.MeshData data)
+        {
+            if (data.Positions == null || data.Uvs == null || data.Triangles == null || data.Positions.Length == 0)
+                return null;
+
+            var vertexCount = data.Positions.Length;
+            var vertices = new Vector3[vertexCount];
+            var normals = new Vector3[vertexCount];
+            var tangents = new Vector4[vertexCount];
+            var uvs = new Vector2[vertexCount];
+
+            for (int i = 0; i < vertexCount; i++)
+            {
+                var p = data.Positions[i];
+                vertices[i] = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
+
+                var n = data.Normals[i];
+                normals[i] = new Vector3((float)n.X, (float)n.Y, (float)n.Z);
+
+                var t = data.Tangents[i];
+                // Analytic east tangent, w = 1 (same as TerrainQuadtreeRenderer).
+                tangents[i] = new Vector4((float)t.X, (float)t.Y, (float)t.Z, 1f);
+
+                uvs[i] = new Vector2((float)data.Uvs[i].U, (float)data.Uvs[i].V);
+            }
+
+            var mesh = new Mesh { name = "LatLongSphere" };
+            mesh.indexFormat = IndexFormat.UInt32;
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.tangents = tangents;
+            mesh.uv = uvs;
+            mesh.triangles = data.Triangles;
+            mesh.RecalculateBounds();
+
+            return mesh;
+        }
+
         /// <summary>Upload a shared-vert surface patch (plan 014). Same channels as the globe.</summary>
         public static Mesh Build(SurfacePatch.MeshData data)
         {

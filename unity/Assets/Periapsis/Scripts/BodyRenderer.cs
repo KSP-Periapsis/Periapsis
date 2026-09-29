@@ -98,6 +98,12 @@ namespace Periapsis.UnityIntegration
                  "chunk generation is still synchronous on the main thread. Read when the renderer is created.")]
         public int quadtreeMaxLevel = 11;
 
+        [Tooltip("Plan 059: longitude divisions for the far-globe lat-long sphere mesh. Read once at body creation.")]
+        public int farGlobeSegments = 64;
+
+        [Tooltip("Plan 059: latitude divisions for the far-globe lat-long sphere mesh. Read once at body creation.")]
+        public int farGlobeRings = 32;
+
         [Tooltip("Camera distance, as a multiplier of the body's TRUE display radius, below which " +
                  "the focused body leaves the textured primitive for the quadtree terrain (plan 058). " +
                  "1.17 ≈ 100 km altitude on the home body.")]
@@ -663,7 +669,17 @@ namespace Periapsis.UnityIntegration
             }
 
             var meshFilter = go.GetComponent<MeshFilter>();
-            var primitiveMesh = meshFilter != null ? meshFilter.sharedMesh : null;
+
+            // Plan 059 Block A: replace Unity's primitive sphere mesh with a lat-long sphere
+            // whose UVs follow the project's own EquirectUv convention. The primitive sphere's
+            // UV layout does not match, which caused the far globe to appear mirrored and rotated
+            // relative to the close terrain.
+            var latLongMesh = QuadsphereMeshBuilder.Build(
+                LatLongSphere.Generate(farGlobeSegments, farGlobeRings));
+            if (meshFilter != null && latLongMesh != null)
+                meshFilter.sharedMesh = latLongMesh;
+
+            var primitiveMesh = latLongMesh ?? (meshFilter != null ? meshFilter.sharedMesh : null);
 
             // Whether this body is even eligible for a quadsphere swap (plan 006 Milestone 2) —
             // checked once here rather than every frame in UpdateBody. The Sun is never eligible
@@ -877,7 +893,9 @@ namespace Periapsis.UnityIntegration
                 visual.localScale = Vector3.one * exaggeratedRadius * 2f;
                 // In surface/rover mode the display frame carries the planet's spin.
                 // Zero Spin's yaw so it doesn't fight the body-fixed projection (plan 041).
-                float spinY = _surfaceMode ? 0f : (float)(body.RotationAngle * Mathf.Rad2Deg);
+                // Plan 059: in non-surface mode, spin is −θ so the visual rotation matches
+                // the new prograde ToInertial (R_z(+θ)) after the Y↔Z display swap.
+                float spinY = _surfaceMode ? 0f : -(float)(body.RotationAngle * Mathf.Rad2Deg);
                 visual.localRotation = Quaternion.Euler(0, spinY, 0);
 
                 // Set _LodBlend: 0 = fully textured, 1 = fully flat.

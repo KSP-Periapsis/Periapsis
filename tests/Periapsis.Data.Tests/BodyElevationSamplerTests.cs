@@ -56,6 +56,26 @@ public class BodyElevationSamplerTests
     // by ConstantFieldMap_ReturnsSameValueAtEveryPoint and AntimeridianWrap_BlendsAcrossSeam
     // below, so it was deleted rather than patched with a hand-computed bicubic constant.
 
+    // Plan 059 interim: a sea-level correction is added to that map's elevations only, and only
+    // when the host sets one (the formula itself stays byte/255·A + B).
+    [Fact]
+    public void SeaLevelCorrection_AddsToThatMapOnly_WhenSet()
+    {
+        const int size = 8;
+        var payload = new byte[size * size];
+        Array.Fill(payload, (byte)200);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { MakeBinding("kerbin_height_new", size, size, payload, 1000.0, 50.0) });
+
+        Assert.True(sampler.TryGetElevationMetres(5, 0.1, 0.2, out var before));
+        sampler.SetSeaLevelCorrection("some_other_map", 999);
+        Assert.True(sampler.TryGetElevationMetres(5, 0.1, 0.2, out var unaffected));
+        sampler.SetSeaLevelCorrection("kerbin_height_new", 225.5);
+        Assert.True(sampler.TryGetElevationMetres(5, 0.1, 0.2, out var after));
+
+        Assert.Equal(before, unaffected, 9);
+        Assert.Equal(before + 225.5, after, 9);
+    }
+
     [Fact]
     public void ConstantFieldMap_ReturnsSameValueAtEveryPoint()
     {

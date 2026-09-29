@@ -298,10 +298,10 @@ public class FlightHudSnapshotTests
         Assert.True(System.Math.Abs(Vec3.Dot(up, forward)) < 1e-6);
         Assert.True(System.Math.Abs(Vec3.Dot(forward, right)) < 1e-6);
 
-        // Check right-handedness: right × up == forward.
+        // Plan 059: left-handed triad (right = east = Forward x Up), so right × up == -forward.
         var cross = Vec3.Cross(right, up);
-        Assert.True(System.Math.Abs(cross.X - forward.X) < 1e-6);
-        Assert.True(System.Math.Abs(cross.Y - forward.Y) < 1e-6);
-        Assert.True(System.Math.Abs(cross.Z - forward.Z) < 1e-6);
+        Assert.True(System.Math.Abs(cross.X + forward.X) < 1e-6);
+        Assert.True(System.Math.Abs(cross.Y + forward.Y) < 1e-6);
+        Assert.True(System.Math.Abs(cross.Z + forward.Z) < 1e-6);
     }
 }

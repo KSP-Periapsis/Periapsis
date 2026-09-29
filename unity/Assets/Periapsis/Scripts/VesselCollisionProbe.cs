@@ -28,7 +28,7 @@ namespace Periapsis.UnityIntegration
         public float skinWidthMetres = 0.05f;
 
         [Tooltip("Log diagnostic info every N frames (0 = disabled).")]
-        public int diagnosticLogEveryNFrames = 120;
+        public int diagnosticLogEveryNFrames = 0;
 
         [Header("Support query")]
         [Tooltip("How far below the lowest sphere centre the support cast extends (metres).")]

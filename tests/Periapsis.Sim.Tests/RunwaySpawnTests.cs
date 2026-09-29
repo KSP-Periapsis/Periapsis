@@ -136,12 +136,13 @@ public class RunwaySpawnTests
     [Fact]
     public void RunwayConstants_matchTheStripMeasuredInTheBuiltSite()
     {
-        // Measured by reading the built space centre in the editor (see
-        // DemoFreePlaySession.StockRunwayLatitudeDegrees for the method and its self-check).
-        // Two things this pins, both of which an earlier derivation got wrong:
+        // Measured by reading the built space centre in the editor, then rotated with the site's
+        // plan 059 heading correction (see DemoFreePlaySession.StockRunwayLatitudeDegrees).
+        // Two things this pins:
         //
-        //  1. The strip runs north-south — the two ends share a longitude. docs/17 §7.1 reads it
-        //     as east-west, but that inherits §7.3's unresolved "+x is east" assumption.
+        //  1. The strip runs east-west (the two ends share a latitude), End09 at the west end —
+        //     docs/17 §7.1's reading. CORRECTION: this test used to pin north-south, measured on a
+        //     site that an arbitrary mesh tangent had turned 90°.
         //  2. Its length. 2427.8 m in docs/17's own table, independent of how it was located.
         var body = new Periapsis.Sim.Bodies.BodyRecord
         {
@@ -151,15 +152,18 @@ public class RunwaySpawnTests
         var threshold = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(body);
         var nose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(threshold);
 
-        Assert.Equal(
-            DemoFreePlaySession.StockRunwayLongitudeDegrees,
-            DemoFreePlaySession.StockRunwayFarEndLongitudeDegrees,
-            precision: 3);
+        Assert.True(System.Math.Abs(
+            DemoFreePlaySession.StockRunwayLatitudeDegrees
+            - DemoFreePlaySession.StockRunwayFarEndLatitudeDegrees) < 1e-3,
+            "the two ends share a latitude (within 0.001°, ~110 m)");
+        Assert.True(DemoFreePlaySession.StockRunwayLongitudeDegrees < DemoFreePlaySession.StockRunwayFarEndLongitudeDegrees,
+            "End09 (the threshold) is the west end");
 
-        var latSpanDegrees = System.Math.Abs(
-            DemoFreePlaySession.StockRunwayFarEndLatitudeDegrees
-            - DemoFreePlaySession.StockRunwayLatitudeDegrees);
-        var lengthMetres = latSpanDegrees * System.Math.PI / 180.0 * 600000.0;
+        var lonSpanDegrees = System.Math.Abs(
+            DemoFreePlaySession.StockRunwayFarEndLongitudeDegrees
+            - DemoFreePlaySession.StockRunwayLongitudeDegrees);
+        var lengthMetres = lonSpanDegrees * System.Math.PI / 180.0 * 600000.0
+            * System.Math.Cos(DemoFreePlaySession.StockRunwayLatitudeDegrees * System.Math.PI / 180.0);
         Assert.True(lengthMetres > 2400 && lengthMetres < 2460,
             $"strip should be ~2427.8 m end to end (docs/17 §7.1); got {lengthMetres:F1} m");
 

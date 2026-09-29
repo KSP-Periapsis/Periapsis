@@ -730,9 +730,12 @@ namespace Periapsis.UnityIntegration
                 !SpaceBoundary.UseRadialCameraUp(body, rel, landed))
                 return false;
 
+            // Surface/rover display is ground-locked (bodies and vessels go through the body's inverse
+            // rotation), so "up" must be taken in that frame too, or it drifts against the ground as
+            // the planet turns (playtest 2026-09-29, visible under rails warp on the pad).
             var cache = new Dictionary<int, Vector3>(1);
             var bodyDisp = DisplayScale.GetBodyDisplayPosition(
-                body.Id, world, CameraOriginInertial, cache);
+                body.Id, world, CameraOriginInertial, cache, body.RotationAngleAt(session.UniversalTime));
             var fromBody = -bodyDisp;
             if (fromBody.sqrMagnitude < 1e-20f)
                 return false;

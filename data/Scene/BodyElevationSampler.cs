@@ -20,6 +20,33 @@ public sealed class BodyElevationSampler
     /// Public so unity/'s rendering path (BodyRenderer) can reuse the same table this sampler
     /// uses, rather than declaring a second copy that could drift out of sync.
     /// </summary>
+    /// <summary>
+    /// Metres added to a map's elevations so its sea level falls where the body's own painted
+    /// coastline is. Empty unless the host sets one with <see cref="SetSeaLevelCorrection"/>.
+    /// <para>
+    /// <b>Interim, measured, not decoded (plan 059):</b> on the home body the colour map's sea/land
+    /// mask is reproduced best (99.1 % of the surface between rows 100 and 923 of 1024) by
+    /// "elevation byte &lt; 65", not by the 0 m of <c>byte/255·A + B</c> (byte 76.5: 92.7 %, with 7.3 %
+    /// of the surface painted as land drawing under water). See <see cref="HomeSeaLevelByteShift"/>.
+    /// Applied to the land, not the water, so altitude 0 stays the waterline. The <c>A</c>/<c>B</c>
+    /// formula is our own design (docs/14 §8 item 12) and known to be short (known-bugs, "Terrain
+    /// elevation scale is short by roughly 2×"); drop this once that formula is decoded.
+    /// </para>
+    /// </summary>
+    public void SetSeaLevelCorrection(string mapName, double metres)
+    {
+        Guard.ThrowIfNull(mapName);
+        _seaLevelCorrection[mapName] = metres;
+    }
+
+    /// <summary>Bytes between the formula's 0 m (76.5 on the home map) and its painted coastline (65).</summary>
+    public const double HomeSeaLevelByteShift = 11.5;
+
+    private readonly Dictionary<string, double> _seaLevelCorrection = new(StringComparer.Ordinal);
+
+    private double SeaLevelCorrection(HeightBinding binding) =>
+        _seaLevelCorrection.TryGetValue(binding.Map.Name, out var m) ? m : 0.0;
+
     public static readonly IReadOnlyDictionary<int, string[]> BodyMapNames = new Dictionary<int, string[]>
     {
         [5] = new[] { "kerbin_height_new" },
@@ -84,6 +111,14 @@ public sealed class BodyElevationSampler
     /// the one plane that matters - contact - identical to the apron the player can see.
     /// </para>
     /// </param>
+    /// <param name="CentreElevationMetres">
+    /// When set, the slab's height at the centre, instead of the natural elevation there.
+    /// <b>Interim (plan 059), not decoded:</b> after the map-longitude correction the natural ground
+    /// at the space centre is sea (about −708 m; the coast is 1.5° west). The space-centre decal very
+    /// likely supplies that land (its unread field holds 70, the island's 200 — docs/17 §3.3), but
+    /// until that is decoded the site is held at the height it had before the correction, so it floats
+    /// over the sea rather than sinking into it.
+    /// </param>
     public sealed record SiteFlatten(
         int BodyId,
         double LatitudeRadians,
@@ -91,7 +126,8 @@ public sealed class BodyElevationSampler
         double BodyRadiusMetres,
         double InnerRadiusMetres,
         double OuterRadiusMetres,
-        double RenderDropMetres = 0.0);
+        double RenderDropMetres = 0.0,
+        double? CentreElevationMetres = null);
 
     /// <summary>
     /// Level the ground under a site. Applied on top of the natural terrain and any decals, so the
@@ -134,6 +170,7 @@ public sealed class BodyElevationSampler
                 WriteMap(w, binding.Map);
                 w.Write(binding.A);
                 w.Write(binding.B);
+                w.Write(SeaLevelCorrection(binding));
             }
         }
         for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
@@ -163,6 +200,8 @@ public sealed class BodyElevationSampler
             w.Write(f.InnerRadiusMetres);
             w.Write(f.OuterRadiusMetres);
             w.Write(f.RenderDropMetres);
+            w.Write(f.CentreElevationMetres.HasValue);
+            w.Write(f.CentreElevationMetres ?? 0.0);
         }
         w.Flush();
         return ms.ToArray();
@@ -366,7 +405,9 @@ public sealed class BodyElevationSampler
                 continue;
 
             // Slab height at the centre: that location's own natural elevation.
-            var centreElevation = SampleNatural(
+            // CentreElevationMetres pins the slab (plan 059 interim, see SiteFlatten); otherwise the
+            // centre's own natural elevation sets it.
+            var centreElevation = flatten.CentreElevationMetres ?? SampleNatural(
                 bodyId, flatten.LatitudeRadians, flatten.LongitudeRadians);
 
             // The slab is a flat plane tangent at the centre, so its radius grows as sec(angle).
@@ -461,13 +502,12 @@ public sealed class BodyElevationSampler
     /// shared convention is locked to <c>EquirectUv</c> (including the +0.5 meridian)
     /// so displacement, colour ramp, and shader shading stay on the same texel.
     /// </summary>
-    private static double SampleOne(HeightBinding binding, double latitudeRadians, double longitudeRadians)
+    private double SampleOne(HeightBinding binding, double latitudeRadians, double longitudeRadians)
     {
         var map = binding.Map;
 
-        // Matches Quadsphere.EquirectUv exactly. +lon (not negated); +0.5 so
-        // lon 0 is the texture centre meridian (pad on the right landmass).
-        double u = longitudeRadians / (2.0 * Math.PI) + 0.5;
+        // Same map convention as every mesh UV: EquirectMap (plan 059 — measured, see there).
+        double u = Periapsis.Data.Geometry.EquirectMap.U(longitudeRadians);
         u -= Math.Floor(u); // wrap to [0, 1)
 
         double v = 0.5 + latitudeRadians / Math.PI;
@@ -508,7 +548,7 @@ public sealed class BodyElevationSampler
             }
         }
 
-        return weightedSum / 255.0 * binding.A + binding.B;
+        return weightedSum / 255.0 * binding.A + binding.B + SeaLevelCorrection(binding);
     }
 
     /// <summary>
@@ -522,7 +562,7 @@ public sealed class BodyElevationSampler
         if (map.BytesPerTexel != 2 || map.Width <= 0 || map.Height <= 0)
             return 0;
 
-        double u = longitudeRadians / (2.0 * Math.PI) + 0.5;
+        double u = Periapsis.Data.Geometry.EquirectMap.U(longitudeRadians);
         u -= Math.Floor(u);
         double v = Math.Clamp(0.5 + latitudeRadians / Math.PI, 0.0, 1.0);
 

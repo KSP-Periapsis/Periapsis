@@ -148,9 +148,7 @@ public static class SurfacePatch
 
     private static (double U, double V) EquirectUv(double lat, double lon)
     {
-        double u = lon / (2.0 * Math.PI) + 0.5;
-        double v = 0.5 + lat / Math.PI;
-        return (u, v);
+        return (EquirectMap.U(lon), EquirectMap.V(lat));
     }
 
     private static double WrapLongitude(double lon)
