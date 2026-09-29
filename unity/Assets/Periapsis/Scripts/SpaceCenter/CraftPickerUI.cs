@@ -14,7 +14,7 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Runtime-built craft picker panel: opens when the pad is clicked, lists saved craft
-    /// files from Application.persistentDataPath/Craft, and loads a selected craft onto the
+    /// files from the active game's Ships/VAB folder, and loads a selected craft onto the
     /// pad to enter flight (plan 023a testing convenience).
     ///
     /// Hidden by default; re-scans the directory every time it is shown (user may have just
@@ -120,7 +120,8 @@ namespace Periapsis.UnityIntegration
             foreach (Transform child in _contentTransform)
                 Destroy(child.gameObject);
 
-            var craftDir = Path.Combine(Application.persistentDataPath, "Craft");
+            // Plan 060: list from the active game's Ships/VAB/ folder.
+            var craftDir = GameSaveService.GetGameFolder().ShipsVabPath(GameSaveService.EnsureActiveGame());
 
             // If directory doesn't exist, show "No saved craft" message.
             if (!Directory.Exists(craftDir))

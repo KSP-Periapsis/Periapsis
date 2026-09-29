@@ -12,7 +12,7 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Launch button for the vessel editor.
-    /// Writes the current draft to persistentDataPath/Craft/launch.craft via EditorAssemblyDraftCraftWriter,
+    /// Writes the current draft to the active game's Editor/launch.craft via EditorAssemblyDraftCraftWriter,
     /// then hands off the craft path to WorldScene and loads the scene.
     /// </summary>
     public class EditorLaunchUI : MonoBehaviour
@@ -145,8 +145,9 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Mirror launch.craft to autosave.craft so returning to the assembly building
+        /// Mirror launch.craft to autosave so returning to the assembly building
         /// restores the craft that was just flown, without a manual Save.
+        /// Plan 060: writes to the active game's Editor folder.
         /// </summary>
         private static void CopyToAutosave(string launchPath)
         {
@@ -165,7 +166,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Same write Launch has always used: persistentDataPath/Craft/launch.craft.
+        /// Plan 060: write to the active game's Editor/launch.craft.
         /// Returns the path, or null when there is nothing to write or the write failed.
         /// </summary>
         private string TryWriteLaunchCraft()
@@ -175,7 +176,7 @@ namespace Periapsis.UnityIntegration
 
             try
             {
-                var craftDir = Path.Combine(Application.persistentDataPath, "Craft");
+                var craftDir = GameSaveService.GetGameFolder().EditorPath(GameSaveService.EnsureActiveGame());
                 Directory.CreateDirectory(craftDir);
 
                 var path = Path.Combine(craftDir, "launch.craft");

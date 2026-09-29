@@ -14,26 +14,23 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Failed resume or missing craft loads a placeholder instead of an error — [user request 2026-09-29]
+### ~~Failed resume or missing craft loads a placeholder instead of an error~~ — [fixed, plan 060]
 
-When `DemoFreePlayHost` cannot read a save slot ("Resume: Could not read persistent.sfs") it logs "Falling
-back to fresh space-centre session" but carries on with a *flight* session built from the default craft
-path (`saves/test/Ships/VAB/demo.craft`, which does not exist either), so the player lands in orbit in the
-fallback/placeholder craft with no explanation. User: the game should show an error instead of loading the
-fallback craft. Fix: on a failed resume (or an unresolvable craft path) return to the main menu (or the
-space centre) with a visible message; drop the silent fallback-craft path for player-facing entry points.
+~~When `DemoFreePlayHost` cannot read a save slot it logs "Falling back to fresh space-centre session"
+but carries on with a flight session built from the default craft path, so the player lands in orbit
+in the fallback/placeholder craft with no explanation.~~ Fixed by plan 060: a failed resume now
+returns to the start menu with a visible error message (`FlightMessage.ShowAfterSceneLoad`) instead
+of silently falling back to a placeholder session.
 
-### Saves and craft are not tied to a game — [user request 2026-09-29, needs its own plan]
+### ~~Saves and craft are not tied to a game~~ — [fixed, plan 060]
 
-Save slots live flat under `%LOCALAPPDATA%/Periapsis/Saves/<slot>/` (`GameSaveService.SavesRoot`), while
-craft files live in one shared `persistentDataPath/Craft/` folder (`PeriapsisHarness.CraftDirectoryName`,
-the editor's save/load, the docking-pair `dock.craft`). A "game" has no identity of its own: every slot sees
-every craft, a new game is just another slot, and Resume/autosave have to guess which slot is "the game"
-(the 2026-09-29 resume failure picked an empty `new-game` slot). User: each game should have its own folder
-with everything related to it. Direction: `Saves/<game>/` holding `persistent.sfs`, quicksave/autosave/named
-saves, and `Ships/VAB`, `Ships/SPH` — the layout the original uses, so imported saves drop in unchanged; a
-game picker on the start menu; Resume = newest save of the last-played game; a migration for existing flat
-slots and the shared craft folder. Stub plan: `060-per-game-save-folders.md` (not yet researched).
+~~Save slots lived flat under `%LOCALAPPDATA%/Periapsis/Saves/<slot>/`, while craft files lived in
+one shared `persistentDataPath/Craft/` folder. A "game" had no identity of its own.~~ Fixed by plan
+060: each game has its own folder under `Saves/<game-slug>/` holding save points (`persistent.sfs`,
+`quicksave.sfs`, named saves), craft files (`Ships/VAB/`, `Ships/SPH/`), and editor files
+(`Editor/`). A `SaveMigration` step in `LoadingSceneManager` moves legacy flat saves and the shared
+craft folder into per-game directories on first launch. The start menu has a two-level load system
+(games → save points), and Resume picks the newest save of the most recently played game.
 
 ### Space centre floats over the sea after the map-longitude fix — [interim, plan 059]
 

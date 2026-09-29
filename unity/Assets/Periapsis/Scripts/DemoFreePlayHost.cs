@@ -463,10 +463,12 @@ namespace Periapsis.UnityIntegration
             }
 
             // Handle resume intent: load vessels from the saved game
-            if (isResume && _entryIntent.SaveSlot != null)
+            if (isResume && !string.IsNullOrEmpty(_entryIntent.GameSlug))
             {
-                var saveSlot = _entryIntent.SaveSlot;
-                var persistentText = GameSaveService.ReadPersistentSave(saveSlot);
+                var folder = GameSaveService.GetGameFolder();
+                var gameSlug = _entryIntent.GameSlug;
+                var savePointName = _entryIntent.SavePointName ?? Periapsis.Sim.Save.GameFolder.PersistentName;
+                var persistentText = folder.ReadSavePointSfs(gameSlug, savePointName);
                 if (!string.IsNullOrEmpty(persistentText))
                 {
                     try
@@ -517,22 +519,34 @@ namespace Periapsis.UnityIntegration
                         // session's own thruster and plan are rebuilt from them (051).
                         Session.ApplyLoadedVesselState();
 
+                        // Remember which game and save point we resumed from.
+                        WorldState.ActiveGameSlug = gameSlug;
+                        WorldState.ActiveSavePointName = savePointName;
+
                         Debug.Log($"[Periapsis] Resume: Loaded {Session.World.Vessels.Count} vessel(s) " +
                                 $"from save at UT={Session.World.UniversalTime:F1}");
                     }
                     catch (System.Exception ex)
                     {
                         Debug.LogError($"[Periapsis] Resume failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
-                        Debug.LogWarning("[Periapsis] Falling back to fresh space-centre session");
-                        // Fall through: leave the session as-is, which will be empty or default
+                        FlightMessage.ShowAfterSceneLoad($"Resume failed — {gameSlug}/{savePointName} — returning to menu");
+                        SceneManager.LoadScene("StartMenu");
+                        return;
                     }
                 }
                 else
                 {
-                    Debug.LogError($"[Periapsis] Resume: Could not read persistent.sfs from save slot");
-                    Debug.LogWarning("[Periapsis] Falling back to fresh space-centre session");
+                    Debug.LogError($"[Periapsis] Resume: Could not read save point '{savePointName}' from game '{gameSlug}'");
+                    FlightMessage.ShowAfterSceneLoad($"Resume failed — {gameSlug}/{savePointName} not found");
+                    SceneManager.LoadScene("StartMenu");
+                    return;
                 }
             }
+
+            // A save taken in the space centre holds no vessel. Resuming it as a flight leaves the
+            // player in an empty scene (black void), so it re-enters the hub instead.
+            if (isResume && Session.VesselCount == 0)
+                isSpaceCenter = true;
 
             if (!string.IsNullOrEmpty(resolvedCraftPath))
                 WorldState.SelectedCraftPath = resolvedCraftPath;
@@ -570,10 +584,17 @@ namespace Periapsis.UnityIntegration
             var solarCam = GetComponent<SolarSystemCamera>();
             if (solarCam != null && Session.VesselCount > 0)
             {
-                var savedCamera = isResume && _entryIntent.SaveSlot != null
-                    ? GameSaveService.ReadCameraState(_entryIntent.SaveSlot)
-                    : null;
-                if (savedCamera is GameSaveService.CameraState cam)
+                // Plan 060: read camera from the save point's camera.cfg string.
+                GameSaveService.CameraPose? savedCamera = null;
+                if (isResume && !string.IsNullOrEmpty(_entryIntent.GameSlug))
+                {
+                    var camFolder = GameSaveService.GetGameFolder();
+                    var camCfg = camFolder.ReadSavePointCamera(
+                        _entryIntent.GameSlug,
+                        _entryIntent.SavePointName ?? Periapsis.Sim.Save.GameFolder.PersistentName);
+                    savedCamera = GameSaveService.ParseCameraCfg(camCfg);
+                }
+                if (savedCamera is GameSaveService.CameraPose cam)
                 {
                     // Resume frames the craft as it was saved (051).
                     solarCam.orbitMetres = cam.OrbitMetres;
@@ -784,32 +805,28 @@ namespace Periapsis.UnityIntegration
         private float _flightAutosaveTimer;
 
         /// <summary>
-        /// Write the current flight to the active save slot (or an "Autosave" slot when there is
-        /// none), so Resume returns to it. Flight only, and only with a vessel: a space-centre
-        /// session has nothing a save would carry (playtest 2026-09-29 — stopping the game wrote
-        /// nothing, and Resume picked an empty new-game slot).
+        /// Write the current flight to the persistent save point of the active game (or create
+        /// a "Sandbox" game when there is none), so Resume returns to it. Flight only, and only
+        /// with a vessel: a space-centre session has nothing a save would carry.
         /// </summary>
         private void AutosaveFlight(string reason)
         {
             if (WorldState.CurrentMode != WorldMode.Flight || Session == null || Session.VesselCount == 0)
                 return;
 
-            var slot = WorldState.ActiveSaveSlot;
-            if (slot == null)
+            var folder = GameSaveService.GetGameFolder();
+            var slug = WorldState.ActiveGameSlug;
+            if (slug == null)
             {
-                foreach (var existing in GameSaveService.EnumerateSlots())
-                    if (existing.DisplayName == "Autosave") { slot = existing; break; }
-                if (slot == null)
-                    slot = GameSaveService.CreateSlot("Autosave", Session.World.UniversalTime,
-                        Session.VesselCount, WorldMode.Flight.ToString());
-                WorldState.ActiveSaveSlot = slot;
+                slug = folder.CreateGame("Sandbox");
+                WorldState.ActiveGameSlug = slug;
             }
 
-            var error = GameSaveService.SaveToSlot(slot, this);
+            var error = GameSaveService.SaveToSlot(slug, Periapsis.Sim.Save.GameFolder.PersistentName, this);
             if (error != null)
                 Debug.LogWarning($"[Periapsis] Autosave ({reason}) failed: {error}");
             else
-                Debug.Log($"[Periapsis] Autosaved ({reason}) to '{slot.DisplayName}' at UT={Session.World.UniversalTime:F1}");
+                Debug.Log($"[Periapsis] Autosaved ({reason}) to game '{slug}' at UT={Session.World.UniversalTime:F1}");
         }
 
         void OnApplicationQuit()
@@ -1740,7 +1757,7 @@ namespace Periapsis.UnityIntegration
             if (string.IsNullOrEmpty(path))
             {
                 Debug.LogWarning(
-                    "[Periapsis] Docking pair: dock.craft not found under persistentDataPath/Craft " +
+                    "[Periapsis] Docking pair: dock.craft not found in the active game's Ships/VAB " +
                     "(and no SelectedCraftPath)");
                 return;
             }
@@ -1765,9 +1782,16 @@ namespace Periapsis.UnityIntegration
 
         private static string ResolveDockingPairCraftPath()
         {
-            var dock = System.IO.Path.Combine(Application.persistentDataPath, "Craft", "dock.craft");
-            if (System.IO.File.Exists(dock))
-                return dock;
+            // Plan 060: check the active game's Ships/VAB first.
+            var slug = WorldState.ActiveGameSlug;
+            if (!string.IsNullOrEmpty(slug))
+            {
+                var folder = GameSaveService.GetGameFolder();
+                var gameDock = System.IO.Path.Combine(folder.ShipsVabPath(slug), "dock.craft");
+                if (System.IO.File.Exists(gameDock))
+                    return gameDock;
+            }
+
             var selected = WorldState.SelectedCraftPath;
             if (!string.IsNullOrEmpty(selected) && System.IO.File.Exists(selected))
                 return selected;
@@ -2160,12 +2184,15 @@ namespace Periapsis.UnityIntegration
             if (session == null || session.World == null)
                 return;
 
-            var slot = GameSaveService.GetOrCreateQuicksaveSlot(
-                session.World.UniversalTime,
-                session.World.Vessels.Count,
-                WorldState.CurrentMode.ToString());
+            var folder = GameSaveService.GetGameFolder();
+            var slug = WorldState.ActiveGameSlug;
+            if (slug == null)
+            {
+                slug = folder.CreateGame("Sandbox");
+                WorldState.ActiveGameSlug = slug;
+            }
 
-            var error = GameSaveService.SaveToSlot(slot, this);
+            var error = GameSaveService.SaveToSlot(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName, this);
             if (error != null)
             {
                 FlightMessage.Show("Quicksave failed: " + error);
@@ -2174,21 +2201,29 @@ namespace Periapsis.UnityIntegration
             else
             {
                 FlightMessage.Show("Quicksaved");
-                Debug.Log($"[Periapsis] Quicksaved to slot '{slot.DisplayName}'");
+                Debug.Log($"[Periapsis] Quicksaved to game '{slug}'");
             }
         }
 
         private void HandleQuickload()
         {
-            var slot = GameSaveService.TryGetQuicksaveSlot();
-            if (slot == null)
+            var slug = WorldState.ActiveGameSlug;
+            if (string.IsNullOrEmpty(slug))
+            {
+                FlightMessage.Show("No quicksave yet");
+                return;
+            }
+
+            var folder = GameSaveService.GetGameFolder();
+            var sfsContent = folder.ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
+            if (string.IsNullOrEmpty(sfsContent))
             {
                 FlightMessage.Show("No quicksave yet");
                 return;
             }
 
             FlightMessage.ShowAfterSceneLoad("Quickloaded");
-            EditorLaunchHandoff.RequestResume(slot);
+            EditorLaunchHandoff.RequestResume(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
             SceneManager.LoadScene("WorldScene");
         }
     }

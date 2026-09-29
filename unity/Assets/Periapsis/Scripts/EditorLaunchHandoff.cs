@@ -39,10 +39,16 @@ namespace Periapsis.UnityIntegration
         public readonly string CraftPath;
 
         /// <summary>
-        /// Save slot to resume when Mode is Flight and IsResume is true.
+        /// Slug of the game to resume when Mode is Flight and IsResume is true.
         /// Null when Mode is SpaceCenter or no save is associated with this intent.
         /// </summary>
-        public readonly GameSaveService.SaveSlot SaveSlot;
+        public readonly string GameSlug;
+
+        /// <summary>
+        /// Name of the save point to resume (e.g. "persistent", "quicksave").
+        /// Null when not a resume intent.
+        /// </summary>
+        public readonly string SavePointName;
 
         /// <summary>
         /// True when this intent represents a resume operation (loading a saved game)
@@ -55,26 +61,28 @@ namespace Periapsis.UnityIntegration
             Mode = mode;
             CraftPath = craftPath;
             Site = site;
-            SaveSlot = null;
+            GameSlug = null;
+            SavePointName = null;
             IsResume = false;
         }
 
-        private WorldEntryIntent(WorldMode mode, GameSaveService.SaveSlot saveSlot)
+        private WorldEntryIntent(WorldMode mode, string gameSlug, string savePointName)
         {
             Mode = mode;
             CraftPath = null;
             Site = LaunchSite.Pad;
-            SaveSlot = saveSlot;
+            GameSlug = gameSlug;
+            SavePointName = savePointName;
             IsResume = true;
         }
 
         /// <summary>True when an intent exists and has a non-empty craft path.</summary>
         public bool HasCraft => !string.IsNullOrEmpty(CraftPath);
 
-        /// <summary>Create a resume intent for the given save slot.</summary>
-        public static WorldEntryIntent CreateResume(GameSaveService.SaveSlot slot)
+        /// <summary>Create a resume intent for the given game and save point.</summary>
+        public static WorldEntryIntent CreateResume(string gameSlug, string savePointName)
         {
-            return new WorldEntryIntent(WorldMode.Flight, slot);
+            return new WorldEntryIntent(WorldMode.Flight, gameSlug, savePointName);
         }
     }
 
@@ -111,13 +119,13 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Prepare a resume intent to load a saved game from the given slot.
+        /// Prepare a resume intent to load a saved game from the given game and save point.
         /// The world scene will reconstruct the vessels and world state from the save.
         /// Call before loading the world scene.
         /// </summary>
-        public static void RequestResume(GameSaveService.SaveSlot slot)
+        public static void RequestResume(string gameSlug, string savePointName)
         {
-            _pending = WorldEntryIntent.CreateResume(slot);
+            _pending = WorldEntryIntent.CreateResume(gameSlug, savePointName);
         }
 
         /// <summary>

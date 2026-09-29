@@ -1,0 +1,418 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+
+namespace Periapsis.Sim.Save;
+
+/// <summary>
+/// Pure layout and I/O for one game folder. Works on a root directory given to it,
+/// so tests run in temp directories. No Unity dependencies.
+/// <para>
+/// Layout (plan 060):
+/// <c>SavesRoot/&lt;game-slug&gt;/game.json</c> plus save points
+/// (<c>&lt;name&gt;.sfs</c> + <c>&lt;name&gt;.meta.json</c> + <c>&lt;name&gt;.camera.cfg</c>),
+/// craft (<c>Ships/VAB/</c>, <c>Ships/SPH/</c>), and internal editor files (<c>Editor/</c>).
+/// </para>
+/// </summary>
+public sealed class GameFolder
+{
+    private static readonly JsonSerializerSettings JsonSettings = new()
+    {
+        Formatting = Formatting.Indented,
+        NullValueHandling = NullValueHandling.Ignore,
+    };
+
+    /// <summary>Save point name for the game's running state (autosave, space-centre save).</summary>
+    public const string PersistentName = "persistent";
+
+    /// <summary>Save point name for F5/F9 quicksave.</summary>
+    public const string QuicksaveName = "quicksave";
+
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        PersistentName,
+        QuicksaveName,
+    };
+
+    private readonly string _savesRoot;
+
+    public GameFolder(string savesRoot)
+    {
+        _savesRoot = savesRoot ?? throw new ArgumentNullException(nameof(savesRoot));
+    }
+
+    /// <summary>The saves root directory this folder operates on.</summary>
+    public string SavesRoot => _savesRoot;
+
+    // ===== Game-level operations =====
+
+    /// <summary>Absolute path of a game folder by its slug.</summary>
+    public string GameDirectoryPath(string slug) => Path.Combine(_savesRoot, slug);
+
+    /// <summary>
+    /// Create a new game. Returns the slug actually used (unique, may have a numeric suffix).
+    /// Creates the directory and writes <c>game.json</c>.
+    /// </summary>
+    public string CreateGame(string displayName, string mode = "Sandbox")
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = "Untitled";
+
+        Directory.CreateDirectory(_savesRoot);
+
+        var baseSlug = Slugify(displayName);
+        var slug = baseSlug;
+        var gameDir = Path.Combine(_savesRoot, slug);
+
+        var attempt = 1;
+        while (Directory.Exists(gameDir) && File.Exists(Path.Combine(gameDir, "game.json")))
+        {
+            slug = baseSlug + "-" + attempt;
+            gameDir = Path.Combine(_savesRoot, slug);
+            attempt++;
+        }
+
+        Directory.CreateDirectory(gameDir);
+
+        var info = new GameInfo(displayName, mode);
+        WriteGameInfo(slug, info);
+
+        return slug;
+    }
+
+    /// <summary>Enumerate all games (directories with a <c>game.json</c>), newest-last-played first.</summary>
+    public IReadOnlyList<GameEntry> EnumerateGames()
+    {
+        if (!Directory.Exists(_savesRoot))
+            return Array.Empty<GameEntry>();
+
+        var games = new List<GameEntry>();
+        foreach (var dir in Directory.GetDirectories(_savesRoot))
+        {
+            var game = TryLoadGame(dir);
+            if (game != null)
+                games.Add(game);
+        }
+
+        // Sort by last played, newest first. Same deliberate approach as the old slot sort:
+        // precomputed keys for a total order, invariant-culture parse matching how we write.
+        var keyed = new List<KeyValuePair<DateTime, GameEntry>>(games.Count);
+        for (int i = 0; i < games.Count; i++)
+            keyed.Add(new KeyValuePair<DateTime, GameEntry>(ParseTimestamp(games[i].Info.LastPlayed), games[i]));
+
+        keyed.Sort((a, b) => b.Key.CompareTo(a.Key));
+
+        var ordered = new List<GameEntry>(keyed.Count);
+        for (int i = 0; i < keyed.Count; i++)
+            ordered.Add(keyed[i].Value);
+
+        return ordered;
+    }
+
+    /// <summary>Try to load a game from a directory. Returns null if no <c>game.json</c> or unreadable.</summary>
+    public GameEntry? TryLoadGame(string gameDirectoryPath)
+    {
+        if (string.IsNullOrEmpty(gameDirectoryPath) || !Directory.Exists(gameDirectoryPath))
+            return null;
+
+        var infoPath = Path.Combine(gameDirectoryPath, "game.json");
+        if (!File.Exists(infoPath))
+            return null;
+
+        GameInfo? info;
+        try
+        {
+            var json = File.ReadAllText(infoPath);
+            info = JsonConvert.DeserializeObject<GameInfo>(json, JsonSettings);
+            if (info == null)
+                return null;
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (info.FormatVersion > GameInfo.CurrentFormatVersion)
+            return null;
+
+        var slug = Path.GetFileName(gameDirectoryPath);
+        return new GameEntry(slug, gameDirectoryPath, info);
+    }
+
+    /// <summary>Try to load a game by its slug.</summary>
+    public GameEntry? TryGetGame(string slug)
+    {
+        return TryLoadGame(GameDirectoryPath(slug));
+    }
+
+    /// <summary>Write (or overwrite) the game.json for a game.</summary>
+    public void WriteGameInfo(string slug, GameInfo info)
+    {
+        var gameDir = GameDirectoryPath(slug);
+        Directory.CreateDirectory(gameDir);
+        var infoPath = Path.Combine(gameDir, "game.json");
+        var json = JsonConvert.SerializeObject(info, JsonSettings);
+        WriteAtomic(infoPath, json);
+    }
+
+    /// <summary>Update the last-played timestamp on a game.</summary>
+    public void TouchLastPlayed(string slug)
+    {
+        var game = TryGetGame(slug);
+        if (game == null) return;
+        game.Info.LastPlayed = DateTime.UtcNow.ToString("O");
+        WriteGameInfo(slug, game.Info);
+    }
+
+    /// <summary>Delete an entire game folder.</summary>
+    public void DeleteGame(string slug)
+    {
+        var gameDir = GameDirectoryPath(slug);
+        if (Directory.Exists(gameDir))
+            Directory.Delete(gameDir, true);
+    }
+
+    // ===== Save-point operations =====
+
+    /// <summary>
+    /// List save points newest-first by sidecar write time. Only save points with an <c>.sfs</c>
+    /// file are included (a sidecar without an .sfs is not resumable).
+    /// </summary>
+    public IReadOnlyList<SavePointEntry> ListSavePoints(string slug)
+    {
+        var gameDir = GameDirectoryPath(slug);
+        if (!Directory.Exists(gameDir))
+            return Array.Empty<SavePointEntry>();
+
+        var entries = new List<SavePointEntry>();
+        foreach (var metaFile in Directory.GetFiles(gameDir, "*.meta.json"))
+        {
+            var name = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(metaFile));
+            var sfsPath = Path.Combine(gameDir, name + ".sfs");
+            if (!File.Exists(sfsPath))
+                continue;
+
+            GameSave? meta;
+            try
+            {
+                var json = File.ReadAllText(metaFile);
+                meta = JsonConvert.DeserializeObject<GameSave>(json, JsonSettings);
+            }
+            catch
+            {
+                continue;
+            }
+            if (meta == null)
+                continue;
+
+            if (meta.FormatVersion > GameSave.CurrentFormatVersion)
+                continue;
+
+            entries.Add(new SavePointEntry(name, sfsPath, metaFile, meta));
+        }
+
+        // Sort newest first by write time, same precomputed-key approach.
+        var keyed = new List<KeyValuePair<DateTime, SavePointEntry>>(entries.Count);
+        for (int i = 0; i < entries.Count; i++)
+            keyed.Add(new KeyValuePair<DateTime, SavePointEntry>(ParseTimestamp(entries[i].Meta.WriteTime), entries[i]));
+
+        keyed.Sort((a, b) => b.Key.CompareTo(a.Key));
+
+        var ordered = new List<SavePointEntry>(keyed.Count);
+        for (int i = 0; i < keyed.Count; i++)
+            ordered.Add(keyed[i].Value);
+
+        return ordered;
+    }
+
+    /// <summary>
+    /// Write a save point: the .sfs content, the sidecar metadata, and optionally the camera config.
+    /// </summary>
+    public void WriteSavePoint(string slug, string name, string sfsContent, GameSave meta, string? cameraCfg = null)
+    {
+        ValidateSavePointName(name);
+        var gameDir = GameDirectoryPath(slug);
+        Directory.CreateDirectory(gameDir);
+
+        WriteAtomic(Path.Combine(gameDir, name + ".sfs"), sfsContent);
+
+        var metaJson = JsonConvert.SerializeObject(meta, JsonSettings);
+        WriteAtomic(Path.Combine(gameDir, name + ".meta.json"), metaJson);
+
+        if (cameraCfg != null)
+            WriteAtomic(Path.Combine(gameDir, name + ".camera.cfg"), cameraCfg);
+
+        // Update game.json's last save point and last played.
+        var game = TryGetGame(slug);
+        if (game != null)
+        {
+            game.Info.LastSavePoint = name;
+            game.Info.LastPlayed = DateTime.UtcNow.ToString("O");
+            WriteGameInfo(slug, game.Info);
+        }
+    }
+
+    /// <summary>Read the .sfs content of a save point. Returns null if missing.</summary>
+    public string? ReadSavePointSfs(string slug, string name)
+    {
+        var path = Path.Combine(GameDirectoryPath(slug), name + ".sfs");
+        if (!File.Exists(path))
+            return null;
+        return File.ReadAllText(path);
+    }
+
+    /// <summary>Read the camera config of a save point. Returns null if missing.</summary>
+    public string? ReadSavePointCamera(string slug, string name)
+    {
+        var path = Path.Combine(GameDirectoryPath(slug), name + ".camera.cfg");
+        if (!File.Exists(path))
+            return null;
+        return File.ReadAllText(path);
+    }
+
+    /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
+    public void DeleteSavePoint(string slug, string name)
+    {
+        ValidateSavePointName(name);
+        var gameDir = GameDirectoryPath(slug);
+        var sfs = Path.Combine(gameDir, name + ".sfs");
+        var meta = Path.Combine(gameDir, name + ".meta.json");
+        var cam = Path.Combine(gameDir, name + ".camera.cfg");
+
+        if (File.Exists(sfs)) File.Delete(sfs);
+        if (File.Exists(meta)) File.Delete(meta);
+        if (File.Exists(cam)) File.Delete(cam);
+    }
+
+    /// <summary>True if the given name is reserved (persistent, quicksave) and cannot be used for a named save.</summary>
+    public static bool IsReservedName(string name) => ReservedNames.Contains(name);
+
+    /// <summary>
+    /// Validate that a save point name is safe to use in a file path. Throws if the name
+    /// contains path separators, is empty, or is a reserved name.
+    /// </summary>
+    private static void ValidateSavePointName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Save point name cannot be empty.", nameof(name));
+        if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException($"Save point name contains invalid characters: '{name}'", nameof(name));
+        if (name.Contains('/') || name.Contains('\\'))
+            throw new ArgumentException($"Save point name contains path separators: '{name}'", nameof(name));
+    }
+
+    // ===== Craft paths =====
+
+    /// <summary><c>&lt;game&gt;/Ships/VAB/</c></summary>
+    public string ShipsVabPath(string slug) => Path.Combine(GameDirectoryPath(slug), "Ships", "VAB");
+
+    /// <summary><c>&lt;game&gt;/Ships/SPH/</c></summary>
+    public string ShipsSphPath(string slug) => Path.Combine(GameDirectoryPath(slug), "Ships", "SPH");
+
+    /// <summary><c>&lt;game&gt;/Editor/</c> — internal files (launch.craft, autosave).</summary>
+    public string EditorPath(string slug) => Path.Combine(GameDirectoryPath(slug), "Editor");
+
+    /// <summary>List craft files in a facility directory, newest first.</summary>
+    public IReadOnlyList<FileInfo> ListCraft(string slug, string facility)
+    {
+        var dir = facility.ToUpperInvariant() switch
+        {
+            "VAB" => ShipsVabPath(slug),
+            "SPH" => ShipsSphPath(slug),
+            _ => throw new ArgumentException($"Unknown facility: {facility}", nameof(facility)),
+        };
+
+        if (!Directory.Exists(dir))
+            return Array.Empty<FileInfo>();
+
+        return Directory.GetFiles(dir, "*.craft")
+            .Select(f => new FileInfo(f))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ToList();
+    }
+
+    // ===== Helpers =====
+
+    /// <summary>Write via a temp file and rename, so a crash mid-write never leaves a truncated file.</summary>
+    private static void WriteAtomic(string path, string content)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, content);
+        if (File.Exists(path))
+            File.Replace(tmp, path, null);
+        else
+            File.Move(tmp, path);
+    }
+
+    private static DateTime ParseTimestamp(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+            return DateTime.MinValue;
+
+        if (DateTime.TryParse(
+                raw,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var parsed))
+        {
+            return parsed.ToUniversalTime();
+        }
+
+        return DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// Slugify a display name: lowercase, non-alphanumerics become hyphens,
+    /// collapse multiple hyphens into one, trim hyphens from ends.
+    /// </summary>
+    public static string Slugify(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "unnamed";
+
+        var slug = Regex.Replace(name.ToLowerInvariant(), @"[^a-z0-9]+", "-");
+        slug = Regex.Replace(slug, @"-+", "-");
+        slug = slug.Trim('-');
+
+        if (string.IsNullOrEmpty(slug))
+            slug = "unnamed";
+
+        return slug;
+    }
+}
+
+/// <summary>A game entry: slug, directory path, and loaded metadata.</summary>
+public sealed class GameEntry
+{
+    public string Slug { get; }
+    public string DirectoryPath { get; }
+    public GameInfo Info { get; }
+
+    public GameEntry(string slug, string directoryPath, GameInfo info)
+    {
+        Slug = slug;
+        DirectoryPath = directoryPath;
+        Info = info;
+    }
+}
+
+/// <summary>A save point entry: name, paths, and loaded sidecar metadata.</summary>
+public sealed class SavePointEntry
+{
+    public string Name { get; }
+    public string SfsPath { get; }
+    public string MetaPath { get; }
+    public GameSave Meta { get; }
+
+    public SavePointEntry(string name, string sfsPath, string metaPath, GameSave meta)
+    {
+        Name = name;
+        SfsPath = sfsPath;
+        MetaPath = metaPath;
+        Meta = meta;
+    }
+}

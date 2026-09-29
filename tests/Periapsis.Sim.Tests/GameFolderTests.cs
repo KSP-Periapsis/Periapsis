@@ -1,0 +1,195 @@
+using System;
+using System.IO;
+using System.Threading;
+using Periapsis.Sim.Save;
+using Xunit;
+
+namespace Periapsis.Sim.Tests;
+
+public class GameFolderTests : IDisposable
+{
+    private readonly string _tempRoot;
+    private readonly GameFolder _folder;
+
+    public GameFolderTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "periapsis-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempRoot);
+        _folder = new GameFolder(_tempRoot);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_tempRoot, true); } catch { }
+    }
+
+    [Fact]
+    public void CreateGame_WritesGameJson_AndReturnsUniqueSlug()
+    {
+        var slug = _folder.CreateGame("My Game");
+
+        Assert.Equal("my-game", slug);
+        Assert.True(File.Exists(Path.Combine(_tempRoot, "my-game", "game.json")));
+
+        var game = _folder.TryGetGame(slug);
+        Assert.NotNull(game);
+        Assert.Equal("My Game", game!.Info.Name);
+    }
+
+    [Fact]
+    public void CreateGame_HandlesCollisionWithSuffix()
+    {
+        var slug1 = _folder.CreateGame("Test");
+        var slug2 = _folder.CreateGame("Test");
+
+        Assert.NotEqual(slug1, slug2);
+        Assert.Equal("test", slug1);
+        Assert.Equal("test-1", slug2);
+    }
+
+    [Fact]
+    public void SavePoint_RoundTrips_SfsSidecarAndCamera()
+    {
+        var slug = _folder.CreateGame("Save Test");
+        var meta = new GameSave(12345.0, 3, "Flight");
+        var sfs = "FLIGHTSTATE { ut = 12345 }";
+        var camera = "orbitMetres = 500000\npitch = 30\nyaw = 45\n";
+
+        _folder.WriteSavePoint(slug, "persistent", sfs, meta, camera);
+
+        var readSfs = _folder.ReadSavePointSfs(slug, "persistent");
+        Assert.Equal(sfs, readSfs);
+
+        var readCamera = _folder.ReadSavePointCamera(slug, "persistent");
+        Assert.Equal(camera, readCamera);
+
+        var savePoints = _folder.ListSavePoints(slug);
+        Assert.Single(savePoints);
+        Assert.Equal("persistent", savePoints[0].Name);
+        Assert.Equal(12345.0, savePoints[0].Meta.UniversalTime);
+        Assert.Equal(3, savePoints[0].Meta.VesselCount);
+    }
+
+    [Fact]
+    public void ListSavePoints_OrderedNewestFirst()
+    {
+        var slug = _folder.CreateGame("Order Test");
+
+        var meta1 = new GameSave(100, 1, "Flight");
+        _folder.WriteSavePoint(slug, "save1", "sfs1", meta1);
+
+        Thread.Sleep(50);
+
+        var meta2 = new GameSave(200, 2, "Flight");
+        _folder.WriteSavePoint(slug, "save2", "sfs2", meta2);
+
+        var points = _folder.ListSavePoints(slug);
+        Assert.Equal(2, points.Count);
+        Assert.Equal("save2", points[0].Name);
+        Assert.Equal("save1", points[1].Name);
+    }
+
+    [Fact]
+    public void ListSavePoints_SkipsSidecarWithoutSfs()
+    {
+        var slug = _folder.CreateGame("No Sfs Test");
+        var gameDir = _folder.GameDirectoryPath(slug);
+
+        var meta = new GameSave(100, 1, "Flight");
+        _folder.WriteSavePoint(slug, "orphan", "sfs", meta);
+
+        // Delete the .sfs to simulate an incomplete save point
+        File.Delete(Path.Combine(gameDir, "orphan.sfs"));
+
+        var points = _folder.ListSavePoints(slug);
+        Assert.Empty(points);
+    }
+
+    [Fact]
+    public void IsReservedName_BlocksPersistentAndQuicksave()
+    {
+        Assert.True(GameFolder.IsReservedName("persistent"));
+        Assert.True(GameFolder.IsReservedName("quicksave"));
+        Assert.True(GameFolder.IsReservedName("Persistent"));
+        Assert.False(GameFolder.IsReservedName("mysave"));
+    }
+
+    [Fact]
+    public void ListCraft_PerFacility_NewestFirst()
+    {
+        var slug = _folder.CreateGame("Craft Test");
+
+        var vabDir = _folder.ShipsVabPath(slug);
+        Directory.CreateDirectory(vabDir);
+        File.WriteAllText(Path.Combine(vabDir, "old.craft"), "old");
+        Thread.Sleep(50);
+        File.WriteAllText(Path.Combine(vabDir, "new.craft"), "new");
+
+        var sphDir = _folder.ShipsSphPath(slug);
+        Directory.CreateDirectory(sphDir);
+        File.WriteAllText(Path.Combine(sphDir, "plane.craft"), "plane");
+
+        var vabCraft = _folder.ListCraft(slug, "VAB");
+        Assert.Equal(2, vabCraft.Count);
+        Assert.Equal("new.craft", vabCraft[0].Name);
+        Assert.Equal("old.craft", vabCraft[1].Name);
+
+        var sphCraft = _folder.ListCraft(slug, "SPH");
+        Assert.Single(sphCraft);
+        Assert.Equal("plane.craft", sphCraft[0].Name);
+    }
+
+    [Fact]
+    public void DeleteGame_RemovesOnlyThatGame()
+    {
+        var slug1 = _folder.CreateGame("Keep");
+        var slug2 = _folder.CreateGame("Delete");
+
+        _folder.DeleteGame(slug2);
+
+        Assert.NotNull(_folder.TryGetGame(slug1));
+        Assert.Null(_folder.TryGetGame(slug2));
+        Assert.False(Directory.Exists(_folder.GameDirectoryPath(slug2)));
+    }
+
+    [Fact]
+    public void DeleteSavePoint_RemovesFilesNotGame()
+    {
+        var slug = _folder.CreateGame("SP Delete");
+        var meta = new GameSave(100, 1, "Flight");
+        _folder.WriteSavePoint(slug, "mysave", "sfs", meta, "camera");
+
+        _folder.DeleteSavePoint(slug, "mysave");
+
+        var gameDir = _folder.GameDirectoryPath(slug);
+        Assert.False(File.Exists(Path.Combine(gameDir, "mysave.sfs")));
+        Assert.False(File.Exists(Path.Combine(gameDir, "mysave.meta.json")));
+        Assert.False(File.Exists(Path.Combine(gameDir, "mysave.camera.cfg")));
+
+        // Game itself still exists
+        Assert.NotNull(_folder.TryGetGame(slug));
+    }
+
+    [Fact]
+    public void EnumerateGames_ReturnsAllGames()
+    {
+        _folder.CreateGame("Alpha");
+        _folder.CreateGame("Beta");
+        _folder.CreateGame("Gamma");
+
+        var games = _folder.EnumerateGames();
+        Assert.Equal(3, games.Count);
+    }
+
+    [Fact]
+    public void WriteSavePoint_UpdatesGameJsonLastSavePoint()
+    {
+        var slug = _folder.CreateGame("Last Save");
+        var meta = new GameSave(100, 1, "Flight");
+        _folder.WriteSavePoint(slug, "persistent", "sfs", meta);
+
+        var game = _folder.TryGetGame(slug);
+        Assert.NotNull(game);
+        Assert.Equal("persistent", game!.Info.LastSavePoint);
+    }
+}

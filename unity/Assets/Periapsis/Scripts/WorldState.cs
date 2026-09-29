@@ -30,7 +30,8 @@ namespace Periapsis.UnityIntegration
         private static WorldMode _currentMode = WorldMode.Flight;
         private static string _selectedCraftPath;
         private static LaunchSite _lastLaunchSite = LaunchSite.Pad;
-        private static GameSaveService.SaveSlot _activeSaveSlot;
+        private static string _activeGameSlug;
+        private static string _activeSavePointName;
 
         /// <summary>
         /// Current world mode. Changed when entering/exiting the space center hub.
@@ -73,15 +74,27 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// The active save slot, set by every start-menu choice — New Game included, since a new
-        /// game creates its slot up front. Used by in-game save operations to know where to write
-        /// back. Null only when the world scene is reached without going through the menu: a craft
-        /// launched straight from the vessel editor, or a scene played directly in the Editor.
+        /// The slug of the active game (set by every start-menu choice — New Game included,
+        /// since a new game creates its directory up front). Used by in-game save operations
+        /// to know which game folder to write into. Null only when the world scene is reached
+        /// without going through the menu: a craft launched straight from the vessel editor,
+        /// or a scene played directly in the Editor.
         /// </summary>
-        public static GameSaveService.SaveSlot ActiveSaveSlot
+        public static string ActiveGameSlug
         {
-            get => _activeSaveSlot;
-            set => _activeSaveSlot = value;
+            get => _activeGameSlug;
+            set => _activeGameSlug = value;
+        }
+
+        /// <summary>
+        /// The name of the save point that was loaded (e.g. "persistent", "quicksave").
+        /// Set alongside <see cref="ActiveGameSlug"/> so quickload knows which save point
+        /// to read back from. Null when no save was loaded.
+        /// </summary>
+        public static string ActiveSavePointName
+        {
+            get => _activeSavePointName;
+            set => _activeSavePointName = value;
         }
     }
 }

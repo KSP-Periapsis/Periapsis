@@ -453,37 +453,49 @@ namespace Periapsis.UnityIntegration
         private void RefreshResumeButton()
         {
             if (_resumeButton != null)
-                _resumeButton.interactable = NewestResumableSlot() != null;
+                _resumeButton.interactable = NewestResumableGame() != null;
         }
 
         /// <summary>
-        /// The newest slot that holds a saved game (<c>persistent.sfs</c>). A slot New Game created
-        /// but that was never saved has only <c>meta.json</c>; taking it just because it is newest
-        /// made Resume fail to read and fall back to a placeholder session (playtest 2026-09-29).
+        /// The game with the most recent LastPlayed that has at least one save point.
+        /// A game New Game created but that was never saved has no save points; taking it
+        /// just because it is newest made Resume fail to read and fall back to a placeholder
+        /// session (playtest 2026-09-29).
         /// </summary>
-        private static GameSaveService.SaveSlot NewestResumableSlot()
+        private static Periapsis.Sim.Save.GameEntry NewestResumableGame()
         {
-            foreach (var slot in GameSaveService.EnumerateSlots())
+            var folder = GameSaveService.GetGameFolder();
+            foreach (var game in folder.EnumerateGames())
             {
-                if (!string.IsNullOrEmpty(slot.PersistentSavePath) && System.IO.File.Exists(slot.PersistentSavePath))
-                    return slot;
+                var saves = folder.ListSavePoints(game.Slug);
+                if (saves.Count > 0)
+                    return game;
             }
             return null;
         }
 
         private void OnResume()
         {
-            var slot = NewestResumableSlot();
-            if (slot == null)
+            var game = NewestResumableGame();
+            if (game == null)
             {
                 Debug.LogWarning("[Periapsis.StartMenuUI] No saves to resume.");
                 return;
             }
 
-            Debug.Log($"[Periapsis.StartMenuUI] Resuming save: {slot.DisplayName}");
+            // Pick the newest save point of this game.
+            var folder = GameSaveService.GetGameFolder();
+            var saves = folder.ListSavePoints(game.Slug);
+            if (saves.Count == 0)
+            {
+                Debug.LogWarning("[Periapsis.StartMenuUI] Game has no save points.");
+                return;
+            }
+            var newest = saves[0]; // ListSavePoints returns newest first
 
-            // Hand off to the world scene with a resume intent for this slot.
-            HandOffToResume(slot);
+            Debug.Log($"[Periapsis.StartMenuUI] Resuming game: {game.Info.Name}, save: {newest.Name}");
+
+            HandOffToResume(game.Slug, newest.Name);
         }
 
         private void OnNewGameClicked()
@@ -502,12 +514,13 @@ namespace Periapsis.UnityIntegration
             displayName = displayName.Trim();
             _newGamePanel.SetActive(false);
 
-            // Check if a save with this name already exists — if so, ask before overwriting
-            // rather than silently creating a duplicate slot.
-            var existing = GameSaveService.EnumerateSlots();
-            foreach (var slot in existing)
+            // Check if a game with this name already exists — if so, ask before overwriting
+            // rather than silently creating a duplicate.
+            var folder = GameSaveService.GetGameFolder();
+            var existing = folder.EnumerateGames();
+            foreach (var game in existing)
             {
-                if (string.Equals(slot.DisplayName, displayName, System.StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(game.Info.Name, displayName, System.StringComparison.OrdinalIgnoreCase))
                 {
                     _pendingNewGameName = displayName;
                     _overwritePanel.SetActive(true);
@@ -523,20 +536,20 @@ namespace Periapsis.UnityIntegration
             _overwritePanel.SetActive(false);
             if (!string.IsNullOrWhiteSpace(_pendingNewGameName))
             {
-                // Delete the existing slot's directory, then create a fresh one with the same name.
-                var slots = GameSaveService.EnumerateSlots();
-                foreach (var slot in slots)
+                // Delete the existing game's directory, then create a fresh one with the same name.
+                var folder = GameSaveService.GetGameFolder();
+                var games = folder.EnumerateGames();
+                foreach (var game in games)
                 {
-                    if (string.Equals(slot.DisplayName, _pendingNewGameName, System.StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(game.Info.Name, _pendingNewGameName, System.StringComparison.OrdinalIgnoreCase))
                     {
                         try
                         {
-                            if (System.IO.Directory.Exists(slot.DirectoryPath))
-                                System.IO.Directory.Delete(slot.DirectoryPath, true);
+                            folder.DeleteGame(game.Slug);
                         }
                         catch (System.Exception ex)
                         {
-                            Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete old slot: " + ex.Message);
+                            Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete old game: " + ex.Message);
                         }
                         break;
                     }
@@ -557,9 +570,10 @@ namespace Periapsis.UnityIntegration
 
         private void CreateAndLaunchNewGame(string displayName)
         {
-            var slot = GameSaveService.CreateSlot(displayName, 0.0, 0, "SpaceCenter");
-            Debug.Log($"[Periapsis.StartMenuUI] Created new save: {slot.DisplayName}, dir={slot.DirectoryPath}, metaExists={System.IO.File.Exists(slot.MetaPath)}");
-            HandOffToNewGame(slot);
+            var folder = GameSaveService.GetGameFolder();
+            var slug = folder.CreateGame(displayName);
+            Debug.Log($"[Periapsis.StartMenuUI] Created new game: {displayName}, slug={slug}");
+            HandOffToNewGame(slug);
         }
 
         private void OnNewGameCancel()
@@ -567,10 +581,14 @@ namespace Periapsis.UnityIntegration
             _newGamePanel.SetActive(false);
         }
 
+        // Plan 060: two-level load — first show games, then save points of selected game.
+        private string _selectedGameSlug;
+
         private void OnLoadClicked()
         {
             _loadPanelOpen = !_loadPanelOpen;
             _loadPanel.SetActive(_loadPanelOpen);
+            _selectedGameSlug = null;
 
             if (_loadPanelOpen)
                 RefreshLoadList();
@@ -584,48 +602,105 @@ namespace Periapsis.UnityIntegration
 
             _loadErrorText.text = "";
 
-            var savesRoot = GameSaveService.SavesRoot;
-            Debug.Log($"[Periapsis.StartMenuUI] RefreshLoadList: saves root = {savesRoot}, exists = {System.IO.Directory.Exists(savesRoot)}");
+            var folder = GameSaveService.GetGameFolder();
+            var games = folder.EnumerateGames();
+            Debug.Log($"[Periapsis.StartMenuUI] RefreshLoadList: found {games.Count} game(s)");
 
-            var slots = GameSaveService.EnumerateSlots();
-            Debug.Log($"[Periapsis.StartMenuUI] RefreshLoadList: found {slots.Count} slot(s)");
-
-            if (slots.Count == 0)
+            if (string.IsNullOrEmpty(_selectedGameSlug))
             {
-                var emptyGo = new GameObject("NoSavesLabel");
-                emptyGo.transform.SetParent(_loadListContent, false);
-                var emptyText = emptyGo.AddComponent<TextMeshProUGUI>();
-                emptyText.text = "No saved games";
-                emptyText.font = TMP_Settings.defaultFontAsset;
-                emptyText.fontSize = 12;
-                emptyText.color = new Color(0.7f, 0.7f, 0.7f, 0.8f);
-                emptyText.alignment = TextAlignmentOptions.Center;
-                emptyText.raycastTarget = false;
-                var emptyRect = emptyGo.GetComponent<RectTransform>();
-                emptyRect.sizeDelta = new Vector2(0f, 30f);
+                // Level 1: show games
+                if (games.Count == 0)
+                {
+                    ShowEmptyLoadMessage("No saved games");
+                }
+                else
+                {
+                    foreach (var game in games)
+                    {
+                        AddGameButton(game);
+                    }
+                }
             }
             else
             {
-                // Add a button for each save slot, newest first
-                foreach (var slot in slots)
+                // Level 2: show save points of selected game
+                var game = folder.TryGetGame(_selectedGameSlug);
+                if (game == null)
                 {
-                    AddLoadFileButton(slot);
+                    ShowEmptyLoadMessage("Game not found");
+                    _selectedGameSlug = null;
+                }
+                else
+                {
+                    // Back button
+                    AddBackButton();
+
+                    var saves = folder.ListSavePoints(_selectedGameSlug);
+                    if (saves.Count == 0)
+                    {
+                        ShowEmptyLoadMessage("No save points in " + game.Info.Name);
+                    }
+                    else
+                    {
+                        foreach (var save in saves)
+                        {
+                            AddSavePointButton(save, game.Info.Name);
+                        }
+                    }
                 }
             }
 
-            // Force layout rebuild so the ContentSizeFitter and ScrollRect recalculate
-            // immediately — without this the Content stays at zero size until the next
-            // frame, and the buttons are invisible behind the RectMask2D viewport.
             Canvas.ForceUpdateCanvases();
         }
 
-        private void AddLoadFileButton(GameSaveService.SaveSlot slot)
+        private void ShowEmptyLoadMessage(string message)
         {
-            // Row container — horizontal layout with the save button on the left
-            // and a small delete (X) button on the right.
-            var row = new GameObject(slot.DisplayName + "_Row");
-            row.transform.SetParent(_loadListContent, false);
+            var emptyGo = new GameObject("EmptyLabel");
+            emptyGo.transform.SetParent(_loadListContent, false);
+            var emptyText = emptyGo.AddComponent<TextMeshProUGUI>();
+            emptyText.text = message;
+            emptyText.font = TMP_Settings.defaultFontAsset;
+            emptyText.fontSize = 12;
+            emptyText.color = new Color(0.7f, 0.7f, 0.7f, 0.8f);
+            emptyText.alignment = TextAlignmentOptions.Center;
+            emptyText.raycastTarget = false;
+            var emptyRect = emptyGo.GetComponent<RectTransform>();
+            emptyRect.sizeDelta = new Vector2(0f, 30f);
+        }
 
+        private void AddBackButton()
+        {
+            var go = new GameObject("BackButton");
+            go.transform.SetParent(_loadListContent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(0f, 30f);
+            var img = go.AddComponent<Image>();
+            img.color = new Color(0.2f, 0.2f, 0.25f, 1f);
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = img;
+
+            var textGo = new GameObject("Text");
+            textGo.transform.SetParent(go.transform, false);
+            var text = textGo.AddComponent<TextMeshProUGUI>();
+            text.text = "← Back to games";
+            text.font = TMP_Settings.defaultFontAsset;
+            text.fontSize = 12;
+            text.color = new Color(0.8f, 0.8f, 1f);
+            text.alignment = TextAlignmentOptions.Center;
+            text.raycastTarget = false;
+            var textRect = text.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            button.onClick.AddListener(() => { _selectedGameSlug = null; RefreshLoadList(); });
+        }
+
+        private void AddGameButton(Periapsis.Sim.Save.GameEntry game)
+        {
+            var row = new GameObject(game.Info.Name + "_Row");
+            row.transform.SetParent(_loadListContent, false);
             var rowRect = row.AddComponent<RectTransform>();
             rowRect.sizeDelta = new Vector2(0f, 54f);
             var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
@@ -635,20 +710,18 @@ namespace Periapsis.UnityIntegration
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
 
-            // Save info button (fills remaining width)
-            var go = new GameObject(slot.DisplayName);
+            // Game button (fills remaining width)
+            var go = new GameObject(game.Info.Name);
             go.transform.SetParent(row.transform, false);
-
             var saveLayoutElem = go.AddComponent<LayoutElement>();
             saveLayoutElem.flexibleWidth = 1;
             saveLayoutElem.minHeight = 54;
-
             var img = go.AddComponent<Image>();
             img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
 
-            var displayText = BuildSaveDisplayText(slot);
+            var displayText = BuildGameDisplayText(game);
 
             var textGo = new GameObject("Text");
             textGo.transform.SetParent(go.transform, false);
@@ -660,30 +733,26 @@ namespace Periapsis.UnityIntegration
             text.alignment = TextAlignmentOptions.TopLeft;
             text.raycastTarget = false;
             text.textWrappingMode = TextWrappingModes.Normal;
-
             var textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = new Vector2(5f, 4f);
             textRect.offsetMax = new Vector2(-5f, -4f);
 
-            var localSlot = slot;
-            button.onClick.AddListener(() => OnLoadFileClicked(localSlot));
+            var capturedSlug = game.Slug;
+            button.onClick.AddListener(() => { _selectedGameSlug = capturedSlug; RefreshLoadList(); });
 
-            // Delete (X) button — fixed width on the right
+            // Delete (X) button — deletes the entire game
             var deleteGo = new GameObject("DeleteButton");
             deleteGo.transform.SetParent(row.transform, false);
-
             var deleteLayoutElem = deleteGo.AddComponent<LayoutElement>();
             deleteLayoutElem.preferredWidth = 32;
             deleteLayoutElem.flexibleWidth = 0;
             deleteLayoutElem.minHeight = 54;
-
             var deleteImg = deleteGo.AddComponent<Image>();
             deleteImg.color = new Color(0.35f, 0.18f, 0.18f, 1f);
             var deleteButton = deleteGo.AddComponent<Button>();
             deleteButton.targetGraphic = deleteImg;
-
             var xText = CreateText(deleteGo.transform, "X", "X", 16, FontStyles.Bold, new Color(0.9f, 0.4f, 0.4f, 1f));
             var xRect = xText.GetComponent<RectTransform>();
             xRect.anchorMin = Vector2.zero;
@@ -691,36 +760,128 @@ namespace Periapsis.UnityIntegration
             xRect.sizeDelta = Vector2.zero;
             xText.raycastTarget = false;
 
-            var capturedSlot = slot;
-            deleteButton.onClick.AddListener(() => OnDeleteSaveClicked(capturedSlot));
+            var capturedSlugForDelete = game.Slug;
+            deleteButton.onClick.AddListener(() => OnDeleteGameClicked(capturedSlugForDelete));
         }
 
-        private void OnDeleteSaveClicked(GameSaveService.SaveSlot slot)
+        private void AddSavePointButton(Periapsis.Sim.Save.SavePointEntry save, string gameName)
         {
-            Debug.Log($"[Periapsis.StartMenuUI] Deleting save: {slot.DisplayName}");
+            var row = new GameObject(save.Name + "_Row");
+            row.transform.SetParent(_loadListContent, false);
+            var rowRect = row.AddComponent<RectTransform>();
+            rowRect.sizeDelta = new Vector2(0f, 54f);
+            var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 4;
+            rowLayout.childForceExpandWidth = false;
+            rowLayout.childForceExpandHeight = true;
+            rowLayout.childControlWidth = true;
+            rowLayout.childControlHeight = true;
+
+            var go = new GameObject(save.Name);
+            go.transform.SetParent(row.transform, false);
+            var saveLayoutElem = go.AddComponent<LayoutElement>();
+            saveLayoutElem.flexibleWidth = 1;
+            saveLayoutElem.minHeight = 54;
+            var img = go.AddComponent<Image>();
+            img.color = new Color(0.22f, 0.22f, 0.28f, 1f);
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = img;
+
+            var displayText = BuildSavePointDisplayText(save, gameName);
+
+            var textGo = new GameObject("Text");
+            textGo.transform.SetParent(go.transform, false);
+            var text = textGo.AddComponent<TextMeshProUGUI>();
+            text.text = displayText;
+            text.font = TMP_Settings.defaultFontAsset;
+            text.fontSize = 11;
+            text.color = Color.white;
+            text.alignment = TextAlignmentOptions.TopLeft;
+            text.raycastTarget = false;
+            text.textWrappingMode = TextWrappingModes.Normal;
+            var textRect = text.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(5f, 4f);
+            textRect.offsetMax = new Vector2(-5f, -4f);
+
+            var capturedSlug = _selectedGameSlug;
+            var capturedName = save.Name;
+            button.onClick.AddListener(() => OnLoadSavePointClicked(capturedSlug, capturedName));
+
+            // Delete (X) button — deletes just this save point
+            var deleteGo = new GameObject("DeleteButton");
+            deleteGo.transform.SetParent(row.transform, false);
+            var deleteLayoutElem = deleteGo.AddComponent<LayoutElement>();
+            deleteLayoutElem.preferredWidth = 32;
+            deleteLayoutElem.flexibleWidth = 0;
+            deleteLayoutElem.minHeight = 54;
+            var deleteImg = deleteGo.AddComponent<Image>();
+            deleteImg.color = new Color(0.35f, 0.18f, 0.18f, 1f);
+            var deleteButton = deleteGo.AddComponent<Button>();
+            deleteButton.targetGraphic = deleteImg;
+            var xText = CreateText(deleteGo.transform, "X", "X", 16, FontStyles.Bold, new Color(0.9f, 0.4f, 0.4f, 1f));
+            var xRect = xText.GetComponent<RectTransform>();
+            xRect.anchorMin = Vector2.zero;
+            xRect.anchorMax = Vector2.one;
+            xRect.sizeDelta = Vector2.zero;
+            xText.raycastTarget = false;
+
+            var capturedSlugForDelete = _selectedGameSlug;
+            var capturedNameForDelete = save.Name;
+            deleteButton.onClick.AddListener(() => OnDeleteSavePointClicked(capturedSlugForDelete, capturedNameForDelete));
+        }
+
+        private void OnDeleteGameClicked(string slug)
+        {
+            Debug.Log($"[Periapsis.StartMenuUI] Deleting game: {slug}");
             try
             {
-                if (System.IO.Directory.Exists(slot.DirectoryPath))
-                    System.IO.Directory.Delete(slot.DirectoryPath, true);
+                var folder = GameSaveService.GetGameFolder();
+                folder.DeleteGame(slug);
             }
             catch (System.Exception ex)
             {
-                Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete slot: " + ex.Message);
+                Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete game: " + ex.Message);
             }
-            // Refresh the list immediately so the deleted entry disappears
             RefreshLoadList();
             RefreshResumeButton();
         }
 
-        private string BuildSaveDisplayText(GameSaveService.SaveSlot slot)
+        private void OnDeleteSavePointClicked(string slug, string savePointName)
         {
-            if (slot?.Meta == null)
-                return slot?.DisplayName ?? "(Unknown)";
+            Debug.Log($"[Periapsis.StartMenuUI] Deleting save point: {savePointName} in {slug}");
+            try
+            {
+                var folder = GameSaveService.GetGameFolder();
+                folder.DeleteSavePoint(slug, savePointName);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete save point: " + ex.Message);
+            }
+            RefreshLoadList();
+            RefreshResumeButton();
+        }
 
-            var name = slot.DisplayName;
-            var ut = FormatInGameTime(slot.Meta.UniversalTime);
-            var timestamp = FormatRealTimestamp(slot.Meta.WriteTime);
-            var vesselCount = slot.Meta.VesselCount;
+        private string BuildGameDisplayText(Periapsis.Sim.Save.GameEntry game)
+        {
+            var name = game.Info.Name;
+            var lastPlayed = FormatRealTimestamp(game.Info.LastPlayed);
+            var folder = GameSaveService.GetGameFolder();
+            var saves = folder.ListSavePoints(game.Slug);
+            return $"{name}\n{lastPlayed}  |  {saves.Count} save{(saves.Count != 1 ? "s" : "")}";
+        }
+
+        private string BuildSavePointDisplayText(Periapsis.Sim.Save.SavePointEntry save, string gameName)
+        {
+            if (save?.Meta == null)
+                return save?.Name ?? "(Unknown)";
+
+            var name = save.Name;
+            var ut = FormatInGameTime(save.Meta.UniversalTime);
+            var timestamp = FormatRealTimestamp(save.Meta.WriteTime);
+            var vesselCount = save.Meta.VesselCount;
 
             return $"{name}\n{ut}  |  {timestamp}  |  {vesselCount} vessel{(vesselCount != 1 ? "s" : "")}";
         }
@@ -765,15 +926,14 @@ namespace Periapsis.UnityIntegration
             return isoTimestamp;
         }
 
-        private void OnLoadFileClicked(GameSaveService.SaveSlot slot)
+        private void OnLoadSavePointClicked(string gameSlug, string savePointName)
         {
             _loadPanel.SetActive(false);
             _loadPanelOpen = false;
 
-            Debug.Log($"[Periapsis.StartMenuUI] Loading save: {slot.DisplayName}");
+            Debug.Log($"[Periapsis.StartMenuUI] Loading save point: {savePointName} from game {gameSlug}");
 
-            // Hand off to the world scene with a resume intent for this slot.
-            HandOffToLoadedGame(slot);
+            HandOffToLoadedGame(gameSlug, savePointName);
         }
 
         private void OnLoadClose()
@@ -811,35 +971,44 @@ namespace Periapsis.UnityIntegration
         // none of them re-enter the loader.
 
         /// <summary>
-        /// Resume: enter the world scene from the most recently written save slot.
+        /// Resume: enter the world scene from the most recently written save of the newest game.
         /// </summary>
-        private void HandOffToResume(GameSaveService.SaveSlot slot)
+        private void HandOffToResume(string gameSlug, string savePointName)
         {
-            Debug.Log($"[Periapsis.StartMenuUI] Resuming save: {slot.DisplayName}");
-            WorldState.ActiveSaveSlot = slot;
-            EditorLaunchHandoff.RequestResume(slot);
+            Debug.Log($"[Periapsis.StartMenuUI] Resuming: game={gameSlug}, save={savePointName}");
+            WorldState.ActiveGameSlug = gameSlug;
+            WorldState.ActiveSavePointName = savePointName;
+            var folder = GameSaveService.GetGameFolder();
+            folder.TouchLastPlayed(gameSlug);
+            EditorLaunchHandoff.RequestResume(gameSlug, savePointName);
             SceneManager.LoadScene("WorldScene");
         }
 
         /// <summary>
-        /// New Game: enter the space centre with a fresh world, against a freshly created slot.
+        /// New Game: enter the space centre with a fresh world, against a freshly created game.
         /// </summary>
-        private void HandOffToNewGame(GameSaveService.SaveSlot slot)
+        private void HandOffToNewGame(string gameSlug)
         {
-            Debug.Log($"[Periapsis.StartMenuUI] Starting new game: {slot.DisplayName}");
-            WorldState.ActiveSaveSlot = slot;
+            Debug.Log($"[Periapsis.StartMenuUI] Starting new game: {gameSlug}");
+            WorldState.ActiveGameSlug = gameSlug;
+            WorldState.ActiveSavePointName = null;
+            var folder = GameSaveService.GetGameFolder();
+            folder.TouchLastPlayed(gameSlug);
             EditorLaunchHandoff.RequestSpaceCenter();
             SceneManager.LoadScene("WorldScene");
         }
 
         /// <summary>
-        /// Load: enter the world scene from the slot the player picked out of the list.
+        /// Load: enter the world scene from the save point the player picked out of the list.
         /// </summary>
-        private void HandOffToLoadedGame(GameSaveService.SaveSlot slot)
+        private void HandOffToLoadedGame(string gameSlug, string savePointName)
         {
-            Debug.Log($"[Periapsis.StartMenuUI] Loading save: {slot.DisplayName}");
-            WorldState.ActiveSaveSlot = slot;
-            EditorLaunchHandoff.RequestResume(slot);
+            Debug.Log($"[Periapsis.StartMenuUI] Loading: game={gameSlug}, save={savePointName}");
+            WorldState.ActiveGameSlug = gameSlug;
+            WorldState.ActiveSavePointName = savePointName;
+            var folder = GameSaveService.GetGameFolder();
+            folder.TouchLastPlayed(gameSlug);
+            EditorLaunchHandoff.RequestResume(gameSlug, savePointName);
             SceneManager.LoadScene("WorldScene");
         }
 

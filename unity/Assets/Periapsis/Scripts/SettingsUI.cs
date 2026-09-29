@@ -244,23 +244,24 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var slot = WorldState.ActiveSaveSlot;
-            if (slot == null)
+            var folder = GameSaveService.GetGameFolder();
+            var slug = WorldState.ActiveGameSlug;
+            if (slug == null)
             {
-                Debug.Log("[Periapsis] No active save slot — creating default.");
-                slot = GameSaveService.CreateSlot(
-                    "Flight save",
-                    host.Session?.World?.UniversalTime ?? 0,
-                    host.Session?.World?.Vessels?.Count ?? 0,
-                    WorldState.CurrentMode.ToString());
-                WorldState.ActiveSaveSlot = slot;
+                Debug.Log("[Periapsis] No active game — creating default.");
+                slug = folder.CreateGame("Flight save");
+                WorldState.ActiveGameSlug = slug;
             }
 
-            var error = GameSaveService.SaveToSlot(slot, host);
+            // Named save point (not "persistent" — that is the autosave slot).
+            // Use a timestamp to avoid collisions when two saves happen in the same game-second.
+            var saveName = "save-" + System.DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+
+            var error = GameSaveService.SaveToSlot(slug, saveName, host);
             if (error != null)
                 Debug.LogError($"[Periapsis] OnSaveGame error: {error}");
             else
-                Debug.Log($"[Periapsis] Game saved to slot '{slot.DisplayName}'");
+                Debug.Log($"[Periapsis] Game saved to '{slug}/{saveName}'");
         }
 
         private void OnSpawnDockingPair()
@@ -320,7 +321,8 @@ namespace Periapsis.UnityIntegration
             if (action == 1)
             {
                 Debug.Log("[Periapsis] SettingsUI: Exiting to Main Menu");
-                WorldState.ActiveSaveSlot = null;
+                WorldState.ActiveGameSlug = null;
+                WorldState.ActiveSavePointName = null;
                 EditorLaunchHandoff.RequestSpaceCenter();
                 SceneManager.LoadScene("StartMenu");
             }

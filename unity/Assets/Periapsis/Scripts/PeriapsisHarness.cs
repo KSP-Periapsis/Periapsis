@@ -28,9 +28,6 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public static class PeriapsisHarness
     {
-        /// <summary>The craft folder under <c>Application.persistentDataPath</c>.</summary>
-        public const string CraftDirectoryName = "Craft";
-
         /// <summary>
         /// What <see cref="Launch"/> last asked for, so <see cref="Describe"/> can say it outright.
         /// <c>DemoFreePlaySession.SpawnedOnPad</c> is true for a runway launch as well, so reading
@@ -40,26 +37,43 @@ namespace Periapsis.UnityIntegration
         private static string _lastRequestedSite = "(none this session)";
 
         /// <summary>
-        /// Every craft <see cref="Launch"/> can find by bare name, newest first. Exists because the
-        /// first real use of this harness was lost to hunting for where craft files live — they are
-        /// under <c>persistentDataPath/Craft</c>, not the install's <c>saves/</c>.
+        /// Every craft <see cref="Launch"/> can find by bare name, newest first.
+        /// Plan 060: lists the active game's Ships/VAB and Ships/SPH.
         /// </summary>
         public static string ListCraft()
         {
-            var dir = System.IO.Path.Combine(Application.persistentDataPath, CraftDirectoryName);
-            if (!System.IO.Directory.Exists(dir))
-                return $"No craft directory at {dir}";
-
-            var files = System.IO.Directory.GetFiles(dir, "*.craft")
-                .OrderByDescending(f => System.IO.File.GetLastWriteTimeUtc(f))
-                .ToArray();
-            if (files.Length == 0)
-                return $"No .craft files in {dir}";
-
             var sb = new StringBuilder();
-            sb.AppendLine($"{files.Length} craft in {dir} (newest first):");
-            foreach (var f in files)
-                sb.AppendLine($"  {System.IO.Path.GetFileName(f),-32} {System.IO.File.GetLastWriteTime(f):yyyy-MM-dd HH:mm}");
+            var found = 0;
+
+            // Plan 060: active game's craft folders first.
+            var slug = WorldState.ActiveGameSlug;
+            if (!string.IsNullOrEmpty(slug))
+            {
+                var folder = GameSaveService.GetGameFolder();
+                var vabDir = folder.ShipsVabPath(slug);
+                var sphDir = folder.ShipsSphPath(slug);
+                foreach (var dir in new[] { vabDir, sphDir })
+                {
+                    if (!System.IO.Directory.Exists(dir)) continue;
+                    var files = System.IO.Directory.GetFiles(dir, "*.craft")
+                        .OrderByDescending(f => System.IO.File.GetLastWriteTimeUtc(f))
+                        .ToArray();
+                    foreach (var f in files)
+                    {
+                        sb.AppendLine($"  {System.IO.Path.GetFileName(f),-32} {System.IO.File.GetLastWriteTime(f):yyyy-MM-dd HH:mm}  ({System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(f))})");
+                        found++;
+                    }
+                }
+                if (found > 0)
+                {
+                    sb.Insert(0, $"{found} craft in game '{slug}' (newest first):\n");
+                    return sb.ToString();
+                }
+                sb.AppendLine($"No .craft files in game '{slug}'");
+            }
+
+            if (sb.Length == 0)
+                sb.AppendLine("No active game — start or load one first");
             return sb.ToString();
         }
 
@@ -473,9 +487,9 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Absolute path if the file exists; otherwise resolve against the content root, then the
-        /// working directory. Null when nothing matches — the caller reports it rather than
-        /// launching something that will fail deeper in with a less obvious message.
+        /// Absolute path if the file exists; otherwise resolve against the active game's
+        /// Ships/VAB and Ships/SPH, then the content root, then the working directory.
+        /// Null when nothing matches.
         /// </summary>
         private static string ResolveCraftPath(string craftPath)
         {
@@ -484,13 +498,30 @@ namespace Periapsis.UnityIntegration
             if (System.IO.File.Exists(craftPath))
                 return System.IO.Path.GetFullPath(craftPath);
 
+            // Plan 060: check the active game's Ships/VAB and Ships/SPH.
+            var slug = WorldState.ActiveGameSlug;
+            if (!string.IsNullOrEmpty(slug))
+            {
+                var folder = GameSaveService.GetGameFolder();
+                foreach (var dir in new[] { folder.ShipsVabPath(slug), folder.ShipsSphPath(slug) })
+                {
+                    if (!System.IO.Directory.Exists(dir)) continue;
+                    var candidate = System.IO.Path.Combine(dir, craftPath);
+                    if (System.IO.File.Exists(candidate))
+                        return candidate;
+                    // Try with .craft extension appended.
+                    if (!candidate.EndsWith(".craft", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        var withExt = candidate + ".craft";
+                        if (System.IO.File.Exists(withExt))
+                            return withExt;
+                    }
+                }
+            }
+
             var svc = ContentRootService.Instance;
             var roots = new[]
             {
-                // Where the game's own craft actually live — the editor writes here and the craft
-                // picker reads here. First, because it is the answer in almost every case.
-                System.IO.Path.Combine(Application.persistentDataPath, CraftDirectoryName),
-                Application.persistentDataPath,
                 svc != null && svc.Roots != null ? svc.Roots.InstallRoot : null,
                 System.IO.Directory.GetCurrentDirectory(),
             };

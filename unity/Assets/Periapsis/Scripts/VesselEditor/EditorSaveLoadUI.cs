@@ -14,7 +14,7 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Save and Load box for the vessel editor: a ship-name field, a Save button, and a Load
     /// button that opens a list of <c>*.craft</c> files from
-    /// <c>Application.persistentDataPath/Craft/</c>, all in one panel (018d — previously two
+    /// the active game's <c>Ships/&lt;facility&gt;/</c>, all in one panel (018d — previously two
     /// separate sibling components, <c>EditorSaveUI</c> and <c>EditorLoadUI</c>, merged into one
     /// since they always shared the same box and the same catalogue-acquisition guard).
     /// Also runs periodic autosave, same as the original <c>EditorSaveUI</c> did.
@@ -34,9 +34,24 @@ namespace Periapsis.UnityIntegration
         private const float AutosaveIntervalSeconds = 30f;
         public const string AutosaveShipName = "autosave";
 
-        /// <summary>persistentDataPath/Craft/autosave.craft — written on Launch and on the 30s timer.</summary>
-        public static string AutosaveCraftPath =>
-            Path.Combine(Application.persistentDataPath, "Craft", AutosaveShipName + ".craft");
+        /// <summary>
+        /// Autosave craft path for the active game's Editor folder.
+        /// </summary>
+        public static string AutosaveCraftPath
+        {
+            get
+            {
+                var folder = GameSaveService.GetGameFolder();
+                return Path.Combine(folder.EditorPath(GameSaveService.EnsureActiveGame()),
+                    "autosave-" + _currentFacility + ".craft");
+            }
+        }
+
+        /// <summary>
+        /// Cached facility string so the static AutosaveCraftPath accessor can include it.
+        /// Updated from SaveDraft and RefreshFileList which know the current facility.
+        /// </summary>
+        private static string _currentFacility = "VAB";
 
         void Start()
         {
@@ -85,7 +100,7 @@ namespace Periapsis.UnityIntegration
                 _autosaveTimer = 0f;
                 if (_controller.Draft.Entries.Count > 0)
                 {
-                    SaveDraft(AutosaveShipName);
+                    SaveDraft(AutosaveShipName, autosave: true);
                 }
             }
         }
@@ -327,7 +342,7 @@ namespace Periapsis.UnityIntegration
             SaveDraft(shipName);
         }
 
-        private void SaveDraft(string shipName)
+        private void SaveDraft(string shipName, bool autosave = false)
         {
             if (_controller.Draft.Entries.Count == 0)
             {
@@ -337,13 +352,27 @@ namespace Periapsis.UnityIntegration
 
             try
             {
-                var craftDir = Path.Combine(Application.persistentDataPath, "Craft");
-                Directory.CreateDirectory(craftDir);
+                // Plan 060: save to the active game's Ships/<facility>/ folder.
+                var facility = _controller.Draft.Facility == EditorFacility.SPH ? "SPH" : "VAB";
+                _currentFacility = facility;
 
-                var path = Path.Combine(craftDir, shipName + ".craft");
+                string path;
+                if (autosave)
+                {
+                    // The autosave lives in the game's Editor/ folder, never in a Ships/ list.
+                    path = AutosaveCraftPath;
+                }
+                else
+                {
+                    var folder = GameSaveService.GetGameFolder();
+                    var slug = GameSaveService.EnsureActiveGame();
+                    var craftDir = facility == "SPH" ? folder.ShipsSphPath(slug) : folder.ShipsVabPath(slug);
+                    path = Path.Combine(craftDir, SanitiseFileName(shipName) + ".craft");
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
 
                 // Convert facility to type string for the writer
-                var typeString = _controller.Draft.Facility == EditorFacility.SPH ? "SPH" : "VAB";
+                var typeString = facility;
 
                 var craftDoc = EditorAssemblyDraftCraftWriter.Write(
                     _controller.Draft,
@@ -381,7 +410,14 @@ namespace Periapsis.UnityIntegration
 
             _errorText.text = "";
 
-            var craftDir = Path.Combine(Application.persistentDataPath, "Craft");
+            // Plan 060: list from the active game's Ships/<facility>/ folder.
+            var facility = _controller.Draft.Facility == EditorFacility.SPH ? "SPH" : "VAB";
+            _currentFacility = facility;
+
+            var folder = GameSaveService.GetGameFolder();
+            var slug = GameSaveService.EnsureActiveGame();
+            var craftDir = facility == "SPH" ? folder.ShipsSphPath(slug) : folder.ShipsVabPath(slug);
+
             if (!Directory.Exists(craftDir))
             {
                 Directory.CreateDirectory(craftDir);
@@ -453,6 +489,7 @@ namespace Periapsis.UnityIntegration
 
         private void TryLoadAutosave()
         {
+            _currentFacility = _controller.Draft.Facility == EditorFacility.SPH ? "SPH" : "VAB";
             var path = AutosaveCraftPath;
             if (!File.Exists(path))
                 return;
@@ -551,6 +588,36 @@ namespace Periapsis.UnityIntegration
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
             return img;
+        }
+
+        /// <summary>
+        /// Strip characters that are invalid in file names or that could escape the craft
+        /// directory (path separators, dots, etc.). Collapses whitespace. Returns "untitled"
+        /// when the result would be empty.
+        /// </summary>
+        private static string SanitiseFileName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return "untitled";
+
+            var invalid = System.IO.Path.GetInvalidFileNameChars();
+            var chars = new char[name.Length];
+            var len = 0;
+            foreach (var c in name)
+            {
+                if (c == '/' || c == '\\' || c == '.' || System.Array.IndexOf(invalid, c) >= 0)
+                {
+                    if (len > 0 && chars[len - 1] != '_')
+                        chars[len++] = '_';
+                }
+                else
+                {
+                    chars[len++] = c;
+                }
+            }
+
+            var result = new string(chars, 0, len).Trim().Trim('_');
+            return string.IsNullOrEmpty(result) ? "untitled" : result;
         }
     }
 }

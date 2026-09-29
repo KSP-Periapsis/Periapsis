@@ -3,18 +3,15 @@ using Newtonsoft.Json;
 namespace Periapsis.Sim.Save;
 
 /// <summary>
-/// Save document metadata: the immutable information that displays in the Load menu,
-/// paired with a persistent.sfs config-text file. Format version gates save compatibility.
-/// Written to <c>Application.persistentDataPath/Saves/&lt;slug&gt;/meta.json</c>.
+/// Save-point sidecar metadata: the information that displays in the Load menu for one
+/// save point, paired with a <c>&lt;name&gt;.sfs</c> config-text file. Written to
+/// <c>Saves/&lt;game-slug&gt;/&lt;save-point-name&gt;.meta.json</c>.
+/// Format version 3 (one folder per game, §060).
 /// </summary>
 public sealed class GameSave
 {
     /// <summary>Current save format version. Increment when extending FLIGHTSTATE tree.</summary>
-    public const int CurrentFormatVersion = 2;
-
-    /// <summary>Display name of the save slot (what the player entered, not the slug).</summary>
-    [JsonProperty("name")]
-    public string DisplayName { get; set; }
+    public const int CurrentFormatVersion = 3;
 
     /// <summary>Save format version; unknown newer versions are refused.</summary>
     [JsonProperty("version")]
@@ -38,7 +35,6 @@ public sealed class GameSave
 
     public GameSave()
     {
-        DisplayName = "Unnamed Save";
         WriteTime = System.DateTime.UtcNow.ToString("O");
         UniversalTime = 0;
         VesselCount = 0;
@@ -49,12 +45,10 @@ public sealed class GameSave
     }
 
     public GameSave(
-        string displayName,
         double universalTime,
         int vesselCount,
         string worldMode)
     {
-        DisplayName = displayName ?? "Unnamed Save";
         UniversalTime = universalTime;
         WriteTime = System.DateTime.UtcNow.ToString("O");
         VesselCount = vesselCount;
