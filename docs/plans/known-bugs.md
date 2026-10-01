@@ -14,6 +14,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### `World.DecouplerSplit` shares dry mass by part count instead of by mass — [verified, plan 061]
+
+When a decoupler fires, `World.DecouplerSplit` divides the vessel's `DryMassKg` between the two halves
+by counting parts, not by summing the parts' masses (`CraftAssemblyPart.MassKg` is spawn-time WET mass; the
+catalogue gives dry mass). A heavy upper stage with
+few parts gets too little dry mass; a light lower stage with many parts gets too much. The flight HUD's
+per-stage Δv uses catalogue dry mass plus live propellant, so the HUD is right even when the physics mass
+split is wrong. Fix: split by summing each half's catalogue dry masses instead of by count.
+
 ### ~~Failed resume or missing craft loads a placeholder instead of an error~~ — [fixed, plan 060]
 
 ~~When `DemoFreePlayHost` cannot read a save slot it logs "Falling back to fresh space-centre session"

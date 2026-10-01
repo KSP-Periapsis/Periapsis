@@ -79,6 +79,12 @@ public readonly record struct StageStackRow
     public double FuelFraction { get; init; }
 
     /// <summary>
+    /// Vacuum Δv this stage can deliver (m/s). From <see cref="FlightStageAnalysis"/> in flight,
+    /// or <see cref="EditorStageAnalysis"/> in the editor. Zero when unknown.
+    /// </summary>
+    public double DeltaVMetresPerSecond { get; init; }
+
+    /// <summary>
     /// True when this stage will fire on the next Space press.
     /// Derived from <see cref="DemoFreePlaySession.CurrentStage"/>, ensuring the HUD and firing code
     /// point at exactly the same stage.

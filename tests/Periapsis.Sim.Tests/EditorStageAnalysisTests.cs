@@ -232,6 +232,10 @@ public class EditorStageAnalysisTests
 
         // By hand: Isp 345 s, m0 2505 kg, m1 1505 kg -> 345 * 9.80665 * ln(2505/1505) ~ 1724 m/s.
         Assert.InRange(engineRow.DeltaVMetresPerSecond, 1650, 1800);
+
+        // Block 1 pin (plan 061): exact values before any refactor.
+        Assert.Equal(1723.7743334744928, engineRow.DeltaVMetresPerSecond, precision: 9);
+        Assert.Equal(2.4415999804672, engineRow.ThrustToWeightRatio, precision: 9);
     }
 
     [Fact]
@@ -280,5 +284,119 @@ public class EditorStageAnalysisTests
         // TWR at stage-1 ignition: 60 kN on 2505 kg at g = mu/R^2 (~9.81) -> ~2.44.
         var g = HomeBodyMu / (HomeBodyRadius * HomeBodyRadius);
         Assert.InRange(middle.ThrustToWeightRatio, 60000.0 / (2505 * g) - 0.05, 60000.0 / (2505 * g) + 0.05);
+
+        // Block 1 pins (plan 061): exact values before any refactor.
+        var s2 = rows.Single(r => r.Stage == 2);
+        Assert.Equal(674.5614906543586, s2.DeltaVMetresPerSecond, precision: 9);
+        Assert.Equal(4.2391512233401745, s2.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(1723.7743334744928, middle.DeltaVMetresPerSecond, precision: 9);
+        Assert.Equal(2.4415999804672, middle.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(0.0, rows.Single(r => r.Stage == 0).DeltaVMetresPerSecond, precision: 9);
+        Assert.Equal(2398.3358241288515, EditorStageAnalysis.TotalDeltaV(rows), precision: 9);
+    }
+
+    [Fact]
+    public void Stage_analysis_synthetic_single_stage_no_install()
+    {
+        // Build a minimal craft from synthetic PartDefinitions — no KSP install needed.
+        // pod → tank → engine, all on stage 0.
+        var (draft, catalogue, densities) = BuildSyntheticSingleStageCraft();
+
+        var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
+        var rows = EditorStageAnalysis.Analyse(
+            draft, catalogue, densities, HomeBodyMu, HomeBodyRadius, decouplerNames, null);
+
+        Assert.Single(rows);
+        var row = rows[0];
+        Assert.Equal(0, row.Stage);
+
+        // Block 1 pin (plan 061): exact values for the synthetic craft.
+        Assert.Equal(1494.8502102473478, row.DeltaVMetresPerSecond, precision: 9);
+        Assert.Equal(2.1843599825251205, row.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(1494.8502102473478, EditorStageAnalysis.TotalDeltaV(rows), precision: 9);
+    }
+
+    /// <summary>
+    /// Build a minimal synthetic craft: pod → fuel tank → engine, all on stage 0.
+    /// Uses a stock-style ModuleEngines so the editor analysis recognises it as an engine.
+    /// Shared with later blocks (StageWalk, FlightStageAnalysis) for consistency.
+    /// </summary>
+    internal static (EditorAssemblyDraft draft, Dictionary<string, PartDefinition> catalogue, Dictionary<string, double> densities)
+        BuildSyntheticSingleStageCraft()
+    {
+        var densities = new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["LiquidFuel"] = 5.0,
+            ["Oxidizer"] = 5.0,
+        };
+
+        var podDef = PartDefinition.Parse(@"
+PART
+{
+    name = synthPod
+    mass = 0.8
+}");
+
+        var tankDef = PartDefinition.Parse(@"
+PART
+{
+    name = synthTank
+    mass = 0.5
+    RESOURCE
+    {
+        name = LiquidFuel
+        amount = 100
+        maxAmount = 100
+    }
+    RESOURCE
+    {
+        name = Oxidizer
+        amount = 100
+        maxAmount = 100
+    }
+}");
+
+        var engineDef = PartDefinition.Parse(@"
+PART
+{
+    name = synthEngine
+    mass = 0.5
+    MODULE
+    {
+        name = ModuleEngines
+        maxThrust = 60
+        atmosphereCurve
+        {
+            key = 0 345
+            key = 1 300
+        }
+        PROPELLANT
+        {
+            name = LiquidFuel
+            ratio = 1
+        }
+        PROPELLANT
+        {
+            name = Oxidizer
+            ratio = 1
+        }
+    }
+}");
+
+        var catalogue = new Dictionary<string, PartDefinition>(StringComparer.Ordinal)
+        {
+            ["synthPod"] = podDef,
+            ["synthTank"] = tankDef,
+            ["synthEngine"] = engineDef,
+        };
+
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("synthPod", 0.8);
+        draft.AddStage(); // stage 0
+        var tankId = draft.Attach(podId, StackBottom, "synthTank", StackTop, childMassTonnes: 0.5);
+        var engineId = draft.Attach(tankId, StackBottom, "synthEngine", StackTop, childMassTonnes: 0.5);
+        draft.AssignStage(engineId, 0);
+
+        return (draft, catalogue, densities);
     }
 }

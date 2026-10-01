@@ -1077,6 +1077,8 @@ public sealed class World
                 new ConfigPair("stage", ConfigWriter.FormatInt(tank.Stage)),
                 new ConfigPair("flowMode", tank.FlowMode.ToString()),
             };
+            if (tank.OwnerPartInstanceId is { } owner)
+                tankKids.Add(new ConfigPair("owner", owner));
             kids.Add(new ConfigNode("TANK", tankKids));
         }
 
@@ -1189,8 +1191,8 @@ public sealed class World
             var amountB = t.Amount * fractionToB;
             var amountA = t.Amount - amountB;
             // Keep full max on both copies for simplicity
-            tanksA.Add(new ResourceTank(t.Definition, amountA, t.MaxAmount, t.Stage, t.FlowMode));
-            tanksB.Add(new ResourceTank(t.Definition, amountB, t.MaxAmount, t.Stage, t.FlowMode));
+            tanksA.Add(t with { Amount = amountA });
+            tanksB.Add(t with { Amount = amountB });
         }
 
         return (

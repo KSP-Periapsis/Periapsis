@@ -71,3 +71,7 @@ unity/Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF - Fallb
 opencode.json
 Modelfile
 *.modelfile
+
+# Unity scene recovery folder
+unity/Assets/_Recovery/
+unity/Assets/_Recovery.meta

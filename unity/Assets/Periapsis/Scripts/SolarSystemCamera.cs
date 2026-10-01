@@ -989,7 +989,16 @@ namespace Periapsis.UnityIntegration
                     continue;
                 if (!t.gameObject.activeInHierarchy)
                     continue;
-                return t.transform.position;
+                // The craft's focus point is a child of the vessel root, offset by the part-layout
+                // centre in raw metres. The root's own position is already in display units
+                // (scaled by WorldScale.Factor), so at map zoom (Factor 1e-6) an unscaled offset of
+                // a metre or two becomes thousands of kilometres and the camera pivots in empty
+                // space away from the craft. Scale the offset the same way as everything else.
+                var parent = t.transform.parent;
+                if (parent == null)
+                    return t.transform.position;
+                var rootPos = parent.position;
+                return rootPos + (t.transform.position - rootPos) * WorldScale.Factor;
             }
             return Vector3.zero;
         }

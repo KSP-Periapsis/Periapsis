@@ -5,16 +5,10 @@ using Periapsis.Sim.Resources;
 using Periapsis.Sim.Units;
 
 namespace Periapsis.Sim.Craft;
-
-/// <summary>
-/// Per-stage analysis of an editor draft: icon groups, Δv (vacuum) and TWR (sea level at a given
-/// body) for each stage, in firing order (plan 052 §A). Pure static helper — no state, no side
-/// effects. Used by the editor stage planner and the craft-total Δv readout.
-/// </summary>
 /// <remarks>
 /// The model simulates the stages in firing order:
 /// <list type="bullet">
-/// <item>Engines lit at a stage are those activated at or above it and not yet decoupled.</item>
+/// <item>Engines lit at a stage are those assigned to that stage (own engines, not cumulative).</item>
 /// <item>They burn only from their own feed section (051's <see cref="ActiveEngines"/> feed-section
 /// grouping).</item>
 /// <item>Mass is everything still attached.</item>
@@ -64,14 +58,6 @@ public static class EditorStageAnalysis
         if (parts.Count == 0)
             return Array.Empty<StageAnalysisRow>();
 
-        // Build part name → definition map for the draft parts
-        var partDefs = new Dictionary<string, PartDefinition>(StringComparer.Ordinal);
-        foreach (var p in parts)
-        {
-            if (p.PartName is not null && partCatalogue.TryGetValue(p.PartName, out var def))
-                partDefs[p.PartInstanceId] = def;
-        }
-
         // Compute initial masses for each part (from config or draft entry)
         var massById = ComputePartMasses(connected, partCatalogue, resourceDensities);
 
@@ -105,13 +91,75 @@ public static class EditorStageAnalysis
             list.Add(new StagePartInfo(entry.EntryId, entry.PartName, kind, isEngine, isDecoupler, isParachute));
         }
 
-        // Simulate stages in firing order (highest first)
-        var results = new List<StageAnalysisRow>();
-        var survivingPartIds = new HashSet<string>(
+        // Build stage inputs for the shared walk
+        var stageInputs = new List<StageWalk.StageInput>();
+        foreach (var (stage, stageParts) in partsByStage)
+        {
+            var engineIds = new HashSet<string>(
+                stageParts.Where(p => p.IsEngine).Select(p => p.EntryId),
+                StringComparer.Ordinal);
+
+            var partIdsToDrop = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var dec in stageParts.Where(p => p.IsDecoupler))
+            {
+                partIdsToDrop.Add(dec.EntryId);
+                // Also drop descendants of the decoupler
+                var descendants = CollectDescendants(dec.EntryId, connected.Entries);
+                partIdsToDrop.UnionWith(descendants);
+            }
+
+            stageInputs.Add(new StageWalk.StageInput
+            {
+                Stage = stage,
+                EngineIds = engineIds,
+                PartIdsToDrop = partIdsToDrop,
+            });
+        }
+
+        // Initial surviving part ids
+        var initialPartIds = new HashSet<string>(
             parts.Select(p => p.PartInstanceId), StringComparer.Ordinal);
-        var totalMass = massById.Values.Sum();
-        // Propellant already burned by earlier stages, keyed "partId/resource" → units.
-        var drained = new Dictionary<string, double>(StringComparer.Ordinal);
+
+        // Inventory builder: builds a synthetic inventory from the part configs
+        var inventoryBuilder = new StageWalk.InventoryBuilder(
+            (survivingPartIds, drained) =>
+            {
+                var inv = BuildSyntheticInventory(parts, partCatalogue, resourceDensities,
+                    survivingPartIds, massById, drained);
+                double totalWetMass = 0;
+                foreach (var id in survivingPartIds)
+                {
+                    if (massById.TryGetValue(id, out var m))
+                        totalWetMass += m;
+                }
+                return (inv!, totalWetMass);
+            });
+
+        // After-burn callback: update massById as fuel is drained
+        var afterBurn = new StageWalk.AfterBurnCallback(
+            (stage, burnedTanks) =>
+            {
+                foreach (var (ownerId, resName, units, kgPerUnit) in burnedTanks)
+                {
+                    if (massById.TryGetValue(ownerId, out var pm))
+                        massById[ownerId] = pm - units * kgPerUnit;
+                }
+            });
+
+        // Run the shared walk
+        var walkResults = StageWalk.Walk(
+            parts, stageInputs, initialPartIds, inventoryBuilder,
+            decouplerPartNames, partCatalogue, resourceDensities, afterBurn);
+
+        // Build a lookup for walk results by stage
+        var walkByStage = new Dictionary<int, StageWalk.StageResult>();
+        foreach (var r in walkResults)
+            walkByStage[r.Stage] = r;
+
+        // Build final rows using walk results for Δv and thrust
+        // TWR is computed from the walk's MassAtIgnition (which accounts for decoupling)
+        var results = new List<StageAnalysisRow>();
+        var g = bodyMu / (bodyRadius * bodyRadius);
 
         foreach (var (stage, stageParts) in partsByStage.Reverse())
         {
@@ -121,48 +169,19 @@ public static class EditorStageAnalysis
             // Build icon groups for this stage (all unfired at analysis time)
             var iconGroups = BuildEditorIconGroups(stageParts);
 
-            // Separation happens first: a decoupler staged together with the next engine fires
-            // at the same moment, so that engine never pushes the spent side. Computing Δv/TWR
-            // before the drop charged it for the dead mass (a decoupler on its own stage gave the
-            // same answer either way, which hid the bug).
-            foreach (var dec in stageParts.Where(p => p.IsDecoupler))
-                DropDecoupledParts(connected, dec.EntryId, survivingPartIds, massById, ref totalMass);
+            // Get Δv and thrust from walk result
+            double dv = walkByStage.TryGetValue(stage, out var wr) ? wr.DeltaVMetresPerSecond : 0;
+            double thrustN = wr.ThrustNewtons;
 
-            // Compute Δv for this stage
-            double dv = 0;
-            double burnedMass = 0;
-            var engineParts = stageParts.Where(p => p.IsEngine).ToList();
-            if (engineParts.Count > 0)
-            {
-                var engineIds = new HashSet<string>(engineParts.Select(e => e.EntryId), StringComparer.Ordinal);
-                dv = ComputeStageDeltaV(parts, engineIds, partCatalogue, resourceDensities,
-                    decouplerPartNames, massById, survivingPartIds, drained, out var burnedTanks);
-
-                // The stage runs its feed tanks dry: later stages start without that propellant
-                // and without its mass. TWR below is still taken at ignition (full tanks).
-                foreach (var (ownerId, resName, units, kgPerUnit) in burnedTanks)
-                {
-                    var key = ownerId + "/" + resName;
-                    drained[key] = (drained.TryGetValue(key, out var d) ? d : 0) + units;
-                    if (massById.TryGetValue(ownerId, out var pm))
-                        massById[ownerId] = pm - units * kgPerUnit;
-                    burnedMass += units * kgPerUnit;
-                }
-
-            }
-
-            // Compute TWR for this stage (sea level at the given body)
+            // Compute TWR from walk's mass at ignition (already accounts for decoupling)
             double twr = 0;
-            if (engineParts.Count > 0 && totalMass > 0 && bodyMu > 0 && bodyRadius > 0)
+            var engineParts = stageParts.Where(p => p.IsEngine).ToList();
+            if (engineParts.Count > 0 && wr.MassAtIgnitionKg > 0 && g > 0)
             {
-                var engineIds = new HashSet<string>(engineParts.Select(e => e.EntryId), StringComparer.Ordinal);
-                var thrustN = ComputeStageThrust(parts, engineIds, partCatalogue, resourceDensities);
-                var g = bodyMu / (bodyRadius * bodyRadius);
-                twr = thrustN / (totalMass * g);
+                twr = thrustN / (wr.MassAtIgnitionKg * g);
             }
 
             results.Add(new StageAnalysisRow(stage, iconGroups, dv, twr));
-            totalMass -= burnedMass;
         }
 
         return results;
@@ -177,93 +196,6 @@ public static class EditorStageAnalysis
         foreach (var r in rows)
             sum += r.DeltaVMetresPerSecond;
         return sum;
-    }
-
-    private static double ComputeStageDeltaV(
-        IReadOnlyList<CraftAssemblyPart> parts,
-        HashSet<string> engineIds,
-        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
-        IReadOnlyDictionary<string, double>? resourceDensities,
-        HashSet<string>? decouplerPartNames,
-        Dictionary<string, double> massById,
-        HashSet<string> survivingPartIds,
-        IReadOnlyDictionary<string, double> drained,
-        out List<(string OwnerId, string Resource, double Units, double KgPerUnit)> burnedTanks)
-    {
-        burnedTanks = new List<(string, string, double, double)>();
-
-        // Build a synthetic inventory from the surviving parts' remaining fuel content
-        var inventory = BuildSyntheticInventory(parts, partCatalogue, resourceDensities, survivingPartIds, massById, drained);
-        if (inventory is null)
-            return 0;
-
-        // Build thruster groups for this stage's engines
-        var groups = ActiveEngines.BuildThrusterGroups(
-            parts, engineIds, partCatalogue, decouplerPartNames, inventory, resourceDensities);
-        if (groups.Count == 0)
-            return 0;
-
-        // Collect feed tanks and propellant mix
-        var feedTanks = new HashSet<int>();
-        var mixNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var g in groups)
-        {
-            feedTanks.UnionWith(g.FeedTankIndices);
-            foreach (var entry in g.Thruster.PropellantMix)
-                mixNames.Add(entry.Name);
-        }
-
-        // m₀ = total mass of surviving parts
-        double m0 = 0;
-        foreach (var id in survivingPartIds)
-        {
-            if (massById.TryGetValue(id, out var m))
-                m0 += m;
-        }
-
-        // Fuel mass in feed tanks
-        double fuelMass = 0;
-        foreach (var i in feedTanks)
-        {
-            var t = inventory.Tanks[i];
-            if (!mixNames.Contains(t.Definition.Name))
-                continue;
-            var kgPerUnit = resourceDensities != null && resourceDensities.TryGetValue(t.Definition.Name, out var density)
-                ? density
-                : 1.0; // fallback: treat units as kg
-            fuelMass += t.Amount * kgPerUnit;
-            if (t.Amount > 0 && t.OwnerPartInstanceId is { } owner)
-                burnedTanks.Add((owner, t.Definition.Name, t.Amount, kgPerUnit));
-        }
-
-        // m₁ = m₀ - fuelMass
-        double m1 = m0 - fuelMass;
-        if (m1 <= 0 || m0 <= 0)
-            return 0;
-
-        // Effective Isp: thrust-weighted average across all groups
-        double totalThrust = 0, totalIspFlow = 0;
-        foreach (var g in groups)
-        {
-            var thrust = g.Thruster.ThrustForceNewtons;
-            totalThrust += thrust;
-            totalIspFlow += g.Thruster.VacuumIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
-        }
-
-        if (totalThrust <= 0 || totalIspFlow <= 0)
-            return 0;
-
-        // Isp_eff = Σ(Isp_i · ṁ_i) / Σ(ṁ_i)
-        double totalMassFlow = 0;
-        foreach (var g in groups)
-            totalMassFlow += g.Thruster.PropellantMassFlowKgPerSec;
-
-        if (totalMassFlow <= 0)
-            return 0;
-
-        var effectiveIsp = totalIspFlow / totalMassFlow;
-
-        return effectiveIsp * SimpleThruster.StandardGravity * System.Math.Log(m0 / m1);
     }
 
     private static double ComputeStageThrust(
@@ -318,7 +250,9 @@ public static class EditorStageAnalysis
                 if (drained.TryGetValue(part.PartInstanceId + "/" + resName, out var used))
                     amount = System.Math.Max(0, amount - used);
 
-                var resDef = new ResourceDefinition(resName, 0);
+                var resDensity = resourceDensities != null && resourceDensities.TryGetValue(resName, out var rd)
+                    ? rd : 0;
+                var resDef = new ResourceDefinition(resName, resDensity);
                 tanks.Add(new ResourceTank(resDef, amount, maxAmount,
                     OwnerPartInstanceId: part.PartInstanceId));
 

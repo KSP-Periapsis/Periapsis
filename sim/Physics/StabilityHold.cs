@@ -72,7 +72,11 @@ public static class StabilityHold
         {
             if (manoeuvreBurnDirection is not { } burnDir || burnDir.SqrMagnitude < 1e-18)
                 return null;
-            return LookAt(burnDir, frame.RadialOut, vesselOrientation);
+            // Move the nose only. A burn direction fixes pitch and yaw, not roll, so take the
+            // shortest arc from where the nose points now and leave roll alone; building a full
+            // look-rotation against radial-out forced the craft to roll round to a specific up
+            // direction as well, which is rotation with no purpose for a burn.
+            return PointNoseAt(burnDir, vesselOrientation);
         }
 
         if (mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget)
@@ -135,6 +139,35 @@ public static class StabilityHold
         }
 
         return LookAt(forward, upHint, vesselOrientation);
+    }
+
+    /// <summary>
+    /// Orientation that points the nose (body +Z) along <paramref name="direction"/> by the shortest
+    /// rotation from <paramref name="vesselOrientation"/>, so the roll about the nose is unchanged.
+    /// </summary>
+    internal static Quat PointNoseAt(Vec3 direction, Quat vesselOrientation)
+    {
+        var target = direction.Normalized;
+        var nose = vesselOrientation.Rotate(Vec3.UnitZ).Normalized;
+        var dot = System.Math.Clamp(Vec3.Dot(nose, target), -1.0, 1.0);
+        if (dot > 1.0 - 1e-12)
+            return vesselOrientation;
+
+        Vec3 axis;
+        double angle;
+        if (dot < -1.0 + 1e-12)
+        {
+            // Nose points exactly away: any axis perpendicular to it will do; use the craft's own up.
+            axis = vesselOrientation.Rotate(Vec3.UnitY);
+            angle = System.Math.PI;
+        }
+        else
+        {
+            axis = Vec3.Cross(nose, target).Normalized;
+            angle = System.Math.Acos(dot);
+        }
+
+        return (Quat.FromAxisAngle(axis, angle) * vesselOrientation).Normalized;
     }
 
     private static Quat LookAt(Vec3 forward, Vec3 upHint, Quat vesselOrientation)

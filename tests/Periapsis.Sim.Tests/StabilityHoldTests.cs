@@ -153,6 +153,37 @@ public sealed class StabilityHoldTests
     }
 
     [Fact]
+    public void Manoeuvre_mode_moves_the_nose_by_the_shortest_arc_and_leaves_roll_alone()
+    {
+        var frame = BuildTestFrame();
+        // A craft that is already rolled and pitched, so a look-rotation against some up hint
+        // would visibly spin it about the nose.
+        var orientation = Quat.FromAxisAngle(new Vec3(0, 0, 1), 1.1)
+                          * Quat.FromAxisAngle(new Vec3(1, 0, 0), 0.4);
+        var burnDir = new Vec3(0.3, -0.5, 0.8).Normalized;
+
+        var result = StabilityHold.TryResolve(
+            StabilityHoldMode.Manoeuvre, frame, true, progradeDefined: true, orientation,
+            manoeuvreBurnDirection: burnDir);
+
+        Assert.NotNull(result);
+        var nose = result!.Value.Rotate(Vec3.UnitZ);
+        Assert.True(Vec3.Dot(nose, burnDir) > 1 - 1e-9, "nose points along the burn direction");
+
+        // Shortest arc: the rotation taking the old attitude to the new one has no component
+        // about the old nose, so the roll about it is unchanged.
+        var oldNose = orientation.Rotate(Vec3.UnitZ);
+        var oldUp = orientation.Rotate(Vec3.UnitY);
+        var newUp = result.Value.Rotate(Vec3.UnitY);
+        var arc = Vec3.Cross(oldNose, burnDir).Normalized;
+        // The arc axis is perpendicular to the old nose; rotating up about it by the same angle
+        // must reproduce newUp.
+        var angle = System.Math.Acos(Vec3.Dot(oldNose, burnDir));
+        var expectedUp = Quat.FromAxisAngle(arc, angle).Rotate(oldUp);
+        Assert.True(Vec3.Dot(newUp, expectedUp) > 1 - 1e-9);
+    }
+
+    [Fact]
     public void Orbital_modes_decline_when_orbital_basis_undefined()
     {
         var frame = BuildTestFrame();

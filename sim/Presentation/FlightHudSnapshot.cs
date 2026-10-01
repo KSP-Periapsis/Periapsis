@@ -207,4 +207,15 @@ public readonly record struct FlightHudSnapshot
     /// True when a burn is actively being executed (thrust is on and the tracker is live).
     /// </summary>
     public bool BurnActive { get; init; }
+
+    /// <summary>
+    /// Active stage's Δv capacity (m/s) from the flight stage analysis (plan 061 §B).
+    /// Replaces the old AllVessel capacity from <see cref="Vessel.BurnEstimate"/>.
+    /// </summary>
+    public double BurnActiveStageDeltaV { get; init; }
+
+    /// <summary>
+    /// Total craft Δv (m/s) from the flight stage analysis — sum of all remaining stages.
+    /// </summary>
+    public double CraftTotalDeltaV { get; init; }
 }

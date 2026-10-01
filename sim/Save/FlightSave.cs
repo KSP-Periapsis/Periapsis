@@ -190,6 +190,7 @@ public static class FlightSave
             var maxAmountStr = FirstPair(tankNode, "maxAmount");
             var tankStageStr = FirstPair(tankNode, "stage");
             var flowModeStr = FirstPair(tankNode, "flowMode");
+            var ownerStr = FirstPair(tankNode, "owner");
 
             if (string.IsNullOrWhiteSpace(resourceName) ||
                 !double.TryParse(densityStr, System.Globalization.NumberStyles.Float,
@@ -211,7 +212,8 @@ public static class FlightSave
                 flowMode = fm;
 
             var def = new ResourceDefinition(resourceName, density);
-            tanks.Add(new ResourceTank(def, amount, maxAmount, tankStage, flowMode));
+            tanks.Add(new ResourceTank(def, amount, maxAmount, tankStage, flowMode,
+                OwnerPartInstanceId: string.IsNullOrEmpty(ownerStr) ? null : ownerStr));
         }
 
         return new ResourceInventory(dryMass, tanks, currentStage);

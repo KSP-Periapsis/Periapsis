@@ -51,8 +51,20 @@ namespace Periapsis.UnityIntegration
         // ── Burn execution bar (plan 035) ──
         private GameObject _burnBarPanel;
         private Image _burnBarFill;
+        private Image _burnBarAmberFill;
+        private Image _burnBarRedFill;
         private TextMeshProUGUI _burnBarLabel;
         private TextMeshProUGUI _burnBarStagingLabel;
+        private TextMeshProUGUI _stageTotalDvLabel;
+
+        // Burn-bar split between the active stage (blue) and what later stages must supply (orange,
+        // red when even they fall short). Frozen while a burn runs, so only the blue band shrinks as
+        // fuel is burned; re-split on a staging event or a node edit. See UpdateBurnBar.
+        private bool _burnSplitFrozen;
+        private double _burnLaterDv;
+        private double _burnShortDv;
+        private double _burnPrevActiveDv;
+        private double _burnPrevRemainingDv;
 
         // Hohmann transfer panel (Block 3 / plan 023e)
         private GameObject _hohmannPanel;
@@ -211,6 +223,15 @@ namespace Periapsis.UnityIntegration
 
             UpdateStageStack(snapshot.Value.StageStack);
 
+            // Craft total Δv (plan 061 §C)
+            if (_stageTotalDvLabel != null)
+            {
+                var totalDv = snapshot.Value.CraftTotalDeltaV;
+                _stageTotalDvLabel.text = totalDv > 0
+                    ? $"Σ {totalDv:0} m/s <size=8>vac</size>"
+                    : "";
+            }
+
             // Update burn execution bar (plan 035)
             UpdateBurnBar(snapshot.Value);
 
@@ -333,7 +354,7 @@ namespace Periapsis.UnityIntegration
             fuelLabelRect.anchorMax = new Vector2(1f, 0.5f);
             fuelLabelRect.pivot = new Vector2(0f, 0.5f);
             fuelLabelRect.anchoredPosition = new Vector2(4f, 0f);
-            fuelLabelRect.sizeDelta = new Vector2(40f, 14f);
+            fuelLabelRect.sizeDelta = new Vector2(60f, 14f);
             _fuelBarLabel = fuelLabelGo.AddComponent<TextMeshProUGUI>();
             _fuelBarLabel.font = TMP_Settings.defaultFontAsset;
             _fuelBarLabel.fontSize = 11;
@@ -412,6 +433,23 @@ namespace Periapsis.UnityIntegration
             _stageEnginesPanel.sizeDelta = new Vector2(220f, 0f);
             _fuelBarRect.SetParent(_stageEnginesPanel, false);
 
+            // Craft total Δv label above the stage rows (plan 061 §C)
+            var totalDvGo = new GameObject("TotalDv");
+            totalDvGo.transform.SetParent(_stageEnginesPanel, false);
+            var totalDvRect = totalDvGo.AddComponent<RectTransform>();
+            totalDvRect.anchorMin = new Vector2(0f, 1f);
+            totalDvRect.anchorMax = new Vector2(1f, 1f);
+            totalDvRect.pivot = new Vector2(0f, 1f);
+            totalDvRect.anchoredPosition = new Vector2(0f, 0f);
+            totalDvRect.sizeDelta = new Vector2(0f, 14f);
+            _stageTotalDvLabel = totalDvGo.AddComponent<TextMeshProUGUI>();
+            _stageTotalDvLabel.font = TMP_Settings.defaultFontAsset;
+            _stageTotalDvLabel.fontSize = 10;
+            _stageTotalDvLabel.color = new Color(0.7f, 0.85f, 1f);
+            _stageTotalDvLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            _stageTotalDvLabel.raycastTarget = false;
+            _stageTotalDvLabel.text = "";
+
         }
 
         // Plan 052 Block 5: one row per stage, one tile per icon group.
@@ -487,7 +525,12 @@ namespace Periapsis.UnityIntegration
             var fraction = Mathf.Clamp01((float)rows[target].FuelFraction);
             StageTileBuilder.SetHorizontalFill(_fuelBarImage, fraction);
             if (_fuelBarLabel != null)
-                _fuelBarLabel.text = Mathf.RoundToInt(fraction * 100f) + "%";
+            {
+                var dv = rows[target].DeltaVMetresPerSecond;
+                _fuelBarLabel.text = dv >= 10000
+                    ? $"{dv / 1000:0.0} km/s"
+                    : $"{dv:0} m/s";
+            }
         }
 
         private void UpdateIconRow(int index, Periapsis.Sim.Craft.StageStackRow row)
@@ -835,6 +878,28 @@ namespace Periapsis.UnityIntegration
             _burnBarFill = fillGo.AddComponent<Image>();
             _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
 
+            // Amber band — later stages' contribution (plan 061 §D)
+            var amberGo = new GameObject("AmberFill");
+            amberGo.transform.SetParent(bgGo.transform, false);
+            var amberRect = amberGo.AddComponent<RectTransform>();
+            amberRect.anchorMin = Vector2.zero;
+            amberRect.anchorMax = new Vector2(1f, 0f);
+            amberRect.offsetMin = Vector2.zero;
+            amberRect.offsetMax = Vector2.zero;
+            _burnBarAmberFill = amberGo.AddComponent<Image>();
+            _burnBarAmberFill.color = new Color(1f, 0.6f, 0.2f); // #FF9933
+
+            // Red band — short (node exceeds total craft Δv) (plan 061 §D)
+            var redGo = new GameObject("RedFill");
+            redGo.transform.SetParent(bgGo.transform, false);
+            var redRect = redGo.AddComponent<RectTransform>();
+            redRect.anchorMin = Vector2.zero;
+            redRect.anchorMax = new Vector2(1f, 0f);
+            redRect.offsetMin = Vector2.zero;
+            redRect.offsetMax = Vector2.zero;
+            _burnBarRedFill = redGo.AddComponent<Image>();
+            _burnBarRedFill.color = new Color(0.9f, 0.2f, 0.2f);
+
             // Label — bottom of the panel, left of the bar
             _burnBarLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Label", "", 10f,
                 new Color(0.85f, 0.9f, 1f));
@@ -868,27 +933,107 @@ namespace Periapsis.UnityIntegration
             if (!hasNode)
                 return;
 
+            var nodeDv = snapshot.ManoeuvreNodeRemainingDeltaV.Value;
+            var activeDv = snapshot.BurnActiveStageDeltaV;
+            var totalDv = snapshot.CraftTotalDeltaV;
+
+            // The bar is scaled so 100% is the node's full Δv. During a burn the bands cover only
+            // the Δv still to fly, so the bar shrinks as the burn progresses.
+            var scaleDv = nodeDv;
+            var fullDv = nodeDv;
+            var burning = snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
+                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0;
+            if (!burning)
+                _burnSplitFrozen = false;
             if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
                 && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
             {
-                // During burn: deplete the bar from top to bottom via anchor manipulation.
-                var fraction = (float)System.Math.Max(0, System.Math.Min(1,
-                    snapshot.BurnRemainingDeltaV.Value / snapshot.BurnOriginalDeltaV.Value));
-                var fillRect = _burnBarFill.GetComponent<RectTransform>();
-                fillRect.anchorMax = new Vector2(1f, fraction);
+                scaleDv = snapshot.BurnRemainingDeltaV.Value;
+                fullDv = snapshot.BurnOriginalDeltaV.Value;
+            }
+
+            // Compute band fractions relative to the node Δv (plan 061 §D).
+            // When totalDv is 0 (no analysis / no activated engines), show an empty bar —
+            // don't fill it all red, which would disagree with the hidden SHORT label.
+            float activeFrac, laterFrac, shortFrac;
+            if (totalDv <= 0)
+            {
+                activeFrac = 0f;
+                laterFrac = 0f;
+                shortFrac = 0f;
+            }
+            else if (burning && fullDv > 0)
+            {
+                // The live split (remaining node Δv minus the active stage's Δv) drifts as the burn
+                // eats fuel, because the remaining node Δv is integrated from thrust while the stage
+                // Δv comes from the rocket equation, so the two never fall by exactly the same amount
+                // and the amber band shrank along with the blue one. Take the split once, when the
+                // burn starts, and again whenever it genuinely changes (a stage fires, so the active
+                // Δv jumps up, or the node grows); in between the later-stage share stays fixed and
+                // the active band alone absorbs the burn.
+                if (!_burnSplitFrozen
+                    || activeDv > _burnPrevActiveDv + 1.0
+                    || scaleDv > _burnPrevRemainingDv + 0.5)
+                {
+                    var later = System.Math.Max(0, scaleDv - activeDv);
+                    var shortDv = System.Math.Min(later, System.Math.Max(0, scaleDv - totalDv));
+                    _burnLaterDv = later;
+                    _burnShortDv = shortDv;
+                    _burnSplitFrozen = true;
+                }
+
+                _burnPrevActiveDv = activeDv;
+                _burnPrevRemainingDv = scaleDv;
+
+                var blue = System.Math.Min(activeDv, System.Math.Max(0, scaleDv - _burnLaterDv));
+                var amber = System.Math.Min(scaleDv - blue, _burnLaterDv - _burnShortDv);
+                var red = System.Math.Max(0, scaleDv - blue - amber);
+                activeFrac = (float)System.Math.Min(1, blue / fullDv);
+                laterFrac = (float)System.Math.Max(0, amber / fullDv);
+                shortFrac = (float)System.Math.Max(0, red / fullDv);
+            }
+            else
+            {
+                activeFrac = fullDv > 0 ? (float)System.Math.Min(1, System.Math.Min(scaleDv, activeDv) / fullDv) : 0f;
+                laterFrac = fullDv > 0 ? (float)System.Math.Max(0,
+                    (System.Math.Min(scaleDv, totalDv) - System.Math.Min(scaleDv, activeDv)) / fullDv) : 0f;
+                shortFrac = fullDv > 0 ? (float)System.Math.Max(0, (scaleDv - totalDv) / fullDv) : 0f;
+            }
+
+            // Active band: bottom to activeFrac
+            var fillRect = _burnBarFill.GetComponent<RectTransform>();
+            fillRect.anchorMax = new Vector2(1f, activeFrac);
+
+            // Amber band: activeFrac to (activeFrac + laterFrac)
+            var amberRect = _burnBarAmberFill.GetComponent<RectTransform>();
+            amberRect.anchorMin = new Vector2(0f, activeFrac);
+            amberRect.anchorMax = new Vector2(1f, activeFrac + laterFrac);
+
+            // Red band: (activeFrac + laterFrac) to (activeFrac + laterFrac + shortFrac)
+            var redRect = _burnBarRedFill.GetComponent<RectTransform>();
+            redRect.anchorMin = new Vector2(0f, activeFrac + laterFrac);
+            redRect.anchorMax = new Vector2(1f, activeFrac + laterFrac + shortFrac);
+
+            if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
+                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
+            {
                 _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
-                _burnBarLabel.text = $"{snapshot.BurnRemainingDeltaV.Value:F0}\n/ {snapshot.BurnOriginalDeltaV.Value:F0} m/s";
+                // The estimate is recomputed from the node's remaining Δv, so while burning the
+                // duration is the burn time still to go: the countdown keeps running instead of
+                // disappearing when the burn starts.
+                var dvText = $"{snapshot.BurnRemainingDeltaV.Value:F0} / {snapshot.BurnOriginalDeltaV.Value:F0} m/s";
+                _burnBarLabel.text = snapshot.BurnDurationSeconds.HasValue
+                    ? $"BURN {FormatDuration(snapshot.BurnDurationSeconds.Value)}\n{dvText}"
+                    : dvText;
             }
             else if (snapshot.BurnDurationSeconds.HasValue && snapshot.BurnCountdownSeconds.HasValue)
             {
-                // Before burn: full bar, countdown text.
                 var countdown = snapshot.BurnCountdownSeconds.Value;
                 var duration = snapshot.BurnDurationSeconds.Value;
-                var fillRect = _burnBarFill.GetComponent<RectTransform>();
-                fillRect.anchorMax = new Vector2(1f, 1f);
-                _burnBarFill.color = countdown <= 0
-                    ? new Color(0.2f, 0.6f, 0.3f)
-                    : new Color(0.4f, 0.4f, 0.5f);
+                // Same blue as during the burn: the bands show the plan (active stage, later
+                // stages, shortfall) before the burn, so the active band must not be recoloured
+                // gray/green here or the bar reads as uncoloured until the engine lights.
+                _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
 
                 if (countdown > 0)
                     _burnBarLabel.text = $"T-{FormatDuration(countdown)}\n({FormatDuration(duration)})";
@@ -897,16 +1042,20 @@ namespace Periapsis.UnityIntegration
             }
             else
             {
-                var fillRect = _burnBarFill.GetComponent<RectTransform>();
-                fillRect.anchorMax = new Vector2(1f, 0f);
-                _burnBarLabel.text = $"{snapshot.ManoeuvreNodeRemainingDeltaV.Value:F0} m/s";
+                _burnBarLabel.text = $"{nodeDv:F0} m/s";
             }
 
-            // Staging cue is a line of the same bottom-aligned label, above the text: a separate label at a
-            // fixed offset overlapped the two-line countdown (playtest 2026-09-29).
+            // Staging cue
             if (snapshot.BurnStagingRequired)
                 _burnBarLabel.text = "<size=9><color=#FF9933>> STAGE</color></size>\n" + _burnBarLabel.text;
+
+            // SHORT when the node exceeds total craft Δv (plan 061 §D). A line of the same
+            // bottom-aligned label, like the staging cue above: the separate staging label sits at a
+            // fixed offset and overprinted the countdown.
             _burnBarStagingLabel.text = "";
+            if (totalDv > 0 && nodeDv > totalDv)
+                _burnBarLabel.text = $"<size=9><color=#CC3333>SHORT {nodeDv - totalDv:0} m/s</color></size>\n"
+                    + _burnBarLabel.text;
         }
 
         private static string FormatDuration(double seconds)

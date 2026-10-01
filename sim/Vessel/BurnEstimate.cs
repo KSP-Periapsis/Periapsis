@@ -34,6 +34,11 @@ public static class BurnEstimate
     /// <param name="thruster">The active thruster (supplies Isp and mass flow).</param>
     /// <param name="inventory">The current resource inventory (supplies wet mass and propellant).</param>
     /// <param name="deltaVMagnitude">Requested Δv magnitude (m/s). Must be non-negative.</param>
+    /// <param name="feedTankIndices">
+    /// Optional set of tank indices the activated engines can feed from (plan 061 §B).
+    /// When non-null, capacity is restricted to those tanks (feed-section capacity).
+    /// When null, falls back to AllVessel mode (legacy behaviour).
+    /// </param>
     /// <returns>
     /// A <see cref="BurnEstimateResult"/> with duration, capacity, and staging flag.
     /// Returns <c>DurationSeconds = 0</c> for degenerate inputs (zero Δv, zero flow, zero mass).
@@ -41,7 +46,8 @@ public static class BurnEstimate
     public static BurnEstimateResult Compute(
         SimpleThruster thruster,
         ResourceInventory inventory,
-        double deltaVMagnitude)
+        double deltaVMagnitude,
+        HashSet<int>? feedTankIndices = null)
     {
         if (deltaVMagnitude < 1e-12)
             return new BurnEstimateResult(0, 0, false);
@@ -51,12 +57,27 @@ public static class BurnEstimate
         if (mdot <= 0 || m0 <= 0)
             return new BurnEstimateResult(0, 0, false);
 
-        var ve = thruster.SpecificImpulseSeconds * SimpleThruster.StandardGravity;
+        var ve = thruster.VacuumIspSeconds * SimpleThruster.StandardGravity;
         if (ve <= 0)
             return new BurnEstimateResult(0, 0, false);
 
-        // Active-stage Δv capacity: use mix-aware burn time to find total propellant mass.
-        var burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot);
+        // Active-stage Δv capacity: use mix-aware burn time restricted to feed tanks
+        // (plan 061 §B). This replaces the old AllVessel capacity which over-counted
+        // propellant behind decouplers. If the feed set is empty, capacity is 0 —
+        // the engines can't reach any fuel.
+        double burnTime;
+        if (feedTankIndices is not null)
+        {
+            if (feedTankIndices.Count == 0)
+                burnTime = 0;
+            else
+                burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot, feedTankIndices);
+        }
+        else
+        {
+            burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot);
+        }
+
         var mProp = burnTime * mdot;
         var mDry = m0 - mProp;
         double dvMax;

@@ -239,6 +239,15 @@ public sealed class DemoFreePlaySession
     private FlightSession? _flight;
     private SimpleThruster? _thruster;
 
+    // ── Flight stage analysis cache (plan 061 §B) ──
+    private FlightStageAnalysis.FlightAnalysisResult _flightAnalysisCache;
+    private int _cacheStage = -1;
+    private int _cachePartCount = -1;
+    private int _cacheActivatedCount = -1;
+    private long _cachePropellantKey = -1;
+    private double _cacheLastRecomputeUt = double.NegativeInfinity;
+    private const double CacheMinIntervalSec = 0.25;
+
     /// <summary>
     /// Engine part ids that actually produced thrust on the last powered step (plan 046): activated,
     /// in a feed section that still had propellant, throttle up. Drives plumes and the HUD's
@@ -1470,6 +1479,25 @@ public sealed class DemoFreePlaySession
                 hudParts, World.Vessels[PrimaryVesselIndex].ActivatedPartIds, _burningEnginePartIds,
                 _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage,
                 parachuteStates: World.Vessels[PrimaryVesselIndex].ParachuteStates);
+
+            // Merge flight stage analysis Δv into the stage stack rows (plan 061 §B)
+            var analysis = GetOrRecomputeFlightAnalysis();
+            if (analysis.Rows is { Count: > 0 })
+            {
+                var dvByStage = new Dictionary<int, double>();
+                foreach (var row in analysis.Rows)
+                    dvByStage[row.Stage] = row.DeltaVMetresPerSecond;
+
+                var enriched = new List<StageStackRow>(stageStack.Count);
+                foreach (var row in stageStack)
+                {
+                    enriched.Add(row with
+                    {
+                        DeltaVMetresPerSecond = dvByStage.TryGetValue(row.Stage, out var dv) ? dv : 0,
+                    });
+                }
+                stageStack = enriched;
+            }
         }
 
         // Compute surface and orbital speeds.
@@ -1530,11 +1558,25 @@ public sealed class DemoFreePlaySession
                 && World.Vessels.Count > PrimaryVesselIndex
                 && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory burnInv)
             {
-                var estimate = BurnEstimate.Compute(_thruster, burnInv, plannedMag);
-                burnDuration = estimate.DurationSeconds;
-                burnStagingRequired = estimate.StagingRequired;
+                // Use feed-section capacity (plan 061 §B) instead of AllVessel
+                var feedTanks = GetActivatedFeedTankIndices();
+                var estimate = BurnEstimate.Compute(_thruster, burnInv, plannedMag, feedTanks);
+                // Stage-aware duration (each stage with its own Isp, flow and mass); the
+                // single-thruster estimate is the fallback when the analysis has no rows.
+                var stagedDuration = FlightStageAnalysis.BurnDurationSeconds(
+                    GetOrRecomputeFlightAnalysis(), plannedMag);
+                var durationSeconds = stagedDuration ?? estimate.DurationSeconds;
+                burnDuration = durationSeconds;
+                // Staging is needed when the stage flying the burn cannot supply the remaining Δv. The
+                // single-thruster estimate mixes every lit engine's Isp (including spent ones still
+                // attached), so it can claim staging is required for a burn one stage covers; use the
+                // same per-stage analysis the bars use so the cue and the bars cannot disagree.
+                var burnAnalysis = GetOrRecomputeFlightAnalysis();
+                burnStagingRequired = burnAnalysis.Rows is { Count: > 0 }
+                    ? plannedMag > FlightStageAnalysis.ActiveStageDeltaV(burnAnalysis) * 1.001 + 0.5
+                    : estimate.StagingRequired;
                 var burnStartUt = BurnEstimate.BurnStartUniversalTime(
-                    selNode.UniversalTime, estimate.DurationSeconds);
+                    selNode.UniversalTime, durationSeconds);
                 burnCountdown = burnStartUt - World.UniversalTime;
             }
         }
@@ -1594,7 +1636,9 @@ public sealed class DemoFreePlaySession
             BurnRemainingDeltaV = burnRemaining,
             BurnOriginalDeltaV = burnOriginal,
             BurnStagingRequired = burnStagingRequired,
-            BurnActive = burnActive
+            BurnActive = burnActive,
+            BurnActiveStageDeltaV = FlightStageAnalysis.ActiveStageDeltaV(_flightAnalysisCache),
+            CraftTotalDeltaV = _flightAnalysisCache.CraftTotalDeltaVMetresPerSecond,
         };
     }
 
@@ -3469,9 +3513,12 @@ public sealed class DemoFreePlaySession
                         + node.DeltaVRadial * node.DeltaVRadial);
                     if (dvMag > 1e-12 && _thruster is not null)
                     {
-                        var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag);
+                        var warpFeedTanks = GetActivatedFeedTankIndices();
+                        var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag, warpFeedTanks);
+                        var warpDuration = FlightStageAnalysis.BurnDurationSeconds(
+                            GetOrRecomputeFlightAnalysis(), dvMag) ?? estimate.DurationSeconds;
                         burnStartUt = BurnEstimate.BurnStartUniversalTime(
-                            node.UniversalTime, estimate.DurationSeconds);
+                            node.UniversalTime, warpDuration);
                     }
                 }
 
@@ -4115,6 +4162,102 @@ public sealed class DemoFreePlaySession
         }
 
         _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities);
+    }
+
+    /// <summary>
+    /// Return the cached flight stage analysis, recomputing when the key changes (plan 061 §B).
+    /// Key: CurrentStage, part count, activated-set count, total propellant (rounded to 0.1%).
+    /// Recomputes at most every 0.25s while engines burn.
+    /// </summary>
+    private FlightStageAnalysis.FlightAnalysisResult GetOrRecomputeFlightAnalysis()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+        {
+            _flightAnalysisCache = default;
+            return default;
+        }
+
+        var primary = World.Vessels[PrimaryVesselIndex];
+        var asmParts = primary.AssemblyParts;
+        var inventory = primary.Inventory;
+        if (asmParts is null || asmParts.Count == 0 || inventory is null)
+        {
+            _flightAnalysisCache = default;
+            return default;
+        }
+
+        var activated = primary.ActivatedPartIds;
+        var currentStage = inventory.CurrentStage;
+        var partCount = asmParts.Count;
+        var activatedCount = activated?.Count ?? 0;
+
+        // Propellant key: total propellant mass rounded to 0.1% for cache invalidation
+        double totalProp = 0;
+        foreach (var t in inventory.Tanks)
+            totalProp += t.ContentsMassKg;
+        var propKey = totalProp > 0 ? (long)(totalProp * 1000) : 0;
+
+        // Check if cache is still valid
+        var keyChanged = currentStage != _cacheStage
+                      || partCount != _cachePartCount
+                      || activatedCount != _cacheActivatedCount
+                      || propKey != _cachePropellantKey;
+
+        var isBurning = _burningEnginePartIds.Count > 0;
+        var timeSinceRecompute = UniversalTime - _cacheLastRecomputeUt;
+        var shouldRecompute = keyChanged || (!isBurning && timeSinceRecompute > CacheMinIntervalSec)
+                              || (isBurning && timeSinceRecompute > CacheMinIntervalSec);
+
+        if (!shouldRecompute && _flightAnalysisCache.Rows is { Count: > 0 })
+            return _flightAnalysisCache;
+
+        // Recompute
+        _flightAnalysisCache = FlightStageAnalysis.Analyse(
+            asmParts, inventory, activated, currentStage,
+            _partCatalogueByName, _decouplerPartNames, _resourceDensities);
+
+        _cacheStage = currentStage;
+        _cachePartCount = partCount;
+        _cacheActivatedCount = activatedCount;
+        _cachePropellantKey = propKey;
+        _cacheLastRecomputeUt = UniversalTime;
+
+        return _flightAnalysisCache;
+    }
+
+    private FlightStageAnalysis.FlightAnalysisResult ClearFlightAnalysisCache()
+    {
+        _flightAnalysisCache = default;
+        _cacheStage = _cachePartCount = _cacheActivatedCount = -1;
+        _cachePropellantKey = -1;
+        return default;
+    }
+
+    /// <summary>
+    /// Collect feed tank indices for the activated engines (plan 061 §B).
+    /// Used by BurnEstimate to compute feed-section capacity.
+    /// </summary>
+    private HashSet<int>? GetActivatedFeedTankIndices()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return null;
+
+        var primary = World.Vessels[PrimaryVesselIndex];
+        var asmParts = primary.AssemblyParts;
+        var activated = primary.ActivatedPartIds;
+        var inventory = primary.Inventory;
+        if (asmParts is null || asmParts.Count == 0 || activated is null || activated.Count == 0 || inventory is null)
+            return null;
+
+        var groups = ActiveEngines.BuildThrusterGroups(
+            asmParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities);
+        if (groups.Count == 0)
+            return null;
+
+        var feedTanks = new HashSet<int>();
+        foreach (var g in groups)
+            feedTanks.UnionWith(g.FeedTankIndices);
+        return feedTanks;
     }
 
     /// <summary>
