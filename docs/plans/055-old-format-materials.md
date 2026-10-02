@@ -1,6 +1,6 @@
 # 055-old-format-materials.md — Decode old-format material records, so older parts draw with the right textures
 
-**Status:** PLAN (awaiting approval). Depends on 054 (merged to `main` as `ebc6c99`). Branch
+**Status:** DONE (squash-merged to `main` as `d5264aa`; status line corrected in plan 063 — it was never updated from the approval stage). Depends on 054 (merged to `main` as `ebc6c99`). Branch
 `055-old-format-materials`, cut from `main` after 054.
 
 ## Goal

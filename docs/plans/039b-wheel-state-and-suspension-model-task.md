@@ -27,7 +27,7 @@ files. **Stop before committing.**
   is handed, rather than reaching into `DemoFreePlaySession` itself.
 - `docs/09-simulation-core.md` §1.6 (mass coupling) if wheel mass/dry-mass interacts with
   `ResourceInventory` in any way (it should not, for this milestone — wheels don't consume a resource
-  yet, see `docs/plans/040-electric-charge.md`).
+  yet, see `docs/plans/040-electricity-generation-storage-consumption.md`).
 
 ## Block 1 — Per-wheel state
 

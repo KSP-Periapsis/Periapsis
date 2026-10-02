@@ -11,8 +11,10 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 ## Status
 
-**Specs + clean-room product started.** Format documentation lives here (`format-docs/`).  
-**Implementation** lives in monorepo sibling **`Periapsis/`** (`data/`, `tools/`, `tests/`) — clean-room only.
+**Specs + clean-room product in active development.** This directory is the implementer-facing copy of
+the workshop's `format-docs/`, plus implementation-only docs (`plans/`, `TESTING.md`). Implementation lives in
+this repo's `sim/`, `data/`, `unity/`, `tools/` and `tests/` — clean-room only. For implementation status, see
+`00-project-plan.md` §3–§4 and `plans/`.
 
 | Format / layer | State |
 |---|---|
@@ -21,9 +23,9 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 | Model container (`.mu`) | **Nearly complete.** Every chunk type decoded; **701/702** byte-exact (`02` draft 9); 1 residual file |
 | Audio (`.wav`, `.ogg`) | Standard formats, characterised |
 | Archives (`.ksp`) | Unity AssetBundles; directory reader 219/228; node payloads not yet parsed |
-| **Simulation core (Phase 2)** | **Requirements skeleton** in `09` — contracts and textbook maths; no `sim/` code yet |
-| **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; no `unity/` code yet |
-| Scene data / planetary textures (`KSP_x64_Data/*.assets`) | **Container specified.** `SerializedFile` header/type-table/object-table validated at zero anomalies across 39 files (`14`); locating compiled body/PQS component data and reading texture pixel bytes are still open |
+| **Simulation core (Phase 2)** | **Requirements skeleton** in `09` — contracts and textbook maths; implemented in `sim/` (plans 001–062) |
+| **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; implemented in `unity/` |
+| Scene data / planetary textures (`KSP_x64_Data/*.assets`) | **Container specified.** `SerializedFile` header/type-table/object-table validated at zero anomalies across 39 files (`14`); texture pixels (`14` §7.3–§7.4), body catalogue and orbits (`15`), atmosphere (`16`), facilities (`17`) and the Unity mesh layout (`20`) since decoded. Open: SOI as a stored field (derivable) and the items in `15` §8 |
 
 ---
 
@@ -49,7 +51,10 @@ Read in this order.
 | 12 | [`12-moddability.md`](12-moddability.md) | Phase 4: content, patches, plugins, runtime options |
 | 13 | [`13-validation-harness.md`](13-validation-harness.md) | Corpus validation CLI/profiles/exit codes |
 | 14 | [`14-planetary-scene-data.md`](14-planetary-scene-data.md) | Unity `SerializedFile` scene data (`KSP_x64_Data/`): header/type-table/object-table, `Texture2D`/`GameObject`/`MonoBehaviour` field layouts, and locating `CelestialBody`/PQS by scriptId |
-| 15 | [`15-celestial-body-data.md`](15-celestial-body-data.md) | `CelestialBody`'s own game-authored fields: radius, surface gravity, and the derived-vs-stored μ question |
+| 15 | [`15-celestial-body-data.md`](15-celestial-body-data.md) | `CelestialBody`'s own game-authored fields: radius, surface gravity, internal name, the derived-vs-stored μ question, and the orbital elements (§7) |
+| 16 | [`16-atmosphere-data.md`](16-atmosphere-data.md) | Per-body atmosphere fields: pressure and temperature curves, cross-checked against published figures |
+| 17 | [`17-ksc-facility-data.md`](17-ksc-facility-data.md) | Space-centre facility scene data: facility nodes, tiers, ground and connector geometry, materials |
+| 18 | [`18-engine-part-data.md`](18-engine-part-data.md) | Engine part data: engine modules, thrust transforms, mounting-node topology, shrouds/fairings |
 | 19 | [`19-camera-and-origin-contracts.md`](19-camera-and-origin-contracts.md) | Implementation-side camera/origin invariants: coordinate spaces, surface placement, `Factor = 1` precision, diagnostic recipe, failure log |
 | 20 | [`20-unity-mesh-format.md`](20-unity-mesh-format.md) | Unity `Mesh` (`classId 43`) on-disk geometry inside `SerializedFile`: submesh table, vertex-channel packing and derived stride, index buffer, `StreamingInfo`. Unblocks ground-facility geometry — read with `14` §7.17 (externals) and `17` §6 |
 | — | [`TESTING.md`](TESTING.md) | Driving the running game in the Unity Editor over MCP: the flight harness, the tooling's ways of reporting "fine" without looking, and the measurement traps |

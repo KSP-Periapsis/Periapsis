@@ -1,6 +1,6 @@
 # 056-quicksave.md — Quicksave on F5, quickload on F9
 
-**Status:** PLAN (awaiting approval). Depends on 055 (merged to `main` as `d5264aa`). Branch
+**Status:** DONE (squash-merged to `main` as `9d55821`; status line corrected in plan 063 — it was never updated from the approval stage). Depends on 055 (merged to `main` as `d5264aa`). Branch
 `056-quicksave`, cut from `main` after 055.
 
 ## Goal

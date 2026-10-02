@@ -1,6 +1,6 @@
 # 053-mass-units.md — One property, one unit: mass in tonnes vs kg
 
-**Status:** PLAN (awaiting approval). Depends on 052 (merged to `main` as `3523ef8`). Branch
+**Status:** DONE (squash-merged to `main` as `f7128ec`; status line corrected in plan 063 — it was never updated from the approval stage). Depends on 052 (merged to `main` as `3523ef8`). Branch
 `053-mass-units`, cut from `main` after 052.
 
 ## Goal

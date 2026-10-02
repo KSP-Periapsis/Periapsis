@@ -1,5 +1,9 @@
 # Sandbox mode — finish plan (pre-Unity)
 
+> **Status: complete (F1–F5), historical.** Kept for the record. Superseded on one point: the
+> "without requiring a stock install" goal below no longer holds — the install is a hard runtime
+> requirement (`AGENTS.md` → Hard rules). Synthetic `content/` survives for tests and fixtures.
+
 ## What “sandbox” means here
 
 **Free flight only.** No missions, no scenario scripts, no contracts, no science points, no career progress, no tech tree.
@@ -46,11 +50,11 @@ A free-play session can:
 | F3 | **Decouple → new vessel** (no prior dock) | Free staging/debris, not mission undock | **done** |
 | F4 | **Multi-body free flight** (moon SOI reachable via flags/burns) | Free navigation proof | **done** |
 | F5 | **Session status block** (telemetry only, no objectives) | Readable free-play output | **done** |
-| — | Stock µ, full flow, joints, Unity presentation, career, science, missions | After free-play sandbox | **after** → see `docs/plans/UNITY.md` |
+| — | Stock µ, full flow, joints, Unity presentation, career, science, missions | After free-play sandbox | **after** → see `docs/plans/old-UNITY.md` |
 
 **Sandbox free-play complete (F1–F5).**
 
-**Next track:** Unity integration & content root — **`docs/plans/UNITY.md`** (read install in place; no wholesale copy).
+**Next track:** Unity integration & content root — **`docs/plans/old-UNITY.md`** (read install in place; no wholesale copy).
 
 Definition of done check:
 

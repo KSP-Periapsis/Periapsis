@@ -47,7 +47,7 @@ file is rules and workflow, not setup.
 
 ## Docs
 
-- `docs/` — implementer-facing specs (numbered `01`–`16`), refreshed from the workshop's
+- `docs/` — implementer-facing specs (numbered `01`–`20`), refreshed from the workshop's
   `format-docs/` when a brief starts. Read before touching a format this repo already parses; cite
   rather than duplicate.
 - `docs/00-project-plan.md` — the standing plan. **Update it when you finish something** — check the

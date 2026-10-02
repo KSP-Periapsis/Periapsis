@@ -5,7 +5,7 @@ work continued **after** this plan in `docs/plans/004`–`009` (solar lighting, 
 async loading scene, real per-body elevation/quadsphere terrain, bicubic terrain filtering, terrain
 colour + water shader) and `docs/plans/007` (walking surface character) — none of that is tracked in this
 file's own status table below; check those plans and `docs/00-project-plan.md` instead.  
-**Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `docs/plans/SANDBOX.md` (free-play complete).
+**Related:** ADR-001–003, ADR-015 (`docs/07-architecture-decisions.md`), `docs/plans/old-SANDBOX.md` (free-play complete).
 
 ## Product model
 
@@ -36,7 +36,7 @@ Demo / free-play content works **without** an install (already true).
 | F4 | Multi-body free flight (moon SOI) | **done** |
 | F5 | Session status telemetry | **done** |
 
-See `docs/plans/SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
+See `docs/plans/old-SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 
 ### Unity & stock-in-place (this plan)
 
@@ -68,7 +68,7 @@ See `docs/plans/SANDBOX.md`. Tests at close-out: 98 data + 261 sim ≈ **359**.
 
 ### U0 — Policy (docs)
 
-- [x] `docs/plans/UNITY.md` plan  
+- [x] `docs/plans/old-UNITY.md` plan  
 - [x] ADR-015 content root  
 
 ### U1 — Content root service **[done]**

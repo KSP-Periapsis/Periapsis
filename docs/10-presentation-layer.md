@@ -2,8 +2,8 @@
 
 **Status:** requirements skeleton for Phase 3 (§4 of `00-project-plan.md`). Contracts for the
 sim→render seam, scene-graph construction, the 27-shader material vocabulary, UI functional surface,
-and localization — derived from shipped data and prior format specs. **No presentation code is
-present.** Implementation belongs in `unity/` (and thin adapters), written against this document.
+and localization — derived from shipped data and prior format specs. ~~No presentation code is
+present.~~ *(Correction, 2026-10-02: true when this skeleton was written in the workshop, which holds no code; no longer true in this repo — see below.)* Implementation lives in `unity/` (and thin adapters), written against this document.
 
 **Derived from:**
 

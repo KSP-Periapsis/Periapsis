@@ -105,7 +105,7 @@ intent and not licence.
 
 - [ ] Game refuses to start without a user-supplied path to an original-game install. **Design evolved,
       not merely unimplemented**: the product repo deliberately offers a "demo only" bypass (synthetic
-      content, no install needed) alongside the install path, per `docs/plans/SANDBOX.md`'s free-play-without-install
+      content, no install needed) alongside the install path, per `docs/plans/old-SANDBOX.md`'s free-play-without-install
       goal — a discrete product decision, not an oversight.
 - [x] First-run flow locates the install, validates it, reports what was found. **Confirmed in the product
       repo** — `PathPickerUI` (browse/validate/save/skip-to-demo-only), `ContentRootService`, and
@@ -480,6 +480,24 @@ false`, `14` §3 and §8 item 2) has not been done.
       surface airflow. Canopy trails along the airflow on its local +Z; `invertCanopy` unapplied [H].
       Suites: data 572/572, sim 1262/1262.
 - [x]/[ ] Electrical, thermal, comms-range models. **Electrical partially implemented** (plan `040`): `sim/Resources/ElectricalSystem.cs` (pooled-buffer step, solar generator build, battery capacity sum), `sim/Resources/EcState.cs`, `EcGeneratorEntry`, `EcConsumerEntry`, `EcFlowMode` types integrated into `DemoFreePlaySession.StepPowered` via `StepElectrical()`. Thermal partial — see §3.3's `sim/Thermal/` note above. Comms-range has no evidence of implementation yet.
+- [x] Quicksave / quickload (plan 056, `9d55821`): F5 saves to a fixed "Quicksave" slot, F9 resumes it
+      through the normal resume path, on-screen confirmation; the debug bindings that sat on F5/F9 moved to
+      an Esc-menu Debug section.
+- [x] Chute attach (plan 057, `6a9588d`): Mk2-R surface-attaches to a pod; radial chutes sit the right way
+      round on round tanks. Data and sim suites green with new attach-rule tests.
+- [x] Quadtree terrain LOD (plan 058, `2f9be77`): the 64-sub globe stage is gone — textured sphere far out,
+      one quadtree terrain down to the pad. Open residuals (edge cracks, ±180° seam, disk-cache size on
+      NTFS) are in `known-bugs.md`.
+- [x] Playtest fixes (plan 059, `3a998a2`): prograde body spin and map geography agree (sea east of the
+      space centre, heading 90° gains the rotation), plus space-centre, save, HUD and warp fixes. The
+      space centre's sea-level placement is interim (`known-bugs.md`).
+- [x] Per-game save folders (plan 060, `e044cd4`): each game owns its saves and craft; a failed resume
+      or missing craft is a visible error, never a placeholder vessel.
+- [x] Flight stage Δv and staged burn bar (plan 061, `1c9e04e`): per-stage Δv in the stage stack, craft
+      total, node burn gauge split by stage. Sim suite 1295/1295.
+- [x] Per-part crash tolerance (plan 062, `cd3bdaa`): impacts break only the parts over their own
+      `crashTolerance`; dry mass split by catalogue on decoupling. Sim suite 1315/1315; acceptance rows run
+      in the Editor 2026-10-02. Broken-off pieces are deleted rather than kept (`known-bugs.md`).
 
 ---
 
@@ -723,7 +741,10 @@ body-fixed display frame in surface/rover mode, so they become constant in float
 ~2.9 m/frame — measured ground jitter drops below the sub-millimetre target. This stays inside the
 existing architecture (still one float cast, camera-relative); it changes *which reference frame* the
 final projection uses, not the discipline. Unity-side MCP was unresponsive for compile verification
-during implementation. |
+during implementation. **Since 041:** facility collision (042), surface handling (044), flight staging and
+stage-gated engines (045/046), ascent drag and lifting surfaces (048/049), parachutes (050/054/057),
+quicksave (056), quadtree terrain to the pad (058), per-game saves (060), flight Δv (061) and per-part
+crash tolerance (062) — see §3.5. Landing under a chute now survives at stock descent rates. |
 | [ ] **M4** | Interplanetary | Patched-conic transfer, SOI change, landing on another body |
 | [ ] **M5** | Systems breadth | Resources, thermal, comms, science, EVA |
 | [ ] **M6** | Modding | Published API, working example mod, config patching |
@@ -745,7 +766,7 @@ during implementation. |
 | Unity licensing changes again | medium | Keep `sim/` free of engine types; CI-enforced — **confirmed zero `UnityEngine` references under `sim/` in the product repo, though not yet CI-enforced** |
 | Provenance challenge | low-but-severe | §1.3 discipline; documented derivation in every spec |
 | Behavioural observations not yet **run** (§6 method exists) | medium | Execute `observations/QUEUE.md` P0 items; blocks attachRules / flowMode / stock aero claims |
-| **This plan drifts from the product repo's actual implementation state** if not refreshed alongside it | medium, recurring | As of 2026-08-16: `sim/` (14 subsystems), `tools/Headless` (full rails+physics CLI — staging, docking, multi-body SOI, warp, save/load), and `unity/` (real part rendering, quadsphere terrain, walking character) are all substantially ahead of what this document tracked before this pass. Re-check against the product repo's own `README.md`, `docs/plans/`, and the git log before relying on a stale checkbox here for anything implementation-related |
+| **This plan drifts from the product repo's actual implementation state** if not refreshed alongside it | medium, recurring | As of 2026-08-16 (refreshed 2026-10-02 through plan 062 in §3.5 and M3): `sim/` (14 subsystems), `tools/Headless` (full rails+physics CLI — staging, docking, multi-body SOI, warp, save/load), and `unity/` (real part rendering, quadsphere terrain, walking character) are all substantially ahead of what this document tracked before this pass. Re-check against the product repo's own `README.md`, `docs/plans/`, and the git log before relying on a stale checkbox here for anything implementation-related |
 
 ---
 

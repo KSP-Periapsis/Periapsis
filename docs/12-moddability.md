@@ -1,7 +1,8 @@
 # Moddability — Requirements (Phase 4)
 
-**Status:** requirements skeleton for plan §5 / milestone M6. No plugin host or patcher
-implementation is present. Decisions that are already settled (ADR-006, ADR-007, Apache-2.0) are
+**Status:** requirements skeleton for plan §5 / milestone M6. ~~No plugin host or patcher
+implementation is present.~~ *(Correction, 2026-10-02: a config patcher now exists — `data/Patch/PatchEngine.cs`,
+`PatchDocument.cs`; there is still no plugin host.)* Decisions that are already settled (ADR-006, ADR-007, Apache-2.0) are
 restated; open choices (especially ADR-011 runtime) are framed with options, not silently picked.
 **Derived from:** architecture ADRs (`07`), config container facts (`01`), project licence intent
 (plan §1.2), and the *player-visible* shape of the existing mod ecosystem (content folders + text

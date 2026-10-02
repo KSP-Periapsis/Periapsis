@@ -1,6 +1,6 @@
 # 052-stage-icons.md — Icon-based staging and part catalogue, editor usability fixes
 
-**Status:** PLAN (awaiting approval). Depends on 051 (`StageStack`, free-part filtering and save
+**Status:** DONE (squash-merged to `main` as `3523ef8`; status line corrected in plan 063 — it was never updated from the approval stage). Depends on 051 (`StageStack`, free-part filtering and save
 fixes, merged first). Branch `052-stage-icons`, cut from `main` after 051 lands.
 
 ## Goal

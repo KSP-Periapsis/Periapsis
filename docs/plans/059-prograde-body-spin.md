@@ -1,6 +1,6 @@
 # 059-prograde-body-spin.md — Put the sea east of the space centre
 
-**Status:** PLAN (awaiting approval). Branch `059-playtest-fixes` (user's playtest branch, cut from `main` after
+**Status:** DONE (squash-merged to `main` as `3a998a2`; status line corrected in plan 063 — it was never updated from the approval stage). Branch `059-playtest-fixes` (user's playtest branch, cut from `main` after
 058, `2f9be77`).
 
 ## Goal

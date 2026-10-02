@@ -1,6 +1,6 @@
 # 061-flight-stage-delta-v.md — Δv in the stage stack and a staged burn gauge
 
-**Status:** PLAN (awaiting approval). Branch `061-flight-stage-delta-v`. Researched 2026-09-29. This revises the
+**Status:** DONE (squash-merged to `main` as `1c9e04e`; status line corrected in plan 063 — it was never updated from the approval stage). Branch `061-flight-stage-delta-v`. Researched 2026-09-29. This revises the
 first draft of the same date, and three of that draft's claims turned out not to hold against the code (marked
 **Correction** below).
 

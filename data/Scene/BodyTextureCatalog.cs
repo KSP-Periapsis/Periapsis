@@ -6,7 +6,7 @@ namespace Periapsis.Data.Scene;
 /// lookup by texture name, returning metadata and raw pixel bytes.
 ///
 /// The three known body-texture files are sharedassets0.assets, sharedassets2.assets,
-/// and sharedassets9.assets (SOLAR-SYSTEM.md §6.1). This catalogue scans all .assets
+/// and sharedassets9.assets (docs/03-texture-pipeline.md, docs/14-planetary-scene-data.md). This catalogue scans all .assets
 /// files in the directory by default, so it also picks up textures from other files
 /// if the candidate list changes.
 /// </summary>

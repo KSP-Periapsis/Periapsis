@@ -5,8 +5,8 @@
 body catalogue location. §3.3–§3.5 remain data-contract level, with one exception: the
 drag-cube payload layout is now corpus-validated against independent mesh geometry (§1.5.1),
 which closes most of Q5 and refutes part of what revision 2 asserted about it.
-**No simulation code is present.**
-Implementation belongs in `sim/` during the implementation phase, written against this document
+~~No simulation code is present.~~ *(Correction, 2026-10-02: true when this skeleton was written in the workshop, which holds no code; no longer true in this repo — see below.)*
+Implementation now lives in `sim/` (plans 001–062, `docs/00-project-plan.md` §3) during the implementation phase, written against this document
 and published physics — not against any original-game program text.
 
 **Derived from:**
@@ -166,8 +166,10 @@ numeric catalogue without reading program logic therefore requires one of:
    session (plan §6), or
 3. an **independent body catalogue** (new system design — plan Q10 / product choice).
 
-Until one of those lands, sim unit tests use **synthetic bodies**. Stock-flight acceptance
-cannot close on catalogue fidelity.
+~~Until one of those lands, sim unit tests use **synthetic bodies**. Stock-flight acceptance
+cannot close on catalogue fidelity.~~ *(Correction, 2026-10-02: option 1 landed — `15-celestial-body-data.md` decodes
+the catalogue from the serialized assets and `data/Scene/BodyCatalogue.cs` / `StockBodyConfigGenerator.cs` load it.
+Synthetic bodies remain for unit tests that must run without an install.)*
 
 *Earlier draft of this section left storage "open" between bundles and binary. The search
 above refutes GameData text and plain AssetBundle string embedding, and relocates the residual

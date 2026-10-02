@@ -14,15 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### ~~`World.DecouplerSplit` shares dry mass by part count instead of by mass~~ — [fixed, plan 062]
-
-~~When a decoupler fires, `World.DecouplerSplit` divides the vessel's `DryMassKg` between the two halves
-by counting parts, not by summing the parts' masses.~~ Fixed by plan 062: both `DecouplerSplit` and the
-new `RemoveParts` accept an optional `dryMassByPartId` lookup (catalogue dry mass keyed by part instance
-id). When provided, each piece's dry mass is the sum of its parts' catalogue values. The session builds
-the lookup from `_partCatalogueByName` and passes it to both operations. The old part-count share remains
-as the fallback when the lookup is absent (tests, placeholder craft).
-
 ### Pieces broken off by an impact are deleted, not kept — [verified, plan 062]
 
 Nothing holds a non-primary vessel on the surface: `WorldVessel.Sit` is bookkeeping only and non-primary vessels
@@ -43,24 +34,6 @@ last few metres between its lowest part touching and its CoM arriving: about 2 m
 ### A destroyed craft is still drawn — [design gap, plan 062]
 
 A total impact sets `IsCrashed` and the wreck keeps every part on screen. Plan 062 Future Enhancement 1.
-
-### ~~Failed resume or missing craft loads a placeholder instead of an error~~ — [fixed, plan 060]
-
-~~When `DemoFreePlayHost` cannot read a save slot it logs "Falling back to fresh space-centre session"
-but carries on with a flight session built from the default craft path, so the player lands in orbit
-in the fallback/placeholder craft with no explanation.~~ Fixed by plan 060: a failed resume now
-returns to the start menu with a visible error message (`FlightMessage.ShowAfterSceneLoad`) instead
-of silently falling back to a placeholder session.
-
-### ~~Saves and craft are not tied to a game~~ — [fixed, plan 060]
-
-~~Save slots lived flat under `%LOCALAPPDATA%/Periapsis/Saves/<slot>/`, while craft files lived in
-one shared `persistentDataPath/Craft/` folder. A "game" had no identity of its own.~~ Fixed by plan
-060: each game has its own folder under `Saves/<game-slug>/` holding save points (`persistent.sfs`,
-`quicksave.sfs`, named saves), craft files (`Ships/VAB/`, `Ships/SPH/`), and editor files
-(`Editor/`). A `SaveMigration` step in `LoadingSceneManager` moves legacy flat saves and the shared
-craft folder into per-game directories on first launch. The start menu has a two-level load system
-(games → save points), and Resume picks the newest save of the most recently played game.
 
 ### Space centre floats over the sea after the map-longitude fix — [interim, plan 059]
 
@@ -195,17 +168,6 @@ stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fai
 (`PACKED` / `SEMIDEPLOYED` / `DEPLOYED`, blended across transitions) through
 `VesselDragOcclusion.CubeOverrides`. Everything else in the 89 is still open.
 
-### Chute canopy texture wrong on four chutes — [fixed in plan 055, confirmed by user 2026-09-27]
-
-The Mk25, Mk16-XL, Mk2-R and Mk12-R canopies drew with the casing texture. There were two causes, and both
-had to be fixed. (1) Old-format material payloads were skipped, so no material named its texture. Plan 055
-decodes all 14 indices, and the canopy material resolves to texture 1 (370/370 payloads, docs/02 §7.2).
-(2) This one was not in the plan's diagnosis: `PartLoader` gave every renderer the whole material array. A
-single-submesh canopy therefore drew with material 0, the casing, whatever the decode said. The tag-8
-renderer's material indices are now read (docs/02 §8.8.1) and each renderer binds only its own. A corpus
-test covers it: 2,813 indices, 0 out of range, and the canopy object is the only user of the canopy material
-on all four chutes. Confirmed visually on the Mk25.
-
 ### Normal maps show no visible surface detail — [open, reported 2026-09-27 after plan 055]
 
 Radiator panels (and presumably every bumped part) look flat. The data side checks out: the radiator
@@ -216,22 +178,6 @@ in a running scene, read a bumped renderer's material (keywords, `_BumpMap` boun
 the mesh's tangent count, and read back the repacked texture. The suspects, in order: (1) the repack
 (Blit/ReadPixels orientation or the channel swap), (2) tangents, (3) Standard material setup, e.g. a
 missing keyword refresh on runtime materials. Swap in a known test normal map to separate (1) from (2–3).
-
-### Mk2-R chute will not surface-attach to a pod — [fixed in plan 057]
-
-The pod had no `node_attach`, so `EvaluateSurfaceCandidate` rejected it as a surface target. Fix:
-a part accepts surface attachments when its `attachRules` position 3 is `1` (149/565 parts in the
-install have position 3 = `0`, almost all leaf accessories; pods, tanks and structural parts carry
-`1`). The target's own `node_attach` is no longer required. Tagged `[H]` pending `Q-01-02`.
-
-### Radial chutes attach inside-out and turn the wrong way on round tanks — [fixed in plan 057]
-
-The surface-attach ghost pose aligned `node_attach` with `−normal` for all parts, but parts whose
-mesh extends along `+node_attach` (chutes, sensors, batteries) ended up inside-out. Fix: compute the
-renderer bounds centroid of the ghost clone; if the centroid lies on the `+node_attach` side, align
-with `+normal` instead. Parts whose mesh lies against `node_attach` (decouplers, fins, solar panels,
-struts) keep the original `−normal`. "Turns the wrong way on round tanks" was the same inversion
-mirroring roll as the part moved around the cylinder.
 
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 
@@ -324,7 +270,247 @@ only it gets aero, so a chute on a separated piece stays in whatever phase it ha
 legacy `World.Undock` / `Decouple` / `TailSplit` / `TryDock` paths also rebuild vessel records
 without chute states or activated ids (pre-existing for activated ids); staging uses
 `DecouplerSplit`, which carries both.
-### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — [verified]
+### Space-centre buildings and ground have no collision — [verified], expected for 036d
+
+`docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
+and 73 `CapsuleCollider` components on the 33 tier prefabs (`docs/17` §8.3) are not instantiated.
+A vessel can fly through the assembly building. The plan is explicit that this is a known limitation
+of the first iteration: *"Adding them is new reverse-engineering, not implementation."* Recorded here
+so it is not diagnosed as a regression.
+
+**Additional symptom (plan 041):** a wheeled rover parked on the KSC runway/surrounding terrain
+does not sit — wheels slip and vehicle drifts freely as if in a bathtub, because the runway surface
+beneath it has no collider. This affects rover behaviour identically to the buildings: the entire
+site geometry (paved connectors, launchpad, runway, terrain splat meshes) is rendered but carries
+zero colliders. Ground-level physics contacts land only on the terrain clipmap generated by
+`BodyRenderer` (which *does* have collision via `FlightGroundCollider`), but that clipmap only covers
+the immediate vicinity of the primary vessel's CoM and stops outside the space-centre footprint.
+Until the 33 site prefabs get colliders, any craft within ~50 m of the hub will exhibit floaty/slidy
+behaviour rather than firm grip. Not fixable without either decoding collider data from the
+reference install or hand-authoring approximations. Deferred per the original plan scope.
+
+
+### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
+per-vertex mask probe
+
+`036f` maps the launchpad ground's splat blend onto `Periapsis/GroundSplat`. Site size is now correct
+("Size is perfect now. Grass looks fine") but the concrete/asphalt (runway + launchpad) also renders
+as grass — the split mask says "grass" where it should say "tarmac". Flipping `_MaskChannel` on the
+material default (R→G) produced **zero visual change**, which rules out a simple channel/polarity swap:
+the two-blend split is stuck on grass regardless of which mask channel drives it.
+
+Viable next diagnosis: sample the *raw* decompressed `_BlendMaskTexture` RGBA exactly at pad-region vs
+grass-region UV1 coordinates (the GPU-decompress→ReadPixels probe path that produced the coherent
+aerial plan). If every channel reads ~identically at both, the mask content itself does not encode
+asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
+tonight ("not a big deal right now"); deferred.
+
+### Space-centre buildings rendered in bind pose — [reported], expected for 036d
+
+12 facility prefabs carry `SkinnedMeshRenderer` components with `m_BindPose` element order undetermined
+(`docs/14` §7.19.9, `docs/20` §12 item 7). They render in their rest pose rather than animated.
+This is expected until skeletal animation is implemented.
+
+### Atmospheric density profile is too fat at altitude — [blocked]
+
+`sim/Aero/StockAtmosphere.cs:65` — `TopDensityFraction = 1.0 / 1000.0`. The code comment is candid
+that this is *"a design choice, not a decoded stock value"*. Scale height is derived from it as
+`H = atmosphereDepth / ln(1/TopDensityFraction)` = **10,134 m** for a 70 km atmosphere.
+
+`docs/plans/027-ascent-controllability.md:268-296` measured the consequence: *"at 300+ m/s the craft
+fights drag comparable to its own weight, which is why it reached only 367 m/s by 17 km."* Implied Cd
+from the real drag cubes is 0.66–0.74 — sensible — so the fault is the density it multiplies, not the
+cube data.
+
+Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against the
+install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
+human at the reference install. No plan currently owns this — it is orphaned between 027 (closed)
+and the observation queue (unrun). Also flagged at `docs/plans/019-atmosphere-and-drag.md:342` and
+`docs/16-atmosphere-data.md` §6.1.
+
+### Terrain elevation scale is short by roughly 2× — [blocked]
+
+`elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known
+>6,700 m (`docs/plans/006-body-elevation-maps.md:242`, `:510`; `docs/14-planetary-scene-data.md` §8
+item 12 calls it *"the single highest-value open item for close-range terrain"*). The shipped
+scale/exaggeration values are placeholders — `docs/00-project-plan.md` §4.1 says so outright:
+*"a placeholder pending that task, not a final answer."* Downstream: a character near the real peak
+stands on ground that reads lower and smoother than it should
+(`docs/plans/007-surface-character-and-gravity.md:266`).
+
+Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
+reverse-engineered** — it is known to be short.
+
+### Stability assist drifts under load — [reported], knowingly accepted
+
+`docs/plans/027-ascent-controllability.md:262-265`: between ut 76 and 81.5 with **zero stick input**,
+pitch fell 88.4° → 74.1° and omega X grew to −0.194 rad/s while using only 226–1,748 N·m of the
+available 6,923. Called *"a real defect"* in the doc.
+
+**Block 3b was declined on 2026-09-04** (`:298-302`): the player judged the 14° walk already fixed by
+the aero-frame correction, so shortening `AttitudeHoldTimeConstantSeconds` was dropped. It stays
+**1.0 s** (`sim/Physics/FlightControls.cs:252`). Drift under load is recorded as acceptable; stick
+authority is unchanged. Re-open only if the drift becomes player-visible again — note the plan's
+header still says "Status: DONE".
+
+### Surface-mode slope grip does not hold — [reported], undiagnosed
+
+`docs/plans/007-surface-character-and-gravity.md:272`. `SurfaceCharacter` cancels the tangential
+component of `_fallVelocity` against the collision normal within `grippedSlopeLimitDegrees` (45°),
+but confirmed-in-Editor testing still shows creep on shallow inclines. **Root cause never found.**
+Candidates listed: `OnControllerColliderHit` reporting a normal from a different collision than the
+grip check assumes; the two-`Move()`-call split reintroducing a small uncancelled slide; or the
+per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
+the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
+
+### Vessel–vessel collision is a bounding sphere, not part geometry — [reported]
+
+`docs/plans/023c-docking-and-translation-rcs.md:138` and `sim/Physics/VesselActivationRanges.cs:8`
+(*"collision used while more than one vessel is unpacked. **Not part colliders.**"*). Orbit
+unpack/pack (200 m / 350 m) resolves sphere collisions, so two long docks can pass through each
+other, or a small probe can bounce off a sphere far larger than the target's visible hull. Part mesh
+colliders are Future Enhancement 1.
+
+### Smaller code-level wrongness — [reported]
+
+| Location | Issue |
+|---|---|
+| `sim/Craft/EditorAssemblyDraftCraftWriter.cs` | `missionFlag` and `vesselType` are stubs (`size` is real since 051). |
+| `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
+| `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
+
+### Editor: cannot attach a chute to the pod top on a loaded craft — [reported 2026-09-26], needs repro
+
+The user could not add a parachute to the top of the pod in `orbit.craft` (a file written by the 051
+writer). Ruled out:
+- the file: `EditorAssemblyDraftCraftLoader` loads it with the real catalogue, and the pod's
+  `node_stack_top` is not occupied in the draft;
+- attach rules: the pod is `1,0,1,1,0`, the chute `1,0,0,1,0`, and both nodes are size 0.
+
+So the block is in `PlacementController`'s snap path (`EvaluateCandidate`: 0.5 m snap radius, the
+raycast target part, `IsNodeOccupied`, `AttachmentCompatibility`). A later session in the same
+Editor did attach a chute to a pod top. Needs the exact steps: fresh load versus in-session, and
+whether the ghost snaps at all. The per-click `[Periapsis.Move]` traces in `PlacementController`
+stay until this is diagnosed; the per-frame snap logs were removed.
+
+### Plan acceptance boxes left unchecked — [reported]
+
+051 corrected the stale status lines (see the plans' own headers). Three items are not status-line
+edits and need someone to check the behaviour first:
+
+- `docs/plans/029-rcs-translation-and-torque.md` — marked COMPLETE with acceptance boxes unchecked.
+- `docs/plans/028-orbit-line-visibility.md` — marked FIXED with 3 of 4 acceptance boxes unchecked.
+- `docs/14-planetary-scene-data.md` §8 item 0 — still states a withdrawn premise;
+  `docs/07-architecture-decisions.md:234` carries the correction.
+### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
+
+In the 051 Editor test the hub's buildings streamed in slowly again. The facility prewarm (037) should
+have them as templates. Check first:
+- whether the hub ran with `facilityTier` = 3 (the only prewarmed tier);
+- whether the session skipped the LoadingScene;
+- whether `TakeStructureTemplate` misses (entry above, "Facility prewarm covers only the default tier").
+
+051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
+expecting that log.
+
+### `SpawnedOnPad` setter clears the resting radius on every set — [found 2026-09-27, plan 056 review]
+
+`sim/Presentation/DemoFreePlaySession.cs`, `SpawnedOnPad` setter: `if (!value)` has no braces, so
+only `_standingOnPadDeck = false` is conditional and `_restingSurfaceRadiusMetres = 0` runs on
+every assignment, including `true`. Indentation says both were meant to be conditional. Harmless on
+the paths seen so far (every `true` assignment is a fresh spawn or load), but a latent trap for a
+facility-rest craft. Fix with braces plus a test that setting `true` keeps the resting radius.
+
+### Unrun observation queue blocks several items above — [verified as a dependency]
+
+`docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
+risk row (*"Behavioural observations not yet **run** … blocks attachRules / flowMode / stock aero
+claims"*) and §6 records *"procedures not yet run"*. Note the queue has since **grown** (four `.craft`
+questions added: `Q-01-craft-root`, `Q-01-staging-cache`, `Q-01-stage-order`,
+`Q-01-staging-enabled`), not shrunk. This single
+gap is the upstream blocker for the atmosphere density profile, the terrain elevation scale, and the
+`attachRules` gate — `docs/00-project-plan.md` §10 item 32 records `attachRules` as *"narrowed by
+structural correlation, not closed"*, so the editor's attach gate is a guess and
+`docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
+game would reject (or vice versa)."*
+
+### Facility prewarm covers only the default tier; templates are single-use — [verified]
+
+Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces during the LoadingScene
+(`LoadingSceneManager.RunFacilityPrewarmPhase` → `FacilityDataLoader._structureTemplates` →
+`SpaceCenterController.TryBuildFromTemplate`). Consequences:
+
+- A hub entered with `facilityTier` ≠ 3, or a session that never ran the LoadingScene (e.g. an
+  in-Editor direct launch into a scene), builds the site through the unchanged progressive cold
+  path — those entries still parse sharedassets9 on demand. Bounded, and the intended fallback —
+  but it is also the path every development session that skips the loader will exercise.
+- `TakeStructureTemplate` consumes a template when the hub attaches it and the site builds once per
+  session, so templates are single-use by design. A template whose node fell back to cold is never
+  consumed and stays (GameObject trees included) in the static store for the session; there is no
+  release hook if the hub is never entered. Minor memory, no functional effect.
+
+---
+
+## Resolved
+
+### ~~`World.DecouplerSplit` shares dry mass by part count instead of by mass~~ — [fixed, plan 062]
+
+~~When a decoupler fires, `World.DecouplerSplit` divides the vessel's `DryMassKg` between the two halves
+by counting parts, not by summing the parts' masses.~~ Fixed by plan 062: both `DecouplerSplit` and the
+new `RemoveParts` accept an optional `dryMassByPartId` lookup (catalogue dry mass keyed by part instance
+id). When provided, each piece's dry mass is the sum of its parts' catalogue values. The session builds
+the lookup from `_partCatalogueByName` and passes it to both operations. The old part-count share remains
+as the fallback when the lookup is absent (tests, placeholder craft).
+
+### ~~Failed resume or missing craft loads a placeholder instead of an error~~ — [fixed, plan 060]
+
+~~When `DemoFreePlayHost` cannot read a save slot it logs "Falling back to fresh space-centre session"
+but carries on with a flight session built from the default craft path, so the player lands in orbit
+in the fallback/placeholder craft with no explanation.~~ Fixed by plan 060: a failed resume now
+returns to the start menu with a visible error message (`FlightMessage.ShowAfterSceneLoad`) instead
+of silently falling back to a placeholder session.
+
+### ~~Saves and craft are not tied to a game~~ — [fixed, plan 060]
+
+~~Save slots lived flat under `%LOCALAPPDATA%/Periapsis/Saves/<slot>/`, while craft files lived in
+one shared `persistentDataPath/Craft/` folder. A "game" had no identity of its own.~~ Fixed by plan
+060: each game has its own folder under `Saves/<game-slug>/` holding save points (`persistent.sfs`,
+`quicksave.sfs`, named saves), craft files (`Ships/VAB/`, `Ships/SPH/`), and editor files
+(`Editor/`). A `SaveMigration` step in `LoadingSceneManager` moves legacy flat saves and the shared
+craft folder into per-game directories on first launch. The start menu has a two-level load system
+(games → save points), and Resume picks the newest save of the most recently played game.
+
+### Chute canopy texture wrong on four chutes — [fixed in plan 055, confirmed by user 2026-09-27]
+
+The Mk25, Mk16-XL, Mk2-R and Mk12-R canopies drew with the casing texture. There were two causes, and both
+had to be fixed. (1) Old-format material payloads were skipped, so no material named its texture. Plan 055
+decodes all 14 indices, and the canopy material resolves to texture 1 (370/370 payloads, docs/02 §7.2).
+(2) This one was not in the plan's diagnosis: `PartLoader` gave every renderer the whole material array. A
+single-submesh canopy therefore drew with material 0, the casing, whatever the decode said. The tag-8
+renderer's material indices are now read (docs/02 §8.8.1) and each renderer binds only its own. A corpus
+test covers it: 2,813 indices, 0 out of range, and the canopy object is the only user of the canopy material
+on all four chutes. Confirmed visually on the Mk25.
+
+### Mk2-R chute will not surface-attach to a pod — [fixed in plan 057]
+
+The pod had no `node_attach`, so `EvaluateSurfaceCandidate` rejected it as a surface target. Fix:
+a part accepts surface attachments when its `attachRules` position 3 is `1` (149/565 parts in the
+install have position 3 = `0`, almost all leaf accessories; pods, tanks and structural parts carry
+`1`). The target's own `node_attach` is no longer required. Tagged `[H]` pending `Q-01-02`.
+
+### Radial chutes attach inside-out and turn the wrong way on round tanks — [fixed in plan 057]
+
+The surface-attach ghost pose aligned `node_attach` with `−normal` for all parts, but parts whose
+mesh extends along `+node_attach` (chutes, sensors, batteries) ended up inside-out. Fix: compute the
+renderer bounds centroid of the ghost clone; if the centroid lies on the `+node_attach` side, align
+with `+normal` instead. Parts whose mesh lies against `node_attach` (decouplers, fins, solar panels,
+struts) keep the original `−normal`. "Turns the wrong way on round tanks" was the same inversion
+mirroring roll as the part moved around the cylinder.
+
+### Surface render jitter at `Factor == 1` — float32 quantum at body-radius distance — fixed in plan 041
+
+**Fixed by plan 041** (`90762ce`, body-fixed display frame). The diagnosis below is kept as the record of why.
+
 
 **Own feature, deliberately deferred out of 039.** 039's subject is rover driving, which works; this
 is a rendering-architecture problem that predates it and outlives it. Pick it up as its own plan
@@ -508,149 +694,6 @@ Also worth consolidating while in there: `PlaceholderRenderer` and `PartVesselRe
 their own private `CameraLocalToDisplay` and `SimToUnityDir` — two copies of one convention that
 must change together.
 
-### Space-centre buildings and ground have no collision — [verified], expected for 036d
-
-`docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
-and 73 `CapsuleCollider` components on the 33 tier prefabs (`docs/17` §8.3) are not instantiated.
-A vessel can fly through the assembly building. The plan is explicit that this is a known limitation
-of the first iteration: *"Adding them is new reverse-engineering, not implementation."* Recorded here
-so it is not diagnosed as a regression.
-
-**Additional symptom (plan 041):** a wheeled rover parked on the KSC runway/surrounding terrain
-does not sit — wheels slip and vehicle drifts freely as if in a bathtub, because the runway surface
-beneath it has no collider. This affects rover behaviour identically to the buildings: the entire
-site geometry (paved connectors, launchpad, runway, terrain splat meshes) is rendered but carries
-zero colliders. Ground-level physics contacts land only on the terrain clipmap generated by
-`BodyRenderer` (which *does* have collision via `FlightGroundCollider`), but that clipmap only covers
-the immediate vicinity of the primary vessel's CoM and stops outside the space-centre footprint.
-Until the 33 site prefabs get colliders, any craft within ~50 m of the hub will exhibit floaty/slidy
-behaviour rather than firm grip. Not fixable without either decoding collider data from the
-reference install or hand-authoring approximations. Deferred per the original plan scope.
-
-
-### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
-per-vertex mask probe
-
-`036f` maps the launchpad ground's splat blend onto `Periapsis/GroundSplat`. Site size is now correct
-("Size is perfect now. Grass looks fine") but the concrete/asphalt (runway + launchpad) also renders
-as grass — the split mask says "grass" where it should say "tarmac". Flipping `_MaskChannel` on the
-material default (R→G) produced **zero visual change**, which rules out a simple channel/polarity swap:
-the two-blend split is stuck on grass regardless of which mask channel drives it.
-
-Viable next diagnosis: sample the *raw* decompressed `_BlendMaskTexture` RGBA exactly at pad-region vs
-grass-region UV1 coordinates (the GPU-decompress→ReadPixels probe path that produced the coherent
-aerial plan). If every channel reads ~identically at both, the mask content itself does not encode
-asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
-tonight ("not a big deal right now"); deferred.
-
-### Space-centre buildings rendered in bind pose — [reported], expected for 036d
-
-12 facility prefabs carry `SkinnedMeshRenderer` components with `m_BindPose` element order undetermined
-(`docs/14` §7.19.9, `docs/20` §12 item 7). They render in their rest pose rather than animated.
-This is expected until skeletal animation is implemented.
-
-### Atmospheric density profile is too fat at altitude — [blocked]
-
-`sim/Aero/StockAtmosphere.cs:65` — `TopDensityFraction = 1.0 / 1000.0`. The code comment is candid
-that this is *"a design choice, not a decoded stock value"*. Scale height is derived from it as
-`H = atmosphereDepth / ln(1/TopDensityFraction)` = **10,134 m** for a 70 km atmosphere.
-
-`docs/plans/027-ascent-controllability.md:268-296` measured the consequence: *"at 300+ m/s the craft
-fights drag comparable to its own weight, which is why it reached only 367 m/s by 17 km."* Implied Cd
-from the real drag cubes is 0.66–0.74 — sensible — so the fault is the density it multiplies, not the
-cube data.
-
-Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against the
-install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
-human at the reference install. No plan currently owns this — it is orphaned between 027 (closed)
-and the observation queue (unrun). Also flagged at `docs/plans/019-atmosphere-and-drag.md:342` and
-`docs/16-atmosphere-data.md` §6.1.
-
-### Terrain elevation scale is short by roughly 2× — [blocked]
-
-`elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known
->6,700 m (`docs/plans/006-body-elevation-maps.md:242`, `:510`; `docs/14-planetary-scene-data.md` §8
-item 12 calls it *"the single highest-value open item for close-range terrain"*). The shipped
-scale/exaggeration values are placeholders — `docs/00-project-plan.md` §4.1 says so outright:
-*"a placeholder pending that task, not a final answer."* Downstream: a character near the real peak
-stands on ground that reads lower and smoother than it should
-(`docs/plans/007-surface-character-and-gravity.md:266`).
-
-Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
-reverse-engineered** — it is known to be short.
-
-### Stability assist drifts under load — [reported], knowingly accepted
-
-`docs/plans/027-ascent-controllability.md:262-265`: between ut 76 and 81.5 with **zero stick input**,
-pitch fell 88.4° → 74.1° and omega X grew to −0.194 rad/s while using only 226–1,748 N·m of the
-available 6,923. Called *"a real defect"* in the doc.
-
-**Block 3b was declined on 2026-09-04** (`:298-302`): the player judged the 14° walk already fixed by
-the aero-frame correction, so shortening `AttitudeHoldTimeConstantSeconds` was dropped. It stays
-**1.0 s** (`sim/Physics/FlightControls.cs:252`). Drift under load is recorded as acceptable; stick
-authority is unchanged. Re-open only if the drift becomes player-visible again — note the plan's
-header still says "Status: DONE".
-
-### Surface-mode slope grip does not hold — [reported], undiagnosed
-
-`docs/plans/007-surface-character-and-gravity.md:272`. `SurfaceCharacter` cancels the tangential
-component of `_fallVelocity` against the collision normal within `grippedSlopeLimitDegrees` (45°),
-but confirmed-in-Editor testing still shows creep on shallow inclines. **Root cause never found.**
-Candidates listed: `OnControllerColliderHit` reporting a normal from a different collision than the
-grip check assumes; the two-`Move()`-call split reintroducing a small uncancelled slide; or the
-per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
-the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
-
-### Vessel–vessel collision is a bounding sphere, not part geometry — [reported]
-
-`docs/plans/023c-docking-and-translation-rcs.md:138` and `sim/Physics/VesselActivationRanges.cs:8`
-(*"collision used while more than one vessel is unpacked. **Not part colliders.**"*). Orbit
-unpack/pack (200 m / 350 m) resolves sphere collisions, so two long docks can pass through each
-other, or a small probe can bounce off a sphere far larger than the target's visible hull. Part mesh
-colliders are Future Enhancement 1.
-
-### Smaller code-level wrongness — [reported]
-
-| Location | Issue |
-|---|---|
-| `sim/Craft/EditorAssemblyDraftCraftWriter.cs` | `missionFlag` and `vesselType` are stubs (`size` is real since 051). |
-| `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
-| `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
-
-### Editor: cannot attach a chute to the pod top on a loaded craft — [reported 2026-09-26], needs repro
-
-The user could not add a parachute to the top of the pod in `orbit.craft` (a file written by the 051
-writer). Ruled out:
-- the file: `EditorAssemblyDraftCraftLoader` loads it with the real catalogue, and the pod's
-  `node_stack_top` is not occupied in the draft;
-- attach rules: the pod is `1,0,1,1,0`, the chute `1,0,0,1,0`, and both nodes are size 0.
-
-So the block is in `PlacementController`'s snap path (`EvaluateCandidate`: 0.5 m snap radius, the
-raycast target part, `IsNodeOccupied`, `AttachmentCompatibility`). A later session in the same
-Editor did attach a chute to a pod top. Needs the exact steps: fresh load versus in-session, and
-whether the ghost snaps at all. The per-click `[Periapsis.Move]` traces in `PlacementController`
-stay until this is diagnosed; the per-frame snap logs were removed.
-
-### Plan acceptance boxes left unchecked — [reported]
-
-051 corrected the stale status lines (see the plans' own headers). Three items are not status-line
-edits and need someone to check the behaviour first:
-
-- `docs/plans/029-rcs-translation-and-torque.md` — marked COMPLETE with acceptance boxes unchecked.
-- `docs/plans/028-orbit-line-visibility.md` — marked FIXED with 3 of 4 acceptance boxes unchecked.
-- `docs/14-planetary-scene-data.md` §8 item 0 — still states a withdrawn premise;
-  `docs/07-architecture-decisions.md:234` carries the correction.
-### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
-
-In the 051 Editor test the hub's buildings streamed in slowly again. The facility prewarm (037) should
-have them as templates. Check first:
-- whether the hub ran with `facilityTier` = 3 (the only prewarmed tier);
-- whether the session skipped the LoadingScene;
-- whether `TakeStructureTemplate` misses (entry above, "Facility prewarm covers only the default tier").
-
-051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
-expecting that log.
-
 ### ~~Quicksave / quickload on F5 / F9~~ — [resolved, plan 056]
 
 Implemented in plan 056. F5 quicksaves to a fixed "Quicksave" slot; F9 quickloads from it via the
@@ -662,46 +705,6 @@ Remaining `debug.*` / `flight.dev_*` bindings still on keys (candidates for a la
   `flight.dev_infinite_propellant` (F8)
 - `debug.toggle_fairings` (F), `debug.toggle_shrouds` (G), `debug.toggle_force_overlay` (F10),
   `debug.load_random_part` (N)
-
-### `SpawnedOnPad` setter clears the resting radius on every set — [found 2026-09-27, plan 056 review]
-
-`sim/Presentation/DemoFreePlaySession.cs`, `SpawnedOnPad` setter: `if (!value)` has no braces, so
-only `_standingOnPadDeck = false` is conditional and `_restingSurfaceRadiusMetres = 0` runs on
-every assignment, including `true`. Indentation says both were meant to be conditional. Harmless on
-the paths seen so far (every `true` assignment is a fresh spawn or load), but a latent trap for a
-facility-rest craft. Fix with braces plus a test that setting `true` keeps the resting radius.
-
-### Unrun observation queue blocks several items above — [verified as a dependency]
-
-`docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
-risk row (*"Behavioural observations not yet **run** … blocks attachRules / flowMode / stock aero
-claims"*) and §6 records *"procedures not yet run"*. Note the queue has since **grown** (four `.craft`
-questions added: `Q-01-craft-root`, `Q-01-staging-cache`, `Q-01-stage-order`,
-`Q-01-staging-enabled`), not shrunk. This single
-gap is the upstream blocker for the atmosphere density profile, the terrain elevation scale, and the
-`attachRules` gate — `docs/00-project-plan.md` §10 item 32 records `attachRules` as *"narrowed by
-structural correlation, not closed"*, so the editor's attach gate is a guess and
-`docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
-game would reject (or vice versa)."*
-
-### Facility prewarm covers only the default tier; templates are single-use — [verified]
-
-Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces during the LoadingScene
-(`LoadingSceneManager.RunFacilityPrewarmPhase` → `FacilityDataLoader._structureTemplates` →
-`SpaceCenterController.TryBuildFromTemplate`). Consequences:
-
-- A hub entered with `facilityTier` ≠ 3, or a session that never ran the LoadingScene (e.g. an
-  in-Editor direct launch into a scene), builds the site through the unchanged progressive cold
-  path — those entries still parse sharedassets9 on demand. Bounded, and the intended fallback —
-  but it is also the path every development session that skips the loader will exercise.
-- `TakeStructureTemplate` consumes a template when the hub attaches it and the site builds once per
-  session, so templates are single-use by design. A template whose node fell back to cold is never
-  consumed and stays (GameObject trees included) in the static store for the session; there is no
-  release hook if the hub is never entered. Minor memory, no functional effect.
-
----
-
-## Resolved
 
 ### Flight HUD showed engine stages only (plan 046) — fixed in 051
 
