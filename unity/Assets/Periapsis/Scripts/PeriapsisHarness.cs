@@ -428,7 +428,15 @@ namespace Periapsis.UnityIntegration
                     : string.Join(", ", v.AssemblyParts.Select(p => p.PartName));
                 var r = v.Vessel.RelativeState(body.Mu).Position.Magnitude;
                 sb.AppendLine($"  vessel {i}: sit={v.Sit ?? "-"} dry={v.Inventory?.DryMassKg ?? 0:F1} kg " +
-                              $"r-contact={r - contact:F2} m  [{names}]");
+                              $"r-contact={r - contact:F2} m held={v.LandedBodyFixed.HasValue}  [{names}]");
+            }
+
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            if (renderer != null)
+            {
+                var root = renderer.GetVesselRootTransform(0);
+                sb.AppendLine($"primary wreck hidden: {renderer.HidePrimaryWreck}, " +
+                              $"root active: {(root != null && root.gameObject.activeInHierarchy)}");
             }
 
             var attitude = session.EffectiveAttitude;

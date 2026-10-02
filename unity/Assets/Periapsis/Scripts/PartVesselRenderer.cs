@@ -32,6 +32,14 @@ namespace Periapsis.UnityIntegration
         public bool HidePrimaryVessel;
 
         /// <summary>
+        /// True while the primary vessel is a total wreck (the session's <c>IsCrashed</c>): its mesh
+        /// is hidden the same way as <see cref="HidePrimaryVessel"/>, so a destroyed craft is no
+        /// longer drawn whole on the ground (plan 064). Kept separate so the launch reveal clearing
+        /// its flag cannot bring a wreck back.
+        /// </summary>
+        public bool HidePrimaryWreck;
+
+        /// <summary>
         /// Vessel index → root GameObject.
         /// Non-placeholder: empty GO with MapIcon + FocusTarget.
         /// Placeholder: cylinder + nose from <see cref="VesselDisplay.CreatePlaceholder"/>.
@@ -250,7 +258,7 @@ namespace Periapsis.UnityIntegration
                 // race and renders normally.
                 if (i == DemoFreePlaySession.PrimaryVesselIndex)
                 {
-                    if (HidePrimaryVessel)
+                    if (HidePrimaryVessel || HidePrimaryWreck)
                     {
                         if (_vesselRoots.TryGetValue(i, out var hiddenRoot) && hiddenRoot != null)
                             hiddenRoot.SetActive(false);

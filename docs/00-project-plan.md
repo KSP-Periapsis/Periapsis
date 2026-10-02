@@ -497,7 +497,10 @@ false`, `14` §3 and §8 item 2) has not been done.
       total, node burn gauge split by stage. Sim suite 1295/1295.
 - [x] Per-part crash tolerance (plan 062, `cd3bdaa`): impacts break only the parts over their own
       `crashTolerance`; dry mass split by catalogue on decoupling. Sim suite 1315/1315; acceptance rows run
-      in the Editor 2026-10-02. Broken-off pieces are deleted rather than kept (`known-bugs.md`).
+      in the Editor 2026-10-02. Broken-off pieces are now kept (plan 064).
+- [x] Known-bugs sweep 2 (plan 064): impact debris held on the surface (and saved), total wrecks hidden
+      with a revert/space-centre prompt, terrain balance across cube edges, U seam at ±180°, `SpawnedOnPad`
+      setter. Data 643/643, sim 1317/1317; debris and wreck verified in the Editor via `PeriapsisHarness`.
 
 ---
 

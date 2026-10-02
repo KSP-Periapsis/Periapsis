@@ -663,8 +663,10 @@ public sealed class DemoFreePlaySession
         {
             _spawnedOnPad = value;
             if (!value)
+            {
                 _standingOnPadDeck = false;
                 _restingSurfaceRadiusMetres = 0;
+            }
         }
     }
 
@@ -3937,6 +3939,12 @@ public sealed class DemoFreePlaySession
                 continue;
 
             var entry = World.Vessels[i];
+            if (entry.LandedBodyFixed is not null)
+            {
+                // Held on the surface by World's rails step; integrating it would drop it (plan 064).
+                _unpacked.Remove(i);
+                continue;
+            }
             var pos = _unpacked.TryGetValue(i, out var existing)
                 ? existing.Position
                 : entry.Vessel.RelativeState(body.Mu).Position;
@@ -5551,7 +5559,12 @@ public sealed class DemoFreePlaySession
                 if (impactResult.Verdict == ImpactVerdict.Partial)
                 {
                     // ApplyImpactResult formats the message before RemoveParts, then rebuilds flight.
-                    ApplyImpactResult(impactResult, phys, body, previousUniversalTime: null);
+                    // Pieces knocked off onto a roof rest on it; off a wall they drop to the terrain.
+                    var upBodyFixed = posBodyFixed.SqrMagnitude > 0 ? posBodyFixed.Normalized : Vec3.UnitY;
+                    var roofRadius = Vec3.Dot(bestContact.NormalBodyFixed, upBodyFixed) > 0.7
+                        ? posBodyFixed.Magnitude
+                        : 0.0;
+                    ApplyImpactResult(impactResult, phys, body, previousUniversalTime: null, roofRadius);
                     anyTouchdown = true;
                     // Refresh phys from the rebuilt flight state for the scalar resolver loop.
                     if (TryPrimaryPhys(out var newPhys, out _))
@@ -5909,12 +5922,10 @@ public sealed class DemoFreePlaySession
         var dryMassByInstanceId = BuildDryMassByInstanceId();
         var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
 
-        // Surviving pieces other than the primary are removed (plan 062 §C). Nothing holds a
-        // non-primary vessel on the surface (WorldVessel.Sit is bookkeeping only), so a piece left
-        // here falls through the ground or a roof; measured in the Editor on a roof drop, where the
-        // detached engine ended 66 m below the roof. Known-bugs carries the follow-up.
-        for (var k = 0; k < debrisPieces; k++)
-            World.RemoveVessel(World.Vessels.Count - 1);
+        // Surviving pieces other than the primary stay where they fell, held on the surface they hit
+        // (plan 064). Before, nothing held a non-primary vessel up, so they were deleted (plan 062).
+        for (var k = World.Vessels.Count - debrisPieces; k < World.Vessels.Count; k++)
+            HoldPieceOnSurface(k, body, contactRadius);
 
         // Rebuild flight state from the surviving vessel (same pattern as staging).
         if (_flight is { Mode: FlightMode.Physics } fs)
@@ -5930,6 +5941,27 @@ public sealed class DemoFreePlaySession
         IsLanded = true;
         _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
         return true;
+    }
+
+    /// <summary>
+    /// Put vessel <paramref name="index"/> down on the surface below it and hold it there: the
+    /// higher of the terrain under it and <paramref name="impactContactRadius"/>, the surface the
+    /// primary hit (a roof or the pad deck, which the terrain query does not know about). Its CoM
+    /// rests at that radius, the same origin-at-contact convention as <see cref="PinToRadius"/>.
+    /// </summary>
+    private void HoldPieceOnSurface(int index, BodyRecord body, double impactContactRadius)
+    {
+        var vessel = World.Vessels[index].Vessel;
+        var position = vessel.RelativeState(body.Mu).Position;
+        if (position.SqrMagnitude == 0 || body.EquatorialRadius is not double R || R <= 0)
+            return;
+        var bodyFixed = BodyFixedFrame.FromInertial(position, body.RotationAngleAt(vessel.UniversalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+        var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        if (impactContactRadius > contact)
+            contact = impactContactRadius;
+        World.SetLandedBodyFixed(index, bodyFixed.Normalized * contact);
+        _unpacked.Remove(index);
     }
 
     /// <summary>

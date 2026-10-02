@@ -975,6 +975,24 @@ namespace Periapsis.UnityIntegration
                 FlightMessage.Show(msg);
             }
 
+            // Plan 064: a total wreck is no longer drawn; say so once, and how to get out.
+            var wreckRenderer = GetComponent<PartVesselRenderer>();
+            if (wreckRenderer != null)
+            {
+                var destroyed = Session.IsCrashed;
+                if (destroyed && !wreckRenderer.HidePrimaryWreck)
+                {
+                    // Replaces the impact line shown above this frame, so both are kept.
+                    var cause = Session.LastImpact is { } crash
+                        ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "Impact {0:F1} m/s. ", crash.Speed)
+                        : "";
+                    FlightMessage.Show(cause +
+                        "Vessel destroyed. Esc: revert to launch or return to the space centre");
+                }
+                wreckRenderer.HidePrimaryWreck = destroyed;
+            }
+
             var stepDt = Session.UniversalTime - prevUt;
 
             var currVessels = SnapshotVesselInertial(Session);

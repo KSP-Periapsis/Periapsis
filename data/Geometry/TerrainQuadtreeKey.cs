@@ -52,6 +52,51 @@ public readonly struct TerrainQuadtreeKey : IEquatable<TerrainQuadtreeKey>
         return (north, south, east, west);
     }
 
+    /// <summary>
+    /// All four same-level neighbours, including across a face edge (known-bugs "cracks along the
+    /// 12 cube edges"). A neighbour past an edge is found by folding the neighbour cell's centre
+    /// over that edge onto the adjacent face's plane (continuing along −normal), then reading the
+    /// cell there; the fold is exact on the cube surface, so the result is the adjacent cell.
+    /// </summary>
+    public TerrainQuadtreeKey[] AllNeighbours()
+    {
+        double edge = 2.0 / GridSize;
+        double uc = -1.0 + (X + 0.5) * edge;
+        double vc = -1.0 + (Y + 0.5) * edge;
+        return new[]
+        {
+            NeighbourAt(uc, vc + edge),
+            NeighbourAt(uc, vc - edge),
+            NeighbourAt(uc + edge, vc),
+            NeighbourAt(uc - edge, vc),
+        };
+    }
+
+    private TerrainQuadtreeKey NeighbourAt(double u, double v)
+    {
+        int n = GridSize;
+        if (u > -1 && u < 1 && v > -1 && v < 1)
+            return new(Face, Level, CellIndex(u, n), CellIndex(v, n));
+
+        var (normal, uTan, vTan) = TerrainQuadtree.FaceBasis(Face);
+        double overflow = Math.Max(Math.Abs(u), Math.Abs(v)) - 1.0;
+        double cu = Math.Clamp(u, -1.0, 1.0);
+        double cv = Math.Clamp(v, -1.0, 1.0);
+        var p = normal + uTan * cu + vTan * cv - normal * overflow;
+
+        for (int f = 0; f < 6; f++)
+        {
+            var (fn, fu, fv) = TerrainQuadtree.FaceBasis(f);
+            if (Math.Abs(p.Dot(fn) - 1.0) > 1e-9)
+                continue;
+            return new(f, Level, CellIndex(p.Dot(fu), n), CellIndex(p.Dot(fv), n));
+        }
+        throw new InvalidOperationException($"no face holds the neighbour of {this}");
+    }
+
+    private static int CellIndex(double coord, int n) =>
+        Math.Clamp((int)Math.Floor((coord + 1.0) * 0.5 * n), 0, n - 1);
+
     public bool Equals(TerrainQuadtreeKey other) =>
         Face == other.Face && Level == other.Level && X == other.X && Y == other.Y;
 

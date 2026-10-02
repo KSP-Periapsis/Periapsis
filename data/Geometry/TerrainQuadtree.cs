@@ -103,7 +103,7 @@ public sealed class TerrainQuadtree
     }
 
     /// <summary>
-    /// 2:1 balance within each face: no leaf may border a leaf more than one level coarser.
+    /// 2:1 balance, across face edges too: no leaf may border a leaf more than one level coarser.
     /// Work queue over leaves; for each same-level neighbour, find the leaf covering that area
     /// and split it if it is too coarse. Each split only enqueues its children, so this is
     /// linear in the number of leaves. (Replaced a restart-after-every-split scan that was
@@ -118,12 +118,9 @@ public sealed class TerrainQuadtree
             if (leaf.Level < 2 || !_leaves.Contains(leaf))
                 continue;
 
-            var n = leaf.SameFaceNeighbours();
-            foreach (var nkey in new TerrainQuadtreeKey?[] { n.North, n.South, n.East, n.West })
+            foreach (var nkey in leaf.AllNeighbours())
             {
-                if (nkey == null)
-                    continue;
-                var covering = CoveringLeaf(nkey.Value);
+                var covering = CoveringLeaf(nkey);
                 if (covering == null || covering.Value.Level >= leaf.Level - 1)
                     continue;
 

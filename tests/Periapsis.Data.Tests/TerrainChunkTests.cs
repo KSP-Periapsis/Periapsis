@@ -257,4 +257,37 @@ public class TerrainChunkTests
             Assert.Equal(g, w);
         }
     }
+
+    [Fact]
+    public void ChunkAcrossAntimeridian_HasContinuousU()
+    {
+        // known-bugs "texture seam at longitude ±180°": a straddling chunk must not interpolate U
+        // across the whole map. Level 3, every face; polar chunks excluded (longitude is singular).
+        const int level = 3;
+        int straddling = 0;
+        for (int face = 0; face < 6; face++)
+        {
+            int n = 1 << level;
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                var key = new TerrainQuadtreeKey(face, level, x, y);
+                var mesh = TerrainChunk.Generate(key, 600_000);
+                double minU = double.MaxValue, maxU = double.MinValue, minV = 1, maxV = 0;
+                for (int k = 0; k < TerrainChunk.GridVertexCount; k++)
+                {
+                    minU = Math.Min(minU, mesh.Uvs[k].Item1);
+                    maxU = Math.Max(maxU, mesh.Uvs[k].Item1);
+                    minV = Math.Min(minV, mesh.Uvs[k].Item2);
+                    maxV = Math.Max(maxV, mesh.Uvs[k].Item2);
+                }
+                if (minV < 0.1 || maxV > 0.9)
+                    continue;
+                if (minU < -0.5 + 0.02 || maxU > 0.5 - 0.02)
+                    straddling++;
+                Assert.True(maxU - minU < 0.25, $"chunk {key} spans U {minU:F3}..{maxU:F3}");
+            }
+        }
+        Assert.True(straddling > 0, "no chunk near the antimeridian was tested");
+    }
 }

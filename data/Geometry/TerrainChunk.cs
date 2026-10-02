@@ -153,6 +153,8 @@ public static class TerrainChunk
             }
         }
 
+        UnwrapU(uvs, centreDir);
+
         if (!includeSkirt)
             return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, false), elevations, minElev, maxElev);
 
@@ -318,6 +320,23 @@ public static class TerrainChunk
             triangles[triIdx++] = a;
             triangles[triIdx++] = b;
             triangles[triIdx++] = c;
+        }
+    }
+
+    /// <summary>
+    /// Keep a chunk's U continuous: a chunk straddling longitude ±180° would otherwise have one row
+    /// of triangles interpolate U across the whole map. Each U is shifted by whole turns to within
+    /// half a turn of the chunk centre's U; sampling repeats in U, so the texel is unchanged.
+    /// </summary>
+    private static void UnwrapU((double U, double V)[] uvs, Vec3d centreDir)
+    {
+        var (_, centreLon) = LatLon(centreDir);
+        double centreU = EquirectMap.U(centreLon);
+        for (int k = 0; k < GridVertexCount; k++)
+        {
+            double u = uvs[k].U;
+            double shifted = u - Math.Round(u - centreU);
+            uvs[k] = (shifted, uvs[k].V);
         }
     }
 

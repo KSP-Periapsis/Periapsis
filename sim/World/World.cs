@@ -231,6 +231,11 @@ public sealed class World
             // (which left the Unity host without a CaptureFrame and a blank planet).
             if (entry.Vessel.UniversalTime > targetUt)
                 continue;
+            if (entry.LandedBodyFixed is Vec3 landed && TryLandedRails(entry.Vessel, landed, targetUt) is { } held)
+            {
+                _vessels[i] = entry with { Vessel = held };
+                continue;
+            }
             var advanced = RailsPropagator.Propagate(
                 entry.Vessel,
                 Bodies,
@@ -242,6 +247,48 @@ public sealed class World
         }
 
         UniversalTime = targetUt;
+    }
+
+    /// <summary>
+    /// Rails record for a vessel resting on its body at <paramref name="bodyFixed"/>: the inertial
+    /// state of that body-fixed point at <paramref name="universalTime"/>, carried round by the
+    /// body's rotation. Null when the body has no gravity or is unknown, so the caller falls back
+    /// to Kepler propagation.
+    /// </summary>
+    private RailsVessel? TryLandedRails(RailsVessel vessel, Vec3 bodyFixed, double universalTime)
+    {
+        BodyRecord? body = null;
+        foreach (var b in Bodies)
+        {
+            if (b.Id == vessel.DominantBodyId)
+            {
+                body = b;
+                break;
+            }
+        }
+        if (body is not { } rec || rec.Mu <= 0)
+            return null;
+        var position = Frames.BodyFixedFrame.ToInertial(bodyFixed, rec.RotationAngleAt(universalTime));
+        var velocity = Frames.BodyFixedFrame.SurfaceVelocity(position, rec.RotationPeriod);
+        var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, velocity),
+            epoch: universalTime, bodyRefId: vessel.DominantBodyId);
+        return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
+    }
+
+    /// <summary>
+    /// Hold vessel <paramref name="index"/> at a body-fixed point on its body's surface, or release
+    /// it (null) back to Kepler propagation. Used for pieces left on the ground by an impact, which
+    /// nothing else holds up (known-bugs, plan 062).
+    /// </summary>
+    public void SetLandedBodyFixed(int index, Vec3? bodyFixed)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        var updated = entry with { LandedBodyFixed = bodyFixed, Sit = bodyFixed is null ? entry.Sit : "LANDED" };
+        if (bodyFixed is Vec3 bf && TryLandedRails(entry.Vessel, bf, entry.Vessel.UniversalTime) is { } held)
+            updated = updated with { Vessel = held };
+        _vessels[index] = updated;
     }
 
     private void UpdateBodyPositions(double universalTime)
@@ -314,6 +361,22 @@ public sealed class World
         };
         foreach (var v in loaded)
             world._vessels.Add(v);
+        // A piece saved resting on the ground (plan 064) is held where its saved state puts it.
+        for (var i = 0; i < world._vessels.Count; i++)
+        {
+            var v = world._vessels[i];
+            if (!string.Equals(v.Sit, "LANDED", StringComparison.Ordinal))
+                continue;
+            var body = bodies.First(b => b.Id == v.Vessel.DominantBodyId);
+            if (body.Mu <= 0)
+                continue;
+            var position = v.Vessel.RelativeState(body.Mu).Position;
+            world._vessels[i] = v with
+            {
+                LandedBodyFixed = Frames.BodyFixedFrame.FromInertial(
+                    position, body.RotationAngleAt(v.Vessel.UniversalTime)),
+            };
+        }
         return world;
     }
 
@@ -1811,7 +1874,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates = null,
     IReadOnlyList<Vessel.ManoeuvreNode>? ManoeuvreNodes = null,
     int ManoeuvreSelectedIndex = -1,
-    double? Throttle = null);
+    double? Throttle = null,
+    Vec3? LandedBodyFixed = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

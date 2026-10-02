@@ -235,4 +235,63 @@ public class TerrainQuadtreeBalanceCostTests
         tree.Update(cam);
         Assert.InRange(tree.Leaves.Count, 1, 300);
     }
+
+    [Fact]
+    public void AllNeighbours_AreSymmetricAndAdjacent_AcrossFaceEdges()
+    {
+        const int level = 3;
+        int n = 1 << level;
+        int crossFace = 0;
+        for (int face = 0; face < 6; face++)
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            var key = new TerrainQuadtreeKey(face, level, x, y);
+            foreach (var nb in key.AllNeighbours())
+            {
+                Assert.Equal(level, nb.Level);
+                Assert.Contains(key, nb.AllNeighbours());
+                if (nb.Face != face)
+                    crossFace++;
+            }
+        }
+        // 12 edges × 8 cells × 2 sides.
+        Assert.Equal(12 * n * 2, crossFace);
+    }
+
+    [Fact]
+    public void Balance_HoldsAcrossCubeEdges()
+    {
+        // Camera low over the +X/+Y cube edge: both faces refine there, and must stay 2:1.
+        const double radius = 600_000;
+        var qt = new TerrainQuadtree(radius);
+        var edgeDir = new Vec3d(1, 1, 0.3).Normalized();
+        qt.Update(edgeDir * (radius + 2_000));
+
+        int crossChecked = 0;
+        foreach (var key in qt.Leaves)
+        {
+            foreach (var nb in key.AllNeighbours())
+            {
+                int nLevel = CoveringLevel(qt, nb);
+                if (nLevel < 0) continue; // finer than key; checked from the other side
+                if (nb.Face != key.Face) crossChecked++;
+                Assert.True(key.Level - nLevel <= 1,
+                    $"balance violated across {key} -> {nb}: levels {key.Level} vs {nLevel}");
+            }
+        }
+        Assert.True(crossChecked > 0);
+    }
+
+    private static int CoveringLevel(TerrainQuadtree qt, TerrainQuadtreeKey key)
+    {
+        for (var k = key; k.Level >= 0; k = k.Parent)
+        {
+            if (qt.IsLeaf(k))
+                return k.Level;
+            if (k.IsRoot)
+                break;
+        }
+        return -1;
+    }
 }

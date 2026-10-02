@@ -14,26 +14,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Pieces broken off by an impact are deleted, not kept — [verified, plan 062]
-
-Nothing holds a non-primary vessel on the surface: `WorldVessel.Sit` is bookkeeping only and non-primary vessels
-are on rails with no surface hold. In the Editor (roof drop, plan 062 Outcome) an engine that detached at impact
-ended 66 m below the roof it hit. Plan 062 therefore deletes every surviving piece other than the primary after
-`World.RemoveParts`, so a radial part knocked off a lander simply disappears. The same gap applies to staging
-debris dropped near the ground. Fix: a surface hold for non-primary vessels (landed situation, pinned body-fixed
-position), then keep impact pieces.
-
 ### Impact speed is taken when the CoM reaches the ground, not the lowest part — [verified, plan 062]
 
 Touchdown is still the CoM crossing the contact radius (the origin-at-contact contract noted at `PinToRadius`).
 The per-part cascade uses the spheres to decide *which* parts hit, but a craft falling freely gains speed over the
 last few metres between its lowest part touching and its CoM arriving: about 2 m for the starter stack, worth
 ≈ +1.8 m/s at 10 m/s. `PeriapsisHarness.DropTest` starts at the CoM and is not affected. Fix together with the
-`PinToRadius` burial: detect touchdown by the lowest sphere.
-
-### A destroyed craft is still drawn — [design gap, plan 062]
-
-A total impact sets `IsCrashed` and the wreck keeps every part on screen. Plan 062 Future Enhancement 1.
+`PinToRadius` burial: detect touchdown by the lowest sphere. **Planned: `065-lowest-part-touchdown.md`.**
 
 ### Space centre floats over the sea after the map-longitude fix — [interim, plan 059]
 
@@ -52,19 +39,10 @@ elevation-lat −74.6° instead of under the pad, and its high-resolution terrai
 convert through the sim's axis order (`CorpusFrame.ToBodyFixed`: (x, z, y)) before the dot product; add a test
 that the space-centre decal's coverage is 1 at the pad.
 
-### Quadtree terrain: cracks along the 12 cube edges — [verified in code, plan 058]
-
-`TerrainQuadtree.EnforceBalance` only balances same-face neighbours (`SameFaceNeighbours` returns null
-across a face edge), so two chunks either side of a cube edge can differ by any number of levels. Skirts
-hide small gaps; a large level difference along an edge can still show a crack. Fix: cross-face neighbour
-lookup (map (face, x, y) across the edge using the `FaceBasis` table) in both balance and a test.
-
-### Quadtree terrain: texture seam at longitude ±180° off the ramp — [verified in code, plan 058]
-
-`TerrainChunk.EquirectUv` wraps inside any chunk straddling the antimeridian, so one row of triangles
-interpolates U across the whole texture. Invisible under `TERRAIN_COLOR` (ramp reads `uv2` elevation),
-visible on bodies without the ramp or under Height Debug. Fix: unwrap U per chunk (shift by ±1 when a
-chunk's vertices span > 0.5).
+**Held back in plan 064:** the axis fix alone would switch on `SampleDecal`, which samples the decal
+map as a whole-planet equirect texture with an undecoded scale, so guessed relief would appear round the pad.
+Fix together with the decal's projection and height decode. **Planned: `066-launch-site-decal.md`**
+(also covers "Space centre floats over the sea").
 
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
@@ -264,6 +242,8 @@ survives.
 
 ### Chutes on non-primary vessels do not step — [verified, narrowed in 051]
 
+**Planned with staging debris on the ground: `067-surface-debris.md`.**
+
 Chute state now lives on the world vessel record, is split by part ownership on staging, survives
 vessel switches, and is saved (051). What remains: only the primary vessel's chutes advance, because
 only it gets aero, so a chute on a separated piece stays in whatever phase it had at separation. The
@@ -413,14 +393,6 @@ have them as templates. Check first:
 051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
 expecting that log.
 
-### `SpawnedOnPad` setter clears the resting radius on every set — [found 2026-09-27, plan 056 review]
-
-`sim/Presentation/DemoFreePlaySession.cs`, `SpawnedOnPad` setter: `if (!value)` has no braces, so
-only `_standingOnPadDeck = false` is conditional and `_restingSurfaceRadiusMetres = 0` runs on
-every assignment, including `true`. Indentation says both were meant to be conditional. Harmless on
-the paths seen so far (every `true` assignment is a fresh spawn or load), but a latent trap for a
-facility-rest craft. Fix with braces plus a test that setting `true` keeps the resting radius.
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
@@ -452,6 +424,42 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
 ---
 
 ## Resolved
+
+### ~~Pieces broken off by an impact are deleted, not kept — [verified, plan 062]~~ — [fixed, plan 064: debris held on the surface (`WorldVessel.LandedBodyFixed`)]
+
+Nothing holds a non-primary vessel on the surface: `WorldVessel.Sit` is bookkeeping only and non-primary vessels
+are on rails with no surface hold. In the Editor (roof drop, plan 062 Outcome) an engine that detached at impact
+ended 66 m below the roof it hit. Plan 062 therefore deletes every surviving piece other than the primary after
+`World.RemoveParts`, so a radial part knocked off a lander simply disappears. The same gap applies to staging
+debris dropped near the ground. Fix: a surface hold for non-primary vessels (landed situation, pinned body-fixed
+position), then keep impact pieces.
+
+### ~~A destroyed craft is still drawn — [design gap, plan 062]~~ — [fixed, plan 064: `PartVesselRenderer.HidePrimaryWreck` + prompt]
+
+A total impact sets `IsCrashed` and the wreck keeps every part on screen. Plan 062 Future Enhancement 1.
+
+### ~~Quadtree terrain: cracks along the 12 cube edges — [verified in code, plan 058]~~ — [fixed, plan 064: cross-face balance (`TerrainQuadtreeKey.AllNeighbours`)]
+
+`TerrainQuadtree.EnforceBalance` only balances same-face neighbours (`SameFaceNeighbours` returns null
+across a face edge), so two chunks either side of a cube edge can differ by any number of levels. Skirts
+hide small gaps; a large level difference along an edge can still show a crack. Fix: cross-face neighbour
+lookup (map (face, x, y) across the edge using the `FaceBasis` table) in both balance and a test.
+
+### ~~Quadtree terrain: texture seam at longitude ±180° off the ramp — [verified in code, plan 058]~~ — [fixed, plan 064: per-chunk U unwrap]
+
+`TerrainChunk.EquirectUv` wraps inside any chunk straddling the antimeridian, so one row of triangles
+interpolates U across the whole texture. Invisible under `TERRAIN_COLOR` (ramp reads `uv2` elevation),
+visible on bodies without the ramp or under Height Debug. Fix: unwrap U per chunk (shift by ±1 when a
+chunk's vertices span > 0.5).
+
+### ~~`SpawnedOnPad` setter clears the resting radius on every set — [found 2026-09-27, plan 056 review]~~ — [fixed, plan 064: braces]
+
+`sim/Presentation/DemoFreePlaySession.cs`, `SpawnedOnPad` setter: `if (!value)` has no braces, so
+only `_standingOnPadDeck = false` is conditional and `_restingSurfaceRadiusMetres = 0` runs on
+every assignment, including `true`. Indentation says both were meant to be conditional. Harmless on
+the paths seen so far (every `true` assignment is a fresh spawn or load), but a latent trap for a
+facility-rest craft. Fix with braces plus a test that setting `true` keeps the resting radius.
+
 
 ### ~~`World.DecouplerSplit` shares dry mass by part count instead of by mass~~ — [fixed, plan 062]
 
