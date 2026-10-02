@@ -569,11 +569,17 @@ public sealed class World
     /// each other component becomes a separate debris vessel.
     /// Returns the number of debris vessels created (0 if no cut was made).
     /// </summary>
+    /// <param name="dryMassByPartId">
+    /// Optional catalogue dry mass (kg) keyed by part instance id. When provided, each piece's
+    /// dry mass is the sum of its parts' catalogue values (plan 062). When absent, the old
+    /// part-count share remains as the fallback.
+    /// </param>
     public int DecouplerSplit(
         int vesselIndex,
         IEnumerable<string> decouplerInstanceIds,
         double separationDistance = 0.0,
-        IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null)
+        IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null,
+        IReadOnlyDictionary<string, double>? dryMassByPartId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -807,19 +813,48 @@ public sealed class World
                 }
             }
 
-            // Split dry mass proportionally by part count
-            var totalParts = parts.Count;
-            var primaryDryMass = parent.Inventory.DryMassKg * primaryIndices.Count / totalParts;
-            if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
+            // Split dry mass: by catalogue when available (plan 062), else by part count.
+            double primaryDryMass;
+            if (dryMassByPartId is { Count: > 0 })
+            {
+                primaryDryMass = 0;
+                foreach (var idx in primaryIndices)
+                {
+                    var pid = parts[idx].PartInstanceId;
+                    if (dryMassByPartId.TryGetValue(pid, out var dm))
+                        primaryDryMass += dm;
+                }
+                if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
+            }
+            else
+            {
+                var totalParts = parts.Count;
+                primaryDryMass = parent.Inventory.DryMassKg * primaryIndices.Count / totalParts;
+                if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
+            }
 
             primaryInv = new ResourceInventory(primaryDryMass, primaryTanks, parent.Inventory.CurrentStage);
 
             for (var d = 0; d < debrisTanks.Length; d++)
             {
-                var debrisDryMass = parent.Inventory.DryMassKg * newVessels[d + 1].Indices.Count / totalParts;
-                if (debrisDryMass <= 0) debrisDryMass = 0.001;
-                if (debrisTanks[d].Count > 0)
-                    debrisInvs[d] = new ResourceInventory(debrisDryMass, debrisTanks[d], parent.Inventory.CurrentStage);
+                double debrisDryMass;
+                if (dryMassByPartId is { Count: > 0 })
+                {
+                    debrisDryMass = 0;
+                    foreach (var idx in newVessels[d + 1].Indices)
+                    {
+                        var pid = parts[idx].PartInstanceId;
+                        if (dryMassByPartId.TryGetValue(pid, out var dm))
+                            debrisDryMass += dm;
+                    }
+                    if (debrisDryMass <= 0) debrisDryMass = 0.001;
+                }
+                else
+                {
+                    debrisDryMass = parent.Inventory.DryMassKg * newVessels[d + 1].Indices.Count / parts.Count;
+                    if (debrisDryMass <= 0) debrisDryMass = 0.001;
+                }
+                debrisInvs[d] = new ResourceInventory(debrisDryMass, debrisTanks[d], parent.Inventory.CurrentStage);
             }
         }
 
@@ -915,6 +950,408 @@ public sealed class World
             var name = (vessel.Name ?? "Vessel") + "-debris";
             var rails = new RailsVessel(vessel.DominantBodyId, el, UniversalTime, name);
             var names = indices.Select(idx => parts[idx].PartName).ToList();
+
+            _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
+                attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
+                ParachuteStates: debrisParachuteStates[i - 1]));
+            debrisCount++;
+        }
+
+        return debrisCount;
+    }
+
+    /// <summary>
+    /// Remove a set of parts from a vessel and split what remains into connected pieces (plan 062 §C).
+    /// Destroyed parts are dropped entirely — their children become orphans that start new components.
+    /// The primary piece is the root's surviving component, or (if the root was destroyed) the heaviest
+    /// surviving component by catalogue dry mass.
+    /// Returns the number of debris pieces created (0 if nothing was removed or nothing survived).
+    /// </summary>
+    /// <param name="partIdsToRemove">Part instance ids to destroy and remove.</param>
+    /// <param name="dryMassByPartId">
+    /// Catalogue dry mass (kg) keyed by part instance id. Used to pick the primary piece when the
+    /// root is destroyed, and to set each piece's dry mass. Falls back to part-count share when absent.
+    /// </param>
+    public int RemoveParts(
+        int vesselIndex,
+        IEnumerable<string> partIdsToRemove,
+        IReadOnlyDictionary<string, double>? dryMassByPartId = null)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return 0;
+        if (partIdsToRemove is null)
+            return 0;
+
+        var removeSet = new HashSet<string>(partIdsToRemove, StringComparer.Ordinal);
+        if (removeSet.Count == 0)
+            return 0;
+
+        var parent = _vessels[vesselIndex];
+        var parts = parent.AssemblyParts;
+        if (parts is null || parts.Count == 0)
+            return 0;
+
+        // If all parts are destroyed, clear the vessel's parts and inventory but keep the
+        // vessel record so indices do not shift (plan 062 review finding).
+        if (removeSet.Count >= parts.Count)
+        {
+            var emptyParts = Array.Empty<CraftAssemblyPart>();
+            var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
+            _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails);
+            return 0;
+        }
+
+        // Build children map, excluding removed parts.
+        var survivingParts = new List<CraftAssemblyPart>();
+        var idToNewIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!removeSet.Contains(parts[i].PartInstanceId))
+            {
+                idToNewIndex[parts[i].PartInstanceId] = survivingParts.Count;
+                survivingParts.Add(parts[i]);
+            }
+        }
+
+        if (survivingParts.Count == 0)
+        {
+            var emptyParts = Array.Empty<CraftAssemblyPart>();
+            var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
+            _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails);
+            return 0;
+        }
+
+        // Build children map for surviving parts.
+        var children = new Dictionary<int, List<int>>();
+        var rootIndex = -1;
+        for (var i = 0; i < survivingParts.Count; i++)
+        {
+            var parentId = survivingParts[i].ParentInstanceId;
+            if (string.IsNullOrEmpty(parentId) || !idToNewIndex.TryGetValue(parentId, out var pi))
+            {
+                // This part has no surviving parent — it becomes a root.
+                // The first such part is the primary root.
+                if (rootIndex < 0)
+                    rootIndex = i;
+                // Don't add to any parent's children list.
+                continue;
+            }
+            if (!children.TryGetValue(pi, out var list))
+            {
+                list = new List<int>();
+                children[pi] = list;
+            }
+            list.Add(i);
+        }
+
+        // If no root was found (all parts had surviving parents), use index 0.
+        if (rootIndex < 0)
+            rootIndex = 0;
+
+        // Find connected components via BFS from each root.
+        var visited = new bool[survivingParts.Count];
+        var components = new List<List<int>>();
+
+        void Bfs(int start, List<int> component)
+        {
+            var queue = new Queue<int>();
+            queue.Enqueue(start);
+            visited[start] = true;
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                component.Add(node);
+                if (children.TryGetValue(node, out var kids))
+                {
+                    foreach (var child in kids)
+                    {
+                        if (!visited[child])
+                        {
+                            visited[child] = true;
+                            queue.Enqueue(child);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Root component first.
+        var rootComponent = new List<int>();
+        Bfs(rootIndex, rootComponent);
+        components.Add(rootComponent);
+
+        // Then any remaining components (orphans whose parent was destroyed).
+        for (var i = 0; i < survivingParts.Count; i++)
+        {
+            if (!visited[i])
+            {
+                var component = new List<int>();
+                Bfs(i, component);
+                components.Add(component);
+            }
+        }
+
+        if (components.Count == 0)
+            return 0;
+
+        // Determine primary piece: root's component, or heaviest by catalogue dry mass.
+        var rootSurvived = !removeSet.Contains(parts[0].PartInstanceId);
+        int primaryComponentIndex;
+        if (rootSurvived)
+        {
+            primaryComponentIndex = 0;
+        }
+        else
+        {
+            // Pick the heaviest component by catalogue dry mass.
+            primaryComponentIndex = 0;
+            var maxMass = -1.0;
+            for (var c = 0; c < components.Count; c++)
+            {
+                var mass = 0.0;
+                foreach (var idx in components[c])
+                {
+                    var pid = survivingParts[idx].PartInstanceId;
+                    if (dryMassByPartId is not null && dryMassByPartId.TryGetValue(pid, out var dm))
+                        mass += dm;
+                    else
+                        mass += survivingParts[idx].MassKg ?? 0;
+                }
+                if (mass > maxMass || (System.Math.Abs(mass - maxMass) < 1e-9 && c < primaryComponentIndex))
+                {
+                    maxMass = mass;
+                    primaryComponentIndex = c;
+                }
+            }
+        }
+
+        // Compute new states for all components (same logic as DecouplerSplit).
+        var vessel = AlignToUt(parent.Vessel, UniversalTime);
+        var mu = FindMu(vessel.DominantBodyId);
+        var stateA = vessel.RelativeState(mu);
+        var attitude = parent.Attitude ?? Quat.Identity;
+
+        var newVessels = new List<(List<int> Indices, StateVector State, IReadOnlyList<CraftAssemblyPart> Parts)>();
+        foreach (var component in components)
+        {
+            var compParts = new List<CraftAssemblyPart>(component.Count);
+            foreach (var idx in component)
+                compParts.Add(survivingParts[idx]);
+
+            var compCom = ComputeComLocal(compParts);
+            var parentCom = ComputeComLocal(parts);
+            var offsetAssembly = compCom - parentCom;
+            var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
+            var offsetInertial = attitude.Rotate(offsetBody);
+            var pos = stateA.Position + offsetInertial;
+            var state = new StateVector(pos, stateA.Velocity);
+
+            newVessels.Add((component, state, compParts));
+        }
+
+        // Reorder so primary is first.
+        if (primaryComponentIndex != 0)
+        {
+            var temp = newVessels[0];
+            newVessels[0] = newVessels[primaryComponentIndex];
+            newVessels[primaryComponentIndex] = temp;
+        }
+
+        // Update primary vessel.
+        var (primaryIndices, primaryState, primaryParts) = newVessels[0];
+        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, UniversalTime, vessel.Name);
+        var primaryNames = primaryIndices.Select(i => survivingParts[i].PartName).ToList();
+
+        // Split inventory: tanks owned by destroyed parts are dropped.
+        var primaryInv = parent.Inventory;
+        var debrisInvs = new ResourceInventory[newVessels.Count - 1];
+        if (parent.Inventory is not null)
+        {
+            var primaryPartIds = new HashSet<string>(primaryIndices.Select(i => survivingParts[i].PartInstanceId), StringComparer.Ordinal);
+            var debrisPartIds = new HashSet<string>[newVessels.Count - 1];
+            for (var i = 1; i < newVessels.Count; i++)
+                debrisPartIds[i - 1] = new HashSet<string>(newVessels[i].Indices.Select(idx => survivingParts[idx].PartInstanceId), StringComparer.Ordinal);
+
+            var primaryTanks = new List<ResourceTank>();
+            var debrisTanks = new List<ResourceTank>[newVessels.Count - 1];
+            for (var i = 0; i < debrisTanks.Length; i++)
+                debrisTanks[i] = new List<ResourceTank>();
+
+            foreach (var tank in parent.Inventory.Tanks)
+            {
+                var owner = tank.OwnerPartInstanceId;
+                // Drop tanks owned by destroyed parts.
+                if (owner is not null && removeSet.Contains(owner))
+                    continue;
+
+                if (owner is not null && primaryPartIds.Contains(owner))
+                {
+                    primaryTanks.Add(tank);
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < debrisPartIds.Length; d++)
+                    {
+                        if (owner is not null && debrisPartIds[d].Contains(owner))
+                        {
+                            debrisTanks[d].Add(tank);
+                            assigned = true;
+                            break;
+                        }
+                    }
+                    if (!assigned)
+                        primaryTanks.Add(tank);
+                }
+            }
+
+            // Dry mass by catalogue or part-count fallback.
+            double primaryDryMass;
+            if (dryMassByPartId is { Count: > 0 })
+            {
+                primaryDryMass = 0;
+                foreach (var idx in primaryIndices)
+                {
+                    var pid = survivingParts[idx].PartInstanceId;
+                    if (dryMassByPartId.TryGetValue(pid, out var dm))
+                        primaryDryMass += dm;
+                }
+                if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
+            }
+            else
+            {
+                primaryDryMass = parent.Inventory.DryMassKg * primaryIndices.Count / survivingParts.Count;
+                if (primaryDryMass <= 0) primaryDryMass = parent.Inventory.DryMassKg;
+            }
+
+            primaryInv = new ResourceInventory(primaryDryMass, primaryTanks, parent.Inventory.CurrentStage);
+
+            for (var d = 0; d < debrisTanks.Length; d++)
+            {
+                double debrisDryMass;
+                if (dryMassByPartId is { Count: > 0 })
+                {
+                    debrisDryMass = 0;
+                    foreach (var idx in newVessels[d + 1].Indices)
+                    {
+                        var pid = survivingParts[idx].PartInstanceId;
+                        if (dryMassByPartId.TryGetValue(pid, out var dm))
+                            debrisDryMass += dm;
+                    }
+                    if (debrisDryMass <= 0) debrisDryMass = 0.001;
+                }
+                else
+                {
+                    debrisDryMass = parent.Inventory.DryMassKg * newVessels[d + 1].Indices.Count / survivingParts.Count;
+                    if (debrisDryMass <= 0) debrisDryMass = 0.001;
+                }
+                debrisInvs[d] = new ResourceInventory(debrisDryMass, debrisTanks[d], parent.Inventory.CurrentStage);
+            }
+        }
+
+        // Partition activated part ids.
+        HashSet<string>? primaryActivated = null;
+        var debrisActivated = new HashSet<string>?[newVessels.Count - 1];
+        if (parent.ActivatedPartIds is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => survivingParts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryActivatedSet = new HashSet<string>(StringComparer.Ordinal);
+            var debrisActivatedSets = new HashSet<string>[newVessels.Count - 1];
+            for (var i = 0; i < debrisActivatedSets.Length; i++)
+                debrisActivatedSets[i] = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var id in parent.ActivatedPartIds)
+            {
+                // Skip activated ids for destroyed parts.
+                if (removeSet.Contains(id))
+                    continue;
+
+                if (primaryPartIdSet.Contains(id))
+                    primaryActivatedSet.Add(id);
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => survivingParts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                debrisActivatedSets[d].Add(id);
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryActivated = primaryActivatedSet.Count > 0 ? primaryActivatedSet : null;
+            for (var i = 0; i < debrisActivatedSets.Length; i++)
+                debrisActivated[i] = debrisActivatedSets[i].Count > 0 ? debrisActivatedSets[i] : null;
+        }
+
+        // Partition parachute states.
+        var primaryParachuteStates = (Dictionary<string, Craft.ParachuteState>?)null;
+        var debrisParachuteStates = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
+        if (parent.ParachuteStates is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => survivingParts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryChuteDict = new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
+            var debrisChuteDict = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
+
+            foreach (var id in parent.ParachuteStates.Keys)
+            {
+                // Skip parachute states for destroyed parts.
+                if (removeSet.Contains(id))
+                    continue;
+
+                if (primaryPartIdSet.Contains(id))
+                {
+                    primaryChuteDict[id] = parent.ParachuteStates[id];
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => survivingParts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                (debrisChuteDict[d] ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[id] = parent.ParachuteStates[id];
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryParachuteStates = primaryChuteDict.Count > 0 ? primaryChuteDict : null;
+            debrisParachuteStates = debrisChuteDict;
+        }
+
+        _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
+            parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
+            ParachuteStates: primaryParachuteStates);
+
+        // Create debris vessels.
+        var debrisCount = 0;
+        for (var i = 1; i < newVessels.Count; i++)
+        {
+            var (indices, state, compParts) = newVessels[i];
+            var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+            var name = (vessel.Name ?? "Vessel") + "-debris";
+            var rails = new RailsVessel(vessel.DominantBodyId, el, UniversalTime, name);
+            var names = indices.Select(idx => survivingParts[idx].PartName).ToList();
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],

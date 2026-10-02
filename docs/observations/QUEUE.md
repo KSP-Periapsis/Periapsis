@@ -201,6 +201,7 @@ These are written so they can be run without further design. Each id maps to `01
 | Q-09-aero-mult | Effective force vs `Physics.cfg` multipliers on a simple shape | P1 | numerical set |
 | Q-09-soi | SOI transition hysteresis / exact boundary | P1 | moon flyby |
 | Q-09-warp | Rails ↔ physics handoff triggers | P1 | |
+| Q-09-crashTolerance | Does `crashTolerance` mean impact speed in m/s a part survives? | P1 | Plan 062 reads the key as [P]; drop a pod at measured speeds either side of its value (14 m/s) and record which parts break |
 
 ### Numerical acceptance set (plan §6)
 

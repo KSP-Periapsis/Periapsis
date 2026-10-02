@@ -35,6 +35,9 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.ListFacilities()` | Facilities built under the site, with collider counts |
 | `PeriapsisHarness.PlaceOverFacility(name, h)` | Drop the craft onto a roof from `h` metres |
 | `PeriapsisHarness.PlaceBesideFacility(name, d)` | Park it `d` metres off a facility's centre |
+| `PeriapsisHarness.DropTest(h, v, lateral)` | Drop onto terrain `lateral` m off the pad, CoM `h` m up, `v` m/s down (plan 062) |
+| `PeriapsisHarness.DescribeImpact()` | Vessels, parts, dry mass, spheres along local up, and the last impact |
+| `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:
 
@@ -44,6 +47,10 @@ Two properties worth knowing:
 - **`Launch` returns before the craft exists**, because it reloads the scene. Poll `IsFlightReady()`
   or just read `Describe()`, which says the session is null rather than reporting numbers from a
   craft that is not there yet.
+- **Step a drop test in the same MCP call.** `DropTest` then `StepSim(100, 0.005)` in one `RunCommand`
+  gives the requested impact speed to ±0.05 m/s. Letting real Editor frames run instead adds 1–3 m/s of
+  gravity before touchdown, worst right after a scene load. Facility (roof) contacts need real frames,
+  because the Unity probe produces them; read the measured speed from `DescribeImpact()` there.
 
 `Describe()` reports mode, requested site, UT, vessel count, landed/crashed, `restingOnPad`,
 `aftClearance`, facility-collision readiness, the resting surface, contact radius, vessel radius and

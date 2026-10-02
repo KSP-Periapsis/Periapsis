@@ -81,6 +81,14 @@ namespace Periapsis.UnityIntegration
                 GUILayout.Label(session.IsRestingOnPad ? "landed (pad)" : "landed");
             if (TryFocusedSpaceAltitude(session, cam, out var spaceAlt) && aslM >= spaceAlt)
                 GUILayout.Label("reached space");
+            // Plan 062: last impact summary.
+            if (session.LastImpact is { } impact)
+            {
+                GUILayout.Label(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "impact {0:F1} m/s: {1}",
+                    impact.Speed, impact.FormattedMessage));
+            }
             if (!string.IsNullOrEmpty(TerrainPatchLine))
                 GUILayout.Label(TerrainPatchLine);
             AppendControlAuthorityLines(session, frame);

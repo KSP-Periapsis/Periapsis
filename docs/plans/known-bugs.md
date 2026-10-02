@@ -14,14 +14,35 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### `World.DecouplerSplit` shares dry mass by part count instead of by mass — [verified, plan 061]
+### ~~`World.DecouplerSplit` shares dry mass by part count instead of by mass~~ — [fixed, plan 062]
 
-When a decoupler fires, `World.DecouplerSplit` divides the vessel's `DryMassKg` between the two halves
-by counting parts, not by summing the parts' masses (`CraftAssemblyPart.MassKg` is spawn-time WET mass; the
-catalogue gives dry mass). A heavy upper stage with
-few parts gets too little dry mass; a light lower stage with many parts gets too much. The flight HUD's
-per-stage Δv uses catalogue dry mass plus live propellant, so the HUD is right even when the physics mass
-split is wrong. Fix: split by summing each half's catalogue dry masses instead of by count.
+~~When a decoupler fires, `World.DecouplerSplit` divides the vessel's `DryMassKg` between the two halves
+by counting parts, not by summing the parts' masses.~~ Fixed by plan 062: both `DecouplerSplit` and the
+new `RemoveParts` accept an optional `dryMassByPartId` lookup (catalogue dry mass keyed by part instance
+id). When provided, each piece's dry mass is the sum of its parts' catalogue values. The session builds
+the lookup from `_partCatalogueByName` and passes it to both operations. The old part-count share remains
+as the fallback when the lookup is absent (tests, placeholder craft).
+
+### Pieces broken off by an impact are deleted, not kept — [verified, plan 062]
+
+Nothing holds a non-primary vessel on the surface: `WorldVessel.Sit` is bookkeeping only and non-primary vessels
+are on rails with no surface hold. In the Editor (roof drop, plan 062 Outcome) an engine that detached at impact
+ended 66 m below the roof it hit. Plan 062 therefore deletes every surviving piece other than the primary after
+`World.RemoveParts`, so a radial part knocked off a lander simply disappears. The same gap applies to staging
+debris dropped near the ground. Fix: a surface hold for non-primary vessels (landed situation, pinned body-fixed
+position), then keep impact pieces.
+
+### Impact speed is taken when the CoM reaches the ground, not the lowest part — [verified, plan 062]
+
+Touchdown is still the CoM crossing the contact radius (the origin-at-contact contract noted at `PinToRadius`).
+The per-part cascade uses the spheres to decide *which* parts hit, but a craft falling freely gains speed over the
+last few metres between its lowest part touching and its CoM arriving: about 2 m for the starter stack, worth
+≈ +1.8 m/s at 10 m/s. `PeriapsisHarness.DropTest` starts at the CoM and is not affected. Fix together with the
+`PinToRadius` burial: detect touchdown by the lowest sphere.
+
+### A destroyed craft is still drawn — [design gap, plan 062]
+
+A total impact sets `IsCrashed` and the wreck keeps every part on screen. Plan 062 Future Enhancement 1.
 
 ### ~~Failed resume or missing craft loads a placeholder instead of an error~~ — [fixed, plan 060]
 

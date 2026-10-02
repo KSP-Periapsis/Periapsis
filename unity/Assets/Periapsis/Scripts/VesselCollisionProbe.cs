@@ -178,7 +178,8 @@ namespace Periapsis.UnityIntegration
                     contacts.Add(new ObstacleContact(
                         PointBodyFixed: contactPointBodyFixed,
                         NormalBodyFixed: contactNormalBodyFixed,
-                        OverlapDepth: pushBack));
+                        OverlapDepth: pushBack,
+                        PartInstanceId: sphere.PartInstanceId));
 
                     if (logThisFrame)
                         Debug.Log($"[Periapsis] Probe: swept hit on '{hit.collider.name}' " +

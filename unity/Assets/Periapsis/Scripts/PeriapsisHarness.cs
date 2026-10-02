@@ -106,11 +106,10 @@ namespace Periapsis.UnityIntegration
             Debug.Log($"[Periapsis.Harness] Launching {resolved} to {launchSite}");
             WorldState.SelectedCraftPath = resolved;
             EditorLaunchHandoff.RequestLaunch(resolved, launchSite);
-            // Only reload the scene if we are not already in the WorldScene (avoids
-            // SceneManager.LoadScene failures from editor RunCommand context in play mode).
-            var activeScene = SceneManager.GetActiveScene();
-            if (activeScene.name != "WorldScene")
-                SceneManager.LoadScene("WorldScene");
+            // Always (re)load the world scene: the session reads the launch handoff only when it is
+            // built, so launching from flight without a reload keeps the old craft. Reloading from an
+            // MCP RunCommand in play mode works (plan 062 drop tests did it for every row).
+            SceneManager.LoadScene("WorldScene");
             return true;
         }
 
@@ -170,6 +169,60 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static bool PlaceBesideFacility(string facilityName, float lateralMetres = 0f)
             => PlaceRelativeToFacility(facilityName, heightMetres: null, lateralMetres: lateralMetres);
+
+        /// <summary>
+        /// Plan 062 drop test. Moves the active craft <paramref name="lateralMetres"/> off the pad
+        /// (so it lands on terrain, not the deck), with its CoM <paramref name="heightMetres"/> above
+        /// the contact radius there, moving straight down at <paramref name="downwardSpeedMetresPerSecond"/>
+        /// relative to the surface. Attitude and angular velocity are left as they are, so launch on the
+        /// pad first for an upright craft with zero spin. Keep the height small: gravity adds speed on
+        /// the way down. Read the result with <see cref="Describe"/> (the <c>last impact</c> line).
+        /// </summary>
+        public static bool DropTest(float heightMetres = 0.2f, float downwardSpeedMetresPerSecond = 10f,
+            float lateralMetres = 300f)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+            {
+                Debug.LogError("[Periapsis.Harness] DropTest: no session.");
+                return false;
+            }
+            var session = host.Session;
+            if (!session.TryPrimaryPhys(out var phys, out var body))
+            {
+                Debug.LogError("[Periapsis.Harness] DropTest: no primary physics.");
+                return false;
+            }
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var pad = session.PadBodyFixedPosition;
+            var up = pad.Normalized;
+            var seed = System.Math.Abs(up.X) < 0.9 ? new Sim.Math.Vec3(1, 0, 0) : new Sim.Math.Vec3(0, 1, 0);
+            var tangent = (seed - up * Sim.Math.Vec3.Dot(seed, up)).Normalized;
+            var siteUp = (pad + tangent * lateralMetres).Normalized;
+
+            // First placement well above the site, only to read the contact radius under it.
+            Sim.Physics.PhysicsState At(double radius)
+            {
+                var posInertial = Sim.Frames.BodyFixedFrame.ToInertial(siteUp * radius, theta);
+                var upInertial = posInertial.Normalized;
+                var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(posInertial, body.RotationPeriod);
+                return new Sim.Physics.PhysicsState(phys.DominantBodyId, posInertial,
+                    surfaceVel - upInertial * downwardSpeedMetresPerSecond, phys.UniversalTime, phys.Mass);
+            }
+
+            session.SetPrimaryPhysics(At(pad.Magnitude + 200.0));
+            if (!session.TryGetPrimaryContactRadius(out var contact))
+            {
+                Debug.LogError("[Periapsis.Harness] DropTest: no contact radius at the drop site.");
+                return false;
+            }
+            session.SetPrimaryPhysics(At(contact + heightMetres));
+
+            Debug.Log($"[Periapsis.Harness] Drop test: {lateralMetres:F0} m off the pad, CoM {heightMetres:F2} m " +
+                      $"above contact radius {contact:F1} m, {downwardSpeedMetresPerSecond:F1} m/s down");
+            return true;
+        }
 
         private static bool PlaceRelativeToFacility(string facilityName, float? heightMetres, float lateralMetres)
         {
@@ -324,6 +377,78 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>Plan 062: the F5 quicksave path, into the active game.</summary>
+        public static bool Quicksave()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null) return false;
+            host.HandleQuicksave();
+            return true;
+        }
+
+        /// <summary>Plan 062: the F9 quickload path. Reloads the world scene, so poll <see cref="IsFlightReady"/>.</summary>
+        public static bool Quickload()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null) return false;
+            host.HandleQuickload();
+            return true;
+        }
+
+        /// <summary>
+        /// Plan 062: the state a drop test reads back. Every vessel's parts, situation, dry mass and
+        /// height above the drop site's contact radius; the primary's collision spheres resolved along
+        /// local up (lowest point first); and the last impact record.
+        /// </summary>
+        public static string DescribeImpact()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            var sb = new StringBuilder();
+            sb.AppendLine($"landed / crashed: {session.IsLanded} / {session.IsCrashed}   " +
+                          $"primary mass {session.PrimaryInventory?.TotalMassKg ?? 0:F1} kg, " +
+                          $"dry {session.PrimaryInventory?.DryMassKg ?? 0:F1} kg");
+
+            if (!session.TryPrimaryPhys(out var phys, out var body))
+                return sb.Append("no primary physics").ToString();
+            session.TryGetPrimaryContactRadius(out var contact);
+            var up = phys.Position.Normalized;
+            var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            sb.AppendLine($"primary CoM {phys.Position.Magnitude - contact:F2} m above contact, " +
+                          $"vertical speed {Sim.Math.Vec3.Dot(phys.Velocity - surfaceVel, up):F2} m/s");
+
+            var vessels = session.World.Vessels;
+            for (var i = 0; i < vessels.Count; i++)
+            {
+                var v = vessels[i];
+                var names = v.AssemblyParts == null
+                    ? "-"
+                    : string.Join(", ", v.AssemblyParts.Select(p => p.PartName));
+                var r = v.Vessel.RelativeState(body.Mu).Position.Magnitude;
+                sb.AppendLine($"  vessel {i}: sit={v.Sit ?? "-"} dry={v.Inventory?.DryMassKg ?? 0:F1} kg " +
+                              $"r-contact={r - contact:F2} m  [{names}]");
+            }
+
+            var attitude = session.EffectiveAttitude;
+            foreach (var s in session.GetVesselCollisionSpheres()
+                         .Select(s => (s, h: Sim.Math.Vec3.Dot(attitude.Rotate(
+                             Sim.Craft.CraftAssembly.AssemblyToBodyPosition(s.CentreBodyMetres)), up) - s.RadiusMetres))
+                         .OrderBy(t => t.h))
+                sb.AppendLine($"  sphere {s.s.PartInstanceId}: lowest point {s.h:F2} m from CoM, r={s.s.RadiusMetres:F2}");
+
+            if (session.LastImpact is { } impact)
+            {
+                sb.AppendLine($"last impact UT {impact.Time:F2}: {impact.Speed:F2} m/s, {impact.FormattedMessage}");
+                foreach (var d in impact.Destroyed)
+                    sb.AppendLine($"  destroyed {d.PartInstanceId}: {d.ClosingSpeed:F2} m/s > {d.Tolerance:F1}");
+            }
+            else
+                sb.AppendLine("last impact: none");
+            return sb.ToString();
+        }
+
         public static string Describe()
         {
             var sb = new StringBuilder();
@@ -350,6 +475,14 @@ namespace Periapsis.UnityIntegration
             sb.AppendLine($"UT              : {session.UniversalTime:F2}");
             sb.AppendLine($"vessels         : {session.VesselCount}");
             sb.AppendLine($"landed / crashed: {session.IsLanded} / {session.IsCrashed}");
+            // Plan 062: last impact summary.
+            if (session.LastImpact is { } impact)
+            {
+                sb.AppendLine(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "last impact   : {0:F1} m/s at UT {1:F2}: {2}",
+                    impact.Speed, impact.Time, impact.FormattedMessage));
+            }
             // restingOnPad first: it is the one that actually distinguishes pad from runway.
             sb.AppendLine($"restingOnPad    : {session.IsRestingOnPad}   " +
                           $"(spawnedOnPad flag is true for runway launches too — do not read it as the site)");

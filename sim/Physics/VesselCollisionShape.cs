@@ -31,7 +31,11 @@ public enum VesselCollisionShapeLevel
 /// </summary>
 /// <param name="CentreBodyMetres">Sphere centre in vessel-body frame (metres), relative to CoM.</param>
 /// <param name="RadiusMetres">Sphere radius in metres.</param>
-public readonly record struct CollisionSphere(Vec3 CentreBodyMetres, double RadiusMetres);
+/// <param name="PartInstanceId">
+/// Part instance id this sphere belongs to (plan 062). Null for the bounding-sphere level,
+/// which has no per-part mapping.
+/// </param>
+public readonly record struct CollisionSphere(Vec3 CentreBodyMetres, double RadiusMetres, string? PartInstanceId = null);
 
 /// <summary>
 /// Derives the vessel's collision sphere list via plan 042 Decision 3's precedence chain:
@@ -85,7 +89,7 @@ public static class VesselCollisionShape
                 {
                     var centre = bounds.Centre - com;
                     var radius = bounds.HalfExtents.Magnitude;
-                    spheres.Add(new CollisionSphere(centre, radius));
+                    spheres.Add(new CollisionSphere(centre, radius, part.PartInstanceId));
                 }
             }
             if (spheres.Count > 0)
@@ -102,7 +106,7 @@ public static class VesselCollisionShape
                 {
                     var centre = bounds.Centre - com;
                     var radius = bounds.HalfExtents.Magnitude;
-                    spheres.Add(new CollisionSphere(centre, radius));
+                    spheres.Add(new CollisionSphere(centre, radius, part.PartInstanceId));
                 }
             }
             if (spheres.Count > 0)
@@ -135,7 +139,7 @@ public static class VesselCollisionShape
                     continue;
 
                 var offset = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-                spheres.Add(new CollisionSphere(p.LocalPose.Position + offset - com, radius));
+                spheres.Add(new CollisionSphere(p.LocalPose.Position + offset - com, radius, p.PartInstanceId));
             }
             if (spheres.Count > 0)
                 return (spheres, VesselCollisionShapeLevel.PartExtents);

@@ -29,10 +29,15 @@ public enum ObstacleContactOutcome
 /// Penetration depth in metres — how far the vessel sphere centre is inside the obstacle
 /// surface along the normal. Always non-negative when a contact is reported.
 /// </param>
+/// <param name="PartInstanceId">
+/// Part instance id of the vessel sphere that produced this contact (plan 062). Null when
+/// the contact came from the bounding-sphere level or the probe did not report a part.
+/// </param>
 public readonly record struct ObstacleContact(
     Vec3 PointBodyFixed,
     Vec3 NormalBodyFixed,
-    double OverlapDepth);
+    double OverlapDepth,
+    string? PartInstanceId = null);
 
 /// <summary>
 /// Pure response maths for vessel-obstacle contact (plan 042 Block 2).

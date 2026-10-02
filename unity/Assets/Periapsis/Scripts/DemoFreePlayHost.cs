@@ -88,6 +88,7 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>The facility contact probe, driven explicitly after each Session.Step (042b).</summary>
         private VesselCollisionProbe _collisionProbe;
+        private double _lastImpactShownTime;
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -158,6 +159,34 @@ namespace Periapsis.UnityIntegration
         public string CraftPath => craftPath;
 
         public DemoFreePlaySession Session { get; private set; }
+
+        private static Periapsis.Data.Localization.LocalizationDictionary _partLocalization;
+        private static string _partLocalizationRoot;
+
+        /// <summary>
+        /// The install's stock dictionary (GameData/Squad/Localization/dictionary.cfg), loaded once per
+        /// install root. Null when missing or unreadable; titles then fall back to the part name.
+        /// </summary>
+        private static Periapsis.Data.Localization.LocalizationDictionary LoadPartLocalization(string installRoot)
+        {
+            if (string.IsNullOrEmpty(installRoot))
+                return null;
+            if (_partLocalizationRoot == installRoot)
+                return _partLocalization;
+            _partLocalizationRoot = installRoot;
+            _partLocalization = null;
+            var path = System.IO.Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
+            try
+            {
+                if (System.IO.File.Exists(path))
+                    _partLocalization = Periapsis.Data.Localization.LocalizationDictionary.Load(System.IO.File.ReadAllText(path));
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Periapsis] Part localization not loaded from {path}: {ex.Message}");
+            }
+            return _partLocalization;
+        }
         public RenderFrameSnapshot LastFrame { get; private set; }
 
         /// <summary>Stock body catalogue, built from install when available.</summary>
@@ -409,6 +438,9 @@ namespace Periapsis.UnityIntegration
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
+
+            // Plan 062: part titles in the impact message are localization keys in stock content.
+            Session.Localization = LoadPartLocalization(contentService.Roots.InstallRoot);
 
             // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
             var dragCubeLabelReport = Session.DragCubeLabelReport;
@@ -930,6 +962,18 @@ namespace Periapsis.UnityIntegration
             // correction.
             if (_collisionProbe != null && !SettingsUI.IsPaused)
                 _collisionProbe.MeasureAndReport();
+
+            // Plan 062: show a FlightMessage when an impact destroys parts.
+            if (Session.LastImpact is { } impact && impact.Time > _lastImpactShownTime
+                && impact.Destroyed.Count > 0)
+            {
+                _lastImpactShownTime = impact.Time;
+                var msg = string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "Impact {0:F1} m/s: {1}",
+                    impact.Speed, impact.FormattedMessage);
+                FlightMessage.Show(msg);
+            }
 
             var stepDt = Session.UniversalTime - prevUt;
 
@@ -2178,7 +2222,7 @@ namespace Periapsis.UnityIntegration
 
         // ===== Quicksave / Quickload (plan 056) =====
 
-        private void HandleQuicksave()
+        internal void HandleQuicksave()
         {
             var session = Session;
             if (session == null || session.World == null)
@@ -2205,7 +2249,7 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        private void HandleQuickload()
+        internal void HandleQuickload()
         {
             var slug = WorldState.ActiveGameSlug;
             if (string.IsNullOrEmpty(slug))

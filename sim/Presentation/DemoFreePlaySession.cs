@@ -261,6 +261,28 @@ public sealed class DemoFreePlaySession
     /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
 
+    // Plan 062: crash tolerance (m/s) keyed by part join key, built once from the catalogue.
+    private readonly IReadOnlyDictionary<string, double>? _crashToleranceByPartId;
+
+    // Plan 062: catalogue dry mass (kg) keyed by part join key, built once from the catalogue.
+    private readonly IReadOnlyDictionary<string, double>? _dryMassByPartId;
+
+    // Plan 062: last impact event for HUD/overlay. Null when no impact has occurred.
+    // FormattedMessage is computed before RemoveParts so part titles survive part removal.
+    private (double Time, double Speed, IReadOnlyList<ImpactDestroyedEntry> Destroyed, string FormattedMessage)? _lastImpact;
+
+    /// <summary>
+    /// Last impact event (plan 062): time, closing speed, destroyed parts, and pre-formatted
+    /// message (part titles from the catalogue). Null when no impact has occurred.
+    /// </summary>
+    public (double Time, double Speed, IReadOnlyList<ImpactDestroyedEntry> Destroyed, string FormattedMessage)? LastImpact => _lastImpact;
+
+    /// <summary>
+    /// Localization used to turn part titles (<c>#autoLOC_…</c> keys in stock content) into display
+    /// names for the impact message (plan 062 §E). Null falls back to the literal title or part name.
+    /// </summary>
+    public Data.Localization.LocalizationDictionary? Localization { get; set; }
+
     // Plan 048: occlusion is a function of the vessel's part list; cached against that list.
     private IReadOnlyList<CraftAssemblyPart>? _dragOcclusionParts;
     private Aero.VesselDragOcclusion? _dragOcclusion;
@@ -446,6 +468,22 @@ public sealed class DemoFreePlaySession
         _partCatalogueByName = partCatalogueByName;
         _resourceDensities = resourceDensities;
         _rcsResolutionFailure = rcsResolutionFailure;
+
+        // Plan 062: build crash-tolerance and dry-mass lookups from the catalogue.
+        if (_partCatalogueByName is not null)
+        {
+            var tol = new Dictionary<string, double>(StringComparer.Ordinal);
+            var mass = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var kvp in _partCatalogueByName)
+            {
+                tol[kvp.Key] = PartCrashTolerance.Read(kvp.Value);
+                var massKg = Sim.Units.MassUnits.PartMassKg(kvp.Value);
+                if (massKg.HasValue)
+                    mass[kvp.Key] = massKg.Value;
+            }
+            _crashToleranceByPartId = tol;
+            _dryMassByPartId = mass;
+        }
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
         var defaultCd = _physicsConfig?.DragMultiplier ?? 0.75;
@@ -2347,13 +2385,17 @@ public sealed class DemoFreePlaySession
                                 }
                             }
                         }
+                        // Plan 062: build per-instance dry mass for the split (catalogue kg by part id).
+                        var stagingDryMass = BuildDryMassByInstanceId();
+
                         // The split places both pieces, and gives the debris its attitude, from
                         // the world record's attitude. Only docking kept that in sync, so staging
                         // used a stale one: the debris was drawn flipped (90° on a pad launch) and
                         // started offset. Sync the live attitude first, as TryDockWithTarget does.
                         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
                         World.DecouplerSplit(PrimaryVesselIndex, decouplerIds,
-                            ejectionImpulseByDecouplerId: ejection);
+                            ejectionImpulseByDecouplerId: ejection,
+                            dryMassByPartId: stagingDryMass);
 
                         // Rebuild flight state from the new (re-anchored) vessel
                         if (_flight is { Mode: FlightMode.Physics } fs)
@@ -3649,9 +3691,11 @@ public sealed class DemoFreePlaySession
                 flowMode: ResourceFlowMode.AllVessel,
                 thrustDirectionOverride: null);
             World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+            // Inventory first: the surface hold can remove parts (plan 062) and replace the
+            // vessel's inventory, which a write-back after it would undo.
+            World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
             ApplySurfaceHold(utBefore);
             CommitFlightToWorld();
-            World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
             return;
         }
         var body = FindBody(World, phys.DominantBodyId);
@@ -3863,13 +3907,15 @@ public sealed class DemoFreePlaySession
         skipRails.Add(PrimaryVesselIndex);
         World.AdvanceRailsSkipping(skipRails, deltaTime, RailsMaxStep);
 
-        ApplySurfaceHold(utBefore);
-        CommitFlightToWorld();
+        // Inventory before the surface hold: an impact can remove parts (plan 062) and replace the
+        // vessel's inventory, which a write-back after it would undo.
         if (!UnlimitedPropellant)
         {
             inventory = StepElectrical(inventory, deltaTime);
             World.ReplaceInventory(PrimaryVesselIndex, inventory);
         }
+        ApplySurfaceHold(utBefore);
+        CommitFlightToWorld();
     }
 
     /// <summary>
@@ -4528,7 +4574,8 @@ public sealed class DemoFreePlaySession
         if (IsCrashed)
         {
             _standingOnPadDeck = false;
-            _restingSurfaceRadiusMetres = 0;
+            // The resting surface is kept: a wreck on a roof stays on the roof (plan 062). It is 0
+            // for a terrain crash anyway, and the crash paths decide it when they set IsCrashed.
             if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
                 TryContactRadius(crashed, crashedBody, out var crashContact))
                 PinToRadius(crashed, crashedBody, crashContact, previousUniversalTime);
@@ -4579,6 +4626,24 @@ public sealed class DemoFreePlaySession
 
         if (radius > contact)
             return false;
+
+        // Per-part crash tolerance (plan 062): if we have part data, use the cascade.
+        if (HasPartDataForImpact())
+        {
+            var localUp = phys.Position.Magnitude > 1e-9 ? phys.Position.Normalized : Vec3.UnitY;
+            var spheres = GetVesselCollisionSpheres();
+            var angularVel = AngularVelocity;
+            var surfaceVel = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            var srfRelVel = phys.Velocity - surfaceVel;
+            var impactResult = ResolveImpactCascade(spheres, srfRelVel, angularVel, localUp,
+                ImpactFrame.Inertial);
+            if (ApplyImpactResult(impactResult, phys, body, previousUniversalTime, contact))
+                return true;
+            // Nothing broke: still record the touchdown speed, so a landing can be read back.
+            _lastImpact = (UniversalTime, impactResult.MaxClosingSpeed,
+                Array.Empty<ImpactDestroyedEntry>(), FormatImpactMessage(Array.Empty<ImpactDestroyedEntry>()));
+            // Verdict was None — fall through to the speed-threshold path below.
+        }
 
         var vRel = SurfaceRelativeSpeed(phys, body);
         if (vRel <= LandSpeedThresholdMetresPerSecond)
@@ -5397,7 +5462,9 @@ public sealed class DemoFreePlaySession
         _pendingSupportRadius = null;
         _supportReported = false;
 
-        if (supportReported)
+        // A wreck is inert and pinned where it crashed (plan 062): its support cast starts inside the
+        // surface it hit and sees nothing, which would drop a roof wreck to the terrain.
+        if (supportReported && !IsCrashed)
         {
             _restingSurfaceRadiusMetres = supportRadius ?? 0.0;
         }
@@ -5439,6 +5506,67 @@ public sealed class DemoFreePlaySession
         var anyCrash = false;
         var anyTouchdown = false;
         var touchdownSurfaceRadius = 0.0;
+
+        // Plan 062: when part data is available, the cascade decides crash vs survival.
+        // Run once per step on the contact with the highest closing speed, before the
+        // per-contact scalar resolver loop.
+        var useCascade = HasPartDataForImpact();
+        if (useCascade && contacts.Count > 0)
+        {
+            // Find the contact with the highest closing speed.
+            var bestIndex = 0;
+            var bestClosingSpeed = 0.0;
+            for (var ci = 0; ci < contacts.Count; ci++)
+            {
+                var cs = -Vec3.Dot(vBodyFixed, contacts[ci].NormalBodyFixed);
+                if (cs > bestClosingSpeed)
+                {
+                    bestClosingSpeed = cs;
+                    bestIndex = ci;
+                }
+            }
+
+            if (bestClosingSpeed > 0)
+            {
+                var bestContact = contacts[bestIndex];
+                var spheres = GetVesselCollisionSpheres();
+                var angularVel = AngularVelocity;
+                var impactResult = ResolveImpactCascade(
+                    spheres, vBodyFixed, angularVel, bestContact.NormalBodyFixed,
+                    ImpactFrame.BodyFixed);
+
+                if (impactResult.Verdict == ImpactVerdict.Total)
+                {
+                    // Total: crash. Record the impact and skip the scalar resolver.
+                    double totalMaxSpeed = 0;
+                    foreach (var entry in impactResult.Destroyed)
+                        if (entry.ClosingSpeed > totalMaxSpeed) totalMaxSpeed = entry.ClosingSpeed;
+                    var msg = FormatImpactMessage(impactResult.Destroyed);
+                    _lastImpact = (UniversalTime, totalMaxSpeed, impactResult.Destroyed, msg);
+                    // The scalar loop below still applies the position correction; anyCrash
+                    // makes the crashed branch after it run even when no contact pushed back.
+                    anyCrash = true;
+                }
+
+                if (impactResult.Verdict == ImpactVerdict.Partial)
+                {
+                    // ApplyImpactResult formats the message before RemoveParts, then rebuilds flight.
+                    ApplyImpactResult(impactResult, phys, body, previousUniversalTime: null);
+                    anyTouchdown = true;
+                    // Refresh phys from the rebuilt flight state for the scalar resolver loop.
+                    if (TryPrimaryPhys(out var newPhys, out _))
+                    {
+                        phys = newPhys;
+                        var newTheta = body.RotationAngleAt(newPhys.UniversalTime);
+                        posBodyFixed = BodyFixedFrame.FromInertial(newPhys.Position, newTheta);
+                        var newSurfaceVel = BodyFixedFrame.SurfaceVelocity(newPhys.Position, body.RotationPeriod);
+                        vBodyFixed = BodyFixedFrame.FromInertial(newPhys.Velocity - newSurfaceVel, newTheta);
+                        correctedPos = posBodyFixed;
+                        correctedV = vBodyFixed;
+                    }
+                }
+            }
+        }
 
         foreach (var contact in contacts)
         {
@@ -5488,7 +5616,7 @@ public sealed class DemoFreePlaySession
 
         var posDelta = correctedPos - posBodyFixed;
         var velDelta = correctedV - vBodyFixed;
-        if (posDelta.SqrMagnitude < 1e-18 && velDelta.SqrMagnitude < 1e-18)
+        if (!anyCrash && posDelta.SqrMagnitude < 1e-18 && velDelta.SqrMagnitude < 1e-18)
             return;
 
         var vRelativeInertialCorrected = BodyFixedFrame.ToInertial(correctedV, thetaNow);
@@ -5506,7 +5634,9 @@ public sealed class DemoFreePlaySession
             IsCrashed = true;
             IsLanded = false;
             _standingOnPadDeck = false;
-            _restingSurfaceRadiusMetres = 0;
+            // A wreck on a roof stays on the roof; the crashed hold pins to the resting surface.
+            // 0 (a wall or no up-facing contact) leaves it to the terrain, as before plan 062.
+            _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
             var name = _flight?.Name;
             _flight = FlightSession.FromPhysics(correctedInertial, _flight?.Policy, name)
                 .WithAttitude(_attitude ?? _flight?.Attitude);
@@ -5597,6 +5727,267 @@ public sealed class DemoFreePlaySession
             World.SetParachuteStates(PrimaryVesselIndex, next);
 
         return overrides;
+    }
+
+    // ── Plan 062: per-part crash tolerance ──
+
+    /// <summary>
+    /// True when the primary vessel has assembly parts and a part catalogue is available,
+    /// so the impact cascade can run (plan 062).
+    /// </summary>
+    private bool HasPartDataForImpact()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex) return false;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        return entry.AssemblyParts is { Count: > 0 } && _partCatalogueByName is not null;
+    }
+
+    /// <summary>
+    /// Build the per-instance crash tolerance lookup for <see cref="ImpactResolution.Resolve"/>
+    /// (plan 062). Maps each assembly part's instance id to its catalogue tolerance by joining
+    /// on the part name (which is already the catalogue join key).
+    /// </summary>
+    private IReadOnlyDictionary<string, double> BuildToleranceByInstanceId()
+    {
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (World.Vessels.Count <= PrimaryVesselIndex) return result;
+        var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
+        if (parts is null || _crashToleranceByPartId is null) return result;
+
+        foreach (var part in parts)
+        {
+            if (_crashToleranceByPartId.TryGetValue(part.PartName, out var tol))
+                result[part.PartInstanceId] = tol;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Build the per-instance dry mass lookup (plan 062) for <see cref="SimWorld.RemoveParts"/>
+    /// and <see cref="SimWorld.DecouplerSplit"/>. Maps each assembly part's instance id to its
+    /// catalogue dry mass (kg) by joining on the part name.
+    /// </summary>
+    private IReadOnlyDictionary<string, double>? BuildDryMassByInstanceId()
+    {
+        if (_dryMassByPartId is null) return null;
+        if (World.Vessels.Count <= PrimaryVesselIndex) return null;
+        var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
+        if (parts is null || parts.Count == 0) return null;
+
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            if (_dryMassByPartId.TryGetValue(part.PartName, out var massKg))
+                result[part.PartInstanceId] = massKg;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Run the impact cascade (plan 062 §B) for the primary vessel.
+    /// All inputs must be in the same frame. This method rotates sphere centres and angular
+    /// velocity from their native frames into <paramref name="targetFrame"/>, which must match
+    /// the frame of <paramref name="surfaceRelativeVelocity"/> and <paramref name="impactNormal"/>.
+    /// </summary>
+    /// <param name="spheres">Collision spheres in assembly frame (relative to CoM).</param>
+    /// <param name="surfaceRelativeVelocity">Surface-relative velocity in <paramref name="targetFrame"/>.</param>
+    /// <param name="angularVelocity">Angular velocity in body frame.</param>
+    /// <param name="impactNormal">Impact normal in <paramref name="targetFrame"/>.</param>
+    /// <param name="targetFrame">
+    /// The frame that velocity and normal are expressed in. Spheres and angular velocity are
+    /// rotated into this frame before the cascade runs.
+    /// </param>
+    private ImpactResult ResolveImpactCascade(
+        IReadOnlyList<CollisionSphere> spheres,
+        Vec3 surfaceRelativeVelocity,
+        Vec3 angularVelocity,
+        Vec3 impactNormal,
+        ImpactFrame targetFrame)
+    {
+        var toleranceByInstanceId = BuildToleranceByInstanceId();
+        var attitude = EffectiveAttitude;
+
+        // Rotate sphere centres from assembly frame into the target frame.
+        // Assembly → body frame: AssemblyToBodyPosition.
+        // Body frame → inertial: attitude.Rotate.
+        // Inertial → body-fixed: BodyFixedFrame.FromInertial (needs theta).
+        var rotatedSpheres = new CollisionSphere[spheres.Count];
+        for (var i = 0; i < spheres.Count; i++)
+        {
+            var s = spheres[i];
+            var bodyFrame = CraftAssembly.AssemblyToBodyPosition(s.CentreBodyMetres);
+            Vec3 centre;
+            if (targetFrame == ImpactFrame.Inertial)
+                centre = attitude.Rotate(bodyFrame);
+            else
+            {
+                // Body-fixed: body → inertial → body-fixed
+                var inertial = attitude.Rotate(bodyFrame);
+                var theta = 0.0;
+                if (TryPrimaryPhys(out var phys, out var body))
+                    theta = body.RotationAngleAt(phys.UniversalTime);
+                centre = BodyFixedFrame.FromInertial(inertial, theta);
+            }
+            rotatedSpheres[i] = new CollisionSphere(centre, s.RadiusMetres, s.PartInstanceId);
+        }
+
+        // Rotate angular velocity from body frame into the target frame.
+        Vec3 omega;
+        if (targetFrame == ImpactFrame.Inertial)
+            omega = attitude.Rotate(angularVelocity);
+        else
+        {
+            var inertialOmega = attitude.Rotate(angularVelocity);
+            var theta = 0.0;
+            if (TryPrimaryPhys(out var phys, out var body))
+                theta = body.RotationAngleAt(phys.UniversalTime);
+            omega = BodyFixedFrame.FromInertial(inertialOmega, theta);
+        }
+
+        return ImpactResolution.Resolve(
+            rotatedSpheres, surfaceRelativeVelocity, omega, impactNormal,
+            toleranceByInstanceId);
+    }
+
+    /// <summary>Frame convention for <see cref="ResolveImpactCascade"/>.</summary>
+    private enum ImpactFrame { Inertial, BodyFixed }
+
+    /// <summary>
+    /// Best-effort contact radius for the primary vessel. Returns the terrain contact radius
+    /// when available, 0 otherwise. Used by the total-crash path to pin the wreck at the
+    /// correct surface height instead of at the body origin.
+    /// </summary>
+    private double TryContactRadiusValue(PhysicsState phys, BodyRecord body)
+    {
+        if (TryContactRadius(phys, body, out var contact))
+            return contact;
+        return phys.Position.Magnitude;
+    }
+
+    /// <summary>
+    /// Apply the result of an impact cascade (plan 062). Returns true if the impact was handled
+    /// (any verdict other than <see cref="ImpactVerdict.None"/>), false when nothing happened.
+    /// </summary>
+    private bool ApplyImpactResult(
+        ImpactResult impactResult,
+        PhysicsState phys,
+        BodyRecord body,
+        double? previousUniversalTime,
+        double contactRadius = 0)
+    {
+        if (impactResult.Verdict == ImpactVerdict.None)
+            return false;
+
+        // Compute max closing speed for the impact record.
+        double maxClosingSpeed = 0;
+        foreach (var entry in impactResult.Destroyed)
+        {
+            if (entry.ClosingSpeed > maxClosingSpeed)
+                maxClosingSpeed = entry.ClosingSpeed;
+        }
+
+        // Format the impact message BEFORE RemoveParts modifies the vessel's part list,
+        // so part titles can still be looked up from the catalogue.
+        var impactMessage = FormatImpactMessage(impactResult.Destroyed);
+
+        if (impactResult.Verdict == ImpactVerdict.Total)
+        {
+            IsCrashed = true;
+            IsLanded = false;
+            _standingOnPadDeck = false;
+            _restingSurfaceRadiusMetres = 0;
+            PinToRadius(phys, body, contactRadius > 0 ? contactRadius : TryContactRadiusValue(phys, body), previousUniversalTime);
+            _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
+            return true;
+        }
+
+        // Partial: remove destroyed parts, rebuild flight state.
+        var destroyedIds = new List<string>(impactResult.Destroyed.Count);
+        foreach (var entry in impactResult.Destroyed)
+            destroyedIds.Add(entry.PartInstanceId);
+
+        var dryMassByInstanceId = BuildDryMassByInstanceId();
+        var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
+
+        // Surviving pieces other than the primary are removed (plan 062 §C). Nothing holds a
+        // non-primary vessel on the surface (WorldVessel.Sit is bookkeeping only), so a piece left
+        // here falls through the ground or a roof; measured in the Editor on a roof drop, where the
+        // detached engine ended 66 m below the roof. Known-bugs carries the follow-up.
+        for (var k = 0; k < debrisPieces; k++)
+            World.RemoveVessel(World.Vessels.Count - 1);
+
+        // Rebuild flight state from the surviving vessel (same pattern as staging).
+        if (_flight is { Mode: FlightMode.Physics } fs)
+        {
+            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
+            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
+            var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
+            _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
+                .WithAttitude(fs.Attitude ?? _attitude);
+        }
+
+        RecomputeThrusterFromActivated();
+        IsLanded = true;
+        _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
+        return true;
+    }
+
+    /// <summary>
+    /// Format an impact's destroyed-parts list for display (plan 062 §E). Part titles come from the
+    /// catalogue through <see cref="PartNameResolver"/> (falling back to the part name, then the
+    /// instance id); repeated parts collapse to "4 × title". Shows up to <paramref name="maxParts"/>
+    /// distinct titles, then "+N more". Call it before the destroyed parts leave the vessel.
+    /// </summary>
+    public string FormatImpactMessage(IReadOnlyList<ImpactDestroyedEntry> destroyed, int maxParts = 3)
+    {
+        if (destroyed is null || destroyed.Count == 0)
+            return "nothing broke";
+
+        var parts = World.Vessels.Count > PrimaryVesselIndex
+            ? World.Vessels[PrimaryVesselIndex].AssemblyParts
+            : null;
+
+        // Distinct labels in destruction order, with counts.
+        var labels = new List<string>();
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in destroyed)
+        {
+            var label = entry.PartInstanceId;
+            if (parts is not null && _partCatalogueByName is not null)
+            {
+                foreach (var p in parts)
+                {
+                    if (p.PartInstanceId == entry.PartInstanceId && p.PartName is not null
+                        && _partCatalogueByName.TryGetValue(p.PartName, out var def))
+                    {
+                        label = PartNameResolver.ResolveDisplayName(def, Localization);
+                        break;
+                    }
+                }
+            }
+            if (counts.TryGetValue(label, out var n))
+                counts[label] = n + 1;
+            else
+            {
+                counts[label] = 1;
+                labels.Add(label);
+            }
+        }
+
+        var sb = new System.Text.StringBuilder();
+        var shown = 0;
+        foreach (var label in labels)
+        {
+            if (shown >= maxParts) break;
+            if (shown > 0) sb.Append(", ");
+            if (counts[label] > 1) sb.Append(counts[label]).Append(" × ");
+            sb.Append(label);
+            shown++;
+        }
+
+        var more = labels.Count - shown;
+        if (more > 0) sb.AppendFormat(" +{0} more", more);
+        return sb.ToString();
     }
 
 }
