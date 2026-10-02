@@ -232,16 +232,6 @@ Scope (moved to plan 054 when 053 became mass units):
 `chuteMaxTemp`, `machHeatMultBase` and the other heat keys are not read. A chute opened at any speed
 survives.
 
-### Chutes on non-primary vessels do not step — [verified, narrowed in 051]
-
-**Planned with staging debris on the ground: `067-surface-debris.md`.**
-
-Chute state now lives on the world vessel record, is split by part ownership on staging, survives
-vessel switches, and is saved (051). What remains: only the primary vessel's chutes advance, because
-only it gets aero, so a chute on a separated piece stays in whatever phase it had at separation. The
-legacy `World.Undock` / `Decouple` / `TailSplit` / `TryDock` paths also rebuild vessel records
-without chute states or activated ids (pre-existing for activated ids); staging uses
-`DecouplerSplit`, which carries both.
 ### Space-centre buildings and ground have no collision — [verified], expected for 036d
 
 `docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
@@ -416,6 +406,21 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
 ---
 
 ## Resolved
+
+### ~~Chutes on non-primary vessels do not step — [verified, narrowed in 051]~~ — [fixed, plan 067: debris in the bubble steps its chutes and per-part drag]
+
+**Planned with staging debris on the ground: `067-surface-debris.md`.**
+
+Chute state now lives on the world vessel record, is split by part ownership on staging, survives
+vessel switches, and is saved (051). What remains: only the primary vessel's chutes advance, because
+only it gets aero, so a chute on a separated piece stays in whatever phase it had at separation. The
+legacy `World.Undock` / `Decouple` / `TailSplit` / `TryDock` paths also rebuild vessel records
+without chute states or activated ids (pre-existing for activated ids); staging uses
+`DecouplerSplit`, which carries both.
+
+Remaining: a piece outside the 200/350 m bubble is on rails and has no aero, so a chuted booster that
+drifts out of the bubble falls ballistically and the ground destroys it (plan 067 §B). The legacy
+`Undock` / `Decouple` / `TailSplit` / `TryDock` record rebuilds above are unchanged.
 
 ### ~~Impact speed is taken when the CoM reaches the ground, not the lowest part — [verified, plan 062]~~ — [fixed, plan 065: touchdown and resting height from the lowest collision sphere]
 

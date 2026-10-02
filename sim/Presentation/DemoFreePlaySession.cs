@@ -21,7 +21,7 @@ namespace Periapsis.Sim.Presentation;
 /// Default <see cref="Step"/> is rails-only; <see cref="SetControls"/> enables a powered path.
 /// Demo content only — no reference-install load (U4). No UnityEngine types.
 /// </summary>
-public sealed class DemoFreePlaySession
+public sealed partial class DemoFreePlaySession
 {
     public const int DefaultBodyId = 2;
     public const double DefaultAltitudeMetres = 200_000;
@@ -3648,7 +3648,7 @@ public sealed class DemoFreePlaySession
 
         if (World.Vessels.Count <= PrimaryVesselIndex)
         {
-            World.AdvanceRails(deltaTime, RailsMaxStep);
+            AdvanceRailsWithGround(null, deltaTime, RailsMaxStep);
             return;
         }
 
@@ -3672,7 +3672,7 @@ public sealed class DemoFreePlaySession
                 return;
             }
 
-            World.AdvanceRails(deltaTime, RailsMaxStep);
+            AdvanceRailsWithGround(null, deltaTime, RailsMaxStep);
             return;
         }
 
@@ -3698,7 +3698,7 @@ public sealed class DemoFreePlaySession
                 aeroProfile: null,
                 flowMode: ResourceFlowMode.AllVessel,
                 thrustDirectionOverride: null);
-            World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+            AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
             // Inventory first: the surface hold can remove parts (plan 062) and replace the
             // vessel's inventory, which a write-back after it would undo.
             World.ReplaceInventory(PrimaryVesselIndex, UnlimitedPropellant ? inventoryBefore : inventory);
@@ -3913,7 +3913,7 @@ public sealed class DemoFreePlaySession
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
         skipRails.Add(PrimaryVesselIndex);
-        World.AdvanceRailsSkipping(skipRails, deltaTime, RailsMaxStep);
+        AdvanceRailsWithGround(skipRails, deltaTime, RailsMaxStep);
 
         // Inventory before the surface hold: an impact can remove parts (plan 062) and replace the
         // vessel's inventory, which a write-back after it would undo.
@@ -3981,24 +3981,35 @@ public sealed class DemoFreePlaySession
         foreach (var key in stale)
             _unpacked.Remove(key);
 
+        var grounded = new List<int>();
         foreach (var index in new List<int>(_unpacked.Keys))
         {
-            var phys = _unpacked[index];
-            var remaining = deltaTime;
-            while (remaining > 0)
-            {
-                var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
-                phys = PhysicsIntegrator.Step(phys, body.Mu, dt);
-                remaining -= dt;
-            }
+            // Aero and chutes on debris, and the ground under it (plan 067).
+            var phys = StepDebrisInBubble(index, _unpacked[index], body, deltaTime, out var touchedDown);
 
             _unpacked[index] = phys;
             World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
-            skip.Add(index);
+            if (touchedDown)
+                grounded.Add(index);
+            else
+                skip.Add(index);
+        }
+
+        // Highest index first: a total loss removes its vessel and shifts the ones after it.
+        grounded.Sort();
+        for (var g = grounded.Count - 1; g >= 0; g--)
+            LandDebris(grounded[g], body);
+        if (grounded.Count > 0)
+        {
+            // Indices may have shifted; the skip set is rebuilt from what is still unpacked.
+            skip.Clear();
+            foreach (var key in _unpacked.Keys)
+                skip.Add(key);
         }
 
         ApplyDockingMagnet(body, deltaTime);
         ResolveUnpackedCollisions(body);
+        ResolveHeldPieceCollisions(body);
         foreach (var index in skip)
         {
             if (!_unpacked.TryGetValue(index, out var phys))
@@ -4529,7 +4540,7 @@ public sealed class DemoFreePlaySession
 
     private void HoldOnSurface(double deltaTime)
     {
-        World.AdvanceRailsExcept(PrimaryVesselIndex, deltaTime, RailsMaxStep);
+        AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
         var utBefore = _flight?.ActivePhysics?.UniversalTime;
         if (_flight?.ActivePhysics is { } parked)
         {
@@ -4557,7 +4568,7 @@ public sealed class DemoFreePlaySession
             var maxStep = dt < RailsMaxStep ? dt : RailsMaxStep;
             if (maxStep <= 0)
                 break;
-            World.AdvanceRails(dt, maxStep);
+            AdvanceRailsWithGround(null, dt, maxStep);
             remaining -= dt;
             ApplySurfaceHold(previousUniversalTime: null);
         }
@@ -5744,7 +5755,10 @@ public sealed class DemoFreePlaySession
         IReadOnlyCollection<string>? activatedPartIds,
         Periapsis.Sim.Aero.AtmosphereSource? atmosphere,
         PhysicsState phys,
-        double deltaTime)
+        double deltaTime,
+        int vesselIndex = PrimaryVesselIndex,
+        double? radarAltitudeMetres = null,
+        bool? isLanded = null)
     {
         if (_parachuteDataByPartName is not { Count: > 0 } || _dragCubesByPartName is null)
             return null;
@@ -5753,8 +5767,10 @@ public sealed class DemoFreePlaySession
         // Chute state lives on the world vessel record (051). Step a fresh copy and write it back
         // whole, so the record never aliases a dictionary this method mutates; parts that have left
         // the vessel drop out because only present chutes are copied forward.
-        var previous = World.Vessels.Count > PrimaryVesselIndex
-            ? World.Vessels[PrimaryVesselIndex].ParachuteStates
+        // Any vessel (plan 067): the primary passes nothing extra; debris passes its own index,
+        // its own height above ground and false for landed.
+        var previous = World.Vessels.Count > vesselIndex
+            ? World.Vessels[vesselIndex].ParachuteStates
             : null;
         Dictionary<string, Craft.ParachuteState>? next = null;
         double pressureAtm = 0, radarM = 0, surfaceSpeed = 0;
@@ -5770,7 +5786,10 @@ public sealed class DemoFreePlaySession
             {
                 // phys.Position/Velocity are relative to the dominant body's centre.
                 pressureAtm = atmosphere is { } atm ? AmbientPressureAtm(atm, phys.Position.Magnitude) : 0;
-                TryGetPrimaryAltitudes(out radarM, out _);
+                if (radarAltitudeMetres is double radar)
+                    radarM = radar;
+                else
+                    TryGetPrimaryAltitudes(out radarM, out _);
                 var body = FindBody(World, phys.DominantBodyId);
                 surfaceSpeed = body.RotationPeriod is double period
                     ? (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, period)).Magnitude
@@ -5785,7 +5804,7 @@ public sealed class DemoFreePlaySession
                 isStaged: activatedPartIds?.Contains(part.PartInstanceId) ?? false,
                 ambientPressureAtm: pressureAtm,
                 heightAboveGroundMetres: radarM,
-                isLanded: IsLanded,
+                isLanded: isLanded ?? IsLanded,
                 surfaceSpeedMetresPerSecond: surfaceSpeed,
                 dt: deltaTime);
             (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
@@ -5794,8 +5813,8 @@ public sealed class DemoFreePlaySession
                 (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
         }
 
-        if (World.Vessels.Count > PrimaryVesselIndex)
-            World.SetParachuteStates(PrimaryVesselIndex, next);
+        if (World.Vessels.Count > vesselIndex)
+            World.SetParachuteStates(vesselIndex, next);
 
         return overrides;
     }
@@ -5818,11 +5837,11 @@ public sealed class DemoFreePlaySession
     /// (plan 062). Maps each assembly part's instance id to its catalogue tolerance by joining
     /// on the part name (which is already the catalogue join key).
     /// </summary>
-    private IReadOnlyDictionary<string, double> BuildToleranceByInstanceId()
+    private IReadOnlyDictionary<string, double> BuildToleranceByInstanceId(int vesselIndex = PrimaryVesselIndex)
     {
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (World.Vessels.Count <= PrimaryVesselIndex) return result;
-        var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
+        if (World.Vessels.Count <= vesselIndex) return result;
+        var parts = World.Vessels[vesselIndex].AssemblyParts;
         if (parts is null || _crashToleranceByPartId is null) return result;
 
         foreach (var part in parts)
@@ -5838,11 +5857,11 @@ public sealed class DemoFreePlaySession
     /// and <see cref="SimWorld.DecouplerSplit"/>. Maps each assembly part's instance id to its
     /// catalogue dry mass (kg) by joining on the part name.
     /// </summary>
-    private IReadOnlyDictionary<string, double>? BuildDryMassByInstanceId()
+    private IReadOnlyDictionary<string, double>? BuildDryMassByInstanceId(int vesselIndex = PrimaryVesselIndex)
     {
         if (_dryMassByPartId is null) return null;
-        if (World.Vessels.Count <= PrimaryVesselIndex) return null;
-        var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
+        if (World.Vessels.Count <= vesselIndex) return null;
+        var parts = World.Vessels[vesselIndex].AssemblyParts;
         if (parts is null || parts.Count == 0) return null;
 
         var result = new Dictionary<string, double>(StringComparer.Ordinal);

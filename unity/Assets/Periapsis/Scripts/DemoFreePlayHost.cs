@@ -89,6 +89,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>The facility contact probe, driven explicitly after each Session.Step (042b).</summary>
         private VesselCollisionProbe _collisionProbe;
         private double _lastImpactShownTime;
+        private double _lastDebrisLossShownTime = double.NegativeInfinity;
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -973,6 +974,13 @@ namespace Periapsis.UnityIntegration
                     "Impact {0:F1} m/s: {1}",
                     impact.Speed, impact.FormattedMessage);
                 FlightMessage.Show(msg);
+            }
+
+            // Plan 067: debris destroyed by the ground, said once per loss.
+            if (Session.LastDebrisLoss is { } loss && loss.Time > _lastDebrisLossShownTime)
+            {
+                _lastDebrisLossShownTime = loss.Time;
+                FlightMessage.Show(loss.Message);
             }
 
             // Plan 064: a total wreck is no longer drawn; say so once, and how to get out.

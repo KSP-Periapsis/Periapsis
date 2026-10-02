@@ -1,6 +1,29 @@
 # 067-surface-debris.md — All debris comes to rest on the ground, and can be hit
 
-**Status:** PLANNED (follow-up to plan 064). Not started.
+**Status:** DONE. Sim suite **1322/1322** (`SurfaceDebrisTests`: underground rails orbit removed, never
+observed below the surface; booster split at 300 m destroyed at 71.7 m/s; Mk16 + radial chute from 1 km lands
+intact and held). Measured in the Editor with `PeriapsisHarness` over the Unity MCP (2026-10-02),
+`orbit.craft`:
+
+| Check | Result |
+|---|---|
+| Stage the radial boosters at 300 m | both destroyed by the ground at ~75 m/s (tolerance 6-7) |
+| Stage them 4 m up | both `held=True`, `sit=LANDED`, CoM at their own clearance 2.59 m |
+| Drop the pod onto a held booster (`PlaceAboveVessel`) | pushed off; rests 2.76 m away (1.62 m without collision) |
+| Quicksave / quickload | both boosters still held, same height |
+| Console | no errors |
+
+**Implementation notes:**
+- Code is in `sim/Presentation/DemoFreePlaySession.Debris.cs` (the session is now `partial`).
+- Debris drag uses the primary's per-part path (`PhysicsIntegrator.StepWithAttitude`) at the piece's stored
+  attitude, which is **not integrated**: debris does not tumble or weathervane.
+- Every session rails step goes through `AdvanceRailsWithGround`; a step that carries a vessel through a
+  below-surface periapsis destroys it even if it ends above ground.
+- Losses are counted (`DebrisDestroyedCount`) and shown once on the HUD (`LastDebrisLoss`).
+- **E (roof debris)** was done in plan 065 (the roof contact point's radius is passed, not the CoM's).
+- Limit: debris checks terrain only, not facility roofs; a piece that leaves the bubble has no aero (see
+  known-bugs).
+- Harness: `PlaceAboveVessel`, `DistanceToVessel`; `DescribeImpact` prints the debris-loss count.
 
 ## Problem
 

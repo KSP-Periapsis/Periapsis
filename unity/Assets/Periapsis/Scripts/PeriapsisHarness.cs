@@ -292,6 +292,42 @@ namespace Periapsis.UnityIntegration
             return true;
         }
 
+        /// <summary>
+        /// Plan 067: put the primary <paramref name="heightMetres"/> straight above vessel
+        /// <paramref name="vesselIndex"/>, moving down at <paramref name="downwardSpeedMetresPerSecond"/>
+        /// relative to the ground, to drive it into a held piece. Returns the distance between the two
+        /// afterwards as a check.
+        /// </summary>
+        public static string PlaceAboveVessel(int vesselIndex, float heightMetres = 10f, float downwardSpeedMetresPerSecond = 2f)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            if (vesselIndex <= 0 || vesselIndex >= session.World.Vessels.Count)
+                return $"no vessel {vesselIndex}";
+            if (!session.TryPrimaryPhys(out var phys, out var body))
+                return "no primary physics";
+            var target = session.World.Vessels[vesselIndex].Vessel.RelativeState(body.Mu).Position;
+            var up = target.Normalized;
+            var pos = target + up * heightMetres;
+            var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod);
+            session.SetPrimaryPhysics(new Sim.Physics.PhysicsState(phys.DominantBodyId, pos,
+                surfaceVel - up * downwardSpeedMetresPerSecond, phys.UniversalTime, phys.Mass));
+            return $"primary {heightMetres:F1} m above vessel {vesselIndex}";
+        }
+
+        /// <summary>Plan 067: distance between the primary's CoM and vessel <paramref name="vesselIndex"/>'s.</summary>
+        public static double DistanceToVessel(int vesselIndex)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null || vesselIndex >= host.Session.World.Vessels.Count)
+                return double.NaN;
+            if (!host.Session.TryPrimaryPhys(out var phys, out var body))
+                return double.NaN;
+            return (host.Session.World.Vessels[vesselIndex].Vessel.RelativeState(body.Mu).Position - phys.Position).Magnitude;
+        }
+
         private static bool PlaceRelativeToFacility(string facilityName, float? heightMetres, float lateralMetres)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
@@ -514,6 +550,8 @@ namespace Periapsis.UnityIntegration
                          .OrderBy(t => t.h))
                 sb.AppendLine($"  sphere {s.s.PartInstanceId}: lowest point {s.h:F2} m from CoM, r={s.s.RadiusMetres:F2}");
 
+            sb.AppendLine($"debris destroyed by the ground: {session.DebrisDestroyedCount}" +
+                          (session.LastDebrisLoss is { } loss ? $" (last: {loss.Message})" : ""));
             if (session.LastImpact is { } impact)
             {
                 sb.AppendLine($"last impact UT {impact.Time:F2}: {impact.Speed:F2} m/s, {impact.FormattedMessage}");

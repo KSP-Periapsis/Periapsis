@@ -1,0 +1,338 @@
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Physics;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 067: every non-primary vessel comes to rest on the ground (or is destroyed by it), held
+/// pieces are solid, and chutes on debris work.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>
+    /// Mass given to a held piece in a sphere collision: it does not move, the primary does.
+    /// </summary>
+    private const double HeldPieceCollisionMassKg = 1e30;
+
+    /// <summary>
+    /// Periapsis margin above the equatorial radius under which a rails vessel is checked against
+    /// the ground — the same pre-check <see cref="PrimaryWouldIntersectSurface"/> uses, so ordinary
+    /// orbits pay nothing.
+    /// </summary>
+    private const double RailsGroundCheckMarginMetres = 1_000;
+
+    private readonly Dictionary<int, (IReadOnlyList<CraftAssemblyPart> Parts, Aero.VesselDragOcclusion? Occlusion)>
+        _debrisOcclusion = new();
+
+    /// <summary>Debris vessels destroyed by the ground since the session started (plan 067).</summary>
+    public int DebrisDestroyedCount { get; private set; }
+
+    /// <summary>
+    /// The last debris loss: universal time and a line for the HUD ("Stage debris destroyed"). Null
+    /// until one happens.
+    /// </summary>
+    public (double Time, string Message)? LastDebrisLoss { get; private set; }
+
+    /// <summary>
+    /// One bubble step for unpacked debris <paramref name="index"/>: chutes, per-part drag (the
+    /// primary's aero path, at the piece's stored attitude, which is not integrated), then gravity.
+    /// Stops at the first sub-step whose CoM is at or below the piece's rest radius — the surface
+    /// plus its own clearance (plan 065) — and reports <paramref name="touchedDown"/>.
+    /// </summary>
+    private PhysicsState StepDebrisInBubble(
+        int index, PhysicsState phys, BodyRecord body, double deltaTime, out bool touchedDown)
+    {
+        touchedDown = false;
+        var entry = World.Vessels[index];
+        var parts = entry.AssemblyParts;
+        var attitude = entry.Attitude ?? Quat.Identity;
+        var atmosphere = _atmospheresByBodyId is { Count: > 0 } && _atmospheresByBodyId.TryGetValue(body.Id, out var atm)
+            ? (Aero.AtmosphereSource?)atm
+            : null;
+        var clearance = PieceClearance(parts, attitude, phys.Position);
+
+        Dictionary<string, Data.Parts.DragCube>? chuteCubes = null;
+        if (parts is { Count: > 0 })
+        {
+            var radar = phys.Position.Magnitude - (SurfaceRadiusUnder(phys.Position, body, phys.UniversalTime) ?? 0.0);
+            chuteCubes = StepParachutes(parts, entry.ActivatedPartIds, atmosphere, phys, deltaTime,
+                index, radar, isLanded: false);
+        }
+
+        var aeroReady = parts is { Count: > 0 } && atmosphere is not null
+            && _dragCubesByPartName is not null && _physicsConfig is not null;
+        IReadOnlyList<CraftAssemblyPart>? bodyParts = null;
+        Aero.VesselDragOcclusion? occlusion = null;
+        if (aeroReady)
+        {
+            bodyParts = ToBodyFrameAboutCom(parts!, CraftAssembly.ComputeCom(parts!));
+            occlusion = DebrisOcclusion(index, parts!);
+            if (occlusion is not null && chuteCubes is not null)
+                occlusion = occlusion with { CubeOverrides = chuteCubes };
+        }
+
+        var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+        var remaining = deltaTime;
+        while (remaining > 0)
+        {
+            var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
+            if (aeroReady)
+            {
+                (phys, _, _) = PhysicsIntegrator.StepWithAttitude(
+                    phys, new AttitudeState(attitude, Vec3.Zero), body.Mu, dt, mass,
+                    thrustAcceleration: Vec3.Zero, controlTorque: Vec3.Zero,
+                    momentOfInertia: 1.0, angularDragMultiplier: 0.0,
+                    atmosphere: atmosphere, bodyFrameParts: bodyParts,
+                    dragCubesByPartName: _dragCubesByPartName, physics: _physicsConfig,
+                    rotationPeriodSeconds: body.RotationPeriod,
+                    liftingSurfacesByPartName: _liftingSurfacesByPartName,
+                    dragOcclusion: occlusion);
+            }
+            else
+            {
+                phys = PhysicsIntegrator.Step(phys, body.Mu, dt);
+            }
+            remaining -= dt;
+
+            if (SurfaceRadiusUnder(phys.Position, body, phys.UniversalTime) is double surface
+                && phys.Position.Magnitude <= surface + clearance)
+            {
+                touchedDown = true;
+                break;
+            }
+        }
+
+        return phys;
+    }
+
+    /// <summary>
+    /// Debris <paramref name="index"/> has reached the ground: run the impact cascade on its own parts
+    /// (plan 062's rule, with the piece's tolerances), hold what survives on the surface and remove a
+    /// total loss. Pieces it breaks into are held where they are. Removing a vessel shifts the indices
+    /// after it, so callers go highest index first.
+    /// </summary>
+    private void LandDebris(int index, BodyRecord body)
+    {
+        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
+            return;
+        var entry = World.Vessels[index];
+        var phys = _unpacked.TryGetValue(index, out var live)
+            ? live
+            : PhysicsState.FromRails(entry.Vessel, body.Mu, entry.Inventory?.TotalMassKg ?? 1.0);
+        _unpacked.Remove(index);
+        _debrisOcclusion.Remove(index);
+
+        var parts = entry.AssemblyParts;
+        if (parts is not { Count: > 0 } || _crashToleranceByPartId is null)
+        {
+            HoldPieceOnSurface(index, body, 0);
+            return;
+        }
+
+        var attitude = entry.Attitude ?? Quat.Identity;
+        var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+        var rotated = new CollisionSphere[spheres.Count];
+        for (var i = 0; i < spheres.Count; i++)
+        {
+            var s = spheres[i];
+            rotated[i] = new CollisionSphere(
+                attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(s.CentreBodyMetres)), s.RadiusMetres, s.PartInstanceId);
+        }
+
+        var up = phys.Position.SqrMagnitude > 0 ? phys.Position.Normalized : Vec3.UnitY;
+        var surfaceRelative = phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+        var result = ImpactResolution.Resolve(rotated, surfaceRelative, Vec3.Zero, up, BuildToleranceByInstanceId(index));
+
+        switch (result.Verdict)
+        {
+            case ImpactVerdict.None:
+                HoldPieceOnSurface(index, body, 0);
+                break;
+            case ImpactVerdict.Partial:
+            {
+                var ids = new List<string>(result.Destroyed.Count);
+                foreach (var d in result.Destroyed)
+                    ids.Add(d.PartInstanceId);
+                var pieces = World.RemoveParts(index, ids, BuildDryMassByInstanceId(index));
+                HoldPieceOnSurface(index, body, 0);
+                for (var k = World.Vessels.Count - pieces; k < World.Vessels.Count; k++)
+                    HoldPieceOnSurface(k, body, 0);
+                break;
+            }
+            default:
+                RemoveDebrisVessel(index, $"Stage debris destroyed ({result.MaxClosingSpeed:F1} m/s)");
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Rails vessels that can reach the ground this step (plan 067 §B): not the primary, not held,
+    /// not in the bubble, periapsis under the surface margin. Radius and radial speed are taken
+    /// before the step so a step that carries a vessel through its periapsis can be caught.
+    /// </summary>
+    private List<(int Index, double RadialSpeed)>? CaptureRailsDebrisRadii(HashSet<int>? skip)
+    {
+        List<(int, double)>? candidates = null;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i == PrimaryVesselIndex || (skip?.Contains(i) ?? false))
+                continue;
+            var entry = World.Vessels[i];
+            if (entry.LandedBodyFixed is not null)
+                continue;
+            var vessel = entry.Vessel;
+            var body = FindBody(World, vessel.DominantBodyId);
+            if (body.EquatorialRadius is not double R || R <= 0)
+                continue;
+            var el = vessel.Elements;
+            if (el.Eccentricity < 0)
+                continue;
+            if (TwoBody.PeriapsisRadius(el.SemiMajorAxis, el.Eccentricity) >= R + RailsGroundCheckMarginMetres)
+                continue;
+            var rel = vessel.RelativeState(body.Mu);
+            var radial = rel.Position.SqrMagnitude > 0 ? Vec3.Dot(rel.Velocity, rel.Position.Normalized) : 0.0;
+            (candidates ??= new List<(int, double)>()).Add((i, radial));
+        }
+        return candidates;
+    }
+
+    /// <summary>
+    /// After a rails step: destroy every candidate now under the ground under it, or carried through
+    /// a periapsis below the surface by the step (plan 067 §B). Nobody is watching, and it hit at
+    /// orbital-ish speed.
+    /// </summary>
+    private void DestroyRailsDebrisBelowSurface(List<(int Index, double RadialSpeed)>? candidates)
+    {
+        if (candidates is null)
+            return;
+        for (var c = candidates.Count - 1; c >= 0; c--)
+        {
+            var (index, radialBefore) = candidates[c];
+            if (index >= World.Vessels.Count)
+                continue;
+            var vessel = World.Vessels[index].Vessel;
+            var body = FindBody(World, vessel.DominantBodyId);
+            var rel = vessel.RelativeState(body.Mu);
+            var surface = SurfaceRadiusUnder(rel.Position, body, vessel.UniversalTime) ?? body.EquatorialRadius ?? 0.0;
+            var radialAfter = rel.Position.SqrMagnitude > 0 ? Vec3.Dot(rel.Velocity, rel.Position.Normalized) : 0.0;
+            var pe = TwoBody.PeriapsisRadius(vessel.Elements.SemiMajorAxis, vessel.Elements.Eccentricity);
+            var below = rel.Position.Magnitude <= surface;
+            var throughPeriapsis = radialBefore < 0 && radialAfter >= 0 && pe < (body.EquatorialRadius ?? 0.0);
+            if (below || throughPeriapsis)
+                RemoveDebrisVessel(index, "Stage debris destroyed");
+        }
+    }
+
+    /// <summary>
+    /// Rails step for everything but the primary-driven paths, with the ground check above. The one
+    /// place the session advances rails, so no path can let debris orbit underground.
+    /// </summary>
+    private void AdvanceRailsWithGround(HashSet<int>? skip, double deltaTime, double maxStep)
+    {
+        var candidates = CaptureRailsDebrisRadii(skip);
+        if (skip is null)
+            World.AdvanceRails(deltaTime, maxStep);
+        else
+            World.AdvanceRailsSkipping(skip, deltaTime, maxStep);
+        DestroyRailsDebrisBelowSurface(candidates);
+    }
+
+    /// <summary>
+    /// Held pieces are solid (plan 067 §C): each is a static bounding sphere the primary bounces off.
+    /// Static means it takes no impulse — a held piece has no velocity of its own in the body frame.
+    /// </summary>
+    private void ResolveHeldPieceCollisions(BodyRecord body)
+    {
+        if (_flight?.ActivePhysics is not { } primary)
+            return;
+        var primaryRadius = VesselActivationRanges.CollisionRadius(World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var changed = false;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i == PrimaryVesselIndex || World.Vessels[i].LandedBodyFixed is null)
+                continue;
+            var entry = World.Vessels[i];
+            if (entry.Vessel.DominantBodyId != primary.DominantBodyId)
+                continue;
+            var pos = entry.Vessel.RelativeState(body.Mu).Position;
+            var otherRadius = VesselActivationRanges.CollisionRadius(entry.AssemblyParts);
+            if ((pos - primary.Position).Magnitude >= primaryRadius + otherRadius)
+                continue;
+            var held = new PhysicsState(body.Id, pos, BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
+                primary.UniversalTime, HeldPieceCollisionMassKg);
+            VesselActivationRanges.ResolveSphereCollision(ref primary, ref held, primaryRadius, otherRadius);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
+                .WithAttitude(_flight.Attitude ?? _attitude);
+        }
+    }
+
+    /// <summary>
+    /// Remove debris vessel <paramref name="index"/> and shift every per-index reference after it.
+    /// </summary>
+    private void RemoveDebrisVessel(int index, string message)
+    {
+        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
+            return;
+        World.RemoveVessel(index);
+
+        var shifted = new Dictionary<int, PhysicsState>();
+        foreach (var kv in _unpacked)
+        {
+            if (kv.Key == index)
+                continue;
+            shifted[kv.Key > index ? kv.Key - 1 : kv.Key] = kv.Value;
+        }
+        _unpacked.Clear();
+        foreach (var kv in shifted)
+            _unpacked[kv.Key] = kv.Value;
+        _debrisOcclusion.Clear();
+
+        if (TargetVesselIndex is int target)
+            TargetVesselIndex = target == index ? null : target > index ? target - 1 : target;
+        if (_pendingAutoCaptureIndex is int capture)
+            _pendingAutoCaptureIndex = capture == index ? null : capture > index ? capture - 1 : capture;
+
+        DebrisDestroyedCount++;
+        LastDebrisLoss = (UniversalTime, message);
+    }
+
+    /// <summary>Terrain contact radius under an inertial position, or null when the body has no radius.</summary>
+    private double? SurfaceRadiusUnder(Vec3 positionInertial, BodyRecord body, double universalTime)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0 || positionInertial.SqrMagnitude == 0)
+            return null;
+        var bodyFixed = BodyFixedFrame.FromInertial(positionInertial, body.RotationAngleAt(universalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+        return SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+    }
+
+    /// <summary>How far a piece reaches below its CoM along local up (plan 065's rule for a non-primary).</summary>
+    private double PieceClearance(IReadOnlyList<CraftAssemblyPart>? parts, Quat attitude, Vec3 positionInertial)
+    {
+        if (parts is not { Count: > 0 } || positionInertial.SqrMagnitude == 0)
+            return 0.0;
+        var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+        return VesselCollisionShape.ClearanceBelowCentre(spheres, attitude, positionInertial.Normalized) ?? 0.0;
+    }
+
+    private Aero.VesselDragOcclusion? DebrisOcclusion(int index, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (_debrisOcclusion.TryGetValue(index, out var cached) && ReferenceEquals(cached.Parts, parts))
+            return cached.Occlusion;
+        var occlusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
+            ? Aero.DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
+                Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
+            : null;
+        _debrisOcclusion[index] = (parts, occlusion);
+        return occlusion;
+    }
+}
