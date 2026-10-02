@@ -114,6 +114,74 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Make a game active so <see cref="ListCraft"/> and <see cref="Launch"/> have somewhere to
+        /// look (plan 065). Picks the game whose slug contains <paramref name="slugContains"/>, else
+        /// the first game, else creates one. Returns a list of games with the chosen one marked.
+        /// </summary>
+        public static string UseGame(string slugContains = null)
+        {
+            var folder = GameSaveService.GetGameFolder();
+            var games = folder.EnumerateGames();
+            var pick = games.FirstOrDefault(g => !string.IsNullOrEmpty(slugContains) &&
+                                                 g.Slug.IndexOf(slugContains, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                       ?? games.FirstOrDefault();
+            WorldState.ActiveGameSlug = pick != null ? pick.Slug : folder.CreateGame("Harness");
+            var sb = new StringBuilder();
+            foreach (var g in games)
+                sb.AppendLine($"{(g.Slug == WorldState.ActiveGameSlug ? "*" : " ")} {g.Slug}");
+            if (pick == null)
+                sb.AppendLine($"* {WorldState.ActiveGameSlug} (created)");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 065: run the sim forward until the primary touches down (or <paramref name="maxSteps"/>
+        /// pass), recording the surface-relative speed on the last airborne step, and report it next
+        /// to the free-fall prediction from the lowest part. Call right after <see cref="DropTest"/>.
+        /// </summary>
+        public static string TouchdownReport(int maxSteps = 2000, double dt = 0.002)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            if (!session.TryPrimaryPhys(out var start, out var body))
+                return "no primary physics";
+            session.TryGetPrimaryContactRadius(out var contact);
+            var up = start.Position.Normalized;
+            var clearance = session.LowestPointBelowComMetres(up);
+            var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(start.Position, body.RotationPeriod);
+            var v0 = -Sim.Math.Vec3.Dot(start.Velocity - surfaceVel, up);
+            var g = body.Mu / start.Position.SqrMagnitude;
+            var fall = start.Position.Magnitude - contact - clearance;
+            var predicted = System.Math.Sqrt(v0 * v0 + 2 * g * System.Math.Max(0, fall));
+
+            var arrival = 0.0;
+            var steps = 0;
+            var trace = new StringBuilder();
+            for (; steps < maxSteps && !session.IsLanded && !session.IsCrashed; steps++)
+            {
+                if (session.TryPrimaryPhys(out var p, out _))
+                {
+                    arrival = (p.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(p.Position, body.RotationPeriod)).Magnitude;
+                    session.TryGetPrimaryContactRadius(out var c);
+                    if (steps < 3 || steps % 100 == 0)
+                        trace.AppendLine($"  step {steps}: CoM-contact {p.Position.Magnitude - c:F2} m (contact {c - contact:+0.00;-0.00} vs start, " +
+                                         $"resting {session.RestingFacilitySurfaceRadiusMetres:F1}), speed {arrival:F2}");
+                }
+                session.Step(dt);
+            }
+            if (session.TryPrimaryPhys(out var end, out _))
+            {
+                session.TryGetPrimaryContactRadius(out var c);
+                trace.AppendLine($"  end step {steps}: CoM-contact {end.Position.Magnitude - c:F2} m (contact {c - contact:+0.00;-0.00} vs start, " +
+                                 $"resting {session.RestingFacilitySurfaceRadiusMetres:F1})");
+            }
+            return $"steps {steps}, clearance {clearance:F2} m, fall {fall:F2} m, arrival {arrival:F2} m/s, " +
+                   $"predicted {predicted:F2} m/s\n" + trace + DescribeImpact();
+        }
+
+        /// <summary>
         /// True once a flight session exists and has a vessel — i.e. once <see cref="Describe"/>'s
         /// numbers mean something. False during loading, in the hub, and in the window after
         /// <see cref="Launch"/> before the session is built.
@@ -417,6 +485,7 @@ namespace Periapsis.UnityIntegration
             var up = phys.Position.Normalized;
             var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
             sb.AppendLine($"primary CoM {phys.Position.Magnitude - contact:F2} m above contact, " +
+                          $"lowest point {session.LowestPointBelowComMetres(up):F2} m below CoM, " +
                           $"vertical speed {Sim.Math.Vec3.Dot(phys.Velocity - surfaceVel, up):F2} m/s");
 
             var vessels = session.World.Vessels;
@@ -441,8 +510,7 @@ namespace Periapsis.UnityIntegration
 
             var attitude = session.EffectiveAttitude;
             foreach (var s in session.GetVesselCollisionSpheres()
-                         .Select(s => (s, h: Sim.Math.Vec3.Dot(attitude.Rotate(
-                             Sim.Craft.CraftAssembly.AssemblyToBodyPosition(s.CentreBodyMetres)), up) - s.RadiusMetres))
+                         .Select(s => (s, h: Sim.Physics.VesselCollisionShape.LowestPointAlong(s, attitude, up)))
                          .OrderBy(t => t.h))
                 sb.AppendLine($"  sphere {s.s.PartInstanceId}: lowest point {s.h:F2} m from CoM, r={s.s.RadiusMetres:F2}");
 

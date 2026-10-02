@@ -113,6 +113,7 @@ forces them:
 
 - **`PinToRadius` omits `AftClearance`** where `PinToPad` applies it, so a craft landing away from the
   pad is buried by its own aft extent. Five tests assert origin-at-contact. That is its own plan.
+  *(Done in plan 065.)*
 - **The 042 probe reports its sphere centre as `ObstacleContact.PointBodyFixed`**, not the contact
   point. `042b` sidestepped it by recording the *corrected position's* radius instead. With sweeps
   there is a real contact point available, so this can be fixed honestly — but only if the resting

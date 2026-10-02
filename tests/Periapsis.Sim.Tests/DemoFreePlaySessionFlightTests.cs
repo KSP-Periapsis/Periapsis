@@ -499,7 +499,10 @@ public class DemoFreePlaySessionFlightTests
         Assert.True(session.IsLanded, "soft drop should land");
         Assert.False(session.IsCrashed);
         Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
-        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        // Plan 065 contract change: the CoM rests at contact + the craft's own clearance below it
+        // (lowest collision sphere), not origin-at-contact.
+        Assert.True(session.LowestPointBelowComMetres(st.Position.Normalized) > 0.1, "test craft must have a clearance");
+        Assert.Equal(R + session.LowestPointBelowComMetres(st.Position.Normalized), st.Position.Magnitude, precision: 1);
         var expectV = BodyFixedFrame.SurfaceVelocity(st.Position, day);
         Assert.True((st.Velocity - expectV).Magnitude < 1e-3, $"landed v {st.Velocity} vs {expectV}");
     }
@@ -541,7 +544,10 @@ public class DemoFreePlaySessionFlightTests
         Assert.True(session.IsLanded);
         Assert.False(session.IsCrashed);
         Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
-        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        // Plan 065 contract change: the CoM rests at contact + the craft's own clearance below it
+        // (lowest collision sphere), not origin-at-contact.
+        Assert.True(session.LowestPointBelowComMetres(st.Position.Normalized) > 0.1, "test craft must have a clearance");
+        Assert.Equal(R + session.LowestPointBelowComMetres(st.Position.Normalized), st.Position.Magnitude, precision: 1);
         Assert.True(st.Position.Magnitude > R - 100, "must not sink to the seabed");
     }
 
@@ -565,7 +571,10 @@ public class DemoFreePlaySessionFlightTests
         Assert.True(session.IsCrashed);
         Assert.False(session.IsLanded);
         Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
-        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        // Plan 065 contract change: the CoM rests at contact + the craft's own clearance below it
+        // (lowest collision sphere), not origin-at-contact.
+        Assert.True(session.LowestPointBelowComMetres(st.Position.Normalized) > 0.1, "test craft must have a clearance");
+        Assert.Equal(R + session.LowestPointBelowComMetres(st.Position.Normalized), st.Position.Magnitude, precision: 1);
         session.SetControls(session.CurrentControls with { Throttle = 1 });
         session.Step(1.0);
         Assert.True(session.IsCrashed);
@@ -592,7 +601,10 @@ public class DemoFreePlaySessionFlightTests
 
         Assert.True(session.IsCrashed, "throttle must not skip a contact that is already below the surface");
         Assert.True(session.TryGetPrimaryRelativeState(out var st, out _));
-        Assert.Equal(R, st.Position.Magnitude, precision: 1);
+        // Plan 065 contract change: the CoM rests at contact + the craft's own clearance below it
+        // (lowest collision sphere), not origin-at-contact.
+        Assert.True(session.LowestPointBelowComMetres(st.Position.Normalized) > 0.1, "test craft must have a clearance");
+        Assert.Equal(R + session.LowestPointBelowComMetres(st.Position.Normalized), st.Position.Magnitude, precision: 1);
     }
 
     [Fact]

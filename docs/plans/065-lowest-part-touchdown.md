@@ -1,6 +1,33 @@
 # 065-lowest-part-touchdown.md — Touchdown and resting height from the lowest part
 
-**Status:** PLANNED (split out of plan 064). Not started.
+**Status:** DONE. Sim suite **1319/1319**. Measured in the Editor with `PeriapsisHarness` over the Unity MCP
+(2026-10-02), `orbit.craft` (13 parts, clearance 3.33 m):
+
+| Check | Result |
+|---|---|
+| 20 m free fall, arrival vs `sqrt(2 g (20 − clearance))` | 18.01 vs 18.08 m/s |
+| Wreck / landed CoM above contact vs clearance | 3.33 vs 3.33 m |
+| Drop at 6.5 m/s (lowest tolerance 7) | survives, rests on lowest sphere |
+| Drop at 7.5 m/s | 3 engines + 3 tanks break at 7.58 m/s; survivor re-settles at its new clearance 2.55 m; debris held 0.64 m up (own sphere r 0.62) |
+| Pad spawn | CoM on the deck contact, no jump (deck rule unchanged) |
+| Lift-off from a terrain landing | 16.7 m up after 2 s at full throttle |
+
+**Deviations from the design below, with reasons:**
+- **C, the pad:** not switched to the sphere clearance. The pad's contact radius is already the CoM rest radius
+  (`PadRestBodyFixedPosition` = deck + `AftClearance`), and spawn places the craft with `AftClearance`; switching
+  would move a spawned craft on its first hold (the "no jump" criterion). The surface hold adds 0 on the deck.
+- **Sphere overstatement:** per-part spheres are bounding spheres, so the lowest point is lower than the real aft
+  end (a wide engine's sphere reaches past its bell). A landed craft can stand a few tenths of a metre high. Same
+  shape the impact cascade and facility contacts use, so the three agree; a box-based extent would be the fix.
+- **Found while measuring:** `SetPrimaryPhysics` kept facility contacts and support reports measured against the
+  old pose, so the first step after a teleport could apply them (a drop judged touchdown ~4.7 m early once). It
+  now drops them.
+- **Acceptance test for the touchdown speed** reads the flight state's arrival speed, not `LastImpact`: the
+  sim-test craft has no part extents, so its shape is one whole-craft sphere with no part id and the cascade has
+  nothing to judge (`LowestPartTouchdownTests`).
+- **Harness:** `UseGame` (pick/create the active game), `TouchdownReport` (step to touchdown, compare arrival
+  speed to the lowest-part prediction), and `DescribeImpact` now prints `lowest point … below CoM` via the shared
+  `VesselCollisionShape.LowestPointAlong`.
 
 ## Problem
 

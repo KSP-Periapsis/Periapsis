@@ -14,14 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Impact speed is taken when the CoM reaches the ground, not the lowest part — [verified, plan 062]
-
-Touchdown is still the CoM crossing the contact radius (the origin-at-contact contract noted at `PinToRadius`).
-The per-part cascade uses the spheres to decide *which* parts hit, but a craft falling freely gains speed over the
-last few metres between its lowest part touching and its CoM arriving: about 2 m for the starter stack, worth
-≈ +1.8 m/s at 10 m/s. `PeriapsisHarness.DropTest` starts at the CoM and is not affected. Fix together with the
-`PinToRadius` burial: detect touchdown by the lowest sphere. **Planned: `065-lowest-part-touchdown.md`.**
-
 ### Space centre floats over the sea after the map-longitude fix — [interim, plan 059]
 
 After `EquirectMap.UOffset` 0.5 → 0 (measured: whole-planet mask fit against a published map, 91.1 % at
@@ -424,6 +416,14 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
 ---
 
 ## Resolved
+
+### ~~Impact speed is taken when the CoM reaches the ground, not the lowest part — [verified, plan 062]~~ — [fixed, plan 065: touchdown and resting height from the lowest collision sphere]
+
+Touchdown is still the CoM crossing the contact radius (the origin-at-contact contract noted at `PinToRadius`).
+The per-part cascade uses the spheres to decide *which* parts hit, but a craft falling freely gains speed over the
+last few metres between its lowest part touching and its CoM arriving: about 2 m for the starter stack, worth
+≈ +1.8 m/s at 10 m/s. `PeriapsisHarness.DropTest` starts at the CoM and is not affected. Fix together with the
+`PinToRadius` burial: detect touchdown by the lowest sphere. **Planned: `065-lowest-part-touchdown.md`.**
 
 ### ~~Pieces broken off by an impact are deleted, not kept — [verified, plan 062]~~ — [fixed, plan 064: debris held on the surface (`WorldVessel.LandedBodyFixed`)]
 

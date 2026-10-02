@@ -152,4 +152,33 @@ public static class VesselCollisionShape
         return (new[] { new CollisionSphere(Vec3.Zero, VesselActivationRanges.CollisionRadius(parts)) },
             VesselCollisionShapeLevel.BoundingSphere);
     }
+
+    /// <summary>
+    /// Height of a sphere's lowest point above the vessel's centre of mass along <paramref name="up"/>
+    /// (negative = below). The sphere centre is in assembly frame; <paramref name="attitude"/> carries
+    /// the vessel body frame into the frame <paramref name="up"/> is expressed in — the same transform
+    /// the impact cascade applies (plan 065).
+    /// </summary>
+    public static double LowestPointAlong(CollisionSphere sphere, Quat attitude, Vec3 up) =>
+        Vec3.Dot(attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres)), up)
+        - sphere.RadiusMetres;
+
+    /// <summary>
+    /// How far the lowest sphere reaches below the centre of mass along <paramref name="up"/>
+    /// (plan 065): <c>max(-LowestPointAlong)</c> over the spheres, floored at 0. Null when there are
+    /// no spheres, so the caller can pick its own fallback.
+    /// </summary>
+    public static double? ClearanceBelowCentre(IReadOnlyList<CollisionSphere> spheres, Quat attitude, Vec3 up)
+    {
+        if (spheres.Count == 0)
+            return null;
+        var clearance = 0.0;
+        foreach (var s in spheres)
+        {
+            var below = -LowestPointAlong(s, attitude, up);
+            if (below > clearance)
+                clearance = below;
+        }
+        return clearance;
+    }
 }

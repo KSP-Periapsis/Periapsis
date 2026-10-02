@@ -2261,6 +2261,12 @@ public sealed class DemoFreePlaySession
         // re-latches after this call — it knows the new position IS the pad.)
         _standingOnPadDeck = false;
         _restingSurfaceRadiusMetres = 0;
+        _groundClearanceMetres = null;
+        // Contacts and support measured against the old pose must not be applied to the new one.
+        _pendingFacilityContacts = null;
+        _facilityContactsReported = false;
+        _pendingSupportRadius = null;
+        _supportReported = false;
         var name = World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].Vessel.Name
             : _flight?.Name;
@@ -4585,15 +4591,25 @@ public sealed class DemoFreePlaySession
             // The resting surface is kept: a wreck on a roof stays on the roof (plan 062). It is 0
             // for a terrain crash anyway, and the crash paths decide it when they set IsCrashed.
             if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
-                TryContactRadius(crashed, crashedBody, out var crashContact))
-                PinToRadius(crashed, crashedBody, crashContact, previousUniversalTime);
+                TryContactRadius(crashed, crashedBody, out var crashContact, out var crashOnPad))
+                PinToRadius(crashed, crashedBody, crashContact + GroundClearance(crashed, crashOnPad),
+                    previousUniversalTime);
             return true;
         }
 
         if (!TryPrimaryPhys(out var phys, out var body))
             return false;
-        if (!TryContactRadius(phys, body, out var contact))
+        if (!TryContactRadius(phys, body, out var surface, out var contactIsPad))
             return false;
+
+        // Plan 065: everything below compares and pins the CENTRE OF MASS, so the surface radius is
+        // raised by how far the craft reaches below its CoM. Touchdown is then the moment the lowest
+        // part arrives, not the CoM, and a landed craft rests on its lowest part instead of buried by
+        // it. The pad deck needs none - its contact radius is already the CoM rest radius
+        // (PadRestBodyFixedPosition). The wheeled path is handed the bare surface; it applies its own
+        // ride height.
+        var clearance = GroundClearance(phys, contactIsPad);
+        var contact = surface + clearance;
 
         var radius = phys.Position.Magnitude;
         var onPadDeck = IsOnPadDeck(phys);
@@ -4617,6 +4633,7 @@ public sealed class DemoFreePlaySession
                 // Airborne: whatever it comes down on has to be decided again at touchdown.
                 _standingOnPadDeck = false;
                 _restingSurfaceRadiusMetres = 0;
+                _groundClearanceMetres = null;
             }
             return IsLanded;
         }
@@ -4626,7 +4643,7 @@ public sealed class DemoFreePlaySession
             if (onPadDeck)
                 PinToPad(phys, body, previousUniversalTime);
             else if (_isGroundedAndWheeled)
-                ApplyWheelDriving(phys, body, previousUniversalTime, contact);
+                ApplyWheelDriving(phys, body, previousUniversalTime, surface);
             else
                 PinToRadius(phys, body, contact, previousUniversalTime);
             return true;
@@ -4645,7 +4662,8 @@ public sealed class DemoFreePlaySession
             var srfRelVel = phys.Velocity - surfaceVel;
             var impactResult = ResolveImpactCascade(spheres, srfRelVel, angularVel, localUp,
                 ImpactFrame.Inertial);
-            if (ApplyImpactResult(impactResult, phys, body, previousUniversalTime, contact))
+            if (ApplyImpactResult(impactResult, phys, body, previousUniversalTime,
+                contactIsPad ? PadBodyFixedPosition.Magnitude : surface, contact))
                 return true;
             // Nothing broke: still record the touchdown speed, so a landing can be read back.
             _lastImpact = (UniversalTime, impactResult.MaxClosingSpeed,
@@ -4702,9 +4720,17 @@ public sealed class DemoFreePlaySession
         return true;
     }
 
-    private bool TryContactRadius(PhysicsState phys, BodyRecord body, out double contactMetres)
+    private bool TryContactRadius(PhysicsState phys, BodyRecord body, out double contactMetres) =>
+        TryContactRadius(phys, body, out contactMetres, out _);
+
+    /// <param name="isPadDeck">
+    /// True when the pad deck is what holds the craft up. Its radius is already the CoM rest radius
+    /// (<see cref="PadRestBodyFixedPosition"/>), unlike terrain and facility surfaces (plan 065).
+    /// </param>
+    private bool TryContactRadius(PhysicsState phys, BodyRecord body, out double contactMetres, out bool isPadDeck)
     {
         contactMetres = 0;
+        isPadDeck = false;
         if (body.EquatorialRadius is not double R || R <= 0)
             return false;
         var bodyFixed = BodyFixedFrame.FromInertial(
@@ -4716,9 +4742,12 @@ public sealed class DemoFreePlaySession
         // highest of the terrain and whatever solid thing it is standing on. The pad used to be the
         // only such thing and was special-cased here; it is now the first instance of the general
         // case, and a facility roof is the second.
-        var resting = RestingSurfaceRadius(phys);
+        var resting = RestingSurfaceRadius(phys, out var restingIsPad);
         if (resting > contactMetres)
+        {
             contactMetres = resting;
+            isPadDeck = restingIsPad;
+        }
 
         return true;
     }
@@ -4755,19 +4784,54 @@ public sealed class DemoFreePlaySession
     /// </summary>
     public double RestingFacilitySurfaceRadiusMetres => _restingSurfaceRadiusMetres;
 
-    private double RestingSurfaceRadius(PhysicsState phys)
+    private double RestingSurfaceRadius(PhysicsState phys, out bool isPadDeck)
     {
         var radius = _restingSurfaceRadiusMetres > 0 ? _restingSurfaceRadiusMetres : 0.0;
+        isPadDeck = false;
 
         if (SpawnedOnPad && (_standingOnPadDeck || IsInPadFootprint(phys)))
         {
             var deck = PadRestBodyFixedPosition.Magnitude;
             if (deck > radius)
+            {
                 radius = deck;
+                isPadDeck = true;
+            }
         }
 
         return radius;
     }
+
+    /// <summary>
+    /// How far the primary vessel reaches below its centre of mass along local up (plan 065): the
+    /// lowest collision sphere, rotated by <see cref="EffectiveAttitude"/> exactly as the impact
+    /// cascade rotates it. With no part data it falls back to <see cref="AftClearance"/>, and to 0
+    /// when that is 0 too - the pre-065 origin-at-contact behaviour.
+    /// </summary>
+    public double LowestPointBelowComMetres(Vec3 localUp) =>
+        VesselCollisionShape.ClearanceBelowCentre(GetVesselCollisionSpheres(), EffectiveAttitude, localUp)
+        ?? System.Math.Max(0.0, AftClearance);
+
+    /// <summary>
+    /// The clearance the surface hold adds to the surface radius (plan 065). 0 on the pad deck, whose
+    /// contact radius already includes it. Airborne it is re-measured every step; once landed or
+    /// crashed the value from touchdown is held, so turning the craft on the ground does not make it
+    /// bob. A cascade that removes parts clears the cache.
+    /// </summary>
+    private double GroundClearance(PhysicsState phys, bool onPadDeck)
+    {
+        if (onPadDeck)
+            return 0.0;
+        if ((IsLanded || IsCrashed) && _groundClearanceMetres is double held)
+            return held;
+        var up = phys.Position.SqrMagnitude > 0 ? phys.Position.Normalized : Vec3.UnitY;
+        var clearance = LowestPointBelowComMetres(up);
+        _groundClearanceMetres = clearance;
+        return clearance;
+    }
+
+    /// <summary>Clearance held since touchdown; null while airborne. See <see cref="GroundClearance"/>.</summary>
+    private double? _groundClearanceMetres;
 
     private static double SurfaceRelativeSpeed(PhysicsState phys, BodyRecord body)
     {
@@ -4808,15 +4872,9 @@ public sealed class DemoFreePlaySession
         var thetaNow = body.RotationAngleAt(phys.UniversalTime);
         CarryAttitude(body, thetaNow, previousUniversalTime);
 
-        // NOTE: no AftClearance here, deliberately, and it is an inconsistency rather than a decision.
-        // PinToPad pushes the radius out by AftClearance; this does not, so a craft that lands away
-        // from the pad rests with its ORIGIN on the surface and is buried by its own aft extent.
-        // Adding it here was tried on 2026-09-24 and reverted: five tests
-        // (PadDeckHoldTests.ComingBackDownOntoThePadLandsOnTheDeck and four
-        // DemoFreePlaySessionFlightTests park/crash cases) assert origin-at-contact, so that contract
-        // is load-bearing and changing it belongs in its own plan, not in a rover fix. The wheeled
-        // path (ApplyWheelDriving) does apply the correction, because there the buried geometry is
-        // the craft's wheels and the surface it sits on is visible.
+        // `contact` is the radius the CENTRE OF MASS rests at, not the surface: callers add the
+        // craft's ground clearance (plan 065, GroundClearance). Before 065 they passed the bare
+        // surface and a landed craft sat buried by its own lower extent.
         var pos = phys.Position.Normalized * contact;
         var name = _flight?.Name;
         if (name is null && World.Vessels.Count > PrimaryVesselIndex)
@@ -5562,7 +5620,7 @@ public sealed class DemoFreePlaySession
                     // Pieces knocked off onto a roof rest on it; off a wall they drop to the terrain.
                     var upBodyFixed = posBodyFixed.SqrMagnitude > 0 ? posBodyFixed.Normalized : Vec3.UnitY;
                     var roofRadius = Vec3.Dot(bestContact.NormalBodyFixed, upBodyFixed) > 0.7
-                        ? posBodyFixed.Magnitude
+                        ? bestContact.PointBodyFixed.Magnitude
                         : 0.0;
                     ApplyImpactResult(impactResult, phys, body, previousUniversalTime: null, roofRadius);
                     anyTouchdown = true;
@@ -5866,18 +5924,6 @@ public sealed class DemoFreePlaySession
     private enum ImpactFrame { Inertial, BodyFixed }
 
     /// <summary>
-    /// Best-effort contact radius for the primary vessel. Returns the terrain contact radius
-    /// when available, 0 otherwise. Used by the total-crash path to pin the wreck at the
-    /// correct surface height instead of at the body origin.
-    /// </summary>
-    private double TryContactRadiusValue(PhysicsState phys, BodyRecord body)
-    {
-        if (TryContactRadius(phys, body, out var contact))
-            return contact;
-        return phys.Position.Magnitude;
-    }
-
-    /// <summary>
     /// Apply the result of an impact cascade (plan 062). Returns true if the impact was handled
     /// (any verdict other than <see cref="ImpactVerdict.None"/>), false when nothing happened.
     /// </summary>
@@ -5886,7 +5932,8 @@ public sealed class DemoFreePlaySession
         PhysicsState phys,
         BodyRecord body,
         double? previousUniversalTime,
-        double contactRadius = 0)
+        double contactRadius = 0,
+        double restRadius = 0)
     {
         if (impactResult.Verdict == ImpactVerdict.None)
             return false;
@@ -5909,7 +5956,14 @@ public sealed class DemoFreePlaySession
             IsLanded = false;
             _standingOnPadDeck = false;
             _restingSurfaceRadiusMetres = 0;
-            PinToRadius(phys, body, contactRadius > 0 ? contactRadius : TryContactRadiusValue(phys, body), previousUniversalTime);
+            // restRadius is the CoM rest radius (surface + clearance, plan 065); without one, the
+            // surface under the craft plus its clearance.
+            var pinRadius = restRadius > 0
+                ? restRadius
+                : TryContactRadius(phys, body, out var under, out var underIsPad)
+                    ? under + GroundClearance(phys, underIsPad)
+                    : phys.Position.Magnitude;
+            PinToRadius(phys, body, pinRadius, previousUniversalTime);
             _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
             return true;
         }
@@ -5939,6 +5993,8 @@ public sealed class DemoFreePlaySession
 
         RecomputeThrusterFromActivated();
         IsLanded = true;
+        // The lowest part may be gone: measure the survivor again on the next hold (plan 065).
+        _groundClearanceMetres = null;
         _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
         return true;
     }
@@ -5947,7 +6003,8 @@ public sealed class DemoFreePlaySession
     /// Put vessel <paramref name="index"/> down on the surface below it and hold it there: the
     /// higher of the terrain under it and <paramref name="impactContactRadius"/>, the surface the
     /// primary hit (a roof or the pad deck, which the terrain query does not know about). Its CoM
-    /// rests at that radius, the same origin-at-contact convention as <see cref="PinToRadius"/>.
+    /// rests above that surface by the piece's own clearance, measured from its own parts and
+    /// attitude (plan 065) - the same rule the primary rests by.
     /// </summary>
     private void HoldPieceOnSurface(int index, BodyRecord body, double impactContactRadius)
     {
@@ -5960,6 +6017,13 @@ public sealed class DemoFreePlaySession
         var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
         if (impactContactRadius > contact)
             contact = impactContactRadius;
+        var entry = World.Vessels[index];
+        if (entry.AssemblyParts is { Count: > 0 } parts)
+        {
+            var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+            contact += VesselCollisionShape.ClearanceBelowCentre(
+                spheres, entry.Attitude ?? Quat.Identity, position.Normalized) ?? 0.0;
+        }
         World.SetLandedBodyFixed(index, bodyFixed.Normalized * contact);
         _unpacked.Remove(index);
     }
