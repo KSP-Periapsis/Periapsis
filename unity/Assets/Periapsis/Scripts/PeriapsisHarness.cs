@@ -563,6 +563,615 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        // ── Plan 068: ground contact (wheels and legs) ───────────────────────────────────────
+        //
+        // Frames used throughout this block. Body-fixed (BF): the rotating frame the elevation map
+        // and the contact solver use; Z is the spin axis. Local basis at a footprint: radial up,
+        // north (spin axis projected onto the tangent plane), east = up × north. Vessel ground axes:
+        // "up" is minus the mean suspension axis of the contact elements (the direction the
+        // suspension pushes the craft), "forward" is the vessel nose (body +Z) projected off it —
+        // the same forward the sim's wheels roll along.
+        //
+        // Headings and roll signs are in the sim's right-handed frame, which the display mirrors: a
+        // turn this block reports as heading decreasing (steer +1, the "yaw right" key) is measured as
+        // a clockwise, right turn on screen.
+
+        /// <summary>
+        /// Launch a craft from the reference install's own <c>Ships/VAB</c> or <c>Ships/SPH</c>
+        /// (plan 068), by file name: exact match first (case-insensitive), else the first name that
+        /// contains <paramref name="name"/>. The install path comes from the configured content
+        /// roots, never a literal.
+        /// </summary>
+        public static bool LaunchStock(string name, string site = "runway")
+        {
+            var content = Object.FindFirstObjectByType<ContentRootService>();
+            var install = content?.Roots?.InstallRoot;
+            if (string.IsNullOrEmpty(install))
+            {
+                Debug.LogError("[Periapsis.Harness] LaunchStock: no configured install.");
+                return false;
+            }
+
+            string exact = null;
+            string partial = null;
+            foreach (var sub in new[] { "VAB", "SPH" })
+            {
+                var dir = System.IO.Path.Combine(install, "Ships", sub);
+                if (!System.IO.Directory.Exists(dir))
+                    continue;
+                foreach (var f in System.IO.Directory.GetFiles(dir, "*.craft").OrderBy(f => f, System.StringComparer.OrdinalIgnoreCase))
+                {
+                    var stem = System.IO.Path.GetFileNameWithoutExtension(f);
+                    if (exact == null && string.Equals(stem, name, System.StringComparison.OrdinalIgnoreCase))
+                        exact = f;
+                    if (partial == null && stem.IndexOf(name, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        partial = f;
+                }
+            }
+
+            var chosen = exact ?? partial;
+            if (chosen == null)
+            {
+                Debug.LogError($"[Periapsis.Harness] LaunchStock: no install craft matches '{name}'.");
+                return false;
+            }
+
+            Debug.Log($"[Periapsis.Harness] LaunchStock: {chosen}");
+            return Launch(chosen, site);
+        }
+
+        /// <summary>
+        /// Per-element contact readout (plan 068): kind, contact, compression/travel, load, slip,
+        /// the hit normal's tilt from radial up, and the suspension axis. Header: ground-contact,
+        /// drivable, landed, view mode, loaded count, bottom-out, axis fallbacks, CoM height.
+        /// </summary>
+        public static string DescribeContacts()
+        {
+            if (!TryGround(out var session, out var g))
+                return "no session / no primary physics";
+
+            var contacts = session.ContactReadouts;
+            var summary = session.LastContactSummary;
+            var sb = new StringBuilder();
+            sb.AppendLine($"ground-contact={Yes(session.IsGroundContactVessel)} drivable={Yes(session.IsDrivable)} " +
+                          $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} view={session.EffectiveViewMode} " +
+                          $"loaded {summary.LoadedContactCount}/{contacts.Count} " +
+                          $"bottomed={Yes(summary.AnyBottomedOut)}{(summary.AnyBottomedOut ? $" ({summary.PeakBottomOutClosingSpeed:F2} m/s)" : "")} " +
+                          $"axis-fallbacks={session.ContactAxisFallbackCount}");
+            sb.AppendLine($"CoM {g.HeightAboveContact:F3} m above contact radius; tilt {g.TiltDeg:F2} deg " +
+                          $"(roll {g.RollDeg:F2}, pitch {g.PitchDeg:F2}); heading {g.HeadingDeg:F1}; ground speed {g.GroundSpeed:F3} m/s");
+
+            var totalLoad = 0.0;
+            foreach (var c in contacts)
+            {
+                totalLoad += c.LoadNewtons;
+                var tilt = c.NormalGroundFrame.SqrMagnitude > 0
+                    ? AngleDeg(c.NormalGroundFrame, g.RadialUp)
+                    : double.NaN;
+                var pct = c.TravelMetres > 0 ? c.CompressionMetres / c.TravelMetres * 100 : 0;
+                sb.AppendLine($"  {c.PartId,-28} {c.Kind,-9} contact={Yes(c.InContact)} " +
+                              $"comp {c.CompressionMetres * 1000:F1}/{c.TravelMetres * 1000:F0} mm ({pct:F1}%) " +
+                              $"load {c.LoadNewtons:F0} N slip {c.SlipSpeedMetresPerSecond:F3} m/s " +
+                              $"normal-tilt {tilt:F2} deg{(c.BottomedOut ? " BOTTOMED" : "")} " +
+                              $"axis ({c.AxisVesselFrame.X:F2},{c.AxisVesselFrame.Y:F2},{c.AxisVesselFrame.Z:F2}) " +
+                              $"anchor ({c.AnchorVesselFrame.X:F2},{c.AnchorVesselFrame.Y:F2},{c.AnchorVesselFrame.Z:F2})");
+            }
+
+            if (session.TryPrimaryPhys(out var phys, out var body) && phys.Position.SqrMagnitude > 0)
+            {
+                var weight = phys.Mass * body.Mu / phys.Position.SqrMagnitude;
+                sb.AppendLine($"total load {totalLoad:F0} N vs weight {weight:F0} N (mass {phys.Mass:F0} kg)");
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Hold throttle/steer/brake for <paramref name="seconds"/>, stepping the session
+        /// synchronously (plan 068). Reports distance, peak and final ground speed, max tilt, max
+        /// |roll| and |pitch| relative to the local ground normal, heading change, and parts lost.
+        /// Controls are restored afterwards.
+        /// </summary>
+        public static string Drive(double throttle, double steer, bool brake, double seconds, double dt = 0.02)
+        {
+            if (!TryGround(out var session, out var start))
+                return "no session / no primary physics";
+
+            var before = session.CurrentControls;
+            var partsBefore = PrimaryPartCount(session);
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            double peak = 0, maxTilt = 0, maxRoll = 0, maxPitch = 0, turned = 0;
+            var lastHeading = start.HeadingDeg;
+            var current = start;
+
+            for (var i = 0; i < steps; i++)
+            {
+                var c = session.CurrentControls;
+                session.SetControls(new Sim.Physics.FlightControls(
+                    c.Throttle, c.Attitude, throttle, steer, c.RollRate,
+                    StageRequested: c.StageRequested,
+                    TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                    TranslateForward: c.TranslateForward, Brake: brake ? 1.0 : 0.0));
+                session.Step(dt);
+                if (!TryGround(out _, out current))
+                    break;
+                peak = System.Math.Max(peak, current.GroundSpeed);
+                maxTilt = System.Math.Max(maxTilt, current.TiltDeg);
+                maxRoll = System.Math.Max(maxRoll, System.Math.Abs(current.RollDeg));
+                maxPitch = System.Math.Max(maxPitch, System.Math.Abs(current.PitchDeg));
+                turned += WrapDeg(current.HeadingDeg - lastHeading);
+                lastHeading = current.HeadingDeg;
+            }
+
+            var after = session.CurrentControls;
+            session.SetControls(new Sim.Physics.FlightControls(
+                after.Throttle, after.Attitude, before.PitchRate, before.YawRate, after.RollRate,
+                StageRequested: after.StageRequested,
+                TranslateRight: after.TranslateRight, TranslateUp: after.TranslateUp,
+                TranslateForward: after.TranslateForward, Brake: before.Brake));
+
+            var distance = (current.ComBodyFixed - start.ComBodyFixed).Magnitude;
+            var result = $"drive thr={throttle:F2} steer={steer:F2} brake={Yes(brake)} {seconds:F1}s: distance {distance:F3} m, " +
+                         $"peak {peak:F2} m/s, final {current.GroundSpeed:F2} m/s, max tilt {maxTilt:F2} deg " +
+                         $"(|roll| {maxRoll:F2}, |pitch| {maxPitch:F2}), heading change {turned:F1} deg, " +
+                         $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} parts {partsBefore}->{PrimaryPartCount(session)}, " +
+                         $"loaded {session.LastContactSummary.LoadedContactCount}/{session.ContactReadouts.Count}";
+            Debug.Log("[Periapsis.Harness] " + result);
+            return result;
+        }
+
+        /// <summary>
+        /// Find a land spot near the pad whose ground slope is within [min, max] degrees and stays
+        /// within 1 degree of that over a 10 m patch (plan 068). Scans rings 50 m apart outwards.
+        /// Returns "lat=.. lon=.. slope=.. downhill=.. dist=.." (degrees, km) or "none", and remembers
+        /// the result for <see cref="PlaceOnSurface"/> callers.
+        /// </summary>
+        public static string FindSlope(double minDeg, double maxDeg, double searchKm = 10)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || session.ElevationSampler == null || !session.TryPrimaryPhys(out _, out var body))
+                return "no session / no elevation data";
+            if (body.EquatorialRadius is not double radius || radius <= 0)
+                return "no body radius";
+
+            var pad = session.PadBodyFixedPosition;
+            var (padLat, padLon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(pad);
+            var (padUp, padNorth, padEast) = LocalBasis(padLat, padLon);
+
+            for (var ring = 50.0; ring <= searchKm * 1000.0; ring += 50.0)
+            {
+                var count = System.Math.Max(8, (int)(2 * System.Math.PI * ring / 50.0));
+                for (var k = 0; k < count; k++)
+                {
+                    var bearing = 2 * System.Math.PI * k / count;
+                    var dir = padNorth * System.Math.Cos(bearing) + padEast * System.Math.Sin(bearing);
+                    var unit = (padUp + dir * (ring / radius)).Normalized;
+                    var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(unit);
+                    if (Sim.Bodies.SurfaceQuery.ContactRadius(body, session.ElevationSampler, lat, lon) <= radius + 1.0)
+                        continue;
+                    var slope = SlopeDeg(body, session, lat, lon, out var downhill);
+                    if (slope < minDeg || slope > maxDeg)
+                        continue;
+
+                    // A uniform patch: four points 5 m away agree within 1 degree.
+                    var (up, north, east) = LocalBasis(lat, lon);
+                    var uniform = true;
+                    foreach (var offset in new[] { north, -north, east, -east })
+                    {
+                        var (la, lo, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical((up + offset * (5.0 / radius)).Normalized);
+                        if (System.Math.Abs(SlopeDeg(body, session, la, lo, out _) - slope) > 1.0)
+                        {
+                            uniform = false;
+                            break;
+                        }
+                    }
+
+                    if (!uniform)
+                        continue;
+
+                    _lastSlope = (lat * 180 / System.Math.PI, lon * 180 / System.Math.PI, slope, downhill);
+                    return $"lat={_lastSlope.LatDeg:F6} lon={_lastSlope.LonDeg:F6} slope={slope:F2} downhill={downhill:F1} dist={ring / 1000.0:F2}";
+                }
+            }
+
+            return "none";
+        }
+
+        private static (double LatDeg, double LonDeg, double SlopeDeg, double DownhillDeg) _lastSlope;
+
+        /// <summary>
+        /// Place the active vessel at a spot (plan 068): its ground "up" along the local ground
+        /// normal, its forward at <paramref name="headingDeg"/> from north, at rest relative to the
+        /// ground, with its lowest wheel or foot (at full extension) <paramref name="heightMetres"/>
+        /// above the ground. Without contact elements the CoM is put 2 m above the ground.
+        /// </summary>
+        public static bool PlaceOnSurface(double latDeg, double lonDeg, double headingDeg, double heightMetres = 0.05)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || session.ElevationSampler == null || !session.TryPrimaryPhys(out var phys, out var body))
+            {
+                Debug.LogError("[Periapsis.Harness] PlaceOnSurface: no session or no elevation data.");
+                return false;
+            }
+
+            var lat = latDeg * System.Math.PI / 180;
+            var lon = lonDeg * System.Math.PI / 180;
+            var (radial, north, east) = LocalBasis(lat, lon);
+            var normal = Sim.Bodies.SurfaceQuery.SurfaceNormal(body, session.ElevationSampler, lat, lon);
+            var ground = radial * Sim.Bodies.SurfaceQuery.ContactRadius(body, session.ElevationSampler, lat, lon);
+
+            var (vUp, vForward) = VesselGroundAxes(session);
+            var rest = 2.0;
+            if (session.ContactReadouts.Count > 0)
+            {
+                rest = 0.0;
+                foreach (var c in session.ContactReadouts)
+                    rest = System.Math.Max(rest, -Sim.Math.Vec3.Dot(c.AnchorVesselFrame, vUp) + c.TravelMetres + c.RadiusMetres);
+            }
+
+            // Desired world axes at the spot, body-fixed.
+            var h = headingDeg * System.Math.PI / 180;
+            var headingDir = north * System.Math.Cos(h) + east * System.Math.Sin(h);
+            var wForward = (headingDir - normal * Sim.Math.Vec3.Dot(headingDir, normal)).Normalized;
+            var attitudeBodyFixed = AlignAxes(vUp, vForward, normal, wForward);
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var comBodyFixed = ground + normal * (rest + heightMetres);
+            var position = Sim.Frames.BodyFixedFrame.ToInertial(comBodyFixed, theta);
+            var velocity = Sim.Frames.BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            var attitude = (Sim.Math.Quat.FromAxisAngle(Sim.Math.Vec3.UnitZ, theta) * attitudeBodyFixed).Normalized;
+
+            session.SetPrimaryPhysics(new Sim.Physics.PhysicsState(phys.DominantBodyId, position, velocity, session.UniversalTime, phys.Mass));
+            session.SetPrimaryAttitude(attitude);
+            Debug.Log($"[Periapsis.Harness] PlaceOnSurface lat={latDeg:F6} lon={lonDeg:F6} heading={headingDeg:F1} " +
+                      $"rest offset {rest:F3} m + {heightMetres:F3} m, ground normal tilt {AngleDeg(normal, radial):F2} deg");
+            return true;
+        }
+
+        /// <summary>
+        /// Plan 068 tip-over measurement. Settles on level ground to measure the CoM height above
+        /// the ground, takes the half track from the contact elements' anchors across the vessel
+        /// (or <paramref name="halfTrackMetres"/> when given), then places the vessel cross-slope
+        /// with brakes on at progressively steeper found slopes. The tip angle is the first slope
+        /// whose final tilt exceeds 60 degrees (or that crashes), reported against
+        /// atan(half track / CoM height).
+        /// </summary>
+        public static string MeasureTipOver(double halfTrackMetres = 0, double stepDeg = 2, double maxDeg = 40,
+            double settleSeconds = 8, double searchKm = 20)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            var sb = new StringBuilder();
+            var level = FindSlope(0, 1, searchKm);
+            if (!level.StartsWith("lat="))
+                return "no level ground: " + level;
+            var levelSpot = _lastSlope;
+            PlaceOnSurface(levelSpot.LatDeg, levelSpot.LonDeg, 0);
+            Brake(session, true);
+            StepFor(session, 5.0);
+            if (!TryGround(out _, out var settled))
+                return "lost the vessel while settling";
+            var comHeight = settled.HeightAboveContact;
+
+            var (vUp, vForward) = VesselGroundAxes(session);
+            var lateral = Sim.Math.Vec3.Cross(vUp, vForward).Normalized;
+            if (halfTrackMetres <= 0 && session.ContactReadouts.Count > 0)
+            {
+                double lo = double.MaxValue, hi = double.MinValue;
+                foreach (var c in session.ContactReadouts)
+                {
+                    var x = Sim.Math.Vec3.Dot(c.AnchorVesselFrame, lateral);
+                    lo = System.Math.Min(lo, x);
+                    hi = System.Math.Max(hi, x);
+                }
+                halfTrackMetres = (hi - lo) / 2;
+            }
+
+            var predicted = System.Math.Atan(halfTrackMetres / comHeight) * 180 / System.Math.PI;
+            sb.AppendLine($"level settle at {level}: CoM {comHeight:F3} m above ground, half track {halfTrackMetres:F3} m " +
+                          $"-> predicted tip angle {predicted:F1} deg");
+
+            double? tipped = null;
+            for (var a = stepDeg; a <= maxDeg + 1e-9; a += stepDeg)
+            {
+                var found = FindSlope(a - stepDeg / 2, a + stepDeg / 2, searchKm);
+                if (!found.StartsWith("lat="))
+                {
+                    sb.AppendLine($"  {a:F1} deg: no uniform slope within {searchKm} km");
+                    continue;
+                }
+
+                var spot = _lastSlope;
+                PlaceOnSurface(spot.LatDeg, spot.LonDeg, spot.DownhillDeg + 90);
+                Brake(session, true);
+                var worst = 0.0;
+                var steps = (int)System.Math.Round(settleSeconds / 0.02);
+                for (var i = 0; i < steps; i++)
+                {
+                    session.Step(0.02);
+                    if (TryGround(out _, out var s))
+                        worst = System.Math.Max(worst, s.TiltDeg);
+                }
+
+                TryGround(out _, out var end);
+                var over = end.TiltDeg > 60 || session.IsCrashed;
+                sb.AppendLine($"  slope {spot.SlopeDeg:F2} deg: final tilt {end.TiltDeg:F1} (max {worst:F1}), " +
+                              $"drift {end.GroundSpeed:F3} m/s, landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)}{(over ? "  <- TIPPED" : "")}");
+                if (over)
+                {
+                    tipped = spot.SlopeDeg;
+                    break;
+                }
+            }
+
+            Brake(session, false);
+            sb.AppendLine(tipped is double t
+                ? $"tip angle {t:F1} deg vs predicted {predicted:F1} deg (ratio {t / predicted:F3})"
+                : $"did not tip up to {maxDeg} deg (predicted {predicted:F1} deg)");
+            Debug.Log("[Periapsis.Harness] MeasureTipOver\n" + sb);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// <see cref="PlaceOnSurface"/> at the vessel's current footprint (plan 068): stand it
+        /// upright where it is, at <paramref name="headingDeg"/>.
+        /// </summary>
+        public static bool PlaceOnSurfaceHere(double headingDeg = 0, double heightMetres = 0.05)
+        {
+            if (!TryGround(out _, out var g))
+                return false;
+            var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(g.ComBodyFixed);
+            return PlaceOnSurface(lat * 180 / System.Math.PI, lon * 180 / System.Math.PI, headingDeg, heightMetres);
+        }
+
+        /// <summary>
+        /// Step <paramref name="steps"/> times and print one line per step (plan 068): landed,
+        /// CoM height, tilt, ground speed, loaded count and each element's compression and load.
+        /// </summary>
+        public static string TraceContacts(int steps = 20, double dt = 0.02, int every = 1)
+        {
+            var sb = new StringBuilder();
+            for (var i = 0; i < steps; i++)
+            {
+                if (!TryGround(out var session, out _))
+                    return sb.Append("no session").ToString();
+                session.Step(dt);
+                if (i % every != 0 && i != steps - 1)
+                    continue;
+                TryGround(out _, out var g);
+                sb.Append($"{i,4} landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} h={g.HeightAboveContact:F3} " +
+                          $"tilt={g.TiltDeg:F2} v={g.GroundSpeed:F3} loaded={session.LastContactSummary.LoadedContactCount} |");
+                foreach (var c in session.ContactReadouts)
+                    sb.Append($" {c.CompressionMetres * 1000:F0}mm/{c.LoadNewtons:F0}N");
+                sb.Append("  [").Append(session.LastContactDecision).Append(']');
+                sb.AppendLine();
+            }
+
+            return sb.ToString();
+        }
+
+        private static Sim.Math.Vec3? _mark;
+
+        /// <summary>Remember the vessel's body-fixed CoM, for <see cref="DistanceFromMark"/> (plan 068).</summary>
+        public static string MarkPosition()
+        {
+            if (!TryGround(out _, out var g))
+                return "no session";
+            _mark = g.ComBodyFixed;
+            return $"marked, CoM {g.HeightAboveContact:F3} m above contact";
+        }
+
+        /// <summary>Body-fixed distance (total, and radial component) from the last <see cref="MarkPosition"/>.</summary>
+        public static string DistanceFromMark()
+        {
+            if (_mark is not { } mark || !TryGround(out _, out var g))
+                return "no mark / no session";
+            var d = g.ComBodyFixed - mark;
+            return $"moved {d.Magnitude:F4} m (radial {Sim.Math.Vec3.Dot(d, g.RadialUp):F4} m), CoM {g.HeightAboveContact:F3} m above contact";
+        }
+
+        /// <summary>
+        /// Step <paramref name="simSeconds"/> of game time at <paramref name="warpRate"/> (plan 068), in
+        /// steps of <paramref name="dt"/> × warp — what the host does under time warp.
+        /// </summary>
+        public static string StepWarp(double simSeconds, double warpRate, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            var step = dt * warpRate;
+            var steps = System.Math.Max(1, (int)System.Math.Round(simSeconds / step));
+            for (var i = 0; i < steps; i++)
+                host.Session.Step(step, warpRate);
+            return $"stepped {steps} x {step:F2} s at {warpRate}x; landed={Yes(host.Session.IsLanded)} [{host.Session.LastContactDecision}]";
+        }
+
+        /// <summary>
+        /// Time the contact solver over <paramref name="steps"/> session steps (plan 068 performance
+        /// row): mean, max and 95th-percentile milliseconds per step, and the element count.
+        /// </summary>
+        public static string ProfileContactSolver(int steps = 500, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            var s = host.Session;
+            var samples = new System.Collections.Generic.List<double>(steps);
+            for (var i = 0; i < steps; i++)
+            {
+                s.Step(dt);
+                samples.Add(s.LastContactSolveMilliseconds);
+            }
+
+            samples.Sort();
+            var mean = samples.Average();
+            return $"contact solver over {steps} steps of {dt:F3} s, {s.ContactReadouts.Count} elements: " +
+                   $"mean {mean:F4} ms, p95 {samples[(int)(steps * 0.95)]:F4} ms, max {samples[steps - 1]:F4} ms [{s.LastContactDecision}]";
+        }
+
+        // ── plan 068 helpers ──
+
+        private struct GroundReading
+        {
+            public Sim.Math.Vec3 ComBodyFixed;
+            public Sim.Math.Vec3 RadialUp;
+            public double HeightAboveContact;
+            public double TiltDeg;
+            public double RollDeg;
+            public double PitchDeg;
+            public double HeadingDeg;
+            public double GroundSpeed;
+        }
+
+        private static bool TryGround(out Periapsis.Sim.Presentation.DemoFreePlaySession session, out GroundReading reading)
+        {
+            reading = default;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var phys, out var body))
+                return false;
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var com = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, theta);
+            var (lat, lon, r) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(com);
+            var (up, north, east) = LocalBasis(lat, lon);
+            var normal = session.ElevationSampler != null
+                ? Sim.Bodies.SurfaceQuery.SurfaceNormal(body, session.ElevationSampler, lat, lon)
+                : up;
+            var contact = Sim.Bodies.SurfaceQuery.ContactRadius(body, session.ElevationSampler, lat, lon);
+
+            var (vUp, vForward) = VesselGroundAxes(session);
+            var toBodyFixed = (Sim.Math.Quat.FromAxisAngle(Sim.Math.Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+            var upW = toBodyFixed.Rotate(vUp);
+            var fwdW = toBodyFixed.Rotate(vForward);
+            var fwdT = fwdW - normal * Sim.Math.Vec3.Dot(fwdW, normal);
+            fwdT = fwdT.SqrMagnitude > 1e-12 ? fwdT.Normalized : north;
+            var latT = Sim.Math.Vec3.Cross(normal, fwdT).Normalized;
+
+            var surfaceVel = Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            reading = new GroundReading
+            {
+                ComBodyFixed = com,
+                RadialUp = up,
+                HeightAboveContact = r - contact,
+                TiltDeg = AngleDeg(upW, normal),
+                RollDeg = System.Math.Atan2(Sim.Math.Vec3.Dot(upW, latT), Sim.Math.Vec3.Dot(upW, normal)) * 180 / System.Math.PI,
+                PitchDeg = System.Math.Atan2(Sim.Math.Vec3.Dot(upW, fwdT), Sim.Math.Vec3.Dot(upW, normal)) * 180 / System.Math.PI,
+                HeadingDeg = System.Math.Atan2(Sim.Math.Vec3.Dot(fwdT, east), Sim.Math.Vec3.Dot(fwdT, north)) * 180 / System.Math.PI,
+                GroundSpeed = (phys.Velocity - surfaceVel).Magnitude,
+            };
+            return true;
+        }
+
+        /// <summary>Radial up, north and east at an elevation-map footprint, body-fixed.</summary>
+        private static (Sim.Math.Vec3 Up, Sim.Math.Vec3 North, Sim.Math.Vec3 East) LocalBasis(double lat, double lon)
+        {
+            var up = Sim.Frames.BodyFixedFrame.FromElevationSpherical(lat, lon, 1.0);
+            var north = Sim.Math.Vec3.UnitZ - up * up.Z;
+            north = north.SqrMagnitude > 1e-12 ? north.Normalized : Sim.Math.Vec3.UnitX;
+            return (up, north, Sim.Math.Vec3.Cross(up, north).Normalized);
+        }
+
+        /// <summary>Ground slope in degrees at a footprint, and the downhill heading (from north).</summary>
+        private static double SlopeDeg(Sim.Bodies.BodyRecord body, Periapsis.Sim.Presentation.DemoFreePlaySession session,
+            double lat, double lon, out double downhillDeg)
+        {
+            var (up, north, east) = LocalBasis(lat, lon);
+            var normal = Sim.Bodies.SurfaceQuery.SurfaceNormal(body, session.ElevationSampler, lat, lon);
+            // The normal leans towards the downhill side.
+            var lean = normal - up * Sim.Math.Vec3.Dot(normal, up);
+            downhillDeg = System.Math.Atan2(Sim.Math.Vec3.Dot(lean, east), Sim.Math.Vec3.Dot(lean, north)) * 180 / System.Math.PI;
+            return AngleDeg(normal, up);
+        }
+
+        /// <summary>The vessel's ground up (minus the mean suspension axis) and forward, vessel frame.</summary>
+        private static (Sim.Math.Vec3 Up, Sim.Math.Vec3 Forward) VesselGroundAxes(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            var up = Sim.Math.Vec3.UnitZ;
+            var contacts = session.ContactReadouts;
+            if (contacts.Count > 0)
+            {
+                var sum = Sim.Math.Vec3.Zero;
+                foreach (var c in contacts)
+                    sum += c.AxisVesselFrame;
+                if (sum.SqrMagnitude > 1e-12)
+                    up = -sum.Normalized;
+            }
+
+            var forward = Sim.Math.Vec3.UnitZ - up * Sim.Math.Vec3.Dot(Sim.Math.Vec3.UnitZ, up);
+            if (forward.SqrMagnitude < 0.01)
+                forward = -Sim.Math.Vec3.UnitY - up * Sim.Math.Vec3.Dot(-Sim.Math.Vec3.UnitY, up);
+            return (up, forward.Normalized);
+        }
+
+        /// <summary>Rotation taking <paramref name="fromUp"/>/<paramref name="fromForward"/> onto <paramref name="toUp"/>/<paramref name="toForward"/>.</summary>
+        private static Sim.Math.Quat AlignAxes(Sim.Math.Vec3 fromUp, Sim.Math.Vec3 fromForward, Sim.Math.Vec3 toUp, Sim.Math.Vec3 toForward)
+        {
+            var first = FromTo(fromUp, toUp);
+            var turned = first.Rotate(fromForward);
+            turned = (turned - toUp * Sim.Math.Vec3.Dot(turned, toUp)).Normalized;
+            var angle = System.Math.Atan2(Sim.Math.Vec3.Dot(Sim.Math.Vec3.Cross(turned, toForward), toUp), Sim.Math.Vec3.Dot(turned, toForward));
+            return (Sim.Math.Quat.FromAxisAngle(toUp, angle) * first).Normalized;
+        }
+
+        private static Sim.Math.Quat FromTo(Sim.Math.Vec3 a, Sim.Math.Vec3 b)
+        {
+            a = a.Normalized;
+            b = b.Normalized;
+            var axis = Sim.Math.Vec3.Cross(a, b);
+            var dot = System.Math.Max(-1.0, System.Math.Min(1.0, Sim.Math.Vec3.Dot(a, b)));
+            if (axis.SqrMagnitude < 1e-18)
+            {
+                if (dot > 0)
+                    return Sim.Math.Quat.Identity;
+                var perpendicular = System.Math.Abs(a.X) < 0.9 ? Sim.Math.Vec3.Cross(a, Sim.Math.Vec3.UnitX) : Sim.Math.Vec3.Cross(a, Sim.Math.Vec3.UnitY);
+                return Sim.Math.Quat.FromAxisAngle(perpendicular.Normalized, System.Math.PI);
+            }
+
+            return Sim.Math.Quat.FromAxisAngle(axis.Normalized, System.Math.Acos(dot));
+        }
+
+        private static void Brake(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool on)
+        {
+            var c = session.CurrentControls;
+            session.SetControls(new Sim.Physics.FlightControls(
+                c.Throttle, c.Attitude, 0, 0, c.RollRate,
+                StageRequested: c.StageRequested,
+                TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                TranslateForward: c.TranslateForward, Brake: on ? 1.0 : 0.0));
+        }
+
+        private static void StepFor(Periapsis.Sim.Presentation.DemoFreePlaySession session, double seconds, double dt = 0.02)
+        {
+            var steps = (int)System.Math.Round(seconds / dt);
+            for (var i = 0; i < steps; i++)
+                session.Step(dt);
+        }
+
+        private static int PrimaryPartCount(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            var vessels = session.World.Vessels;
+            var index = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            return vessels.Count > index && vessels[index].AssemblyParts != null ? vessels[index].AssemblyParts.Count : 0;
+        }
+
+        private static double AngleDeg(Sim.Math.Vec3 a, Sim.Math.Vec3 b) =>
+            System.Math.Acos(System.Math.Max(-1.0, System.Math.Min(1.0, Sim.Math.Vec3.Dot(a.Normalized, b.Normalized)))) * 180 / System.Math.PI;
+
+        private static double WrapDeg(double d)
+        {
+            while (d > 180) d -= 360;
+            while (d < -180) d += 360;
+            return d;
+        }
+
+        private static string Yes(bool b) => b ? "yes" : "no";
+
         public static string Describe()
         {
             var sb = new StringBuilder();
@@ -618,6 +1227,14 @@ namespace Periapsis.UnityIntegration
 
             var spheres = session.GetVesselCollisionSpheres();
             sb.AppendLine($"collision spheres: {(spheres == null ? 0 : spheres.Count)}");
+
+            if (session.IsGroundContactVessel)
+            {
+                var summary = session.LastContactSummary;
+                sb.AppendLine($"contacts: loaded {summary.LoadedContactCount}/{session.ContactReadouts.Count} " +
+                             $"drivable={session.IsDrivable.ToString()[0].ToString().ToLowerInvariant()} " +
+                             $"view={session.EffectiveViewMode}");
+            }
 
             sb.Append(DescribeGeometry(host));
             return sb.ToString();

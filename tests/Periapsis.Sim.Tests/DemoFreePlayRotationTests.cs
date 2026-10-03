@@ -67,7 +67,7 @@ public sealed class DemoFreePlayRotationTests
         """;
 
     /// <summary>Minimal physics config — only its presence and aero scalars matter here.</summary>
-    private static PhysicsConfig MinimalPhysics()
+    internal static PhysicsConfig MinimalPhysics()
     {
         var flat = new[] { new Keyframe(0, 1, 0, 0, false), new Keyframe(1, 1, 0, 0, false) };
         return new PhysicsConfig(

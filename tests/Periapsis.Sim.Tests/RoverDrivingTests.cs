@@ -111,6 +111,7 @@ public class RoverDrivingTests
             MODULE
             {
                 name = ModuleWheelBase
+                wheelType = MOTORIZED
                 radius = 0.5
                 wheelTransformName = Wheel
             }
@@ -218,16 +219,14 @@ public class RoverDrivingTests
         var restingVelocity = BodyFixedFrame.SurfaceVelocity(position, rotationPeriodSeconds: 21600);
         var mass = session.PrimaryInventory?.TotalMassKg ?? 1.0;
         session.SetPrimaryPhysics(new PhysicsState(2, position, restingVelocity, session.UniversalTime, mass));
+        // Stand it on its wheels: the vessel's nose (body +Z, the craft's VAB up) along local up (+X).
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
 
-        // Two steps, deliberately: UpdateGroundedAndWheeledClassification reads IsLanded at the
-        // START of StepPowered, but ApplySurfaceHold (later in the same step) is what actually
-        // sets IsLanded=true for the first time after SetPrimaryPhysics reset it. The first step
-        // lands the vessel; the classification catches up on the second. A one-frame lag in Rover
-        // mode detection right at touchdown is a known, minor property of this ordering — noted in
-        // the plan rather than fixed here, since it is negligible next to the several frames any
-        // realistic fall already takes to register contact at all.
-        session.Step(0.02, warpRate: 1.0);
-        session.Step(0.02, warpRate: 1.0);
+        // Plan 068: the CoM starts on the surface, so the suspension lifts the rover out of the
+        // ground and it settles on its wheels; touchdown also needs ContactLandedDwellSeconds of
+        // load. Two seconds covers both.
+        for (var i = 0; i < 100; i++)
+            session.Step(0.02, warpRate: 1.0);
         return session;
     }
 

@@ -79,6 +79,26 @@ namespace Periapsis.UnityIntegration
                 GUILayout.Label("crashed");
             else if (session.IsLanded)
                 GUILayout.Label(session.IsRestingOnPad ? "landed (pad)" : "landed");
+            if (session.IsGroundContactVessel)
+            {
+                var contactSummary = session.LastContactSummary;
+                GUILayout.Label($"contacts {contactSummary.LoadedContactCount}/{session.ContactReadouts.Count} drivable={(session.IsDrivable ? "yes" : "no")}");
+                var elements = session.ContactReadouts;
+                var elementCount = System.Math.Min(8, elements.Count);
+                var elementLine = "";
+                for (var i = 0; i < elementCount; i++)
+                {
+                    var e = elements[i];
+                    var kind = e.Kind.ToString()[0];
+                    var compPct = e.TravelMetres > 0 ? (int)(e.CompressionMetres / e.TravelMetres * 100) : 0;
+                    var loadKN = e.LoadNewtons / 1000.0;
+                    elementLine += $" {kind}{compPct}%@{loadKN:F1}kN slip={e.SlipSpeedMetresPerSecond:F2}";
+                }
+                if (elements.Count > 8)
+                    elementLine += "...";
+                if (!string.IsNullOrEmpty(elementLine))
+                    GUILayout.Label(elementLine);
+            }
             if (TryFocusedSpaceAltitude(session, cam, out var spaceAlt) && aslM >= spaceAlt)
                 GUILayout.Label("reached space");
             // Plan 062: last impact summary.

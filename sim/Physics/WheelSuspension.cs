@@ -38,7 +38,7 @@ public readonly record struct WheelForceResult(
     Vec3 TorqueAboutCoMBodyFrame);
 
 /// <summary>
-/// Wheel suspension and tire model (plan 039b Block 2).
+/// Wheel suspension and tire model (plan 039b Block 2, extended in plan 068 Block 3).
 /// Per-wheel spring-damper suspension, slip-based tire friction, and rolling resistance.
 /// Each wheel resolved independently; no cross-wheel coupling in this milestone.
 /// </summary>
@@ -50,9 +50,57 @@ public readonly record struct WheelForceResult(
 /// - Rolling resistance opposes motion in the ground plane when not under throttle.
 /// - No load transfer or load-dependent friction variations (single-wheel, local model).
 /// - Wheel always stays in contact (no wheel-lift check; this milestone assumes level terrain).
+///
+/// Plan 068: the ground path no longer uses <see cref="ComputeWheelForce"/>; it uses
+/// <see cref="GroundContactDynamics"/> with <see cref="SpringConstant"/> and
+/// <see cref="DamperCoefficient"/>, per contact, with load-limited friction. The remarks above
+/// describe this legacy single-normal model only.
 /// </remarks>
 public static class WheelSuspension
 {
+    /// <summary>
+    /// [H] Plan 068 §D normalising constant. With
+    /// <c>k = springRatio × maximumLoad(N) / travel / C</c>, a part at its rated load compresses by
+    /// <c>C / springRatio</c> of its travel. The 13 stock parts span <c>springRatio</c> 24–144, so
+    /// "never bottomed out, never under 10 %" admits only 14.4 &lt; C &lt; 24; 18 sits near the
+    /// geometric middle (0.75 and 0.125 at the extremes). See the plan's settle-sweep table.
+    /// </summary>
+    public const double SpringNormalisingConstant = 18.0;
+
+    /// <summary>Standard gravity used to turn <c>maximumLoad</c> into newtons.</summary>
+    public const double StandardGravity = 9.81;
+
+    /// <summary>
+    /// Spring constant in N/m by the plan 068 §D rule ([H]: the meaning of <c>springRatio</c> is not
+    /// established by any spec; see <c>docs/observations/QUEUE.md</c>).
+    /// </summary>
+    public static double SpringConstant(WheelSpec spec)
+    {
+        Guard.ThrowIfNull(spec);
+        if (spec.SuspensionDistanceMetres <= 0 || spec.MaximumLoadNewtons <= 0 || spec.SpringRatio <= 0)
+            return 0.0;
+        return spec.SpringRatio * spec.MaximumLoadNewtons / spec.SuspensionDistanceMetres / SpringNormalisingConstant;
+    }
+
+    /// <summary>
+    /// Damper constant in N·s/m: <c>damperRatio</c> × the critical damping of this element's share of
+    /// the vessel's mass ([H]). Uses the vessel's actual mass share rather than the rated load: rated
+    /// load on a light craft gives a damper the 2 ms explicit substep cannot integrate stably.
+    /// </summary>
+    public static double DamperCoefficient(double damperRatio, double springNPerMetre, double massShareKg)
+    {
+        if (springNPerMetre <= 0 || massShareKg <= 0 || damperRatio <= 0)
+            return 0.0;
+        return damperRatio * 2.0 * System.Math.Sqrt(springNPerMetre * massShareKg);
+    }
+
+    /// <summary>Static compression as a fraction of travel when the part carries its rated load.</summary>
+    public static double RatedLoadCompressionFraction(WheelSpec spec)
+    {
+        var k = SpringConstant(spec);
+        return k > 0 ? spec.MaximumLoadNewtons / k / spec.SuspensionDistanceMetres : double.NaN;
+    }
+
     /// <summary>
     /// Compute force and torque at one wheel contact point for one physics substep.
     /// </summary>

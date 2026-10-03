@@ -4,7 +4,22 @@ using Periapsis.Data.Config;
 namespace Periapsis.Data.Parts;
 
 /// <summary>
-/// Parsed wheel module data (plan 039a).
+/// Wheel type classification (plan 068).
+/// </summary>
+public enum WheelKind
+{
+    /// <summary>Motorized wheel, driven by player throttle input.</summary>
+    Motorized,
+
+    /// <summary>Free wheel or landing gear, unpowered but steerable.</summary>
+    Free,
+
+    /// <summary>Landing leg, a rigid support point with no roll or slip.</summary>
+    Leg,
+}
+
+/// <summary>
+/// Parsed wheel module data (plan 039a, extended in plan 068).
 /// </summary>
 public sealed record WheelSpec(
     string WheelName,
@@ -12,13 +27,28 @@ public sealed record WheelSpec(
     double SpringRatio,
     double DamperRatio,
     double SuspensionDistanceMetres,
-    double MaximumLoadKg,
+    double MaximumLoadTonnes,
     double MaxBrakeTorque,
     double SteeringRangeDegreesOrZero,
     double WheelSpeedMax,
     bool HasMotor,
+    WheelKind Kind = WheelKind.Free,
+    bool KindIsFallback = false,
+    bool HasBrakes = false,
+    bool Deployable = false,
     string? SuspensionTransformName = null,
-    string? SteeringTransformName = null);
+    string? SteeringTransformName = null,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? TorqueCurve = null,
+    double? FrictionAdherent = null,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? SteeringCurve = null,
+    bool AutoSteeringAdjust = false)
+{
+    /// <summary>
+    /// Maximum load in newtons.
+    /// [H] The config value appears to be in tonnes-force; converted as: tonnes * 1000 kg/t * 9.81 m/s².
+    /// </summary>
+    public double MaximumLoadNewtons => MaximumLoadTonnes * 1000.0 * 9.81;
+}
 
 /// <summary>
 /// Parse wheel-module data from PART definitions (plan 039a).
@@ -73,6 +103,14 @@ public static class WheelPartData
                 var radiusMetres = TryGetDouble(node, "radius", 0.5); // fallback default
                 var wheelName = FirstOrNull(node, "wheelTransformName") ?? "wheel";
 
+                // Extract wheel kind from wheelType key (plan 068).
+                var (kind, kindIsFallback) = ParseWheelKind(FirstOrNull(node, "wheelType"));
+                // [H] low-slip friction coefficient of the slip-speed friction model (plan 068).
+                double? frictionAdherent = FirstOrNull(node, "frictionAdherent") is { } fa
+                    && double.TryParse(fa.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var faValue)
+                    ? faValue
+                    : null;
+
                 // Now extract suspension, motor, braking, and steering data from sibling MODULE nodes.
                 var springRatio = 28.0; // default
                 var damperRatio = 2.0;
@@ -82,10 +120,15 @@ public static class WheelPartData
                 var steeringRange = 0.0;
                 var wheelSpeedMax = 20.0;
                 var hasMotor = false;
+                var hasBrakes = false;
+                var deployable = false;
+                IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? torqueCurve = null;
+                IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? steeringCurve = null;
+                var autoSteeringAdjust = false;
                 string? suspensionTransformName = null;
                 string? steeringTransformName = null;
 
-                // Find sibling MODULE nodes with suspension, motor, steering, and brake data.
+                // Find sibling MODULE nodes with suspension, motor, steering, brake, and deployment data.
                 foreach (var sibling in definition.SourceNode.Nodes)
                 {
                     if (!string.Equals(sibling.Name, "MODULE", StringComparison.Ordinal))
@@ -115,15 +158,24 @@ public static class WheelPartData
                         // ModuleWheelSteering block, when present, is still the only steering source.
                         hasMotor = true;
                         wheelSpeedMax = TryGetDouble(sibling, "wheelSpeedMax", wheelSpeedMax);
+                        torqueCurve = ParseCurveChild(sibling, "torqueCurve") ?? torqueCurve;
                     }
                     else if (string.Equals(siblingModule, "ModuleWheelBrakes", StringComparison.Ordinal))
                     {
+                        hasBrakes = true;
                         maxBrakeTorque = TryGetDouble(sibling, "maxBrakeTorque", maxBrakeTorque);
                     }
                     else if (string.Equals(siblingModule, "ModuleWheelSteering", StringComparison.Ordinal))
                     {
                         steeringRange = TryGetDouble(sibling, "steeringRange", 0.0);
+                        steeringCurve = ParseCurveChild(sibling, "steeringCurve");
+                        autoSteeringAdjust = string.Equals(FirstOrNull(sibling, "autoSteeringAdjust")?.Trim(), "true",
+                            StringComparison.OrdinalIgnoreCase);
                         steeringTransformName = FirstOrNull(sibling, "caliperTransformName");
+                    }
+                    else if (string.Equals(siblingModule, "ModuleWheelDeployment", StringComparison.Ordinal))
+                    {
+                        deployable = true;
                     }
                 }
 
@@ -138,13 +190,73 @@ public static class WheelPartData
                     steeringRange,
                     wheelSpeedMax,
                     hasMotor,
+                    kind,
+                    kindIsFallback,
+                    hasBrakes,
+                    deployable,
                     suspensionTransformName,
-                    steeringTransformName);
+                    steeringTransformName,
+                    torqueCurve,
+                    frictionAdherent,
+                    steeringCurve,
+                    autoSteeringAdjust);
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Parse wheel kind from the wheelType config value.
+    /// Returns (kind, isFallback) where isFallback is true if the value was missing or unknown.
+    /// [H] The wheelType values MOTORIZED, FREE, LEG are assumed based on the reference corpus.
+    /// </summary>
+    /// <summary>
+    /// A curve child node (the motor's <c>torqueCurve</c>, the steering's <c>steeringCurve</c>) as
+    /// (time, value) keyframes (plan 068), or null. [H] <c>steeringCurve</c> is the steering
+    /// angle limit in degrees against ground speed in m/s.
+    /// [H] time is ground speed in m/s and value is motor torque in kN·m: across the four stock
+    /// motorized wheels the value scales with wheel size (0.17 to 25) and each curve reaches zero
+    /// near that wheel's <c>wheelSpeedMax</c>. Only the first two fields of a key are read: after
+    /// comment stripping the corpus has 3-field keys (<c>10  0.66 0</c>) that the strict
+    /// <see cref="Config.CurveNode"/> parser rejects.
+    /// </summary>
+    private static IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ParseCurveChild(ConfigNode module, string curveName)
+    {
+        foreach (var child in module.Nodes)
+        {
+            if (!string.Equals(child.Name, curveName, StringComparison.Ordinal))
+                continue;
+            var keys = new List<Periapsis.Sim.Curves.Keyframe>();
+            foreach (var value in child.GetValues("key"))
+            {
+                var fields = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length >= 2
+                    && double.TryParse(fields[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var t)
+                    && double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+                    keys.Add(Periapsis.Sim.Curves.Keyframe.Implicit(t, v));
+            }
+            return keys.Count > 0 ? keys : null;
+        }
+        return null;
+    }
+
+    private static (WheelKind kind, bool isFallback) ParseWheelKind(string? wheelTypeValue)
+    {
+        if (string.IsNullOrWhiteSpace(wheelTypeValue))
+            return (WheelKind.Free, true);
+
+        var normalized = wheelTypeValue.Trim();
+        if (string.Equals(normalized, "MOTORIZED", StringComparison.OrdinalIgnoreCase))
+            return (WheelKind.Motorized, false);
+        if (string.Equals(normalized, "FREE", StringComparison.OrdinalIgnoreCase))
+            return (WheelKind.Free, false);
+        if (string.Equals(normalized, "LEG", StringComparison.OrdinalIgnoreCase))
+            return (WheelKind.Leg, false);
+
+        // Unknown value: default to Free and mark as fallback
+        return (WheelKind.Free, true);
     }
 
     private static string? FirstOrNull(ConfigNode node, string key)

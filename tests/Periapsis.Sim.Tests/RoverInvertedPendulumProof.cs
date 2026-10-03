@@ -1,3 +1,4 @@
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Tests;
@@ -12,6 +13,14 @@ namespace Periapsis.Sim.Tests;
 /// that real vehicles enjoy — our model misses it because contact points are body-fixed.
 ///
 /// The normal force therefore amplifies any tilt instead of restoring level: τ_amplify > 0.
+///
+/// <para><b>Plan 068 — why this file changed.</b> 039c covered this defect with a roll/pitch
+/// P-controller (KpRoll = 50, KpPitch = 80) inside <c>ApplyWheelDriving</c>: an invisible SAS that
+/// also made tip-over impossible. Plan 068 deleted both. <see cref="GroundContactDynamics"/> casts a
+/// probe from each wheel every substep, so the contact point stays on the ground and the restoring
+/// geometry described above is present for real. The two static-torque facts below are kept as the
+/// record of the old model's flaw; <see cref="LevelGround_NoController_StaysUpright60Seconds"/> is
+/// the new assertion: the same layout stays upright for 60 s with no stabilising torque at all.</para>
 /// </summary>
 public class RoverInvertedPendulumProof
 {
@@ -213,5 +222,35 @@ public class RoverInvertedPendulumProof
         Assert.True(System.Math.Abs(total) > 0,
             $"Pitch torque in fixed-contact model = {total:F1} N·m (non-zero, but note: " +
             "real contacts slide longitudinally, reducing this to near zero).");
+    }
+
+    [Fact]
+    public void LevelGround_NoController_StaysUpright60Seconds()
+    {
+        // The 039c layout (half-track 0.5, half-wheelbase 1.0, wheels 1.5 below the CoM), started
+        // with a 5° roll and 3° pitch disturbance.
+        const double mass = 1000;
+        var elements = new[] { new Vec3(0.5, -1.5, 1.0), new Vec3(-0.5, -1.5, 1.0), new Vec3(0.5, -1.5, -1.0), new Vec3(-0.5, -1.5, -1.0) }
+            .Select((a, i) => new ContactElement($"W{i}", Periapsis.Data.Parts.WheelKind.Free, a, new Vec3(0, -1, 0), Vec3.UnitZ,
+                0.2, 0.35, 50_000, 2 * System.Math.Sqrt(50_000 * mass / 4), true, 20_000, 0, 0,
+                ContactElement.WheelFrictionCoefficient, 1e5))
+            .ToArray();
+        var states = new ContactElementState[elements.Length];
+        var probe = new PlaneGroundProbe(Vec3.Zero, Vec3.UnitY);
+        var tilt = (Quat.FromAxisAngle(Vec3.UnitZ, 5 * System.Math.PI / 180) * Quat.FromAxisAngle(Vec3.UnitX, 3 * System.Math.PI / 180)).Normalized;
+        var state = new GroundContactState(new Vec3(0, 1.95, 0), Vec3.Zero, tilt, Vec3.Zero);
+
+        var worst = 0.0;
+        for (var t = 0; t < 3000; t++)
+        {
+            (state, _) = GroundContactDynamics.Step(state, mass, 1500, new Vec3(0, -9.81, 0), elements, states, probe, DriveCommand.None, 0.02);
+            var up = state.Attitude.Rotate(Vec3.UnitY);
+            var tiltDeg = System.Math.Acos(System.Math.Clamp(up.Y, -1, 1)) * 180 / System.Math.PI;
+            if (t > 250)
+                worst = System.Math.Max(worst, tiltDeg);
+        }
+
+        Assert.True(worst < 1.0, $"tilt after settling reached {worst:F2}°");
+        Assert.All(states, s => Assert.True(s.InContact));
     }
 }

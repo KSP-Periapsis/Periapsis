@@ -91,7 +91,7 @@ namespace Periapsis.UnityIntegration
                 _loggedReady = true;
             }
 
-            var spheres = session.GetVesselCollisionSpheres();
+            var spheres = session.GetFacilityCollisionSpheres(); // plan 068: wheels and legs use the contact probe
             if (spheres == null || spheres.Count == 0)
                 return;
 

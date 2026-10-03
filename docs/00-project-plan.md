@@ -501,6 +501,11 @@ false`, `14` §3 and §8 item 2) has not been done.
 - [x] Known-bugs sweep 2 (plan 064): impact debris held on the surface (and saved), total wrecks hidden
       with a revert/space-centre prompt, terrain balance across cube edges, U seam at ±180°, `SpawnedOnPad`
       setter. Data 643/643, sim 1317/1317; debris and wreck verified in the Editor via `PeriapsisHarness`.
+- [x] Real ground contact for wheels and legs (plan 068): per-element probe (terrain heightfield + pad deck
+      plane), substepped spring/damper contact with load-limited friction, no stabilising torque; a legged
+      lander is ground-contact but never drivable. Data 657/657, sim 1367/1367; all nine Editor acceptance
+      rows measured and passing (plan 068 Outcome) — tip-over 32.7° vs 34.5° predicted, contact solver
+      0.15–0.17 ms/step for four elements.
 
 ---
 

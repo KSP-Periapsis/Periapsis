@@ -14,6 +14,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Legs and landing gear are always deployed — [verified], plan 068 §F
+
+Periapsis has no deploy/retract state. Every `ModuleWheelBase` part is a ground-contact element at
+full extension, including the parts that carry `ModuleWheelDeployment`: in the stock corpus that is
+7 of the 13 `ModuleWheelBase` parts — the 3 `LEG` parts and 4 of the 6 `FREE` gear parts (`GearFixed`
+and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). Counted by grep over
+`GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
+have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
+
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
@@ -228,6 +237,12 @@ the immediate vicinity of the primary vessel's CoM and stops outside the space-c
 Until the 33 site prefabs get colliders, any craft within ~50 m of the hub will exhibit floaty/slidy
 behaviour rather than firm grip. Not fixable without either decoding collider data from the
 reference install or hand-authoring approximations. Deferred per the original plan scope.
+
+**Plan 068 update:** wheels and legs no longer depend on any Unity collider. Each element probes the
+ground in the sim (`GroundProbe`: terrain heightfield plus the pad deck plane), so the runway, the pad
+deck and open terrain hold a rover with real grip. `FlightGroundCollider` is now unused (plan 068
+Future 1). Building roofs and other facility geometry are still uncollided: a wheel on a roof is held
+only by the rigid collision spheres (plan 062).
 
 
 ### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the

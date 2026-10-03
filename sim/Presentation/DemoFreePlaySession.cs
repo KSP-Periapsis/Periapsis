@@ -384,9 +384,6 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Cached list of wheels for the active vessel (plan 039c). Reset when the active vessel changes.</summary>
     private IReadOnlyList<CraftAssemblyPart>? _wheelParts;
 
-    /// <summary>True when the active vessel is grounded and has at least one wheel (plan 039c Block 1).</summary>
-    private bool _isGroundedAndWheeled;
-
     /// <summary>Parsed Physics.cfg — null when no install is available.</summary>
     private readonly Periapsis.Data.Physics.PhysicsConfig? _physicsConfig;
 
@@ -873,7 +870,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Resolved view: Auto becomes Rover (if grounded and wheeled), Surface, or Orbit; a locked mode is returned as-is.
+    /// Resolved view: Auto becomes Rover (if drivable, plan 068), Surface, or Orbit; a locked mode is returned as-is.
     /// Camera and (later) the navball should read this, not <see cref="ViewMode"/> raw.
     /// </summary>
     public FlightViewMode EffectiveViewMode
@@ -882,7 +879,7 @@ public sealed partial class DemoFreePlaySession
         {
             if (ViewMode != FlightViewMode.Auto)
                 return ViewMode;
-            if (_isGroundedAndWheeled)
+            if (_isDrivable)
                 return FlightViewMode.Rover;
             return PrimaryUsesRadialCameraUp() ? FlightViewMode.Surface : FlightViewMode.Orbit;
         }
@@ -1762,7 +1759,7 @@ public sealed partial class DemoFreePlaySession
     /// this constant is a craft's whole allowance for its own aft extent, since the runway path applies
     /// no <see cref="AftClearance"/>. Measured in the editor, that changed nothing: the craft is landed
     /// at spawn, so the surface hold re-pins it every frame and the spawn height is overwritten
-    /// immediately. The real cause was <see cref="PinToRadius"/> and <see cref="ApplyWheelDriving"/>
+    /// immediately. The real cause was <see cref="PinToRadius"/> and the 039c wheeled hold (deleted by plan 068)
     /// placing the craft's <i>root</i> on the contact radius with no aft clearance — see those two.
     /// Recorded because the wrong fix is a plausible one and someone will reach for it again.
     /// </para>
@@ -2261,6 +2258,7 @@ public sealed partial class DemoFreePlaySession
         _facilityContactsReported = false;
         _pendingSupportRadius = null;
         _supportReported = false;
+        ResetContactState();
         var name = World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].Vessel.Name
             : _flight?.Name;
@@ -2741,7 +2739,7 @@ public sealed partial class DemoFreePlaySession
             RcsEnabled,
             stabilityAssist: StabilityAssistEnabled,
             holdAttitude: _holdAttitude,
-            isGroundedAndWheeled: _isGroundedAndWheeled);
+            isGroundedAndWheeled: _isDrivable);
 
         var torque = result.Torque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
@@ -3637,8 +3635,9 @@ public sealed partial class DemoFreePlaySession
 
     private void StepPowered(double deltaTime)
     {
-        // Block 1: Compute grounded-and-wheeled classification once per step (plan 039c).
+        // Element list and drivable classification once per step (plans 039c, 068).
         UpdateGroundedAndWheeledClassification();
+        CapturePreStep();
 
         if (World.Vessels.Count <= PrimaryVesselIndex)
         {
@@ -3855,7 +3854,7 @@ public sealed partial class DemoFreePlaySession
                 stabilityAssist: StabilityAssistEnabled,
                 gimbalMounts: gimbalMounts,
                 holdAttitude: _holdAttitude,
-                isGroundedAndWheeled: _isGroundedAndWheeled,
+                isGroundedAndWheeled: _isDrivable,
                 thrusterGroups: thrusterGroups);
 
             // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
@@ -4494,13 +4493,13 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Compute and cache the grounded-and-wheeled classification (plan 039c Block 1).
-    /// Must be called once per step, ahead of any physics that depends on it.
-    /// Resets wheel state when the active vessel changes.
+    /// Refresh the wheel/leg element list and the plan 068 classification: a <i>ground-contact
+    /// vessel</i> has at least one element; it is <i>drivable</i> when it also has a loaded
+    /// Motorized or steerable element. Must be called once per step, ahead of any physics that
+    /// depends on it. Resets wheel state when the element count changes.
     /// </summary>
     private void UpdateGroundedAndWheeledClassification()
     {
-        // Get the active vessel's assembly parts.
         IReadOnlyList<CraftAssemblyPart>? parts = null;
         if (World.Vessels.Count > PrimaryVesselIndex)
         {
@@ -4510,26 +4509,35 @@ public sealed partial class DemoFreePlaySession
 
         if (parts is null || parts.Count == 0)
         {
-            _isGroundedAndWheeled = false;
+            _isDrivable = false;
             _wheelParts = null;
             _wheelStates = null;
+            _contactElements = null;
+            _contactStates = null;
             return;
         }
 
-        // Rebuild wheel parts list. Simple rebuild every step (safe but not optimized).
         _wheelParts = BuildWheelPartsForVessel(parts);
-
-        // Reset wheel states when the wheel count changes.
         if (_wheelStates is null || _wheelStates.Length != _wheelParts.Count)
+            _wheelStates = _wheelParts.Count > 0 ? new Physics.WheelState[_wheelParts.Count] : null;
+
+        RebuildContactElements(parts);
+
+        var drivable = false;
+        if (!IsCrashed && _contactElements is { } elements && _contactStates is { } states && states.Length == elements.Length)
         {
-            if (_wheelParts.Count > 0)
-                _wheelStates = new Physics.WheelState[_wheelParts.Count];
-            else
-                _wheelStates = null;
+            for (var i = 0; i < elements.Length; i++)
+            {
+                var steerable = elements[i].Kind == Data.Parts.WheelKind.Motorized || elements[i].SteerRangeRadians > 0;
+                if (steerable && states[i].InContact && states[i].LoadNewtons > 0)
+                {
+                    drivable = true;
+                    break;
+                }
+            }
         }
 
-        // Classification: grounded (landed or crashed) AND has at least one wheel.
-        _isGroundedAndWheeled = (IsLanded || IsCrashed) && _wheelParts.Count > 0;
+        _isDrivable = drivable;
     }
 
     private void HoldOnSurface(double deltaTime)
@@ -4544,7 +4552,16 @@ public sealed partial class DemoFreePlaySession
                 _flight.Name);
         }
 
-        ApplySurfaceHold(utBefore);
+        _holdingOnRails = true;
+        try
+        {
+            ApplySurfaceHold(utBefore);
+        }
+        finally
+        {
+            _holdingOnRails = false;
+        }
+
         CommitFlightToWorld();
     }
 
@@ -4604,6 +4621,12 @@ public sealed partial class DemoFreePlaySession
 
         if (!TryPrimaryPhys(out var phys, out var body))
             return false;
+
+        // Plan 068: a vessel with wheels or legs is supported by its suspension while any element
+        // can reach the ground, on terrain and on the pad deck alike.
+        if (TryApplyGroundContact(phys, body, previousUniversalTime, out var contactLanded))
+            return contactLanded || IsCrashed;
+
         if (!TryContactRadius(phys, body, out var surface, out var contactIsPad))
             return false;
 
@@ -4647,8 +4670,6 @@ public sealed partial class DemoFreePlaySession
         {
             if (onPadDeck)
                 PinToPad(phys, body, previousUniversalTime);
-            else if (_isGroundedAndWheeled)
-                ApplyWheelDriving(phys, body, previousUniversalTime, surface);
             else
                 PinToRadius(phys, body, contact, previousUniversalTime);
             return true;
@@ -4893,205 +4914,448 @@ public sealed partial class DemoFreePlaySession
         _flight = FlightSession.FromPhysics(pinned, _flight?.Policy, name).WithAttitude(_attitude ?? _flight?.Attitude);
     }
 
+    // ── Ground contact (plan 068) ────────────────────────────────────────────────────────
+
     /// <summary>
-    /// Apply wheel-based driving physics for a grounded wheeled vessel (plan 039c Block 3). Sums
-    /// per-wheel suspension/friction forces and torques from <see cref="WheelSuspension"/> and
-    /// replaces whatever <see cref="FlightSession.AdvancePowered"/> computed for this step — the
-    /// same "this hold function is authoritative once its condition is met" role
-    /// <see cref="PinToRadius"/> already plays for a non-wheeled vessel, discarding the free-fall
-    /// trajectory <c>AdvancePowered</c> assumed with no ground underneath it.
+    /// Dwell (seconds) on both landed transitions of a ground-contact vessel: loaded this long to
+    /// count as landed, unloaded this long to count as lifted off. Stops a bouncing craft flipping
+    /// between the two every frame (plan 068 Risk 5).
     /// </summary>
-    /// <remarks>
-    /// <b>Two simplifications, both pending 039d's real per-wheel raycast:</b>
-    /// <list type="bullet">
-    /// <item>Every wheel shares one contact normal, sampled once from
-    /// <see cref="SurfaceQuery.SurfaceNormal"/> at the vessel's own position, rather than each
-    /// wheel's own footprint.</item>
-    /// <item>Ride height is held at <paramref name="contactRadius"/> (matching
-    /// <see cref="PinToRadius"/>'s own convention) rather than let the vessel's centre of mass
-    /// bounce on its suspension. Each wheel's <see cref="WheelState.CompressionMetres"/> still
-    /// evolves — relaxed toward its static-equilibrium value (an even share of the vessel's
-    /// weight) each step, which is unconditionally stable for any <c>deltaTime</c> unlike the full
-    /// spring-damper ODE 039b's settle test needed fine sub-stepping for — so 039e has a real
-    /// compression value to animate, even though this milestone does not integrate a dynamic
-    /// bounce of the vessel body itself. Full vertical dynamics is deferred to when 039d's contact
-    /// geometry gives per-wheel loads worth bouncing independently.</item>
-    /// </list>
-    /// What DOES integrate for real here: horizontal (tangential) velocity and position from
-    /// wheel drive/brake/rolling-resistance friction and the ground-plane component of gravity
-    /// (why a rover needs throttle to climb a slope and rolls away downhill without it), and
-    /// attitude from the net wheel torque via <see cref="AttitudeState.Integrate"/> — the same
-    /// scalar-moment-of-inertia approximation every other attitude-dynamics path in this project
-    /// already accepts.
-    /// </remarks>
-    private void ApplyWheelDriving(PhysicsState phys, BodyRecord body, double? previousUniversalTime, double contactRadius)
+    public const double ContactLandedDwellSeconds = 0.25;
+
+    /// <summary>
+    /// Closing speed (m/s) above which an element hitting the end of its travel is treated as an
+    /// impact and handed to the plan 062 cascade. [H] Below it the stop absorbs the touchdown.
+    /// </summary>
+    public const double BottomOutImpactToleranceMetresPerSecond = 3.0;
+
+    /// <summary>
+    /// [H] Plan 068 Risk 8: a part-local "down" more than this far from the consensus of all the
+    /// vessel's element axes (their normalised mean) is replaced by the consensus (radial mounts
+    /// angled out).
+    /// <para><b>Correction (Editor acceptance, 2026-10-03).</b> The plan compared against the
+    /// vessel's own down at build time. That trusts the spawn attitude, which need not stand the
+    /// craft on its wheels: the runway spawn lays SPH craft down plane-fashion (intended, confirmed
+    /// by the owner 2026-10-03), so all four wheels of the stock Prospector Rover were "corrected"
+    /// to point sideways, though their part-local down was right, and the rover rolled over on
+    /// placement. The consensus does not depend on the attitude at all.</para>
+    /// </summary>
+    public const double SuspensionAxisFallbackDegrees = 60.0;
+
+    /// <summary>
+    /// A recorded facility surface counts as a roof (no wheel contact) only when it is this far
+    /// above the terrain under the craft.
+    /// </summary>
+    public const double RoofAboveGroundMetres = 0.5;
+
+    /// <summary>Contact elements for the active vessel, parallel to <see cref="_wheelParts"/>.</summary>
+    private ContactElement[]? _contactElements;
+
+    /// <summary>Per-element contact state, carried between steps (friction anchors), parallel to <see cref="_contactElements"/>.</summary>
+    private ContactElementState[]? _contactStates;
+
+    /// <summary>Summary of the last contact step.</summary>
+    private ContactSummary _contactSummary;
+
+    /// <summary>Count of elements whose part-local axis was replaced by the vessel's down (Risk 8).</summary>
+    private int _contactAxisFallbacks;
+
+    private double _contactLoadedSeconds;
+    private double _contactUnloadedSeconds;
+
+    /// <summary>Last settled body-fixed CoM position and attitude, for the warp hold.</summary>
+    private (Vec3 PositionBodyFixed, Quat AttitudeBodyFixed)? _contactSettled;
+
+    /// <summary>State at the start of the step in progress, so the contact path can re-run the step.</summary>
+    private (PhysicsState Phys, AttitudeState Attitude)? _preStep;
+
+    /// <summary>True while <see cref="HoldOnSurface"/> is calling the surface hold (time warp on rails).</summary>
+    private bool _holdingOnRails;
+
+    /// <summary>The active vessel has at least one wheel or leg element (plan 068 §E).</summary>
+    public bool IsGroundContactVessel => _contactElements is { Length: > 0 };
+
+    /// <summary>
+    /// A ground-contact vessel with a loaded Motorized or steerable element. Only this
+    /// reinterprets W/S/A/D as throttle and steer and selects the Rover view (plan 068 §E).
+    /// </summary>
+    public bool IsDrivable => _isDrivable;
+
+    private bool _isDrivable;
+
+    /// <summary>Per-element contact readout for the overlay and harness; empty when there are no elements.</summary>
+    public IReadOnlyList<ContactReadout> ContactReadouts
     {
+        get
+        {
+            if (_contactElements is not { } elements || _contactStates is not { } states || states.Length != elements.Length)
+                return Array.Empty<ContactReadout>();
+            var list = new ContactReadout[elements.Length];
+            for (var i = 0; i < elements.Length; i++)
+            {
+                var e = elements[i];
+                var s = states[i];
+                list[i] = new ContactReadout(e.PartId, e.Kind, s.InContact, s.CompressionMetres, e.TravelMetres,
+                    s.LoadNewtons, s.SlipSpeedMetresPerSecond, s.NormalGroundFrame, s.BottomedOut, e.AxisVesselFrame,
+                    e.AnchorVesselFrame, e.RadiusMetres);
+            }
+            return list;
+        }
+    }
+
+    /// <summary>Wall time of the last <see cref="GroundContactDynamics.Step"/> call, ms (plan 068 performance row).</summary>
+    public double LastContactSolveMilliseconds { get; private set; }
+
+    /// <summary>Summary of the last contact step: loaded count, bottom-out and its closing speed.</summary>
+    public ContactSummary LastContactSummary => _contactSummary;
+
+    /// <summary>
+    /// Why the last surface hold did or did not take the contact path (diagnostic, plan 068).
+    /// </summary>
+    public string LastContactDecision => _contactDecision;
+
+    private string _contactDecision = "none";
+
+    private bool Decide(bool handled, string reason)
+    {
+        _contactDecision = (handled ? "contact path: " : "legacy hold: ") + reason;
+        return handled;
+    }
+
+    /// <summary>Elements whose suspension axis fell back to the vessel's down (plan 068 Risk 8).</summary>
+    public int ContactAxisFallbackCount => _contactAxisFallbacks;
+
+    /// <summary>
+    /// Set the primary vessel's attitude (vessel → inertial) with no spin. For harness placement
+    /// and tests that stand a craft on the ground (plan 068); also clears contact state.
+    /// </summary>
+    public void SetPrimaryAttitude(Quat attitude)
+    {
+        var state = new AttitudeState(attitude.Normalized, Vec3.Zero);
+        _attitude = state;
+        _controls = _controls with { Attitude = state.Orientation };
+        _flight = _flight?.WithAttitude(state);
+        ResetContactState();
+    }
+
+    /// <summary>Forget friction anchors, dwell timers, the settled pose and the cached suspension axes.</summary>
+    private void ResetContactState()
+    {
+        _contactStates = _contactElements is { } e ? new ContactElementState[e.Length] : null;
+        _contactLoadedSeconds = 0;
+        _contactUnloadedSeconds = 0;
+        _contactSettled = null;
+        _contactSummary = default;
+        _contactAxes.Clear();
+    }
+
+    /// <summary>
+    /// Suspension axis per part instance, decided once (including the Risk 8 fallback) so the axis
+    /// never chases the vessel's attitude from step to step.
+    /// </summary>
+    private readonly Dictionary<string, Vec3> _contactAxes = new(StringComparer.Ordinal);
+
+    private void CapturePreStep()
+    {
+        _preStep = _flight?.ActivePhysics is { } phys
+            ? (phys, _attitude ?? new AttitudeState(_controls.Attitude, Vec3.Zero))
+            : null;
+    }
+
+    /// <summary>
+    /// Build (or refresh) the contact elements for the active vessel from its wheel parts. Anchors
+    /// and axes are geometry; the damper depends on the vessel's mass, so this runs every step.
+    /// </summary>
+    private void RebuildContactElements(IReadOnlyList<CraftAssemblyPart> assemblyParts)
+    {
+        if (_wheelParts is not { Count: > 0 } wheelParts || _wheelsByPartName is null)
+        {
+            _contactElements = null;
+            _contactStates = null;
+            return;
+        }
+
+        var com = CraftAssembly.ComputeCom(assemblyParts);
+        var mass = _flight?.ActivePhysics?.Mass is double m && m > 0 ? m : PrimaryInventory?.TotalMassKg ?? 1.0;
+        var share = mass / wheelParts.Count;
+
+        // Risk 8 consensus: the normalised mean of every element's part-local down.
+        var consensus = Vec3.Zero;
+        foreach (var part in wheelParts)
+            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+        Vec3? consensusDown = consensus.SqrMagnitude > 1e-12 ? consensus.Normalized : null;
+
+        var elements = new ContactElement[wheelParts.Count];
+        var fallbacks = 0;
+        var cosLimit = System.Math.Cos(SuspensionAxisFallbackDegrees * System.Math.PI / 180.0);
+        for (var i = 0; i < wheelParts.Count; i++)
+        {
+            var part = wheelParts[i];
+            var spec = _wheelsByPartName[part.PartName];
+            var origin = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - com);
+            if (!_contactAxes.TryGetValue(part.PartInstanceId, out var axis))
+            {
+                // [H] the suspension runs along the part's own local down.
+                axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+                if (consensusDown is { } down && Vec3.Dot(axis, down) < cosLimit)
+                    axis = down.Normalized;
+                _contactAxes[part.PartInstanceId] = axis;
+            }
+
+            var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+            if ((axis - partDown).Magnitude > 1e-9)
+                fallbacks++;
+
+            // [H] The part origin is not where the wheel or foot is: a stock leg's foot is its far
+            // end, ~2.3 m from the origin on the large leg. The drag cube's box is the part's
+            // measured extent, so its farthest point along the axis is taken as the foot at full
+            // extension, and the travel runs back up the axis from there. Without it the large
+            // lander's feet ended 0.8 m above its own engine bells (plan 068 Editor acceptance).
+            var anchor = origin;
+            if (_partExtentsByPartName is { } cubes && cubes.TryGetValue(part.PartName, out var cube))
+            {
+                var localAxis = part.LocalPose.Rotation.Inverse.Rotate(CraftAssembly.BodyToAssemblyPosition(axis));
+                var support = localAxis.X * cube.Centre.X + localAxis.Y * cube.Centre.Y + localAxis.Z * cube.Centre.Z
+                    + 0.5 * (System.Math.Abs(localAxis.X * cube.Extent.X) + System.Math.Abs(localAxis.Y * cube.Extent.Y)
+                             + System.Math.Abs(localAxis.Z * cube.Extent.Z));
+                var radius = spec.RadiusMetres > 0 ? spec.RadiusMetres : 0.1;
+                anchor = origin + axis * (support - spec.SuspensionDistanceMetres - radius);
+            }
+
+            // [H] wheels roll towards the vessel's nose (body +Z), projected off the axis; a wheel
+            // whose axis is along the nose rolls along body -Y instead.
+            var forward = Vec3.UnitZ - axis * Vec3.Dot(Vec3.UnitZ, axis);
+            if (forward.SqrMagnitude < 0.01)
+                forward = -Vec3.UnitY - axis * Vec3.Dot(-Vec3.UnitY, axis);
+            elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share);
+        }
+
+        if (_contactElements is null || _contactElements.Length != elements.Length || _contactStates is null)
+            _contactStates = new ContactElementState[elements.Length];
+        _contactElements = elements;
+        _contactAxisFallbacks = fallbacks;
+    }
+
+    /// <summary>
+    /// The plan 068 ground path: re-run the step from its pre-step state through
+    /// <see cref="GroundContactDynamics"/>, carrying every non-contact acceleration and torque the
+    /// ordinary integrator produced. Returns false when this vessel is not handled here (no
+    /// elements, out of probe range, a roof, no step to re-run), so the caller falls back to the
+    /// legacy hold.
+    /// </summary>
+    private bool TryApplyGroundContact(PhysicsState phys, BodyRecord body, double? previousUniversalTime, out bool landedOrCrashed)
+    {
+        landedOrCrashed = false;
+        if (_contactElements is not { Length: > 0 } elements || _contactStates is not { } states)
+            return Decide(false, "no elements");
         var thetaNow = body.RotationAngleAt(phys.UniversalTime);
-        CarryAttitude(body, thetaNow, previousUniversalTime);
 
-        if (_attitude is not { } attitude
-            || _wheelParts is not { Count: > 0 } wheelParts
-            || _wheelStates is not { } wheelStates
-            || wheelStates.Length != wheelParts.Count
-            || previousUniversalTime is not double ut0)
+        // Facility roofs have no wheel contact (plan 068 Risk 7): the rigid spheres hold the craft
+        // there. Only a surface ABOVE the ground the probe sees is a roof. Measured in the Editor:
+        // the runway's own collider is recorded as a facility surface 2.6 m below the terrain under
+        // the rover, and treating every recorded surface as a roof handed a driving rover back to
+        // the legacy pin.
+        if (_restingSurfaceRadiusMetres > 0 && body.EquatorialRadius is > 0)
         {
-            // Degrade to the ordinary kinematic clamp when the dynamics inputs this needs aren't
-            // available yet (e.g. the very first frame after landing, with no previous time to
-            // derive a step from) — the same fallback every other branch here takes rather than
-            // throwing.
-            PinToRadius(phys, body, contactRadius, previousUniversalTime);
-            return;
+            var (rLat, rLon, _) = BodyFixedFrame.ToElevationSpherical(BodyFixedFrame.FromInertial(phys.Position, thetaNow));
+            var ground = SurfaceQuery.ContactRadius(body, ElevationSampler, rLat, rLon);
+            if (_restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres)
+                return Decide(false, "on a roof");
         }
 
-        var deltaTime = phys.UniversalTime - ut0;
-        if (deltaTime <= 0)
+        if (_holdingOnRails)
         {
-            PinToRadius(phys, body, contactRadius, previousUniversalTime);
-            return;
+            if (!IsLanded || _contactSettled is not { } settled)
+                return Decide(false, "warp hold: not landed or not settled");
+            // Warp: pin at the last settled pose, not at the plan 065 clearance.
+            var held = BodyFixedFrame.ToInertial(settled.PositionBodyFixed, thetaNow);
+            var heldAttitude = (Quat.FromAxisAngle(Vec3.UnitZ, thetaNow) * settled.AttitudeBodyFixed).Normalized;
+            WriteContactResult(phys with { Position = held, Velocity = BodyFixedFrame.SurfaceVelocity(held, body.RotationPeriod) },
+                new AttitudeState(heldAttitude, Vec3.Zero));
+            landedOrCrashed = true;
+            return Decide(true, "warp hold at the settled pose");
         }
 
-        var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts!;
+        if (previousUniversalTime is not double ut0 || _preStep is not { } pre
+            || System.Math.Abs(pre.Phys.UniversalTime - ut0) > 1e-9 || pre.Phys.DominantBodyId != phys.DominantBodyId)
+            return Decide(false, "no pre-step state for this step");
+        var dt = phys.UniversalTime - ut0;
+        if (dt <= 0)
+            return Decide(false, "zero step");
+
+        var theta0 = body.RotationAngleAt(ut0);
+        var preBodyFixed = BodyFixedFrame.FromInertial(pre.Phys.Position, theta0);
+
+        // Probe range: the vessel is handled here only while some element could reach the ground.
+        var reach = 0.0;
+        foreach (var e in elements)
+            reach = System.Math.Max(reach, e.AnchorVesselFrame.Magnitude + e.TravelMetres + e.RadiusMetres);
+        if (!TryContactRadius(pre.Phys, body, out var surfaceUnder))
+            return Decide(false, "no contact radius");
+        if (preBodyFixed.Magnitude - surfaceUnder > reach + 1.0)
+        {
+            // Out of reach: airborne. A lift-off already cleared IsLanded through the dwell below.
+            _contactLoadedSeconds = 0;
+            return Decide(false, "out of probe range");
+        }
+
+        // Ground frame = body-fixed (rotating). Non-contact acceleration from what the ordinary
+        // integrator did this step, plus the centrifugal term of the rotating frame (Coriolis is
+        // neglected at ground speeds).
+        var aInertial = (phys.Velocity - pre.Phys.Velocity) / dt;
+        var gravityBodyFixed = BodyFixedFrame.FromInertial(aInertial, theta0);
+        if (body.RotationPeriod is double period && period > 0)
+        {
+            var spin = 2.0 * System.Math.PI / period;
+            gravityBodyFixed += new Vec3(preBodyFixed.X, preBodyFixed.Y, 0) * (spin * spin);
+        }
+
+        var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts ?? Array.Empty<CraftAssemblyPart>();
         var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
         var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
-        var mass = phys.Mass > 0 ? phys.Mass : 1.0;
         if (momentOfInertia <= 0)
+            momentOfInertia = 1.0;
+        var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+
+        // Non-contact torque from what the integrator did to the spin rate this step.
+        var post = _attitude ?? pre.Attitude;
+        var externalTorque = (post.AngularVelocity - pre.Attitude.AngularVelocity) / dt * momentOfInertia;
+
+        var preVelocityBodyFixed = BodyFixedFrame.FromInertial(
+            pre.Phys.Velocity - BodyFixedFrame.SurfaceVelocity(pre.Phys.Position, body.RotationPeriod), theta0);
+        var preAttitudeBodyFixed = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * pre.Attitude.Orientation).Normalized;
+        var state = new GroundContactState(preBodyFixed, preVelocityBodyFixed, preAttitudeBodyFixed, pre.Attitude.AngularVelocity);
+
+        var command = _isDrivable
+            ? new DriveCommand(_controls.PitchRate, _controls.YawRate, _controls.Brake > 0.5)
+            : new DriveCommand(0, 0, _controls.Brake > 0.5);
+
+        var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (next, summary) = GroundContactDynamics.Step(
+            state, mass, momentOfInertia, gravityBodyFixed, elements, states, ContactProbe(body), command, dt, externalTorque);
+        LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _contactSummary = summary;
+
+        // Wheel animation state from the real compression (plan 068 §E).
+        UpdateWheelStatesFromContacts(next, dt, command);
+
+        var position = BodyFixedFrame.ToInertial(next.Position, thetaNow);
+        var velocity = BodyFixedFrame.ToInertial(next.Velocity, thetaNow) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, thetaNow) * next.Attitude).Normalized;
+        var resolved = phys with { Position = position, Velocity = velocity };
+        WriteContactResult(resolved, new AttitudeState(attitude, next.AngularVelocity));
+
+        // Rigid parts touching (anything that is not a wheel or leg), or a hard bottom-out: the
+        // plan 062 cascade decides what breaks, measured with the velocity the craft arrived with.
+        if (TryContactRadius(resolved, body, out var surfaceNow))
         {
-            PinToRadius(phys, body, contactRadius, previousUniversalTime);
+            var up = position.Normalized;
+            var rigidClearance = RigidClearanceBelowCom(attitude, up);
+            var rigidTouch = rigidClearance is double rc && position.Magnitude < surfaceNow + rc;
+            var hardBottom = summary.AnyBottomedOut && summary.PeakBottomOutClosingSpeed > BottomOutImpactToleranceMetresPerSecond;
+            if ((rigidTouch || hardBottom) && HasPartDataForImpact())
+            {
+                var impact = ResolveImpactCascade(GetVesselCollisionSpheres(),
+                    pre.Phys.Velocity - BodyFixedFrame.SurfaceVelocity(pre.Phys.Position, body.RotationPeriod),
+                    AngularVelocity, up, ImpactFrame.Inertial);
+                _lastImpact = (UniversalTime, impact.MaxClosingSpeed,
+                    Array.Empty<ImpactDestroyedEntry>(), FormatImpactMessage(Array.Empty<ImpactDestroyedEntry>()));
+                if (ApplyImpactResult(impact, resolved, body, previousUniversalTime, surfaceNow, surfaceNow + (rigidClearance ?? 0)))
+                {
+                    landedOrCrashed = true;
+                    return Decide(true, "impact cascade");
+                }
+            }
+        }
+
+        // Touchdown and lift-off with a dwell on both transitions (plan 068 §E).
+        if (summary.LoadedContactCount > 0)
+        {
+            _contactLoadedSeconds += dt;
+            _contactUnloadedSeconds = 0;
+            if (!IsLanded && _contactLoadedSeconds >= ContactLandedDwellSeconds
+                && SurfaceRelativeSpeed(resolved, body) <= LandSpeedThresholdMetresPerSecond)
+            {
+                IsLanded = true;
+                _standingOnPadDeck = SpawnedOnPad && IsInPadFootprint(resolved);
+            }
+        }
+        else
+        {
+            _contactUnloadedSeconds += dt;
+            _contactLoadedSeconds = 0;
+            if (IsLanded && _contactUnloadedSeconds >= ContactLandedDwellSeconds)
+            {
+                IsLanded = false;
+                _standingOnPadDeck = false;
+                _groundClearanceMetres = null;
+            }
+        }
+
+        if (IsLanded)
+            _contactSettled = (next.Position, next.Attitude);
+        landedOrCrashed = IsLanded;
+        return Decide(true, "contact step");
+    }
+
+    /// <summary>Terrain, plus the pad deck plane when the site has one (nearest hit wins).</summary>
+    private IGroundProbe ContactProbe(BodyRecord body)
+    {
+        var terrain = new TerrainGroundProbe(body, ElevationSampler);
+        if (!SpawnedOnPad || body.Id != PadBodyId || PadBodyFixedPosition.SqrMagnitude == 0)
+            return terrain;
+        var deck = new PadDeckGroundProbe(PadBodyFixedPosition, PadBodyFixedPosition.Magnitude, PadDeckFootprintRadiusMetres);
+        return new CombinedGroundProbe(deck, terrain);
+    }
+
+    /// <summary>
+    /// How far the vessel's rigid parts (everything except wheels and legs) reach below the CoM
+    /// along <paramref name="up"/>; null with no collision data.
+    /// </summary>
+    private double? RigidClearanceBelowCom(Quat attitude, Vec3 up)
+    {
+        return VesselCollisionShape.ClearanceBelowCentre(RigidCollisionSpheres(), attitude, up);
+    }
+
+    private void WriteContactResult(PhysicsState resolved, AttitudeState attitude)
+    {
+        _attitude = attitude;
+        _controls = _controls with { Attitude = attitude.Orientation };
+        var name = _flight?.Name ?? World.Vessels[PrimaryVesselIndex].Vessel.Name;
+        _flight = FlightSession.FromPhysics(resolved, _flight?.Policy, name).WithAttitude(attitude);
+    }
+
+    /// <summary>
+    /// +1 or -1 so the renderer's spin (about the wheel transform's local X) rolls forward on both
+    /// sides. A radially mirrored wheel is the same part turned 180 degrees, so its local X points the
+    /// other way across the vessel and the same angle spun it backwards (reported in manual testing).
+    /// Measured reference: a wheel whose local X points along -(axis x forward) already rolled the
+    /// right way on screen.
+    /// </summary>
+    private double SpinSign(int index, ContactElement e)
+    {
+        if (_wheelParts is not { } parts || index >= parts.Count)
+            return 1.0;
+        var axle = CraftAssembly.AssemblyToBodyPosition(parts[index].LocalPose.Rotation.Rotate(Vec3.UnitX));
+        var lateral = Vec3.Cross(e.AxisVesselFrame, e.ForwardVesselFrame);
+        return Vec3.Dot(axle, lateral) > 0 ? -1.0 : 1.0;
+    }
+
+    private void UpdateWheelStatesFromContacts(GroundContactState state, double dt, DriveCommand command)
+    {
+        if (_contactElements is not { } elements || _contactStates is not { } states)
             return;
-        }
-
-        var wheelCount = 0;
-        for (var i = 0; i < wheelParts.Count; i++)
-            if (wheelParts[i].PartName is { } n && _wheelsByPartName!.ContainsKey(n))
-                wheelCount++;
-        if (wheelCount == 0)
+        if (_wheelStates is null || _wheelStates.Length != elements.Length)
+            _wheelStates = new WheelState[elements.Length];
+        var velocityVessel = state.Attitude.Inverse.Rotate(state.Velocity);
+        for (var i = 0; i < elements.Length; i++)
         {
-            PinToRadius(phys, body, contactRadius, previousUniversalTime);
-            return;
+            var e = elements[i];
+            var spin = _wheelStates[i].SpinAngleRadians;
+            if (e.Kind != Data.Parts.WheelKind.Leg && states[i].InContact && e.RadiusMetres > 0)
+                spin += SpinSign(i, e) * Vec3.Dot(velocityVessel, e.ForwardVesselFrame) / e.RadiusMetres * dt;
+            _wheelStates[i] = new WheelState(states[i].CompressionMetres, spin, command.Steer * e.SteerSign * e.SteerLimitRadians(state.Velocity.Magnitude));
         }
-
-        // Shared contact normal (see remarks): sample once in the rotating body-fixed frame
-        // (elevation data is a property of the ROTATING ground, unlike position/velocity which
-        // PhysicsState keeps in inertial axes — see that type's remarks), then carry it into the
-        // inertial frame and finally into the vessel's own body frame, where WheelSuspension works.
-        var bodyFixedPosition = BodyFixedFrame.FromInertial(phys.Position, thetaNow);
-        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixedPosition);
-        var normalBodyFixed = ElevationSampler is { } sampler
-            ? SurfaceQuery.SurfaceNormal(body, sampler, lat, lon)
-            : bodyFixedPosition.Normalized;
-        var normalInertial = BodyFixedFrame.ToInertial(normalBodyFixed, thetaNow);
-        var normalVesselFrame = attitude.Orientation.Inverse.Rotate(normalInertial);
-
-        // Vessel velocity relative to the ground, in the vessel's own body frame, with the
-        // normal-direction component removed — ride height is held (see remarks), so only the
-        // tangential (ground-plane) component drives anything here.
-        var groundVelocityInertial = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
-        var groundRelativeVelocityVesselFrame = attitude.Orientation.Inverse.Rotate(phys.Velocity - groundVelocityInertial);
-        var tangentialVelocityVesselFrame = groundRelativeVelocityVesselFrame
-            - normalVesselFrame * Vec3.Dot(groundRelativeVelocityVesselFrame, normalVesselFrame);
-
-        var gravityMagnitude = phys.Position.SqrMagnitude > 0 ? body.Mu / phys.Position.SqrMagnitude : 0.0;
-
-        // W/S (PitchRate) and A/D (YawRate) drive throttle/steer while grounded and wheeled — see
-        // "Control scheme" in the plan. Both are clamped defensively: nothing upstream guarantees
-        // [-1, 1] once these fields carry a driving command instead of an attitude rate (that
-        // reinterpretation is the whole point of this branch), and WheelSuspension's own throttle
-        // parameter would otherwise pass an unbounded value straight into a spin-rate multiply.
-        var throttleInput = System.Math.Clamp(_controls.PitchRate, -1.0, 1.0);
-        var steeringCommand = System.Math.Clamp(_controls.YawRate, -1.0, 1.0);
-        var brakeInput = _controls.Brake;
-
-        var netForceVesselFrame = Vec3.Zero;
-        var netTorqueVesselFrame = Vec3.Zero;
-        var newWheelStates = new WheelState[wheelParts.Count];
-
-        for (var i = 0; i < wheelParts.Count; i++)
-        {
-            newWheelStates[i] = wheelStates[i];
-            if (wheelParts[i].PartName is not { } partName || !_wheelsByPartName!.TryGetValue(partName, out var spec))
-                continue;
-
-            var leverArm = CraftAssembly.AssemblyToBodyPosition(wheelParts[i].LocalPose.Position - centreOfMass);
-            var velocityAtWheel = tangentialVelocityVesselFrame + Vec3.Cross(attitude.AngularVelocity, leverArm);
-
-            // Relax compression toward its static equilibrium rather than integrate the full
-            // spring-damper ODE — see the class remarks on why, and on the load-sharing
-            // approximation (an even split, since there is no per-wheel contact geometry yet).
-            var springConstant = spec.SpringRatio * 1000.0;
-            var staticLoadPerWheel = mass * gravityMagnitude / wheelCount;
-            var equilibriumCompression = springConstant > 0
-                ? System.Math.Clamp(staticLoadPerWheel / springConstant, 0.0, spec.SuspensionDistanceMetres)
-                : 0.0;
-            var relaxationFraction = System.Math.Min(1.0, deltaTime * 4.0); // ~0.25 s time constant
-            var compression = wheelStates[i].CompressionMetres
-                + (equilibriumCompression - wheelStates[i].CompressionMetres) * relaxationFraction;
-
-            var steeringAngle = steeringCommand * spec.SteeringRangeDegreesOrZero * System.Math.PI / 180.0;
-            newWheelStates[i] = new WheelState(compression, wheelStates[i].SpinAngleRadians, steeringAngle);
-
-            var contact = new WheelContactPoint(leverArm, normalVesselFrame, 0.0);
-            var result = WheelSuspension.ComputeWheelForce(
-                spec, newWheelStates[i], contact, velocityAtWheel, attitude.AngularVelocity,
-                throttleInput, brakeInput, deltaTime, gravityMagnitude);
-
-            netForceVesselFrame += result.ForceBodyFrame;
-            netTorqueVesselFrame += result.TorqueAboutCoMBodyFrame;
-        }
-
-        // ── Roll / pitch stabilisation against the inverted-pendulum instability.
-        // Body-frame-fixed contacts rotate WITH the craft (plan 039c known defect — see
-        // RoverInvertedPendulumProof).  Real tyres generate restoring torque through lateral
-        // footprint slip; this model cannot.  Instead we use the gravity restoring torque itself:
-        // measure the craft's angular deviation from the surface normal and apply an equal-opposing
-        // torque so the steady-state error converges to zero rather than cycling.
-        // Velocity-based damping still runs below, but as auxiliary noise absorption only.
-        var rollAngle = System.Math.Atan2(
-            attitude.Orientation.X * attitude.Orientation.W + attitude.Orientation.Y * attitude.Orientation.Z,
-            0.5 - attitude.Orientation.X * attitude.Orientation.X - attitude.Orientation.Y * attitude.Orientation.Y);
-        var pitchAngle = System.Math.Atan2(
-            2.0 * (attitude.Orientation.Y * attitude.Orientation.W - attitude.Orientation.X * attitude.Orientation.Z),
-            attitude.Orientation.W * attitude.Orientation.W - attitude.Orientation.X * attitude.Orientation.X - attitude.Orientation.Y * attitude.Orientation.Y + attitude.Orientation.Z * attitude.Orientation.Z);
-        const double KpRoll = 50.0;
-        const double KpPitch = 80.0;
-        var stabiliseTorqueX = -(KpRoll * rollAngle);       // radians → N·m (scaled by momentOfInertia below)
-        var stabiliseTorqueZ = -(KpPitch * pitchAngle);     // same convention for Z
-        stabiliseTorqueX = System.Math.Clamp(stabiliseTorqueX, -60.0, 60.0);
-        stabiliseTorqueZ = System.Math.Clamp(stabiliseTorqueZ, -60.0, 60.0);
-        netTorqueVesselFrame += new Vec3(stabiliseTorqueX, 0.0, stabiliseTorqueZ);
-        // ────────────────────────────────────────────────────────────────────────────
-
-        _wheelStates = newWheelStates;
-
-        // Gravity's own tangential (in-slope) component: the reason a rover needs throttle to
-        // climb and rolls away downhill under gravity alone with none. The normal component is
-        // not applied — ride height is held at the contact radius, per the class remarks.
-        var gravityVesselFrame = attitude.Orientation.Inverse.Rotate(phys.Position.Normalized * -gravityMagnitude);
-        var tangentialGravity = gravityVesselFrame - normalVesselFrame * Vec3.Dot(gravityVesselFrame, normalVesselFrame);
-
-        var tangentialAcceleration = netForceVesselFrame / mass + tangentialGravity;
-        var newTangentialVelocity = tangentialVelocityVesselFrame + tangentialAcceleration * deltaTime;
-
-        var displacementInertial = attitude.Orientation.Rotate(newTangentialVelocity * deltaTime);
-        // Ride height is the contact radius plus the craft's own aft extent — see PinToRadius for why
-        // the bare contact radius buries the craft by AftClearance. For a rover that is literally its
-        // wheels: measured on the runway, the body sat on the deck with the wheels 1.20 m under it.
-        var restRadius = contactRadius + AftClearance;
-        var newBodyFixedPosition = bodyFixedPosition.Normalized * restRadius
-            + BodyFixedFrame.FromInertial(displacementInertial, thetaNow);
-        // Adding a tangential displacement to a purely radial vector moves it off the sphere by a
-        // second-order amount (small at driving speeds over one step) — pull it back onto the
-        // rest radius rather than let ride height drift.
-        newBodyFixedPosition = newBodyFixedPosition.Normalized * restRadius;
-
-        var newPositionInertial = BodyFixedFrame.ToInertial(newBodyFixedPosition, thetaNow);
-        var newVelocityInertial = groundVelocityInertial + attitude.Orientation.Rotate(newTangentialVelocity);
-        var newAttitude = AttitudeState.Integrate(attitude, netTorqueVesselFrame, momentOfInertia, deltaTime);
-
-        var resting = phys with { Position = newPositionInertial, Velocity = newVelocityInertial };
-
-        var name = World.Vessels[PrimaryVesselIndex].Vessel.Name;
-        _attitude = newAttitude;
-        _flight = FlightSession.FromPhysics(resting, _flight?.Policy, name).WithAttitude(newAttitude);
     }
 
     private void CarryAttitude(BodyRecord body, double thetaNow, double? previousUniversalTime)
@@ -5454,6 +5718,64 @@ public sealed partial class DemoFreePlaySession
         return spheres;
     }
 
+    /// <summary>
+    /// The spheres the presentation layer sweeps against facility and terrain colliders: every
+    /// part except the wheels and legs (plan 068). Those meet the ground through the contact probe
+    /// and their suspension; a leg's bounding sphere (r = 1.63 m on the large stock leg) reaches far
+    /// below its foot, and sweeping it pushed a lander resting on its legs back up every step, so
+    /// the legs flickered in and out of contact. Roofs, where wheels have no contact (Risk 7), are
+    /// then held by the rigid parts. While the vessel rests on its suspension the rigid spheres are
+    /// also trimmed so none reaches below the ground (see the body).
+    /// </summary>
+    public IReadOnlyList<CollisionSphere> GetFacilityCollisionSpheres()
+    {
+        var rigid = RigidCollisionSpheres();
+        if (!IsGroundContactVessel || !IsLanded || IsCrashed || !TryPrimaryPhys(out var phys, out var body)
+            || phys.Position.SqrMagnitude == 0 || body.EquatorialRadius is not > 0)
+            return rigid;
+
+        // Resting on its suspension: no rigid sphere may reach lower than FacilitySweepGroundMargin
+        // above the ground the wheels stand on. The spheres are bounding spheres, far fatter than
+        // the part (a rover's fuel-tank body: r = 1.32 m, reaching 0.23 m below the ground under
+        // a CoM held 1.03 m up), and at the runway threshold slab, whose top is at ground level,
+        // that overhang hit its edge as a wall (reported in manual testing). Shrinking the radius
+        // keeps walls and buildings solid; a body that really sinks is still caught by the
+        // contact path's rigid-touch check, which uses the unshrunk spheres.
+        var theta = body.RotationAngleAt(phys.UniversalTime);
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(BodyFixedFrame.FromInertial(phys.Position, theta));
+        var height = phys.Position.Magnitude - SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        var up = phys.Position.Normalized;
+        var floor = -(height - FacilitySweepGroundMargin);
+        var shrunk = new List<CollisionSphere>(rigid.Count);
+        foreach (var sphere in rigid)
+        {
+            var lowest = VesselCollisionShape.LowestPointAlong(sphere, EffectiveAttitude, up);
+            var radius = lowest < floor ? sphere.RadiusMetres - (floor - lowest) : sphere.RadiusMetres;
+            if (radius > 0.05)
+                shrunk.Add(sphere with { RadiusMetres = radius });
+        }
+
+        return shrunk.Count > 0 ? shrunk : rigid;
+    }
+
+    /// <summary>Clearance (m) the facility sweep keeps between a landed ground-contact vessel's rigid spheres and the ground.</summary>
+    public const double FacilitySweepGroundMargin = 0.1;
+
+    /// <summary>
+    /// Every collision sphere except the wheels' and legs' (plan 068): those meet the ground through
+    /// the contact probe, and a leg's bounding sphere (r = 1.63 m on the large stock leg) reaches far
+    /// below its foot.
+    /// </summary>
+    private IReadOnlyList<CollisionSphere> RigidCollisionSpheres()
+    {
+        var spheres = GetVesselCollisionSpheres();
+        if (_wheelParts is not { Count: > 0 } wheels)
+            return spheres;
+        var ids = new HashSet<string>(wheels.Select(w => w.PartInstanceId), StringComparer.Ordinal);
+        var rigid = spheres.Where(s => s.PartInstanceId is null || !ids.Contains(s.PartInstanceId)).ToList();
+        return rigid.Count > 0 ? rigid : spheres;
+    }
+
     private IReadOnlyList<ObstacleContact>? _pendingFacilityContacts;
 
     // Plan 044: the supporting-surface radius reported by the probe's downward cast.
@@ -5570,7 +5892,7 @@ public sealed partial class DemoFreePlaySession
 
         UpdateGroundedAndWheeledClassification();
 
-        var tangentialOnly = _isGroundedAndWheeled;
+        var tangentialOnly = _isDrivable;
 
         var correctedPos = posBodyFixed;
         var correctedV = vBodyFixed;
