@@ -90,24 +90,24 @@ the harness (kept for 071c), quicksave/quickload identical.
 ## 071c — presentation and controls
 
 ### Block C1 — harness first
-- [ ] `PeriapsisHarness`: `DescribeCrew`, `Eva`, `SetEvaInput`, `Board`, `PlantFlag`, `SwitchTo`; crew in
+- [x] `PeriapsisHarness`: `DescribeCrew`, `Eva`, `SetEvaInput`, `Board`, `PlantFlag`, `SwitchTo`; crew in
       `Describe` and `DescribeImpact`.
 
 ### Block C2 — visuals
-- [ ] `CrewFigureRenderer`: procedural primitive figure (capsule, helmet sphere, backpack), role colour.
-- [ ] `FlagRenderer`: pole + quad, project-authored default texture.
-- [ ] Vessel renderer selects by kind.
+- [x] `CrewFigureRenderer`: procedural primitive figure (capsule, helmet sphere, backpack), role colour.
+- [x] `FlagRenderer`: pole + quad, project-authored default texture.
+- [x] Vessel renderer selects by kind.
 
 ### Block C3 — input, camera, UI
-- [ ] `InputBindings`: walk/jetpack, roll, board, plant, switch.
-- [ ] Camera retargets on switch; closer default for Eva; up vector from local vertical.
-- [ ] Crewed part menu: occupants with EVA button. `FlightMessage` lines for EVA, board, flag, crew lost.
-- [ ] Editor manifest panel (`EditorCrewUI`) → `EditorLaunchUI` → session.
+- [x] `InputBindings`: walk/jetpack, roll, board, plant, switch.
+- [x] Camera retargets on switch; closer default for Eva; up vector from local vertical.
+- [x] Crewed part menu: occupants with EVA button. `FlightMessage` lines for EVA, board, flag, crew lost.
+- [x] Editor manifest panel (`EditorCrewUI`) → `EditorLaunchUI` → session.
 
 ### Block C4 — acceptance
-- [ ] Run every row of the plan's in-Editor table over the Unity MCP and record measured values in the plan's
+- [x] Run every row of the plan's in-Editor table over the Unity MCP and record measured values in the plan's
       Status header (as plan 067 does). Console clean.
-- [ ] `known-bugs.md`: record deferred limits (no far switching, no interiors, primitive figure).
+- [x] `known-bugs.md`: record deferred limits (no far switching, no interiors, primitive figure).
 
 ## Implementation notes
 - Seams to review: EVA thrust frame (EVA body frame vs world), walk direction vs local vertical, Unity Y-up vs

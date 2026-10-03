@@ -185,6 +185,9 @@ namespace Periapsis.UnityIntegration
                 gameObject.AddComponent<EditorSaveLoadUI>();
             if (GetComponent<EditorLaunchUI>() == null)
                 gameObject.AddComponent<EditorLaunchUI>();
+            // Plan 071c: who sits where at launch.
+            if (GetComponent<EditorCrewUI>() == null)
+                gameObject.AddComponent<EditorCrewUI>();
         }
 
         /// <summary>

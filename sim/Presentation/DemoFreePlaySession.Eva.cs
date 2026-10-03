@@ -489,11 +489,11 @@ public sealed partial class DemoFreePlaySession
         var planter = World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).FirstOrDefault();
         var theta = body.RotationAngleAt(phys.UniversalTime);
         var attitude = EffectiveAttitude;
-        // At the person's feet, one step in front of them.
+        // On the ground (the person's centre is their radius above it), one step in front of them.
         var up = phys.Position.Normalized;
         var facing = attitude.Rotate(Vec3.UnitZ);
         facing = (facing - up * Vec3.Dot(facing, up)).Normalized;
-        var position = phys.Position + facing * 1.0;
+        var position = phys.Position + facing * 1.0 - up * EvaMotion.RadiusMetres;
         var partId = FlagPartName + "_" + World.Vessels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var flagPhys = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod),
             phys.UniversalTime, FlagMassKg);

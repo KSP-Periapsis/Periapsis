@@ -98,10 +98,11 @@ namespace Periapsis.UnityIntegration
         private static WorldEntryIntent _pending;
 
         /// <summary>
-        /// Plan 071: seats chosen in the vessel editor (craft part id → crew names), or null for the
-        /// default fill. Not saved into the craft file; read by the flight host at launch.
+        /// Plan 071c: seats chosen in the vessel editor, by the part's index in the draft (the craft
+        /// file's part order) → crew names, or null for the default fill. Not saved into the craft file;
+        /// read by the flight host at launch.
         /// </summary>
-        public static System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> CrewManifest { get; set; }
+        public static System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.IReadOnlyList<string>> CrewManifestByPartIndex { get; set; }
 
         /// <summary>
         /// Set the absolute craft path to be launched into Flight mode. Call before

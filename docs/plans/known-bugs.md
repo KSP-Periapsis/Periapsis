@@ -23,6 +23,15 @@ and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). 
 `GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
 have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
 
+### Crew and EVA: deferred limits — [design gaps, plan 071]
+
+- Control can only move to vessels inside the physics bubble (2.5 km); no tracking-view switching.
+- No interiors, portraits, experience or traits; roles only colour the suit.
+- The person outside and flags are primitive stand-ins (never the install's models); a proper model is an art task.
+- No EVA chute, ladders or grabbing; a person cannot hold on to a moving vessel.
+- The part catalogue's `kerbalEVA` entry declares no seats, so `DescribeCrew` shows "1/0 seats" for a person outside (cosmetic).
+- Flight has no part right-click menu; EVA buttons live in the crew panel.
+
 ### Re-entry: an unshielded stack tumbles broadside and burns whole — [measured 2026-10-04, plan 070]
 
 Pod + FL-T400 + LV-T30, engine first: at 3200 m/s, -10 deg and at 2600 m/s, -5 deg the stack holds

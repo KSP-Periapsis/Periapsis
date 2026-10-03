@@ -80,4 +80,19 @@ public sealed partial class DemoFreePlaySession
         if (lost is { Count: > 0 })
             LastCrewLoss = (UniversalTime, lost);
     }
+
+    /// <summary>
+    /// After a load: anyone aboard an EVA vessel is outside (the save writes them as assigned, the
+    /// stock literal; docs/01 §12.4.1), anyone aboard a craft is assigned.
+    /// </summary>
+    public void NormaliseCrewStatuses()
+    {
+        foreach (var v in World.Vessels)
+        {
+            if (v.Crew is not { } crew)
+                continue;
+            foreach (var name in crew.Values.SelectMany(n => n))
+                World.Roster.SetStatus(name, v.Kind == Periapsis.Sim.World.VesselKind.Eva ? CrewStatus.Eva : CrewStatus.Assigned);
+        }
+    }
 }

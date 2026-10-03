@@ -1,6 +1,6 @@
 # 071-crew-and-eva.md — Crew, extravehicular activity, boarding and flags
 
-**Status:** 071a and 071b DONE (2026-10-04, outcomes at the end); 071c in progress. Split into three sub-plans, delivered in order, each with
+**Status:** DONE (2026-10-04): 071a, 071b, 071c — outcomes at the end. Split into three sub-plans, delivered in order, each with
 its own acceptance gate: **071a crew model**, **071b EVA physics**, **071c presentation and controls**. One
 branch per sub-plan (`071a-crew-model`, `071b-eva-physics`, `071c-eva-presentation`).
 
@@ -278,3 +278,44 @@ at 2.000 m/s, 0.000 m** along up; board from there: refused ("no part with a fre
 trap recorded: the session's pad "contact radius" includes the craft's aft clearance (0.547 m for the capsule),
 so measured against it the person read 0.197 m "below contact" while standing correctly on the deck;
 `DescribeEva` now reports clearance above the surface actually under them.
+
+## Outcome — 071c presentation and controls (2026-10-04)
+
+Suites: sim **1470/1470**, data **658/658** (input catalogue 72 → 76 actions). Editor compiles clean; console
+clean through every run below.
+
+**Built.** Harness: `DescribeCrew`, `Eva`, `SetEvaInput`, `MeasureEva` (walk/jetpack with gravity's share
+removed), `DescribeEva`, `Board`, `PlantFlag`, `SwitchTo`; crew in `Describe` and `DescribeImpact`. Visuals:
+`CrewFigures` builds a primitive person (capsule body, helmet, visor, backpack; suit colour by role) and a
+pole-and-cloth flag in our own colours; the vessel renderer uses them for `kerbalEVA*`/`flag` parts and never
+loads the install's models for them. Input: new `crew` context — **O** go outside (first occupant), **B** board,
+**U** plant flag, **P** take control of the camera-focused vessel (`[`/`]` already cycle focus). While a person
+outside is controlled the host builds their input from the keys (ground: W/S walk, A/D turn; jetpack: W/S,
+A/D, Shift/Ctrl, Q/E roll, I/K pitch, J/L turn). Camera refocuses on the controlled vessel on any switch, 6 m
+for a person, 25 m back on a craft. `CrewPanel`: occupants with an EVA button each; outside, the key hints.
+`FlightMessage` lines for going out, boarding, flags and crew lost. Editor: `EditorCrewUI` ("Crew" button)
+cycles each seat through the game's crew / empty / default, handed to the launch by part index (the craft
+file's part order) and converted to part ids by the host.
+
+**Deviations.** Flag key **U**, not G (G already toggles plan 007's surface mode); switching uses focus
+(`[`/`]`) + **P** instead of `[`/`]` themselves (they are camera focus keys). No part right-click menu exists in
+flight, so the EVA buttons live in `CrewPanel`. On load the person outside is restored as `Eva` (the save writes
+the stock `Assigned`).
+
+**Editor acceptance (stock pad; test capsule = pod + shield + chute; plus orbit).**
+
+| Check | Result |
+|---|---|
+| Launch crewed craft, `DescribeCrew` | seat filled, `Assigned` (071a gate: 3/3 on a 3-seat pod) |
+| Quicksave/quickload | crew identical (071a); after an EVA + flag: flag at **7.009 m** and pod at **6.245 m** from the person before and after; person restored outside |
+| `Eva` on the pad | on the ground, clearance **0.350 m**, gravity vs local up **180.00 deg**; figure upright (helmet above its root at **0.0 deg** from local up) |
+| Walk forward | **10.000 m in 5 s** and **8.000 m in 4 s** (2.000 m/s), 0.000 m along up |
+| `Board` | next to the pod: back in the seat, `Assigned`, one vessel fewer; 10 m away: refused |
+| `PlantFlag`, walk away, save/load | flag held, not controllable, planter saved, position identical after load |
+| Jetpack 2 s in a 100 km orbit | away from the pod: Δv without gravity **6.975 / 6.987 m/s** vs F/m·t **6.98 m/s**; propellant −0.04 units (0.02/s); thrusting into the pod first shares momentum with it (2.04 m/s, pod pushed off) |
+| Drop crewed pod at 40.8 m/s | pod destroyed, occupant `Lost`, impact report names them (071a) |
+| Editor manifest | `CrewManifestByPartIndex {0: engineer}` → the engineer, not the default pilot, is seated |
+| Console | no errors |
+
+Not done in-Editor: a screenshot of the figure (the MCP camera capture failed to render in this scene); the
+figure was checked numerically instead.

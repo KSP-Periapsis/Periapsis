@@ -763,8 +763,12 @@ namespace Periapsis.UnityIntegration
             var d = end - start;
             var radialUp = start.Normalized;
             var p1 = tank >= 0 ? session.World.Vessels[0].Inventory.Tanks[tank].Amount : 0;
+            // Velocity change with gravity's share removed (mean of the start and end gravity x time).
+            Sim.Math.Vec3 G(Sim.Math.Vec3 r) => r * (-body.Mu / System.Math.Pow(r.Magnitude, 3));
+            var gravityDv = (G(a.Position) + G(b.Position)) * (0.5 * (b.UniversalTime - a.UniversalTime));
+            var nonGravity = (b.Velocity - v0) - gravityDv;
             return $"moved {d.Magnitude:F3} m in {seconds:F2} s ({d.Magnitude / seconds:F3} m/s), of which {Sim.Math.Vec3.Dot(d, radialUp):F3} m along up; " +
-                   $"inertial speed change {(b.Velocity - v0).Magnitude:F3} m/s; propellant {p0:F4} -> {p1:F4}; " + DescribeEva();
+                   $"inertial speed change {(b.Velocity - v0).Magnitude:F3} m/s, without gravity {nonGravity.Magnitude:F3} m/s; propellant {p0:F4} -> {p1:F4}; " + DescribeEva();
         }
 
         /// <summary>Plan 071: the controlled person climbs into the nearest free seat in reach. "ok" or why not.</summary>
@@ -1756,6 +1760,9 @@ namespace Periapsis.UnityIntegration
 
             var spheres = session.GetVesselCollisionSpheres();
             sb.AppendLine($"collision spheres: {(spheres == null ? 0 : spheres.Count)}");
+            // Plan 071: what is controlled and who is aboard.
+            sb.AppendLine($"controlled kind  : {session.PrimaryKind}; crew aboard: " +
+                          string.Join(", ", session.PrimaryCrew.Values.SelectMany(n => n)));
 
             if (session.IsGroundContactVessel)
             {

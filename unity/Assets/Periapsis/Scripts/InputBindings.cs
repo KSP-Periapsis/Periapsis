@@ -336,6 +336,15 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Map/orbit camera (SolarSystemCamera). Every one of these is polled in LateUpdate.</summary>
+        /// <summary>Plan 071c: going outside, boarding, flags and taking control.</summary>
+        public static class Crew
+        {
+            public static Key GoOutside => GetKey("crew.go_outside");
+            public static Key Board => GetKey("crew.board");
+            public static Key PlantFlag => GetKey("crew.plant_flag");
+            public static Key TakeControl => GetKey("crew.take_control");
+        }
+
         public static class Camera
         {
             public static Key CycleFocus => GetKey("camera.cycle_focus");

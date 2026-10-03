@@ -979,6 +979,7 @@ public sealed partial class DemoFreePlaySession
         IsLanded = false;
 
         RecomputeThrusterFromActivated();
+        NormaliseCrewStatuses();
         ManoeuvrePlan.Restore(
             vessel.ManoeuvreNodes ?? System.Array.Empty<Vessel.ManoeuvreNode>(),
             vessel.ManoeuvreSelectedIndex);

@@ -91,6 +91,7 @@ public static class InputActionCatalog
     public const string ContextCamera = "camera";
     public const string ContextFreeCamera = "freecam";
     public const string ContextEva = "eva";
+    public const string ContextCrew = "crew";
     public const string ContextEditor = "editor";
     public const string ContextDebug = "debug";
     public const string ContextUserInterface = "ui";
@@ -108,6 +109,7 @@ public static class InputActionCatalog
         ContextCamera,
         ContextFreeCamera,
         ContextEva,
+        ContextCrew,
         ContextEditor,
         ContextDebug,
         ContextUserInterface,
@@ -231,6 +233,15 @@ public static class InputActionCatalog
         list.Add(Action("eva.strafe_left", "Strafe left", "A"));
         list.Add(Action("eva.jump", "Jump", "Space"));
         list.Add(Action("eva.toggle_surface_mode", "Toggle surface mode", "G"));
+
+        // ---- Crew (plan 071c: DemoFreePlayHost) ----
+        // Our own choices. B is the craft brake in flight; boarding only reads it while a person outside
+        // is controlled, when there is nothing to brake. G (the plan's pick for the flag) already toggles
+        // the surface mode above, so the flag is U.
+        list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O"));
+        list.Add(Action("crew.board", "Board nearest free seat", "B"));
+        list.Add(Action("crew.plant_flag", "Plant flag", "U"));
+        list.Add(Action("crew.take_control", "Take control of focused vessel", "P"));
 
         // ---- Vessel editor (PlacementController, SymmetryToolbar, EditorOffsetGizmo) ----
         // Rotation here is EDGE-triggered, unlike the held flight axes on the same physical keys.

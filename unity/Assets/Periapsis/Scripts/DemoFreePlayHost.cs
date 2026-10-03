@@ -92,6 +92,7 @@ namespace Periapsis.UnityIntegration
         private double _lastDebrisLossShownTime = double.NegativeInfinity;
         private double _lastOverheatShownTime = double.NegativeInfinity;
         private double _lastCrewLossShownTime = double.NegativeInfinity;
+        private double _lastCrewEventShownTime = double.NegativeInfinity;
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -787,6 +788,10 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added ManoeuvreDeltaVPanel");
             }
 
+            // Plan 071c: crew list with EVA buttons, and the outside person's key hints.
+            if (GetComponent<CrewPanel>() == null)
+                gameObject.AddComponent<CrewPanel>();
+
             // Surface mode (plan 007) — the G-key toggle that swaps the solar-system view for a
             // walking character on a body's terrain. SceneBuilder declares this at scene-build time
             // too; this is the same belt-and-braces the four components above already have, so the
@@ -857,21 +862,164 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void UseGameRosterForLaunch()
         {
-            var slug = WorldState.ActiveGameSlug;
-            if (string.IsNullOrEmpty(slug) || Session == null)
+            if (Session == null)
                 return;
+            var manifest = LaunchManifestByPartId();
+            EditorLaunchHandoff.CrewManifestByPartIndex = null;
+            var roster = Session.Roster.Clone();
+            var slug = WorldState.ActiveGameSlug;
             try
             {
-                var text = GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
-                if (string.IsNullOrEmpty(text))
-                    return;
-                var saved = Periapsis.Sim.World.World.FromFlightSave(
-                    text, Session.World.Bodies, Session.World.BodyPositions, Session.World.BodyVelocities);
-                Session.UseRosterForLaunch(saved.Roster.Clone(), EditorLaunchHandoff.CrewManifest);
+                var text = string.IsNullOrEmpty(slug)
+                    ? null
+                    : GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
+                if (!string.IsNullOrEmpty(text))
+                    roster = Periapsis.Sim.World.World.FromFlightSave(
+                        text, Session.World.Bodies, Session.World.BodyPositions, Session.World.BodyVelocities).Roster.Clone();
             }
             catch (System.Exception e)
             {
                 Debug.LogWarning("[Periapsis] Launch crew: could not read the game's roster, using the default: " + e.Message);
+            }
+            if (manifest != null || !string.IsNullOrEmpty(slug))
+                Session.UseRosterForLaunch(roster, manifest);
+        }
+
+        /// <summary>The editor's manifest (by part index) as craft part ids of the launched vessel, or null.</summary>
+        private System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> LaunchManifestByPartId()
+        {
+            var byIndex = EditorLaunchHandoff.CrewManifestByPartIndex;
+            var parts = Session.World.Vessels.Count > 0 ? Session.World.Vessels[0].AssemblyParts : null;
+            if (byIndex == null || parts == null)
+                return null;
+            var manifest = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>>();
+            foreach (var kv in byIndex)
+            {
+                if (kv.Key >= 0 && kv.Key < parts.Count)
+                    manifest[parts[kv.Key].PartInstanceId] = kv.Value;
+            }
+            return manifest;
+        }
+
+        private string _lastPrimaryKey;
+        private int _flagsPlanted;
+
+        /// <summary>Camera distance for a person outside, m. [H]</summary>
+        public const double EvaCameraMetres = 6.0;
+
+        /// <summary>Camera distance when control returns to a craft from a person outside, m. [H]</summary>
+        public const double CraftCameraMetres = 25.0;
+
+        /// <summary>
+        /// Plan 071c §15/§17: crew keys, and while a person outside is controlled, their controls built
+        /// straight from the keys (ground: W/S walk, A/D turn; free flight: W/S, A/D, Shift/Ctrl thrust,
+        /// Q/E roll, I/K pitch, J/L turn). Returns true when the craft controls must not be applied.
+        /// Also refocuses the camera when control moves to another vessel.
+        /// </summary>
+        private bool HandleCrewInput(Keyboard keyboard, SolarSystemCamera solarCam)
+        {
+            RetargetCameraOnSwitch(solarCam);
+
+            if (keyboard[InputBindings.Crew.TakeControl].wasPressedThisFrame && solarCam != null
+                && solarCam.focusVesselIndex > DemoFreePlaySession.PrimaryVesselIndex)
+            {
+                var failed = Session.SwitchControlTo(solarCam.focusVesselIndex);
+                if (failed != null)
+                    FlightMessage.Show("Cannot take control: " + failed);
+                RetargetCameraOnSwitch(solarCam);
+            }
+
+            if (Session.PrimaryKind == Periapsis.Sim.World.VesselKind.Craft)
+            {
+                if (keyboard[InputBindings.Crew.GoOutside].wasPressedThisFrame)
+                {
+                    string first = null;
+                    foreach (var names in Session.PrimaryCrew.Values)
+                    {
+                        if (names.Count > 0)
+                        {
+                            first = names[0];
+                            break;
+                        }
+                    }
+                    var failed = first == null ? "nobody aboard" : Session.GoEva(first);
+                    if (failed != null)
+                        FlightMessage.Show("Cannot go outside: " + failed);
+                    RetargetCameraOnSwitch(solarCam);
+                }
+                return false;
+            }
+
+            if (Session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
+                return false;
+
+            if (keyboard[InputBindings.Crew.Board].wasPressedThisFrame)
+            {
+                var failed = Session.Board();
+                if (failed != null)
+                    FlightMessage.Show("Cannot board: " + failed);
+                RetargetCameraOnSwitch(solarCam);
+                return true;
+            }
+            if (keyboard[InputBindings.Crew.PlantFlag].wasPressedThisFrame)
+            {
+                _flagsPlanted++;
+                var failed = Session.PlantFlag("Flag " + _flagsPlanted.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (failed != null)
+                    FlightMessage.Show("Cannot plant a flag: " + failed);
+            }
+
+            var forward = KeyAxis(keyboard, InputBindings.Flight.PitchNoseDown, InputBindings.Flight.PitchNoseUp);
+            var sideways = KeyAxis(keyboard, InputBindings.Flight.YawPositive, InputBindings.Flight.YawNegative);
+            Periapsis.Sim.Physics.EvaInput input;
+            if (Session.EvaOnGround)
+            {
+                input = new Periapsis.Sim.Physics.EvaInput(Forward: forward, Turn: sideways,
+                    Up: keyboard[InputBindings.Flight.ThrottleUp].isPressed ? 1 : 0);
+            }
+            else
+            {
+                input = new Periapsis.Sim.Physics.EvaInput(
+                    Forward: forward,
+                    Right: sideways,
+                    Up: KeyAxis(keyboard, InputBindings.Flight.ThrottleUp, InputBindings.Flight.ThrottleDown),
+                    Pitch: KeyAxis(keyboard, InputBindings.Flight.TranslateUpPositive, InputBindings.Flight.TranslateUpNegative),
+                    Turn: KeyAxis(keyboard, InputBindings.Flight.TranslateRightPositive, InputBindings.Flight.TranslateRightNegative),
+                    Roll: KeyAxis(keyboard, InputBindings.Flight.RollPositive, InputBindings.Flight.RollNegative));
+            }
+            // Two steps: a frame may run more than one sim step; the next frame replaces it.
+            Session.SetEvaInputOverride(input, 2);
+            return true;
+        }
+
+        private static double KeyAxis(Keyboard keyboard, Key positive, Key negative) =>
+            (keyboard[positive].isPressed ? 1.0 : 0.0) - (keyboard[negative].isPressed ? 1.0 : 0.0);
+
+        /// <summary>When control has moved to another vessel, focus the camera on it (closer for a person outside).</summary>
+        private void RetargetCameraOnSwitch(SolarSystemCamera solarCam)
+        {
+            if (Session == null || Session.World.Vessels.Count == 0)
+                return;
+            var primary = Session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
+            var parts = primary.AssemblyParts;
+            var key = primary.Kind + "|" + (parts != null && parts.Count > 0 ? parts[0].PartInstanceId : primary.Vessel.Name);
+            if (key == _lastPrimaryKey)
+                return;
+            var first = _lastPrimaryKey == null;
+            var wasEva = _lastPrimaryKey != null && _lastPrimaryKey.StartsWith("Eva|", System.StringComparison.Ordinal);
+            _lastPrimaryKey = key;
+            if (first || solarCam == null)
+                return;
+            solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
+            if (primary.Kind == Periapsis.Sim.World.VesselKind.Eva)
+            {
+                solarCam.orbitMetres = EvaCameraMetres;
+                solarCam.distance = (float)(EvaCameraMetres * WorldScale.Factor);
+            }
+            else if (wasEva)
+            {
+                solarCam.orbitMetres = CraftCameraMetres;
+                solarCam.distance = (float)(CraftCameraMetres * WorldScale.Factor);
             }
         }
 
@@ -1021,6 +1169,13 @@ namespace Periapsis.UnityIntegration
             else
                 HeatIndicator.Hide();
 
+            // Plan 071c: going outside, boarding and flags, said once each.
+            if (Session.LastCrewEvent is { } crewEvent && crewEvent.Time > _lastCrewEventShownTime)
+            {
+                _lastCrewEventShownTime = crewEvent.Time;
+                FlightMessage.Show(crewEvent.Message);
+            }
+
             // Plan 071a: people lost with their part or vessel, said once per loss.
             if (Session.LastCrewLoss is { } crewLoss && crewLoss.Time > _lastCrewLossShownTime)
             {
@@ -1166,6 +1321,10 @@ namespace Periapsis.UnityIntegration
 
             if (keyboard[InputBindings.Flight.DockWithTarget].wasPressedThisFrame)
                 Session.TryDockWithTarget();
+
+            // Plan 071c: going outside, boarding, flags, taking control, and the person's own controls.
+            if (HandleCrewInput(keyboard, solarCam))
+                return;
 
             var canBurn = solarCam != null && solarCam.focusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
             var prev = Session.CurrentControls;

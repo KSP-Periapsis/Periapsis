@@ -519,7 +519,7 @@ namespace Periapsis.UnityIntegration
                     var partName = vessel.Parts[p].PartName;
                     var clone = TryLoadPartClone(partName, registry);
                     if (clone == null)
-                        clone = CreatePartPlaceholder(p);
+                        clone = IsCrewOrFlagPart(partName) ? BuildCrewOrFlagFigure(i, partName) : CreatePartPlaceholder(p);
                     clone.transform.SetParent(root, worldPositionStays: false);
                     oldChildren.Add(clone);
 
@@ -603,7 +603,7 @@ namespace Periapsis.UnityIntegration
                     var partName = vessel.PartNames[p];
                     var clone = TryLoadPartClone(partName, registry);
                     if (clone == null)
-                        clone = CreatePartPlaceholder(p);
+                        clone = IsCrewOrFlagPart(partName) ? BuildCrewOrFlagFigure(i, partName) : CreatePartPlaceholder(p);
                     clone.transform.SetParent(root, worldPositionStays: false);
                     clone.transform.localPosition = Vector3.zero;
                     clone.transform.localRotation = Quaternion.identity;
@@ -866,6 +866,33 @@ namespace Periapsis.UnityIntegration
         /// Try to load a clone from the registry.  Returns null if the part name is
         /// empty, unknown, or previously failed.
         /// </summary>
+        /// <summary>
+        /// Plan 071c: the project-authored figure for a person outside (suit coloured by their role) or a
+        /// flag, in place of the part's install model.
+        /// </summary>
+        private GameObject BuildCrewOrFlagFigure(int vesselIndex, string partName)
+        {
+            if (string.Equals(partName, Periapsis.Sim.Presentation.DemoFreePlaySession.FlagPartName, System.StringComparison.Ordinal))
+                return CrewFigures.BuildFlag();
+            var role = "Pilot";
+            var host = GetComponent<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session != null && vesselIndex >= 0 && vesselIndex < session.World.Vessels.Count
+                && session.World.Vessels[vesselIndex].Crew != null)
+            {
+                foreach (var names in session.World.Vessels[vesselIndex].Crew.Values)
+                {
+                    if (names.Count == 0)
+                        continue;
+                    var member = session.Roster.Find(names[0]);
+                    if (member != null)
+                        role = member.Role.ToString();
+                    break;
+                }
+            }
+            return CrewFigures.BuildPerson(CrewFigures.RoleColour(role));
+        }
+
         /// <summary>Part names whose install model must not be used (plan 071 §16).</summary>
         internal static bool IsCrewOrFlagPart(string partName) =>
             partName.StartsWith(Periapsis.Sim.Presentation.DemoFreePlaySession.EvaPartName, System.StringComparison.Ordinal)

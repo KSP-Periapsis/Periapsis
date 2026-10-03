@@ -17,8 +17,9 @@ public class InputActionCatalogTests
         // in unity/Assets (plan 032d), so a change in this number means an action was added or dropped
         // and that should be a conscious edit to this test, not a silent drift. 72 -> 72: plan 056
         // added flight.quicksave + flight.quickload, removed flight.dev_spawn_docking_pair +
-        // debug.toggle_com_markers — net zero.
-        Assert.Equal(72, InputActionCatalog.All.Count);
+        // debug.toggle_com_markers — net zero. 72 -> 76: plan 071c added the crew context
+        // (crew.go_outside, crew.board, crew.plant_flag, crew.take_control).
+        Assert.Equal(76, InputActionCatalog.All.Count);
     }
 
     [Fact]
