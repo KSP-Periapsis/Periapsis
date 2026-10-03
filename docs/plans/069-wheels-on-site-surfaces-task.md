@@ -19,30 +19,30 @@ Read `docs/plans/069-wheels-on-site-surfaces.md` first.
 - Plan 068 Outcome (corrections 8–10).
 
 ### Block 1 — site collider census
-- [ ] Harness/editor dump of every site collision node: facility, node name, collider type, world bounds,
+- [x] Harness/editor dump of every site collision node: facility, node name, collider type, world bounds,
       up-facing area fraction, current ground tag. Save the table in the plan's Outcome.
-- [ ] Choose the ground-surface rule from it; record the rule and the tagged list.
+- [x] Choose the ground-surface rule from it; record the rule and the tagged list.
 
 ### Block 2 — ground tagging (Unity)
-- [ ] Apply the rule in `FacilityCollisionBuilder`. Walls/buildings/roofs untouched.
+- [x] Apply the rule in `FacilityCollisionBuilder`. Walls/buildings/roofs untouched.
 
 ### Block 3 — per-element surface hits
-- [ ] Unity: per element, raycast anchor→axis (length travel + radius + margin) against ground-tagged colliders,
+- [x] Unity: per element, raycast anchor→axis (length travel + radius + margin) against ground-tagged colliders,
       plus the lead ray (plan §D). Report body-fixed point/normal per element index, or "none"; "not running"
       stays distinct.
-- [ ] Sim: `ReportContactSurfaceHits`; the contact probe takes the nearest of terrain, deck and the reported
+- [x] Sim: `ReportContactSurfaceHits`; the contact probe takes the nearest of terrain, deck and the reported
       plane. Readout gains the surface source.
-- [ ] Session tests (plan Verification → Session). Suite green; plugin sync.
+- [x] Session tests (plan Verification → Session). Suite green; plugin sync.
 
 ### Block 4 — harness
-- [ ] `DescribeContacts` shows the source per element. `DriveRunway()` (live loop, full strip, report joints,
+- [x] `DescribeContacts` shows the source per element. `DriveRunway()` (live loop, full strip, report joints,
       pitch, impacts).
 
 ### Block 5 — Editor acceptance and docs
-- [ ] Every row of the plan's Editor acceptance table, numbers recorded in an Outcome section.
-- [ ] `known-bugs.md`: update the 036d/041 entry; file anything the census finds (e.g. runway sections at
+- [x] Every row of the plan's Editor acceptance table, numbers recorded in an Outcome section.
+- [x] `known-bugs.md`: update the 036d/041 entry; file anything the census finds (e.g. runway sections at
       inconsistent heights) with numbers.
 
 **Acceptance**
-- [ ] Suites green with counts reported.
-- [ ] Full-length runway drive with no impact; wall test still an impact; solver + raycasts < 0.5 ms.
+- [x] Suites green with counts reported.
+- [x] Full-length runway drive with no impact; wall test still an impact; solver + raycasts < 0.5 ms.

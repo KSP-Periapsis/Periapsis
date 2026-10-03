@@ -1,6 +1,6 @@
 # 069-wheels-on-site-surfaces.md — Wheels and legs stand on the runway and other site surfaces
 
-**Status:** PLANNED (2026-10-03). Branch `069-wheels-on-site-surfaces` (not yet created). Awaiting approval.
+**Status:** DONE (2026-10-03). Branch `069-wheels-on-site-surfaces`. Outcome below.
 Follows plan 068 (its Future 4, scoped to site ground surfaces).
 
 ## Goal
@@ -122,3 +122,65 @@ velocity) and take the higher of the two hits. With A in place a missed edge cos
 
 1. Roofs and other non-ground facility tops as wheel surfaces (068 Risk 7).
 2. Surface-dependent friction (runway vs regolith), 068 Future 6.
+
+## Outcome (2026-10-03)
+
+Suites: sim **1373/1373** (6 new: 5 session, 1 dynamics; 1367 before), data **657/657**. Editor compiles clean; plugins synced.
+
+### Block 1 — site collider census
+
+285 `MeshCollider` and 212 primitive colliders (147 box, 65 capsule) under the site, measured in the Editor
+(up = the site anchor's up; up-facing = triangle normal within 25 deg of it). Ground-tagged before 069: the
+`*ground*`/`*crawlerway*` nodes only. Untagged drivable slabs the census found:
+
+| family | nodes | shape | was |
+|---|---|---|---|
+| runway slabs | `col_End09_Mesh`, `col_End27_Mesh`, `col_Section1..4_Mesh` | solid slabs, top 56-72 k m^2 up-facing, up-fraction 0.30-0.33 (thick sides) | wall |
+| runway box | `col_box_Plane` | `BoxCollider` 69.95 x 0.50 x 479.5 m, thin axis on up | wall — struck at 26.7 m/s, 1235 m down the strip |
+| ground fillers | `col_filler_apollo_x1/x2`, `col_model_filler_1x/2x_type1_v1` (7 `*_grounds_*` facilities) | 100 % up-facing, 8.6-12.1 k m^2 | wall |
+
+**Rule.** Mesh nodes: the old name rule, plus `*filler*`, plus `^(end\d\d|section\d+)_mesh$`. Box primitives:
+by shape — thinnest side within 1 deg of the facility's up, at most 1 m thick, footprint at least 1000 m^2;
+exactly one of 147 boxes qualifies (`Plane`), the next largest footprint is under 200 m^2. Runway lights,
+pad structures (`obj_pad`, ramps, shoulders) and every building stay obstacles.
+
+**Correction during implementation.** The census first covered mesh colliders only, and the first
+full-length drive still lost three parts at 1235 m on `col_box_Plane`. The first shape test then compared
+against world `Vector3.up`; the build matrix is in world space, which is tilted to the body's surface, so it
+rejected the slab. Fixed by testing against the facility's own up.
+
+### Block 3 — per-element surface hits
+
+As planned, with one change to §C found by measurement: **nearest-wins never selected the runway.** Its
+slab tops are 0.03-0.05 m *under* the terrain heightfield on every frame of a full-length drive (10,086 of
+10,086 frames, Prospector), so the wheels rode the terrain 4 cm above the drawn runway. A reported site
+surface now takes precedence over terrain/deck when it is at most
+`SiteSurfaceBelowTerrainToleranceMetres` = 0.15 m below it (`PreferredGroundProbe`); deeper, it is treated
+as buried and ignored (apron surfaces 0.55 m under the terrain were ignored in the wall run). The per-element
+probe replaces the shared one for that element (`GroundContactDynamics.Step(..., elementProbes)`). Hits are
+bounded planes (2 m patch) valid for 0.25 s of sim time; an all-null report clears them.
+
+Frame check, independent of the code under test: each element's Unity ray, re-cast in the sim from its own
+anchor, lands **0.00 m** from the reported point on all four wheels (`DescribeSiteSurfaces`).
+
+### Editor acceptance (live loop, `DriveRunway`, full throttle)
+
+| Scenario | Result |
+|---|---|
+| Owner's `rover.craft`, full strip | **Pass.** 2400 m, peak 27.5 m/s, peak tilt 0.5 deg, parts 6 -> 6. Joints: End09->Section4 at 226 m (baseline flipped here), ->Section3 713 m, ->Section2 1237 m, ->Section1 1713 m, ->End27 2179 m, pitch <= 0.5 deg at each |
+| Prospector Rover, full strip | **Pass.** 2400 m, peak 28.1 m/s, peak tilt 0.2 deg, parts 18 -> 18, every joint crossed (same distances). Needs `PlaceOnSurfaceHere(-90)` after launch: runway spawn of a VAB craft tips it over, also on `main` (known-bugs) |
+| Wheels on the runway | **Pass.** `DescribeContacts` shows `col_End09_Mesh` ... `col_End27_Mesh` per wheel along the strip |
+| Two-Stage Lander on a runway section | **Pass.** 4/4 legs on `col_End09_Mesh`, load 155,672 N vs weight 156,482 N, tilt 0.07 deg (placed upright; same spawn bug) |
+| Lander on the pad deck | **Pass**, unchanged: 4/4 legs on `deck`, load 155,669 N |
+| Rover into a building wall | **Pass.** `PlaceFacingFacility("SpaceplaneHangar")`: drives onto the hangar apron (tagged ground), then `col_model_sph_exterior_main_v40` is struck at 17.2 m/s, 6 -> 3 parts |
+| Performance | **Pass on the mean.** Contact solve 0.20 ms + site raycasts 0.05 ms per frame (four wheels). Single-frame Editor peaks reach 4.2 ms solve / 21 ms raycasts once per run (GC/Editor spikes; the next-highest are under 2 ms) |
+
+### Harness added
+`DriveRunway(seconds, throttle, maxDistance)` / `DriveRunwayReport()` (live-loop recorder: surface
+changes per element, sweep hits, part losses, impacts, site-surface height above terrain, solve and
+raycast cost), `DescribeSiteSurfaces()`, `PlaceFacingFacility(name, clear)`, and the surface source per
+element in `DescribeContacts`. `VesselCollisionProbe.LastSweepHit` names the collider a sweep struck.
+
+### Filed
+known-bugs: VAB craft tips over on a runway spawn; per-frame rigid graze on the owner's rover; the 036d/041
+entry updated (runway drivable, slab-vs-terrain numbers).

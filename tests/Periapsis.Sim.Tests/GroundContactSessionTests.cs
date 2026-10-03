@@ -280,4 +280,92 @@ public class GroundContactSessionTests
         Assert.Empty(session.ContactReadouts);
         Assert.True(session.IsLanded);
     }
+
+    // ── site surfaces (plan 069) ──────────────────────────────────────────────────────────
+
+    /// <summary>One site plane at <paramref name="heightAboveTerrain"/> under every element, radial normal.</summary>
+    private static void ReportPlane(DemoFreePlaySession session, double heightAboveTerrain)
+    {
+        session.TryPrimaryPhys(out var phys, out var body);
+        var up = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime)).Normalized;
+        var hits = new ContactSurfaceHit?[session.ContactReadouts.Count];
+        for (var i = 0; i < hits.Length; i++)
+            hits[i] = new ContactSurfaceHit(up * (Radius + heightAboveTerrain), up, "test-slab");
+        session.ReportContactSurfaceHits(hits);
+    }
+
+    private static void RunReporting(DemoFreePlaySession session, double seconds, double? planeHeight)
+    {
+        var steps = (int)System.Math.Round(seconds / 0.02);
+        for (var i = 0; i < steps; i++)
+        {
+            if (planeHeight is double h)
+                ReportPlane(session, h);
+            else
+                session.ReportContactSurfaceHits(new ContactSurfaceHit?[session.ContactReadouts.Count]);
+            session.Step(0.02);
+        }
+    }
+
+    [Fact]
+    public void SitePlaneAboveTerrain_LiftsTheLanderOntoIt()
+    {
+        var baseline = CreateLander();
+        Run(baseline, 3.0);
+        var session = CreateLander(heightAboveSurface: 0.8);
+        RunReporting(session, 3.0, 0.3);
+
+        Assert.True(session.IsLanded);
+        Assert.InRange(Altitude(session) - Altitude(baseline), 0.28, 0.32);
+        Assert.All(session.ContactReadouts, c => Assert.Equal("test-slab", c.SurfaceSource));
+    }
+
+    [Fact]
+    public void SitePlaneBelowTerrain_IsIgnored()
+    {
+        var baseline = CreateLander();
+        Run(baseline, 3.0);
+        var session = CreateLander();
+        RunReporting(session, 3.0, -0.3);
+
+        Assert.InRange(Altitude(session) - Altitude(baseline), -0.01, 0.01);
+        Assert.All(session.ContactReadouts, c => Assert.Equal("terrain", c.SurfaceSource));
+    }
+
+    [Fact]
+    public void SitePlaneJustBelowTerrain_IsRidden()
+    {
+        // The runway measured 0.03-0.05 m under the terrain heightfield (plan 069 Outcome).
+        var baseline = CreateLander();
+        Run(baseline, 3.0);
+        var session = CreateLander();
+        RunReporting(session, 3.0, -0.05);
+
+        Assert.InRange(Altitude(session) - Altitude(baseline), -0.06, -0.04);
+        Assert.All(session.ContactReadouts, c => Assert.Equal("test-slab", c.SurfaceSource));
+    }
+
+    [Fact]
+    public void NothingThere_ClearsThePreviousPlane()
+    {
+        var baseline = CreateLander();
+        Run(baseline, 3.0);
+        var session = CreateLander(heightAboveSurface: 0.8);
+        RunReporting(session, 3.0, 0.3);
+        RunReporting(session, 3.0, null);
+
+        Assert.InRange(Altitude(session) - Altitude(baseline), -0.01, 0.01);
+    }
+
+    [Fact]
+    public void NotReported_HitsAgeOut_BackToTerrain()
+    {
+        var baseline = CreateLander();
+        Run(baseline, 3.0);
+        var session = CreateLander(heightAboveSurface: 0.8);
+        RunReporting(session, 3.0, 0.3);
+        Run(session, 3.0);
+
+        Assert.InRange(Altitude(session) - Altitude(baseline), -0.01, 0.01);
+    }
 }

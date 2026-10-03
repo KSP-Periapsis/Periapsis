@@ -131,6 +131,7 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Probe: checking {spheres.Count} spheres (swept), " +
                           $"vessel pos={referencePos}, layer mask={FacilityCollisionBuilder.CollisionLayerMask}");
 
+            LastSweepHit = null;
             var contacts = new List<ObstacleContact>();
             var collisionMask = FacilityCollisionBuilder.CollisionLayerMask;
             bool allClear = true;
@@ -162,6 +163,7 @@ namespace Periapsis.UnityIntegration
                         continue;
 
                     allClear = false;
+                    LastSweepHit = $"{hit.collider.name} (part {sphere.PartInstanceId})";
 
                     var sphereCentreAtImpact = clearCentre + sweepDir * hit.distance;
                     var hitNormal = hit.normal;
@@ -198,6 +200,94 @@ namespace Periapsis.UnityIntegration
             session.ReportFacilityContacts(contacts, collisionReady: true);
 
             QuerySupportSurface(session, spheres, attitude, referencePos, logThisFrame);
+            QueryContactSurfaces(session, phys, body);
+        }
+
+        [Header("Contact surfaces (plan 069)")]
+        [Tooltip("How far above each element's anchor its surface ray starts (metres), so an anchor already below a slab top still sees it.")]
+        public float contactRayLiftMetres = 1f;
+
+        [Tooltip("Extra length past travel + radius for each element's surface ray (metres).")]
+        public float contactRayMarginMetres = 0.5f;
+
+        private readonly RaycastHit[] _contactHits = new RaycastHit[16];
+
+        /// <summary>The facility collider the last sweep struck, or null when it swept clear (plan 069 diagnostic).</summary>
+        public string LastSweepHit { get; private set; }
+
+        /// <summary>Wall time of the last per-element surface raycasts, ms (plan 069 performance row).</summary>
+        public double LastContactRaycastMilliseconds { get; private set; }
+
+        /// <summary>
+        /// Plan 069 §B/§D: for each wheel or leg, cast along its suspension axis against the
+        /// ground-tagged site colliders only, from its anchor and from a point one frame of ground
+        /// travel ahead (the lead ray, so a step up is seen before the wheel reaches its face), and
+        /// report the higher hit in body-fixed coordinates. A null entry is "measured, nothing there".
+        /// </summary>
+        private void QueryContactSurfaces(DemoFreePlaySession session, PhysicsState phys, Periapsis.Sim.Bodies.BodyRecord body)
+        {
+            var elements = session.ContactReadouts;
+            if (elements.Count == 0)
+                return;
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var comBodyFixed = BodyFixedFrame.FromInertial(phys.Position, theta);
+            var up = comBodyFixed.Normalized;
+            var attitudeBodyFixed = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+            var groundVelocity = BodyFixedFrame.FromInertial(
+                phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta);
+            var lead = (groundVelocity - up * Vec3.Dot(groundVelocity, up)) * System.Math.Max(Time.deltaTime, 0.02f);
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+
+            var hits = new ContactSurfaceHit?[elements.Count];
+            for (var i = 0; i < elements.Count; i++)
+            {
+                var e = elements[i];
+                var anchor = comBodyFixed + attitudeBodyFixed.Rotate(e.AnchorVesselFrame);
+                var axis = attitudeBodyFixed.Rotate(e.AxisVesselFrame).Normalized;
+                var length = contactRayLiftMetres + (float)(e.TravelMetres + e.RadiusMetres) + contactRayMarginMetres;
+                var direction = BodyFixedDirectionToWorld(axis).normalized;
+
+                RaycastHit? best = null;
+                foreach (var origin in new[] { anchor, anchor + lead })
+                {
+                    var from = BodyFixedToWorld(origin - axis * contactRayLiftMetres);
+                    if (TryNearestGroundHit(from, direction, length, mask, out var hit)
+                        && (best == null || hit.distance < best.Value.distance))
+                        best = hit;
+                }
+
+                if (best is { } b)
+                    hits[i] = new ContactSurfaceHit(WorldToBodyFixed(b.point),
+                        WorldDirectionToBodyFixed(b.normal).Normalized, b.collider.name);
+            }
+
+            session.ReportContactSurfaceHits(hits);
+            LastContactRaycastMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
+                                             System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        /// <summary>Nearest ground-tagged, upward-facing hit along the ray (walls and roofs are not wheel surfaces).</summary>
+        private bool TryNearestGroundHit(Vector3 from, Vector3 direction, float length, int mask, out RaycastHit nearest)
+        {
+            nearest = default;
+            var found = false;
+            var n = Physics.RaycastNonAlloc(from, direction, _contactHits, length, mask);
+            for (var k = 0; k < n; k++)
+            {
+                var h = _contactHits[k];
+                if (!FacilityCollisionBuilder.IsGroundSurface(h.collider))
+                    continue;
+                if (Vector3.Dot(h.normal, -direction) < supportMinNormalDotUp)
+                    continue;
+                if (!found || h.distance < nearest.distance)
+                {
+                    nearest = h;
+                    found = true;
+                }
+            }
+            return found;
         }
 
         private void QuerySupportSurface(

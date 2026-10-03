@@ -230,6 +230,9 @@ public static class GroundContactDynamics
     /// <param name="gravityGroundFrame">Every non-contact acceleration (gravity, thrust, aero), ground frame.</param>
     /// <param name="elementStates">Per-element state, read (anchors) and replaced. Same length as <paramref name="elements"/>.</param>
     /// <param name="externalTorqueVesselFrame">Every non-contact torque (reaction wheels, RCS, aero), vessel frame.</param>
+    /// <param name="elementProbes">Optional per-element probe that replaces <paramref name="probe"/> for that
+    /// element (plan 069: the site collider under it, composed with the shared probe by the caller). Null
+    /// entries use the shared probe.</param>
     public static (GroundContactState State, ContactSummary Summary) Step(
         GroundContactState state,
         double massKg,
@@ -240,7 +243,8 @@ public static class GroundContactDynamics
         IGroundProbe probe,
         DriveCommand command,
         double deltaTime,
-        Vec3 externalTorqueVesselFrame = default)
+        Vec3 externalTorqueVesselFrame = default,
+        IReadOnlyList<IGroundProbe?>? elementProbes = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -278,7 +282,10 @@ public static class GroundContactDynamics
             var axis = state.Attitude.Rotate(e.AxisVesselFrame);
             var pointSpeed = (state.Velocity + Vec3.Cross(omega0, anchor - state.Position)).Magnitude;
             var reach = e.TravelMetres + e.RadiusMetres + pointSpeed * deltaTime + PlaneCacheMarginMetres;
-            planes[i] = probe.TryCast(anchor, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
+            // Plan 069: an element's own probe (the caller composes it with the shared one, e.g. a site
+            // collider preferred over the terrain) replaces the shared probe for that element.
+            var elementProbe = elementProbes is { } ep && i < ep.Count && ep[i] is { } own ? own : probe;
+            planes[i] = elementProbe.TryCast(anchor, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
         }
 
         for (var s = 0; s < substeps; s++)
@@ -510,4 +517,5 @@ public readonly record struct ContactReadout(
     bool BottomedOut,
     Vec3 AxisVesselFrame,
     Vec3 AnchorVesselFrame,
-    double RadiusMetres);
+    double RadiusMetres,
+    string SurfaceSource = "none");

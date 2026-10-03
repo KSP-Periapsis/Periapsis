@@ -654,7 +654,8 @@ namespace Periapsis.UnityIntegration
                               $"load {c.LoadNewtons:F0} N slip {c.SlipSpeedMetresPerSecond:F3} m/s " +
                               $"normal-tilt {tilt:F2} deg{(c.BottomedOut ? " BOTTOMED" : "")} " +
                               $"axis ({c.AxisVesselFrame.X:F2},{c.AxisVesselFrame.Y:F2},{c.AxisVesselFrame.Z:F2}) " +
-                              $"anchor ({c.AnchorVesselFrame.X:F2},{c.AnchorVesselFrame.Y:F2},{c.AnchorVesselFrame.Z:F2})");
+                              $"anchor ({c.AnchorVesselFrame.X:F2},{c.AnchorVesselFrame.Y:F2},{c.AnchorVesselFrame.Z:F2}) " +
+                              $"on {c.SurfaceSource}");
             }
 
             if (session.TryPrimaryPhys(out var phys, out var body) && phys.Position.SqrMagnitude > 0)
@@ -664,6 +665,226 @@ namespace Periapsis.UnityIntegration
             }
 
             return sb.ToString();
+        }
+
+        // ── Plan 069: driving on site surfaces (live loop) ──────────────────────────────────────
+
+        private static RunwayDriveRecorder _runwayDrive;
+
+        /// <summary>
+        /// Plan 069 wall test: put the vessel on the ground <paramref name="clearMetres"/> outside the
+        /// horizontal extent of <paramref name="facilityName"/>'s non-ground colliders, on the side the
+        /// vessel is already on, facing the facility's centre. Follow with <see cref="DriveRunway"/>;
+        /// the wall must still register as a sweep hit and an impact (walls are not ground). Returns
+        /// the distance to the facility's centre, or why it could not place.
+        /// </summary>
+        public static string PlaceFacingFacility(string facilityName, float clearMetres = 30f)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null || host.KscTransform == null)
+                return "no session or no site";
+            var site = host.KscTransform.Find("KSC_Site");
+            var facility = site != null
+                ? site.Cast<Transform>().FirstOrDefault(t => string.Equals(t.name, facilityName, System.StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (facility == null)
+                return $"no facility '{facilityName}'";
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            var walls = facility.GetComponentsInChildren<Collider>(false)
+                                .Where(c => ((1 << c.gameObject.layer) & mask) != 0 && !FacilityCollisionBuilder.IsGroundSurface(c))
+                                .ToArray();
+            if (walls.Length == 0)
+                return $"'{facilityName}' has no wall colliders";
+            var bounds = walls[0].bounds;
+            foreach (var c in walls)
+                bounds.Encapsulate(c.bounds);
+
+            var up = host.KscTransform.up;
+            var centre = bounds.center;
+            var reach = Vector3.ProjectOnPlane(bounds.extents, up).magnitude;
+            var vesselWorld = Vector3.zero; // the vessel root is pinned at the floating origin
+            var outward = Vector3.ProjectOnPlane(vesselWorld - centre, up).normalized;
+            var target = centre + outward * (reach + clearMetres);
+            target -= up * Vector3.Dot(target - vesselWorld, up);
+
+            var session = host.Session;
+            if (!session.TryPrimaryPhys(out var phys, out var body))
+                return "no primary physics";
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var here = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, theta);
+            var targetBodyFixed = here + UnityToSim(target - vesselWorld);
+            var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(targetBodyFixed);
+            var (_, north, east) = LocalBasis(lat, lon);
+            var towards = UnityToSim(-outward);
+            var heading = System.Math.Atan2(Sim.Math.Vec3.Dot(towards, east), Sim.Math.Vec3.Dot(towards, north)) * 180 / System.Math.PI;
+            if (!PlaceOnSurface(lat * 180 / System.Math.PI, lon * 180 / System.Math.PI, heading, 0.05))
+                return "PlaceOnSurface failed";
+            return $"placed {reach + clearMetres:F0} m from the centre of '{facilityName}' (wall reach {reach:F0} m), heading {heading:F1}";
+        }
+
+
+        /// <summary>
+        /// Plan 069: hold <paramref name="throttle"/> on the <b>live</b> game loop (through the pitch
+        /// pulse, which a drivable vessel reads as throttle) for up to <paramref name="seconds"/> game
+        /// seconds or <paramref name="maxDistanceMetres"/> of travel, recording every frame. The
+        /// facility probe and the per-element site raycasts only run on live frames, so a synchronous
+        /// <see cref="Drive"/> never exercises them. Returns at once; read the result with
+        /// <see cref="DriveRunwayReport"/>.
+        /// </summary>
+        public static string DriveRunway(float seconds = 120f, double throttle = 1.0, double maxDistanceMetres = 2400)
+        {
+            if (!TryGround(out var session, out _))
+                return "no session / no primary physics";
+            if (_runwayDrive != null)
+                Object.Destroy(_runwayDrive.gameObject);
+            _runwayDrive = new GameObject("HarnessRunwayDrive").AddComponent<RunwayDriveRecorder>();
+            _runwayDrive.Begin(seconds, maxDistanceMetres);
+            SchedulePitchPulse(0f, seconds, throttle);
+            return $"driving: throttle {throttle:F2} for up to {seconds:F0} s / {maxDistanceMetres:F0} m; parts {PrimaryPartCount(session)}";
+        }
+
+        /// <summary>
+        /// Plan 069: the record of the last <see cref="DriveRunway"/>: whether it is still running,
+        /// distance, peak speed, peak tilt, every change of surface under each element (the section
+        /// joints) with the body pitch there, every part loss and impact, and the per-frame cost of
+        /// the contact solve and the site raycasts.
+        /// </summary>
+        public static string DescribeSiteSurfaces()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return host != null && host.Session != null ? host.Session.DescribeSiteSurfaces() : "no session";
+        }
+
+        public static string DriveRunwayReport() =>
+            _runwayDrive != null ? _runwayDrive.Report() : "no runway drive this session";
+
+        /// <summary>Per-frame recorder for <see cref="DriveRunway"/>; samples after the host's step.</summary>
+        private sealed class RunwayDriveRecorder : MonoBehaviour
+        {
+            private float _endTime;
+            private double _maxDistance;
+            private bool _running;
+            private GroundReading _start;
+            private double _distance, _peakSpeed, _peakTilt, _peakPitch, _peakSolveMs, _peakRayMs, _sumSolveMs, _sumRayMs;
+            private int _frames, _partsStart, _partsNow, _grazes;
+            private double _peakImpactSpeed;
+            private string _lastSweep;
+            private int _siteFrames, _siteAboveFrames;
+            private double _gapMin = double.MaxValue, _gapMax = double.MinValue;
+            private string[] _sources;
+            private double _lastImpactTime = double.NaN;
+            private readonly StringBuilder _events = new StringBuilder();
+            private string _stopReason = "";
+
+            public void Begin(float seconds, double maxDistance)
+            {
+                _endTime = Time.time + seconds;
+                _maxDistance = maxDistance;
+                TryGround(out var session, out _start);
+                _partsStart = _partsNow = PrimaryPartCount(session);
+                if (session.LastImpact is { } i)
+                    _lastImpactTime = i.Time;
+                _running = true;
+            }
+
+            private void LateUpdate()
+            {
+                if (!_running)
+                    return;
+                if (!TryGround(out var session, out var g))
+                {
+                    Stop("no session");
+                    return;
+                }
+                _frames++;
+                _distance = (g.ComBodyFixed - _start.ComBodyFixed).Magnitude;
+                _peakSpeed = System.Math.Max(_peakSpeed, g.GroundSpeed);
+                _peakTilt = System.Math.Max(_peakTilt, g.TiltDeg);
+                _peakPitch = System.Math.Max(_peakPitch, System.Math.Abs(g.PitchDeg));
+                var solve = session.LastContactSolveMilliseconds;
+                var probe = Object.FindFirstObjectByType<VesselCollisionProbe>();
+                var ray = probe != null ? probe.LastContactRaycastMilliseconds : 0;
+                _peakSolveMs = System.Math.Max(_peakSolveMs, solve);
+                _peakRayMs = System.Math.Max(_peakRayMs, ray);
+                _sumSolveMs += solve;
+                _sumRayMs += ray;
+                if (session.SiteSurfaceAboveTerrainMetres() is double gap)
+                {
+                    _siteFrames++;
+                    _gapMin = System.Math.Min(_gapMin, gap);
+                    _gapMax = System.Math.Max(_gapMax, gap);
+                    if (gap > 0)
+                        _siteAboveFrames++;
+                }
+                var sweep = probe != null ? probe.LastSweepHit : null;
+                if (sweep != null && sweep != _lastSweep)
+                    _events.AppendLine($"  {_distance,7:F1} m  SWEEP HIT {sweep}, speed {g.GroundSpeed:F1} m/s");
+                _lastSweep = sweep;
+
+                var contacts = session.ContactReadouts;
+                if (_sources == null || _sources.Length != contacts.Count)
+                    _sources = new string[contacts.Count];
+                for (var i = 0; i < contacts.Count; i++)
+                {
+                    var src = contacts[i].SurfaceSource;
+                    if (_sources[i] != null && _sources[i] != src)
+                        _events.AppendLine($"  {_distance,7:F1} m  {contacts[i].PartId}: {_sources[i]} -> {src}  " +
+                                           $"pitch {g.PitchDeg:F1} roll {g.RollDeg:F1} deg, speed {g.GroundSpeed:F1} m/s");
+                    _sources[i] = src;
+                }
+
+                var parts = PrimaryPartCount(session);
+                if (parts != _partsNow)
+                {
+                    _events.AppendLine($"  {_distance,7:F1} m  PARTS {_partsNow} -> {parts}");
+                    _partsNow = parts;
+                }
+                if (session.LastImpact is { } impact && !(impact.Time == _lastImpactTime))
+                {
+                    // A rigid part grazing the ground at walking pace is recorded as an impact every
+                    // step; list only those that break something or arrive fast, and count the rest.
+                    if (impact.Destroyed.Count > 0 || impact.Speed > 1.0)
+                        _events.AppendLine($"  {_distance,7:F1} m  IMPACT {impact.Speed:F2} m/s: {impact.FormattedMessage}");
+                    else
+                        _grazes++;
+                    _peakImpactSpeed = System.Math.Max(_peakImpactSpeed, impact.Speed);
+                    _lastImpactTime = impact.Time;
+                }
+
+                if (session.IsCrashed)
+                    Stop("crashed");
+                else if (g.TiltDeg > 60)
+                    Stop($"tipped over ({g.TiltDeg:F0} deg)");
+                else if (_distance >= _maxDistance)
+                    Stop("distance reached");
+                else if (Time.time >= _endTime)
+                    Stop("time up");
+            }
+
+            private void Stop(string reason)
+            {
+                _running = false;
+                _stopReason = reason;
+                SchedulePitchPulse(0f, 0f, 0);
+            }
+
+            public string Report()
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine($"{(_running ? "RUNNING" : "stopped: " + _stopReason)}; frames {_frames}, distance {_distance:F1} m, " +
+                              $"peak speed {_peakSpeed:F1} m/s, peak tilt {_peakTilt:F1} deg (|pitch| {_peakPitch:F1}), " +
+                              $"parts {_partsStart} -> {_partsNow}; impacts: {_grazes} harmless grazes, peak {_peakImpactSpeed:F2} m/s");
+                if (_frames > 0)
+                    sb.AppendLine($"contact solve {_sumSolveMs / _frames:F3} ms mean / {_peakSolveMs:F3} peak; " +
+                                  $"site raycasts {_sumRayMs / _frames:F3} ms mean / {_peakRayMs:F3} peak");
+                if (_siteFrames > 0)
+                    sb.AppendLine($"site surface under a wheel on {_siteFrames}/{_frames} frames; its height above the terrain " +
+                                  $"{_gapMin:F2}..{_gapMax:F2} m, above on {_siteAboveFrames} frames");
+                if (_sources != null)
+                    sb.AppendLine("now on: " + string.Join(", ", _sources));
+                sb.Append(_events);
+                return sb.ToString();
+            }
         }
 
         /// <summary>

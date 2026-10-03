@@ -4997,7 +4997,7 @@ public sealed partial class DemoFreePlaySession
                 var s = states[i];
                 list[i] = new ContactReadout(e.PartId, e.Kind, s.InContact, s.CompressionMetres, e.TravelMetres,
                     s.LoadNewtons, s.SlipSpeedMetresPerSecond, s.NormalGroundFrame, s.BottomedOut, e.AxisVesselFrame,
-                    e.AnchorVesselFrame, e.RadiusMetres);
+                    e.AnchorVesselFrame, e.RadiusMetres, s.InContact ? SurfaceSourceOf(i) : "none");
             }
             return list;
         }
@@ -5231,8 +5231,11 @@ public sealed partial class DemoFreePlaySession
             : new DriveCommand(0, 0, _controls.Brake > 0.5);
 
         var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        var baseProbe = ContactProbe(body);
+        var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe);
         var (next, summary) = GroundContactDynamics.Step(
-            state, mass, momentOfInertia, gravityBodyFixed, elements, states, ContactProbe(body), command, dt, externalTorque);
+            state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes);
+        _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
 
@@ -5296,6 +5299,171 @@ public sealed partial class DemoFreePlaySession
             _contactSettled = (next.Position, next.Attitude);
         landedOrCrashed = IsLanded;
         return Decide(true, "contact step");
+    }
+
+    // ---- Site surfaces under each element (plan 069) ------------------------------------------
+
+    /// <summary>
+    /// How long a reported site hit stays usable (s of sim time). The presentation layer reports once
+    /// per frame; a frame can run more than one step, and a hit must survive those, but a craft whose
+    /// probe has stopped reporting (map view) falls back to the terrain within a few frames.
+    /// </summary>
+    public const double SiteSurfaceHitMaxAgeSeconds = 0.25;
+
+    /// <summary>
+    /// How far from the reported point a site hit is extended as a plane (m). Covers a frame or two of
+    /// travel at driving speed (25 m/s x 0.04 s = 1 m) without carrying a wheel off the slab's edge.
+    /// </summary>
+    public const double SiteSurfacePatchRadiusMetres = 2.0;
+
+    /// <summary>
+    /// How far below the terrain a reported site surface may lie and still be the one a wheel rides
+    /// (m). Measured along the runway: its top is 0.03 to 0.05 m under the terrain heightfield on
+    /// every frame of a full-length drive (plan 069 Outcome). Deeper than this, the slab is buried.
+    /// </summary>
+    public const double SiteSurfaceBelowTerrainToleranceMetres = 0.15;
+
+    private ContactSurfaceHit?[]? _siteSurfaceHits;
+    private double _siteSurfaceHitsUt;
+    private (GroundContactState State, BodyRecord Body)? _lastContactProbes;
+
+    /// <summary>
+    /// Report the site surface found under each contact element (plan 069), indexed as
+    /// <see cref="ContactReadouts"/>. A null entry is "measured, nothing there" and clears that element's
+    /// previous hit. Not calling this at all ("probe not running": headless, map view, geometry not
+    /// built) leaves plan 068 behaviour: the hits age out after <see cref="SiteSurfaceHitMaxAgeSeconds"/>.
+    /// </summary>
+    public void ReportContactSurfaceHits(IReadOnlyList<ContactSurfaceHit?> hits)
+    {
+        Guard.ThrowIfNull(hits);
+        var copy = new ContactSurfaceHit?[hits.Count];
+        for (var i = 0; i < copy.Length; i++)
+            copy[i] = hits[i];
+        _siteSurfaceHits = copy;
+        _siteSurfaceHitsUt = UniversalTime;
+    }
+
+    /// <summary>Per-element bounded planes from the last report, or null when none is current.</summary>
+    private IGroundProbe?[]? SiteSurfaceProbes(int elementCount, IGroundProbe baseProbe)
+    {
+        if (_siteSurfaceHits is not { } hits || hits.Length != elementCount
+            || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds)
+            return null;
+        var probes = new IGroundProbe?[elementCount];
+        var any = false;
+        for (var i = 0; i < elementCount; i++)
+        {
+            if (hits[i] is not { } h)
+                continue;
+            probes[i] = new PreferredGroundProbe(
+                new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, SiteSurfacePatchRadiusMetres),
+                baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
+            any = true;
+        }
+        return any ? probes : null;
+    }
+
+    /// <summary>
+    /// Which surface the element's last cast found nearest: the reported site collider's name,
+    /// <c>deck</c> or <c>terrain</c> (diagnostic, plan 069). Re-casts each source from the pre-step pose.
+    /// </summary>
+    private string SurfaceSourceOf(int index)
+    {
+        if (_lastContactProbes is not { } last || _contactElements is not { } elements || index >= elements.Length)
+            return "none";
+        var e = elements[index];
+        var anchor = last.State.Position + last.State.Attitude.Rotate(e.AnchorVesselFrame);
+        var axis = last.State.Attitude.Rotate(e.AxisVesselFrame);
+        var reach = e.TravelMetres + e.RadiusMetres + 1.0;
+        var best = double.MaxValue;
+        var source = "none";
+        void Try(IGroundProbe? p, string name)
+        {
+            if (p != null && p.TryCast(anchor, axis, reach, out var hit) && hit.Distance < best)
+            {
+                best = hit.Distance;
+                source = name;
+            }
+        }
+        Try(new TerrainGroundProbe(last.Body, ElevationSampler), "terrain");
+        if (SpawnedOnPad && last.Body.Id == PadBodyId && PadBodyFixedPosition.SqrMagnitude > 0)
+            Try(new PadDeckGroundProbe(PadBodyFixedPosition, PadBodyFixedPosition.Magnitude, PadDeckFootprintRadiusMetres), "deck");
+        // The site surface wins within the tolerance, as SiteSurfaceProbes composes it.
+        if (_siteSurfaceHits is { } hits && index < hits.Length && hits[index] is { } h
+            && new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, SiteSurfacePatchRadiusMetres)
+                .TryCast(anchor, axis, reach, out var siteHit)
+            && siteHit.Distance <= best + SiteSurfaceBelowTerrainToleranceMetres)
+            source = h.Source;
+        return source;
+    }
+
+    /// <summary>
+    /// Plan 069 diagnostic: per element, the reported site hit (source, age) and the distance from the
+    /// element's current anchor along its axis to that plane (unbounded and within the patch), next to
+    /// the terrain's distance. Negative means the anchor is below the surface.
+    /// </summary>
+    public string DescribeSiteSurfaces()
+    {
+        if (_contactElements is not { } elements || !TryPrimaryPhys(out var phys, out var body))
+            return "no contact elements";
+        var theta = body.RotationAngleAt(phys.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * EffectiveAttitude).Normalized;
+        var sb = new System.Text.StringBuilder();
+        var age = UniversalTime - _siteSurfaceHitsUt;
+        sb.AppendLine($"site hits: {(_siteSurfaceHits is null ? "never reported" : $"{_siteSurfaceHits.Length} entries, age {age:F3} s")}");
+        var terrain = new TerrainGroundProbe(body, ElevationSampler);
+        for (var i = 0; i < elements.Length; i++)
+        {
+            var e = elements[i];
+            var anchor = com + attitude.Rotate(e.AnchorVesselFrame);
+            var axis = attitude.Rotate(e.AxisVesselFrame);
+            var t = terrain.TryCast(anchor - axis * 5, axis, 15, out var th) ? (th.Distance - 5).ToString("F3") : "-";
+            var line = $"  {e.PartId}: terrain {t}";
+            if (_siteSurfaceHits is { } hits && i < hits.Length && hits[i] is { } h)
+            {
+                var plane = new PlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed);
+                var d = plane.TryCast(anchor - axis * 5, axis, 15, out var ph) ? (ph.Distance - 5).ToString("F3") : "-";
+                var lateral = plane.TryCast(anchor - axis * 5, axis, 15, out var ph2) ? (ph2.Point - h.PointBodyFixed).Magnitude.ToString("F2") : "-";
+                line += $", site {h.Source} {d} (hit {lateral} m from the reported point, normal tilt " +
+                        $"{System.Math.Acos(System.Math.Clamp(Vec3.Dot(h.NormalBodyFixed.Normalized, com.Normalized), -1, 1)) * 180 / System.Math.PI:F2} deg)";
+            }
+            else
+                line += ", site none";
+            sb.AppendLine(line);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Plan 069 diagnostic: the largest height of a reported site surface above the terrain under any
+    /// element (m, along the element's axis; negative when every reported surface is below the
+    /// terrain), or null with no current report.
+    /// </summary>
+    public double? SiteSurfaceAboveTerrainMetres()
+    {
+        if (_contactElements is not { } elements || _siteSurfaceHits is not { } hits || hits.Length != elements.Length
+            || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds || !TryPrimaryPhys(out var phys, out var body))
+            return null;
+        var theta = body.RotationAngleAt(phys.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * EffectiveAttitude).Normalized;
+        var terrain = new TerrainGroundProbe(body, ElevationSampler);
+        double? best = null;
+        for (var i = 0; i < elements.Length; i++)
+        {
+            if (hits[i] is not { } h)
+                continue;
+            var e = elements[i];
+            var start = com + attitude.Rotate(e.AnchorVesselFrame) - attitude.Rotate(e.AxisVesselFrame) * 5;
+            var axis = attitude.Rotate(e.AxisVesselFrame);
+            if (!terrain.TryCast(start, axis, 15, out var th)
+                || !new PlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed).TryCast(start, axis, 15, out var ph))
+                continue;
+            var above = th.Distance - ph.Distance;
+            best = best is double b ? System.Math.Max(b, above) : above;
+        }
+        return best;
     }
 
     /// <summary>Terrain, plus the pad deck plane when the site has one (nearest hit wins).</summary>

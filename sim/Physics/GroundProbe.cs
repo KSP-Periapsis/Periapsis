@@ -345,3 +345,75 @@ public sealed class CombinedGroundProbe : IGroundProbe
         return foundAny;
     }
 }
+
+/// <summary>
+/// A site surface found under one contact element by the presentation layer's raycast (plan 069): the
+/// hit point and normal in body-fixed frame, and the collider that supplied it, for diagnostics.
+/// </summary>
+public readonly record struct ContactSurfaceHit(Vec3 PointBodyFixed, Vec3 NormalBodyFixed, string Source);
+
+/// <summary>
+/// A plane through a reported hit, honoured only within <c>patchRadius</c> of the reported point
+/// (plan 069). The hit is a frame old by the time the sim uses it, so it is extended as a plane, the
+/// same assumption the per-outer-step plane cache makes; the bound stops a stale hit from carrying the
+/// wheel past the edge of the slab it came from.
+/// </summary>
+public sealed class BoundedPlaneGroundProbe : IGroundProbe
+{
+    private readonly PlaneGroundProbe _plane;
+    private readonly Vec3 _point;
+    private readonly double _patchRadius;
+
+    public BoundedPlaneGroundProbe(Vec3 point, Vec3 normal, double patchRadius)
+    {
+        _plane = new PlaneGroundProbe(point, normal);
+        _point = point;
+        _patchRadius = patchRadius;
+    }
+
+    public bool TryCast(Vec3 origin, Vec3 unitDirection, double maxLength, out GroundHit hit)
+    {
+        if (!_plane.TryCast(origin, unitDirection, maxLength, out hit))
+            return false;
+        if ((hit.Point - _point).Magnitude <= _patchRadius)
+            return true;
+        hit = default;
+        return false;
+    }
+}
+
+/// <summary>
+/// An authored surface that takes precedence over a fallback (plan 069): the preferred hit wins unless
+/// the fallback is nearer by more than <c>toleranceMetres</c>. A paved site slab is the surface a wheel
+/// should ride; the terrain heightfield under it is an approximation that was measured 3 to 5 cm above
+/// the runway's top along the whole strip, which "nearest wins" let hide the runway entirely. A slab
+/// further below the terrain than the tolerance is buried and is ignored.
+/// </summary>
+public sealed class PreferredGroundProbe : IGroundProbe
+{
+    private readonly IGroundProbe _preferred;
+    private readonly IGroundProbe _fallback;
+    private readonly double _tolerance;
+
+    public PreferredGroundProbe(IGroundProbe preferred, IGroundProbe fallback, double toleranceMetres)
+    {
+        Guard.ThrowIfNull(preferred);
+        Guard.ThrowIfNull(fallback);
+        _preferred = preferred;
+        _fallback = fallback;
+        _tolerance = toleranceMetres;
+    }
+
+    public bool TryCast(Vec3 origin, Vec3 unitDirection, double maxLength, out GroundHit hit)
+    {
+        var hasPreferred = _preferred.TryCast(origin, unitDirection, maxLength, out var preferred);
+        var hasFallback = _fallback.TryCast(origin, unitDirection, maxLength, out var fallback);
+        if (hasPreferred && (!hasFallback || preferred.Distance <= fallback.Distance + _tolerance))
+        {
+            hit = preferred;
+            return true;
+        }
+        hit = fallback;
+        return hasFallback;
+    }
+}

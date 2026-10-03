@@ -23,6 +23,28 @@ and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). 
 `GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
 have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
 
+### A VAB craft launched on the runway spawns on its side and falls over — [verified 2026-10-03, plan 069]
+
+`LaunchStock("Prospector", "runway")` and `LaunchStock("Lander", "runway")`: on the first readout the
+Prospector Rover is at tilt 136 deg with no wheel loaded (axis (0,0,-1): its suspension points along the
+VAB craft's -Z), then lies inverted (173 deg) and loses one part; the Two-Stage Lander is at 178 deg with
+its CoM 2.3 m under the contact radius. Reproduced on `main` before plan 069 (same tilt, same first
+frames), so it is not a 069 regression. The same lander launched on the **pad** stands upright on its legs,
+and the SPH-built `rover.craft` spawns upright on the runway: the runway spawn seeds the attitude for an
+SPH (horizontal) craft regardless of where it was built. Workaround in the harness:
+`PlaceOnSurfaceHere(heading)` right after launch stands it on its contact elements.
+
+### Rigid-part graze recorded as an impact on every frame for an SPH rover — [verified 2026-10-03, plan 069]
+
+Driving the owner's `rover.craft` (fuel-tank body on four `roverWheel1`) the contact path's rigid-touch
+check fires on every frame (11,694 of 11,694 frames of a 2,400 m drive), each recorded as a
+`LastImpact` that breaks nothing (peak 0.73 m/s while riding the runway slab, 0.01-0.05 m/s on terrain).
+The fuel tank's bounding sphere reaches below the wheels' contact plane, and the rigid clearance is taken
+against the terrain contact radius, not the slab the wheels ride. Harmless so far (nothing approaches a
+part's tolerance) but it runs the impact cascade every step and makes `LastImpact` useless as a
+"did it hit something" signal; `DriveRunwayReport` counts these separately as grazes. The Prospector
+Rover records none.
+
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
@@ -243,6 +265,15 @@ ground in the sim (`GroundProbe`: terrain heightfield plus the pad deck plane), 
 deck and open terrain hold a rover with real grip. `FlightGroundCollider` is now unused (plan 068
 Future 1). Building roofs and other facility geometry are still uncollided: a wheel on a roof is held
 only by the rigid collision spheres (plan 062).
+
+**Plan 069 update:** the runway is drivable ground end to end. Its six slabs
+(`End09/End27/Section1-4_Mesh`), the 0.5 m runway box slab (`col_box_Plane`) and the ground fillers are
+ground-tagged, so the rigid sweep no longer hits their edges as walls; each wheel/leg is raycast against
+ground-tagged colliders and rides the slab (preferred over the terrain within 0.15 m). Measured along the
+whole strip: the slab tops are **0.03-0.05 m under the terrain heightfield** on every frame, and every
+section joint is crossed at 19-28 m/s with peak pitch 0.5 deg (plan 069 Outcome). The 0.43 m step and
+1.7 m section spread quoted in the plan's Problem were readings against the pre-066 site placement; with
+066's decal they no longer reproduce. Roofs remain uncollided for wheels (plan 069 Future 1).
 
 
 ### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the

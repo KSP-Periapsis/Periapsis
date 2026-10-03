@@ -427,4 +427,55 @@ public class GroundContactDynamicsTests
         result.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
         return result;
     }
+
+    // ── site surfaces (plan 069) ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Plan 069 Verification: a 0.43 m step (the measured End09 to Section4 joint) approached at
+    /// 20 m/s, with each element's site plane reported the way the presentation layer's lead ray does
+    /// it: once the point a frame ahead of the anchor is past the edge, the slab top is that element's
+    /// surface. The rover must climb: no bottom-out closing speed above the impact tolerance, no flip,
+    /// and the body ends 0.43 m higher.
+    /// </summary>
+    [Fact]
+    public void Step043_At20ms_WithLeadRayPlanes_ClimbsWithoutImpact()
+    {
+        const double stepHeight = 0.43;
+        const double edgeZ = 10.0;
+        const double speed = 20.0;
+        const double frame = 0.02;
+        var elements = Rover();
+        var share = RoverMass * G / 4;
+        var rest = RestHeight(elements[0], share, -0.2);
+        var rig = Place(elements, RoverMass, RoverInertia, Quat.Identity, rest);
+        rig.Run(2.0, DriveCommand.None);
+        var settled = rig.Height;
+        rig.State = rig.State with { Velocity = new Vec3(0, 0, speed) };
+
+        var maxPitch = 0.0;
+        var peakClosing = 0.0;
+        var steps = (int)System.Math.Round(4.0 / frame);
+        for (var i = 0; i < steps; i++)
+        {
+            var probes = new IGroundProbe?[elements.Length];
+            for (var k = 0; k < elements.Length; k++)
+            {
+                var anchor = rig.State.Position + rig.State.Attitude.Rotate(elements[k].AnchorVesselFrame);
+                var lead = anchor + rig.State.Velocity * frame;
+                if (lead.Z >= edgeZ)
+                    probes[k] = new BoundedPlaneGroundProbe(new Vec3(lead.X, stepHeight, lead.Z), Vec3.UnitY, 2.0);
+            }
+            (rig.State, var summary) = GroundContactDynamics.Step(
+                rig.State, rig.Mass, rig.Inertia, new Vec3(0, -G, 0), rig.Elements, rig.States, rig.Probe,
+                DriveCommand.None, frame, default, probes);
+            peakClosing = System.Math.Max(peakClosing, summary.PeakBottomOutClosingSpeed);
+            maxPitch = System.Math.Max(maxPitch, rig.TiltFromPlaneNormalDeg);
+        }
+
+        _output.WriteLine($"settled {settled:F3} m, after the step {rig.Height:F3} m, peak bottom-out closing {peakClosing:F2} m/s, max tilt {maxPitch:F1} deg, z {rig.State.Position.Z:F1}");
+        Assert.True(rig.State.Position.Z > edgeZ + 5, "did not cross the step");
+        Assert.True(peakClosing < 3.0, $"bottom-out closing {peakClosing:F2} m/s is an impact");
+        Assert.True(maxPitch < 20, $"tilt {maxPitch:F1} deg");
+        Assert.InRange(rig.Height - settled, stepHeight - 0.03, stepHeight + 0.03);
+    }
 }
