@@ -5,6 +5,7 @@ using Periapsis.Sim.Config;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Vessel;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Save;
 
@@ -30,7 +31,9 @@ public sealed class FlightVesselSnapshot
         IReadOnlyList<ManoeuvreNode>? manoeuvreNodes = null,
         int manoeuvreSelectedIndex = -1,
         HashSet<string>? activatedPartIds = null,
-        double? throttle = null)
+        double? throttle = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? partCrew = null,
+        VesselKind kind = VesselKind.Craft)
     {
         Name = name;
         Sit = sit;
@@ -47,6 +50,8 @@ public sealed class FlightVesselSnapshot
         ManoeuvreSelectedIndex = manoeuvreSelectedIndex;
         ActivatedPartIds = activatedPartIds;
         Throttle = throttle;
+        PartCrew = partCrew;
+        Kind = kind;
     }
 
     public string? Name { get; }
@@ -94,6 +99,12 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Commanded throttle at save time (0..1), or null if not stored.</summary>
     public double? Throttle { get; }
+
+    /// <summary>Crew occupants by part instance id, ordered per seat; null if no crew aboard (plan 071a).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>>? PartCrew { get; }
+
+    /// <summary>Vessel kind: Craft, Eva, or Flag (plan 071a).</summary>
+    public VesselKind Kind { get; }
 
     /// <summary>
     /// Map to on-rails vessel. <c>REF</c> must match a body id with μ.

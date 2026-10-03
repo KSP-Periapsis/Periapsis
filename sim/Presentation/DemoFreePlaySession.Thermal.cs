@@ -206,6 +206,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         World.RemoveParts(PrimaryVesselIndex, ids, BuildDryMassByInstanceId());
+        RecordCrewLoss(World.LastLostCrew);
         if (_flight is { Mode: FlightMode.Physics } fs)
         {
             var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;

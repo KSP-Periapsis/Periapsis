@@ -709,7 +709,19 @@ public sealed partial class DemoFreePlaySession
     public bool IsLanded { get; private set; }
 
     /// <summary>Hit the surface faster than <see cref="LandSpeedThresholdMetresPerSecond"/>.</summary>
-    public bool IsCrashed { get; private set; }
+    public bool IsCrashed
+    {
+        get => _isCrashed;
+        private set
+        {
+            // Plan 071a: a total loss loses everyone aboard, whichever path destroyed the craft.
+            if (value && !_isCrashed && World.Vessels.Count > PrimaryVesselIndex)
+                RecordCrewLoss(World.LoseAllCrew(PrimaryVesselIndex));
+            _isCrashed = value;
+        }
+    }
+
+    private bool _isCrashed;
 
     /// <summary>
     /// Player view / speed frame. Default <see cref="FlightViewMode.Auto"/> follows
@@ -2066,6 +2078,9 @@ public sealed partial class DemoFreePlaySession
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
         session.InitializeActivatedEnginesAtSpawn();
+
+        // Plan 071a: seat crew from the (default) roster; the host swaps in the game's roster.
+        session.FillLaunchCrew();
 
         session._attitude = seededAttitudeState;
         session._ecState = ComputeInitialEcState(world, session);
@@ -6490,6 +6505,7 @@ public sealed partial class DemoFreePlaySession
 
         var dryMassByInstanceId = BuildDryMassByInstanceId();
         var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
+        RecordCrewLoss(World.LastLostCrew);
 
         // Surviving pieces other than the primary stay where they fell, held on the surface they hit
         // (plan 064). Before, nothing held a non-primary vessel up, so they were deleted (plan 062).

@@ -6,6 +6,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Save;
 
@@ -114,10 +115,13 @@ public static class FlightSave
         double? throttle = double.TryParse(FirstPair(vessel, "PERIAPSIS_THROTTLE"),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
             out var t) ? System.Math.Clamp(t, 0.0, 1.0) : null;
+        var partCrew = ExtractPartCrew(vessel);
+        var kind = ExtractKind(vessel);
 
         snapshot = new FlightVesselSnapshot(
             name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
-            parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle);
+            parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle,
+            partCrew, kind);
         return true;
     }
 
@@ -478,6 +482,41 @@ public static class FlightSave
         }
 
         return new ManoeuvreData(nodes.Count > 0 ? nodes : null, selectedIndex);
+    }
+
+    /// <summary>Extract crew occupants from each PART's crew = lines (plan 071a).</summary>
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>>? ExtractPartCrew(ConfigNode vessel)
+    {
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var child in vessel.Nodes)
+        {
+            if (!string.Equals(child.Name, PartNodeName, StringComparison.Ordinal))
+                continue;
+
+            var instanceId = FirstPair(child, "partInstanceId");
+            if (string.IsNullOrWhiteSpace(instanceId))
+                continue;
+
+            var crewNames = child.GetValues("crew");
+            if (crewNames.Count > 0)
+                result[instanceId] = crewNames;
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract vessel kind from type = EVA/Flag (plan 071a); default Craft.</summary>
+    private static VesselKind ExtractKind(ConfigNode vessel)
+    {
+        var typeStr = FirstPair(vessel, "type");
+        if (typeStr != null)
+        {
+            if (string.Equals(typeStr, "EVA", StringComparison.Ordinal))
+                return VesselKind.Eva;
+            if (string.Equals(typeStr, "Flag", StringComparison.Ordinal))
+                return VesselKind.Flag;
+        }
+        return VesselKind.Craft;
     }
 }
 

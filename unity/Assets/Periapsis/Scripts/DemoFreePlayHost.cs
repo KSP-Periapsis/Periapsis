@@ -91,6 +91,7 @@ namespace Periapsis.UnityIntegration
         private double _lastImpactShownTime;
         private double _lastDebrisLossShownTime = double.NegativeInfinity;
         private double _lastOverheatShownTime = double.NegativeInfinity;
+        private double _lastCrewLossShownTime = double.NegativeInfinity;
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -464,6 +465,9 @@ namespace Periapsis.UnityIntegration
                     ? LaunchSite.Runway
                     : LaunchSite.Pad;
 
+                // Plan 071a: the crew come from the active game's roster, not a fresh one.
+                UseGameRosterForLaunch();
+
                 // Ask the site to build that one facility first, unthrottled (see
                 // SpaceCenterController.RequestPrioritySurface), and hide the vessel's mesh until
                 // it either exists or the wait times out. Without this the craft popped in
@@ -535,6 +539,9 @@ namespace Periapsis.UnityIntegration
                             // dropped whichever fields it forgot, and the save itself was correct.
                             Session.World.AddVessel(loadedVessel);
                         }
+
+                        // Plan 071a: the roster travels with the save.
+                        Session.World.SetRoster(loadedWorld.Roster);
 
                         // Set the mission clock to the save's UT. SetUniversalTime is the right call
                         // here precisely because it "does not re-propagate vessels": the loaded
@@ -843,6 +850,31 @@ namespace Periapsis.UnityIntegration
         /// a "Sandbox" game when there is none), so Resume returns to it. Flight only, and only
         /// with a vessel: a space-centre session has nothing a save would carry.
         /// </summary>
+        /// <summary>
+        /// Plan 071a: seat the launched craft from the active game's roster, read from its persistent save.
+        /// A game with no save yet keeps the session's default roster. The launch manifest (071c) comes
+        /// from the editor handoff when one was chosen.
+        /// </summary>
+        private void UseGameRosterForLaunch()
+        {
+            var slug = WorldState.ActiveGameSlug;
+            if (string.IsNullOrEmpty(slug) || Session == null)
+                return;
+            try
+            {
+                var text = GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
+                if (string.IsNullOrEmpty(text))
+                    return;
+                var saved = Periapsis.Sim.World.World.FromFlightSave(
+                    text, Session.World.Bodies, Session.World.BodyPositions, Session.World.BodyVelocities);
+                Session.UseRosterForLaunch(saved.Roster.Clone(), EditorLaunchHandoff.CrewManifest);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Periapsis] Launch crew: could not read the game's roster, using the default: " + e.Message);
+            }
+        }
+
         private void AutosaveFlight(string reason)
         {
             if (WorldState.CurrentMode != WorldMode.Flight || Session == null || Session.VesselCount == 0)
@@ -988,6 +1020,13 @@ namespace Periapsis.UnityIntegration
                 HeatIndicator.Set(thermal[0].Title, thermal[0].Kelvin, thermal[0].Ratio);
             else
                 HeatIndicator.Hide();
+
+            // Plan 071a: people lost with their part or vessel, said once per loss.
+            if (Session.LastCrewLoss is { } crewLoss && crewLoss.Time > _lastCrewLossShownTime)
+            {
+                _lastCrewLossShownTime = crewLoss.Time;
+                FlightMessage.Show("Crew lost: " + string.Join(", ", crewLoss.Names));
+            }
 
             // Plan 067: debris destroyed by the ground, said once per loss.
             if (Session.LastDebrisLoss is { } loss && loss.Time > _lastDebrisLossShownTime)

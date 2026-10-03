@@ -1,6 +1,6 @@
 # 071-crew-and-eva.md — Crew, extravehicular activity, boarding and flags
 
-**Status:** PLAN — awaiting approval. Not started. Split into three sub-plans, delivered in order, each with
+**Status:** 071a DONE (2026-10-04, outcome at the end); 071b, 071c in progress. Split into three sub-plans, delivered in order, each with
 its own acceptance gate: **071a crew model**, **071b EVA physics**, **071c presentation and controls**. One
 branch per sub-plan (`071a-crew-model`, `071b-eva-physics`, `071c-eva-presentation`).
 
@@ -203,3 +203,45 @@ crash loses the people in it. The camera follows whoever the player is controlli
 3. EVA parachute, ladders, grabbing, EVA construction.
 4. Switching to vessels outside the physics bubble (tracking view).
 5. Custom flag images chosen by the player from a user folder.
+
+---
+
+## Outcome — 071a crew model (2026-10-04)
+
+Suites: sim **1457/1457** (1421 before), data **658/658**. Editor compiles clean; plugins synced.
+
+**Spec (Activity A).** `format-docs/01` §12.4.1 (and `docs/01`), tool `format-docs/savecrewcensus.py`, over the
+**75** reference saves: `ROSTER` under `GAME` 75/75; **2,069** `KERBAL` entries with per-key presence (10 keys
+on all, the rest optional), enum values for `gender`/`type`/`trait`/`state`/`suit`; `crew =` occupancy on 51
+of 13,185 PARTs (1–4 per part); falsification tests: every `crew =` name resolves to a roster name **87/87**;
+for `type = Crew`, aboard ⇒ `Assigned` **85/85**, `Available` ⇒ never aboard **412/412**, `Assigned` ⇒ aboard
+**85/87**; EVA vessels are one PART (`kerbalEVA`/`kerbalEVAfemale`, n = 2) whose `crew =` names the person,
+state `Assigned` (2/2); flags are one PART `flag` (98/98). The 1,359 `Unowned` entries are carried, not
+interpreted. `00-project-plan.md` updated.
+
+**Built.** `data/Parts/PartCrewCapacity` (`CrewCapacity`, missing → 0); `sim/Crew/` — `CrewMember` (name is the
+identity, role, status Available/Assigned/Eva/Lost/Missing, save `type` kept, every uninterpreted pair and
+child node preserved in order), `CrewRoster` (+ default roster of 8 from our own syllable tables), `CrewNames`,
+`CrewRosterConfig` (read/write `ROSTER`/`KERBAL`; numerals `0`/`1` read as Available/Assigned), `CrewAssignment`
+(default fill: pilots first, root part first; manifest apply). `WorldVessel.Crew` (part id → names in seat
+order) and `Kind` (Craft/Eva/Flag); `World.Roster`, `SetCrew`, `LoseAllCrew`, `LastLostCrew`; every split
+(`DecouplerSplit`, `RemoveParts`, `Decouple`, `Undock`, `TailSplit`) partitions crew by part ownership,
+`TryDock` merges, `RemoveParts` loses the occupants of destroyed parts. Saves: `crew =` per PART, `type =
+EVA|Flag` per VESSEL, a top-level `ROSTER` node (this file has no `GAME` wrapper; the reader also accepts
+`GAME/ROSTER`); `GameSave.CurrentFormatVersion` = 4, a save without `ROSTER` loads the default roster with
+nobody aboard. Session: seats filled at launch; on a launch from a game, the game's persistent roster is used
+and anyone it shows aboard a vessel not in this flight is released; any total loss (`IsCrashed`), part loss
+(impact or overheat) and debris destroyed by the ground loses the people aboard (`LastCrewLoss`, HUD line
+"Crew lost: …"). Harness: `DescribeCrew`; crew-loss line in `DescribeImpact`.
+
+**Delegation review.** The assignment agent's `DefaultFill` overwrote the root part's seats after seating the
+pilot, and two of its writer tests read `state` from the `ROSTER` node instead of the entry; both fixed.
+
+**Editor gate.**
+
+| Check | Result |
+|---|---|
+| Launch a crewed craft (stock Kerbal X, 3-seat pod) | 3/3 seats, three pilots `Assigned`, five `Available` |
+| Quicksave / quickload | `DescribeCrew` identical; `quicksave.sfs` carries three `crew =` lines and the `ROSTER` node |
+| Next launch from the same game (pod + shield) | the two crew the save had aboard the previous craft are released; one pilot seated |
+| Drop the crewed pod at 40.8 m/s | pod and shield destroyed; occupant `Lost`; impact report "crew lost: …" |

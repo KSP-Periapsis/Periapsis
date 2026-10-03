@@ -6,12 +6,13 @@ namespace Periapsis.Sim.Save;
 /// Save-point sidecar metadata: the information that displays in the Load menu for one
 /// save point, paired with a <c>&lt;name&gt;.sfs</c> config-text file. Written to
 /// <c>Saves/&lt;game-slug&gt;/&lt;save-point-name&gt;.meta.json</c>.
-/// Format version 3 (one folder per game, §060).
+/// Format version 4 (plan 071a: the .sfs carries a ROSTER node and per-PART crew; version 3 files load with
+/// the default roster and nobody aboard). Version 3 was one folder per game, §060.
 /// </summary>
 public sealed class GameSave
 {
     /// <summary>Current save format version. Increment when extending FLIGHTSTATE tree.</summary>
-    public const int CurrentFormatVersion = 3;
+    public const int CurrentFormatVersion = 4;
 
     /// <summary>Save format version; unknown newer versions are refused.</summary>
     [JsonProperty("version")]

@@ -3,6 +3,7 @@ using Periapsis.Data.Config;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
@@ -60,6 +61,12 @@ public sealed class World
 
     /// <summary>Vessel names skipped by <see cref="FromFlightSave"/> due to unknown ORBIT REF.</summary>
     public IReadOnlyList<string> SkippedUnknownRef { get; private set; }
+
+    /// <summary>The game's crew roster (plan 071a).</summary>
+    public CrewRoster Roster { get; private set; } = CrewRoster.Default();
+
+    /// <summary>The last crew members lost in an impact (plan 071a).</summary>
+    public IReadOnlyList<string> LastLostCrew { get; private set; } = Array.Empty<string>();
 
     public void AddVessel(
         RailsVessel vessel,
@@ -141,6 +148,54 @@ public sealed class World
             throw new ArgumentOutOfRangeException(nameof(index));
         var entry = _vessels[index];
         _vessels[index] = entry with { PartTemperatures = temperatures };
+    }
+
+    /// <summary>Replace the crew roster (plan 071a).</summary>
+    public void SetRoster(CrewRoster roster)
+    {
+        Guard.ThrowIfNull(roster);
+        Roster = roster;
+    }
+
+    /// <summary>Set crew occupants on a vessel (plan 071a).</summary>
+    public void SetCrew(int vesselIndex, IReadOnlyDictionary<string, IReadOnlyList<string>>? crew)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(vesselIndex));
+        var entry = _vessels[vesselIndex];
+        _vessels[vesselIndex] = entry with { Crew = crew };
+    }
+
+    /// <summary>
+    /// Mark all crew aboard a vessel as Lost and clear its Crew field (plan 071a).
+    /// Returns the names of crew lost, in order of loss, or empty if none were aboard.
+    /// </summary>
+    public IReadOnlyList<string> LoseAllCrew(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(vesselIndex));
+
+        var vessel = _vessels[vesselIndex];
+        var lost = new List<string>();
+
+        if (vessel.Crew is not { Count: > 0 })
+        {
+            LastLostCrew = lost;
+            return lost;
+        }
+
+        foreach (var crewList in vessel.Crew.Values)
+        {
+            foreach (var name in crewList)
+            {
+                if (Roster.SetStatus(name, CrewStatus.Lost))
+                    lost.Add(name);
+            }
+        }
+
+        _vessels[vesselIndex] = vessel with { Crew = null };
+        LastLostCrew = lost;
+        return lost;
     }
 
     /// <summary>Set the manoeuvre plan on a vessel (plan 051 Block 3).</summary>
@@ -316,6 +371,7 @@ public sealed class World
     /// Load vessels from save-shaped text via <see cref="FlightSave.FindVessels"/>.
     /// Skips vessels whose ORBIT REF is not in the body catalogue (names listed on <see cref="SkippedUnknownRef"/>).
     /// World UT = max EPH among loaded vessels, or 0 if none.
+    /// Reads the roster from a top-level ROSTER node or under GAME; if none, uses default roster.
     /// </summary>
     public static World FromFlightSave(
         string configText,
@@ -359,15 +415,28 @@ public sealed class World
                 PartTemperatures: snap.PartTemperatures,
                 ManoeuvreNodes: snap.ManoeuvreNodes,
                 ManoeuvreSelectedIndex: snap.ManoeuvreSelectedIndex,
-                Throttle: snap.Throttle));
+                Throttle: snap.Throttle,
+                Crew: snap.PartCrew,
+                Kind: snap.Kind));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
         }
 
+        // Read roster from ROSTER node (plan 071a).
+        var roster = CrewRoster.Default();
+        var parseResult = ConfigParser.Parse(configText);
+        if (parseResult.Success && parseResult.File is not null)
+        {
+            var rosterNode = TryFindRosterNode(parseResult.File);
+            if (rosterNode is not null)
+                roster = CrewRosterConfig.Read(rosterNode);
+        }
+
         var world = new World(bodies, positions, any ? maxEph : 0, bodyVelocitiesInertial)
         {
             SkippedUnknownRef = skipped,
+            Roster = roster,
         };
         foreach (var v in loaded)
             world._vessels.Add(v);
@@ -390,6 +459,31 @@ public sealed class World
         return world;
     }
 
+    /// <summary>Find ROSTER node at file scope or under GAME (for stock compatibility).</summary>
+    private static ConfigNode? TryFindRosterNode(ConfigFile file)
+    {
+        // Try top-level ROSTER (our format has no GAME node)
+        foreach (var node in file.Nodes)
+        {
+            if (string.Equals(node.Name, CrewRosterConfig.RosterNode, StringComparison.Ordinal))
+                return node;
+        }
+
+        // Try under GAME (stock format)
+        foreach (var node in file.Nodes)
+        {
+            if (!string.Equals(node.Name, "GAME", StringComparison.Ordinal))
+                continue;
+            foreach (var child in node.Nodes)
+            {
+                if (string.Equals(child.Name, CrewRosterConfig.RosterNode, StringComparison.Ordinal))
+                    return child;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Partial FLIGHTSTATE tree: UT pair + VESSEL nodes with name, optional sit, ORBIT, PART names.
     /// Not a full career GAME document.
@@ -407,10 +501,13 @@ public sealed class World
         return new ConfigNode("FLIGHTSTATE", children);
     }
 
-    /// <summary>Serialize <see cref="ToFlightStateTree"/> via <see cref="ConfigWriter"/>.</summary>
+    /// <summary>Serialize <see cref="ToFlightStateTree"/> plus roster via <see cref="ConfigWriter"/> (plan 071a).</summary>
     public string ToFlightSaveText()
     {
-        var file = new ConfigFile(new ConfigElement[] { ToFlightStateTree() });
+        var elements = new List<ConfigElement> { ToFlightStateTree() };
+        // Write roster at file scope, not under GAME (this file has no GAME node).
+        elements.Add(CrewRosterConfig.Write(Roster));
+        var file = new ConfigFile(elements);
         return ConfigWriter.WriteToString(file);
     }
 
@@ -461,7 +558,25 @@ public sealed class World
             a.AssemblyParts, attA, stateA.Position,
             b.AssemblyParts, attB, stateB.Position);
         var railsA = ShiftRailsToCombinedCom(a.Vessel, a.AssemblyParts, asmParts, attA, mu);
-        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails);
+
+        // Merge crew: the union of both vessels' crew (plan 071a)
+        Dictionary<string, IReadOnlyList<string>>? mergedCrew = null;
+        if (a.Crew is not null || b.Crew is not null)
+        {
+            mergedCrew = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            if (a.Crew is not null)
+            {
+                foreach (var (partId, crewNames) in a.Crew)
+                    mergedCrew[partId] = crewNames;
+            }
+            if (b.Crew is not null)
+            {
+                foreach (var (partId, crewNames) in b.Crew)
+                    mergedCrew[partId] = crewNames;
+            }
+        }
+
+        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -561,8 +676,27 @@ public sealed class World
         var nameB = (vesselA.Name ?? "Vessel") + nameSuffix;
         var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
 
-        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails);
-        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails));
+        // Partition crew by part assignment (plan 071a)
+        Dictionary<string, IReadOnlyList<string>>? crewA = null;
+        Dictionary<string, IReadOnlyList<string>>? crewB = null;
+        if (parent.Crew is { Count: > 0 })
+        {
+            var asmAPartIds = new HashSet<string>(asmA?.Select(p => p.PartInstanceId) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            foreach (var (partId, crewNames) in parent.Crew)
+            {
+                if (asmAPartIds.Contains(partId))
+                {
+                    (crewA ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                }
+                else
+                {
+                    (crewB ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                }
+            }
+        }
+
+        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind);
+        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -616,8 +750,27 @@ public sealed class World
         var railsB = new RailsVessel(vesselA.DominantBodyId, elB, UniversalTime, nameB);
 
         // Split inventory: debris gets no inventory (stage jettison, not mass-fraction)
-        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails);
-        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails));
+        // Partition crew by part assignment (plan 071a)
+        Dictionary<string, IReadOnlyList<string>>? crewA = null;
+        Dictionary<string, IReadOnlyList<string>>? crewB = null;
+        if (parent.Crew is { Count: > 0 })
+        {
+            var asmAPartIds = new HashSet<string>(asmA?.Select(p => p.PartInstanceId) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            foreach (var (partId, crewNames) in parent.Crew)
+            {
+                if (asmAPartIds.Contains(partId))
+                {
+                    (crewA ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                }
+                else
+                {
+                    (crewB ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                }
+            }
+        }
+
+        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind);
+        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -1049,9 +1202,49 @@ public sealed class World
             debrisPartTemperatures = debrisTempDict;
         }
 
+        // Partition crew occupants (plan 071a)
+        var primaryCrew = (Dictionary<string, IReadOnlyList<string>>?)null;
+        var debrisCrew = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
+        if (parent.Crew is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryCrewDict = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            var debrisCrewDict = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
+
+            foreach (var (partId, crewNames) in parent.Crew)
+            {
+                if (primaryPartIdSet.Contains(partId))
+                {
+                    primaryCrewDict[partId] = crewNames;
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, partId, StringComparison.Ordinal))
+                            {
+                                (debrisCrewDict[d] ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryCrew = primaryCrewDict.Count > 0 ? primaryCrewDict : null;
+            debrisCrew = debrisCrewDict;
+        }
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
-            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures);
+            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
+            Crew: primaryCrew, Kind: parent.Kind);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1065,7 +1258,8 @@ public sealed class World
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
-                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1]));
+                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
+                Crew: debrisCrew[i - 1], Kind: parent.Kind));
             debrisCount++;
         }
 
@@ -1105,8 +1299,23 @@ public sealed class World
 
         // If all parts are destroyed, clear the vessel's parts and inventory but keep the
         // vessel record so indices do not shift (plan 062 review finding).
+        // All crew aboard are marked Lost (plan 071a).
         if (removeSet.Count >= parts.Count)
         {
+            var lostAll = new List<string>();
+            if (parent.Crew is { Count: > 0 })
+            {
+                foreach (var crewList in parent.Crew.Values)
+                {
+                    foreach (var name in crewList)
+                    {
+                        if (Roster.SetStatus(name, CrewStatus.Lost))
+                            lostAll.Add(name);
+                    }
+                }
+            }
+            LastLostCrew = lostAll;
+
             var emptyParts = Array.Empty<CraftAssemblyPart>();
             var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
             _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
@@ -1494,9 +1703,63 @@ public sealed class World
             debrisPartTemperatures = debrisTempDict;
         }
 
+        // Partition crew occupants and mark destroyed crew as Lost (plan 071a).
+        var primaryCrew = (Dictionary<string, IReadOnlyList<string>>?)null;
+        var debrisCrew = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
+        var lostCrew = new List<string>();
+        if (parent.Crew is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => survivingParts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryCrewDict = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            var debrisCrewDict = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
+
+            foreach (var (partId, crewNames) in parent.Crew)
+            {
+                // Crew in destroyed parts are marked Lost.
+                if (removeSet.Contains(partId))
+                {
+                    foreach (var name in crewNames)
+                    {
+                        if (Roster.SetStatus(name, CrewStatus.Lost))
+                            lostCrew.Add(name);
+                    }
+                    continue;
+                }
+
+                if (primaryPartIdSet.Contains(partId))
+                {
+                    primaryCrewDict[partId] = crewNames;
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => survivingParts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, partId, StringComparison.Ordinal))
+                            {
+                                (debrisCrewDict[d] ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryCrew = primaryCrewDict.Count > 0 ? primaryCrewDict : null;
+            debrisCrew = debrisCrewDict;
+        }
+
+        LastLostCrew = lostCrew;
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
-            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures);
+            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
+            Crew: primaryCrew, Kind: parent.Kind);
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -1510,7 +1773,8 @@ public sealed class World
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
-                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1]));
+                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
+                Crew: debrisCrew[i - 1], Kind: parent.Kind));
             debrisCount++;
         }
 
@@ -1547,6 +1811,13 @@ public sealed class World
         var kids = new List<ConfigElement>();
         if (!string.IsNullOrEmpty(entry.Vessel.Name))
             kids.Add(new ConfigPair("name", entry.Vessel.Name));
+
+        // Write vessel kind (plan 071a): only non-Craft kinds are written
+        if (entry.Kind == VesselKind.Eva)
+            kids.Add(new ConfigPair("type", "EVA"));
+        else if (entry.Kind == VesselKind.Flag)
+            kids.Add(new ConfigPair("type", "Flag"));
+
         if (!string.IsNullOrEmpty(entry.Sit))
             kids.Add(new ConfigPair("sit", entry.Sit));
 
@@ -1634,7 +1905,7 @@ public sealed class World
         if (asmParts != null && asmParts.Count > 0)
         {
             foreach (var part in asmParts)
-                kids.Add(BuildAssemblyPartNode(part));
+                kids.Add(BuildAssemblyPartNode(part, entry.Crew));
         }
         else
         {
@@ -1689,7 +1960,9 @@ public sealed class World
         return new ConfigNode("INVENTORY", kids);
     }
 
-    private ConfigNode BuildAssemblyPartNode(CraftAssemblyPart part)
+    private ConfigNode BuildAssemblyPartNode(
+        CraftAssemblyPart part,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? vesselCrew = null)
     {
         var kids = new List<ConfigElement>
         {
@@ -1698,6 +1971,13 @@ public sealed class World
             new ConfigPair("pos", BuildVec3String(part.LocalPose.Position)),
             new ConfigPair("rot", BuildQuatString(part.LocalPose.Rotation)),
         };
+
+        // Write crew occupants (plan 071a)
+        if (vesselCrew is not null && vesselCrew.TryGetValue(part.PartInstanceId, out var crewNames))
+        {
+            foreach (var name in crewNames)
+                kids.Add(new ConfigPair("crew", name));
+        }
 
         if (part.MassKg.HasValue)
             kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.MassKg.Value)));
@@ -1980,7 +2260,9 @@ public readonly record struct WorldVessel(
     IReadOnlyList<Vessel.ManoeuvreNode>? ManoeuvreNodes = null,
     int ManoeuvreSelectedIndex = -1,
     double? Throttle = null,
-    Vec3? LandedBodyFixed = null);
+    Vec3? LandedBodyFixed = null,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? Crew = null,
+    VesselKind Kind = VesselKind.Craft);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

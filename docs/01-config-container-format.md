@@ -888,6 +888,52 @@ Craft `PART` nodes use `part = <name>_<id>`, `pos`, `rot`, `link` (repeatable), 
 spawn path maps craft schema → vessel/part flight schema in engine code; that mapping is behavioural and
 not fully specified here.
 
+#### 12.4.1 Crew in saves — `ROSTER`, `KERBAL`, `crew =`, EVA and flag vessels **[C structure / P meaning]**
+
+*Added 2026-10-04 (Periapsis plan 071a).* **Derived from:** the bytes of the **75** `.sfs` files under the
+reference install's `saves/` tree, by `format-docs/savecrewcensus.py <install-root>`. No loader or program
+text consulted. Literals below (`ROSTER`, `KERBAL`, `crew`, `kerbalEVA`, `EVA`, `Flag`, enum values) are
+matched strings a stock-compatible reader/writer must byte-match, quoted as code.
+
+**Location.** `ROSTER` is a child of `GAME`: **75 of 75** files, one each **[C]**. Its children are `KERBAL`
+nodes, **2,069** in total.
+
+**`KERBAL` pairs** (KERBAL nodes carrying the key, of 2,069):
+
+| Present on all 2,069 | Present on most |
+|---|---|
+| `name`, `gender`, `type`, `state`, `brave`, `dumb`, `badS`, `veteran`, `idx`, `ToD` | `trait` 2,059; `tour` 2,049; `inactive`, `inactiveTimeEnd`, `gExperienced`, `outDueToG`, `extraXP` 2,008; `suit`, `hero` 1,866; `hasHelmetOn`, `hasNeckRingOn`, `hasVisorDown`, `lightR/G/B`, `completedFirstEVA` 1,850 |
+
+Child nodes: `CAREER_LOG` 2,062, `FLIGHT_LOG` 2,062, `INVENTORY` 1,850, `EVACHUTE` 260 (of 2,069). The
+presence gradient tracks file age (older saves carry fewer keys); a reader must treat every key outside the
+first column as optional **[C]**.
+
+**Enumerated values** **[C]** (as written):
+`gender` — `Female` 1,044, `Male` 1,025. `type` — `Unowned` 1,359, `Crew` 547, `Applicant` 154, `Tourist` 9.
+`trait` — `Pilot` 724, `Scientist` 544, `Engineer` 472, `Tourist` 319. `state` — `Assigned` 1,446,
+`Available` 575, `Dead` 30, `Missing` 11, and the numerals `1` ×4, `0` ×3 (3 files under `saves/training/`
+only — an older encoding; a reader should accept both). `suit` — `Default` 1,866.
+
+**Occupancy.** A `PART` inside a `VESSEL` lists who is aboard as repeated `crew = <KERBAL name>` pairs, one
+per occupant **[C]**: 51 of 13,185 PARTs carry them, with 1 (×28), 2 (×12), 3 (×9) or 4 (×2) lines.
+Falsification tests, both run on the whole set:
+- (a) every `crew =` value resolves to a `KERBAL` `name` in the same file's `ROSTER`: **87 of 87** **[C]**.
+- (b) state against occupancy, for `type = Crew`: aboard ⇒ `Assigned` in **85 of 85** (string states);
+  `Available` ⇒ not aboard **412 of 412**; `Dead` 30 and `Missing` 11 never aboard; `Assigned` ⇒ aboard
+  **85 of 87** — two `Assigned` crew are aboard nothing, so `Assigned` does not strictly imply a seat
+  **[C for the counts / P for "Assigned means aboard"]**. The 1,359 `type = Unowned` entries are all
+  `Assigned` and none is aboard: they are not player crew and are preserved, not interpreted **[P]**.
+
+**EVA and flag vessels.** `VESSEL type` takes `EVA` on **2** vessels, each with exactly one PART, named
+`kerbalEVA` and `kerbalEVAfemale` **[C]** (n = 2: the structure is confirmed, the vocabulary of EVA part names
+beyond these two is not). That part carries the person outside as one `crew = <name>` pair, and their
+`KERBAL` `state` is `Assigned` — **2 of 2** **[C, n = 2]**: an EVA is a one-seat vessel, not a separate state. `type = Flag` on **98** vessels, every one a single PART named `flag` **[C]**.
+
+**What is not specified here.** The meaning of `brave`, `dumb`, `badS`, `veteran`, `tour`, `idx`, `ToD`, the
+inactivity/g-force keys and every child node is not derived; a writer that keeps a `KERBAL` it read must
+re-emit them verbatim. How seats map to positions inside a part is not recorded in saves at all (the order
+of `crew =` lines is the only seat information).
+
 ### 12.5 `ORBIT` node writer **[C]**
 
 All **138** scenario `ORBIT` nodes use this field set **in this order**:

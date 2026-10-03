@@ -282,6 +282,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
             return;
+        // Plan 071a: anyone aboard a piece the ground destroys is lost with it.
+        RecordCrewLoss(World.LoseAllCrew(index));
         World.RemoveVessel(index);
 
         var shifted = new Dictionary<int, PhysicsState>();

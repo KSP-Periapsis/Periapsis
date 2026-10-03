@@ -1,0 +1,83 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Crew;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>Plan 071a: who is aboard. The roster and seats live on <see cref="World"/>; this fills and reports them.</summary>
+public sealed partial class DemoFreePlaySession
+{
+    private IReadOnlyDictionary<string, IReadOnlyList<string>>? _launchManifest;
+
+    /// <summary>The game's roster.</summary>
+    public CrewRoster Roster => World.Roster;
+
+    /// <summary>Seat capacity of a part of the catalogue, 0 when unknown (plan 071a §3).</summary>
+    public int CrewCapacityOf(string partName) =>
+        _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var def)
+            ? PartCrewCapacity.Read(def)
+            : 0;
+
+    /// <summary>The primary vessel's seats: every part with capacity, root first, in assembly order.</summary>
+    private IReadOnlyList<SeatPart> PrimarySeatParts()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts)
+            return Array.Empty<SeatPart>();
+        return parts.Select(p => new SeatPart(p.PartInstanceId, CrewCapacityOf(p.PartName), p.ParentInstanceId is null))
+            .Where(s => s.Capacity > 0)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Plan 071a §4: fill the launched craft's seats — the explicit manifest if one was given (071c),
+    /// otherwise the default fill — and mark those people assigned. A craft without seats launches empty.
+    /// </summary>
+    internal void FillLaunchCrew()
+    {
+        var seats = PrimarySeatParts();
+        if (seats.Count == 0)
+            return;
+        var occupancy = _launchManifest is { } manifest
+            ? CrewAssignment.ApplyManifest(seats, World.Roster, manifest)
+            : CrewAssignment.DefaultFill(seats, World.Roster);
+        World.SetCrew(PrimaryVesselIndex, occupancy.Count > 0 ? occupancy : null);
+        CrewAssignment.MarkAssigned(World.Roster, occupancy);
+    }
+
+    /// <summary>
+    /// Replace the roster for a fresh launch (the active game's persistent roster) and refill the craft's
+    /// seats from it, optionally from an explicit <paramref name="manifest"/> (part id → names). Whoever the
+    /// default fill had seated from the old roster is released first.
+    /// </summary>
+    public void UseRosterForLaunch(CrewRoster roster, IReadOnlyDictionary<string, IReadOnlyList<string>>? manifest = null)
+    {
+        Guard.ThrowIfNull(roster);
+        World.SetCrew(PrimaryVesselIndex, null);
+        // A launch starts a world with only the new craft: anyone the saved roster has aboard a vessel
+        // that is not in this world is released, or they would never be assignable again.
+        var aboard = new HashSet<string>(World.Vessels.Where(v => v.Crew is not null)
+            .SelectMany(v => v.Crew!.Values.SelectMany(n => n)), StringComparer.Ordinal);
+        foreach (var m in roster.Members.ToList())
+        {
+            if (m.Status is CrewStatus.Assigned or CrewStatus.Eva && m.IsPlayerCrew && !aboard.Contains(m.Name))
+                roster.SetStatus(m.Name, CrewStatus.Available);
+        }
+        World.SetRoster(roster);
+        _launchManifest = manifest;
+        FillLaunchCrew();
+    }
+
+    /// <summary>Everyone aboard the primary vessel, by part id, in seat order (empty when nobody is aboard).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> PrimaryCrew =>
+        World.Vessels.Count > PrimaryVesselIndex && World.Vessels[PrimaryVesselIndex].Crew is { } crew
+            ? crew
+            : new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>The last time people died with their part or vessel, and who (plan 071a; shown once on the HUD).</summary>
+    public (double Time, IReadOnlyList<string> Names)? LastCrewLoss { get; private set; }
+
+    private void RecordCrewLoss(IReadOnlyList<string>? lost)
+    {
+        if (lost is { Count: > 0 })
+            LastCrewLoss = (UniversalTime, lost);
+    }
+}

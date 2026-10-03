@@ -31,33 +31,33 @@ accepted.
 ## 071a — crew model
 
 ### Block A1 — spec census (workshop)
-- [ ] Census every `.sfs` in the reference install for `ROSTER`/`KERBAL` keys, `PART` `crew =`, VESSEL
+- [x] Census every `.sfs` in the reference install for `ROSTER`/`KERBAL` keys, `PART` `crew =`, VESSEL
       `type = EVA` and the `kerbalEVA` part, using `../format-docs/census.ps1` (path as argument). Report
       "N of M" per key.
-- [ ] Add the section to `../format-docs/01-config-container-format.md` with confidence labels; update
+- [x] Add the section to `../format-docs/01-config-container-format.md` with confidence labels; update
       `../format-docs/00-project-plan.md`; refresh the `docs/` copy.
 
 ### Block A2 — capacity and roster (data + sim)
-- [ ] `data/Parts/PartCrewCapacity.cs`: `CrewCapacity` → int, missing/unparseable → 0. Test: catalogue
+- [x] `data/Parts/PartCrewCapacity.cs`: `CrewCapacity` → int, missing/unparseable → 0. Test: catalogue
       report "N of M" with capacity > 0 and the total.
-- [ ] `sim/Crew/`: crew member record (id, name, role, status), roster, project-authored name generator
+- [x] `sim/Crew/`: crew member record (id, name, role, status), roster, project-authored name generator
       (own syllable tables, deterministic from a seed), default roster for new games.
-- [ ] `WorldVessel` gains optional occupancy (part instance id → crew ids) and a vessel kind
+- [x] `WorldVessel` gains optional occupancy (part instance id → crew ids) and a vessel kind
       (Craft / Eva / Flag), default Craft.
-- [ ] `CrewAssignment`: default fill (pilot into root command part, then part order, never above capacity)
+- [x] `CrewAssignment`: default fill (pilot into root command part, then part order, never above capacity)
       and apply-manifest.
 
 ### Block A3 — persistence
-- [ ] `crew = ` lines per PART in `ToFlightStateTree`, read back in `FromFlightSave`; `ROSTER` in the game
+- [x] `crew = ` lines per PART in `ToFlightStateTree`, read back in `FromFlightSave`; `ROSTER` in the game
       save; `GameSave.CurrentFormatVersion` = 4; version 3 loads with default roster, no seats.
-- [ ] Unknown `KERBAL` keys round-trip verbatim.
+- [x] Unknown `KERBAL` keys round-trip verbatim.
 
 ### Block A4 — world consistency and losses
-- [ ] Every split partitions occupancy by part ownership; `TryDock` merges.
-- [ ] `RemoveParts` marks occupants of dropped parts lost and exposes them in the result; total loss and
+- [x] Every split partitions occupancy by part ownership; `TryDock` merges.
+- [x] `RemoveParts` marks occupants of dropped parts lost and exposes them in the result; total loss and
       067 rails destruction lose all aboard. Last-impact record lists lost crew.
-- [ ] Session: fill seats at launch (manifest if given, else default).
-- [ ] Tests: conservation (aboard + lost constant) over every split/remove case; save round-trip; v3 load.
+- [x] Session: fill seats at launch (manifest if given, else default).
+- [x] Tests: conservation (aboard + lost constant) over every split/remove case; save round-trip; v3 load.
 
 **Gate 071a:** suite green; plugin sync; in Editor launch a crewed craft, add a temporary `DescribeCrew` to
 the harness (kept for 071c), quicksave/quickload identical.

@@ -550,6 +550,8 @@ namespace Periapsis.UnityIntegration
                          .OrderBy(t => t.h))
                 sb.AppendLine($"  sphere {s.s.PartInstanceId}: lowest point {s.h:F2} m from CoM, r={s.s.RadiusMetres:F2}");
 
+            if (session.LastCrewLoss is { } crewLoss)
+                sb.AppendLine($"crew lost UT {crewLoss.Time:F2}: {string.Join(", ", crewLoss.Names)}");
             sb.AppendLine($"debris destroyed by the ground: {session.DebrisDestroyedCount}" +
                           (session.LastDebrisLoss is { } loss ? $" (last: {loss.Message})" : ""));
             if (session.LastImpact is { } impact)
@@ -664,6 +666,42 @@ namespace Periapsis.UnityIntegration
                 sb.AppendLine($"total load {totalLoad:F0} N vs weight {weight:F0} N (mass {phys.Mass:F0} kg)");
             }
 
+            return sb.ToString();
+        }
+
+        // ── Plan 071: crew ───────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Plan 071: the roster (name, role, status) and, per vessel, its kind and who sits in which part
+        /// (with each part's capacity), plus the last crew loss.
+        /// </summary>
+        public static string DescribeCrew()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var sb = new StringBuilder();
+            var roster = session.Roster.Members;
+            sb.AppendLine($"roster: {roster.Count} ({roster.Count(m => m.IsPlayerCrew)} player crew)");
+            foreach (var m in roster.Where(m => m.IsPlayerCrew))
+                sb.AppendLine($"  {m.Name,-24} {m.Role,-9} {m.Status}");
+            var vessels = session.World.Vessels;
+            for (var i = 0; i < vessels.Count; i++)
+            {
+                var v = vessels[i];
+                var seats = 0;
+                if (v.AssemblyParts != null)
+                    foreach (var p in v.AssemblyParts)
+                        seats += session.CrewCapacityOf(p.PartName);
+                var aboard = v.Crew?.Values.Sum(n => n.Count) ?? 0;
+                sb.AppendLine($"vessel {i} '{v.Vessel.Name}' kind {v.Kind}: {aboard}/{seats} seats");
+                if (v.Crew != null)
+                    foreach (var kv in v.Crew)
+                        sb.AppendLine($"  {kv.Key}: {string.Join(", ", kv.Value)}");
+            }
+            if (session.LastCrewLoss is { } loss)
+                sb.AppendLine($"last crew loss UT {loss.Time:F2}: {string.Join(", ", loss.Names)}");
             return sb.ToString();
         }
 
