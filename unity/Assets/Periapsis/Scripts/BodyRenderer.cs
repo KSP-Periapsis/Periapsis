@@ -113,15 +113,6 @@ namespace Periapsis.UnityIntegration
                  "The focused body's attractor is never culled.")]
         public float spanCullDisplayUnits = 400000f;
 
-        [Tooltip("0 = use the stored +48 seed for the 16-bit metres knob. Non-zero replaces it " +
-                 "at runtime so you can tune the pad bench in Play. Pad spawn height is computed " +
-                 "at session start — restart Play after a large change to re-sit the craft.")]
-        public float decalMetresKnobOverride = 0f;
-
-        [Tooltip("Unsigned 16-bit unpack. On if little-endian (container default). Untick if " +
-                 "Editor relief looks inverted (craters as hills). Read when the terrain is created.")]
-        public bool decalLittleEndian = true;
-
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -999,14 +990,6 @@ namespace Periapsis.UnityIntegration
             if (display.QuadtreeRenderer == null)
             {
                 int bodyId = body.Id;
-                // Inspector decal tuning, applied before the cache fingerprint is taken so a
-                // changed knob gets its own cache directory.
-                foreach (var d in sampler.Decals)
-                {
-                    if (decalMetresKnobOverride > 0f)
-                        d.MetresKnob = decalMetresKnobOverride;
-                    d.LittleEndian = decalLittleEndian;
-                }
                 System.Func<double, double, double> elevation = (lat, lon) =>
                     sampler.TryGetRenderElevationMetres(bodyId, lat, lon, out var elev) ? elev : 0.0;
                 var diskCache = CreateTerrainCache(sampler, bodyId);

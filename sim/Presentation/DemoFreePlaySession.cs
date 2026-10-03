@@ -140,14 +140,6 @@ public sealed partial class DemoFreePlaySession
     public const double SiteFlattenOuterRadiusMetres = 5000.0;
 
     /// <summary>
-    /// Interim ground height at the space centre (plan 059): the natural elevation the site had
-    /// before the map-longitude correction (114 m drawn + 1 m render drop, measured with the harness
-    /// 2026-09-28). The corrected map has sea there; see <c>SiteFlatten.CentreElevationMetres</c>.
-    /// Remove once the space-centre decal's height fields are decoded.
-    /// </summary>
-    public const double InterimSpaceCentreElevationMetres = 115.0;
-
-    /// <summary>
     /// The levelled site under the space centre, ready to hand to
     /// <c>BodyElevationSampler.AddSiteFlatten</c>.
     /// <para>
@@ -193,8 +185,10 @@ public sealed partial class DemoFreePlaySession
             BodyRadiusMetres: bodyRadiusMetres,
             InnerRadiusMetres: SiteFlattenInnerRadiusMetres,
             OuterRadiusMetres: SiteFlattenOuterRadiusMetres,
-            RenderDropMetres: SiteTerrainRenderDropMetres,
-            CentreElevationMetres: InterimSpaceCentreElevationMetres);
+            // No pinned height any more (plan 066): the space-centre decal puts land under the site,
+            // so the slab takes the natural elevation at its centre, as it was designed to. The
+            // interim 115 m pin (plan 059) held the site over open sea.
+            RenderDropMetres: SiteTerrainRenderDropMetres);
     }
 
     /// <summary>

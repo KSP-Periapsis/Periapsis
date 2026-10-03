@@ -412,7 +412,8 @@ public class DemoFreePlaySessionFlightTests
                 "kerbin_height_new", "kerbin_height_new", 2, 2, 1, globalPayload),
             a: 0, b: 0);
 
-        var decalPayload = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        // byte 0 = 0 everywhere: the blend weight clamps to 1, so the ground is the plateau (plan 066).
+        var decalPayload = new byte[8];
         var centre = BodyFixedFrame.ToCartesian(
             DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
             DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0,
@@ -422,9 +423,10 @@ public class DemoFreePlaySessionFlightTests
             new Periapsis.Data.Scene.SceneMapAssetData(
                 "ksc_decal_heightMap", "ksc_decal_heightMap", 2, 2, 2, decalPayload),
             discRadiusMetres: 20_000,
-            (float)centre.X, (float)centre.Y, (float)centre.Z,
-            scaleCandidate48: (float)knob, 0, 0, knob,
-            littleEndian: true, softEdgeMetres: 0);
+            // The corpus vector is y-polar (docs/17 section 3.2): sim (X, Y, Z) is corpus (X, Z, Y).
+            (float)centre.X, (float)centre.Z, (float)centre.Y,
+            scaleCandidate48: 0, 0, 0,
+            new Periapsis.Data.Scene.DecalCombine(0, false, PlateauMetres: knob));
 
         var sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(
             new[] { global }, new[] { decal });

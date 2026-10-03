@@ -14,28 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Space centre floats over the sea after the map-longitude fix — [interim, plan 059]
-
-After `EquirectMap.UOffset` 0.5 → 0 (measured: whole-planet mask fit against a published map, 91.1 % at
-exactly 270° mirrored), the natural ground under the space centre is sea (≈ −708 m); the coast is 1.5° west.
-The site is pinned at its old height (`DemoFreePlaySession.InterimSpaceCentreElevationMetres` = 115 m via
-`SiteFlatten.CentreElevationMetres`), so it floats — accepted by the user for testing. Likely real fix: the
-space-centre decal supplies that land (docs/17 §3.3's unread `+64 float64` holds 70 for the space centre, 200 for
-the island airfield). Decode the decal's height fields in the workshop, then drop the pin.
-
-### Launch-site decals are placed near the south pole — [verified, plan 059]
-
-`LaunchSiteDecalBinding.SurfaceDistanceMetres` dots the corpus centre vector `(x, y, z)` (y-polar, docs/17
-§3.3) straight against `ElevationLatLonToUnit`, which is sim Z-polar. The space-centre decal therefore lands at
-elevation-lat −74.6° instead of under the pad, and its high-resolution terrain has never been drawn. Fix:
-convert through the sim's axis order (`CorpusFrame.ToBodyFixed`: (x, z, y)) before the dot product; add a test
-that the space-centre decal's coverage is 1 at the pad.
-
-**Held back in plan 064:** the axis fix alone would switch on `SampleDecal`, which samples the decal
-map as a whole-planet equirect texture with an undecoded scale, so guessed relief would appear round the pad.
-Fix together with the decal's projection and height decode. **Planned: `066-launch-site-decal.md`**
-(also covers "Space centre floats over the sea").
-
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
@@ -406,6 +384,32 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
 ---
 
 ## Resolved
+
+### ~~Space centre floats over the sea after the map-longitude fix — [interim, plan 059]~~ — [fixed, plan 066: the space-centre decal blends the ground to the observed 64.785 m plateau; the 115 m pin is gone]
+
+After `EquirectMap.UOffset` 0.5 → 0 (measured: whole-planet mask fit against a published map, 91.1 % at
+exactly 270° mirrored), the natural ground under the space centre is sea (≈ −708 m); the coast is 1.5° west.
+The site is pinned at its old height (`DemoFreePlaySession.InterimSpaceCentreElevationMetres` = 115 m via
+`SiteFlatten.CentreElevationMetres`), so it floats — accepted by the user for testing. Likely real fix: the
+space-centre decal supplies that land (docs/17 §3.3's unread `+64 float64` holds 70 for the space centre, 200 for
+the island airfield). Decode the decal's height fields in the workshop, then drop the pin.
+
+### ~~Launch-site decals are placed near the south pole — [verified, plan 059]~~ — [fixed, plan 066: centre read y-polar; coverage 1 at the pad, 0 at the antipode]
+
+`LaunchSiteDecalBinding.SurfaceDistanceMetres` dots the corpus centre vector `(x, y, z)` (y-polar, docs/17
+§3.3) straight against `ElevationLatLonToUnit`, which is sim Z-polar. The space-centre decal therefore lands at
+elevation-lat −74.6° instead of under the pad, and its high-resolution terrain has never been drawn. Fix:
+convert through the sim's axis order (`CorpusFrame.ToBodyFixed`: (x, z, y)) before the dot product; add a test
+that the space-centre decal's coverage is 1 at the pad.
+
+**Held back in plan 064:** the axis fix alone would switch on `SampleDecal`, which samples the decal
+map as a whole-planet equirect texture with an undecoded scale, so guessed relief would appear round the pad.
+Fix together with the decal's projection and height decode. **Planned: `066-launch-site-decal.md`**
+(also covers "Space centre floats over the sea").
+
+**Left open from plan 066:** the island airfield's decal has no combine rule (its fit did not converge,
+`format-docs/14` §7.14.6.4), so its ground is the global map alone. The space-centre coastline shows small
+stair-steps where byte 0's 8 blend levels meet the sea.
 
 ### ~~Chutes on non-primary vessels do not step — [verified, narrowed in 051]~~ — [fixed, plan 067: debris in the bubble steps its chutes and per-part drag]
 

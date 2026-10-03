@@ -24,7 +24,7 @@ public sealed class TerrainChunkCache
     /// <summary>Bump when anything that changes stored elevations changes (sampling pattern,
     /// grid size, file layout). Part of <see cref="InputsHash"/>, so old directories are simply
     /// never read again.</summary>
-    public const int GeneratorVersion = 3; // 2: EquirectMap.UOffset 0.5 → 0; 3: sea-level correction (plan 059)
+    public const int GeneratorVersion = 4; // 2: EquirectMap.UOffset 0.5 → 0; 3: sea-level correction (plan 059); 4: space-centre decal blend (plan 066)
 
     private const uint Magic = 0x43545150; // "PQTC" little-endian
     private const ushort FormatVersion = 1;

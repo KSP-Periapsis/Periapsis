@@ -186,9 +186,10 @@ public sealed class BodyElevationSampler
             w.Write(decal.ScaleCandidate48);
             w.Write(decal.ScaleCandidate64);
             w.Write(decal.ScaleCandidate84);
-            w.Write(decal.MetresKnob);
-            w.Write(decal.LittleEndian);
-            w.Write(decal.SoftEdgeMetres);
+            w.Write(decal.Combine is not null);
+            w.Write(decal.Combine?.OrientationDegrees ?? 0.0);
+            w.Write(decal.Combine?.Mirrored ?? false);
+            w.Write(decal.Combine?.PlateauMetres ?? 0.0);
         }
         foreach (var f in _flattens)
         {
@@ -362,16 +363,7 @@ public sealed class BodyElevationSampler
         if (!any)
             return false;
 
-        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
-        {
-            var decal = _decals[di];
-            if (decal.BodyId != bodyId)
-                continue;
-            var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
-            if (weight <= 0)
-                continue;
-            total += SampleDecal(decal, latitudeRadians, longitudeRadians) * weight;
-        }
+        total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
 
         elevationMetres = ApplySiteFlattens(bodyId, latitudeRadians, longitudeRadians, total);
         return true;
@@ -440,16 +432,7 @@ public sealed class BodyElevationSampler
             total += SampleOne(binding, latitudeRadians, longitudeRadians);
         }
 
-        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
-        {
-            var decal = _decals[di];
-            if (decal.BodyId != bodyId)
-                continue;
-            var weight = decal.CoverageWeight(latitudeRadians, longitudeRadians);
-            if (weight <= 0)
-                continue;
-            total += SampleDecal(decal, latitudeRadians, longitudeRadians) * weight;
-        }
+        total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
 
         return total;
     }
@@ -552,58 +535,23 @@ public sealed class BodyElevationSampler
     }
 
     /// <summary>
-    /// Bicubic sample of a bpp=2 unsigned 16-bit map. Little-endian first; see
-    /// <see cref="LaunchSiteDecalBinding.LittleEndian"/>. Combine rule is
-    /// <c>texel/65535 * MetresKnob</c> — independent design, not decoded.
+    /// Blend the natural elevation toward each covering decal's plateau (plan 066, see
+    /// <see cref="DecalCombine"/>): <c>e + α·(plateau − e)</c>. A decal without a combine rule leaves
+    /// the elevation alone.
     /// </summary>
-    private static double SampleDecal(LaunchSiteDecalBinding decal, double latitudeRadians, double longitudeRadians)
+    private double ApplyDecals(int bodyId, double latitudeRadians, double longitudeRadians, double elevation)
     {
-        var map = decal.Map;
-        if (map.BytesPerTexel != 2 || map.Width <= 0 || map.Height <= 0)
-            return 0;
-
-        double u = Periapsis.Data.Geometry.EquirectMap.U(longitudeRadians);
-        u -= Math.Floor(u);
-        double v = Math.Clamp(0.5 + latitudeRadians / Math.PI, 0.0, 1.0);
-
-        double fx = u * map.Width - 0.5;
-        double fy = v * map.Height - 0.5;
-
-        // stackalloc, not the array-returning overload: this runs per elevation sample on the
-        // terrain worker threads (plan 058).
-        Span<int> xOffsets = stackalloc int[4];
-        Span<int> yOffsets = stackalloc int[4];
-        Span<double> xWeights = stackalloc double[4];
-        Span<double> yWeights = stackalloc double[4];
-        MitchellNetravaliFilter.GetAxisTaps(fx, xOffsets, xWeights);
-        MitchellNetravaliFilter.GetAxisTaps(fy, yOffsets, yWeights);
-
-        double weightedSum = 0;
-        for (int j = 0; j < 4; j++)
+        for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
         {
-            int tapY = Math.Clamp(yOffsets[j], 0, map.Height - 1);
-            for (int i = 0; i < 4; i++)
-            {
-                int tapX = ((xOffsets[i] % map.Width) + map.Width) % map.Width;
-                int index = (tapY * map.Width + tapX) * 2;
-                ushort texel = UnpackU16(map.Payload, index, decal.LittleEndian);
-                weightedSum += texel * xWeights[i] * yWeights[j];
-            }
+            var decal = _decals[di];
+            if (decal.BodyId != bodyId || decal.Combine is not { } combine)
+                continue;
+            if (decal.CoverageWeight(latitudeRadians, longitudeRadians) <= 0)
+                continue;
+            var alpha = decal.BlendWeight(latitudeRadians, longitudeRadians);
+            if (alpha > 0)
+                elevation += alpha * (combine.PlateauMetres - elevation);
         }
-
-        return weightedSum / 65535.0 * decal.MetresKnob;
-    }
-
-    /// <summary>
-    /// Unsigned 16-bit. LE first (container is little-endian). Flip
-    /// <paramref name="littleEndian"/> if Editor relief is inverted.
-    /// </summary>
-    internal static ushort UnpackU16(byte[] payload, int index, bool littleEndian)
-    {
-        byte lo = payload[index];
-        byte hi = payload[index + 1];
-        return littleEndian
-            ? (ushort)(lo | (hi << 8))
-            : (ushort)((lo << 8) | hi);
+        return elevation;
     }
 }

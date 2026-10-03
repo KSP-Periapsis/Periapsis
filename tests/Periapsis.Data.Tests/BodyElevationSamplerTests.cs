@@ -258,102 +258,81 @@ public class BodyElevationSamplerTests
         Assert.False(sampler.TryGetElevationMetres(5, 0, 0, out _));
     }
 
-    private static LaunchSiteDecalBinding MakeDecal(
-        byte[] payload,
-        int width,
-        int height,
-        double discRadius,
-        double metresKnob,
-        float cx,
-        float cy,
-        float cz,
-        bool littleEndian = true,
-        double softEdge = 0.0)
+    // Corpus centre for elevation-convention (lat 0, lon 0): geodetic lon = 90 deg - elevation lon = 90 deg,
+    // and the corpus vector is y-polar (docs/17 section 3.2), so the centre is (0, 0, R).
+    private const float R = 600_000f;
+
+    private static LaunchSiteDecalBinding MakeDecal(byte byte0, int size, double discRadius, DecalCombine? combine)
     {
+        var payload = new byte[size * size * 2];
+        for (int i = 0; i < payload.Length; i += 2)
+            payload[i] = byte0;
         var map = new SceneMapAssetData("ksc_decal_heightMap", "ksc_decal_heightMap",
-            width, height, bytesPerTexel: 2, payload);
-        return new LaunchSiteDecalBinding(
-            LaunchSiteDecalCatalog.HomeBodyId, map, discRadius,
-            cx, cy, cz, scaleCandidate48: (float)metresKnob, 0, 0, metresKnob,
-            littleEndian, softEdge);
+            size, size, bytesPerTexel: 2, payload);
+        return new LaunchSiteDecalBinding(LaunchSiteDecalCatalog.HomeBodyId, map, discRadius,
+            0, 0, R, 0, 0, 0, combine);
+    }
+
+    private static HeightBinding FlatGlobal(byte value) =>
+        MakeBinding("kerbin_height_new", 8, 8, Enumerable.Repeat(value, 64).ToArray(), a: 1000.0, b: 50.0);
+
+    [Fact]
+    public void Decal_byte0_236_blends_fully_to_the_plateau()
+    {
+        var decal = MakeDecal(236, 64, 10_000, new DecalCombine(0, false, PlateauMetres: 70.0));
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) }, new[] { decal });
+        Assert.True(sampler.TryGetElevationMetres(5, 0, 0, out var inside));
+        Assert.Equal(70.0, inside, 6);
     }
 
     [Fact]
-    public void DecalInsideDisc_AddsScaled16BitTerm()
+    public void Decal_byte0_255_leaves_the_global_elevation()
     {
-        const int size = 8;
-        var globalPayload = new byte[size * size];
-        Array.Fill(globalPayload, (byte)100);
-        var global = MakeBinding("kerbin_height_new", size, size, globalPayload, a: 1000.0, b: 50.0);
-
-        var decalPayload = new byte[size * size * 2];
-        for (int i = 0; i < decalPayload.Length; i += 2)
-        {
-            decalPayload[i] = 0xFF;
-            decalPayload[i + 1] = 0xFF;
-        }
-
-        // Centre at elevation lat/lon (0,0) → body-fixed (0, 1, 0) * R.
-        const float r = 600_000f;
-        var decal = MakeDecal(decalPayload, size, size, discRadius: 10_000, metresKnob: 220,
-            cx: 0, cy: r, cz: 0, softEdge: 0);
-
-        var withDecal = BodyElevationSampler.BuildFromBindings(new[] { global }, new[] { decal });
-        var without = BodyElevationSampler.BuildFromBindings(new[] { global });
-
-        Assert.True(without.TryGetElevationMetres(5, 0, 0, out var globalOnly));
-        Assert.True(withDecal.TryGetElevationMetres(5, 0, 0, out var inside));
-        Assert.Equal(globalOnly + 220.0, inside, 6);
+        var decal = MakeDecal(255, 64, 10_000, new DecalCombine(0, false, PlateauMetres: 70.0));
+        var with = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) }, new[] { decal });
+        var without = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) });
+        Assert.True(without.TryGetElevationMetres(5, 0, 0, out var g));
+        Assert.True(with.TryGetElevationMetres(5, 0, 0, out var e));
+        Assert.Equal(g, e, 9);
     }
 
     [Fact]
-    public void DecalOutsideDisc_MatchesGlobalOnlyToUlp()
+    public void Decal_blend_is_linear_in_byte0()
     {
-        const int size = 8;
-        var globalPayload = new byte[size * size];
-        Array.Fill(globalPayload, (byte)80);
-        var global = MakeBinding("kerbin_height_new", size, size, globalPayload, a: 500.0, b: 10.0);
-
-        var decalPayload = new byte[size * size * 2];
-        for (int i = 0; i < decalPayload.Length; i += 2)
-        {
-            decalPayload[i] = 0xFF;
-            decalPayload[i + 1] = 0xFF;
-        }
-
-        const float r = 600_000f;
-        var decal = MakeDecal(decalPayload, size, size, discRadius: 5_000, metresKnob: 220,
-            cx: 0, cy: r, cz: 0, softEdge: 0);
-
-        var withDecal = BodyElevationSampler.BuildFromBindings(new[] { global }, new[] { decal });
-        var without = BodyElevationSampler.BuildFromBindings(new[] { global });
-
-        // ~90° away, far outside a 5 km disc.
-        Assert.True(without.TryGetElevationMetres(5, 0.5, 1.0, out var globalOnly));
-        Assert.True(withDecal.TryGetElevationMetres(5, 0.5, 1.0, out var outside));
-        Assert.Equal(globalOnly, outside);
+        // byte 0 = 246 gives alpha = 9/19.
+        var decal = MakeDecal(246, 64, 10_000, new DecalCombine(0, false, PlateauMetres: 70.0));
+        var with = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) }, new[] { decal });
+        var without = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) });
+        Assert.True(without.TryGetElevationMetres(5, 0, 0, out var g));
+        Assert.True(with.TryGetElevationMetres(5, 0, 0, out var e));
+        Assert.Equal(g + 9.0 / 19.0 * (70.0 - g), e, 6);
     }
 
     [Fact]
-    public void UnpackU16_LittleEndianKnownPattern()
+    public void Decal_outside_the_disc_or_without_a_combine_changes_nothing()
     {
-        // 1×1 map: every bicubic tap clamps to the single texel, so the combine
-        // is exactly texel/65535 * knob. Knob = 65535 → result = unpacked value.
-        var global = MakeBinding("kerbin_height_new", 1, 1, new byte[] { 0 }, a: 0, b: 0);
-        var payload = new byte[] { 0x02, 0x01 };
-        const float r = 600_000f;
+        var withCombine = MakeDecal(236, 64, 5_000, new DecalCombine(0, false, PlateauMetres: 70.0));
+        var noCombine = MakeDecal(236, 64, 10_000, combine: null);
+        var a = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(80) }, new[] { withCombine });
+        var b = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(80) }, new[] { noCombine });
+        var none = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(80) });
 
-        var le = MakeDecal(payload, 1, 1, 10_000, metresKnob: 65535,
-            cx: 0, cy: r, cz: 0, littleEndian: true, softEdge: 0);
-        var be = MakeDecal(payload, 1, 1, 10_000, metresKnob: 65535,
-            cx: 0, cy: r, cz: 0, littleEndian: false, softEdge: 0);
+        Assert.True(none.TryGetElevationMetres(5, 0.5, 1.0, out var far));
+        Assert.True(a.TryGetElevationMetres(5, 0.5, 1.0, out var farA));
+        Assert.Equal(far, farA);
+        Assert.True(none.TryGetElevationMetres(5, 0, 0, out var centre));
+        Assert.True(b.TryGetElevationMetres(5, 0, 0, out var centreB));
+        Assert.Equal(centre, centreB);
+    }
 
-        var samplerLe = BodyElevationSampler.BuildFromBindings(new[] { global }, new[] { le });
-        var samplerBe = BodyElevationSampler.BuildFromBindings(new[] { global }, new[] { be });
-
-        Assert.True(samplerLe.TryGetElevationMetres(5, 0, 0, out var leVal));
-        Assert.True(samplerBe.TryGetElevationMetres(5, 0, 0, out var beVal));
-        Assert.Equal(0x0102, leVal, 6);
-        Assert.Equal(0x0201, beVal, 6);
+    [Fact]
+    public void Decal_centre_is_read_y_polar()
+    {
+        // Plan 066 step 2: a y-polar centre at geodetic (0, 90 deg) is elevation (0, 0); before the fix
+        // the z-polar dot product put it at a pole.
+        var decal = MakeDecal(236, 64, 10_000, new DecalCombine(0, false, 70.0));
+        Assert.Equal(1.0, decal.CoverageWeight(0, 0));
+        Assert.Equal(0.0, decal.CoverageWeight(Math.PI / 2, 0));
+        Assert.Equal(0.0, decal.CoverageWeight(0, Math.PI));
     }
 }

@@ -2,9 +2,8 @@ namespace Periapsis.Data.Scene;
 
 /// <summary>
 /// Reads the local-elevation-decal component (<c>C05DC8FF…</c>, docs/14 §7.14.6 / docs/17 §3.3).
-/// Reports stored numbers only: disc radius, centre direction, leftover scale candidates, and
-/// the bpp=2 map <c>PPtr</c>. Combining a 16-bit texel into metres is an independently designed
-/// knob on <see cref="LaunchSiteDecalBinding"/>, not a decoded formula.
+/// Reports stored numbers: disc radius, centre direction, leftover scalars, and the bpp=2 map
+/// <c>PPtr</c>. How texels become height is <see cref="DecalCombine"/>, observed per map (plan 066).
 ///
 /// v1 treats every resolved instance as the home body (id 5): stock ships this component on
 /// that body's space-centre and island-airfield nodes only.
@@ -17,6 +16,19 @@ public static class LaunchSiteDecalCatalog
 
     /// <summary>Home body id in <see cref="StockBodyConfigGenerator.BodyIdByName"/>.</summary>
     public const int HomeBodyId = 5;
+
+    /// <summary>
+    /// Combine rules by map name, a string the reader must byte-match. Only the space centre has one:
+    /// fitted against OBS-2026-10-03 (docs/14 §7.14.6.4) — orientation 330° mirrored (RMS 37.7 m over 29
+    /// points, flat across 328.5-330.5°), plateau 64.785 m, the height observed at the pad, both runway
+    /// ends and the 2-4 km ring. The island's fit did not converge (RMS 47-75 m, orientation inconsistent
+    /// between models), so its decal changes nothing.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, DecalCombine> CombinesByMapName =
+        new Dictionary<string, DecalCombine>(StringComparer.Ordinal)
+        {
+            ["ksc_decal_heightMap"] = new DecalCombine(330.0, Mirrored: true, PlateauMetres: 64.785),
+        };
 
     public static IReadOnlyList<LaunchSiteDecalBinding> ReadAll(SerializedFile sf)
     {
@@ -88,10 +100,6 @@ public static class LaunchSiteDecalCatalog
         if (map == null || map.BytesPerTexel != 2)
             return null;
 
-        // Seed the metres knob from +48 (220 on the space-centre instance). Independent
-        // design — not a decoded texel→metres rule (docs/14 §8 item 12).
-        double metresKnob = scaleCandidate48;
-
         return new LaunchSiteDecalBinding(
             HomeBodyId,
             map,
@@ -100,7 +108,7 @@ public static class LaunchSiteDecalCatalog
             scaleCandidate48,
             scaleCandidate64,
             scaleCandidate84,
-            metresKnob);
+            CombinesByMapName.TryGetValue(map.Name, out var combine) ? combine : null);
     }
 
     private static SceneMapAssetData? ResolveMapAsset(SerializedFile sf, long pathId)
@@ -127,11 +135,31 @@ public static class LaunchSiteDecalCatalog
 }
 
 /// <summary>
-/// One resolved launch-site elevation decal. <see cref="MetresKnob"/> is the Inspector-seeded
-/// combine scale (try stored +48 first); it is not a decoded physical constant.
+/// How a decal's texels become ground height (plan 066, docs/14 §7.14.6.1-§7.14.6.4). <b>Observed, not
+/// decoded: <c>[P]</c> at most.</b> The orientation and plateau height were fitted against the terrain
+/// observation OBS-2026-10-03 (workshop <c>format-docs/observations/</c>), which carries a provenance
+/// exception the project owner granted (§0 of that record). The decal is a blend toward a flat plateau:
+/// <c>elevation = natural + α·(PlateauMetres − natural)</c>, with α from byte 0 of the texel.
+/// </summary>
+/// <param name="OrientationDegrees">Rotation of the image against local east/north, after <paramref name="Mirrored"/>.</param>
+/// <param name="Mirrored">East is negated before the rotation.</param>
+/// <param name="PlateauMetres">Height the decal blends the ground toward where α = 1.</param>
+public sealed record DecalCombine(double OrientationDegrees, bool Mirrored, double PlateauMetres);
+
+/// <summary>
+/// One resolved launch-site elevation decal. The texel is two 8-bit channels, not a 16-bit height
+/// (docs/14 §7.14.6.1, <c>[C]</c>). Only a decal with a <see cref="Combine"/> changes the terrain; the rest
+/// are carried for diagnostics.
 /// </summary>
 public sealed class LaunchSiteDecalBinding
 {
+    /// <summary>
+    /// Metres per radian of surface used to place the image: the home body's radius. The stored centre
+    /// vector is a direction only (docs/17 §3.2: |v| = 591,227.5 m for the space centre), so its length
+    /// cannot stand in. Matches the observation's 10,472 m per degree.
+    /// </summary>
+    public const double SurfaceRadiusMetres = 600_000.0;
+
     public int BodyId { get; }
     public SceneMapAssetData Map { get; }
     public double DiscRadiusMetres { get; }
@@ -142,20 +170,12 @@ public sealed class LaunchSiteDecalBinding
     public double ScaleCandidate64 { get; }
     public double ScaleCandidate84 { get; }
 
-    /// <summary>
-    /// Metres applied to a normalised 16-bit texel inside the disc
-    /// (<c>elevation += texel/65535 * MetresKnob</c>). Seeded from stored +48.
-    /// </summary>
-    public double MetresKnob { get; set; }
+    /// <summary>The combine rule, or null when this decal's has not been determined (it then changes nothing).</summary>
+    public DecalCombine? Combine { get; }
 
-    /// <summary>
-    /// Unsigned 16-bit unpack. Little-endian first (the rest of the container is LE).
-    /// Flip to false if Editor relief is inverted.
-    /// </summary>
-    public bool LittleEndian { get; set; }
-
-    /// <summary>Soft edge width in metres so the disc does not draw a cliff.</summary>
-    public double SoftEdgeMetres { get; }
+    // Centre in the corpus convention (y-polar, docs/17 §3.2): geodetic latitude and longitude.
+    private readonly double _centreLatitude;
+    private readonly double _centreLongitude;
 
     public LaunchSiteDecalBinding(
         int bodyId,
@@ -167,9 +187,7 @@ public sealed class LaunchSiteDecalBinding
         float scaleCandidate48,
         double scaleCandidate64,
         double scaleCandidate84,
-        double metresKnob,
-        bool littleEndian = true,
-        double softEdgeMetres = 400.0)
+        DecalCombine? combine = null)
     {
         BodyId = bodyId;
         Map = map;
@@ -180,40 +198,70 @@ public sealed class LaunchSiteDecalBinding
         ScaleCandidate48 = scaleCandidate48;
         ScaleCandidate64 = scaleCandidate64;
         ScaleCandidate84 = scaleCandidate84;
-        MetresKnob = metresKnob;
-        LittleEndian = littleEndian;
-        SoftEdgeMetres = softEdgeMetres;
+        Combine = combine;
+
+        double len = Math.Sqrt((double)centreX * centreX + (double)centreY * centreY + (double)centreZ * centreZ);
+        _centreLatitude = len > 1e-6 ? Math.Asin(centreY / len) : 0;
+        _centreLongitude = Math.Atan2(centreZ, centreX);
     }
 
     /// <summary>
-    /// Surface distance from this disc's centre to an elevation-convention lat/lon,
-    /// using |centre| as the sphere radius so the test does not need a body record.
+    /// Surface distance from this disc's centre to an elevation-convention lat/lon.
+    /// <para>
+    /// CORRECTION (plan 066 step 2): this used to dot the corpus vector, which is y-polar (docs/17 §3.2),
+    /// straight against <see cref="ElevationLatLonToUnit"/>, which is z-polar, so the space-centre disc
+    /// landed near the south pole and its terrain was never drawn. The centre now goes through its
+    /// geodetic latitude and longitude, the same conversion <c>CorpusFrame.ToBodyFixed</c> makes in
+    /// <c>sim/</c> (<c>(x, z, y)</c> order); <c>data/</c> cannot reference <c>sim/</c>.
+    /// </para>
     /// </summary>
     public double SurfaceDistanceMetres(double latitudeRadians, double longitudeRadians)
     {
-        double cx = CentreX, cy = CentreY, cz = CentreZ;
-        double centreLen = Math.Sqrt(cx * cx + cy * cy + cz * cz);
-        if (centreLen < 1e-6)
-            return double.PositiveInfinity;
-
         ElevationLatLonToUnit(latitudeRadians, longitudeRadians, out var qx, out var qy, out var qz);
-        double cosAng = (qx * cx + qy * cy + qz * cz) / centreLen;
-        cosAng = Math.Clamp(cosAng, -1.0, 1.0);
-        return Math.Acos(cosAng) * centreLen;
+        ElevationLatLonToUnit(_centreLatitude, Math.PI / 2 - _centreLongitude, out var cx, out var cy, out var cz);
+        double cosAng = Math.Clamp(qx * cx + qy * cy + qz * cz, -1.0, 1.0);
+        return Math.Acos(cosAng) * SurfaceRadiusMetres;
     }
 
-    public double CoverageWeight(double latitudeRadians, double longitudeRadians)
+    /// <summary>1 inside the disc (<see cref="DiscRadiusMetres"/> is its radius, docs/14 §7.14.6.2), else 0.</summary>
+    public double CoverageWeight(double latitudeRadians, double longitudeRadians) =>
+        SurfaceDistanceMetres(latitudeRadians, longitudeRadians) <= DiscRadiusMetres ? 1.0 : 0.0;
+
+    /// <summary>
+    /// Blend weight α at an elevation-convention lat/lon: <c>(255 − byte 0) / 19</c>, bilinear, clamped
+    /// to [0, 1]. 0 outside the image and for a decal without a <see cref="Combine"/>. Byte 0 is 255 on
+    /// all 4,092 border texels of the space-centre map, so the blend fades to nothing at the disc edge
+    /// on its own (docs/14 §7.14.6.1).
+    /// </summary>
+    public double BlendWeight(double latitudeRadians, double longitudeRadians)
     {
-        double dist = SurfaceDistanceMetres(latitudeRadians, longitudeRadians);
-        double inner = DiscRadiusMetres - SoftEdgeMetres;
-        if (inner < 0)
-            inner = 0;
-        if (dist <= inner)
-            return 1.0;
-        if (dist >= DiscRadiusMetres)
-            return 0.0;
-        double t = (dist - inner) / (DiscRadiusMetres - inner);
-        return 1.0 - t;
+        if (Combine is not { } combine || Map.BytesPerTexel != 2 || Map.Width <= 1 || Map.Height <= 1)
+            return 0;
+
+        // Elevation longitude is 90° − geodetic (BodyFixedFrame.ToElevationSpherical).
+        double longitude = Math.PI / 2 - longitudeRadians;
+        double dLon = Math.IEEERemainder(longitude - _centreLongitude, 2 * Math.PI);
+        double east = dLon * Math.Cos(_centreLatitude) * SurfaceRadiusMetres;
+        double north = (latitudeRadians - _centreLatitude) * SurfaceRadiusMetres;
+        if (combine.Mirrored)
+            east = -east;
+
+        double th = combine.OrientationDegrees * Math.PI / 180.0;
+        double a = Math.Cos(th) * east + Math.Sin(th) * north;
+        double b = Math.Sin(th) * east - Math.Cos(th) * north;
+        double metresPerTexel = 2 * DiscRadiusMetres / Map.Width;
+        double u = Map.Width / 2.0 + a / metresPerTexel - 0.5;
+        double v = Map.Height / 2.0 + b / metresPerTexel - 0.5;
+        if (u < 0 || v < 0 || u > Map.Width - 1 || v > Map.Height - 1)
+            return 0;
+
+        int x0 = (int)u, y0 = (int)v;
+        int x1 = Math.Min(x0 + 1, Map.Width - 1), y1 = Math.Min(y0 + 1, Map.Height - 1);
+        double fx = u - x0, fy = v - y0;
+        double b00 = Map.Payload[2 * (y0 * Map.Width + x0)], b10 = Map.Payload[2 * (y0 * Map.Width + x1)];
+        double b01 = Map.Payload[2 * (y1 * Map.Width + x0)], b11 = Map.Payload[2 * (y1 * Map.Width + x1)];
+        double byte0 = (b00 * (1 - fx) + b10 * fx) * (1 - fy) + (b01 * (1 - fx) + b11 * fx) * fy;
+        return Math.Clamp((255.0 - byte0) / 19.0, 0.0, 1.0);
     }
 
     /// <summary>
