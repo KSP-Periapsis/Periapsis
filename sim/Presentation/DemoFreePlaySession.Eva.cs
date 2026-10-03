@@ -1,0 +1,514 @@
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 071b: control switching, going outside, walking and jetpack flight, boarding and flags.
+/// The primary is always vessel 0; switching control reorders the world (<see cref="World.World.MoveToFront"/>)
+/// and remaps every per-index reference in one place, <see cref="RemapVesselIndices"/>.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>The part name of a person outside. A save literal (docs/01 §12.4.1), matched, not chosen.</summary>
+    public const string EvaPartName = "kerbalEVA";
+
+    /// <summary>The part name of a flag. A save literal (docs/01 §12.4.1, 98 of 98 flag vessels).</summary>
+    public const string FlagPartName = "flag";
+
+    /// <summary>The resource a person outside carries. A resource-definition literal.</summary>
+    public const string EvaPropellantName = "EVA Propellant";
+
+    /// <summary>How close (between surfaces) a person must be to a part with a free seat to board it, m. [H]</summary>
+    public const double BoardingDistanceMetres = 2.0;
+
+    /// <summary>Largest speed relative to the vessel at which boarding is allowed, m/s. [H]</summary>
+    public const double BoardingMaxRelativeSpeedMetresPerSecond = 2.5;
+
+    /// <summary>Farthest a vessel may be to take control of it (inside the physics bubble), m. [H]</summary>
+    public const double SwitchRangeMetres = VesselActivationRanges.OrbitUnpackMetres;
+
+    /// <summary>Mass of a flag, kg. [H]</summary>
+    public const double FlagMassKg = 10.0;
+
+    private (EvaInput Input, int Steps)? _evaInputOverride;
+    private bool _evaOnGround;
+
+    /// <summary>The kind of the controlled vessel.</summary>
+    public VesselKind PrimaryKind => World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].Kind : VesselKind.Craft;
+
+    /// <summary>
+    /// Height of the controlled person's centre above the surface under them (terrain or pad deck), measured
+    /// at the start of the last step; null with nothing within reach. Standing, it is <see cref="EvaMotion.RadiusMetres"/>.
+    /// </summary>
+    public double? LastEvaClearanceMetres { get; private set; }
+
+    /// <summary>True while the controlled person stands on the ground.</summary>
+    public bool EvaOnGround => PrimaryKind == VesselKind.Eva && _evaOnGround;
+
+    /// <summary>Harness seam: hold an EVA input for <paramref name="steps"/> steps, overriding the controls.</summary>
+    public void SetEvaInputOverride(EvaInput input, int steps) => _evaInputOverride = steps > 0 ? (input, steps) : null;
+
+    // ── Control switching ────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Take control of vessel <paramref name="index"/> (plan 071b §13). Only vessels inside the physics
+    /// bubble (<see cref="SwitchRangeMetres"/>) and not flags. The vessel left behind keeps flying in the
+    /// bubble, or is held where it stands if it was on the ground. Returns null, or why not.
+    /// </summary>
+    public string? SwitchControlTo(int index)
+    {
+        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
+            return "no such vessel";
+        if (World.Vessels[index].Kind == VesselKind.Flag)
+            return "a flag cannot be controlled";
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
+        var target = PositionOf(index, body);
+        if (target is not { } t || (t.Position - phys.Position).Magnitude > SwitchRangeMetres)
+            return "too far: only vessels inside the physics bubble";
+
+        // The outgoing primary: its current state into the world, and held if it was standing.
+        CommitFlightToWorld();
+        World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
+        World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
+        var outgoingLanded = IsLanded || _evaOnGround;
+        var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
+        var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
+        var incomingHeld = World.Vessels[index].LandedBodyFixed is not null;
+
+        World.MoveToFront(index, out var remap);
+        RemapVesselIndices(remap);
+        var outgoing = remap(PrimaryVesselIndex);
+        _unpacked.Remove(PrimaryVesselIndex);
+        if (outgoingLanded)
+            World.SetLandedBodyFixed(outgoing, outgoingBodyFixed);
+        else
+            _unpacked[outgoing] = phys;
+
+        // The incoming primary: its state from the bubble when it was there, else from its record.
+        if (incomingHeld)
+            World.SetLandedBodyFixed(PrimaryVesselIndex, null);
+        // The launch site is the same for every vessel of this flight: keep the pad deck available.
+        var spawnedOnPad = SpawnedOnPad;
+        ApplyLoadedVesselState();
+        SpawnedOnPad = spawnedOnPad;
+        if (incoming is { } p)
+        {
+            _flight = FlightSession.FromPhysics(p, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+                .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
+        }
+        else if (_flight is { Mode: FlightMode.Rails } && TryPositionPhysics(PrimaryVesselIndex, body) is { } fromRails)
+        {
+            _flight = FlightSession.FromPhysics(fromRails, null, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+                .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
+        }
+        ResetPrimaryCaches();
+        IsLanded = incomingHeld && PrimaryKind == VesselKind.Craft;
+        _evaOnGround = incomingHeld && PrimaryKind == VesselKind.Eva;
+        return null;
+    }
+
+    /// <summary>Every per-vessel-index reference the session keeps, moved by <paramref name="remap"/>.</summary>
+    private void RemapVesselIndices(Func<int, int> remap)
+    {
+        var moved = _unpacked.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
+        _unpacked.Clear();
+        foreach (var kv in moved)
+            _unpacked[kv.Key] = kv.Value;
+        if (TargetVesselIndex is int target)
+            TargetVesselIndex = remap(target);
+        if (_pendingAutoCaptureIndex is int capture)
+            _pendingAutoCaptureIndex = remap(capture);
+        _debrisOcclusion.Clear();
+    }
+
+    /// <summary>Forget everything cached about the previous primary's shape and contact.</summary>
+    private void ResetPrimaryCaches()
+    {
+        ResetContactState();
+        _contactElements = null;
+        _dragOcclusionParts = null;
+        _dragOcclusion = null;
+        _thermalReadouts = Array.Empty<PartThermalReadout>();
+        _groundClearanceMetres = null;
+        _restingSurfaceRadiusMetres = 0;
+        _standingOnPadDeck = false;
+        _holdAttitude = null;
+        _pendingFacilityContacts = null;
+        _facilityContactsReported = false;
+        _pendingSupportRadius = null;
+        _supportReported = false;
+        _isCrashed = false;
+    }
+
+    /// <summary>Remove non-primary vessel <paramref name="index"/>, shifting every per-index reference after it.</summary>
+    private void RemoveVesselAt(int index)
+    {
+        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
+            return;
+        World.RemoveVessel(index);
+        _unpacked.Remove(index);
+        RemapVesselIndices(i => i > index ? i - 1 : i);
+        if (TargetVesselIndex == index)
+            TargetVesselIndex = null;
+    }
+
+    /// <summary>Position and velocity of vessel <paramref name="index"/> relative to <paramref name="body"/> (inertial).</summary>
+    private (Vec3 Position, Vec3 Velocity)? PositionOf(int index, BodyRecord body)
+    {
+        if (index == PrimaryVesselIndex && TryPrimaryPhys(out var primary, out _))
+            return (primary.Position, primary.Velocity);
+        if (_unpacked.TryGetValue(index, out var p))
+            return (p.Position, p.Velocity);
+        var v = World.Vessels[index].Vessel;
+        if (v.DominantBodyId != body.Id)
+            return null;
+        var rel = v.RelativeState(body.Mu);
+        return (rel.Position, rel.Velocity);
+    }
+
+    private PhysicsState? TryPositionPhysics(int index, BodyRecord body)
+    {
+        if (PositionOf(index, body) is not { } s)
+            return null;
+        var mass = World.Vessels[index].Inventory?.TotalMassKg ?? 1.0;
+        return new PhysicsState(body.Id, s.Position, s.Velocity, UniversalTime, mass > 0 ? mass : 1.0);
+    }
+
+    // ── Going outside ────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Plan 071b §7: <paramref name="crewName"/> leaves their seat and becomes a one-person vessel just
+    /// outside their part, on the side away from the vessel's axis, with the vessel's velocity and a full
+    /// jetpack; control moves to them. Returns null, or why not.
+    /// </summary>
+    public string? GoEva(string crewName)
+    {
+        if (PrimaryKind != VesselKind.Craft || IsCrashed)
+            return "only from a crewed craft";
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var seat = entry.Crew?.FirstOrDefault(kv => kv.Value.Contains(crewName));
+        if (seat is not { Key: not null } s)
+            return $"'{crewName}' is not aboard";
+
+        var attitude = EffectiveAttitude;
+        var sphere = GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == s.Key);
+        var centre = sphere.RadiusMetres > 0 ? attitude.Rotate(sphere.CentreBodyMetres) : Vec3.Zero;
+        var radius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
+        var up = phys.Position.Normalized;
+        var side = centre - up * Vec3.Dot(centre, up);
+        if (side.SqrMagnitude < 0.01)
+        {
+            side = attitude.Rotate(Vec3.UnitX);
+            side -= up * Vec3.Dot(side, up);
+            if (side.SqrMagnitude < 1e-6)
+                side = Vec3.Cross(up, Vec3.UnitZ);
+        }
+        side = side.Normalized;
+        var position = phys.Position + centre + side * (radius + EvaMotion.RadiusMetres + 0.2);
+
+        // Out of the seat.
+        var remaining = entry.Crew!.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.Where(n => n != crewName).ToList());
+        foreach (var empty in remaining.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList())
+            remaining.Remove(empty);
+        World.SetCrew(PrimaryVesselIndex, remaining.Count > 0 ? remaining : null);
+        World.Roster.SetStatus(crewName, CrewStatus.Eva);
+
+        // Standing up beside the vessel, facing it.
+        var evaAttitude = FacingAttitude(up, side * -1);
+        var partId = EvaPartName + "_" + System.Math.Abs(crewName.GetHashCode()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var propellant = new ResourceDefinition(EvaPropellantName, EvaMotion.PropellantKgPerUnit);
+        var inventory = new ResourceInventory(EvaMotion.DryMassKg, new[]
+        {
+            ResourceTank.Create(propellant, EvaMotion.PropellantCapacityUnits, EvaMotion.PropellantCapacityUnits,
+                flowMode: ResourceFlowMode.NoFlow, ownerPartInstanceId: partId),
+        });
+        var evaPhys = new PhysicsState(body.Id, position, phys.Velocity, phys.UniversalTime, inventory.TotalMassKg);
+        World.AddVessel(new WorldVessel(
+            RailsFromPhysics(evaPhys, body, crewName),
+            Inventory: inventory,
+            PartNames: new[] { EvaPartName },
+            Sit: IsLanded ? "LANDED" : entry.Sit,
+            AssemblyParts: new[] { new CraftAssemblyPart(partId, EvaPartName, new Pose(Vec3.Zero, Quat.Identity), inventory.TotalMassKg) },
+            Attitude: evaAttitude,
+            OnRails: false,
+            Crew: new Dictionary<string, IReadOnlyList<string>> { [partId] = new[] { crewName } },
+            Kind: VesselKind.Eva));
+        var index = World.Vessels.Count - 1;
+        _unpacked[index] = evaPhys;
+        var switched = SwitchControlTo(index);
+        if (switched is not null)
+            return switched;
+        SetPrimaryAttitudeKeepHold(evaAttitude);
+        LastCrewEvent = (UniversalTime, $"{crewName} went outside");
+        return null;
+    }
+
+    /// <summary>The last EVA, boarding or flag event, for the HUD (plan 071c).</summary>
+    public (double Time, string Message)? LastCrewEvent { get; private set; }
+
+    private void SetPrimaryAttitudeKeepHold(Quat attitude)
+    {
+        var state = new AttitudeState(attitude.Normalized, Vec3.Zero);
+        _attitude = state;
+        _controls = _controls with { Attitude = state.Orientation };
+        _flight = _flight?.WithAttitude(state);
+        _holdAttitude = null;
+    }
+
+    /// <summary>An inertial attitude whose +Y is <paramref name="up"/> and +Z faces along <paramref name="facing"/> (projected).</summary>
+    private static Quat FacingAttitude(Vec3 up, Vec3 facing)
+    {
+        var a = EvaMotion.AlignUp(Quat.Identity, up);
+        var current = a.Rotate(Vec3.UnitZ);
+        var want = (facing - up * Vec3.Dot(facing, up));
+        if (want.SqrMagnitude < 1e-9)
+            return a;
+        want = want.Normalized;
+        var angle = System.Math.Atan2(Vec3.Dot(Vec3.Cross(current, want), up), Vec3.Dot(current, want));
+        return (Quat.FromAxisAngle(up, angle) * a).Normalized;
+    }
+
+    // ── The step ─────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The EVA input this step: the harness override, else the flight controls.</summary>
+    private EvaInput CurrentEvaInput()
+    {
+        if (_evaInputOverride is { } o)
+        {
+            _evaInputOverride = o.Steps > 1 ? (o.Input, o.Steps - 1) : null;
+            return o.Input;
+        }
+        var c = _controls;
+        return new EvaInput(
+            Forward: _evaOnGround ? c.PitchRate : c.TranslateForward,
+            Turn: c.YawRate,
+            Right: c.TranslateRight,
+            Up: c.TranslateUp,
+            Pitch: _evaOnGround ? 0 : c.PitchRate,
+            Roll: c.RollRate);
+    }
+
+    /// <summary>
+    /// Plan 071b §8–9: one step of the controlled person. On the ground (within the clearance of the
+    /// surface under them and not rising), walk in the body-fixed frame; otherwise fly free in the
+    /// inertial frame. A landing faster than <see cref="EvaMotion.CrashSpeedMetresPerSecond"/> kills them.
+    /// </summary>
+    private void StepEva(double deltaTime)
+    {
+        if (!TryPrimaryPhys(out var phys, out var body) || IsCrashed)
+        {
+            AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
+            return;
+        }
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var input = CurrentEvaInput();
+        var tankIndex = entry.Inventory?.IndexOf(EvaPropellantName) ?? -1;
+        var propellant = tankIndex >= 0 ? entry.Inventory!.Tanks[tankIndex].Amount : 0;
+
+        var ut0 = phys.UniversalTime;
+        var ut1 = ut0 + deltaTime;
+        var theta0 = body.RotationAngleAt(ut0);
+        var theta1 = body.RotationAngleAt(ut1);
+        var posBf = BodyFixedFrame.FromInertial(phys.Position, theta0);
+        var up = posBf.Normalized;
+        var velBf = BodyFixedFrame.FromInertial(phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta0);
+        var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * EffectiveAttitude).Normalized;
+
+        var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
+        var grounded = ContactProbe(body).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
+        var height = grounded ? Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) : double.MaxValue;
+        var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && input.Up <= 0
+                       && Vec3.Dot(velBf, up) <= 0.5;
+        LastEvaClearanceMetres = grounded ? height : null;
+
+        Vec3 position, velocity;
+        Quat attitude;
+        if (onGround)
+        {
+            if (!_evaOnGround)
+            {
+                var closing = -Vec3.Dot(velBf, hit.Normal.Normalized);
+                if (closing > EvaMotion.CrashSpeedMetresPerSecond)
+                {
+                    _lastImpact = (UniversalTime, closing, Array.Empty<ImpactDestroyedEntry>(), "landed too hard");
+                    IsCrashed = true;
+                    IsLanded = false;
+                    _evaOnGround = false;
+                    AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
+                    return;
+                }
+            }
+            var gravity = up * -(body.Mu / posBf.SqrMagnitude);
+            var g = EvaMotion.StepGround(posBf, velBf, attBf, hit.Point, hit.Normal, gravity, input, deltaTime);
+            position = BodyFixedFrame.ToInertial(g.Position, theta1);
+            velocity = BodyFixedFrame.ToInertial(g.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * g.Attitude).Normalized;
+            _evaOnGround = true;
+            IsLanded = true;
+        }
+        else
+        {
+            var density = 0.0;
+            if (_atmospheresByBodyId is { } atmospheres && atmospheres.TryGetValue(body.Id, out var atm))
+                density = atm.SampleAltitude(atm.Altitude(phys.Position.Magnitude)).Density;
+            var air = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            var f = EvaMotion.StepFree(phys.Position, phys.Velocity, EffectiveAttitude, propellant, body.Mu, input, deltaTime, density, air);
+            position = f.Position;
+            velocity = f.Velocity;
+            attitude = f.Attitude;
+            if (tankIndex >= 0 && f.PropellantUsedUnits > 0)
+            {
+                var tanks = entry.Inventory!.Tanks.ToArray();
+                tanks[tankIndex] = tanks[tankIndex] with { Amount = f.PropellantUnits };
+                World.ReplaceInventory(PrimaryVesselIndex, entry.Inventory.WithTanks(tanks));
+                propellant = f.PropellantUnits;
+            }
+            _evaOnGround = false;
+            IsLanded = false;
+        }
+
+        var mass = EvaMotion.MassKg(propellant);
+        var next = new PhysicsState(body.Id, position, velocity, ut1, mass);
+        var state = new AttitudeState(attitude, Vec3.Zero);
+        _flight = FlightSession.FromPhysics(next, _flight?.Policy, entry.Vessel.Name).WithAttitude(state);
+        _attitude = state;
+        _controls = _controls with { Attitude = attitude };
+
+        var skip = MaintainNearbyPhysics(deltaTime);
+        skip.Add(PrimaryVesselIndex);
+        AdvanceRailsWithGround(skip, deltaTime, RailsMaxStep);
+        CommitFlightToWorld();
+    }
+
+    // ── Boarding and flags ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Plan 071b §11: the controlled person climbs into the nearest part with a free seat on another
+    /// craft, within <see cref="BoardingDistanceMetres"/> of its surface and slower relative to it than
+    /// <see cref="BoardingMaxRelativeSpeedMetresPerSecond"/>. Their vessel is removed and control moves
+    /// to the boarded craft. Returns null, or why not.
+    /// </summary>
+    public string? Board()
+    {
+        if (PrimaryKind != VesselKind.Eva)
+            return "not outside";
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
+        var self = World.Vessels[PrimaryVesselIndex];
+        var name = self.Crew?.Values.SelectMany(n => n).FirstOrDefault();
+        if (name is null)
+            return "nobody to board";
+
+        (int Vessel, string Part, double Distance)? best = null;
+        var refused = "no part with a free seat in reach";
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i == PrimaryVesselIndex)
+                continue;
+            var v = World.Vessels[i];
+            if (v.Kind != VesselKind.Craft || v.AssemblyParts is not { Count: > 0 } parts || PositionOf(i, body) is not { } state)
+                continue;
+            if ((state.Position - phys.Position).Magnitude > 200)
+                continue;
+            var attitude = v.Attitude ?? Quat.Identity;
+            var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+            var bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
+            foreach (var part in bodyParts)
+            {
+                var partId = part.PartInstanceId;
+                // The part's own collision sphere; a part without one (no extents) is a 1 m sphere at its origin. [H]
+                var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
+                if (sphere.RadiusMetres <= 0)
+                    sphere = new CollisionSphere(part.LocalPose.Position, 1.0, partId);
+                var capacity = CrewCapacityOf(part.PartName);
+                var aboard = v.Crew is { } crew && crew.TryGetValue(partId, out var names) ? names.Count : 0;
+                if (capacity <= aboard)
+                    continue;
+                var centre = state.Position + attitude.Rotate(sphere.CentreBodyMetres);
+                var gap = (centre - phys.Position).Magnitude - sphere.RadiusMetres - EvaMotion.RadiusMetres;
+                if (gap > BoardingDistanceMetres)
+                    continue;
+                if ((phys.Velocity - state.Velocity).Magnitude > BoardingMaxRelativeSpeedMetresPerSecond)
+                {
+                    refused = "moving too fast relative to the vessel";
+                    continue;
+                }
+                if (best is null || gap < best.Value.Distance)
+                    best = (i, partId, gap);
+            }
+        }
+        if (best is not { } b)
+            return refused;
+
+        var target = World.Vessels[b.Vessel];
+        var seated = target.Crew is { } existing
+            ? existing.ToDictionary(kv => kv.Key, kv => kv.Value)
+            : new Dictionary<string, IReadOnlyList<string>>();
+        seated[b.Part] = (seated.TryGetValue(b.Part, out var already) ? already : Array.Empty<string>()).Append(name).ToList();
+        World.SetCrew(b.Vessel, seated);
+        World.SetCrew(PrimaryVesselIndex, null);
+        World.Roster.SetStatus(name, CrewStatus.Assigned);
+
+        var switched = SwitchControlTo(b.Vessel);
+        if (switched is not null)
+            return switched;
+        // The person's vessel is now the one control just left.
+        for (var i = 1; i < World.Vessels.Count; i++)
+        {
+            if (World.Vessels[i].Kind == VesselKind.Eva && World.Vessels[i].Crew is null
+                && World.Vessels[i].AssemblyParts?.FirstOrDefault().PartName == EvaPartName)
+            {
+                RemoveVesselAt(i);
+                break;
+            }
+        }
+        LastCrewEvent = (UniversalTime, $"{name} boarded");
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 071b §12: plant a flag called <paramref name="flagName"/> where the controlled person stands:
+    /// a one-part vessel held on the ground, never controllable. Ground only. Returns null, or why not.
+    /// </summary>
+    public string? PlantFlag(string flagName)
+    {
+        if (PrimaryKind != VesselKind.Eva || !_evaOnGround)
+            return "only while standing outside";
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
+        var planter = World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).FirstOrDefault();
+        var theta = body.RotationAngleAt(phys.UniversalTime);
+        var attitude = EffectiveAttitude;
+        // At the person's feet, one step in front of them.
+        var up = phys.Position.Normalized;
+        var facing = attitude.Rotate(Vec3.UnitZ);
+        facing = (facing - up * Vec3.Dot(facing, up)).Normalized;
+        var position = phys.Position + facing * 1.0;
+        var partId = FlagPartName + "_" + World.Vessels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var flagPhys = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod),
+            phys.UniversalTime, FlagMassKg);
+        World.AddVessel(new WorldVessel(
+            RailsFromPhysics(flagPhys, body, flagName),
+            Inventory: new ResourceInventory(FlagMassKg),
+            PartNames: new[] { FlagPartName },
+            Sit: "LANDED",
+            AssemblyParts: new[] { new CraftAssemblyPart(partId, FlagPartName, new Pose(Vec3.Zero, Quat.Identity), FlagMassKg) },
+            Attitude: FacingAttitude(up, facing),
+            OnRails: true,
+            Kind: VesselKind.Flag,
+            FlagPlanter: planter));
+        World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
+        LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
+        return null;
+    }
+}

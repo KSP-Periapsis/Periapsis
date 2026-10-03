@@ -65,24 +65,24 @@ the harness (kept for 071c), quicksave/quickload identical.
 ## 071b — EVA physics
 
 ### Block B1 — control switching
-- [ ] `World.MoveToFront(index)`; session switch that reorders, remaps or clears every stored vessel index
+- [x] `World.MoveToFront(index)`; session switch that reorders, remaps or clears every stored vessel index
       in one place, and rebuilds `_flight` as the staging block does. Only within the bubble.
-- [ ] Tests: state vectors unchanged by a switch; switch to a decoupled stage and back.
+- [x] Tests: state vectors unchanged by a switch; switch to a decoupled stage and back.
 
 ### Block B2 — `EvaMotion` (pure sim)
-- [ ] Ground mode: gravity, hold at clearance = sphere radius, tangent-plane walk, turn, slope slide limit,
+- [x] Ground mode: gravity, hold at clearance = sphere radius, tangent-plane walk, turn, slope slide limit,
       landing-speed death threshold.
-- [ ] Space mode: body-frame translation thrust burning `EVA Propellant`, rate-limited rotation, point drag in
+- [x] Space mode: body-frame translation thrust burning `EVA Propellant`, rate-limited rotation, point drag in
       atmosphere.
-- [ ] Tests from plan Verification → `EvaMotion` (assert against F/m·t, declared rate, gravity).
+- [x] Tests from plan Verification → `EvaMotion` (assert against F/m·t, declared rate, gravity).
 
 ### Block B3 — EVA, boarding, flag operations
-- [ ] EVA out: seat → new Eva vessel beside the source part, source velocity, propellant full; switch to it.
-- [ ] Bubble / rails / held behaviour per plan §10 (reuse 067 paths; Eva sphere collides).
-- [ ] Board: nearest part with free capacity within distance and relative speed limits; remove Eva vessel;
+- [x] EVA out: seat → new Eva vessel beside the source part, source velocity, propellant full; switch to it.
+- [x] Bubble / rails / held behaviour per plan §10 (reuse 067 paths; Eva sphere collides).
+- [x] Board: nearest part with free capacity within distance and relative speed limits; remove Eva vessel;
       switch to the boarded vessel.
-- [ ] Flag: ground mode only; new Flag vessel held body-fixed, name + planter saved; not switchable.
-- [ ] Tests from plan Verification → Boarding and flag persistence.
+- [x] Flag: ground mode only; new Flag vessel held body-fixed, name + planter saved; not switchable.
+- [x] Tests from plan Verification → Boarding and flag persistence.
 
 **Gate 071b:** suite green; plugin sync; harness-only Editor checks (EVA, walk, board) via temporary
 `RunCommand` calls if 071c harness entries are not yet in.

@@ -866,9 +866,18 @@ namespace Periapsis.UnityIntegration
         /// Try to load a clone from the registry.  Returns null if the part name is
         /// empty, unknown, or previously failed.
         /// </summary>
+        /// <summary>Part names whose install model must not be used (plan 071 §16).</summary>
+        internal static bool IsCrewOrFlagPart(string partName) =>
+            partName.StartsWith(Periapsis.Sim.Presentation.DemoFreePlaySession.EvaPartName, System.StringComparison.Ordinal)
+            || string.Equals(partName, Periapsis.Sim.Presentation.DemoFreePlaySession.FlagPartName, System.StringComparison.Ordinal);
+
         private GameObject TryLoadPartClone(string partName, PartRegistry registry)
         {
             if (string.IsNullOrEmpty(partName))
+                return null;
+            // Plan 071: a person outside and a flag are never drawn with the install's models (the look
+            // is the original's); they get project-authored figures instead.
+            if (IsCrewOrFlagPart(partName))
                 return null;
             if (_failedParts.Contains(partName))
                 return null;

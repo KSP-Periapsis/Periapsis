@@ -417,7 +417,8 @@ public sealed class World
                 ManoeuvreSelectedIndex: snap.ManoeuvreSelectedIndex,
                 Throttle: snap.Throttle,
                 Crew: snap.PartCrew,
-                Kind: snap.Kind));
+                Kind: snap.Kind,
+                FlagPlanter: snap.FlagPlanter));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -599,6 +600,21 @@ public sealed class World
     /// when the removed vessel was the last one (clears vessels, UT stays). Does not touch
     /// ephemeris or other bookkeeping — intended for session teardown, not physics transitions.
     /// </summary>
+    /// <summary>
+    /// Plan 071b: make vessel <paramref name="index"/> the first entry, keeping the order of the rest
+    /// (entries before it shift up by one). The session's primary is always entry 0, so this is how
+    /// control moves to another vessel. Returns the new index of every old index via <paramref name="remap"/>.
+    /// </summary>
+    public void MoveToFront(int index, out Func<int, int> remap)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels.RemoveAt(index);
+        _vessels.Insert(0, entry);
+        remap = i => i == index ? 0 : i < index ? i + 1 : i;
+    }
+
     public void RemoveVessel(int vesselIndex)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
@@ -1817,6 +1833,9 @@ public sealed class World
             kids.Add(new ConfigPair("type", "EVA"));
         else if (entry.Kind == VesselKind.Flag)
             kids.Add(new ConfigPair("type", "Flag"));
+        // Plan 071b: who planted a flag (ours; no stock key is read for it).
+        if (!string.IsNullOrEmpty(entry.FlagPlanter))
+            kids.Add(new ConfigPair("PERIAPSIS_FLAG_PLANTER", entry.FlagPlanter!));
 
         if (!string.IsNullOrEmpty(entry.Sit))
             kids.Add(new ConfigPair("sit", entry.Sit));
@@ -2262,7 +2281,8 @@ public readonly record struct WorldVessel(
     double? Throttle = null,
     Vec3? LandedBodyFixed = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Crew = null,
-    VesselKind Kind = VesselKind.Craft);
+    VesselKind Kind = VesselKind.Craft,
+    string? FlagPlanter = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

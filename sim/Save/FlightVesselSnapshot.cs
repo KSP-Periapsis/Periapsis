@@ -33,7 +33,8 @@ public sealed class FlightVesselSnapshot
         HashSet<string>? activatedPartIds = null,
         double? throttle = null,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? partCrew = null,
-        VesselKind kind = VesselKind.Craft)
+        VesselKind kind = VesselKind.Craft,
+        string? flagPlanter = null)
     {
         Name = name;
         Sit = sit;
@@ -52,7 +53,11 @@ public sealed class FlightVesselSnapshot
         Throttle = throttle;
         PartCrew = partCrew;
         Kind = kind;
+        FlagPlanter = flagPlanter;
     }
+
+    /// <summary>Plan 071b: who planted a flag vessel, or null.</summary>
+    public string? FlagPlanter { get; }
 
     public string? Name { get; }
 

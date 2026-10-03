@@ -705,6 +705,112 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        private static Periapsis.Sim.Presentation.DemoFreePlaySession CurrentSession()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return host != null ? host.Session : null;
+        }
+
+        /// <summary>
+        /// Plan 071: send the controlled craft's <paramref name="crewIndex"/>-th occupant (seat order, all
+        /// parts) outside, or the one called <paramref name="crewName"/>. Returns "ok" or why not.
+        /// </summary>
+        public static string Eva(int crewIndex = 0, string crewName = null)
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            var names = session.PrimaryCrew.Values.SelectMany(n => n).ToList();
+            var name = crewName ?? (crewIndex >= 0 && crewIndex < names.Count ? names[crewIndex] : null);
+            if (name == null)
+                return $"no occupant {crewIndex} (aboard: {names.Count})";
+            return session.GoEva(name) ?? "ok: " + name + " is outside";
+        }
+
+        /// <summary>
+        /// Plan 071: hold an EVA input for <paramref name="durationSteps"/> sim steps (walk: forward;
+        /// jetpack: forward/right/up in the person's frame; turn about up). Read on the next steps.
+        /// </summary>
+        public static string SetEvaInput(double forward, double right = 0, double up = 0, int durationSteps = 50, double turn = 0)
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            session.SetEvaInputOverride(new Sim.Physics.EvaInput(Forward: forward, Turn: turn, Right: right, Up: up), durationSteps);
+            return "ok";
+        }
+
+        /// <summary>
+        /// Plan 071: walk (or, off the ground, jetpack) with <paramref name="forward"/>/<paramref name="up"/>
+        /// held for <paramref name="seconds"/>, stepping synchronously, and report the body-fixed displacement,
+        /// its component along local up, the speed change and the propellant used.
+        /// </summary>
+        public static string MeasureEva(double forward, double seconds, double up = 0, double right = 0, double dt = 0.02)
+        {
+            var session = CurrentSession();
+            if (session == null || !session.TryPrimaryPhys(out var a, out var body))
+                return "no session / no primary";
+            var tank = session.World.Vessels[0].Inventory?.IndexOf(Periapsis.Sim.Presentation.DemoFreePlaySession.EvaPropellantName) ?? -1;
+            var p0 = tank >= 0 ? session.World.Vessels[0].Inventory.Tanks[tank].Amount : 0;
+            var start = Sim.Frames.BodyFixedFrame.FromInertial(a.Position, body.RotationAngleAt(a.UniversalTime));
+            var v0 = a.Velocity;
+            var steps = (int)System.Math.Round(seconds / dt);
+            session.SetEvaInputOverride(new Sim.Physics.EvaInput(Forward: forward, Right: right, Up: up), steps);
+            for (var i = 0; i < steps; i++)
+                session.Step(dt);
+            session.TryPrimaryPhys(out var b, out _);
+            var end = Sim.Frames.BodyFixedFrame.FromInertial(b.Position, body.RotationAngleAt(b.UniversalTime));
+            var d = end - start;
+            var radialUp = start.Normalized;
+            var p1 = tank >= 0 ? session.World.Vessels[0].Inventory.Tanks[tank].Amount : 0;
+            return $"moved {d.Magnitude:F3} m in {seconds:F2} s ({d.Magnitude / seconds:F3} m/s), of which {Sim.Math.Vec3.Dot(d, radialUp):F3} m along up; " +
+                   $"inertial speed change {(b.Velocity - v0).Magnitude:F3} m/s; propellant {p0:F4} -> {p1:F4}; " + DescribeEva();
+        }
+
+        /// <summary>Plan 071: the controlled person climbs into the nearest free seat in reach. "ok" or why not.</summary>
+        public static string Board()
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.Board() ?? "ok";
+        }
+
+        /// <summary>Plan 071: plant a flag where the controlled person stands. "ok" or why not.</summary>
+        public static string PlantFlag(string name = "Harness flag")
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.PlantFlag(name) ?? "ok";
+        }
+
+        /// <summary>Plan 071: take control of vessel <paramref name="vesselIndex"/> (inside the physics bubble). "ok" or why not.</summary>
+        public static string SwitchTo(int vesselIndex)
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.SwitchControlTo(vesselIndex) ?? "ok";
+        }
+
+        /// <summary>
+        /// Plan 071: the controlled person's state: kind, on the ground or not, height above the contact
+        /// radius, ground speed, propellant, and the radial direction of gravity against local up (an
+        /// independent frame check: the angle must be 180 degrees).
+        /// </summary>
+        public static string DescribeEva()
+        {
+            var session = CurrentSession();
+            if (session == null || !session.TryPrimaryPhys(out var phys, out var body))
+                return "no session / no primary";
+            session.TryGetPrimaryContactRadius(out var contact);
+            var vRel = phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            var entry = session.World.Vessels[0];
+            var tank = entry.Inventory != null ? entry.Inventory.IndexOf(Periapsis.Sim.Presentation.DemoFreePlaySession.EvaPropellantName) : -1;
+            var propellant = tank >= 0 ? entry.Inventory.Tanks[tank].Amount : 0;
+            var gravity = phys.Position * (-body.Mu / System.Math.Pow(phys.Position.Magnitude, 3));
+            var gravityVsUp = AngleDeg(gravity, phys.Position.Normalized);
+            var clearance = session.LastEvaClearanceMetres is double c ? c.ToString("F3") : "-";
+            return $"kind {session.PrimaryKind}, on ground {Yes(session.EvaOnGround)}, landed {Yes(session.IsLanded)}, crashed {Yes(session.IsCrashed)}; " +
+                   $"clearance above the surface under them {clearance} m; ground speed {vRel.Magnitude:F3} m/s; " +
+                   $"propellant {propellant:F4} units; mass {phys.Mass:F1} kg; gravity vs local up {gravityVsUp:F2} deg; vessels {session.VesselCount}";
+        }
+
         // ── Plan 070: re-entry heating ───────────────────────────────────────────────────────
 
         /// <summary>

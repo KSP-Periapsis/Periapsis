@@ -1,6 +1,6 @@
 # 071-crew-and-eva.md — Crew, extravehicular activity, boarding and flags
 
-**Status:** 071a DONE (2026-10-04, outcome at the end); 071b, 071c in progress. Split into three sub-plans, delivered in order, each with
+**Status:** 071a and 071b DONE (2026-10-04, outcomes at the end); 071c in progress. Split into three sub-plans, delivered in order, each with
 its own acceptance gate: **071a crew model**, **071b EVA physics**, **071c presentation and controls**. One
 branch per sub-plan (`071a-crew-model`, `071b-eva-physics`, `071c-eva-presentation`).
 
@@ -245,3 +245,36 @@ pilot, and two of its writer tests read `state` from the `ROSTER` node instead o
 | Quicksave / quickload | `DescribeCrew` identical; `quicksave.sfs` carries three `crew =` lines and the `ROSTER` node |
 | Next launch from the same game (pod + shield) | the two crew the save had aboard the previous craft are released; one pilot seated |
 | Drop the crewed pod at 40.8 m/s | pod and shield destroyed; occupant `Lost`; impact report "crew lost: …" |
+
+## Outcome — 071b EVA physics (2026-10-04)
+
+Suites: sim **1470/1470**. Plugins synced; Editor compiles clean.
+
+**Built.** `World.MoveToFront(index, out remap)`; session `SwitchControlTo` (bubble only, flags refused): the
+outgoing primary is committed and either held where it stood (`LandedBodyFixed`) or handed to the bubble
+(`_unpacked`); every per-index reference is remapped in one place (`RemapVesselIndices`), per-primary caches
+reset, the launch site's pad deck kept. `EvaMotion` (pure): ground mode in the body-fixed frame (held at the
+0.35 m radius above the surface point, tangent-plane walk at 2 m/s, turn 2 rad/s, slide above 45 deg, death
+landing above 12 m/s) and free flight in the inertial frame (exact two-body gravity, 400 N jetpack along the
+person's axes burning `EVA Propellant` at 0.02 units/s per axis, 5 units carried, point drag) — all [H] except
+the propellant density [C]. `GoEva`: out of the seat (roster `Eva`), a one-part `kerbalEVA` vessel beside the
+part's collision sphere, away from the vessel axis, with the vessel's velocity; control moves to it. `StepEva`
+in `Step` for an EVA primary (ground probe = the craft's `ContactProbe`: terrain + pad deck). `Board`: the
+nearest part with a free seat within 2 m of its sphere and under 2.5 m/s relative (a part without a sphere is
+1 m at its origin); seats the person, switches control, removes their vessel. `PlantFlag`: a one-part `flag`
+vessel held one step ahead of the person, `FlagPlanter` saved (`PERIAPSIS_FLAG_PLANTER`). The renderer never
+loads the install's model for `kerbalEVA*` or `flag` parts (plan §16; placeholder until 071c).
+
+**Tests.** `EvaMotionTests` (7): free fall = ½gt² within 1 %; jetpack Δv = F/m·t within 0.5 % and propellant =
+rate × t; thrust stops when empty; thrust along the person's own axes; walk = speed × time at constant height;
+turn rate about the normal; slide downhill. `EvaSessionTests` (6): `MoveToFront` keeps every state vector and
+the count; launch crew; EVA → ground at 0.35 m → board back (roster Eva → Assigned, vessel count 2 → 1); walk
+10 m in 5 s at constant height, boarding refused far away; flag held, not controllable, survives a save (with
+the EVA vessel's crew); switch to the held pod and back.
+
+**Editor gate (stock pad, test capsule).** EVA out: on the ground, clearance **0.350 m** above the deck, gravity
+vs local up **180.00 deg**; board next to the pod: ok, crew back in the seat; out again and walk 5 s: **10.000 m
+at 2.000 m/s, 0.000 m** along up; board from there: refused ("no part with a free seat in reach"). A reading
+trap recorded: the session's pad "contact radius" includes the craft's aft clearance (0.547 m for the capsule),
+so measured against it the person read 0.197 m "below contact" while standing correctly on the deck;
+`DescribeEva` now reports clearance above the surface actually under them.

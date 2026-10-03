@@ -2453,7 +2453,12 @@ public sealed partial class DemoFreePlaySession
         }
 
         var inPhysics = _flight is { Mode: FlightMode.Physics };
-        if (_controls.Throttle > 0 || inPhysics || IsLanded)
+        if (PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)
+        {
+            // Plan 071b: the controlled person walks or flies on their own model.
+            StepEva(deltaTime);
+        }
+        else if (_controls.Throttle > 0 || inPhysics || IsLanded)
         {
             StepPowered(deltaTime);
         }
