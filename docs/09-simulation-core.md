@@ -1214,6 +1214,49 @@ Shipped comments in `Physics.cfg` define the *shape* of the model the configurat
 Shader-facing outputs `_TemperatureColor` and `_BurnColor` are presentation bindings driven by
 these temperatures (plan §4.2); the sim emits scalars, not colours.
 
+#### 2.7.1 Thermal PART keys — census (2026-10-03, Periapsis plan 070)
+
+**Derived from:** the bytes of the shipped `GameData/**/*.cfg` part files and install-root
+`Physics.cfg` only, by `format-docs/thermalkeycensus.py <install-root>` (PART-anchored: a key counts
+only as a direct pair of a top-level `PART` node, or of a depth-2 child where stated). No loader or
+program text consulted. Effective values follow `01` §2.2: the text after the first `=`, cut at the
+first `//`, trimmed.
+
+Denominator: **565** top-level `PART` nodes in 565 files.
+
+| Key | Where | PART nodes | Values (most common) | Trailing `//` comment |
+|---|---|---|---|---|
+| `maxTemp` | PART pair | **556 / 565** | 2000 ×313, 1200 ×60, 2400 ×49, 2600 ×29, 2500 ×29; 19 distinct | 427, of which **421** have the form `// = N` |
+| `skinMaxTemp` | PART pair | 32 / 565 | 2000 ×9, 800 ×8, 2400 ×5; 8 distinct | 1 |
+| `emissiveConstant` | PART pair | 218 / 565 | 0.8 ×84, 0.95 ×74, 0.87 ×17; 11 distinct | 54 (prose) |
+| `thermalMassModifier` | PART pair | 133 / 565 | 8.0 ×41, 2.0 ×25, 6.0 ×24; 16 distinct | 5 (prose) |
+| `heatConductivity` | PART pair | 78 / 565 | 0.06 ×50, 0.04 ×13, 0.001 ×6, 0.12 ×3 | 64; on 0.06 lines the comment reads "half default" (39) |
+| `skinInternalConductionMult` | PART pair | 77 / 565 | 4.0 ×49, 0.25 ×18, 2000 ×6 | 0 |
+| `heatProduction` | **not** a PART pair (0 / 565) | 58 / 565 inside a `MODULE` child: `ModuleEngines` 33, `ModuleEnginesFX` 25 | 550 ×9, 175 ×6, 150 ×5 | — |
+
+Findings, with labels:
+
+1. **`maxTemp = A // = B` has effective value A** **[C]** under `01` §2.2's comment rule (421 of 556
+   lines carry such a comment; 0 of 556 values fail to parse). What B denotes is not stated in the
+   data and is not used.
+2. **`skinMaxTemp` is never below `maxTemp`** **[C]**: 32 parts carry both, 0 have the skin value
+   lower. A model that keeps one temperature per part and takes the lower of the two limits therefore
+   uses `maxTemp` on every stock part.
+3. **Parts without `maxTemp`: 9 / 565** **[C]** — the flag, the six crew prefabs, and two `PART` nodes
+   named `HECS2_ProbeCore`. A consumer needs a fallback.
+4. **The default conductivity is 0.12** **[P]** — read from the comment "half default" on the 50 lines
+   whose value is 0.06, and consistent with the 3 lines at 0.12; not otherwise stated.
+5. **Meaning of `maxTemp`** — "the part is destroyed above this temperature, in kelvin" — **[P]**
+   (§2.7 item 5 is a config-comment statement; the unit is not written anywhere). Observation queued:
+   `Periapsis/docs/observations/QUEUE.md`, "Part temperature at failure".
+
+`Physics.cfg` thermal scalars (values **[C]**): `machTemperatureScalar = 21`,
+`machTemperatureVelocityExponent = 0.75`, `thermalMaxIntegrationWarp = 100`,
+`analyticLerpRateSkin = 0.003`, `analyticLerpRateInternal = 0.001`,
+`newtonianConvectionFactorBase = 8.14`, `newtonianConvectionFactorTotal = 4`,
+`convectionFactorSplashed = 5000`. How the reference combines them is not documented and is not
+reconstructed; the Periapsis model (plan 070) is a designed engineering model that reads these values.
+
 ### 2.8 Structural dynamics principles
 
 ADR-008 is **provisional**: prefer reduced-coordinate multibody with modelled flex; fall back to

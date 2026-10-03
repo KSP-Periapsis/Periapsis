@@ -399,7 +399,8 @@ Fields are space-separated here, whereas structurally similar numeric lists else
 ## 7. Dynamic key namespaces on `PART`
 
 Most `PART` keys are drawn from a fixed set (`name`, `mass`, `cost`, `maxTemp`, `crashTolerance`,
-`attachRules`, `category`, `title`, `description`, and so on — 22 keys appear on essentially every part).
+`attachRules`, `category`, `title`, `description`, and so on — 22 keys appear on essentially every part;
+the thermal keys and their counts are in `09` §2.7.1).
 But three key families are **prefix-namespaced and open-ended**, where the suffix is data rather than
 vocabulary. A parser keyed to a fixed list of key names will drop these.
 

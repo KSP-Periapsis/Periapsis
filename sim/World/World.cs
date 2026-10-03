@@ -134,6 +134,15 @@ public sealed class World
         _vessels[index] = entry with { ParachuteStates = states };
     }
 
+    /// <summary>Set the part temperatures on a vessel (plan 070 Block 4).</summary>
+    public void SetPartTemperatures(int index, IReadOnlyDictionary<string, double>? temperatures)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { PartTemperatures = temperatures };
+    }
+
     /// <summary>Set the manoeuvre plan on a vessel (plan 051 Block 3).</summary>
     public void SetManoeuvreNodes(int index, IReadOnlyList<Vessel.ManoeuvreNode>? nodes, int selectedIndex)
     {
@@ -347,6 +356,7 @@ public sealed class World
                 OnRails: snap.OnRails,
                 ActivatedPartIds: snap.ActivatedPartIds,
                 ParachuteStates: snap.ParachuteStates,
+                PartTemperatures: snap.PartTemperatures,
                 ManoeuvreNodes: snap.ManoeuvreNodes,
                 ManoeuvreSelectedIndex: snap.ManoeuvreSelectedIndex,
                 Throttle: snap.Throttle));
@@ -1000,9 +1010,48 @@ public sealed class World
             debrisParachuteStates = debrisChuteDict;
         }
 
+        // Partition part temperatures (plan 070 Block 4)
+        var primaryPartTemperatures = (Dictionary<string, double>?)null;
+        var debrisPartTemperatures = new Dictionary<string, double>?[newVessels.Count - 1];
+        if (parent.PartTemperatures is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryTempDict = new Dictionary<string, double>(StringComparer.Ordinal);
+            var debrisTempDict = new Dictionary<string, double>?[newVessels.Count - 1];
+
+            foreach (var (id, temperature) in parent.PartTemperatures)
+            {
+                if (primaryPartIdSet.Contains(id))
+                {
+                    primaryTempDict[id] = temperature;
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                (debrisTempDict[d] ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = temperature;
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryPartTemperatures = primaryTempDict.Count > 0 ? primaryTempDict : null;
+            debrisPartTemperatures = debrisTempDict;
+        }
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
-            ParachuteStates: primaryParachuteStates);
+            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1016,7 +1065,7 @@ public sealed class World
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
-                ParachuteStates: debrisParachuteStates[i - 1]));
+                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1]));
             debrisCount++;
         }
 
@@ -1402,9 +1451,52 @@ public sealed class World
             debrisParachuteStates = debrisChuteDict;
         }
 
+        // Partition part temperatures.
+        var primaryPartTemperatures = (Dictionary<string, double>?)null;
+        var debrisPartTemperatures = new Dictionary<string, double>?[newVessels.Count - 1];
+        if (parent.PartTemperatures is { Count: > 0 })
+        {
+            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => survivingParts[i].PartInstanceId), StringComparer.Ordinal);
+            var primaryTempDict = new Dictionary<string, double>(StringComparer.Ordinal);
+            var debrisTempDict = new Dictionary<string, double>?[newVessels.Count - 1];
+
+            foreach (var (id, temperature) in parent.PartTemperatures)
+            {
+                // Skip temperatures for destroyed parts.
+                if (removeSet.Contains(id))
+                    continue;
+
+                if (primaryPartIdSet.Contains(id))
+                {
+                    primaryTempDict[id] = temperature;
+                }
+                else
+                {
+                    var assigned = false;
+                    for (var d = 0; d < newVessels.Count - 1; d++)
+                    {
+                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => survivingParts[idx].PartInstanceId);
+                        foreach (var pid in debrisPartIds)
+                        {
+                            if (string.Equals(pid, id, StringComparison.Ordinal))
+                            {
+                                (debrisTempDict[d] ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = temperature;
+                                assigned = true;
+                                break;
+                            }
+                        }
+                        if (assigned) break;
+                    }
+                }
+            }
+
+            primaryPartTemperatures = primaryTempDict.Count > 0 ? primaryTempDict : null;
+            debrisPartTemperatures = debrisTempDict;
+        }
+
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
-            ParachuteStates: primaryParachuteStates);
+            ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures);
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -1418,7 +1510,7 @@ public sealed class World
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
-                ParachuteStates: debrisParachuteStates[i - 1]));
+                ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1]));
             debrisCount++;
         }
 
@@ -1501,6 +1593,18 @@ public sealed class World
                 }));
             }
             kids.Add(new ConfigNode("PERIAPSIS_PARACHUTE_STATES", parachuteKids));
+        }
+
+        // Serialize part temperatures (plan 070 Block 4)
+        if (entry.PartTemperatures is { Count: > 0 })
+        {
+            var tempKids = new List<ConfigElement>();
+            foreach (var (partId, temperature) in entry.PartTemperatures)
+            {
+                var tempStr = ConfigWriter.FormatFloat(temperature);
+                tempKids.Add(new ConfigPair("part", $"{partId},{tempStr}"));
+            }
+            kids.Add(new ConfigNode("PERIAPSIS_PART_TEMPERATURES", tempKids));
         }
 
         // Serialize manoeuvre nodes (plan 051 Block 3)
@@ -1872,6 +1976,7 @@ public readonly record struct WorldVessel(
     bool OnRails = true,
     HashSet<string>? ActivatedPartIds = null,
     IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates = null,
+    IReadOnlyDictionary<string, double>? PartTemperatures = null,
     IReadOnlyList<Vessel.ManoeuvreNode>? ManoeuvreNodes = null,
     int ManoeuvreSelectedIndex = -1,
     double? Throttle = null,

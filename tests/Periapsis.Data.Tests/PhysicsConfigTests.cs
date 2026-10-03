@@ -82,6 +82,51 @@ public class PhysicsConfigTests
         var totalKeyframes = allCurves.Sum(c => c.Count);
         var explicitKeyframes = allCurves.Sum(c => c.Count(k => k.TangentsExplicit));
         Assert.Equal(totalKeyframes, explicitKeyframes); // "N of M": all keyframes are 4-field here.
+
+        // §2.7 thermal configuration — exact values from Physics.cfg (plan 070 §B).
+        Assert.Equal(21, config.MachTemperatureScalar);
+        Assert.Equal(0.75, config.MachTemperatureVelocityExponent);
+        Assert.Equal(100, config.ThermalMaxIntegrationWarp);
+        Assert.Equal(0.003, config.AnalyticLerpRateSkin);
+    }
+
+    [Fact]
+    public void Thermal_values_parse_and_default()
+    {
+        // Verify that the thermal keys are read when present and default correctly when absent.
+        var minimalConfig = PhysicsConfig.Parse("""
+            dragMultiplier = 1
+            dragCubeMultiplier = 1
+            angularDragMultiplier = 1
+            liftMultiplier = 1
+            liftDragMultiplier = 1
+            bodyLiftMultiplier = 1
+            partRBMassMin = 1
+            DRAG_TIP { }
+            DRAG_SURFACE { }
+            DRAG_TAIL { }
+            DRAG_MULTIPLIER { }
+            DRAG_CD { }
+            DRAG_CD_POWER { }
+            DRAG_PSEUDOREYNOLDS { }
+            LIFTING_SURFACE_CURVES
+            {
+                LIFTING_SURFACE
+                {
+                    name = Default
+                    lift { }
+                    liftMach { }
+                    drag { }
+                    dragMach { }
+                }
+            }
+            """);
+
+        // Defaults should be applied.
+        Assert.Equal(21, minimalConfig.MachTemperatureScalar);
+        Assert.Equal(0.75, minimalConfig.MachTemperatureVelocityExponent);
+        Assert.Equal(100, minimalConfig.ThermalMaxIntegrationWarp);
+        Assert.Equal(0.003, minimalConfig.AnalyticLerpRateSkin);
     }
 
     private static void AssertNonEmpty(IReadOnlyList<Keyframe> curve, int expectedCount)

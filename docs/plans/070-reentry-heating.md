@@ -1,6 +1,6 @@
 # 070-reentry-heating.md — Parts heat up in atmospheric flight and burn up when they get too hot
 
-**Status:** PLANNED (2026-10-03). Branch `070-reentry-heating` (not yet created). Awaiting approval.
+**Status:** DONE (2026-10-04). Branch `070-reentry-heating`. Outcome below.
 
 ## Goal
 
@@ -273,3 +273,73 @@ Ranked, highest first.
 5. Chute canopy heat limits (`chuteMaxTemp`), closing the 050 known-bugs entry.
 6. Solar and body radiative heating in space; radiators.
 7. Retire the lumped `ThermalModel` in favour of the per-part model in the headless tool.
+
+---
+
+## Outcome (2026-10-04)
+
+Suites: sim **1421/1421** (1373 before; 48 new), data **658/658** (657 before). Editor compiles clean; plugins synced.
+
+### A. Spec step
+`format-docs/09` §2.7.1 (and the implementer copy `docs/09` §2.7.1), tool `format-docs/thermalkeycensus.py`
+(copy in `docs/`). Over **565** PART nodes: `maxTemp` 556 (421 lines carry `// = N`; effective value is the
+text before `//`, `01` §2.2, 0 unparseable), `skinMaxTemp` 32 and **never below** `maxTemp` (0/32),
+`emissiveConstant` 218, `thermalMassModifier` 133, `heatConductivity` 78 (0.06 ×50 commented "half
+default" → default 0.12 [P]), `heatProduction` **0 as a PART pair** — it lives in `ModuleEngines` (33) /
+`ModuleEnginesFX` (25) children. 9 parts lack `maxTemp`. `Physics.cfg` thermal values recorded. Observation
+queued: Q-09-maxTemp. `00-project-plan.md` §3.3 updated.
+
+### Final constants
+
+| Constant | Value | Label |
+|---|---|---|
+| `ConvectiveScale` (h = scale·ρ·v) | **150** | [H], tuned below |
+| `SpecificHeatJoulesPerKilogramKelvin` | 800 | [H] |
+| `ConductionScaleWattsPerKelvin` (× mean conductivity) | 2000 | [H] |
+| `EngineHeatScaleWatts` (× heatProduction × throttle) | 200 | [H]; switch `EngineHeatEnabled` = true |
+| `SpaceAmbientKelvin` | 280 | [H] |
+| `MaxSubstepSeconds` | 0.05 | [H] |
+| Mach band | 2–5 | [H] use of a [C-as-documentation] band |
+| Rails relaxation rate | `analyticLerpRateSkin` = 0.003 /s | [C] value, [H] use |
+
+### Corrections found on the way (each was blocking an acceptance row)
+
+1. **Stock craft had no drag occlusion at all.** `CraftAssembly.ReadAttachLinks` kept the whole tail of a
+   stock `attN` value (`HeatShield1_4294567862_0|-0.405|0`) as the other part's id; 8,540 of the 8,900
+   `attN` values in the reference craft carry such a tail, so no stock link ever matched a part and plan
+   048's occlusion silently never applied to stock craft (it was measured on the Periapsis writer's
+   format, which has no tail). Symptom here: a shield-first capsule showed the pod's and chute's bottom
+   faces as exposed. Fixed (`CraftAssembly.OtherInstanceId`, test `CraftAttachLinkTests`). **This changes
+   drag for every stock-built craft** — covered faces now really are covered.
+2. **Capsules were aerodynamically unstable shield-first.** Drag acted at each part's origin; the shield's
+   origin is ahead of the CoM, so a pod + shield diverged from shield-first to broadside in 8 s (spin
+   0 → 0.36 rad/s, stability assist on). Parts declare `CoPOffset` (69 part files; `HeatShield1` 0, 1.0, 0;
+   `mk1pod_v2` 0, 0.5, 0), which was unread. `DragOcclusion` now records it per instance and
+   `VesselAeroSampler.Sample` applies drag torque there ([P] on the meaning). Test
+   `ShieldFirst_CentreOfPressureOffset_MakesTheDragTorqueRestoring` checks the torque sign against plain
+   mechanics. After: the capsule holds within 8 deg of retrograde all the way down, and a nose-first
+   capsule turns itself shield-first within ~80 s.
+3. `SetPrimaryAttitude` (the tool seam) left stability assist's old hold in place, which swung a
+   re-placed craft back to its old attitude; it now clears the hold.
+
+### Editor acceptance (PeriapsisHarness over MCP; test craft built in the scratchpad from stock part names:
+pod + HeatShield1 (+ chute), pod + FL-T400 + LV-T30)
+
+| Case | Result |
+|---|---|
+| Starter craft (`orbit.craft`, 13 parts), full throttle straight up, auto-staging, to 70 km | **Pass.** Reached 70 km in 118 s; peak ratio **64.2 %** (pod, leading); engines ≤ 16.5 % |
+| Pod + shield, 70 km, 2300 m/s, -3 deg, retrograde | **Pass.** Holds ≤ 8 deg off retrograde; shield hottest **2159 K / 3300 (65 %)**, pod 380 K (32 %); survives |
+| Same, prograde (nose first) | **Pass (comes near).** Pod leads for ~60 s, reaches **1046 K / 1200 (87 %)**, then the capsule rights itself shield-first. At scale 10 (before tuning) the pod overheated and the HUD message read "Mk1 Command Pod overheated" |
+| Pod + tank + engine, engine first, 70 km, 3200 m/s, -10 deg | **Partial.** Engine leads first (exposed 1.21 m², pod 0), then the stack turns broadside at ~30 s; pod overheats at 48 s, engine at 61 s, tank at 72 s — a total loss, each with its message; survivors keep flying between losses. Plan expected the pod to survive (known-bugs entry). Same at 2600 m/s, -5 deg |
+| Hot pod (1150 K) in vacuum orbit, rails ×100 for 600 s | **Pass.** 1150 → 627 K, nothing destroyed |
+| Quicksave mid-flight, quickload | **Pass.** Saved node exact (`mk1pod.v2_100,987.654`, `HeatShield1_102,1543.21`); loaded non-ambient and continued cooling from those values; round trip to 1e-9 K in `FlightSaveThermalTests` |
+| Independent check: hottest part is the geometric leader | **Pass.** Shield-first: only the shield is exposed (1.27 m², pod/chute 0) and it is the hottest part throughout |
+| HUD | Hidden at 33 %, amber "Heat 58 % Mk1 Command Pod 700 K", red at 83 % |
+| Regression: pod under chute from 3 km | **Pass.** Lands, 3/3 parts, not crashed |
+| Performance (33-part Science Jr) | **Pass.** Thermal step **0.159 ms** mean per step (target 0.2); isolated Editor spikes to ~24 ms |
+
+### Deviations from the plan
+- `PartThermal` reads `heatProduction` from the engine module, not the PART (the census showed where it is).
+- The three tuning scales are settable statics (harness `SetThermalScales`) so a sweep needs no recompile;
+  only the harness writes them.
+- `ThermalModel` (lumped, headless) is unchanged apart from a doc pointer to the per-part model.

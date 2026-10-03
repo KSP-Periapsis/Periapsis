@@ -109,6 +109,15 @@ namespace Periapsis.UnityIntegration
                     "impact {0:F1} m/s: {1}",
                     impact.Speed, impact.FormattedMessage));
             }
+            // Plan 070: per-part temperature, limit and exposure, hottest first.
+            var thermal = session.ThermalReadouts;
+            for (var i = 0; i < System.Math.Min(6, thermal.Count); i++)
+            {
+                var r = thermal[i];
+                GUILayout.Label(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "heat {0} {1:F0}/{2:F0} K ({3:P0}) exposed {4:P0}",
+                    r.Title, r.Kelvin, r.LimitKelvin, r.Ratio, r.ExposedFraction));
+            }
             if (!string.IsNullOrEmpty(TerrainPatchLine))
                 GUILayout.Label(TerrainPatchLine);
             AppendControlAuthorityLines(session, frame);

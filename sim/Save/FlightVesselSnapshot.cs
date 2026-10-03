@@ -26,6 +26,7 @@ public sealed class FlightVesselSnapshot
         bool onRails = true,
         IReadOnlyList<CraftAssemblyPart>? assemblyParts = null,
         IReadOnlyDictionary<string, ParachuteState>? parachuteStates = null,
+        IReadOnlyDictionary<string, double>? partTemperatures = null,
         IReadOnlyList<ManoeuvreNode>? manoeuvreNodes = null,
         int manoeuvreSelectedIndex = -1,
         HashSet<string>? activatedPartIds = null,
@@ -41,6 +42,7 @@ public sealed class FlightVesselSnapshot
         OnRails = onRails;
         AssemblyParts = assemblyParts ?? Array.Empty<CraftAssemblyPart>();
         ParachuteStates = parachuteStates;
+        PartTemperatures = partTemperatures;
         ManoeuvreNodes = manoeuvreNodes;
         ManoeuvreSelectedIndex = manoeuvreSelectedIndex;
         ActivatedPartIds = activatedPartIds;
@@ -77,6 +79,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Parachute deployment states by part instance id, or null if not stored.</summary>
     public IReadOnlyDictionary<string, ParachuteState>? ParachuteStates { get; }
+
+    /// <summary>Part temperatures in Kelvin by part instance id, or null if not stored.</summary>
+    public IReadOnlyDictionary<string, double>? PartTemperatures { get; }
 
     /// <summary>Manoeuvre plan nodes, or null if not stored.</summary>
     public IReadOnlyList<ManoeuvreNode>? ManoeuvreNodes { get; }

@@ -667,6 +667,170 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        // ── Plan 070: re-entry heating ───────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Plan 070: put the active craft <paramref name="altitudeMetres"/> above the body's mean radius
+        /// over where it is now, moving east at <paramref name="speedMetresPerSecond"/> relative to the
+        /// surface, descending at <paramref name="flightPathAngleDegrees"/> below the horizon (pass a
+        /// negative angle for a descent, e.g. -3). <paramref name="attitude"/>: "retrograde" (nose
+        /// against the flow, heat shield first for a pod), "prograde" (nose first), anything else keeps
+        /// the current attitude. Temperatures are reset to the ambient there.
+        /// </summary>
+        public static string PlaceOnReentry(double altitudeMetres, double speedMetresPerSecond, double flightPathAngleDegrees,
+            string attitude = "retrograde")
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var phys, out var body) || body.EquatorialRadius is not double radius)
+                return "no session / no primary physics";
+
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var here = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, theta);
+            var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(here);
+            var (up, _, east) = LocalBasis(lat, lon);
+            var gamma = flightPathAngleDegrees * System.Math.PI / 180;
+            var velocityBodyFixed = (east * System.Math.Cos(gamma) + up * System.Math.Sin(gamma)) * speedMetresPerSecond;
+            var positionBodyFixed = up * (radius + altitudeMetres);
+
+            var position = Sim.Frames.BodyFixedFrame.ToInertial(positionBodyFixed, theta);
+            var velocity = Sim.Frames.BodyFixedFrame.ToInertial(velocityBodyFixed, theta)
+                           + Sim.Frames.BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            session.SetPrimaryPhysics(new Sim.Physics.PhysicsState(phys.DominantBodyId, position, velocity, session.UniversalTime, phys.Mass));
+
+            var mode = (attitude ?? "").ToLowerInvariant();
+            if (mode == "retrograde" || mode == "prograde")
+            {
+                var nose = mode == "prograde" ? velocityBodyFixed : velocityBodyFixed * -1;
+                var attitudeBodyFixed = FromTo(Sim.Math.Vec3.UnitZ, nose);
+                session.SetPrimaryAttitude((Sim.Math.Quat.FromAxisAngle(Sim.Math.Vec3.UnitZ, theta) * attitudeBodyFixed).Normalized);
+            }
+
+            foreach (var r in session.ThermalReadouts.ToArray())
+                session.SetPartTemperature(r.InstanceId, Sim.Thermal.PartThermalModel.SpaceAmbientKelvin);
+            return $"placed at {altitudeMetres / 1000:F1} km, {speedMetresPerSecond:F0} m/s, {flightPathAngleDegrees:F1} deg, attitude {mode}";
+        }
+
+        /// <summary>Plan 070 tuning: set the model's three [H] scales (NaN keeps a value) and return all three.</summary>
+        public static string SetThermalScales(double convective = double.NaN, double engineWatts = double.NaN, double conduction = double.NaN)
+        {
+            if (!double.IsNaN(convective)) Sim.Thermal.PartThermalModel.ConvectiveScale = convective;
+            if (!double.IsNaN(engineWatts)) Sim.Thermal.PartThermalModel.EngineHeatScaleWatts = engineWatts;
+            if (!double.IsNaN(conduction)) Sim.Thermal.PartThermalModel.ConductionScaleWattsPerKelvin = conduction;
+            return $"convective {Sim.Thermal.PartThermalModel.ConvectiveScale}, engine {Sim.Thermal.PartThermalModel.EngineHeatScaleWatts} W, " +
+                   $"conduction {Sim.Thermal.PartThermalModel.ConductionScaleWattsPerKelvin} W/K";
+        }
+
+        /// <summary>Plan 070: per-part temperature, limit, ratio and exposure, hottest first, with the step cost.</summary>
+        public static string DescribeThermal()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var sb = new StringBuilder();
+            sb.AppendLine($"hottest ratio {session.HottestThermalRatio:P1}; thermal step {session.LastThermalMilliseconds:F3} ms; " +
+                          $"HUD: {HeatIndicator.Shown ?? "(hidden)"}");
+            foreach (var r in session.ThermalReadouts)
+                sb.AppendLine($"  {r.Title,-32} {r.InstanceId,-28} {r.Kelvin,7:F1} / {r.LimitKelvin,5:F0} K ({r.Ratio:P1}) " +
+                              $"exposed {r.ExposedArea:F2} m2 ({r.ExposedFraction:P0})");
+            if (session.LastOverheat is { } o)
+                sb.AppendLine($"last overheat UT {o.Time:F2}: {o.Message}");
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 070: set one part's temperature (save/load and HUD checks).</summary>
+        public static bool SetPartTemperature(string partInstanceId, double kelvin)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return host != null && host.Session != null && host.Session.SetPartTemperature(partInstanceId, kelvin);
+        }
+
+        /// <summary>
+        /// Plan 070: step the sim synchronously (thermal needs no Unity collider, so this is the real
+        /// path) until <paramref name="maxSeconds"/>, a crash, landing, or the craft is slow and low
+        /// (below <paramref name="stopBelowSpeed"/> m/s and 20 km). Reports each part's peak temperature
+        /// and ratio, every overheat event with altitude and speed, the peak deceleration and the
+        /// thermal step cost.
+        /// </summary>
+        public static string ReentryRun(double maxSeconds = 600, double dt = 0.02, double stopBelowSpeed = 400, double warp = 1.0,
+            double traceEverySeconds = 10, double untilAltitudeMetres = 0, bool autoStage = false)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var start, out var body))
+                return "no session / no primary physics";
+
+            var peaks = new System.Collections.Generic.Dictionary<string, (string Title, double Kelvin, double Ratio, double Limit)>();
+            var events = new StringBuilder();
+            var lastOverheat = session.LastOverheat is { } o0 ? o0.Time : double.NaN;
+            double peakG = 0, peakMs = 0, sumMs = 0, peakHottest = 0;
+            var steps = 0;
+            var reason = "time up";
+            var radius = body.EquatorialRadius ?? 0;
+            var previousSpeed = double.NaN;
+            var sinceStage = 0;
+            for (; steps < (int)(maxSeconds / dt); steps++)
+            {
+                // Ascent helper: stage when nothing has burned for a second (burnout or not yet lit).
+                if (autoStage && ++sinceStage > (int)(1.0 / dt) && session.BurningEnginePartIds.Count == 0)
+                {
+                    RequestStage();
+                    sinceStage = 0;
+                    events.AppendLine($"  t={steps * dt * warp:F1} s stage");
+                }
+                session.Step(dt, warp);
+                if (!session.TryPrimaryPhys(out var p, out _))
+                {
+                    reason = "no primary";
+                    break;
+                }
+                var vRel = p.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(p.Position, body.RotationPeriod);
+                var speed = vRel.Magnitude;
+                var altitude = p.Position.Magnitude - radius;
+                if (!double.IsNaN(previousSpeed))
+                    peakG = System.Math.Max(peakG, (previousSpeed - speed) / (dt * warp) / 9.81);
+                previousSpeed = speed;
+                peakMs = System.Math.Max(peakMs, session.LastThermalMilliseconds);
+                sumMs += session.LastThermalMilliseconds;
+                peakHottest = System.Math.Max(peakHottest, session.HottestThermalRatio);
+                foreach (var r in session.ThermalReadouts)
+                    if (!peaks.TryGetValue(r.InstanceId, out var pk) || r.Kelvin > pk.Kelvin)
+                        peaks[r.InstanceId] = (r.Title, r.Kelvin, r.Ratio, r.LimitKelvin);
+                if (steps % (int)System.Math.Max(1, traceEverySeconds / (dt * warp)) == 0)
+                {
+                    var nose = session.EffectiveAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+                    var aoa = speed > 0 ? AngleDeg(nose, vRel * -1) : 0;
+                    var hot = session.ThermalReadouts.Count > 0 ? session.ThermalReadouts[0] : default;
+                    events.AppendLine($"  t={steps * dt * warp:F0} s alt {altitude / 1000:F1} km speed {speed:F0} m/s nose-vs-retrograde {aoa:F0} deg; " +
+                                      $"hottest {hot.Title} {hot.Kelvin:F0} K exposed {hot.ExposedArea:F2} m2; " +
+                                      $"spin {session.AngularVelocity.Magnitude:F3} rad/s, SAS {(session.StabilityAssistEnabled ? "on" : "off")}");
+                }
+                if (session.LastOverheat is { } o && !(o.Time == lastOverheat))
+                {
+                    lastOverheat = o.Time;
+                    events.AppendLine($"  t={steps * dt * warp:F1} s alt {altitude / 1000:F1} km speed {speed:F0} m/s: {o.Message}");
+                }
+                if (session.IsCrashed) { reason = "crashed"; break; }
+                if (untilAltitudeMetres > 0)
+                {
+                    // Ascent mode: run until the craft climbs past the altitude.
+                    if (altitude >= untilAltitudeMetres) { reason = $"reached {altitude / 1000:F1} km"; break; }
+                    continue;
+                }
+                if (session.IsLanded) { reason = "landed"; break; }
+                if (speed < stopBelowSpeed && altitude < 20000) { reason = $"slowed below {stopBelowSpeed:F0} m/s at {altitude / 1000:F1} km"; break; }
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"{reason} after {steps * dt * warp:F1} s; peak hottest ratio {peakHottest:P1}; peak deceleration {peakG:F1} g; " +
+                          $"thermal step {sumMs / System.Math.Max(steps, 1):F3} ms mean / {peakMs:F3} peak; parts now {PrimaryPartCount(session)}");
+            foreach (var kv in peaks.OrderByDescending(k => k.Value.Ratio))
+                sb.AppendLine($"  peak {kv.Value.Title,-32} {kv.Key,-28} {kv.Value.Kelvin,7:F1} / {kv.Value.Limit,5:F0} K ({kv.Value.Ratio:P1})");
+            sb.Append(events.Length > 0 ? events.ToString() : "  no overheat\n");
+            return sb.ToString();
+        }
+
         // ── Plan 069: driving on site surfaces (live loop) ──────────────────────────────────────
 
         private static RunwayDriveRecorder _runwayDrive;

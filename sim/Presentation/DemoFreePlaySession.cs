@@ -2425,6 +2425,8 @@ public sealed partial class DemoFreePlaySession
 
         if (railsOnly)
         {
+            // Plan 070 §F: on rails temperatures relax toward ambient and nothing is destroyed.
+            RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
             if (IsLanded)
             {
                 HoldOnSurface(deltaTime);
@@ -2447,6 +2449,7 @@ public sealed partial class DemoFreePlaySession
             // owns it, it has to be advanced here too or an unthrottled craft would be frozen.
             AdvanceAttitudeOnly(deltaTime);
             AdvanceRailsCheckingContact(deltaTime);
+            RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
         }
     
         // A node the vessel coasted past is a missed burn window, not a cancelled plan:
@@ -3917,6 +3920,12 @@ public sealed partial class DemoFreePlaySession
         }
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
+
+        // Plan 070: heat after the surface hold, so an impact this step resolves first and the
+        // thermal step runs on the survivors; one overheat batch per step.
+        StepThermal(deltaTime, atmosphere, body);
+        if (_lastOverheat is { } overheat && overheat.Time == UniversalTime)
+            CommitFlightToWorld();
     }
 
     /// <summary>
@@ -5035,6 +5044,9 @@ public sealed partial class DemoFreePlaySession
         _attitude = state;
         _controls = _controls with { Attitude = state.Orientation };
         _flight = _flight?.WithAttitude(state);
+        // The hold stability assist kept belongs to the old attitude; left in place it turns the
+        // craft straight back (plan 070: a capsule placed retrograde was swung 87 degrees off in 10 s).
+        _holdAttitude = null;
         ResetContactState();
     }
 

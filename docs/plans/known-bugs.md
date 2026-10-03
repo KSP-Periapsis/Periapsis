@@ -23,6 +23,16 @@ and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). 
 `GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
 have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
 
+### Re-entry: an unshielded stack tumbles broadside and burns whole — [measured 2026-10-04, plan 070]
+
+Pod + FL-T400 + LV-T30, engine first: at 3200 m/s, -10 deg and at 2600 m/s, -5 deg the stack holds
+engine-first for 15-40 s, then turns broadside (89 deg off retrograde, stability assist on), and the pod,
+whose limit is lowest (1200 K), overheats first, then the engine, then the tank: a total loss in both
+cases (070 Outcome). Plan 070 expected the engine/tank to go and the pod to survive. The overheat path
+itself works (one batch per step, survivors keep flying between losses); the gap is aerodynamic — no
+part of this stack is a heat shield, and nothing holds it engine-first. Revisit with ablation (070
+Future 1) and once the atmosphere profile above is settled.
+
 ### A VAB craft launched on the runway spawns on its side and falls over — [verified 2026-10-03, plan 069]
 
 `LaunchStock("Prospector", "runway")` and `LaunchStock("Lander", "runway")`: on the first readout the
@@ -241,6 +251,10 @@ Scope (moved to plan 054 when 053 became mass units):
 `chuteMaxTemp`, `machHeatMultBase` and the other heat keys are not read. A chute opened at any speed
 survives.
 
+**Plan 070 update:** the chute *part* now heats like any other part, against its own `maxTemp`
+(`parachuteSingle`: 2500 K), and can overheat and be destroyed. The canopy-specific keys are still unread,
+so a deployed canopy has no separate limit; this entry stays open for that (070 Future 5).
+
 ### Space-centre buildings and ground have no collision — [verified], expected for 036d
 
 `docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
@@ -298,6 +312,11 @@ tonight ("not a big deal right now"); deferred.
 This is expected until skeletal animation is implemented.
 
 ### Atmospheric density profile is too fat at altitude — [blocked]
+
+**Plan 070 consequence:** re-entry heating starts at the top of the atmosphere. A capsule placed at 70 km
+and 2300 m/s decelerates 0.5 g in its first 10 s, where the real profile would give almost nothing, and
+the convective scale was tuned against this profile (070 Outcome). When the profile is fixed, 070's
+`ConvectiveScale` must be re-tuned with the same harness runs.
 
 `sim/Aero/StockAtmosphere.cs:65` — `TopDensityFraction = 1.0 / 1000.0`. The code comment is candid
 that this is *"a design choice, not a decoded stock value"*. Scale height is derived from it as

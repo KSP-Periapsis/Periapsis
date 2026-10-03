@@ -1,0 +1,293 @@
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Aero;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Thermal;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>One part's temperature for the HUD, overlay and harness (plan 070 §G).</summary>
+/// <param name="ExposedFraction">Windward face area over total face area: how much of the part meets the flow.</param>
+public readonly record struct PartThermalReadout(
+    string InstanceId,
+    string Title,
+    double Kelvin,
+    double LimitKelvin,
+    double ExposedFraction,
+    double ExposedArea)
+{
+    /// <summary>Temperature as a fraction of the limit.</summary>
+    public double Ratio => LimitKelvin > 0 ? Kelvin / LimitKelvin : 0;
+}
+
+/// <summary>Plan 070: per-part heating of the active vessel, overheat destruction and on-rails relaxation.</summary>
+public sealed partial class DemoFreePlaySession
+{
+    private readonly Dictionary<string, PartThermalKeys> _thermalKeysByPartName = new(StringComparer.Ordinal);
+    private IReadOnlyList<PartThermalReadout> _thermalReadouts = Array.Empty<PartThermalReadout>();
+    private (double Time, IReadOnlyList<string> PartIds, string Message)? _lastOverheat;
+
+    /// <summary>Per-part temperatures of the active vessel after the last step, hottest (by ratio) first.</summary>
+    public IReadOnlyList<PartThermalReadout> ThermalReadouts => _thermalReadouts;
+
+    /// <summary>The hottest part's temperature over its limit, 0 with no readout.</summary>
+    public double HottestThermalRatio => _thermalReadouts.Count > 0 ? _thermalReadouts[0].Ratio : 0;
+
+    /// <summary>The last overheat that destroyed parts: when, which, and the HUD text ("X overheated").</summary>
+    public (double Time, IReadOnlyList<string> PartIds, string Message)? LastOverheat => _lastOverheat;
+
+    /// <summary>Wall time of the last thermal step, ms (plan 070 performance row).</summary>
+    public double LastThermalMilliseconds { get; private set; }
+
+    /// <summary>The thermal keys of a part (plan 070 §B), cached by part name; fallbacks without a catalogue entry.</summary>
+    private PartThermalKeys ThermalKeys(string partName)
+    {
+        if (_thermalKeysByPartName.TryGetValue(partName, out var keys))
+            return keys;
+        PartDefinition? def = null;
+        _partCatalogueByName?.TryGetValue(partName, out def);
+        keys = PartThermal.Read(def!);
+        _thermalKeysByPartName[partName] = keys;
+        return keys;
+    }
+
+    /// <summary>
+    /// Test and harness seam: set one part's temperature on the active vessel. Returns false when no
+    /// such part exists.
+    /// </summary>
+    public bool SetPartTemperature(string partInstanceId, double kelvin)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return false;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { } parts || !parts.Any(p => p.PartInstanceId == partInstanceId))
+            return false;
+        var map = entry.PartTemperatures is { } existing
+            ? new Dictionary<string, double>(existing, StringComparer.Ordinal)
+            : new Dictionary<string, double>(StringComparer.Ordinal);
+        map[partInstanceId] = kelvin;
+        World.SetPartTemperatures(PrimaryVesselIndex, map);
+        RefreshThermalReadouts(map, null);
+        return true;
+    }
+
+    /// <summary>
+    /// Ambient temperature at the vessel: the atmosphere's where it has one, else the designed space
+    /// value (<see cref="PartThermalModel.SpaceAmbientKelvin"/>).
+    /// </summary>
+    private static double AmbientKelvin(AtmosphereSource? atmosphere, PhysicsState phys, out double density, out double altitude)
+    {
+        density = 0;
+        altitude = 0;
+        if (atmosphere is not { } atm)
+            return PartThermalModel.SpaceAmbientKelvin;
+        altitude = atm.Altitude(phys.Position.Magnitude);
+        var sample = atm.SampleAltitude(altitude);
+        density = sample.Density;
+        return sample.Temperature is double t && t > 0 && density > 0 ? t : PartThermalModel.SpaceAmbientKelvin;
+    }
+
+    /// <summary>
+    /// Plan 070 §C/§E: one thermal step for the active vessel after its physics step. Exposure comes
+    /// from the drag cubes and occlusion the aero uses, in the same body frame; temperatures live on
+    /// the <see cref="World"/> vessel (so staging, part loss and saves carry them). Parts above their
+    /// limit are destroyed in one batch.
+    /// </summary>
+    private void StepThermal(double deltaTime, AtmosphereSource? atmosphere, BodyRecord body)
+    {
+        if (deltaTime <= 0 || IsCrashed || World.Vessels.Count <= PrimaryVesselIndex || !TryPrimaryPhys(out var phys, out _))
+            return;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } parts)
+            return;
+
+        if (_physicsConfig is { } cfg && _currentWarpRate > cfg.ThermalMaxIntegrationWarp)
+        {
+            RelaxThermalOnRails(deltaTime, atmosphere);
+            return;
+        }
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        // The flow, in the frame the atmosphere co-rotates with (plan 021a).
+        var ambient = AmbientKelvin(atmosphere, phys, out var density, out var altitude);
+        var vAtm = phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+        var speed = vAtm.Magnitude;
+        var flow = ThermalFlow.Vacuum(ambient);
+        if (atmosphere is { } atm && density > 0 && speed > 0)
+        {
+            var mach = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
+            var scalar = _physicsConfig?.MachTemperatureScalar ?? 21.0;
+            var exponent = _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75;
+            flow = new ThermalFlow(ambient,
+                PartThermalModel.RecoveryTemperature(ambient, speed, mach, scalar, exponent),
+                PartThermalModel.ConvectiveCoefficient(density, speed));
+        }
+
+        // Exposure: the same cubes, occlusion and body frame VesselAeroSampler.Sample is fed (StepPowered).
+        IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> exposure =
+            new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        if (_dragCubesByPartName is not null)
+        {
+            var bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
+            var occlusion = ReferenceEquals(_dragOcclusionParts, parts) ? _dragOcclusion
+                : _partCatalogueByName is not null
+                    ? DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
+                        VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
+                    : null;
+            var velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
+            exposure = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
+                dragOcclusion: occlusion);
+        }
+
+        var stored = entry.PartTemperatures;
+        var inputs = new PartThermalInput[parts.Count];
+        var temps = new double[parts.Count];
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var p = parts[i];
+            index[p.PartInstanceId] = i;
+            var keys = ThermalKeys(p.PartName);
+            var (exposed, total) = exposure.TryGetValue(p.PartInstanceId, out var e) ? e : (0.0, FallbackRadiatingArea);
+            var heat = _burningEnginePartIds.Contains(p.PartInstanceId)
+                ? PartThermalModel.EngineHeat(keys.HeatProduction, _controls.Throttle)
+                : 0;
+            inputs[i] = new PartThermalInput(p.PartInstanceId,
+                PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
+                keys.LimitKelvin, keys.Emissivity, exposed, total > 0 ? total : FallbackRadiatingArea, heat);
+            temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
+        }
+
+        // Conduction along the assembly tree: each part to its parent.
+        var links = new List<ThermalLink>(parts.Count);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].ParentInstanceId is { } parent && index.TryGetValue(parent, out var j) && j != i)
+                links.Add(new ThermalLink(i, j, PartThermalModel.Conductance(
+                    ThermalKeys(parts[i].PartName).Conductivity, ThermalKeys(parts[j].PartName).Conductivity)));
+        }
+
+        var (next, overheated) = PartThermalModel.Step(inputs, temps, links, flow, deltaTime);
+        var map = new Dictionary<string, double>(parts.Count, StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            map[parts[i].PartInstanceId] = next[i];
+        World.SetPartTemperatures(PrimaryVesselIndex, map);
+        RefreshThermalReadouts(map, exposure);
+        LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        if (overheated.Count > 0)
+            ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
+    }
+
+    /// <summary>Radiating area for a part with no drag cube, m^2. [H]</summary>
+    private const double FallbackRadiatingArea = 1.0;
+
+    /// <summary>Mass for a part with no mass in the assembly, kg. [H]</summary>
+    private const double FallbackPartMassKg = 100.0;
+
+    /// <summary>
+    /// Plan 070 §E: destroy overheated parts through the plan 062 removal path. The message is
+    /// formatted first, while the parts can still be named. Every part gone is a total loss.
+    /// </summary>
+    private void ApplyOverheat(IReadOnlyList<string> ids, BodyRecord body)
+    {
+        var message = FormatOverheatMessage(ids);
+        var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
+        if (parts is null || ids.Count >= parts.Count)
+        {
+            _lastOverheat = (UniversalTime, ids, message);
+            IsCrashed = true;
+            IsLanded = false;
+            return;
+        }
+
+        World.RemoveParts(PrimaryVesselIndex, ids, BuildDryMassByInstanceId());
+        if (_flight is { Mode: FlightMode.Physics } fs)
+        {
+            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
+            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
+            _flight = FlightSession.FromPhysics(PhysicsState.FromRails(newVessel, body.Mu, mass), fs.Policy, fs.Name)
+                .WithAttitude(fs.Attitude ?? _attitude);
+        }
+        RecomputeThrusterFromActivated();
+        _groundClearanceMetres = null;
+        _lastOverheat = (UniversalTime, ids, message);
+    }
+
+    /// <summary>"Mk1 Pod overheated", "2 × Tank, Engine overheated": the impact message's names and truncation.</summary>
+    public string FormatOverheatMessage(IReadOnlyList<string> partInstanceIds, int maxParts = 3)
+    {
+        var entries = partInstanceIds.Select(id => new ImpactDestroyedEntry(id, 0, 0)).ToList();
+        return FormatImpactMessage(entries, maxParts) + " overheated";
+    }
+
+    /// <summary>
+    /// Plan 070 §F: on rails (and above the integration warp cap) temperatures relax analytically
+    /// toward ambient and nothing is destroyed; a part above its limit is held just below it.
+    /// </summary>
+    private void RelaxThermalOnRails(double deltaTime, AtmosphereSource? atmosphere)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.PartTemperatures is not { Count: > 0 } stored || entry.AssemblyParts is not { } parts)
+            return;
+        var ambient = TryPrimaryPhys(out var phys, out _)
+            ? AmbientKelvin(atmosphere, phys, out _, out _)
+            : PartThermalModel.SpaceAmbientKelvin;
+        var rate = _physicsConfig?.AnalyticLerpRateSkin ?? 0.003;
+        var map = new Dictionary<string, double>(stored.Count, StringComparer.Ordinal);
+        foreach (var p in parts)
+        {
+            if (stored.TryGetValue(p.PartInstanceId, out var t))
+                map[p.PartInstanceId] = PartThermalModel.RelaxOnRails(t, ambient, deltaTime, rate, ThermalKeys(p.PartName).LimitKelvin);
+        }
+        World.SetPartTemperatures(PrimaryVesselIndex, map);
+        RefreshThermalReadouts(map, null);
+    }
+
+    /// <summary>The atmosphere of the primary's dominant body, or null.</summary>
+    private AtmosphereSource? PrimaryAtmosphere() =>
+        TryPrimaryPhys(out var phys, out _) && _atmospheresByBodyId is { Count: > 0 }
+        && _atmospheresByBodyId.TryGetValue(phys.DominantBodyId, out var atm)
+            ? atm
+            : null;
+
+    private void RefreshThermalReadouts(IReadOnlyDictionary<string, double> map,
+        IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)>? exposure)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts)
+        {
+            _thermalReadouts = Array.Empty<PartThermalReadout>();
+            return;
+        }
+        var previous = _thermalReadouts.ToDictionary(r => r.InstanceId, StringComparer.Ordinal);
+        var list = new List<PartThermalReadout>(parts.Count);
+        foreach (var p in parts)
+        {
+            if (!map.TryGetValue(p.PartInstanceId, out var t))
+                continue;
+            double fraction = 0, exposedArea = 0;
+            if (exposure is not null && exposure.TryGetValue(p.PartInstanceId, out var e))
+            {
+                exposedArea = e.ExposedArea;
+                fraction = e.TotalArea > 0 ? e.ExposedArea / e.TotalArea : 0;
+            }
+            else if (previous.TryGetValue(p.PartInstanceId, out var old))
+            {
+                exposedArea = old.ExposedArea;
+                fraction = old.ExposedFraction;
+            }
+            var title = p.PartName;
+            if (_partCatalogueByName is not null && _partCatalogueByName.TryGetValue(p.PartName, out var def))
+                title = PartNameResolver.ResolveDisplayName(def, Localization);
+            list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea));
+        }
+        list.Sort((a, b) => b.Ratio.CompareTo(a.Ratio));
+        _thermalReadouts = list;
+    }
+}

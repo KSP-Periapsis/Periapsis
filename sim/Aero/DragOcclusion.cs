@@ -19,11 +19,16 @@ namespace Periapsis.Sim.Aero;
 /// in <see cref="VesselAeroSampler"/> before the label lookup. Allows dynamic cube selection based on
 /// deployment state (e.g., parachutes during opening phases).
 /// </param>
+/// <param name="CentreOfPressureOffsets">
+/// Part instance id → the part's <c>CoPOffset</c> in its own axes (plan 070). The sampler applies
+/// that part's drag there instead of at the part origin. Parts without the key are absent.
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
     IReadOnlyDictionary<string, string> CubeLabels,
     IReadOnlyCollection<string>? DisabledLiftingSurfaces = null,
-    IReadOnlyDictionary<string, DragCube>? CubeOverrides = null);
+    IReadOnlyDictionary<string, DragCube>? CubeOverrides = null,
+    IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -200,7 +205,17 @@ public static class DragOcclusion
             }
         }
 
-        return new VesselDragOcclusion(reductions, labels, disabled);
+        // Centre-of-pressure offsets (plan 070): where each part's drag acts, in its own axes.
+        var centresOfPressure = new Dictionary<string, Vec3>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            if (partDefinitionsByName.TryGetValue(part.PartName, out var def)
+                && ReadCentreOfPressureOffset(def) is { } offset)
+                centresOfPressure[part.PartInstanceId] = offset;
+        }
+
+        return new VesselDragOcclusion(reductions, labels, disabled,
+            CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {
@@ -264,5 +279,31 @@ public static class DragOcclusion
             reductions[partInstanceId] = arr;
         }
         arr[faceIdx] += amount;
+    }
+
+    /// <summary>
+    /// A part's <c>CoPOffset = x, y, z</c> (plan 070), in the part's own axes (the frame its drag cube
+    /// and attach nodes use, +Y the stack axis); null when absent, unparseable or zero. On 69 part
+    /// files of the reference install; the heat shields put it toward the craft they protect
+    /// (<c>HeatShield1</c>: 0, 1.0, 0), which is what makes a capsule fly shield first. Meaning
+    /// "where this part's drag acts" is [P] — the key name, and the stability it produces.
+    /// </summary>
+    public static Vec3? ReadCentreOfPressureOffset(PartDefinition definition)
+    {
+        var values = definition.SourceNode.GetValues("CoPOffset");
+        if (values.Count == 0)
+            return null;
+        var fields = values[0].Split(',');
+        if (fields.Length != 3)
+            return null;
+        var v = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            if (!double.TryParse(fields[i].Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v[i]))
+                return null;
+        }
+        var offset = new Vec3(v[0], v[1], v[2]);
+        return offset.SqrMagnitude > 0 ? offset : null;
     }
 }

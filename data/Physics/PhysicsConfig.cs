@@ -81,7 +81,11 @@ public sealed class PhysicsConfig
         IReadOnlyList<Keyframe> dragCd,
         IReadOnlyList<Keyframe> dragCdPower,
         IReadOnlyList<Keyframe> dragPseudoReynolds,
-        IReadOnlyDictionary<string, LiftingSurfaceCurveSet> liftingSurfaceCurves)
+        IReadOnlyDictionary<string, LiftingSurfaceCurveSet> liftingSurfaceCurves,
+        double machTemperatureScalar,
+        double machTemperatureVelocityExponent,
+        double thermalMaxIntegrationWarp,
+        double analyticLerpRateSkin)
     {
         DragMultiplier = dragMultiplier;
         DragCubeMultiplier = dragCubeMultiplier;
@@ -98,6 +102,10 @@ public sealed class PhysicsConfig
         DragCdPower = dragCdPower ?? throw new ArgumentNullException(nameof(dragCdPower));
         DragPseudoReynolds = dragPseudoReynolds ?? throw new ArgumentNullException(nameof(dragPseudoReynolds));
         LiftingSurfaceCurves = liftingSurfaceCurves ?? throw new ArgumentNullException(nameof(liftingSurfaceCurves));
+        MachTemperatureScalar = machTemperatureScalar;
+        MachTemperatureVelocityExponent = machTemperatureVelocityExponent;
+        ThermalMaxIntegrationWarp = thermalMaxIntegrationWarp;
+        AnalyticLerpRateSkin = analyticLerpRateSkin;
     }
 
     // --- §1.4.1 aerodynamic force scalars ---------------------------------------------------
@@ -152,6 +160,28 @@ public sealed class PhysicsConfig
     /// <c>SpeedBrake</c> in the reference install).</summary>
     public IReadOnlyDictionary<string, LiftingSurfaceCurveSet> LiftingSurfaceCurves { get; }
 
+    // --- §2.7 thermal configuration -----------------------------------------------------------
+
+    /// <summary>Scalar coefficient for shock-temperature calculation. The effective recovery
+    /// temperature at high speed is <c>machTemperatureScalar · v^machTemperatureVelocityExponent</c>
+    /// (plan 070 §C). Labelled [C] — read from <c>Physics.cfg</c>.</summary>
+    public double MachTemperatureScalar { get; }
+
+    /// <summary>Exponent for shock-temperature calculation. The effective recovery
+    /// temperature at high speed is <c>machTemperatureScalar · v^machTemperatureVelocityExponent</c>
+    /// (plan 070 §C). Labelled [C] — read from <c>Physics.cfg</c>.</summary>
+    public double MachTemperatureVelocityExponent { get; }
+
+    /// <summary>Maximum integration step size in seconds for thermal calculations. Above this step
+    /// size, the thermal step is substepped or analytic relaxation is used for accuracy (plan 070 §C/F).
+    /// Labelled [C] — read from <c>Physics.cfg</c>.</summary>
+    public double ThermalMaxIntegrationWarp { get; }
+
+    /// <summary>Relaxation rate for radiative cooling in vacuum (rails warp mode). A part's temperature
+    /// exponentially approaches the ambient temperature with this rate constant (plan 070 §F).
+    /// Labelled [C] — read from <c>Physics.cfg</c> as <c>analyticLerpRateSkin</c>.</summary>
+    public double AnalyticLerpRateSkin { get; }
+
     /// <summary>Parse a raw <c>Physics.cfg</c> text via <see cref="ConfigParser"/>.</summary>
     public static PhysicsConfig Parse(string configText)
     {
@@ -202,6 +232,11 @@ public sealed class PhysicsConfig
 
         var liftingSurfaceCurves = ParseLiftingSurfaceCurves(RequireNode(file, LiftingSurfaceCurvesNode));
 
+        var machTemperatureScalar = ReadDouble(file, "machTemperatureScalar", 21.0);
+        var machTemperatureVelocityExponent = ReadDouble(file, "machTemperatureVelocityExponent", 0.75);
+        var thermalMaxIntegrationWarp = ReadDouble(file, "thermalMaxIntegrationWarp", 100.0);
+        var analyticLerpRateSkin = ReadDouble(file, "analyticLerpRateSkin", 0.003);
+
         return new PhysicsConfig(
             dragMultiplier,
             dragCubeMultiplier,
@@ -217,7 +252,11 @@ public sealed class PhysicsConfig
             dragCd,
             dragCdPower,
             dragPseudoReynolds,
-            liftingSurfaceCurves);
+            liftingSurfaceCurves,
+            machTemperatureScalar,
+            machTemperatureVelocityExponent,
+            thermalMaxIntegrationWarp,
+            analyticLerpRateSkin);
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)
@@ -272,5 +311,17 @@ public sealed class PhysicsConfig
         if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
             throw new InvalidOperationException($"Physics.cfg key '{key}' is not a number: '{raw}'.");
         return value;
+    }
+
+    /// <summary>Read an optional double key from the file, returning the default if absent or unparseable.</summary>
+    private static double ReadDouble(ConfigFile file, string key, double defaultValue)
+    {
+        var values = file.Pairs.Where(p => p.Key == key).ToList();
+        if (values.Count == 0)
+            return defaultValue;
+        var raw = values[0].Value;
+        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            return value;
+        return defaultValue;
     }
 }

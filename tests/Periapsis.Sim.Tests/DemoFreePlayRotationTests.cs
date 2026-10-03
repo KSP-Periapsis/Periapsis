@@ -85,7 +85,11 @@ public sealed class DemoFreePlayRotationTests
             dragCd: flat,
             dragCdPower: flat,
             dragPseudoReynolds: flat,
-            liftingSurfaceCurves: new Dictionary<string, LiftingSurfaceCurveSet>());
+            liftingSurfaceCurves: new Dictionary<string, LiftingSurfaceCurveSet>(),
+            machTemperatureScalar: 21.0,
+            machTemperatureVelocityExponent: 0.75,
+            thermalMaxIntegrationWarp: 100.0,
+            analyticLerpRateSkin: 0.003);
     }
 
     private static DemoFreePlaySession CreateSession(

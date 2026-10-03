@@ -342,8 +342,9 @@ public sealed class CraftAssembly
                 if (comma <= 0 || comma >= raw.Length - 1)
                     continue;
                 var node = raw.Substring(0, comma).Trim();
-                var other = raw.Substring(comma + 1).Trim();
-                if (node.Length == 0 || other.Length == 0 || string.Equals(other, "Null", StringComparison.Ordinal))
+                var other = OtherInstanceId(raw.Substring(comma + 1).Trim());
+                if (node.Length == 0 || other.Length == 0 || string.Equals(other, "Null", StringComparison.Ordinal)
+                    || other.StartsWith("Null_", StringComparison.Ordinal))
                     continue;
                 (links ??= new List<CraftAttachLink>()).Add(
                     new CraftAttachLink(ToDefinitionNodeKey(node, surface), other, surface));
@@ -353,6 +354,24 @@ public sealed class CraftAssembly
         Add(craftPart.GetValues("srfN"), surface: true);
         return links;
     }
+
+    /// <summary>
+    /// The other part's instance id from the text after the comma of an <c>attN</c>/<c>srfN</c> value.
+    /// Stock craft append the node geometry: <c>HeatShield1_4294567862_0|-0.405|0</c>, or
+    /// <c>LiquidEngineKE-1_4293172702_-1.77|-1.3|1.77</c> — 8,540 of the 8,900 <c>attN</c> values in the
+    /// reference install's craft carry a <c>|</c>. The id is the part name and the first all-digit
+    /// <c>_</c>-separated token after it (craft part names carry no <c>_</c>; they write <c>.</c>).
+    /// Plan 070 found this: the whole tail was being kept as the id, so no stock craft link matched
+    /// a part and plan 048's occlusion never applied to stock craft.
+    /// </summary>
+    public static string OtherInstanceId(string text)
+    {
+        var match = OtherIdPattern.Match(text);
+        return match.Success ? match.Groups[1].Value : text;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex OtherIdPattern =
+        new(@"^(.+?_\d+)(?:_|\||$)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Map a craft-file node id to the part-definition key it names: <c>srfAttach</c> (and any

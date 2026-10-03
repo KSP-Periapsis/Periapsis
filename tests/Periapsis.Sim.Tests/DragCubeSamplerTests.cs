@@ -51,7 +51,11 @@ public class DragCubeSamplerTests
             dragCd: C((0.05, 0.0025), (0.4, 0.15), (0.9, 0.89), (1, 1)),
             dragCdPower: C((0, 1), (0.85, 1.25), (1.1, 2.5), (5, 3)),
             dragPseudoReynolds: C((0, 4), (0.1, 1.2), (1, 1), (10000, 0.95)),
-            liftingSurfaceCurves: lifting);
+            liftingSurfaceCurves: lifting,
+            machTemperatureScalar: 21.0,
+            machTemperatureVelocityExponent: 0.75,
+            thermalMaxIntegrationWarp: 100.0,
+            analyticLerpRateSkin: 0.003);
     }
 
     /// <summary>

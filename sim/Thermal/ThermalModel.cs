@@ -15,6 +15,8 @@ namespace Periapsis.Sim.Thermal;
 /// <c>A_ref</c> defaults to the aero reference area when provided, else radiating area.
 /// Default <c>k_conv = 1e-4</c> SI design constant (kg⁻¹·m⁻¹) for tests — not stock-claimed.
 /// Overheat does not destroy the vessel; only sets sticky <see cref="ThermalState.IsFailed"/>.
+/// <para>This is the per-vessel lumped model the headless tool uses. The interactive session heats
+/// each part with <see cref="PartThermalModel"/> (plan 070), which is the one that destroys parts.</para>
 /// </remarks>
 public static class ThermalModel
 {

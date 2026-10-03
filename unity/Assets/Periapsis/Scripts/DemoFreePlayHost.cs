@@ -90,6 +90,7 @@ namespace Periapsis.UnityIntegration
         private VesselCollisionProbe _collisionProbe;
         private double _lastImpactShownTime;
         private double _lastDebrisLossShownTime = double.NegativeInfinity;
+        private double _lastOverheatShownTime = double.NegativeInfinity;
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -976,6 +977,18 @@ namespace Periapsis.UnityIntegration
                 FlightMessage.Show(msg);
             }
 
+            // Plan 070: overheated parts, said once per batch; and the heat line for the hottest part.
+            if (Session.LastOverheat is { } overheat && overheat.Time > _lastOverheatShownTime)
+            {
+                _lastOverheatShownTime = overheat.Time;
+                FlightMessage.Show(overheat.Message);
+            }
+            var thermal = Session.ThermalReadouts;
+            if (thermal.Count > 0 && !Session.IsCrashed)
+                HeatIndicator.Set(thermal[0].Title, thermal[0].Kelvin, thermal[0].Ratio);
+            else
+                HeatIndicator.Hide();
+
             // Plan 067: debris destroyed by the ground, said once per loss.
             if (Session.LastDebrisLoss is { } loss && loss.Time > _lastDebrisLossShownTime)
             {
@@ -991,10 +1004,12 @@ namespace Periapsis.UnityIntegration
                 if (destroyed && !wreckRenderer.HidePrimaryWreck)
                 {
                     // Replaces the impact line shown above this frame, so both are kept.
-                    var cause = Session.LastImpact is { } crash
-                        ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "Impact {0:F1} m/s. ", crash.Speed)
-                        : "";
+                    var cause = Session.LastOverheat is { } burnt && (Session.LastImpact is not { } hit || burnt.Time >= hit.Time)
+                        ? burnt.Message + ". "
+                        : Session.LastImpact is { } crash
+                            ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                "Impact {0:F1} m/s. ", crash.Speed)
+                            : "";
                     FlightMessage.Show(cause +
                         "Vessel destroyed. Esc: revert to launch or return to the space centre");
                 }

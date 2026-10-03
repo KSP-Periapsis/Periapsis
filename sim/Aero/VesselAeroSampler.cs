@@ -186,6 +186,76 @@ public static class VesselAeroSampler
     /// <paramref name="dragCubeLabel"/>. When null or when a part has no entry, no occlusion is
     /// applied and the label falls back through <see cref="DragCubeLabelChoice"/>.
     /// </param>
+    /// <summary>
+    /// Per-part flow exposure for heating (plan 070 §C): for each part with a drag cube, the windward
+    /// face area (each face's area after occlusion, weighted by the cosine of its normal with the flow,
+    /// windward faces only) and the total face area (all six faces, no occlusion: the radiating area).
+    /// Uses exactly the cube choice, occlusion and part-to-vessel frame <see cref="Sample"/> uses, so the
+    /// part that leads into the flow for drag is the part that heats. Keyed by part instance id; parts
+    /// without a cube are absent. <paramref name="velocityRelativeToAtmosphere"/> is in the same frame
+    /// as <paramref name="orientation"/> maps the parts into (pass <see cref="Quat.Identity"/> and a
+    /// body-frame velocity, as <c>PoweredPhysics</c> does for <see cref="Sample"/>).
+    /// </summary>
+    public static IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> SampleExposure(
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        IReadOnlyList<CraftAssemblyPart> comRelativeParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        string dragCubeLabel = DefaultDragCubeLabel,
+        VesselDragOcclusion? dragOcclusion = null)
+    {
+        Guard.ThrowIfNull(comRelativeParts);
+        Guard.ThrowIfNull(dragCubesByPartName);
+        var result = new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        var hasFlow = velocityRelativeToAtmosphere.SqrMagnitude > 0;
+        foreach (var part in comRelativeParts)
+        {
+            if (ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion) is not { } cube)
+                continue;
+            double[]? reductions = null;
+            dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
+            var vHat = hasFlow
+                ? Craft.CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(
+                    (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
+                : Vec3.Zero;
+            double exposed = 0, total = 0;
+            for (var i = 0; i < 6; i++)
+            {
+                var area = cube.Faces[i].Area;
+                total += System.Math.Max(area, 0);
+                if (reductions is not null && i < reductions.Length)
+                    area -= reductions[i];
+                var cos = Vec3.Dot(DragCubeSampler.FaceNormals[i], vHat);
+                if (area > 0 && cos > 0)
+                    exposed += area * cos;
+            }
+            result[part.PartInstanceId] = (exposed, total);
+        }
+        return result;
+    }
+
+    /// <summary>The cube <see cref="Sample"/> uses for a part: override, then chosen label, then the label fallback.</summary>
+    private static DragCube? ResolveCube(CraftAssemblyPart part, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        string dragCubeLabel, VesselDragOcclusion? dragOcclusion)
+    {
+        if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
+            return null;
+        DragCube? cube = null;
+        if (dragOcclusion?.CubeOverrides is not null
+            && dragOcclusion.CubeOverrides.TryGetValue(part.PartInstanceId, out var overrideCube))
+            cube = overrideCube;
+        if (cube is null && dragOcclusion is not null
+            && dragOcclusion.CubeLabels.TryGetValue(part.PartInstanceId, out var chosenLabel))
+            partCubes.ByLabel.TryGetValue(chosenLabel, out cube);
+        if (cube is null && !partCubes.ByLabel.TryGetValue(dragCubeLabel, out cube))
+        {
+            var fallbackLabel = DragCubeLabelChoice.ChooseLabel(partCubes, dragCubeLabel);
+            if (fallbackLabel is not null)
+                partCubes.ByLabel.TryGetValue(fallbackLabel, out cube);
+        }
+        return cube;
+    }
+
     public static VesselAeroResult Sample(
         Quat orientation,
         Vec3 velocityRelativeToAtmosphere,
@@ -221,23 +291,9 @@ public static class VesselAeroSampler
         foreach (var part in comRelativeParts)
         {
             bool hadDragCube = false;
-            if (dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
             {
-                // Try override cube first (plan 050); then label lookup (plan 048).
-                DragCube? cube = null;
-                if (dragOcclusion?.CubeOverrides is not null
-                    && dragOcclusion.CubeOverrides.TryGetValue(part.PartInstanceId, out var overrideCube))
-                    cube = overrideCube;
-                if (cube is null && dragOcclusion is not null
-                    && dragOcclusion.CubeLabels.TryGetValue(part.PartInstanceId, out var chosenLabel))
-                    partCubes.ByLabel.TryGetValue(chosenLabel, out cube);
-                if (cube is null && !partCubes.ByLabel.TryGetValue(dragCubeLabel, out cube))
-                {
-                    var fallbackLabel = DragCubeLabelChoice.ChooseLabel(partCubes, dragCubeLabel);
-                    if (fallbackLabel is not null)
-                        partCubes.ByLabel.TryGetValue(fallbackLabel, out cube);
-                }
-
+                // Override cube first (plan 050); then label lookup (plan 048).
+                var cube = ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion);
                 if (cube is not null)
                 {
                     hadDragCube = true;
@@ -270,9 +326,14 @@ public static class VesselAeroSampler
 
                     dragForce += forceVesselFrame;
                     netForce += forceVesselFrame;
-                    // Lever arm is the part's already CoM-relative position (Block 1's rebase); no further
-                    // subtraction needed.
-                    var partTorque = Vec3.Cross(part.LocalPose.Position, forceVesselFrame) + torqueVesselFrame;
+                    // Lever arm is the part's already CoM-relative position (Block 1's rebase), moved to
+                    // the part's centre of pressure when it declares one (plan 070: CoPOffset, in the
+                    // part's own axes, through the same body basis and part rotation as the cube).
+                    var leverArm = part.LocalPose.Position;
+                    if (dragOcclusion?.CentreOfPressureOffsets is { } cops
+                        && cops.TryGetValue(part.PartInstanceId, out var cop))
+                        leverArm += partToVessel.Rotate(bodyBasis.Rotate(cop));
+                    var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
                     dragTorque += partTorque;
                     netTorque += partTorque;
                 }

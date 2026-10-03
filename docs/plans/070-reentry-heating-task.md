@@ -29,73 +29,73 @@ Read `docs/plans/070-reentry-heating.md` first for the full architectural contex
 - Workshop: `../format-docs/04-specification-standard.md`, `09-simulation-core.md` §2.7.
 
 ### Block 1 — spec step (workshop, `../format-docs/`)
-- [ ] PART-anchored census of `maxTemp`, `skinMaxTemp`, `emissiveConstant`, `thermalMassModifier`,
+- [x] PART-anchored census of `maxTemp`, `skinMaxTemp`, `emissiveConstant`, `thermalMassModifier`,
       `heatConductivity`, `heatProduction`, `skinInternalConductionMult`: files with key / PART files, value
       distribution, count of lines with a trailing `// = N` comment. Tool takes the corpus path as an argument.
-- [ ] State the effective value of `maxTemp = A // = B` lines per the config spec's comment rule.
-- [ ] Spec text in `01` (PART key set) and `09` (PART pairs table, §2.7), with the 04 header and labels;
+- [x] State the effective value of `maxTemp = A // = B` lines per the config spec's comment rule.
+- [x] Spec text in `01` (PART key set) and `09` (PART pairs table, §2.7), with the 04 header and labels;
       `00-project-plan.md` updated with the numbers.
-- [ ] Queue entry in `docs/observations/QUEUE.md` for the meaning of `maxTemp`.
-- [ ] Also read the `Physics.cfg` thermal values listed in the plan (values only).
+- [x] Queue entry in `docs/observations/QUEUE.md` for the meaning of `maxTemp`.
+- [x] Also read the `Physics.cfg` thermal values listed in the plan (values only).
 
 ### Block 2 — thermal key reader (data)
-- [ ] `data/Parts/PartThermal.cs`: per `PartDefinition`, the limit (min of `maxTemp` and `skinMaxTemp` if both),
+- [x] `data/Parts/PartThermal.cs`: per `PartDefinition`, the limit (min of `maxTemp` and `skinMaxTemp` if both),
       emissivity, thermal mass modifier, conductivity, heat production, each with a public fallback constant
       (limit 2000 K, emissivity 0.4, modifiers 1.0 — all [H]).
-- [ ] A reader for the `Physics.cfg` thermal values used (shock scalar, exponent, integration-warp cap, skin lerp
+- [x] A reader for the `Physics.cfg` thermal values used (shock scalar, exponent, integration-warp cap, skin lerp
       rate), with fallbacks equal to the shipped values only if the file is absent in tests.
-- [ ] `PartThermalTests`: key read; missing → fallback; skin limit wins when lower; corpus-backed "N of M parts
+- [x] `PartThermalTests`: key read; missing → fallback; skin limit wins when lower; corpus-backed "N of M parts
       use the limit fallback", skipped without a corpus.
 
 ### Block 3 — per-part model (pure sim)
-- [ ] `sim/Thermal/PartThermalModel.cs` per plan §C: heat capacity, convective heating toward a recovery
+- [x] `sim/Thermal/PartThermalModel.cs` per plan §C: heat capacity, convective heating toward a recovery
       temperature blended to the shock temperature over the mach band, exposed area from drag-cube area ×
       (1 − occlusion), radiative cooling to ambient, conduction over assembly edges, engine heat, semi-implicit
       integration with substeps. Returns new temperatures and the overheated ids.
-- [ ] Designed constants public and labelled [H]; an engine-heat switch.
-- [ ] `ThermalModel.cs`: doc comment only, pointing at the new model.
-- [ ] `PartThermalModelTests`: every Unit case in the plan's Verification (bounded, vacuum cooling vs
+- [x] Designed constants public and labelled [H]; an engine-heat switch.
+- [x] `ThermalModel.cs`: doc comment only, pointing at the new model.
+- [x] `PartThermalModelTests`: every Unit case in the plan's Verification (bounded, vacuum cooling vs
       hand-computed εσAT⁴/C, shielding with reversed flow, conduction conservation, engine heat, limit edge,
       step-size convergence).
 
 ### Block 4 — world state and save
-- [ ] `WorldVessel` gains an optional temperature map by instance id plus a setter, like chute state.
-- [ ] `DecouplerSplit` and `RemoveParts` partition it by ownership; destroyed ids dropped.
-- [ ] `FlightSave`: `PERIAPSIS_PART_TEMPERATURES` write and read; absent node → null map (ambient).
-- [ ] Tests: partition on both operations; save round trip; old save loads.
+- [x] `WorldVessel` gains an optional temperature map by instance id plus a setter, like chute state.
+- [x] `DecouplerSplit` and `RemoveParts` partition it by ownership; destroyed ids dropped.
+- [x] `FlightSave`: `PERIAPSIS_PART_TEMPERATURES` write and read; absent node → null map (ambient).
+- [x] Tests: partition on both operations; save round trip; old save loads.
 
 ### Block 5 — session wiring
-- [ ] `StepPowered`: after aero sampling, build per-part exposure, run the thermal step, store temperatures.
+- [x] `StepPowered`: after aero sampling, build per-part exposure, run the thermal step, store temperatures.
       Impact resolution runs first in a step; thermal then runs on the survivors.
-- [ ] Overheat → a thermal sibling of `ApplyImpactResult`: format message first, `World.RemoveParts` with the
+- [x] Overheat → a thermal sibling of `ApplyImpactResult`: format message first, `World.RemoveParts` with the
       dry-mass lookup, rebuild flight, recompute thruster; total loss uses the existing total-destruction path.
-- [ ] Sibling formatter "<title> overheated" with the same truncation as `FormatImpactMessage`.
-- [ ] Rails warp and warp above `thermalMaxIntegrationWarp`: analytic relaxation toward ambient, no destruction,
+- [x] Sibling formatter "<title> overheated" with the same truncation as `FormatImpactMessage`.
+- [x] Rails warp and warp above `thermalMaxIntegrationWarp`: analytic relaxation toward ambient, no destruction,
       clamp below limit on entering rails.
-- [ ] Public read accessors for the HUD/overlay: per-part temperature, limit, exposure; hottest ratio.
-- [ ] Run `unity/sync-plugins.ps1`.
+- [x] Public read accessors for the HUD/overlay: per-part temperature, limit, exposure; hottest ratio.
+- [x] Run `unity/sync-plugins.ps1`.
 
 ### Block 6 — HUD, overlay, harness (Unity, C# 9)
-- [ ] HUD heat indicator: hidden < 50 %, amber ≥ 50 %, red ≥ 80 % of the hottest part's limit.
-- [ ] `DebugOverlay`: per-part T / limit / exposure, hottest first.
-- [ ] `PeriapsisHarness`: `PlaceOnReentry(altitude, speed, flightPathAngle, attitude)`, `DescribeThermal()`,
+- [x] HUD heat indicator: hidden < 50 %, amber ≥ 50 %, red ≥ 80 % of the hottest part's limit.
+- [x] `DebugOverlay`: per-part T / limit / exposure, hottest first.
+- [x] `PeriapsisHarness`: `PlaceOnReentry(altitude, speed, flightPathAngle, attitude)`, `DescribeThermal()`,
       a run-and-record helper (peak T per part, overheat events, until landed/crashed/time limit),
       `SetPartTemperature(instanceId, kelvin)`.
 
 ### Block 7 — tune and accept (Editor)
-- [ ] Run every In-Editor case in the plan's Verification table through the harness. Tune only the [H]
+- [x] Run every In-Editor case in the plan's Verification table through the harness. Tune only the [H]
       constants. Record final constant values and the measured peaks/ratios in an `## Outcome` section of the plan.
-- [ ] Profile the thermal step on a ~30-part craft; report ms/frame.
-- [ ] Update `docs/plans/known-bugs.md` (chute entry, any deferrals found).
+- [x] Profile the thermal step on a ~30-part craft; report ms/frame.
+- [x] Update `docs/plans/known-bugs.md` (chute entry, any deferrals found).
 
 **Acceptance**
-- [ ] All unit tests pass; existing thermal and 062 tests unchanged and green.
-- [ ] Starter-craft ascent: no overheat, peak ratio < 0.8.
-- [ ] Retrograde pod + shield re-entry survives; prograde nose-first and engine-first steep cases lose the
+- [x] All unit tests pass; existing thermal and 062 tests unchanged and green.
+- [x] Starter-craft ascent: no overheat, peak ratio < 0.8.
+- [x] Retrograde pod + shield re-entry survives; prograde nose-first and engine-first steep cases lose the
       leading part with a HUD message.
-- [ ] Hottest part in a re-entry is the geometrically leading part.
-- [ ] Quickload restores temperatures within 1 K; rails warp cools and destroys nothing.
-- [ ] Every constant labelled; spec step committed to the workshop with denominators.
+- [x] Hottest part in a re-entry is the geometrically leading part.
+- [x] Quickload restores temperatures within 1 K; rails warp cools and destroys nothing.
+- [x] Every constant labelled; spec step committed to the workshop with denominators.
 
 **Seams to review** (see `how-to-implement-a-plan.md`): flow direction frame vs drag-cube face frame; sign of
 `(recovery − T)`; temperature map keyed by the same instance ids as `RemoveParts`; thermal destruction and impact

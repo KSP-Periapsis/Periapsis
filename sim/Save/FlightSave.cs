@@ -109,6 +109,7 @@ public static class FlightSave
         var assemblyParts = ExtractAssemblyParts(vessel);
         var activatedPartIds = ExtractActivatedPartIds(vessel);
         var parachuteStates = ExtractParachuteStates(vessel);
+        var partTemperatures = ExtractPartTemperatures(vessel);
         var manoeuvreData = ExtractManoeuvreNodes(vessel);
         double? throttle = double.TryParse(FirstPair(vessel, "PERIAPSIS_THROTTLE"),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
@@ -116,7 +117,7 @@ public static class FlightSave
 
         snapshot = new FlightVesselSnapshot(
             name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
-            parachuteStates, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle);
+            parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle);
         return true;
     }
 
@@ -377,6 +378,46 @@ public static class FlightSave
                 fraction = f;
 
             result[partId] = new Craft.ParachuteState(phase, fraction);
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract part temperatures from PERIAPSIS_PART_TEMPERATURES node (plan 070 Block 4).</summary>
+    private static IReadOnlyDictionary<string, double>? ExtractPartTemperatures(ConfigNode vessel)
+    {
+        ConfigNode? temperatureNode = null;
+        foreach (var child in vessel.Nodes)
+        {
+            if (string.Equals(child.Name, "PERIAPSIS_PART_TEMPERATURES", StringComparison.Ordinal))
+            {
+                temperatureNode = child;
+                break;
+            }
+        }
+
+        if (temperatureNode is null)
+            return null;
+
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var tempPair in temperatureNode.Pairs)
+        {
+            if (!string.Equals(tempPair.Key, "part", StringComparison.Ordinal))
+                continue;
+
+            var valueParts = tempPair.Value?.Split(',');
+            if (valueParts?.Length != 2)
+                continue;
+
+            var partId = valueParts[0]?.Trim();
+            if (string.IsNullOrWhiteSpace(partId))
+                continue;
+
+            if (!double.TryParse(valueParts[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var temp))
+                continue;
+
+            result[partId] = temp;
         }
 
         return result.Count > 0 ? result : null;
