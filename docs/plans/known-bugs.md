@@ -14,6 +14,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### A large liquid engine is not found in the part catalogue — [measured 2026-10-04, found reviewing plan 072a]
+
+On the stock `GDLV3` craft, `GetPartInfo` for `engineLargeSkipper` falls back to the raw part name and has no
+engine section, while its boosters (`solidBooster1-1`) resolve with title and thrust. Both use the same
+`_partCatalogueByName.TryGetValue(PartName)` lookup that `ActiveEngines` uses for thrust, so the core stage of
+this craft may produce no thrust when staged. Next step: harness-check thrust after staging GDLV3, and look at
+`PartCatalogue.FromDirectory` load errors for this part. Gameplay impact if confirmed.
+
 ### Legs and landing gear are always deployed — [verified], plan 068 §F
 
 Periapsis has no deploy/retract state. Every `ModuleWheelBase` part is a ground-contact element at

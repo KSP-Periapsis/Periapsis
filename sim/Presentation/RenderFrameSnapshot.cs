@@ -53,10 +53,12 @@ public readonly struct RenderPartSnapshot
         double wheelCompressionMetres = 0.0,
         bool engineRunning = false,
         bool hasStackChildBelow = false,
-        Craft.ParachuteState? parachute = null)
+        Craft.ParachuteState? parachute = null,
+        string? partInstanceId = null)
     {
         Parachute = parachute;
         PartName = partName;
+        PartInstanceId = partInstanceId;
         VesselBodyLocalPosition = vesselBodyLocalPosition;
         VesselBodyLocalRotation = vesselBodyLocalRotation;
         WheelSteeringAngleRadians = wheelSteeringAngleRadians;
@@ -75,6 +77,10 @@ public readonly struct RenderPartSnapshot
     public bool HasStackChildBelow { get; }
 
     public string PartName { get; }
+
+    /// <summary>Part instance id (plan 072), or null when unavailable.</summary>
+    public string? PartInstanceId { get; }
+
     public Vec3 VesselBodyLocalPosition { get; }
     public Quat VesselBodyLocalRotation { get; }
 

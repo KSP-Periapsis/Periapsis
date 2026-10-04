@@ -280,7 +280,8 @@ public static class SimPresentationAdapter
                 chute = chuteState;
 
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
-                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute));
+                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute,
+                p.PartInstanceId));
         }
         return render;
     }

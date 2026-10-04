@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Resources;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 072: part info query for the action window. Built on demand — no per-frame cost when
+/// no window is open.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>
+    /// Build a read-only snapshot of one part on any loaded vessel. Returns null when the
+    /// vessel index or part instance id is unknown. Read-only: works on non-controlled vessels too.
+    /// </summary>
+    public PartInfoSnapshot? GetPartInfo(int vesselIndex, string partInstanceId)
+    {
+        if (string.IsNullOrEmpty(partInstanceId))
+            return null;
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return null;
+
+        var entry = World.Vessels[vesselIndex];
+        var asmParts = entry.AssemblyParts;
+        if (asmParts is null || asmParts.Count == 0)
+            return null;
+
+        CraftAssemblyPart? asmPart = null;
+        for (var i = 0; i < asmParts.Count; i++)
+        {
+            if (string.Equals(asmParts[i].PartInstanceId, partInstanceId, StringComparison.Ordinal))
+            {
+                asmPart = asmParts[i];
+                break;
+            }
+        }
+        if (asmPart is null)
+            return null;
+
+        var part = asmPart.Value;
+        var partName = part.PartName ?? string.Empty;
+
+        // Display name: the resolved catalogue title, falling back to the part name.
+        var displayName = partName;
+        // Stock titles are localisation keys; resolve them as the thermal readout does.
+        if (_partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var def))
+            displayName = PartNameResolver.ResolveDisplayName(def, Localization);
+
+        // Tanks owned by this part.
+        var tanks = BuildPartTanks(entry.Inventory, partInstanceId);
+
+        // Temperature.
+        double? tempK = null;
+        double? tempLimitK = null;
+        if (entry.PartTemperatures is { } temps && temps.TryGetValue(partInstanceId, out var t))
+        {
+            tempK = t;
+            var keys = ThermalKeys(partName);
+            tempLimitK = keys.LimitKelvin;
+        }
+
+        // Crew in this part.
+        var crew = BuildPartCrew(entry.Crew, partInstanceId);
+
+        // Engine info.
+        var engine = BuildEngineInfo(part, entry.ActivatedPartIds, vesselIndex == PrimaryVesselIndex);
+
+        // Parachute phase.
+        ParachutePhase? chutePhase = null;
+        if (entry.ParachuteStates is { } chutes && chutes.TryGetValue(partInstanceId, out var ps))
+            chutePhase = ps.Phase;
+
+        // Part-type flags.
+        var isDecoupler = _decouplerPartNames is not null && _decouplerPartNames.Contains(partName);
+        var isDockingPort = DockingMagnet.IsDockingPort(partName);
+        var isDeployablePanel = _solarPanelsByPartName is not null
+            && _solarPanelsByPartName.TryGetValue(partName, out var solar)
+            && solar.IsDeployable;
+        var isLeg = _wheelsByPartName is not null
+            && _wheelsByPartName.TryGetValue(partName, out var wheel)
+            && wheel.Kind == WheelKind.Leg;
+
+        return new PartInfoSnapshot(
+            vesselIndex,
+            partInstanceId,
+            displayName,
+            partName,
+            tanks,
+            tempK,
+            tempLimitK,
+            crew,
+            engine,
+            chutePhase,
+            isDecoupler,
+            isDockingPort,
+            isDeployablePanel,
+            isLeg);
+    }
+
+    private static IReadOnlyList<PartTankInfo> BuildPartTanks(ResourceInventory? inventory, string partInstanceId)
+    {
+        if (inventory is null || inventory.Tanks.Count == 0)
+            return Array.Empty<PartTankInfo>();
+
+        var list = new List<PartTankInfo>();
+        foreach (var tank in inventory.Tanks)
+        {
+            if (string.Equals(tank.OwnerPartInstanceId, partInstanceId, StringComparison.Ordinal))
+                list.Add(new PartTankInfo(tank.Definition.Name, tank.Amount, tank.MaxAmount));
+        }
+        return list;
+    }
+
+    private static IReadOnlyList<string> BuildPartCrew(
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? crew,
+        string partInstanceId)
+    {
+        if (crew is null || crew.Count == 0)
+            return Array.Empty<string>();
+        if (crew.TryGetValue(partInstanceId, out var names))
+            return names.ToArray();
+        return Array.Empty<string>();
+    }
+
+    private PartEngineInfo? BuildEngineInfo(
+        CraftAssemblyPart part,
+        HashSet<string>? activatedPartIds,
+        bool isControlledVessel)
+    {
+        if (_partCatalogueByName is null)
+            return null;
+        if (!_partCatalogueByName.TryGetValue(part.PartName, out var def))
+            return null;
+
+        double maxThrustN = 0;
+        bool isActive = false;
+
+        // Stock engine.
+        if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+        {
+            maxThrustN = stockSpec.MaxThrustNewtons;
+            isActive = activatedPartIds is not null && activatedPartIds.Contains(part.PartInstanceId);
+        }
+        // Demo engine.
+        else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0)
+        {
+            maxThrustN = demoSpec.MassFlowKgPerSec * demoSpec.IspSeconds * SimpleThruster.StandardGravity;
+            isActive = activatedPartIds is not null && activatedPartIds.Contains(part.PartInstanceId);
+        }
+        else
+        {
+            return null;
+        }
+
+        // Current thrust: if active, share of the vessel's total thrust.
+        var currentThrustN = 0.0;
+        // The live thruster belongs to the controlled vessel only; other vessels report 0.
+        if (isActive && isControlledVessel && _thruster is not null)
+        {
+            var totalMaxThrust = 0.0;
+            var entry = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex] : default;
+            var asmParts = entry.AssemblyParts;
+            var activated = entry.ActivatedPartIds;
+            if (asmParts is not null && activated is not null)
+            {
+                foreach (var p in asmParts)
+                {
+                    if (!activated.Contains(p.PartInstanceId))
+                        continue;
+                    if (_partCatalogueByName.TryGetValue(p.PartName, out var pDef))
+                    {
+                        if (DemoEngineModule.TryParseStockEngine(pDef, out var ss) && ss is not null)
+                            totalMaxThrust += ss.MaxThrustNewtons;
+                        else if (DemoEngineModule.TryFindOnPart(pDef, out var ds) && ds.IspSeconds > 0)
+                            totalMaxThrust += ds.MassFlowKgPerSec * ds.IspSeconds * SimpleThruster.StandardGravity;
+                    }
+                }
+            }
+            if (totalMaxThrust > 0)
+                currentThrustN = _thruster.ThrustForceNewtons * (maxThrustN / totalMaxThrust);
+        }
+
+        var isFlamedOut = isActive && isControlledVessel && IsStarved();
+
+        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut);
+    }
+
+    private bool IsStarved()
+    {
+        if (_thruster is null) return false;
+        if (PrimaryInventory is not { } inv) return false;
+
+        if (_partCatalogueByName is not null && World.Vessels.Count > PrimaryVesselIndex)
+        {
+            var entry = World.Vessels[PrimaryVesselIndex];
+            var activated = entry.ActivatedPartIds;
+            var asmParts = entry.AssemblyParts;
+            if (activated is { Count: > 0 } && asmParts is { Count: > 0 })
+            {
+                var groups = ActiveEngines.BuildThrusterGroups(
+                    asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv, _resourceDensities);
+                if (groups.Count > 0)
+                {
+                    foreach (var group in groups)
+                    {
+                        if (inv.HasDrainablePropellant(group.Thruster.PropellantMix, group.FeedTankIndices))
+                            return false;
+                    }
+                    return true;
+                }
+            }
+        }
+
+        return !inv.HasDrainablePropellant(_thruster.PropellantMix);
+    }
+}

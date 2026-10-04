@@ -523,6 +523,27 @@ namespace Periapsis.UnityIntegration
                     clone.transform.SetParent(root, worldPositionStays: false);
                     oldChildren.Add(clone);
 
+                    // Plan 072a: pick marker + box collider on the dedicated pick layer.
+                    var partInstanceId = vessel.Parts != null && p < vessel.Parts.Count
+                        ? vessel.Parts[p].PartInstanceId : null;
+                    if (!string.IsNullOrEmpty(partInstanceId))
+                    {
+                        var marker = clone.GetComponent<PartPickMarker>();
+                        if (marker == null)
+                            marker = clone.AddComponent<PartPickMarker>();
+                        marker.VesselIndex = i;
+                        marker.PartInstanceId = partInstanceId;
+                        clone.layer = PartPickMarker.PickLayer;
+
+                        // Box collider from render bounds (cheap, not a mesh collider).
+                        var collider = clone.GetComponent<BoxCollider>();
+                        if (collider == null)
+                            collider = clone.AddComponent<BoxCollider>();
+                        var bounds = ComputePartLocalBounds(clone);
+                        collider.center = bounds.center;
+                        collider.size = bounds.size;
+                    }
+
                     // Resolve PartDefinition for engine feature setup
                     var partDef = GetPartDefinitionForName(partName, registry);
                     if (partDef != null)
@@ -1370,7 +1391,9 @@ namespace Periapsis.UnityIntegration
 
             var names = new string[parts.Count];
             for (var i = 0; i < parts.Count; i++)
-                names[i] = parts[i].PartName ?? "";
+                // Plan 072a: instance ids too, so pick markers never keep a stale id when a
+                // vessel index is reused by a different vessel with the same part names.
+                names[i] = (parts[i].PartName ?? "") + "#" + (parts[i].PartInstanceId ?? "");
             return string.Join("|", names);
         }
 
@@ -1566,6 +1589,37 @@ namespace Periapsis.UnityIntegration
                 if (b.Id == focusCam.LodFocusBodyId)
                     return b.RotationAngleAt(_host.LastFrame.UniversalTime);
             return double.NaN;
+        }
+
+        /// <summary>
+        /// Plan 072a: bounds of a part clone's renderers in the clone's own local space, so the
+        /// pick box stays tight however the part is rotated or scaled.
+        /// </summary>
+        private static Bounds ComputePartLocalBounds(GameObject clone)
+        {
+            var t = clone.transform;
+            var renderers = clone.GetComponentsInChildren<Renderer>();
+            var any = false;
+            var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            foreach (var r in renderers)
+            {
+                var wb = r.bounds;
+                var c = wb.center;
+                var e = wb.extents;
+                for (var k = 0; k < 8; k++)
+                {
+                    var corner = c + new Vector3((k & 1) == 0 ? -e.x : e.x, (k & 2) == 0 ? -e.y : e.y, (k & 4) == 0 ? -e.z : e.z);
+                    var local = t.InverseTransformPoint(corner);
+                    if (!any) { bounds = new Bounds(local, Vector3.zero); any = true; }
+                    else bounds.Encapsulate(local);
+                }
+            }
+            if (!any)
+                return new Bounds(Vector3.zero, Vector3.one * 0.5f);
+            // Enforce a minimum size so tiny parts are still clickable.
+            var size = bounds.size;
+            bounds.size = new Vector3(Mathf.Max(size.x, 0.1f), Mathf.Max(size.y, 0.1f), Mathf.Max(size.z, 0.1f));
+            return bounds;
         }
 
     }

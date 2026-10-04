@@ -1,6 +1,7 @@
 // csc warnings: CS8632 — Unity does not enable nullable ref types by default;
 // pragma avoids annotating every file with #nullable for a project-wide setting.
 #pragma warning disable CS8632
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using UnityEngine;
@@ -2121,6 +2122,154 @@ namespace Periapsis.UnityIntegration
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 072a: pick a part at the given screen point. Returns a description of the hit,
+        /// or "no hit" when nothing is under the cursor.
+        /// </summary>
+        public static string PickPartAtScreenPoint(float screenX, float screenY)
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            if (windows == null)
+                return "no PartActionWindows component found";
+            var hit = windows.PickAtScreenPoint(new Vector2(screenX, screenY));
+            if (hit == null)
+                return "no hit";
+            var (vesselIndex, partId) = hit.Value;
+            return $"vessel={vesselIndex} part={partId}";
+        }
+
+        /// <summary>
+        /// Plan 072a: describe a part's info snapshot (read-only).
+        /// </summary>
+        public static string DescribePartInfo(int vesselIndex, string partInstanceId)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var info = host.Session.GetPartInfo(vesselIndex, partInstanceId);
+            if (info == null)
+                return "part not found";
+            var sb = new StringBuilder();
+            var snap = info.Value;
+            sb.AppendLine($"Part: {snap.DisplayName} ({snap.PartName})");
+            sb.AppendLine($"  instance: {snap.PartInstanceId}");
+            if (snap.Tanks.Count > 0)
+            {
+                foreach (var t in snap.Tanks)
+                    sb.AppendLine($"  tank: {t.ResourceName} {t.Amount:F1}/{t.MaxAmount:F1}");
+            }
+            if (snap.TemperatureKelvin.HasValue)
+                sb.AppendLine($"  temp: {snap.TemperatureKelvin.Value:F0} K / {snap.TemperatureLimitKelvin:F0} K");
+            if (snap.CrewNames.Count > 0)
+                sb.AppendLine($"  crew: {string.Join(", ", snap.CrewNames)}");
+            if (snap.Engine.HasValue)
+            {
+                var e = snap.Engine.Value;
+                sb.AppendLine($"  engine: {e.MaxThrustNewtons:F0} N max, {(e.IsActive ? "active" : "inactive")}{(e.IsFlamedOut ? " [flamed out]" : "")}");
+            }
+            if (snap.ParachutePhase.HasValue)
+                sb.AppendLine($"  parachute: {snap.ParachutePhase.Value}");
+            if (snap.IsDecoupler) sb.AppendLine("  [decoupler]");
+            if (snap.IsDockingPort) sb.AppendLine("  [docking port]");
+            if (snap.IsDeployablePanel) sb.AppendLine("  [deployable panel]");
+            if (snap.IsLandingLeg) sb.AppendLine("  [landing leg]");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 072a: for every pick marker, project its collider centre to the screen, pick there and
+        /// report whether the pick returned that same part. Occluded parts can legitimately hit a
+        /// neighbour, so the count is "self-hits of N visible", plus the per-part lines.
+        /// Also sums each part's tank amounts per resource and compares with the vessel inventory.
+        /// </summary>
+        public static string PickSweep()
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            var cam = Camera.main;
+            if (windows == null || cam == null) return "no PartActionWindows or camera";
+            var sb = new StringBuilder();
+            int visible = 0, self = 0, total = 0;
+            foreach (var m in Object.FindObjectsOfType<PartPickMarker>())
+            {
+                total++;
+                var box = m.GetComponent<BoxCollider>();
+                var world = box != null ? m.transform.TransformPoint(box.center) : m.transform.position;
+                var sp = cam.WorldToScreenPoint(world);
+                if (sp.z <= 0 || sp.x < 0 || sp.y < 0 || sp.x > Screen.width || sp.y > Screen.height)
+                {
+                    sb.AppendLine($"  v{m.VesselIndex} {m.PartInstanceId}: off-screen");
+                    continue;
+                }
+                visible++;
+                var hit = windows.PickAtScreenPoint(new Vector2(sp.x, sp.y));
+                var ok = hit.HasValue && hit.Value.VesselIndex == m.VesselIndex
+                    && hit.Value.PartInstanceId == m.PartInstanceId;
+                if (ok) self++;
+                sb.AppendLine($"  v{m.VesselIndex} {m.PartInstanceId} layer={m.gameObject.layer} box={(box != null ? box.size.ToString("F2") : "none")} @({sp.x:F0},{sp.y:F0}) -> "
+                    + (hit.HasValue ? $"v{hit.Value.VesselIndex} {hit.Value.PartInstanceId}" : "no hit") + (ok ? " OK" : ""));
+            }
+            sb.Insert(0, $"markers={total} visible={visible} selfHits={self}/{visible}\n");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 072a: per-resource sum over every part's snapshot tanks on a vessel versus the
+        /// vessel inventory totals (what the HUD shows). Lines end in OK when they agree.
+        /// </summary>
+        public static string CompareTankTotals(int vesselIndex)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var entry = host.Session.World.Vessels[vesselIndex];
+            if (entry.AssemblyParts == null || entry.Inventory == null) return "no parts/inventory";
+            var fromParts = new Dictionary<string, double>();
+            foreach (var p in entry.AssemblyParts)
+            {
+                var info = host.Session.GetPartInfo(vesselIndex, p.PartInstanceId);
+                if (info == null) continue;
+                foreach (var t in info.Value.Tanks)
+                    fromParts[t.ResourceName] = (fromParts.TryGetValue(t.ResourceName, out var v) ? v : 0) + t.Amount;
+            }
+            var fromInv = new Dictionary<string, double>();
+            foreach (var t in entry.Inventory.Tanks)
+                fromInv[t.Definition.Name] = (fromInv.TryGetValue(t.Definition.Name, out var v) ? v : 0) + t.Amount;
+            var sb = new StringBuilder();
+            foreach (var kv in fromInv)
+            {
+                var parts = fromParts.TryGetValue(kv.Key, out var pv) ? pv : 0;
+                sb.AppendLine($"  {kv.Key}: parts={parts:F2} vessel={kv.Value:F2}{(System.Math.Abs(parts - kv.Value) < 1e-6 ? " OK" : " MISMATCH")}");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 072a: toggle the window for the part at a screen point (bottom-left origin).</summary>
+        public static string TogglePartWindowAt(float screenX, float screenY)
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            return windows == null ? "no PartActionWindows" : windows.ToggleWindowAt(new Vector2(screenX, screenY));
+        }
+
+        /// <summary>Plan 072a: a click at a screen point (bottom-left origin), as the mouse would deliver it.</summary>
+        public static string ClickAt(float screenX, float screenY, bool rightButton)
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            return windows == null ? "no PartActionWindows" : windows.HandleClick(new Vector2(screenX, screenY), rightButton);
+        }
+
+        /// <summary>Plan 072a: pin or unpin a part's window.</summary>
+        public static bool SetPartWindowPinned(int vesselIndex, string partInstanceId, bool pinned)
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            return windows != null && windows.SetPinned(vesselIndex, partInstanceId, pinned);
+        }
+
+        /// <summary>Plan 072a: list open part windows.</summary>
+        public static string DescribePartWindows()
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            return windows == null ? "no PartActionWindows" : windows.DescribeWindows();
         }
     }
 }

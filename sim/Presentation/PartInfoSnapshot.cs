@@ -1,0 +1,45 @@
+using System.Collections.Generic;
+using Periapsis.Sim.Craft;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// One tank owned by a part (plan 072).
+/// </summary>
+public readonly record struct PartTankInfo(
+    string ResourceName,
+    double Amount,
+    double MaxAmount)
+{
+    public double FillFraction => MaxAmount > 0 ? Amount / MaxAmount : 0;
+}
+
+/// <summary>
+/// Engine figures for a part that is an engine (plan 072). Null thrust values mean the part is not
+/// an engine or has no catalogue entry.
+/// </summary>
+public readonly record struct PartEngineInfo(
+    double MaxThrustNewtons,
+    double CurrentThrustNewtons,
+    bool IsActive,
+    bool IsFlamedOut);
+
+/// <summary>
+/// Read-only snapshot of one part's state, built on demand for an open window (plan 072).
+/// No per-frame cost when no window is open.
+/// </summary>
+public readonly record struct PartInfoSnapshot(
+    int VesselIndex,
+    string PartInstanceId,
+    string DisplayName,
+    string PartName,
+    IReadOnlyList<PartTankInfo> Tanks,
+    double? TemperatureKelvin,
+    double? TemperatureLimitKelvin,
+    IReadOnlyList<string> CrewNames,
+    PartEngineInfo? Engine,
+    ParachutePhase? ParachutePhase,
+    bool IsDecoupler,
+    bool IsDockingPort,
+    bool IsDeployablePanel,
+    bool IsLandingLeg);

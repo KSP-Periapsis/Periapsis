@@ -793,6 +793,10 @@ namespace Periapsis.UnityIntegration
             if (GetComponent<CrewPanel>() == null)
                 gameObject.AddComponent<CrewPanel>();
 
+            // Plan 072a: right-click part info windows.
+            if (GetComponent<PartActionWindows>() == null)
+                gameObject.AddComponent<PartActionWindows>();
+
             // Surface mode (plan 007) — the G-key toggle that swaps the solar-system view for a
             // walking character on a body's terrain. SceneBuilder declares this at scene-build time
             // too; this is the same belt-and-braces the four components above already have, so the
