@@ -447,8 +447,8 @@ declined to choose between (fixed-altitude and sea-level-pressure, both refuted;
 ## 8. Tooling
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
 ```
 
 `ancestry` (specified in `14` §10) is needed first: `scriptbases` lists every `CelestialBody` instance's
@@ -462,7 +462,7 @@ a `float32`-packed array. Both modes take the corpus path as an argument (`CONTR
 Reproducing §3.2's table:
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats sharedassets9.assets 20668 400 720
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objfloats sharedassets9.assets 20668 400 720
 ```
 
 `atmocurve` (new for §5/§2.1) automates the whole §2 walk end to end for every `CelestialBody` instance at
@@ -474,7 +474,7 @@ internal-name string length at `customDataStart+0` rather than assuming it from 
 keyframe set for every instance where the layout is present (all 17; §2.1). Reproduces §5's full dump:
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> atmocurve
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> atmocurve
 ```
 
 Optionally takes a `scriptId` override (default the `CelestialBody` one above) and a body-name filter as
@@ -483,5 +483,5 @@ raw bytes (§2.1) were read directly with the existing `objfloats` mode rather t
 question there was "what's actually in this range," the same use `objfloats` was written for:
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats sharedassets9.assets 20678 396 780
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objfloats sharedassets9.assets 20678 396 780
 ```

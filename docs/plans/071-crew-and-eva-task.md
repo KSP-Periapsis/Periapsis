@@ -32,7 +32,7 @@ accepted.
 
 ### Block A1 — spec census (workshop)
 - [x] Census every `.sfs` in the reference install for `ROSTER`/`KERBAL` keys, `PART` `crew =`, VESSEL
-      `type = EVA` and the `kerbalEVA` part, using `../format-docs/census.ps1` (path as argument). Report
+      `type = EVA` and the `kerbalEVA` part, using `../format-docs/analysis-tools/census.ps1` (path as argument). Report
       "N of M" per key.
 - [x] Add the section to `../format-docs/01-config-container-format.md` with confidence labels; update
       `../format-docs/00-project-plan.md`; refresh the `docs/` copy.

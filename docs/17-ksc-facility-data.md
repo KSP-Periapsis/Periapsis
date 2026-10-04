@@ -987,21 +987,21 @@ Recorded per `05`'s instruction to write these down, because each one saves a re
 
 ## 12. Tooling
 
-New modes, all in `format-docs/assetprobe/KscProbe.cs`, following the project's one-question-per-mode
+New modes, all in `analysis-tools/assetprobe/KscProbe.cs`, following the project's one-question-per-mode
 convention (`05` §7):
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> findgo <needle> [exact]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> subtree <filename> <goPathId> [maxDepth]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> subtreembs <filename> <goPathId>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> worldpos <filename> <goPathId>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> meshsizes <filename> [name-filter]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> facilitytally <filename> <name-regex> [all]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> facilitymap <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> radialscan <scriptId-hex> [magLo] [magHi]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> sitecoords <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> latlonscan <filename> [latAbsMax] [lonAbsMax]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> numrange <lo> <hi> [f32]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> findgo <needle> [exact]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> subtree <filename> <goPathId> [maxDepth]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> subtreembs <filename> <goPathId>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> worldpos <filename> <goPathId>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> meshsizes <filename> [name-filter]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> facilitytally <filename> <name-regex> [all]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> facilitymap <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> radialscan <scriptId-hex> [magLo] [magHi]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> sitecoords <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> latlonscan <filename> [latAbsMax] [lonAbsMax]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> numrange <lo> <hi> [f32]
 ```
 
 Why each exists rather than extending an older mode:
@@ -1020,7 +1020,7 @@ mesh's own `m_Name`, and closes with an exhaustive tally including the **disposi
 what produced §6's correction table:
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extmesh sharedassets9.assets '(Level[0-9]+$|_lvl[0-9]+$)'
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> extmesh sharedassets9.assets '(Level[0-9]+$|_lvl[0-9]+$)'
 ```
 
 It takes the same name oracle §5.2 uses, so the 33-root denominator is not re-derived by a different rule.

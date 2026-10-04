@@ -43,7 +43,7 @@ pad, both runway ends, and a few points 2-5 km out from each site. Steps 2-4 not
 switch on the guessed sampler round the pad).
 
 **2026-10-03, `format-docs/14` §7.14.6.2:** the island decal was registered against the airfield's `_ground`
-mesh (`format-docs/decalfit`, `fit` / `fit noskirt` / `extent`). Rotation **282-288°, unmirrored** `[P]`;
+mesh (`docs/analysis-tools/decalfit`, `fit` / `fit noskirt` / `extent`). Rotation **282-288°, unmirrored** `[P]`;
 scale **7-9 m/px**, undecided (neither reading of `+28` fits cleanly); **height combine not determined** - the
 two fitted lines contradict each other, do not use either. Still blocked on the behavioural observation above.
 Untried: the same fit at the space centre (`17` §5.3 positions plus the tier prefabs' ground-collider meshes),
@@ -60,7 +60,7 @@ pinned flat at 115-117 m out to ~2-3 km in every direction, then drops to the gl
 E −532 m, S −230 m, W +93 m; at 8 km N −575, E −941, S −456, W +185 m. In the captures the site sits on a round
 ~6 km disc pushed out into the sea, joined to land only on its west side, with a smooth rim (no cliff). That is
 the interim pin (`SiteFlatten`), and it is what step 4 replaces. Not an observation of the original game.
-**Original-game samples already in the install** (`format-docs/sfsterrain.py`: `alt − hgt` of surface
+**Original-game samples already in the install** (`docs/analysis-tools/sfsterrain.py`: `alt − hgt` of surface
 vessels in the user's saves): only 4 near the space centre (pad 72.5 m, multiplayer save; three debris pieces
 2-4 km E/N of the pad at 61.9, 63.4, 64.8 m) and none near the island. Too few to fit, but they place the real
 ground ~50 m below the interim 115 m pin.

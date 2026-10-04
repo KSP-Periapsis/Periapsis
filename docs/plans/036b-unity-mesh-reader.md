@@ -27,7 +27,7 @@ geometry is inline `Mesh` objects and not the `.mu` container every vehicle part
 files is a facility model, **0 of 337** distinct facility mesh names matches any `.mu` basename — so the
 existing `data/Model/MuMeshExtractor.cs` path cannot reach them at all.
 
-The working implementation exists, but in the wrong place: `docs/assetprobe/Mesh.cs` (1,135 lines,
+The working implementation exists, but in the wrong place: `docs/analysis-tools/assetprobe/Mesh.cs` (1,135 lines,
 net10.0, console modes, outside `Periapsis.sln`). It is a research instrument. Nothing in `dotnet test`
 covers it, nothing in `tools/Validate` re-runs it, and it cannot be referenced from `data/` or from Unity.
 

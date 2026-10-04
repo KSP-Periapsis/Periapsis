@@ -3,7 +3,7 @@
 // object's chunk list) instead of the greedy rule doc 02 SS8.9 originally published.
 //
 // The schema is deliberately byte-for-byte the schema `xforms` emits, so the existing
-// cross-check `format-docs/enginethrustaxis.py` can be pointed at this dump unchanged and
+// cross-check `analysis-tools/enginethrustaxis.py` can be pointed at this dump unchanged and
 // re-run doc 18 SS10.6's composed-rotation-versus-node-geometry oracle against the new tree
 // with no change to the scoring code. The five "rule B" columns carry the rule-P values
 // again rather than a second rule, since rule B is superseded (doc 18 SS10.1).

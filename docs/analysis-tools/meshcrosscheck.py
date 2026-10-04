@@ -25,8 +25,8 @@ hash in memory; this script prints only counts, hashes and agreement statistics 
 
 USAGE
 -----
-    dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> meshdigest > digest.tsv
-    python format-docs/meshcrosscheck.py <KSP_x64_Data-dir> digest.tsv [--only <file.assets>]
+    dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> meshdigest > digest.tsv
+    python analysis-tools/meshcrosscheck.py <KSP_x64_Data-dir> digest.tsv [--only <file.assets>]
 
 Requires UnityPy in the active environment (`pip install UnityPy`); install it outside the repository.
 The corpus path is always an argument -- never hardcoded (`CONTRIBUTING.md` §4).

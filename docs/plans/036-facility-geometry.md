@@ -81,7 +81,7 @@ Two commits on `main` removed that blocker:
 | No cross-file `PPtr` resolution at all | `data/` | 33 of the 616 facility mesh references are unreachable. Rendering a higher-tier prefab completely needs `sharedassets0.assets` **and** `<data>/Resources/unity default resources` (`docs/17` §6's correction) |
 | No `Mesh` (43) reader | `data/` | Zero production code for `classId` 4, 23, 33, 43. `classId 1` is read **only for its name**, by two duplicated private helper pairs (`CelestialBodyReader.cs:186-215`, `OrbitReader.cs:100-125`) |
 | No facility roster | `data/`, `sim/` | The 11 facility nodes, their metre positions (`docs/17` §5.3) and the tier arrays (§5.1) exist only as spec tables |
-| `Material.m_SavedProperties` is not decoded anywhere | — | `docs/assetprobe/Material.cs:4` says it plainly: *"Only reads m_Name + m_Shader"*. Facility **texturing is still blocked**, and by a format nobody has specified |
+| `Material.m_SavedProperties` is not decoded anywhere | — | `docs/analysis-tools/assetprobe/Material.cs:4` says it plainly: *"Only reads m_Name + m_Shader"*. Facility **texturing is still blocked**, and by a format nobody has specified |
 | Whole-file reads of a 552 MB asset file | `unity/.../BodyHeightMapLoader.cs:107` | The existing elevation path deliberately avoids a second read of `sharedassets9.assets`. A facility loader over the same file must not naively add one |
 
 ### Why this matters
@@ -155,7 +155,7 @@ rather than a task inside 036c.
 
 These bind every milestone. They are recorded here once rather than repeated five times.
 
-**1. Port the research probes; do not ship them.** `docs/assetprobe/` already contains working
+**1. Port the research probes; do not ship them.** `docs/analysis-tools/assetprobe/` already contains working
 implementations of everything 036a and 036b need — `Objects.cs` (a `Parse` that yields `EndPos`),
 `Externals.cs` (`ExternalsParser`, `MetadataTail`, `FileIndex`, `ResolveExternalPath`), `GameObject.cs`,
 `Transform.cs`, `Mesh.cs` (`MeshParser`, `MeshMode.Streams`, `GetVertexBytes`, `BboxFit`), `KscProbe.cs`
@@ -171,7 +171,7 @@ facility prefabs. `SerializedFile.Parse(byte[])` requires the whole file in memo
 **file-backed open** that reads only the metadata region — `20 + metadataSize` bytes, which is where the
 header, type table, object table and the new tail all live — and reads each object's bytes on demand by
 seek. Cross-file targets get the same treatment through a prefix index, exactly as
-`docs/assetprobe/Externals.cs:91` already does so the 552 MB file can participate in a corpus-wide check
+`docs/analysis-tools/assetprobe/Externals.cs:91` already does so the 552 MB file can participate in a corpus-wide check
 without being loaded. The existing `Parse(byte[])` overload stays for every current caller; nothing
 regresses.
 
@@ -382,7 +382,7 @@ independently of the code that produced it.
 |---|---|---|---|
 | **R1** | **The site faces the wrong way.** `docs/17` §7.3 leaves "local `+x` is east" at `[P]`. The anchor's rotation comes from `Quaternion.LookRotation(localTangent, localUp)` in `DemoFreePlayHost.PlaceKscAnchor`, so a wrong compass assignment rotates the entire complex about the local vertical — every building still correct *relative to every other building*, which is precisely why it is hard to spot | **High** | Expose the site yaw as one serialized field so the correction is a number, not a refactor. 036d's verification includes the two readings `docs/00` item 25 asks for, taken against the loaded runway (whose ends are named `End09`/`End27`, i.e. headings 090°/270°) — which both fixes the site and closes a spec open item |
 | **R2** | **Memory.** 552 MB container, 22.3 MB of mesh objects, decoded buffers larger again | **High** | Cross-cutting decision 2 (file-backed open, prefix index, no whole-file read) and 7 (decode on workers, upload on the main thread, tier 1 only by default). Report peak allocation during the load, don't assume it |
-| **R3** | **Two implementations of one format.** The ported readers and `docs/assetprobe/` can drift | Medium | Tests assert the *published corpus numbers* rather than self-computed ones, so drift fails a test. `tools/Validate`'s new `mesh-43` mode makes the whole-corpus claim one command |
+| **R3** | **Two implementations of one format.** The ported readers and `docs/analysis-tools/assetprobe/` can drift | Medium | Tests assert the *published corpus numbers* rather than self-computed ones, so drift fails a test. `tools/Validate`'s new `mesh-43` mode makes the whole-corpus claim one command |
 | **R4** | **Untextured buildings look wrong enough to be mistaken for broken geometry** | Medium | 036d uses a neutral material with a per-facility tint so silhouettes read clearly, and the plan says so in advance. 036e is the fix, and it is a milestone precisely because it needs new spec work |
 | **R5** | **Skinned meshes render in bind pose** (12 `SkinnedMeshRenderer`; `m_BindPose` element order undetermined, `docs/20` §12 item 7) | Medium | Count and log them against a denominator (decision 8). If any is prominent, `docs/20` §12 item 7 already names the measurement that settles it — compose a bind pose against the bone `Transform` chain and require it to land on `m_LocalAABB` |
 | **R6** | **Frame cost of ~1,556 static transforms** under a body-mesh parent whose `lossyScale` changes every frame. The existing `LateUpdate` calls `FitWorldScale` per structure | Medium | Apply the per-frame fit to the **site root only**, never per building. `CLAUDE.md`'s presentation-performance rule: only the final display projection is per-frame. Measure with `Time.smoothDeltaTime` bisecting the field, per the same doc's recipe |

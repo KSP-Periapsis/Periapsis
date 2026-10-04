@@ -11,7 +11,7 @@ Do not put decompiled analysis here. Do not commit game binaries or redistribute
 
 | Id | Date | Title | Promoted into |
 |---|---|---|---|
-| — | — | *none yet* | — |
+| [OBS-2026-10-03](OBS-2026-10-03-launch-site-terrain-heights.md) | 2026-10-03 | Terrain altitude around the launch-site decals — **⚠ reconstruction-sourced, [P] ceiling (§0)** | `14` §7.14.6.2 |
 
 When a record is complete, add a row here and link the file. Update the cited spec with the observation
 path and confidence label.

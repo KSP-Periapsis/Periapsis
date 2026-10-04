@@ -198,6 +198,7 @@ These are written so they can be run without further design. Each id maps to `01
 | Q-09-body-mu | Dump or infer \(\mu, R, R_{\mathrm{SOI}}\) for stock bodies | **P0 for stock M3** | Alt: SerializedFile extract; observation = in-game debug / known orbit fit |
 | Q-09-flowMode | Reachability for each `flowMode` token on a multi-tank vessel | P1 | `09` Q4 |
 | Q-09-drag-layout | Drag-cube 24-float face order vs velocity axes | P1 | wind-tunnel or controlled orientation |
+| Q-14-066 | Terrain altitude at the pad, both runway ends of each site, and points around each site | **P1 — blocks Periapsis plan 066** | **Taken 2026-10-03 from the reconstruction** (`OBS-2026-10-03-launch-site-terrain-heights.md`, [P] ceiling). Still open here: a shipped-game spot check of the pad and one runway end, to upgrade to [C]. Feeds `14` §7.14.6.1–2 (decal scale, rotation, height formula) and `17` §7.3 (east axis) |
 | Q-09-aero-mult | Effective force vs `Physics.cfg` multipliers on a simple shape | P1 | numerical set |
 | Q-09-soi | SOI transition hysteresis / exact boundary | P1 | moon flyby |
 | Q-09-warp | Rails ↔ physics handoff triggers | P1 | |

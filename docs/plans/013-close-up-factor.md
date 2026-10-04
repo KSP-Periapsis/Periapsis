@@ -121,7 +121,7 @@ number.
 and it is a data cross-check, not a play session and not community lore:
 
 1. Each layer-10 `GameObject` has a `Transform`. Layout is decoded (`14` §7.9);
-   `docs/assetprobe/Transform.cs` already reads `m_LocalScale`.
+   `docs/analysis-tools/assetprobe/Transform.cs` already reads `m_LocalScale`.
 2. Each body's real radius is decoded on a different component (`15` §4).
 3. For all 16 non-star bodies §7.12 located: `ratio = |m_LocalScale| / radius`.
 4. Same objects, `m_LocalPosition` versus that body's semi-major axis (`15` §7):
@@ -310,7 +310,7 @@ Not in the first implementation slice.
 |---|---|---|
 | `docs/14-planetary-scene-data.md` §8 item 18 | Modify | Record the 16-row scale/position table; close or rephrase the item. |
 | `docs/00-project-plan.md` item 26 | Modify | Tick or rephrase once the table exists. |
-| `docs/assetprobe/` | Modify only if a one-shot dump is missing | `Transform.cs` already parses scale; prefer extending `scaledspacechain` over a new tool. |
+| `docs/analysis-tools/assetprobe/` | Modify only if a one-shot dump is missing | `Transform.cs` already parses scale; prefer extending `scaledspacechain` over a new tool. |
 | `sim/Presentation/CloseUpFactor.cs` | New | Pure Factor policy. Zero `UnityEngine`. |
 | `tests/Periapsis.Sim.Tests/CloseUpFactorTests.cs` | New | Floor/ceiling/band/body-focus cases. |
 | `unity/Assets/Periapsis/Scripts/DisplayScale.cs` | Modify | Comment: Factor is per-frame, still the only multiplier. No second Factor. |

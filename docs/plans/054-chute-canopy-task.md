@@ -8,7 +8,7 @@ Read before starting: `sim/Curves/HermiteCurve.cs`; `sim/Aero/DragCubeSampler.cs
 `sim/Aero/DragCubeBlend.cs`; `sim/Craft/ParachuteState.cs`; `DemoFreePlaySession.StepParachutes`;
 `data/Model/MuReader.cs` (`TryReadAnimation`); `docs/02-mu-model-container.md` §8.10;
 `unity/.../PartLoader.cs` (`BuildMeshHierarchy`); `unity/.../PartVesselRenderer.cs` (gimbal/exhaust
-maps); `docs/muprobe/Parenting.cs`; `AGENTS.md` flight-fixture notes.
+maps); `docs/analysis-tools/muprobe/Parenting.cs`; `AGENTS.md` flight-fixture notes.
 
 ## Part B — descent rate
 

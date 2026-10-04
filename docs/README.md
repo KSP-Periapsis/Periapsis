@@ -9,6 +9,9 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 ---
 
+**Two copies, one content.** The workshop's `format-docs/` (research) and `Periapsis/docs/` (implementer) hold the
+same specs, observations and analysis tools; edit one, copy to the other. Only `plans/` is Periapsis-only.
+
 ## Status
 
 **Specs + clean-room product in active development.** This directory is the implementer-facing copy of
@@ -59,6 +62,7 @@ Read in this order.
 | 20 | [`20-unity-mesh-format.md`](20-unity-mesh-format.md) | Unity `Mesh` (`classId 43`) on-disk geometry inside `SerializedFile`: submesh table, vertex-channel packing and derived stride, index buffer, `StreamingInfo`. Unblocks ground-facility geometry — read with `14` §7.17 (externals) and `17` §6 |
 | — | [`TESTING.md`](TESTING.md) | Driving the running game in the Unity Editor over MCP: the flight harness, the tooling's ways of reporting "fine" without looking, and the measurement traps |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
+| — | [`analysis-tools/`](analysis-tools/) | The throwaway analysis instruments the specs cite (`muprobe`, `assetprobe`, `decalfit`, the `.py`/`.ps1` censuses and their outputs). Paths in the specs are relative to this folder; each tool takes the install path as an argument |
 
 ---
 

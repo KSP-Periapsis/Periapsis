@@ -647,7 +647,7 @@ Reproducible against a stock install by the census script accompanying this docu
 | `attachRules` position 0 vs any `node_stack_*` present, agreement | 541 of 544 (99.4%) |
 | `attachRules` position 1 vs `node_attach` present, agreement | 526 of 544 (96.7%) |
 
-Reproduce the `attachRules` rows with `python3 format-docs/attachrulescorr.py <GameData-path>`.
+Reproduce the `attachRules` rows with `python3 analysis-tools/attachrulescorr.py <GameData-path>`.
 
 Per-part staging fields (§12.6.2), over **all 220** `.craft` files / **9,474** `PART` blocks, with the
 stock `Ships/VAB` + `Ships/SPH` subset (59 files / 2,578 blocks) shown where it differs materially:
@@ -677,7 +677,7 @@ stock `Ships/VAB` + `Ships/SPH` subset (59 files / 2,578 blocks) shown where it 
 | Engine `istg` >= nearest ancestor decoupler `istg` (direction argument) | 730 of 732 | 124 of 124 |
 | Launch clamp `istg` at `max` / at `max − 1` / lower | 144 / 48 / 0 | 26 / 10 / 0 |
 
-Reproduce every row with `python3 format-docs/craftstagingfields.py <install-root> all`, and the stock
+Reproduce every row with `python3 analysis-tools/craftstagingfields.py <install-root> all`, and the stock
 column with `... <install-root> subtree=program/Ships all`.
 
 Symmetry geometry (§12.6.3), over the same stock **59** `Ships/**/*.craft` files / **2,578** `PART` blocks
@@ -699,7 +699,7 @@ Symmetry geometry (§12.6.3), over the same stock **59** `Ships/**/*.craft` file
 | `Radial` `pos` angular gaps vs exact `k·360/N` | median dev. 0.000000°, p90 0.00012°, worst 0.68° |
 | `Radial` `rot` matches axis+angle, by group size | N≥3: 356 of 356 ; N=2: 234 of 326 |
 
-Reproduce every row with `python3 format-docs/craftsymmetrygeometry.py <install-root> all`.
+Reproduce every row with `python3 analysis-tools/craftsymmetrygeometry.py <install-root> all`.
 
 The zero-anomaly result (under a strict reading of ideal grammar) was the main correctness claim of early
 drafts: the rules in §2 and §3 are sufficient to parse the shipped corpus **once** §10.2–§10.3 reader
@@ -891,7 +891,7 @@ not fully specified here.
 #### 12.4.1 Crew in saves — `ROSTER`, `KERBAL`, `crew =`, EVA and flag vessels **[C structure / P meaning]**
 
 *Added 2026-10-04 (Periapsis plan 071a).* **Derived from:** the bytes of the **75** `.sfs` files under the
-reference install's `saves/` tree, by `format-docs/savecrewcensus.py <install-root>`. No loader or program
+reference install's `saves/` tree, by `analysis-tools/savecrewcensus.py <install-root>`. No loader or program
 text consulted. Literals below (`ROSTER`, `KERBAL`, `crew`, `kerbalEVA`, `EVA`, `Flag`, enum values) are
 matched strings a stock-compatible reader/writer must byte-match, quoted as code.
 
@@ -1049,8 +1049,8 @@ incomplete rule.
 Reproduce every number with:
 
 ```
-python3 format-docs/craftstagingfields.py <install-root> all
-python3 format-docs/craftstagingfields.py <install-root> subtree=program/Ships all   # stock subset
+python3 analysis-tools/craftstagingfields.py <install-root> all
+python3 analysis-tools/craftstagingfields.py <install-root> subtree=program/Ships all   # stock subset
 ```
 
 ##### 12.6.2.1 Field layout and emission order **[C]**
@@ -1404,7 +1404,7 @@ quaternion, §12.3) values — and is `pos`/`rot` parent-relative or vessel-rela
 **Corpus: the same 59 stock `Ships/**/*.craft` files / 2,578 `PART` blocks §12.6.1 audited** — the right
 starting point since these are exactly the keys §12.6.1 already validated on this subset. Every finding below
 was checked corpus-wide on this set; nothing here needed the wider 220-file corpus. Reproduce every number
-with `python3 format-docs/craftsymmetrygeometry.py <install-root> all`.
+with `python3 analysis-tools/craftsymmetrygeometry.py <install-root> all`.
 
 ```
 pos       = x,y,z          -- per-part position, comma-separated floats

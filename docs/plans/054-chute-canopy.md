@@ -90,7 +90,7 @@ The user measured 5.2 m/s in the original for a Mk1 pod + Mk16 chute. We land at
    - Acceptance: every tag-2 chunk in the corpus decodes with zero unconsumed bytes, reported with a
      denominator.
 2. **Keep transform parenting.** Expose the `.mu` object tree (parent, local pose, name) so the loader
-   can build a real hierarchy. The `Parenting` probe in `docs/muprobe/` already reads it.
+   can build a real hierarchy. The `Parenting` probe in `docs/analysis-tools/muprobe/` already reads it.
    - Scope: build the true hierarchy for **every** part if that passes the regression check (vessel
      looks identical, gimbals still work).
    - Otherwise, build it only for parts with a `ModuleParachute`. The implementer measures which, and
@@ -133,7 +133,7 @@ The user measured 5.2 m/s in the original for a Mk1 pod + Mk16 chute. We land at
 | Area | Files |
 |---|---|
 | Sim | `sim/Curves/HermiteCurve.cs` (extrapolation option), `sim/Aero/DragCubeSampler.cs` (`DRAG_CD` uses it) |
-| Tools | `tools/Headless/Program.cs` (descent mode), chute dump tool (Headless mode or `docs/muprobe/` mode) |
+| Tools | `tools/Headless/Program.cs` (descent mode), chute dump tool (Headless mode or `docs/analysis-tools/muprobe/` mode) |
 | Data | `data/Model/MuReader.cs` / `MuMeshExtractor.cs` (decode tag 2), new `data/Model/ModelAnimation.cs`, object tree on `ModelExtract` |
 | Unity | `PartLoader.cs` (hierarchy), `PartVesselRenderer.cs` (canopy driver), new `ChuteCanopyPresenter.cs` |
 | Tests | curve extrapolation, descent-rate regression, corpus tag-2 decode, clip sampling, phase → visibility table |

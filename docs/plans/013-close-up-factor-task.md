@@ -15,7 +15,7 @@ ask before doing it. Do not raise Factor when focus is a body. Do not bind `V` (
 camera-up). Do not build manoeuvre-node map UI. Floor is `1/6000`, not `1e-6`.
 
 **Read first.** `docs/14-planetary-scene-data.md` §7.9, §7.12, §8 item 18;
-`docs/15-celestial-body-data.md` §4 and §7; `docs/assetprobe/Transform.cs` and
+`docs/15-celestial-body-data.md` §4 and §7; `docs/analysis-tools/assetprobe/Transform.cs` and
 `scaledspacechain`; then `unity/Assets/Periapsis/Scripts/DisplayScale.cs`,
 `SolarSystemCamera.cs` (especially `MinDistance`, scroll, `ApplyTransform`, near/far clip),
 `BodyRenderer.cs` (`ComputeTier`, `UpdateBody`, `TryPlaceOnBody`),
@@ -25,7 +25,7 @@ camera-up). Do not build manoeuvre-node map UI. Floor is `1/6000`, not `1e-6`.
 
 ## Block 0 — Measure the original distant scale
 
-**Files:** `docs/14-planetary-scene-data.md` (item 18), optionally `docs/assetprobe/`
+**Files:** `docs/14-planetary-scene-data.md` (item 18), optionally `docs/analysis-tools/assetprobe/`
 if the existing `scaledspacechain` / Transform parse cannot print `m_LocalScale`.
 `docs/00-project-plan.md` item 26 once the table exists.
 

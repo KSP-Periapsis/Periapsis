@@ -47,9 +47,24 @@ file is rules and workflow, not setup.
 
 ## Docs
 
-- `docs/` — implementer-facing specs (numbered `01`–`20`), refreshed from the workshop's
-  `format-docs/` when a brief starts. Read before touching a format this repo already parses; cite
+- `docs/` — implementer-facing specs (numbered `01`–`20`). The workshop's `../format-docs/` is the
+  research copy of the **same** folder: specs, `observations/` and `analysis-tools/` must be identical in
+  both; only `docs/plans/` is Periapsis-only. Read before touching a format this repo already parses; cite
   rather than duplicate.
+- **Spec work requested by a plan (Activity A from the workshop's `CLAUDE.md`) goes in both copies.**
+  When a plan or task doc says "edit `../format-docs/…`", make the same edit in `docs/…` in the same
+  change, and before you finish run `diff -rq --strip-trailing-cr ../format-docs docs` (ignoring
+  `plans/`, `bin/`, `obj/`): any difference is either explained in your report or fixed. Lesson from plans
+  070–071: the edits went into one copy, the copies had already drifted apart unnoticed, and the
+  workshop (no git) ended up with changes nobody could review in Git Changes.
+- **Analysis tools live in `docs/analysis-tools/`** (`muprobe`, `assetprobe`, `decalfit`, the `.py`/`.ps1`
+  censuses and their outputs), never loose in `docs/`. Spec text refers to them as `analysis-tools/<name>`
+  so the sentence is true in both copies. A new census tool goes there, takes the install path as an
+  argument, and is copied to the workshop with the spec it backs.
+- **Anything you change outside this repo** (the workshop folder, its `CLAUDE.md`, the game's save
+  folders) is not visible in Git Changes: say so explicitly in the report, listing each path, and back up
+  a non-git folder before restructuring it. Harness runs write saves into the active game
+  (`AppData/Local/Periapsis/Saves/<game>/`): say which game you used and what you overwrote.
 - `docs/00-project-plan.md` — the standing plan. **Update it when you finish something** — check the
   box, record the number and denominator, not just a checkmark.
 - `docs/plans/` — one plan (`NNN-<slug>.md`) + task doc (`NNN-<slug>-task.md`) per non-trivial

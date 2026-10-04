@@ -21,7 +21,7 @@ can pick a different one.
 Never hardcodes an install path.
 
 Usage:
-    dotnet run -c Release --project format-docs/muprobe -- <GameData> bbox "*" > bbox.tsv
+    dotnet run -c Release --project analysis-tools/muprobe -- <GameData> bbox "*" > bbox.tsv
     python3 dragcubegeom.py <path-to-install-root> bbox.tsv [--dump N]
 """
 import os

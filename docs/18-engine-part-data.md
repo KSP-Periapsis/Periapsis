@@ -314,7 +314,7 @@ Every transform name quoted above (`obj_gimbal`, `thrustTransform`, `Gimbal`, `f
 in the corresponding part's `.mu` model hierarchy. Checked for an existing way to do this and found none in
 either tool this project has:
 
-- `format-docs/muprobe`'s `walk` mode (`02-mu-model-container.md`'s own chunk-table validator) does not
+- `analysis-tools/muprobe`'s `walk` mode (`02-mu-model-container.md`'s own chunk-table validator) does not
   capture or print per-object name strings anywhere in its source.
 - The product repo's `data/Model/MuReader.cs` reads and **discards** the object name string
   (`_ = r.ReadString(); // name`), confirmed by inspection.
@@ -382,7 +382,7 @@ Draft 1's `.cfg`-only measurements. Draft 2's model-side measurements are in **�
 Draft 1's tooling. Draft 2 adds a `muprobe` mode and a second script — **§10.11**.
 
 ```
-python3 format-docs/enginecfgscan.py <GameData-path>
+python3 analysis-tools/enginecfgscan.py <GameData-path>
 ```
 
 This document's counts were produced by that corpus-wide text scan over `.cfg` files, not the binary-asset
@@ -423,9 +423,9 @@ this document's own, with its convention stated and self-tested (§10.1).
 blocked only on the fact that no tool kept either. Closed by a new single-purpose `muprobe` mode:
 
 ```
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xforms "*"
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xforms Reliant_v2.mu thrust,Gimbal
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xforms --selftest
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xforms "*"
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xforms Reliant_v2.mu thrust,Gimbal
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xforms --selftest
 ```
 
 The mode recursively walks the object hierarchy (tag-0 children and `02` §8.9's un-prefixed "naked"
@@ -777,26 +777,26 @@ The point of the research, stated without hedging. Nothing here needs the unreso
 
 ```
 # .mu side -- object names, local transforms, composed rotations
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xforms "*" > xforms.tsv
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xforms --selftest
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xforms "*" > xforms.tsv
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xforms --selftest
 
 # same schema, corrected parenting rule (draft 3; 02 SS8.9.1) -- this is the one to use
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xformsp "*" > xformsP.tsv
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xformsp "*" > xformsP.tsv
 
 # cross-check the two sides -- unchanged, and that is the point: the only difference is the input tree
-python3 format-docs/enginethrustaxis.py <GameData-path> xforms.tsv     # greedy, draft 2 numbers
-python3 format-docs/enginethrustaxis.py <GameData-path> xformsP.tsv    # corrected, draft 3 numbers
+python3 analysis-tools/enginethrustaxis.py <GameData-path> xforms.tsv     # greedy, draft 2 numbers
+python3 analysis-tools/enginethrustaxis.py <GameData-path> xformsP.tsv    # corrected, draft 3 numbers
 ```
 
-- `format-docs/muprobe/XformP.cs` — the `xformsp` mode, added in draft 3. Emits the identical schema under
+- `analysis-tools/muprobe/XformP.cs` — the `xformsp` mode, added in draft 3. Emits the identical schema under
   `02` §8.9.1's close-marker parenting rule, precisely so the cross-check below can be re-run with **no
   change to its scoring code**. `ptree <file> [A]` prints one model's tree either way for inspection.
 
-- `format-docs/muprobe/Xform.cs` — the `xforms` mode. One new small file, no existing mode altered; the two
+- `analysis-tools/muprobe/Xform.cs` — the `xforms` mode. One new small file, no existing mode altered; the two
   `.mu` reader corrections of §10.1 are implemented locally in it so that the historical numbers `walk`
   produced for `02` remain reproducible. Prints one tab-separated row per object plus a per-file
   byte-exactness verdict, and a corpus summary line with denominators.
-- `format-docs/enginethrustaxis.py` — the cross-check. Finds engine parts the same way
+- `analysis-tools/enginethrustaxis.py` — the cross-check. Finds engine parts the same way
   `enginecfgscan.py` does (active line-anchored `ModuleEngines`/`ModuleEnginesFX`, corpus-wide, not by
   directory name), resolves `MODEL { model = … }` / `mesh = …` to a `.mu` path, extracts
   `thrustVectorTransformName` / `gimbalTransformName` / `ModuleSurfaceFX.thrustTransformName` with

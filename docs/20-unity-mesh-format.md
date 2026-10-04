@@ -730,26 +730,26 @@ All regenerable with the committed tooling (§14) against a reference install.
 
 ## 14. Tooling
 
-Modes added to `format-docs/assetprobe` for this document, one small file (`Mesh.cs`) plus dispatch, per the
+Modes added to `analysis-tools/assetprobe` for this document, one small file (`Mesh.cs`) plus dispatch, per the
 house convention of many single-purpose modes over one monolith (`05` §7). The corpus path is always the first
 argument; no install path is hardcoded anywhere (`CONTRIBUTING.md` §4).
 
 ```bash
 # corpus-wide validation -- every number in §13
-dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> mesh
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> mesh
 
 # per-mesh field dump and bbox oracle for named meshes -- §10's table
-dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> meshone sharedassets9.assets VAB_lev
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> meshone sharedassets9.assets VAB_lev
 
 # §8.2's oracle: locate m_LocalAABB without parsing the block before it
-dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> meshgap [maxScanBytes]
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> meshgap [maxScanBytes]
 
 # §9.4: cross-file m_Mesh references, optionally compared against a candidate target file's own pathIds
-dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> meshextern "<...>/Resources/unity default resources"
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> meshextern "<...>/Resources/unity default resources"
 
 # §9's A/B: emit per-mesh digests, then compare against an independent reader
-dotnet run --project format-docs/assetprobe -c Release -- <KSP_x64_Data-dir> meshdigest > digest.tsv
-python format-docs/meshcrosscheck.py <KSP_x64_Data-dir> digest.tsv
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-dir> meshdigest > digest.tsv
+python analysis-tools/meshcrosscheck.py <KSP_x64_Data-dir> digest.tsv
 ```
 
 `meshcrosscheck.py` needs UnityPy in the active environment; install it **outside** the repository. It reduces

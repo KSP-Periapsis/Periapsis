@@ -244,6 +244,16 @@ intent and not licence.
       decode exact; 481/481 texture slots valid; 65/65 distinct `_BumpMap` textures pass a per-pixel
       unit-normal test (alpha/green-packed) vs 4/249 `_MainTex` controls. Property-name assignments are [P] from signature matching;
       `docs/02` §7.2 updated.
+- [x] **Thermal PART keys specified** (2026-10-03, Periapsis plan 070) — `09` §2.7.1: PART-anchored census over
+      **565** PART nodes: `maxTemp` 556/565 (421 with `// = N`, effective value = text before `//` per `01`
+      §2.2), `skinMaxTemp` 32/565 and never below `maxTemp` (0/32), `emissiveConstant` 218, `thermalMassModifier`
+      133, `heatConductivity` 78, `heatProduction` 0 as a PART pair but 58 inside engine `MODULE`s; 9 parts lack
+      `maxTemp`. Tool: `analysis-tools/thermalkeycensus.py`. Meaning of `maxTemp` queued as observation Q-09-maxTemp.
+- [x] **Crew in saves specified** (2026-10-04, Periapsis plan 071a) — `01` §12.4.1: `ROSTER` under `GAME` in
+      75/75 saves, 2,069 `KERBAL`s with key presence and enum values; `crew =` occupancy resolves to a roster
+      name 87/87; state vs occupancy (`type = Crew`): aboard ⇒ `Assigned` 85/85, `Assigned` ⇒ aboard 85/87; EVA
+      vessels single-PART `kerbalEVA`/`kerbalEVAfemale` (n = 2), flags single-PART `flag` 98/98. Tool:
+      `analysis-tools/savecrewcensus.py`.
 - [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). Current bar **701/702**;
       sole residual `decouplerRadialHDM.mu` (`02` §8.9). Done for 702/702 when that residual closes.
 
@@ -649,7 +659,7 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       exhaustive search of the corpus. Format specified and validated on four independent checks at zero
       anomalies across all 25 instances: `14` §7.13. The home body's is `kerbin_height_new`, 4096×2048×1
       byte; `14` §7.14.5 gives the full per-body map/scale table, and `14` §7.14.6 the eight other component
-      types that consume maps (including higher-precision 16-bit elevation decals for launch sites). **What
+      types that consume maps (including higher-precision 16-bit elevation decals for launch sites). *(2026-10-02: "16-bit" refuted — two 8-bit channels; projection and height combine still open, blocked on a behavioural observation; `14` §7.14.6.1. 2026-10-03: island mesh fit gives rotation [P] and a 7–9 m/px scale band, combine not determined; `14` §7.14.6.2.)* *(2026-10-03: space-centre combine fitted `[P]` against OBS-2026-10-03, an owner-waived provenance exception: 330° mirrored, alpha = (255 - byte 0)/19, plateau 64.785 m, RMS 37.7 m over 29 points; island not determined; `14` §7.14.6.4.)* **What
       is still genuinely missing is the texel→metres scale rule** (`14` §8 item 12): the two stored
       `double`s per `_Height` instance are dimensionally plausible but the home body's `A = 5000` is
       demonstrably not its peak elevation, so at least one further term exists that the bytes do not reveal.
@@ -976,8 +986,8 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       the corresponding `.mu` mesh — blocked on no tool in this project currently keeping `.mu` object-name
       strings (`18` §6), a small addition, not new reverse-engineering.
 - [x] 30. **Engine orientation from data alone** — `18` **§10** (draft 2), and the tooling gap item 29 left
-      open is closed. New `muprobe` mode `xforms` (`format-docs/muprobe/Xform.cs`) keeps per-object **names and
-      transforms** while walking, plus `format-docs/enginethrustaxis.py` to join the `.cfg` and `.mu` sides.
+      open is closed. New `muprobe` mode `xforms` (`analysis-tools/muprobe/Xform.cs`) keeps per-object **names and
+      transforms** while walking, plus `analysis-tools/enginethrustaxis.py` to join the `.cfg` and `.mu` sides.
       **Closed:** every `.cfg`-named thrust transform exists in the model (**56 of 56** resolvable engines;
       gimbal **34 of 34**) and is never the model root (**0 of 56** at depth 0) — `18` §6's `[H]` discharged;
       `.cfg`→`.mu` resolution **56 of 58**, the 2 failures being deprecated parts naming models that no longer
@@ -1058,7 +1068,7 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       settling that, and positions 3–4 in any form, still needs `Q-01-02`'s queued observation (`01` §9 item
       2, `11-behavioural-observation.md`). What this changes practically: a temporary explicit rule for 017
       can now cite three data-backed positions instead of guessing all five, per that plan's own "document a
-      temporary explicit rule" fallback. New `format-docs/attachrulescorr.py`, reproducible, no install path
+      temporary explicit rule" fallback. New `analysis-tools/attachrulescorr.py`, reproducible, no install path
       hardcoded.
 - [x] 33. **Symmetry has a real stored representation after all** (`01` **§12.6.1**, draft 5). Corrects an
       assumption already checked into a Periapsis plan sketch ("symmetry is an editor-authoring concept, not
@@ -1075,7 +1085,7 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       mirror instance." Practical consequence for 017b: a symmetry feature that only writes final poses will
       render correctly once but silently lose group editability on any craft loaded from — or intended to
       remain compatible with — the stock format; §12.6.1 spells out what a writer needs to preserve. New
-      `format-docs/craftsymmetrycensus.py`, reproducible, no install path hardcoded.
+      `analysis-tools/craftsymmetrycensus.py`, reproducible, no install path hardcoded.
 - [x] 34. **The six per-part `.craft` staging fields decoded** (`01` **§12.6.2**, draft 6; relevant to
       the `docs/plans/018-editor-staging.md` family, specifically `018b-craft-writer.md`). `istg`, `dstg`,
       `sidx`, `sqor`, `sepI`, `attm` are
@@ -1100,7 +1110,7 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       that holds on 209 of 220 files — `Q-01-craft-root`); whether the original reader honours these fields
       at all or recomputes them unconditionally on load (`Q-01-staging-cache`); what `stagingEnabled` gates,
       since it's `True` on several modules that demonstrably don't earn a stage entry. New
-      `format-docs/craftstagingfields.py`, reproducible, no install path hardcoded.
+      `analysis-tools/craftstagingfields.py`, reproducible, no install path hardcoded.
 - [x]/[ ] 35. **Drag-cube 24-field layout tested against real mesh geometry — mostly confirmed, one part of it
       refuted** (`09` **§1.5.1**, rev.3; closes `09` Q5, opens Q5a/Q5b/Q5c). The `[P]` layout published in
       rev.2 (six faces × `(area, Cd, depth)`, then centre, then size) had never been checked against anything
@@ -1143,9 +1153,9 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       loader must not reuse one composed chain for both purposes. Also confirmed the variant-count trap: cubes
       per part run 1 (341), 2 (70), 3 (61), 4 (10), 5 (13), 9 (2) over **497** parts, with **36** distinct
       labels and one part listing `Default` twice, so assuming one cube per part silently drops 156 parts'
-      worth of states. New `muprobe` mode `bbox` (`format-docs/muprobe/BBox.cs`, no existing mode altered;
+      worth of states. New `muprobe` mode `bbox` (`analysis-tools/muprobe/BBox.cs`, no existing mode altered;
       reproduces `xformsp`'s **701 of 702** byte-exact figure, which is what certifies the walk), plus
-      `format-docs/dragcubecensus.py` (text-only stage) and `format-docs/dragcubegeom.py` (the
+      `analysis-tools/dragcubecensus.py` (text-only stage) and `analysis-tools/dragcubegeom.py` (the
       cross-reference), both reproducible with no install path hardcoded.
 - [x] 36. **Space-center hub and playable loop (plan 022)** — **done.** Cold boot → hub → assembly
       building → KSC pad launch → flight → return (`022a`–`022e`). Scene is `WorldScene`. Hub
@@ -1247,4 +1257,208 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       `SkinnedMeshRenderer.m_Mesh` for these 12 nodes exactly as it reads `MeshFilter.m_Mesh` for the other
       603 `MeshRenderer` nodes, and build a bind-pose skeleton from `m_Bones`/`m_RootBone` — as far as
       umbrella decision 8 (`036-facility-geometry.md`) commits to for skinned content. Tooling: `assetprobe`
-      modes `skinnedtail`, `skinnedtailksc`, `skinnedtailhex` (`docs/assetprobe/SkinnedMeshRenderer.cs`).
+      modes `skinnedtail`, `skinnedtailksc`, `skinnedtailhex` (`analysis-tools/assetprobe/SkinnedMeshRenderer.cs`).
+
+<!-- Items 39-44 were numbered 36-41 in the workshop copy before the two copies were merged (2026-10-04); the implementer copy had already used 36-38 for different items. Item 42 (facility appearance) and item 37 cover overlapping ground and are kept as written. -->
+- [x] 39. **`.craft` symmetry geometry decoded — frame, mirror plane, and radial rotation, with `rot`'s
+      residual fully characterised** (`01` **§12.6.3**, draft 7). Closes the gap §12.6.1 left open: it proved
+      symmetry group membership is stored (`sym`) but said nothing about what a group's `pos`/`rot` values
+      actually satisfy — the exact question 017b's symmetry tool needs answered before it can compute a new
+      copy's pose instead of guessing one. Corpus: the same audited 59 stock `Ships/**/*.craft` files / 2,578
+      `PART` blocks §12.6.1 used. Union-find over `sym` recovers **829 real groups** (576 `Mirror`, 253
+      `Radial`), every one fully connected in the strict transitive sense (0 of 829 violations) with unanimous
+      `symMethod` (0 of 829 mixed) — and **refutes** the assumption that a group shares one immediate parent:
+      only 206 of 576 `Mirror` and 123 of 253 `Radial` groups do. Two more assumptions fell before the real
+      answer emerged, each recorded as a refutation rather than patched over: `pos` reflecting through the
+      shared coordinate origin fits only 148 of 576 (25.7%); composing `pos`/`rot` up the part tree as
+      parent-relative offsets (the standard scene-graph convention, tested against the identical per-file-axis
+      methodology as the winning hypothesis) fits only 95 of 576 (16.5%). **The real answer: `pos`/`rot` are
+      literal values in one frame shared by the whole vessel**, and `Mirror` reflects `pos` through the plane
+      at the *root part's own coordinate* on a per-craft axis (X for 33 of 39 stock files with any pairs,
+      mostly `SPH`; Z for 6, all `VAB`) — 576 of 576 pairs fit exactly at a tolerance of one part in a
+      thousand of a metre. `Radial` groups rotate `pos` by an exact `k·360/N` about a per-group axis chosen
+      the same way (in-plane radius spread averaging 0.015% of the radius across 253 groups; median angular
+      deviation from the exact value is 0.000000°, worst case 0.68° corpus-wide) — confirming the legal
+      `Radial` size set `{2,3,4,6,8}` specifically, not just in aggregate with `Mirror`. `rot` under `Mirror`
+      (and 2-way `Radial`, which is geometrically the same shape) resisted a single clean formula — every
+      global sign/permutation search tops out under 60% — but the per-craft-axis-specific best formula (334 of
+      576 exact) leaves a residual that is itself a clean finding: **all 242 non-exact pairs differ from the
+      prediction by exactly 180°**, no other angle occurring, matched by 2-way `Radial`'s own N=2 shortfall
+      (234 of 326, vs. N≥3's clean 356 of 356). Held at `[H]`, not asserted: the natural explanation is
+      180°-rotationally-symmetric meshes (a cylindrical tank or gear bay looks identical after an extra
+      half-turn) admitting two equally valid quaternions, but verifying that needs mesh geometry this document
+      doesn't consult — a spot-check against `mir` (§12.6.1, still `[H]`) on the 3 of 7 `mir`-outlier parts
+      that land in a tested `Mirror` pair was inconclusive (2 of 3 fit exactly despite `mir` *differing*
+      between members; the 1 residual pair has *matching* `mir`) and is recorded rather than forced. Writer
+      guidance follows directly in §12.6.3.5: never compose `pos`/`rot` through a parent transform; compute a
+      `Mirror` copy by reflecting through the root's own coordinate on the craft's established axis; compute a
+      `Radial` fan by rotating about the group centroid. New `analysis-tools/craftsymmetrygeometry.py`,
+      reproducible, no install path hardcoded.
+- [x]/[ ] 40. **`CelestialBody`'s second `AnimationCurve` fully dumped — one hypothesis refuted, one narrowed,
+      and a size-based negative-control assumption corrected** (`16` draft 2, §5/§2.1/§6). Closes `16`'s own
+      §5 gap (only `Kerbin`'s first two keyframes had ever been read) with a new `assetprobe` mode, `atmocurve`
+      (`analysis-tools/assetprobe/AtmoCurve.cs`, builds clean, takes the corpus path as an argument, no scriptId
+      or pathId hardcoded — it derives the offset group per instance from the internal-name string's own
+      length, `15` §3). **Time-axis-fixed-range hypothesis confirmed:** all 5 atmosphere-bearing bodies' second
+      curves start at `time=0` and end at exactly `time=90`, **5 of 5**, despite `atmosphereDepth` spanning a
+      fourfold range (50,000–200,000 m) — a domain that cannot be altitude in metres and is most consistent
+      with degrees (latitude or solar angle). **Sea-level-pressure-correlation hypothesis refuted:** `value[0]`
+      vs. sea-level pressure has no common scale factor across the 5 bodies (ratio 0 to 2.96, `Eve` exactly
+      zero) — a clean refutation, not a partial fit. The value axis is monotonically non-increasing on **5 of
+      5** and has temperature-like magnitude (tens of Kelvin, identical `Keyframe` encoding, **25 of 25**
+      keyframes matching curve 1's weight-field constants), so the best-supported reading is a temperature-bias
+      curve over latitude or solar angle — narrowing `16` §6 Q1 to one family without fully closing it, and
+      redirecting rather than answering §6 Q4 (this specific curve is probably not a stored pressure curve; one
+      may still exist elsewhere, unexamined). **Unplanned but load-bearing correction found while building the
+      tool:** the atmosphere block is structurally present in **17 of 17** `CelestialBody` instances, not 5 of
+      17 as `16` draft 1's object-size heuristic implied — it is simply populated with Unity's own
+      default/uninitialized values (empty curve, `float.MinValue` `atmosphereDepth`, a single zero keyframe on
+      curve 2) on 11 of them. **`Sun` is a twelfth, previously-uncounted exception:** its own temperature curve
+      is genuinely populated (6 keyframes, sea-level pressure 16 kPa, molar mass/adiabatic index identical to
+      `Jool`'s hydrogen composition, surface value 5840 K within 1.1% of the real Sun's 5778 K photosphere
+      temperature `[P]`) while its second curve is the same default single-zero-keyframe placeholder as the 11
+      truly-inert bodies — recorded as `16` §6 Q6, not pursued further here since reclassifying "five
+      atmosphere-bearing bodies" is a bigger change than this item's scope. Genuinely still open: which
+      specific 0–90° variable curve 2 encodes (needs behavioural observation, §6 Q1); the fields preceding
+      sea-level pressure (§6 Q3, unchanged); and `Sun`'s own anomaly (§6 Q6, a corpus-read task, not
+      behavioural).
+- [x] 41. **`SerializedFile` externals table decoded — cross-file references resolve, and a published `[P]`
+      is overturned** (`14` **§7.17**, `17` §6 correction). Closes `14` §8 item 8, which had blocked two
+      separate named things since it was written. Layout: the metadata region continues past the object table
+      with a `scriptTypes` array, then the externals array (`cstring` empty, 16-byte GUID, `int32` type,
+      `cstring pathName`), then a ref-type count and a user-information string — **NUL-terminated C strings,
+      not `14` §2's length-prefixed aligned strings**, which corrects §2 in place. **Landing oracle: metadata
+      ends at `20 + metadataSize` and the parse lands exactly there on 39 of 39 files** — and the base was
+      derived rather than assumed, since reading it as 16 overshot by exactly 4 on all 39 (a constant, not a
+      distribution), while `dataOffset` is *not* the metadata end (coincides on only 2 of 39). **Indexing is
+      1-based (`externals[m_FileID − 1]`), proved by exhaustive fit over 13,919 external `PPtr`s** drawn only
+      from already-validated layout positions (277,913 `PPtr`s examined; blind scanning deliberately
+      excluded): 1-based resolves **13,919 of 13,919** on all three of index-in-range, target-file-present and
+      target-`pathId`-present, where 0-based puts 13,829 *in range* but resolves only **874 of 13,919
+      (6.3%)** — the kind of strong success condition `05` §4 asks for, since a naive range check alone would
+      not have separated the two. Three independent confirmations: 4 files attain `max(m_FileID) ==
+      externalsCount` exactly; target `classId` matches the declaring field on 13,919 of 13,919; and the
+      `scriptTypes` array resolves **1,250 of 1,250** entries, every one onto a `MonoScript` (`classId 115`),
+      which also identifies what `14` §4's `scriptTypeIndex` indexes and corrects §4's own earlier correction
+      (`−1` **is** a sentinel; 2 of 1,252). Name plausibility: 231 entries, 20 distinct `pathName`s, **20 of
+      20** naming a real file. **The overturned claim:** `17` §6 labelled all 37 external facility `m_Mesh`
+      references `[P]` as probable engine-builtin primitives. Resolved, that is **confirmed for 4 and refuted
+      for 33** — `m_FileID 3` is `Library/unity default resources` and does contribute genuine primitives
+      (`Sphere` ×3, `Quad` ×1), but `m_FileID 5` is `sharedassets0.assets` contributing 33 references to six
+      *authored* meshes, including `obj_tower` (165,380 B) and `obj_tank_002` (133,844 B), and the one reused
+      15 times is `RnD_ap_cylinderRoom_01` — research-complex architecture, not a collision proxy. The failure
+      mode is recorded in place: reference *concentration* was read as evidence of primitive-ness, but
+      concentration is equally consistent with shared set-dressing pulled from a common scene file. **Practical
+      consequence, and the reason this matters for the ground facilities:** their geometry is not confined to
+      `sharedassets9.assets` — rendering the higher-tier prefabs completely requires resolving into
+      `sharedassets0.assets` and into the engine's own `unity default resources` as well. Also confirms a
+      prediction `14` §7.12 made before this decode existed: the scaled-space `Material` references resolve to
+      `NewKerbinScaledSpace` and `MunScaledSpace` in `sharedassets2.assets`. New `assetprobe/Externals.cs`
+      (modes `externals`/`extresolve`/`extlookup`/`extrefs`/`extmesh`); every number above independently
+      re-run and reproduced by the session lead before this entry was written.
+- [x] 42. **Facility appearance decoded — `Material.m_SavedProperties` and `Renderer.m_Materials` — closing
+      `14` §8 item 19 in full and unblocking the product repo's plan 036e** (`14` **§7.18**, **§7.19**, draft
+      14). The consumer registered this as the one thing standing between plan 036 and textured buildings:
+      geometry was readable (item 24) and placeable (`17` §5), but every facility came out untextured because
+      the two structures carrying appearance were the two `14` explicitly left open. Both are now specified
+      and corpus-validated.
+      **(a) `Material.m_SavedProperties` (§7.18).** The whole region after `m_Shader` is decoded —
+      `m_ShaderKeywords` (a single space-separated string, **not** a vector), `m_LightmapFlags`,
+      `m_EnableInstancingVariants`, `m_DoubleSidedGI`, `m_CustomRenderQueue`, `m_StringTagMap`,
+      `m_DisabledShaderPasses`, then `m_TexEnvs` / `m_Floats` / `m_Colors`. No `m_Ints` exists in this
+      version. Validated over all **1,149** `Material` objects on four independent oracles: exact byte
+      consumption as a **single-bucket** slop histogram (**1,149 of 1,149** at `diff = 0`, no tolerance);
+      **2,678 of 2,678** non-null `m_TexEnvs` references resolving with **0** dangling; property-name
+      recurrence (`_MainTex` ×807 across 16 unrelated files, **0 of 26,648** names non-ASCII); and **900 of
+      900** resolved textures re-parsing under §7.3 with no format outside Unity's enum.
+      **The strongest single result is a correction to the request's own framing.** The field is
+      `PPtr<Texture>`, the base class — not `PPtr<Texture2D>` as item 19 (and this project's brief) assumed.
+      **10 of 2,678** references land on `Texture2DArray` (8), `Cubemap` (1) and `RenderTexture` (1), and each
+      one pairs with a property name implying exactly that class: `_AtlasTex`/`_NormalTex` on the home body's
+      four `Blend` materials (§7.13.3's index-and-blend maps), `_ReflectionTex` on `PoolWater`, `_MainTex` on
+      `kerbalAvatars`. A semantic pairing of that kind cannot arise from a misaligned read, so the ten
+      "exceptions" are the confirmation rather than the residue — and a loader that hard-casts to `Texture2D`
+      breaks on the blend materials. `20` §8's hazard was checked deliberately: no sub-block is empty on every
+      instance, but `m_DoubleSidedGI` is `false` on **1,149 of 1,149** and sits in a bool run absorbed by
+      `align 4`, so its position is published `[P]`, not `[C]`, with the falsifier named.
+      **(b) `Renderer` / `MeshRenderer` (§7.19).** Specified at `128 + 12n` bytes: **3,806 of 3,806** objects
+      parse with the slop histogram a single bucket at zero, and **5,480 of 5,480** non-null `m_Materials`
+      entries resolve to `classId 21` (963 cross-file, through §7.17). **The index→submesh rule is
+      `m_StaticBatchInfo.firstSubMesh + i`**, identity when unbatched — and it emerged from what looked like
+      an anomaly: the 51 renderers carrying *fewer* materials than their mesh has submeshes are statically
+      batched into a shared per-scene mesh and window into it, **51 of 51** satisfying both halves of the
+      rule. Six genuine residuals remain, all unbatched with *more* materials than submeshes, listed
+      individually; **zero** "fewer" cases survive corpus-wide. §7.12's blind-scan offset 68 is **confirmed
+      but was incomplete** — it read `m_Materials[0]` as a lone pointer, where **676 of 3,806** renderers
+      carry more than one, up to **27** (`VAB_lev1`, matching `20` §10's row exactly at 27 materials / 27
+      submeshes). §7.19.8 closes `17` §8.3's **616 / 603** discrepancy item by item: all 13 are
+      `MeshFilter`-without-`MeshRenderer`, none the reverse, every one an active collision or FX node — so a
+      loader iterates renderers, not filters. The 56 bytes after `m_StaticBatchInfo` are zero on **3,806 of
+      3,806**, so the region's *width* is `[C]` but its internal field order is held at `[P]`, per `20` §8.
+      **(c) Texture census (§7.18.5).** The facility cohort's **178** distinct textures are **178 of 178**
+      `.resS`-streamed — 0 inline, 0 `.resource` — across two containers (`sharedassets9.assets` 171,
+      `sharedassets0.assets` 7), and **178 of 178** re-parse under §7.3. **The number the consumer actually
+      needed:** **179.5 MiB stored versus 441.4 MiB resident**, a 2.5× gap caused entirely by the 28
+      crunched textures (9.1 MB → 283.8 MB). Budgeting from `StreamingInfo.size` under-counts by ~275 MB, and
+      against ~22 MB of facility geometry the textures are the footprint. 036e's risk register flagged this
+      as High and asked for it to be measured before committing to load them all; it now is.
+      **Not needed, and deliberately not done:** `Shader`'s own layout (§8 item 7). The product maps materials
+      onto Unity's Standard shader by property name, so shader identity can stay undecoded; item 7 remains
+      open on its own merits but is off the critical path. New `assetprobe/Renderer.cs` and extended
+      `Material.cs` (modes `matprops`/`mattex`/`renderer`/`rendererksc`/`rendererhex`). Every number above
+      independently re-run and reproduced by the session lead before this entry was written.
+- [x] 43. **Embedded audio located and its containers decoded — `AudioClip` and FMOD FSB5** (`14`
+      **§7.20**, draft 15; `08` **§2.2**, draft 2). Motivated by a product question: can the original's music
+      and effects be used without shipping any of it? The answer is architectural rather than legal — read
+      from the user's own install at load time and cache locally, exactly as the texture pipeline already
+      does — but it needed the formats, and only the *loose* audio was specified (`08` §2.1: 85 `.wav`, 1
+      `.ogg`, which are almost entirely sound effects). **The music is not in `GameData` at all.**
+      **`AudioClip` (`classId 83`, `14` §7.20).** Layout established after `m_Name`: `m_LoadType`,
+      `m_Channels`, `m_Frequency`, `m_BitsPerSample`, `m_Length`, a 12-byte flag run, then a
+      `StreamedResource` — an aligned string `m_Source` plus **`uint64` offset and `uint64` size, not the
+      `uint32` pair `Texture2D`'s `StreamingInfo` uses** (`14` §7.3), a difference worth stating because the
+      obvious move is to reuse that reader — and finally `int32 m_CompressionFormat`. **187 of 187** objects
+      parse with the slop histogram a single bucket at zero.
+      **FSB5 (`08` §2.2).** Bank header, then sample headers at `0x3C`, each a single **64-bit bitfield**
+      (extra-chunk flag, frequency index, channels − 1, data offset × 32, sample count) followed by an
+      optional chunk chain. Unity writes **one single-sample bank per clip**, concatenated into the blob:
+      `numSamples == 1` on **187 of 187**, `version == 1` on 187 of 187, `nameTableSize == 0` on 187 of 187.
+      **The decisive oracle is cross-description agreement**, and it is available because the same clip is
+      described twice in two different files by two different producers: the `SerializedFile` stores
+      channels, frequency and length; the FSB5 sample header stores frequency, channels and sample count
+      independently. Frequency **187 of 187**, channels **187 of 187**, duration (`numSamples / frequency`
+      against `m_Length`) **187 of 187** to a worst delta of 1.02 × 10⁻⁵ s, and codec against
+      `m_CompressionFormat` **187 of 187**. Supporting: every resource pointer lands exactly on an `FSB5`
+      magic and in bounds (**187 of 187**), and bank tiling holds at **187 of 187**.
+      **Blob coverage is the cleanest result: every byte of all six blobs is claimed by exactly one clip —
+      190,382,560 bytes, 0 unclaimed, 0 overlapping, 0 gap runs.** That total was independently reproduced by
+      the session lead by summing the six file sizes from the directory listing, a different route entirely.
+      **Real codec split: 114 PCM16 / 73 Vorbis**, by walking pointers rather than scanning. This **corrects
+      a preliminary estimate of the session lead's** (≈61 Vorbis / 51 PCM16), recorded in place in `08`
+      §2.2.4 with the failure mode named: that scan was pointed at two of the **six** `.resource` blobs,
+      because a truncated directory listing hid the other four — which hold 75 clips including all 57 in
+      `sharedassets9`. The scan *technique* was sound (§2.2.5 shows an ungated magic scan finds 187 of 187
+      banks with zero false positives); the error was in what it was pointed at. PCM16 carries short effects
+      and voice lines, Vorbis the music and long ambiences, consistent with the 0.031 s … 341 s length range.
+      **Deliberately out of scope: decoding.** FMOD's FSB Vorbis omits the standard setup headers and
+      references a stripped shared codebook, which is a separate and much larger task; this item parses
+      containers and metadata only. The practical consequence is that the **114 PCM16 clips are reachable
+      today** on top of these two sections, and only the 73 Vorbis ones need that work. `20` §8's hazard was
+      checked: 10 of the 12 flag-run bytes are zero corpus-wide, so three field *names* stay `[P]` while
+      their widths are `[C]`. Also open: extra-chunk types 4 (×7) and 5 (×2), and the PCM16 payload padding
+      rule (a clean two-bucket histogram — 110 of 114 carry an extra 32-byte block, 4 do not — held `[P]`
+      rather than asserted). **No audio was written to disk or quoted anywhere** (`CLAUDE.md` rule 6); the
+      tooling prints statistics only. New `assetprobe/AudioClip.cs` (modes
+      `audioclip`/`audiores`/`audioone`/`audioscan`); every number above independently re-run and reproduced
+      by the session lead before this entry was written.
+- [x] 44. **Primitive collider layouts — `BoxCollider`, `SphereCollider`, `CapsuleCollider`** (`14`
+      **§7.21**). Motivated by rebuilding facility prefabs with their primitive collision volumes. Only
+      `MeshCollider` had been used; the three primitives were not decoded. Fixed widths: **box 52 bytes
+      (647/647), sphere 44 (60/60), capsule 52 (374/374)**, over every such object in every SerializedFile
+      under `KSP_x64_Data`. A 28-byte common prefix (`m_GameObject`, `m_Material`, two flag bytes, two
+      zero pad bytes), then the class's own tail. `m_GameObject` resolves to `classId 1` on **1,081/1,081**.
+      `m_Material` is null or resolves to `134` on **1,081/1,081**. Trigger flag confirmed by all **11/11**
+      `PadFXReceiver` trigger volumes. Capsule direction ∈ {0,1,2} on **374/374**. Box order (size, then
+      center) is fixed by sign: size is non-negative on 646/647; the one exception is an authored negative
+      extent in `level17`, recorded in the spec. The byte at `+25` is named `m_Enabled` only at **[P]**.
+      Local-space semantics rest on §7.16's existing [C] law. New `assetprobe/Collider.cs`, mode `collider`.

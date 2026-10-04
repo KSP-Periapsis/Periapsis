@@ -437,12 +437,12 @@ counted as an eighteenth body.
 ## 10. Tooling
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> diffcustom <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scandoubles <scriptId-hex> <lo> <hi>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> finduniqueperbody <scriptId-hex> [minHits]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanstrings <scriptId-hex> [minLen] [maxLen]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> monobase
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> diffcustom <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scandoubles <scriptId-hex> <lo> <hi>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> finduniqueperbody <scriptId-hex> [minHits]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scanstrings <scriptId-hex> [minLen] [maxLen]
 ```
 
 `monobase`/`scriptbases` are `14` §7.8's tools (base-field decode; `scriptbases` prints `customDataStart` per

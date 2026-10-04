@@ -1345,6 +1345,197 @@ Three findings fall out of this table that no single component would have shown:
    area) layered on top of the global 1-byte map. This is the mechanism by which close-range terrain at the
    launch site is more detailed than the global map allows.
 
+
+#### 7.14.6.1 The decal texel is two 8-bit channels, not a 16-bit height — `[C]`; channel roles `[P]`/`[H]`; projection open
+
+*Added 2026-10-02 (plan 066 step 1). Instrument: `assetprobe <KSP_x64_Data> decaldump <outDir>` (`assetprobe/Decal.cs`).*
+**Correction:** item 3 above, `00-project-plan.md` and the implementer copy describe these maps as "16-bit"
+elevation decals. That reading came from `bpp = 2` alone and is refuted below; the earlier wording stays where it
+was written, with this section as the correction.
+
+The two `C05DC8FF` instances reference `ksc_decal_heightMap` (1024 × 1024) and `island_runway_decal` (256 × 256),
+both `bpp = 2`, both passing §7.13's exact-consumption check.
+
+**Falsification test run: read each texel as a little-endian `uint16`, then as big-endian, and look at both
+bytes separately.** A smooth 16-bit field puts nearly all 256 values in its low byte, and its low byte is noise
+when drawn as an image. Neither map behaves that way:
+
+| Map | byte 0: distinct values | byte 1: distinct values | corr(byte 0, byte 1) | both bytes drawn alone |
+|---|---|---|---|---|
+| `ksc_decal_heightMap` | **8** of 256 (236–255) over 1,048,576 texels | 256 | **−0.994** | both smooth, no wrap edges |
+| `island_runway_decal` | 253 | 256 | 0.429 | both smooth, **different** shapes |
+
+A low byte with 8 values, or a smooth low byte, is not the LSB of a 16-bit quantity (refutes little-endian); a
+high byte with smooth content and no 255→0 wrap seams is not the LSB of a big-endian one either. **`[C]`: the
+texel is two independent 8-bit channels.**
+
+**Byte 1 — `[P]` a local heightfield.** Both maps draw as smooth terrain: border ring mostly 0 (KSC: 2039 of
+4092 border texels are 0, the rest 4–7; island: 500 of 1020 are 0), a raised flat region in the middle and
+softer relief around it. The flat region (byte 1 ≥ 250) is a box of **363 × 411 px** on the KSC map (x
+328–690, y 187–597) and a long strip of **48 × 189 px** on the island map (x 81–128, y 31–219), long axis along
+image `y`. A strip is the shape a runway would flatten. `[P]`, not `[C]`: the shape is suggestive, but nothing
+here measures its units.
+
+**Byte 0 — `[H]`.** On the KSC map it is a posterized (8-level) decreasing function of byte 1, so it adds almost
+nothing there; on the island map it is a separate smooth field, 255 over the left ~40 % and 3–16 on the right,
+which looks like a coast. A blend weight, a second height layer or a land/sea mask all fit; nothing tested
+distinguishes them.
+
+**What this did not settle — and why, so the next attempt does not repeat it:**
+- **The projection (texel ↔ surface position) is open.** The global map is 4096 × 2048, i.e. ~920 m per texel
+  at the equator; the whole KSC decal spans 8 global texels (if `+28` = 7500 is its full width in metres) or 16
+  (if it is a radius), and the site plateau 3–6 of them, with the global map quantised to 1 byte. Too coarse to
+  register the decal's scale or orientation against it. The facility layout (`17` §5.3: ~2.4 km E–W by ~0.85 km N–S) does
+  not fit the near-square KSC plateau under either "`+28` is the radius" (14.6 m/px: 5.3 × 6.0 km) or "`+28` is
+  the full width" (7.3 m/px: 2.7 × 3.0 km) without also assuming the plateau is larger than the site, so it
+  proves neither.
+- **The height combine is open.** The candidate scalars are `+48` (220 / 110), `+64` (70 / 200) and `+84`
+  (0 / −85). The only absolute height available is the island object's `|v| − R` = 43.6 m (`17` §3.2); the KSC
+  vector is direction-only (`|v|` = 591,227.5 m). One equation does not fix three unknowns. Recorded as a
+  negative result.
+- **What would close it:** a behavioural observation (`11`) of terrain height at known offsets from either site —
+  e.g. surface altitude at the pad, at both runway ends and at a few points 2–5 km out — would fix both the scale
+  and the combine against the two maps at once.
+
+#### 7.14.6.2 Registering the island decal against the airfield's ground mesh — rotation `[P]`, scale bounded, height combine **not** determined (negative result)
+
+*Added 2026-10-03, after §7.14.6.1. Instrument: `analysis-tools/decalfit` (modes `extent`, `fit`, `fit noskirt`).*
+
+§7.14.6.1 left the projection open because the global height map is too coarse to register against. This
+section tries a finer reference that is in the shipped bytes: the `IslandAirfield` prefab's `_ground` mesh
+(2,353 vertices). Composed through its `Transform` chain, every vertex is a terrain-height sample in metres
+in the site frame. The search fits a rotation, a mirror flag, a scale in m/px and a pixel offset from the
+image centre, scored by Pearson *r* between vertex height and bilinear-sampled byte 1.
+
+Vertex heights: 2,242 of 2,353 lie between 12.9 and 17.9 m; 51 are near −140 m and 60 near −40 m (skirt
+geometry below the shoreline).
+
+| Run | Best rotation | Scale (m/px) | Offset (du, dv) px | *r*, byte 1 (all vertices used) |
+|---|---|---|---|---|
+| `fit`, all 2,353 vertices | 283.75° | 7.025 | (7.75, 1.75) | 0.950 |
+| `fit noskirt`, 2,242 vertices with y ≥ 0 | 287.75° | 8.750 | (−3.5, 17.25) | 0.641 |
+
+**Mirror: unmirrored `[P]`.** It wins every top coarse fit in both runs.
+
+**Rotation: 282–288° `[P]`.** It is consistent across runs, and independently consistent with `extent`. The
+mesh's flat top (y ≥ 17 m, 2,167 vertices, x −684…573, z −400…19) has its principal axis at −16.0° from the
+site frame's +x axis. The fitted rotation maps that axis onto image *y*, where §7.14.6.1 found the decal's
+long flat strip.
+
+**Scale: about 7–9 m/px, not decided.** The two fits disagree (7.0 against 8.75). The flat top's long extent
+(about 1,257 m) against the strip's 189 px gives about 6.9. Neither §7.14.6.1 reading of `+28 = 1200` fits
+cleanly: as a radius it gives 9.375 m/px (2,400 m / 256 px), as a full width 4.69 m/px.
+
+**Height combine: not determined — recorded as a negative result.** The fitted lines contradict each other:
+`y = −124.23 + 0.5609·b1` (all vertices) against `y = −233.81 + 0.9868·b1` (without the skirt). The reasons
+are specific:
+- above the water the mesh spans only about 5 m of height, and most of it lies where byte 1 is saturated
+  (≥ 250), so there is almost no signal;
+- the r = 0.95 fit is carried by about 110 skirt vertices, and nothing in the data shows whether they follow
+  real terrain or are modelling skirt below the waterline.
+
+Do not use either line as the combine.
+
+**What is still needed:** §7.14.6.1's behavioural observation is unchanged and still blocking. One data-only
+attempt is untried: the same fit at the space centre, using `17` §5.3's facility positions and the tier
+prefabs' ground-collider meshes. It has much more relief and may pin scale and rotation. It is unlikely to
+fix the combine, since that plateau is also saturated in byte 1.
+
+**Update, 2026-10-03 — measured terrain heights now exist, `[P]` ceiling.** See
+`observations/OBS-2026-10-03-launch-site-terrain-heights.md`, and **read its §0 first**: the values come from
+the owner's decompiled reconstruction under an explicit, recorded waiver, so nothing promoted from them may go
+above `[P]` until shipped-game spot checks agree. What they settle:
+- the space-centre plateau is flat at 64.785 m out to 4 km north of the decal centre. That fits `+28` as the
+  decal **radius** (14.65 m/px) and not as the full width;
+- a direct byte-1 → height correlation fails (best r = 0.66, `decalfit points <csv>`), because off-plateau
+  terrain follows the planet-wide map.
+
+The height formula therefore has to be fitted as global terrain combined with the decal, against the record's
+land rows. That fit is still to do.
+
+
+#### 7.14.6.3 The space-centre fit, tried — rotation unconstrained, scale bounded below only (negative result)
+
+*Added 2026-10-03, closing §7.14.6.2's "untried" item. Instrument: `analysis-tools/decalfit` with `ksc`
+(modes `list`, `prefabs`, `fit`, `contain`; `mesh=<regex>` selects meshes, `mpp=<list>` the scales for `contain`).*
+
+**Reference built.** The top-tier prefab of each of the ten facility nodes in `17` §5.3 (`LaunchPadLevel4`,
+`CrawlerwayLevel4`, `VABLevel4`, `MissionControlLevel3`, `RunwayLevel2`, `SPHLevel3`, `RnDLevel4`,
+`AstronautComplexLevel3`, `AdminLevel3`, `TrackingStationLevel3`; `RunwayLevel3` has no ground mesh), composed at
+the node's position (and `LaunchPad`'s +90° about `y`), with the prefab root's own residual transform excluded as
+in `17` §7.1. Check on the composition: every building's lowest vertex lands at y = 24.8, `17` §5.3's plateau
+height. Meshes named `ground`/`grass`/`collider`: **14,914 vertices**, of which 14,586 lie between 20 and 30 m.
+Only the runway's `groundPlane` (151 vertices) reaches down to y ≈ 0.
+
+**Height fit (`fit ksc`): no signal.** Search: rotation 0–360° in 4° steps, both mirrors, 4–16 m/px, offsets
+±440 px. The top coarse fits scatter across rotations (200°, 32°, 260°, 12°, 192°, 292°) and flip mirror, with
+r between 0.45 and 0.49 on the subsample. The fine fit is r = 0.285 over all vertices, with slope 10.1 m per
+byte-1 step, which is not a terrain height scale. As §7.14.6.2 predicted, the facility ground sits where byte 1
+is saturated, so there is nothing to correlate.
+
+**Containment (`contain ksc`).** For each rotation and mirror: the best fraction of footprint vertices inside
+byte 1 ≥ 250, over offsets ±440 px in 8-px steps.
+
+| m/px | rotations (of 360) where the whole footprint fits, unmirrored / mirrored |
+|---|---|
+| 7.0 | 246 / 246 (excluded: about 73–128° and 252–308°) |
+| 7.25 | 343 / 333 |
+| 7.5, 7.75, 8, 9 | 360 / 360 |
+
+So the footprint constrains no rotation above ~7.5 m/px. Below that it only says the runway's long axis cannot
+lie along image *x* at 7 m/px. Combined with §7.14.6.2's ~285°, it gives a **lower bound of about 7.0–7.25
+m/px at the space centre** `[P]`. That is consistent with the island's 7–9 m/px, but not a decode.
+
+**Recorded observation, not a decode — `[H]`:** the island's fitted rotation (283.75–287.75°) brackets
+360° − 71.91° = 288.1°, i.e. minus its longitude. That is what a decal aligned to the body's axes rather than to
+the site would show. The space-centre fit was meant to test it (predicted 360° − 74.60° = 285.4°) and could not,
+for the reasons above. With one site agreeing, it stays a hypothesis.
+
+**Status unchanged:** the projection's scale and the height combine still need §7.14.6.1's behavioural
+observation.
+
+
+#### 7.14.6.4 The space-centre combine, fitted against OBS-2026-10-03 — `[P]` (ceiling set by that record's §0)
+
+*Added 2026-10-03. Data: `observations/OBS-2026-10-03-launch-site-terrain-heights.md` — **read its §0**: the
+values were taken from the decompiled reconstruction under an owner waiver, so nothing here rises above `[P]`
+until spot readings in the shipped game agree. Instrument: `decalfit ... combine <csv>` (env `DECALFIT_SCAN=1`,
+`DECALFIT_ALPHA`, `DECALFIT_STEP`).*
+
+**The global term.** The planet-wide sampler (Periapsis.Data `BodyElevationSampler`, no decals, the home
+sea-level correction) needs longitude `90° − ` the game's longitude, the sim's `atan2(X, Y)` convention
+(r = 0.723 over 58 points against the next-best mapping's 0.473). Against the 6 space-centre points the decal
+cannot reach, observed ≈ 39.2 + 0.916 · global, RMS 47.7 m: the global term itself is good to about ±50 m here.
+
+**Model:** `terrain = g + α · (P − g)`, g the calibrated global term, scanned over orientation (0.5° steps),
+mirror, and the blend source, with the scale fixed by `+28` = disc radius (14.65 m/px, §7.14.6.2 update).
+
+| α from | best orientation | RMS inside the disc | fitted P | n |
+|---|---|---|---|---|
+| `(255 − byte 0) / 19`, clamped | **328.5–330.5°, mirrored** | **37.7 m** | 65.1 m | 29 |
+| `byte 1 / 255` | 330–332°, mirrored | 36.6 m | 70.6 m | 31 |
+| `byte 0 / 255` | 90° mirrored | 259 m | −41 m | 32 |
+| `(255 − byte 0) / 255` | 30° mirrored | 104 m | 5165 m | 29 |
+
+- **Orientation: about 330°, mirrored `[P]`.** The two models that fit agree on it independently. Unmirrored
+  rotation 0° gives ~115 m.
+- **Blend source: byte 0 `[P]`.** With α from byte 0 the observed plateau comes out *exactly* flat: all 17
+  plateau and anchor points (pad, both runway markers, space-centre origin, 2 km N/NE/NW, 4 km N/NW) sit where
+  byte 0 = 236, α = 1, and the prediction is 64.785 m with zero error. With α from byte 1 the same points
+  spread by several metres, which the data does not show. Byte 0's 8 levels (236…255, §7.14.6.1) are then a
+  19-step blend weight; 255 on all 4,092 border texels means the decal fades to nothing at its own edge.
+- **P: 64.785 m, observed, not decoded.** The free fit gives 65.1 m. None of `+48` / `+64` / `+84` (220 / 70 / 0)
+  produces it; `+64 + +84` = 70 matches the byte-1 model's 70.6 m and is recorded as `[H]`.
+- **Residuals** beyond 4 km are up to ±460 m where α is small, which is the global term's own error amplified,
+  not decal structure (back-solving P there gives −730…+1015 m).
+
+**The island: not determined.** Inside RMS 47 m (byte 1, 118° unmirrored, n = 9) to 75 m (byte 0, 258°
+mirrored, P 149 m against ~113 m observed); orientation and source disagree between models and the disc holds
+few points. Its byte 0 is a coast-like field (§7.14.6.1), not a blend weight like the space centre's.
+
+**Consumed by:** Periapsis plan 066 (`data/Scene/LaunchSiteDecalCatalog.cs`, `DecalCombine`), which applies the
+space-centre rule and leaves the island's decal inert.
+
 ---
 
 ## 7.15 The land-class and scatter component: biome boundaries and close-range scatter objects **[C for the record structure and the name lists; [P]/[H] as marked]**
@@ -1462,7 +1653,7 @@ it immediately rather than re-deriving it.
 
 ## 7.16 Scaled-space size law — linear, divisor 6000 **[C]**
 
-Plan 013 Block 0 / standing-plan item 26. Instrument: `docs/assetprobe` mode `scaledspacescale`.
+Plan 013 Block 0 / standing-plan item 26. Instrument: `analysis-tools/assetprobe` mode `scaledspacescale`.
 
 Every non-star body §7.12 located, plus the star, has an `m_Layer == 10` GameObject that is a **scene
 root** (no parent scale). It carries a `SphereCollider`. Display radius in that layer is
@@ -2298,12 +2489,12 @@ treating 3,284 of 3,341 as "right with exceptions" — would have lost it. **The
 
 ### 7.19.7 Tooling
 
-`assetprobe` modes `renderer`, `rendererksc`, `rendererhex` (`format-docs/assetprobe/Renderer.cs`):
+`assetprobe` modes `renderer`, `rendererksc`, `rendererhex` (`analysis-tools/assetprobe/Renderer.cs`):
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> renderer 23
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> renderer 137
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> rendererksc sharedassets9.assets
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> renderer 23
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> renderer 137
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> rendererksc sharedassets9.assets
 ```
 
 `renderer <classId>` runs all three oracles over the whole corpus and prints the slop histogram, the zero-region
@@ -2445,12 +2636,12 @@ meaning as a "recompute me" flag is `[P]`, not `[C]` — a single constant is no
 (`05` §6), consistent with `m_RenderingLayerMask`'s `[H]` treatment in §7.19.1.
 
 **Tooling.** `assetprobe` modes `skinnedtail`, `skinnedtailksc`, `skinnedtailhex`
-(`docs/assetprobe/SkinnedMeshRenderer.cs`):
+(`analysis-tools/assetprobe/SkinnedMeshRenderer.cs`):
 
 ```
-dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtail
-dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtailksc sharedassets9.assets
-dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> skinnedtailhex sharedassets9.assets 17846
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> skinnedtail
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> skinnedtailksc sharedassets9.assets
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> skinnedtailhex sharedassets9.assets 17846
 ```
 
 `skinnedtail` runs the whole-corpus checks above. `skinnedtailksc` restricts them to the 33 tier prefabs'
@@ -2636,13 +2827,13 @@ with no judgement call involved, and is what §7.20.3's denominator is built fro
 
 ### 7.20.8 Tooling
 
-`assetprobe` modes `audioclip`, `audiores`, `audioone`, `audioscan` (`format-docs/assetprobe/AudioClip.cs`):
+`assetprobe` modes `audioclip`, `audiores`, `audioone`, `audioscan` (`analysis-tools/assetprobe/AudioClip.cs`):
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioclip
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audiores [list]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioone <name-substring>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> audioscan <blob-file-name>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> audioclip
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> audiores [list]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> audioone <name-substring>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> audioscan <blob-file-name>
 ```
 
 `audioclip` runs layer one alone — the slop histogram, every field distribution, and §7.20.5's zero-region
@@ -2723,11 +2914,11 @@ node rebuilt from that GameObject's Transform and copies these values unchanged.
 
 ### 7.21.4 Tooling
 
-`assetprobe` mode `collider` (`docs/assetprobe/Collider.cs`) runs every test in §7.21.2 over the whole
+`assetprobe` mode `collider` (`analysis-tools/assetprobe/Collider.cs`) runs every test in §7.21.2 over the whole
 corpus and prints each distribution with its denominator, plus every negative box size individually:
 
 ```
-dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> collider
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> collider
 ```
 
 ---
@@ -3016,51 +3207,51 @@ dotnet run --project docs/assetprobe -- <KSP_x64_Data-path> collider
 ## 10. Tooling
 
 ```
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> header
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objects [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> names <classId> [name-filter]
-dotnet run --project format-docs/assetprobe -- <file-or-dir-path> strings <needle>
-dotnet run --project format-docs/assetprobe -- <file-or-dir-path> correlate <needle>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> texture2d [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> texture2dv <filename> <texture-name>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> fmttally
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resscheck
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> gameobject [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> components <name-filter>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptowners <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanpptr <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scanpptrpath <classId> <pathId,pathId,...> [onlyRefClassId]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> namesforpaths <pathId,pathId,...>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> monobase
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> transform
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> walkchildren <name-filter> [maxDepth]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> resolveshaders <pathId,pathId,...>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> shadertally
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> scaledspacechain <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> matprops [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> mattex [facility [container]]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> dxtpeek <filename> <texture-name> [sampleBlocks]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> customtable <scriptId-hex> [labelDepth] [maxOffset]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> refnames <scriptId-hex> [labelDepth]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> blobprobe <filename> <pathId> [hexBytes]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> blobchannels <filename> <pathId> <dataStart> <stride>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> mapassets <scriptId-hex>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> refsto <pathId,pathId,...>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> pqsbase [pqs-scriptId-hex]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objstrings <filename> <pathId> [minLen]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objrgb <filename> <pathId> [components]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> externals [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extresolve
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extlookup <filename> <fileId> <pathId,pathId,...>
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extrefs [classId] [filename]
-dotnet run --project format-docs/assetprobe -- <KSP_x64_Data-path> extmesh <filename> <name-regex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> header
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objects [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> names <classId> [name-filter]
+dotnet run --project analysis-tools/assetprobe -- <file-or-dir-path> strings <needle>
+dotnet run --project analysis-tools/assetprobe -- <file-or-dir-path> correlate <needle>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> texture2d [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> texture2dv <filename> <texture-name>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> fmttally
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> resscheck
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> gameobject [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> components <name-filter>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scriptowners <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scanpptr <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scanpptrpath <classId> <pathId,pathId,...> [onlyRefClassId]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> namesforpaths <pathId,pathId,...>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> monobase
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scriptbases <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> transform
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> walkchildren <name-filter> [maxDepth]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> resolveshaders <pathId,pathId,...>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> shadertally
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> materialdebug [count]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> scaledspacechain <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> matprops [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> mattex [facility [container]]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> dxtpeek <filename> <texture-name> [sampleBlocks]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> ancestry <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> customtable <scriptId-hex> [labelDepth] [maxOffset]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> refnames <scriptId-hex> [labelDepth]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> blobprobe <filename> <pathId> [hexBytes]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> blobchannels <filename> <pathId> <dataStart> <stride>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> mapassets <scriptId-hex>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> refsto <pathId,pathId,...>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> pqsbase [pqs-scriptId-hex]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objstrings <filename> <pathId> [minLen]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objrgb <filename> <pathId> [components]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objfloats <filename> <pathId> <lo> <hi>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> externals [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> extresolve
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> extlookup <filename> <fileId> <pathId,pathId,...>
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> extrefs [classId] [filename]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> extmesh <filename> <name-regex>
 ```
 
-The §7.17 modes, all in `format-docs/assetprobe/Externals.cs`:
+The §7.17 modes, all in `analysis-tools/assetprobe/Externals.cs`:
 
 `externals` prints one file's (or the whole corpus's) script-type count, externals table and `refType`/
 `userInformation` fields, together with the landing check against `20 + metadataSize` — it is the mode that

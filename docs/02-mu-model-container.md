@@ -984,7 +984,7 @@ plausible floats, then two words that don't resemble floats or recognised tags �
 chunk (`[7][13][328][1]`, correctly signatured) finally begins at byte 11806. That's exactly 28 unaccounted
 bytes. Tag 23's shape (`uint32, six floats, 0xFFFFFFFF, float`, §8.8) was checked and ruled out — no
 `0xFFFFFFFF` appears anywhere in the span. This is the last open thread from the termination investigation;
-see `format-docs/muprobe/hexat` mode (`hexat decouplerRadialHDM 11725 11850`) to reproduce the exact bytes
+see `analysis-tools/muprobe/hexat` mode (`hexat decouplerRadialHDM 11725 11850`) to reproduce the exact bytes
 without re-deriving the offsets.
 
 Four things remain ruled out from the earlier investigation, unchanged by this resolution:
@@ -1135,12 +1135,12 @@ Reproduce with `ptree Reliant_v2.mu` (and `ptree Reliant_v2.mu A` for the old sh
 #### Tooling
 
 ```
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> parenting both
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> t2trail
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> chunkseq <file>
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> ptree <file> [A]
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> xformsp "*" > xformsP.tsv
-python3 format-docs/enginethrustaxis.py <GameData-path> xformsP.tsv     # re-runs 18 SS10.6 unchanged
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> parenting both
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> t2trail
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> chunkseq <file>
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> ptree <file> [A]
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> xformsp "*" > xformsP.tsv
+python3 analysis-tools/enginethrustaxis.py <GameData-path> xformsP.tsv     # re-runs 18 SS10.6 unchanged
 ```
 
 Four new small modes, no existing mode altered (`Xform.cs`'s chunk sizing was made callable, not changed):

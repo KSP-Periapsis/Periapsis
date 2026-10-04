@@ -89,7 +89,7 @@ span. The lock is sufficient for `LoadingSceneManager.RunParallelPhase` workers 
 small next to the decode that follows them; a worker that turns out to be I/O-bound can open its own
 handle instead, and the design allows that without change.
 
-This subsumes the "prefix index" `docs/assetprobe/Externals.cs:91` needed for the same reason — the probe
+This subsumes the "prefix index" `docs/analysis-tools/assetprobe/Externals.cs:91` needed for the same reason — the probe
 had no file-backed mode, so it read the metadata region separately. Production gets one mechanism.
 
 ### Cross-file resolution
@@ -302,7 +302,7 @@ code from two directions without a single published coordinate.
 | The tail parse shifts something earlier and silently corrupts a shipped reader | Medium | The tail is read *after* the object table, so no earlier offset moves; the full existing suite is the regression net, and it covers all six `data/Scene` consumers of `Parse` |
 | File-backed mode hands out a span over nothing | Medium | `GetObjectData` throws with the mode named rather than returning empty; `ReadObjectBytes` is the documented path for new code |
 | Concurrent seek/read from worker threads | Medium | One lock around seek+read; documented, and the design permits a per-worker handle if profiling ever says otherwise |
-| Port drifts from `docs/assetprobe/` | Medium | Tests assert the published corpus figures, not self-computed ones (umbrella decision 1 / risk R3) |
+| Port drifts from `docs/analysis-tools/assetprobe/` | Medium | Tests assert the published corpus figures, not self-computed ones (umbrella decision 1 / risk R3) |
 | `netstandard2.1` surface — the probe is net10.0 | Low | `data/` already uses `init` accessors and `ref struct` readers under `Polyfill`; avoid `System.IO` APIs absent from netstandard2.1 and check the `netstandard2.1` leg of the build explicitly, not just `net8.0` |
 | Deleting the duplicated name helpers breaks a caller the search missed | Low | Both copies are `private`; the compiler is the check |
 | The 13,919-reference test is slow | Low | It walks only the layouts already validated, not a blind byte scan (`docs/14` §7.17.2 explains why a blind scan would be meaningless). If it is still slow, mark it as the corpus-tier test it is — but do not shrink the denominator |

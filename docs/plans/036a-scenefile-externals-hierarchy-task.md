@@ -47,7 +47,7 @@ spec wins and the disagreement gets reported.
   agreement with them** — they were transcribed from `docs/17` §7.2/§7.3, which umbrella decision 10 treats
   as unverified. 036c measures the divergence instead.
 
-**Research probes to port from** — `docs/assetprobe/` is a net10.0 console project outside the solution.
+**Research probes to port from** — `docs/analysis-tools/assetprobe/` is a net10.0 console project outside the solution.
 Port the *parse logic*; leave the console modes behind. Do not add the project to `Periapsis.sln`.
 
 - `Objects.cs` — `SerializedFileParser.Parse` yielding `EndPos`.
@@ -259,7 +259,7 @@ divergence and reports it.
 - **No game content in the repository or in a test file.** No vertex data, no mesh dumps, no extracted
   bytes. Tests assert counts, sizes, names and oracle agreement computed at runtime from the player's own
   install.
-- Do not add `docs/assetprobe/` to `Periapsis.sln`.
+- Do not add `docs/analysis-tools/assetprobe/` to `Periapsis.sln`.
 
 ## Acceptance criteria
 
@@ -301,4 +301,4 @@ divergence and reports it.
 - [x] `dotnet test Periapsis.sln` green, no new warnings, existing suites unregressed
 - [x] `netstandard2.1` leg of `data/` builds
 - [x] `unity/sync-plugins.ps1` run successfully
-- [x] No game content committed; no `docs/assetprobe/` project added to the solution
+- [x] No game content committed; no `docs/analysis-tools/assetprobe/` project added to the solution

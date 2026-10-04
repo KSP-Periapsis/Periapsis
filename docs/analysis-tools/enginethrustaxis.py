@@ -6,8 +6,8 @@ Reads two inputs, neither of them hardcoded:
   1. a GameData root of a reference install (the .cfg side), and
   2. the tab-separated object-transform dump produced by muprobe's `xforms` mode (the .mu side):
 
-        dotnet run -c Release --project format-docs/muprobe -- <GameData> xforms "*" > xforms.tsv
-        python3 format-docs/enginethrustaxis.py <GameData> xforms.tsv
+        dotnet run -c Release --project analysis-tools/muprobe -- <GameData> xforms "*" > xforms.tsv
+        python3 analysis-tools/enginethrustaxis.py <GameData> xforms.tsv
 
 What it does:
 

@@ -40,7 +40,7 @@ says almost nothing about *appearance*, and what it does say stops one field sho
   string) then `PPtr<Shader>`, and then states plainly: *"`m_ShaderKeywords`, `m_LightmapFlags`, …,
   `m_SavedProperties` follow — not decoded here."* `m_SavedProperties` is where the texture references,
   colours and floats live. Without it a material is a name and a pointer.
-- `docs/assetprobe/Material.cs:4` says the same from the tooling side: *"Only reads `m_Name` + `m_Shader`;
+- `docs/analysis-tools/assetprobe/Material.cs:4` says the same from the tooling side: *"Only reads `m_Name` + `m_Shader`;
   `m_SavedProperties` (texture/float/colour property maps) is not decoded here."*
 - **`Renderer`'s own field layout is not decoded either.** `docs/14` §7.17.5's scope caveat is explicit
   that the `m_Materials` `PPtr` was located by a **blind offset scan** (offset 68 in the `MeshRenderer`,
@@ -159,7 +159,7 @@ texture degrades to today's appearance rather than to magenta.
 | File | Change | Rationale |
 |---|---|---|
 | `docs/14-planetary-scene-data.md` | Modify | New subsections for `m_SavedProperties` and `Renderer.m_Materials`, with denominators |
-| `docs/assetprobe/Material.cs` | Modify | New probe modes for the block 1/2 research — the probe stays the research instrument |
+| `docs/analysis-tools/assetprobe/Material.cs` | Modify | New probe modes for the block 1/2 research — the probe stays the research instrument |
 | `data/Scene/SceneMaterial.cs` | New | `classId 21` → `MaterialData` |
 | `data/Scene/SceneMeshRenderer.cs` | New | `classId 23` → material list |
 | `data/Scene/FacilityModelExtractor.cs` | Modify | Populate `MaterialIndices`; carry resolved texture references |

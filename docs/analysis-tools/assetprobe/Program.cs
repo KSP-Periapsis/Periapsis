@@ -165,6 +165,7 @@ static class Program
         if (mode == "blobprobe") { BlobProbe.Run(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 64); return; }
         if (mode == "blobchannels") { BlobChannels.Run(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
         if (mode == "mapassets") { MapAssets.Run(files, args[2]); return; }
+        if (mode == "decaldump") { Decal.Dump(files, args[2]); return; }
         if (mode == "objstrings") { ObjFields.Strings(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 3); return; }
         if (mode == "objrgb") { ObjFields.Rgb(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 4); return; }
         if (mode == "objfloats") { ObjFields.Floats(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }

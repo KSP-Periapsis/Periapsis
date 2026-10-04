@@ -970,9 +970,9 @@ above (also §1.5, §7) is exact only if a loader recovers from two genuine defe
 #### Tooling
 
 ```
-dotnet run -c Release --project format-docs/muprobe -- <GameData-path> bbox "*" > bbox.tsv
-python3 format-docs/dragcubecensus.py <install-root>
-python3 format-docs/dragcubegeom.py <install-root> bbox.tsv
+dotnet run -c Release --project analysis-tools/muprobe -- <GameData-path> bbox "*" > bbox.tsv
+python3 analysis-tools/dragcubecensus.py <install-root>
+python3 analysis-tools/dragcubegeom.py <install-root> bbox.tsv
 ```
 
 `bbox` is a new single-purpose mode: composed mesh bounds per file, under three filters (all
@@ -1217,7 +1217,7 @@ these temperatures (plan §4.2); the sim emits scalars, not colours.
 #### 2.7.1 Thermal PART keys — census (2026-10-03, Periapsis plan 070)
 
 **Derived from:** the bytes of the shipped `GameData/**/*.cfg` part files and install-root
-`Physics.cfg` only, by `format-docs/thermalkeycensus.py <install-root>` (PART-anchored: a key counts
+`Physics.cfg` only, by `analysis-tools/thermalkeycensus.py <install-root>` (PART-anchored: a key counts
 only as a direct pair of a top-level `PART` node, or of a depth-2 child where stated). No loader or
 program text consulted. Effective values follow `01` §2.2: the text after the first `=`, cut at the
 first `//`, trimmed.

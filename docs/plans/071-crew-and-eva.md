@@ -210,7 +210,7 @@ crash loses the people in it. The camera follows whoever the player is controlli
 
 Suites: sim **1457/1457** (1421 before), data **658/658**. Editor compiles clean; plugins synced.
 
-**Spec (Activity A).** `format-docs/01` §12.4.1 (and `docs/01`), tool `format-docs/savecrewcensus.py`, over the
+**Spec (Activity A).** `format-docs/01` §12.4.1 (and `docs/01`), tool `docs/analysis-tools/savecrewcensus.py`, over the
 **75** reference saves: `ROSTER` under `GAME` 75/75; **2,069** `KERBAL` entries with per-key presence (10 keys
 on all, the rest optional), enum values for `gender`/`type`/`trait`/`state`/`suit`; `crew =` occupancy on 51
 of 13,185 PARTs (1–4 per part); falsification tests: every `crew =` name resolves to a roster name **87/87**;

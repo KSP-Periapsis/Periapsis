@@ -281,7 +281,7 @@ Ranked, highest first.
 Suites: sim **1421/1421** (1373 before; 48 new), data **658/658** (657 before). Editor compiles clean; plugins synced.
 
 ### A. Spec step
-`format-docs/09` §2.7.1 (and the implementer copy `docs/09` §2.7.1), tool `format-docs/thermalkeycensus.py`
+`format-docs/09` §2.7.1 (and the implementer copy `docs/09` §2.7.1), tool `docs/analysis-tools/thermalkeycensus.py`
 (copy in `docs/`). Over **565** PART nodes: `maxTemp` 556 (421 lines carry `// = N`; effective value is the
 text before `//`, `01` §2.2, 0 unparseable), `skinMaxTemp` 32 and **never below** `maxTemp` (0/32),
 `emissiveConstant` 218, `thermalMassModifier` 133, `heatConductivity` 78 (0.06 ×50 commented "half
