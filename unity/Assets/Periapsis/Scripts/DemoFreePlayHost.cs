@@ -465,6 +465,7 @@ namespace Periapsis.UnityIntegration
                 WorldState.LastLaunchSite = runwaySpawn is not null
                     ? LaunchSite.Runway
                     : LaunchSite.Pad;
+                Session.PrimaryLaunchSite = WorldState.LastLaunchSite.ToString();
 
                 // Plan 071a: the crew come from the active game's roster, not a fresh one.
                 UseGameRosterForLaunch();
@@ -1847,6 +1848,7 @@ namespace Periapsis.UnityIntegration
             _vesselSpawned = true;
             WorldState.SelectedCraftPath = path;
             WorldState.LastLaunchSite = surfaceSpawn is not null ? LaunchSite.Runway : LaunchSite.Pad;
+            Session.PrimaryLaunchSite = WorldState.LastLaunchSite.ToString();
             Debug.Log($"[Periapsis] Spawned craft from {path} to {WorldState.LastLaunchSite} "
                      + $"({Session.VesselCount} vessel(s))");
             LeaveSpaceCenterForFlight();
@@ -2019,8 +2021,17 @@ namespace Periapsis.UnityIntegration
             // Despite the method's name (kept for the existing Settings-menu button binding),
             // this reverts onto whichever building the flight actually launched from — see
             // WorldState.LastLaunchSite.
-            SpawnVesselFromPath(path, WorldState.LastLaunchSite);
+            SpawnVesselFromPath(path, CurrentLaunchSite);
         }
+
+        /// <summary>
+        /// The launch site of the vessel being flown: the one saved with it when known (so a loaded
+        /// save remembers it), otherwise <see cref="WorldState.LastLaunchSite"/>.
+        /// </summary>
+        public LaunchSite CurrentLaunchSite =>
+            System.Enum.TryParse<LaunchSite>(Session?.PrimaryLaunchSite, out var saved)
+                ? saved
+                : WorldState.LastLaunchSite;
 
         /// <summary>
         /// Developer fixture (F5 / HUD): two copies of dock.craft in a 100 km circular orbit,

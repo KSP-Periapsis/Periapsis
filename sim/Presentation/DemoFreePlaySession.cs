@@ -546,6 +546,20 @@ public sealed partial class DemoFreePlaySession
     public IReadOnlyDictionary<string, Craft.ParachuteState>? ParachuteStates =>
         World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].ParachuteStates : null;
 
+    /// <summary>
+    /// Which launch site the primary vessel left from (<c>"Pad"</c> / <c>"Runway"</c>); saved with
+    /// the vessel so it survives a save/load. Null when unknown (an old save, or no vessel).
+    /// </summary>
+    public string? PrimaryLaunchSite
+    {
+        get => World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].LaunchSite : null;
+        set
+        {
+            if (World.Vessels.Count > PrimaryVesselIndex)
+                World.SetLaunchSite(PrimaryVesselIndex, value);
+        }
+    }
+
     /// <summary>Primary vessel inventory, or null when the probe fallback has no tanks.</summary>
     public ResourceInventory? PrimaryInventory =>
         World.Vessels.Count > PrimaryVesselIndex

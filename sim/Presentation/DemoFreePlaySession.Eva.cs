@@ -202,7 +202,12 @@ public sealed partial class DemoFreePlaySession
 
         var attitude = EffectiveAttitude;
         var sphere = GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == s.Key);
-        var centre = sphere.RadiusMetres > 0 ? attitude.Rotate(sphere.CentreBodyMetres) : Vec3.Zero;
+        // Sphere centres are CoM-relative in the ASSEMBLY frame (stack axis +Y), not the body frame:
+        // convert before applying the attitude, as LowestPointAlong does. Rotating them directly put a
+        // pod that sits ahead of the CoM off to the side, and boarding it failed (reported in testing).
+        var centre = sphere.RadiusMetres > 0
+            ? attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres))
+            : Vec3.Zero;
         var radius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
         var up = phys.Position.Normalized;
         var side = centre - up * Vec3.Dot(centre, up);
@@ -422,19 +427,20 @@ public sealed partial class DemoFreePlaySession
                 continue;
             var attitude = v.Attitude ?? Quat.Identity;
             var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
-            var bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
-            foreach (var part in bodyParts)
+            var com = CraftAssembly.ComputeCom(parts);
+            foreach (var part in parts)
             {
                 var partId = part.PartInstanceId;
                 // The part's own collision sphere; a part without one (no extents) is a 1 m sphere at its origin. [H]
                 var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
                 if (sphere.RadiusMetres <= 0)
-                    sphere = new CollisionSphere(part.LocalPose.Position, 1.0, partId);
+                    sphere = new CollisionSphere(part.LocalPose.Position - com, 1.0, partId);
                 var capacity = CrewCapacityOf(part.PartName);
                 var aboard = v.Crew is { } crew && crew.TryGetValue(partId, out var names) ? names.Count : 0;
                 if (capacity <= aboard)
                     continue;
-                var centre = state.Position + attitude.Rotate(sphere.CentreBodyMetres);
+                // Assembly frame → body frame → inertial, as in GoEva.
+                var centre = state.Position + attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
                 var gap = (centre - phys.Position).Magnitude - sphere.RadiusMetres - EvaMotion.RadiusMetres;
                 if (gap > BoardingDistanceMetres)
                     continue;

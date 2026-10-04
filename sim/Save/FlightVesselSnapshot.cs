@@ -34,7 +34,8 @@ public sealed class FlightVesselSnapshot
         double? throttle = null,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? partCrew = null,
         VesselKind kind = VesselKind.Craft,
-        string? flagPlanter = null)
+        string? flagPlanter = null,
+        string? launchSite = null)
     {
         Name = name;
         Sit = sit;
@@ -54,7 +55,11 @@ public sealed class FlightVesselSnapshot
         PartCrew = partCrew;
         Kind = kind;
         FlagPlanter = flagPlanter;
+        LaunchSite = launchSite;
     }
+
+    /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
+    public string? LaunchSite { get; }
 
     /// <summary>Plan 071b: who planted a flag vessel, or null.</summary>
     public string? FlagPlanter { get; }

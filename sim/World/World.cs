@@ -141,6 +141,18 @@ public sealed class World
         _vessels[index] = entry with { ParachuteStates = states };
     }
 
+    /// <summary>
+    /// Record which launch site a vessel was launched from (<c>"Pad"</c> or <c>"Runway"</c>), so a
+    /// loaded save still reverts and returns to the right building. Null clears it.
+    /// </summary>
+    public void SetLaunchSite(int index, string? launchSite)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { LaunchSite = launchSite };
+    }
+
     /// <summary>Set the part temperatures on a vessel (plan 070 Block 4).</summary>
     public void SetPartTemperatures(int index, IReadOnlyDictionary<string, double>? temperatures)
     {
@@ -418,7 +430,8 @@ public sealed class World
                 Throttle: snap.Throttle,
                 Crew: snap.PartCrew,
                 Kind: snap.Kind,
-                FlagPlanter: snap.FlagPlanter));
+                FlagPlanter: snap.FlagPlanter,
+                LaunchSite: snap.LaunchSite));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -1839,6 +1852,9 @@ public sealed class World
 
         if (!string.IsNullOrEmpty(entry.Sit))
             kids.Add(new ConfigPair("sit", entry.Sit));
+        // Ours: which launch site this vessel left from ("Pad" / "Runway").
+        if (!string.IsNullOrEmpty(entry.LaunchSite))
+            kids.Add(new ConfigPair("PERIAPSIS_LAUNCH_SITE", entry.LaunchSite!));
 
         // ORBIT at current UT: re-elementise so EPH matches world clock
         var mu = FindMu(entry.Vessel.DominantBodyId);
@@ -2282,7 +2298,8 @@ public readonly record struct WorldVessel(
     Vec3? LandedBodyFixed = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Crew = null,
     VesselKind Kind = VesselKind.Craft,
-    string? FlagPlanter = null);
+    string? FlagPlanter = null,
+    string? LaunchSite = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

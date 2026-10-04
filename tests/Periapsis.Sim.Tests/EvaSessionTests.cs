@@ -182,6 +182,15 @@ public class EvaSessionTests
     }
 
     [Fact]
+    public void LaunchSite_SurvivesASave()
+    {
+        var session = CreatePodOnTheGround();
+        session.PrimaryLaunchSite = "Runway";
+        var loaded = World.World.FromFlightSave(session.World.ToFlightSaveText(), session.World.Bodies);
+        Assert.Equal("Runway", loaded.Vessels[0].LaunchSite);
+    }
+
+    [Fact]
     public void PlantFlag_IsHeld_NotControllable_AndSurvivesASave()
     {
         var session = CreatePodOnTheGround();
@@ -231,5 +240,117 @@ public class EvaSessionTests
         Assert.Equal(VesselKind.Eva, session.PrimaryKind);
         Run(session, 0.5);
         Assert.InRange(Altitude(session), EvaMotion.RadiusMetres - 0.02, EvaMotion.RadiusMetres + 0.02);
+    }
+
+    // ── A seat away from the centre of mass (reported in testing: could not board a rover's pod) ──
+
+    private const string OffsetParts = """
+
+        PART
+        {
+            name = testpod
+            title = Test Pod
+            category = Pods
+            mass = 0.8
+            CrewCapacity = 1
+        }
+
+        PART
+        {
+            name = testtank
+            title = Test Tank
+            category = FuelTank
+            mass = 0.8
+        }
+        """;
+
+    private const string OffsetCraft = """
+        ship = Test Stack
+        version = periapsis-test
+        type = VAB
+        description = Tank with a one-seat pod 2 m up the stack (not stock).
+
+        PART
+        {
+            part = testtank_1
+            pos = 0,0,0
+            rot = 0,0,0,1
+            link = testpod_2
+        }
+
+        PART
+        {
+            part = testpod_2
+            pos = 0,2,0
+            rot = 0,0,0,1
+        }
+        """;
+
+    /// <summary>A 1.25 m cube per part, so collision spheres come from real part extents (the in-game path).</summary>
+    private const string OffsetCubes = """
+        PART
+        {
+            url = Test/Parts/testpod
+            DRAG_CUBE
+            {
+                cube = Default, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,0, 1.25,1.25,1.25
+            }
+        }
+        PART
+        {
+            url = Test/Parts/testtank
+            DRAG_CUBE
+            {
+                cube = Default, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,0, 1.25,1.25,1.25
+            }
+        }
+        """;
+
+    /// <summary>
+    /// The pod is 1 m above the centre of mass along the stack (CoM is midway between the two equal
+    /// masses). Standing upright, going outside must put the person beside the pod — at its height —
+    /// and boarding straight back must work. Sphere centres are in the assembly frame; rotating them
+    /// as if they were body-frame put the pod beside the CoM instead, and boarding found nothing.
+    /// </summary>
+    [Fact]
+    public void GoEva_FromAPodAboveTheCom_ExitsBesideThePod_AndCanBoardBack()
+    {
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + OffsetParts);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva-offset-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "stack.craft");
+        File.WriteAllText(craftPath, OffsetCraft);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2,
+            altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres,
+            bodiesConfigText: BodyText,
+            spawnOnPad: false,
+            elevationSampler: null,
+            externalCraftPath: craftPath,
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: densities,
+            physicsConfig: DemoFreePlayRotationTests.MinimalPhysics(),
+            dragCubes: Periapsis.Data.Parts.DragCubeSet.Parse(OffsetCubes));
+        var position = new Vec3(Radius + 1.7, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600),
+            session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 1600));
+        // Nose (body +Z, the stack's +Y) along local up (+X).
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        Run(session, 2.0);
+        // The in-game path: one sphere per part from its extents, not the single bounding sphere.
+        Assert.Equal(2, session.GetVesselCollisionSpheres().Count(c => c.PartInstanceId is not null));
+        session.TryPrimaryPhys(out var craft, out _);
+        var com = craft.Position.Magnitude;
+        var name = session.PrimaryCrew.Values.Single().Single();
+
+        Assert.Null(session.GoEva(name));
+        session.TryPrimaryPhys(out var eva, out _);
+        // The pod's centre is 1 m above the CoM; the person comes out beside it, not beside the CoM.
+        Assert.InRange(eva.Position.Magnitude - com, 0.8, 1.2);
+
+        Assert.Null(session.Board());
+        Assert.Equal(VesselKind.Craft, session.PrimaryKind);
+        Assert.Equal(new[] { name }, session.PrimaryCrew.Values.Single());
     }
 }

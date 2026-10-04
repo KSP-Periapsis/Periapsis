@@ -23,6 +23,19 @@ and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). 
 `GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
 have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
 
+### Facility sweep places collision spheres in the wrong frame — [verified in code 2026-10-04, found fixing EVA boarding]
+
+`VesselCollisionSphere.CentreBodyMetres` is CoM-relative in the **assembly** frame (stack axis +Y), despite
+its name: `VesselCollisionShape.LowestPointAlong`, the impact cascade (`DemoFreePlaySession.cs`, the
+`AssemblyToBodyPosition(s.CentreBodyMetres)` call) and debris (`DemoFreePlaySession.Debris.cs`) convert it
+with `CraftAssembly.AssemblyToBodyPosition` before applying the attitude. `VesselCollisionProbe.MeasureAndReport`
+(Unity facility sweep) and `QuerySupportSurface` rotate it directly (`attitude.Rotate(sphere.CentreBodyMetres)`),
+so for any part away from the CoM the swept sphere is in the wrong place: a stack's upper and lower parts are
+swept beside the CoM instead of above and below it. EVA going outside and boarding had the same mistake and were
+fixed (`EvaSessionTests.GoEva_FromAPodAboveTheCom_ExitsBesideThePod_AndCanBoardBack`). Not fixed here because it
+changes every facility contact; needs its own plan with the facility drop/drive acceptance re-run. Renaming the
+field to say "assembly" would stop it recurring.
+
 ### Crew and EVA: deferred limits — [design gaps, plan 071]
 
 - Control can only move to vessels inside the physics bubble (2.5 km); no tracking-view switching.

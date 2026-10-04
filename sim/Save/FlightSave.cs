@@ -121,7 +121,8 @@ public static class FlightSave
         snapshot = new FlightVesselSnapshot(
             name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
             parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle,
-            partCrew, kind, FirstPair(vessel, "PERIAPSIS_FLAG_PLANTER"));
+            partCrew, kind, FirstPair(vessel, "PERIAPSIS_FLAG_PLANTER"),
+            FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"));
         return true;
     }
 
