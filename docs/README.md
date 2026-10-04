@@ -9,13 +9,10 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 ---
 
-**Two copies, one content.** The workshop's `format-docs/` (research) and `Periapsis/docs/` (implementer) hold the
-same specs, observations and analysis tools; edit one, copy to the other. Only `plans/` is Periapsis-only.
-
 ## Status
 
-**Specs + clean-room product in active development.** This directory is the implementer-facing copy of
-the workshop's `format-docs/`, plus implementation-only docs (`plans/`, `TESTING.md`). Implementation lives in
+**Specs + clean-room product in active development.** This directory holds the format
+specifications, observations and analysis tools, plus implementation-only docs (`plans/`, `TESTING.md`). Implementation lives in
 this repo's `sim/`, `data/`, `unity/`, `tools/` and `tests/` — clean-room only. For implementation status, see
 `00-project-plan.md` §3–§4 and `plans/`.
 

@@ -1,9 +1,8 @@
 # CLAUDE.md — Periapsis (engine implementation)
 
-This is the **product repo**: a clean-room, independently-implemented KSP-like engine. Its own git
-repository, separate from the parent workshop (`KSP/CLAUDE.md` governs that — clean-room *spec writing*,
-a different activity from this one). Read `README.md` first for layout, build, and test commands; this
-file is rules and workflow, not setup.
+This is the **product repo**: a clean-room, independently-implemented KSP-like engine, in its own git
+repository. Everything you need is inside it; do not look outside it (see Docs below). Read `README.md`
+first for layout, build, and test commands; this file is rules and workflow, not setup.
 
 ## Hard rules
 
@@ -47,24 +46,17 @@ file is rules and workflow, not setup.
 
 ## Docs
 
-- `docs/` — implementer-facing specs (numbered `01`–`20`). The workshop's `../format-docs/` is the
-  research copy of the **same** folder: specs, `observations/` and `analysis-tools/` must be identical in
-  both; only `docs/plans/` is Periapsis-only. Read before touching a format this repo already parses; cite
-  rather than duplicate.
-- **Spec work requested by a plan (Activity A from the workshop's `CLAUDE.md`) goes in both copies.**
-  When a plan or task doc says "edit `../format-docs/…`", make the same edit in `docs/…` in the same
-  change, and before you finish run `diff -rq --strip-trailing-cr ../format-docs docs` (ignoring
-  `plans/`, `bin/`, `obj/`): any difference is either explained in your report or fixed. Lesson from plans
-  070–071: the edits went into one copy, the copies had already drifted apart unnoticed, and the
-  workshop (no git) ended up with changes nobody could review in Git Changes.
-- **Analysis tools live in `docs/analysis-tools/`** (`muprobe`, `assetprobe`, `decalfit`, the `.py`/`.ps1`
-  censuses and their outputs), never loose in `docs/`. Spec text refers to them as `analysis-tools/<name>`
-  so the sentence is true in both copies. A new census tool goes there, takes the install path as an
-  argument, and is copied to the workshop with the spec it backs.
-- **Anything you change outside this repo** (the workshop folder, its `CLAUDE.md`, the game's save
-  folders) is not visible in Git Changes: say so explicitly in the report, listing each path, and back up
-  a non-git folder before restructuring it. Harness runs write saves into the active game
-  (`AppData/Local/Periapsis/Saves/<game>/`): say which game you used and what you overwrote.
+- `docs/` — implementer-facing specs (numbered `01`–`20`), observations and `docs/analysis-tools/`
+  (the census and probe instruments the specs cite, referred to as `analysis-tools/<name>`). Read before
+  touching a format this repo already parses; cite rather than duplicate. Spec work a plan asks for is done
+  here, in `docs/`, and nowhere else.
+- **Never read, list, search or write anything outside this repository** — not the parent folder, not any
+  sibling of this repo, no `../` paths at all. If a plan, task doc or older note points outside the repo,
+  do the work in `docs/` and say in the report that the plan pointed elsewhere; keeping any other copy in
+  step is not this repo's job. The only exceptions are the game's own save folder that the running game
+  writes to (`AppData/Local/Periapsis/Saves/<game>/`) and the reference install path the game is
+  configured with, used through the game and the harness: name which game's saves a harness run
+  overwrote.
 - `docs/00-project-plan.md` — the standing plan. **Update it when you finish something** — check the
   box, record the number and denominator, not just a checkmark.
 - `docs/plans/` — one plan (`NNN-<slug>.md`) + task doc (`NNN-<slug>-task.md`) per non-trivial
