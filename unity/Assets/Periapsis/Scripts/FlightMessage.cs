@@ -1,15 +1,15 @@
 #pragma warning disable CS8632
 using UnityEngine;
-using UnityEngine.UI;
-using TMPro;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Short-lived on-screen message for flight events (quicksave, quickload, etc.).
-    /// Shows text near the top of the screen for about two seconds, then fades out.
+    /// Shows text near the top-left of the screen for about two seconds, then fades out.
     /// Singleton, created on first use and kept across scene loads (DontDestroyOnLoad) so a
     /// message queued before a reload (quickload) shows in the new scene.
+    /// Renders through UiToasts with key "message".
     /// </summary>
     public class FlightMessage : MonoBehaviour
     {
@@ -22,11 +22,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static string _pendingMessage;
 
-        private TextMeshProUGUI _text;
-        private CanvasGroup _canvasGroup;
-        private float _hideAtTime;
         private const float DisplayDuration = 2.0f;
-        private const float FadeDuration = 0.5f;
 
         void Awake()
         {
@@ -47,24 +43,6 @@ namespace Periapsis.UnityIntegration
                 var msg = _pendingMessage;
                 _pendingMessage = null;
                 Show(msg);
-                return;
-            }
-
-            if (_text == null || _canvasGroup == null)
-                return;
-
-            if (Time.unscaledTime >= _hideAtTime)
-            {
-                var elapsed = Time.unscaledTime - _hideAtTime;
-                if (elapsed < FadeDuration)
-                {
-                    _canvasGroup.alpha = 1.0f - (elapsed / FadeDuration);
-                }
-                else
-                {
-                    _canvasGroup.alpha = 0;
-                    _text.gameObject.SetActive(false);
-                }
             }
         }
 
@@ -73,14 +51,8 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static void Show(string message)
         {
-            var instance = GetOrCreateInstance();
-            if (instance == null)
-                return;
-
-            instance._text.text = message;
-            instance._text.gameObject.SetActive(true);
-            instance._canvasGroup.alpha = 1.0f;
-            instance._hideAtTime = Time.unscaledTime + DisplayDuration;
+            GetOrCreateInstance();
+            UiToasts.Show("message", message, Color.white, DisplayDuration);
         }
 
         /// <summary>
@@ -106,40 +78,7 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject("FlightMessage");
             _instance = go.AddComponent<FlightMessage>();
             // Awake sets _instance and calls DontDestroyOnLoad.
-            _instance.BuildUI();
             return _instance;
-        }
-
-        private void BuildUI()
-        {
-            var canvasGo = new GameObject("FlightMessageCanvas");
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 150;
-            canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
-            canvasGo.transform.SetParent(transform, false);
-
-            _canvasGroup = canvasGo.AddComponent<CanvasGroup>();
-            _canvasGroup.alpha = 0;
-
-            var textGo = new GameObject("MessageText");
-            textGo.transform.SetParent(canvasGo.transform, false);
-            var rect = textGo.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0, -40);
-            rect.sizeDelta = new Vector2(600, 30);
-
-            _text = textGo.AddComponent<TextMeshProUGUI>();
-            _text.raycastTarget = false;
-            _text.font = TMP_Settings.defaultFontAsset;
-            _text.fontSize = 18;
-            _text.fontStyle = FontStyles.Bold;
-            _text.color = Color.white;
-            _text.alignment = TextAlignmentOptions.Center;
-            textGo.SetActive(false);
         }
     }
 }

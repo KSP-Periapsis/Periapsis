@@ -13,6 +13,7 @@ using Periapsis.Data.Scene;
 // System.Diagnostics is needed for Stopwatch, which collides with UnityEngine.Debug.
 // Alias rather than dropping the using: every Debug call in this file is a Unity log.
 using Debug = UnityEngine.Debug;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -992,8 +993,10 @@ namespace Periapsis.UnityIntegration
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = Camera.main;
                 canvas.planeDistance = 1;
+                canvas.sortingOrder = UiLayers.Loading;
                 go.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                go.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
+                go.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1920, 1080);
+                go.GetComponent<CanvasScaler>().matchWidthOrHeight = 0.5f;
                 go.AddComponent<GraphicRaycaster>();
                 existingCanvas = canvas;
             }
@@ -1005,7 +1008,8 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMax = Vector2.one;
             panelRect.sizeDelta = Vector2.zero;
             var panelImg = panelGo.AddComponent<UnityEngine.UI.Image>();
-            panelImg.color = new Color(0.05f, 0.05f, 0.05f, 0.95f);
+            panelImg.color = UiTheme.PanelBg;
+            UiKit.Surface(panelImg);
             panelImg.raycastTarget = false;
 
             var containerGo = new GameObject("ProgressBarContainer");
@@ -1014,62 +1018,62 @@ namespace Periapsis.UnityIntegration
             containerRect.anchorMin = new Vector2(0.5f, 0.45f);
             containerRect.anchorMax = new Vector2(0.5f, 0.45f);
             containerRect.anchoredPosition = Vector2.zero;
-            containerRect.sizeDelta = new Vector2(600, 150);
+            containerRect.sizeDelta = new Vector2(900, 225);
             var containerLayout = containerGo.AddComponent<VerticalLayoutGroup>();
-            containerLayout.padding = new RectOffset(40, 40, 20, 20);
-            containerLayout.spacing = 12;
+            containerLayout.padding = new RectOffset((int)(UiTheme.Pad3 * 2), (int)(UiTheme.Pad3 * 2), (int)UiTheme.Pad3, (int)UiTheme.Pad2);
+            containerLayout.spacing = (int)UiTheme.Pad2;
             containerLayout.childForceExpandWidth = true;
 
             var bgGo = new GameObject("ProgressBarBg");
             bgGo.transform.SetParent(containerGo.transform, false);
-            bgGo.AddComponent<UnityEngine.RectTransform>().sizeDelta = new Vector2(0, 20);
+            bgGo.AddComponent<UnityEngine.RectTransform>().sizeDelta = new Vector2(0, UiTheme.BarHeight);
             var bgImg = bgGo.AddComponent<UnityEngine.UI.Image>();
-            bgImg.color = new Color(0.2f, 0.2f, 0.2f, 1f);
+            bgImg.color = UiTheme.BarTrack;
             bgImg.raycastTarget = false;
             bgGo.AddComponent<HorizontalLayoutGroup>().childForceExpandHeight = true;
 
             var fillGo = new GameObject("ProgressBarFill");
             fillGo.transform.SetParent(bgGo.transform, false);
-            fillGo.AddComponent<UnityEngine.RectTransform>().sizeDelta = new Vector2(0, 20);
+            fillGo.AddComponent<UnityEngine.RectTransform>().sizeDelta = new Vector2(0, UiTheme.BarHeight);
             _progressBarFill = fillGo.AddComponent<UnityEngine.UI.Image>();
-            _progressBarFill.color = new Color(0.2f, 0.8f, 0.3f, 1f);
+            _progressBarFill.color = UiTheme.Good;
             _progressBarFill.raycastTarget = false;
 
             var runMessageGo = new GameObject("RunMessageText");
             runMessageGo.transform.SetParent(containerGo.transform, false);
             var runMessageRect = runMessageGo.AddComponent<UnityEngine.RectTransform>();
-            runMessageRect.sizeDelta = new Vector2(0, 20);
+            runMessageRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight * 0.6f);
             _runMessageText = runMessageGo.AddComponent<TextMeshProUGUI>();
             _runMessageText.text = "";
             _runMessageText.font = TMP_Settings.defaultFontAsset;
-            _runMessageText.fontSize = 11;
+            _runMessageText.fontSize = UiTheme.FontSmall;
             _runMessageText.alignment = TextAlignmentOptions.Center;
-            _runMessageText.color = new Color(0.6f, 0.7f, 0.6f);
+            _runMessageText.color = UiTheme.TextDim;
             _runMessageText.raycastTarget = false;
 
             var statusGo = new GameObject("StatusText");
             statusGo.transform.SetParent(containerGo.transform, false);
             var statusRect = statusGo.AddComponent<UnityEngine.RectTransform>();
-            statusRect.sizeDelta = new Vector2(0, 30);
+            statusRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight);
             _statusText = statusGo.AddComponent<TextMeshProUGUI>();
             _statusText.text = "Preparing…";
             _statusText.font = TMP_Settings.defaultFontAsset;
-            _statusText.fontSize = 14;
+            _statusText.fontSize = UiTheme.FontBody;
             _statusText.alignment = TextAlignmentOptions.Center;
-            _statusText.color = Color.white;
+            _statusText.color = UiTheme.Text;
             _statusText.raycastTarget = false;
 
             var percentGo = new GameObject("PercentText");
             percentGo.transform.SetParent(containerGo.transform, false);
             var percentRect = percentGo.AddComponent<UnityEngine.RectTransform>();
-            percentRect.sizeDelta = new Vector2(0, 30);
+            percentRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight);
             _percentText = percentGo.AddComponent<TextMeshProUGUI>();
             _percentText.text = "0%";
             _percentText.font = TMP_Settings.defaultFontAsset;
-            _percentText.fontSize = 18;
+            _percentText.fontSize = UiTheme.FontHeading;
             _percentText.fontStyle = FontStyles.Bold;
             _percentText.alignment = TextAlignmentOptions.Center;
-            _percentText.color = new Color(0.8f, 0.9f, 0.7f);
+            _percentText.color = UiTheme.Warning;
             _percentText.raycastTarget = false;
         }
 
@@ -1356,7 +1360,7 @@ namespace Periapsis.UnityIntegration
         {
             if (_statusText != null)
             {
-                _statusText.color = Color.red;
+                _statusText.color = UiTheme.Danger;
                 _statusText.text = $"Error: {message}";
             }
             if (_percentText != null)

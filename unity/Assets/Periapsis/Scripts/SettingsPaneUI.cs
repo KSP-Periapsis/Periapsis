@@ -17,6 +17,7 @@ using Periapsis.Data.Settings;
 // exactly two names from it.
 using Key = UnityEngine.InputSystem.Key;
 using Keyboard = UnityEngine.InputSystem.Keyboard;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -41,13 +42,12 @@ namespace Periapsis.UnityIntegration
     public class SettingsPaneUI : MonoBehaviour
     {
         // Panel geometry. Every child is positioned from these, so changing one moves the lot.
-        private const float PanelWidth = 450f;
-        private const float PanelHeight = 600f;
-        private const float Margin = 12f;
-        private const float TitleHeight = 40f;
-        private const float FooterHeight = 44f;
-        private const float Gap = 8f;
-        private const float TabBarHeight = 34f;
+        private const float PanelWidth = 675f;
+        private const float PanelHeight = 900f;
+        private const float Margin = 18f;
+        private const float FooterHeight = 66f;
+        private const float Gap = 12f;
+        private const float TabBarHeight = 51f;
 
         // Scroll sensitivity for the Controls section's internal ScrollView. The original single-pane
         // scroll used the default (20), which was too slow for the amount of content.
@@ -67,11 +67,6 @@ namespace Periapsis.UnityIntegration
         // Four tabs (Install Path, Cache, Graphics, Controls) sit in a horizontal bar below the
         // title. Clicking a tab shows that section's content and hides the others. The active tab
         // is brighter with a 2px accent underline; inactive tabs are dimmer.
-        private static readonly Color TabActiveBg = new Color(0.30f, 0.30f, 0.30f);
-        private static readonly Color TabInactiveBg = new Color(0.18f, 0.18f, 0.18f);
-        private static readonly Color TabActiveText = Color.white;
-        private static readonly Color TabInactiveText = new Color(0.6f, 0.6f, 0.6f);
-        private static readonly Color TabIndicatorColor = new Color(0.55f, 0.85f, 1f);
 
         private Button[] _tabButtons;
         private Image[] _tabBackgrounds;
@@ -111,10 +106,10 @@ namespace Periapsis.UnityIntegration
         // ===== Graphics section (plan 032c) =====
 
         // Picker geometry. Shared by all four rows so they line up with each other.
-        private const float DropdownRowHeight = 30f;
-        private const float DropdownControlWidth = 150f;
-        private const float DropdownPopupHeight = 150f;
-        private const float DropdownItemHeight = 20f;
+        private const float DropdownRowHeight = 45f;
+        private const float DropdownControlWidth = 225f;
+        private const float DropdownPopupHeight = 225f;
+        private const float DropdownItemHeight = 30f;
 
         // Seconds the player has to back out of a resolution change before it is persisted. Long
         // enough to find the Revert button on a display that may have come up unreadable, short
@@ -194,10 +189,10 @@ namespace Periapsis.UnityIntegration
         // same label-then-fixed-value shape CreateStatRow and CreateDropdownRow use, and for the
         // same reason: with forceExpandWidth on, every child would be handed leftover width and the
         // key labels would stop lining up down the column.
-        private const float BindingRowHeight = 22f;
-        private const float BindingKeyColumnWidth = 104f;
-        private const float BindingRemapButtonWidth = 64f;
-        private const float BindingRemapButtonHeight = 20f;
+        private const float BindingRowHeight = 33f;
+        private const float BindingKeyColumnWidth = 156f;
+        private const float BindingRemapButtonWidth = 96f;
+        private const float BindingRemapButtonHeight = 30f;
 
         private const string ListeningPrompt = "Press a key...";
         private const string RemapButtonLabel = "Remap";
@@ -207,17 +202,17 @@ namespace Periapsis.UnityIntegration
         // grey = frozen (and the reason is printed under it), amber = this row is listening right
         // now. The accent is the same blue the dropdown checkmark uses, so "you changed this" reads
         // the same way in both sections.
-        private static readonly Color BindingNameColor = new Color(0.85f, 0.85f, 0.85f);
-        private static readonly Color BindingNameFrozenColor = new Color(0.55f, 0.55f, 0.55f);
-        private static readonly Color BindingKeyColor = Color.white;
-        private static readonly Color BindingKeyRemappedColor = new Color(0.55f, 0.85f, 1f);
-        private static readonly Color BindingKeyFrozenColor = new Color(0.5f, 0.5f, 0.5f);
-        private static readonly Color BindingKeyListeningColor = new Color(1f, 0.8f, 0.3f);
-        private static readonly Color BindingReasonColor = new Color(0.6f, 0.6f, 0.6f);
-        private static readonly Color BindingGroupHeaderColor = new Color(0.72f, 0.84f, 0.95f);
-        private static readonly Color BindingDevHeaderColor = new Color(0.7f, 0.7f, 0.7f);
+        private static readonly Color BindingNameColor = UiTheme.Text;
+        private static readonly Color BindingNameFrozenColor = UiTheme.TextDisabled;
+        private static readonly Color BindingKeyColor = UiTheme.Text;
+        private static readonly Color BindingKeyRemappedColor = UiTheme.Accent;
+        private static readonly Color BindingKeyFrozenColor = UiTheme.TextDisabled;
+        private static readonly Color BindingKeyListeningColor = UiTheme.Warning;
+        private static readonly Color BindingReasonColor = UiTheme.TextDim;
+        private static readonly Color BindingGroupHeaderColor = UiTheme.BindingGroupHeader;
+        private static readonly Color BindingDevHeaderColor = UiTheme.TextDim;
         private static readonly Color BindingRowIdleTint = new Color(0f, 0f, 0f, 0f);
-        private static readonly Color BindingRowListeningTint = new Color(1f, 0.8f, 0.3f, 0.14f);
+        private static readonly Color BindingRowListeningTint = UiTheme.BindingListeningRow;
 
         private TextMeshProUGUI _controlsNoteText;
         private Button _resetControlsButton;
@@ -241,29 +236,6 @@ namespace Periapsis.UnityIntegration
         /// a destroyed instance compares equal to null through Unity's Object overload.
         /// </summary>
         private static SettingsPaneUI _listeningPane;
-
-        /// <summary>
-        /// <see cref="Time.frameCount"/> of the frame in which this pane consumed an Escape press to
-        /// cancel a remap, or -1.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Deliberately the same declaration shape and the same protocol as
-        /// <c>CraftPickerUI.EscapeConsumedFrame</c>, including the -1 initialiser: the consumer test
-        /// is <c>EscapeConsumedFrame == Time.frameCount</c>, so a default of 0 would be spuriously
-        /// true on frame 0 and eat one Escape press.
-        /// </para>
-        /// <para>
-        /// Needed alongside <see cref="IsListeningForBinding"/> for the reason CraftPickerUI gives:
-        /// MonoBehaviour Update order is undefined. <see cref="SettingsUI"/> polls Escape every
-        /// frame to toggle the pause menu and lives in the StartMenu scene next to this pane, so it
-        /// has to yield when <see cref="IsListeningForBinding"/> is set (this pane's Update has not
-        /// run yet) OR when this equals the current frame (it ran, and spent the keystroke). Either
-        /// half alone leaves a race in which cancelling a remap also opens the pause menu over the
-        /// top of the pane.
-        /// </para>
-        /// </remarks>
-        public static int EscapeConsumedFrame { get; private set; } = -1;
 
         /// <summary>
         /// True while some row of some pane is waiting for the player to press a key. Another
@@ -317,13 +289,7 @@ namespace Periapsis.UnityIntegration
 
             if (WasEscapePressedThisFrame())
             {
-                // Recorded BEFORE the state that justifies it goes away. ClearListeningState keeps a
-                // stamp equal to the current frame (see its remarks), so the order is safe either
-                // way — but writing it first means the invariant holds even if that guard is later
-                // relaxed, and the invariant is the point: no other Escape listener may act on a
-                // keystroke this pane has spent. Without it the same press that cancels the remap
-                // also opens SettingsUI's pause menu over the top of the pane.
-                EscapeConsumedFrame = Time.frameCount;
+                UiInput.ConsumeEscape();
                 Debug.Log("[Periapsis.SettingsPaneUI] Remap cancelled.");
                 CancelListening();
                 return;
@@ -338,7 +304,7 @@ namespace Periapsis.UnityIntegration
             {
                 Debug.LogError($"[Periapsis.SettingsPaneUI] ReadPressedKeyThisFrame error: {ex.Message}\n{ex.StackTrace}");
                 CancelListening();
-                SetControlsNote("Could not read the keyboard (see log).", Color.red);
+                SetControlsNote("Could not read the keyboard (see log).", UiTheme.Danger);
                 return;
             }
 
@@ -361,13 +327,13 @@ namespace Periapsis.UnityIntegration
             {
                 Debug.LogError($"[Periapsis.SettingsPaneUI] SetKey('{actionId}') error: {ex.Message}\n{ex.StackTrace}");
                 CancelListening();
-                SetControlsNote("Could not save that binding (see log).", Color.red);
+                SetControlsNote("Could not save that binding (see log).", UiTheme.Danger);
                 return;
             }
 
             Debug.Log($"[Periapsis.SettingsPaneUI] Bound '{actionId}' to {keyName}.");
             CancelListening();
-            SetControlsNote($"'{keyName}' bound and saved.", Color.green);
+            SetControlsNote($"'{keyName}' bound and saved.", UiTheme.Good);
         }
 
         void OnDisable()
@@ -380,6 +346,9 @@ namespace Periapsis.UnityIntegration
         }
 
         // ===== Public API =====
+
+        /// <summary>True while the pane is open.</summary>
+        public bool IsVisible => _isVisible;
 
         /// <summary>Open the pane if it is closed, close it if it is open.</summary>
         public void Toggle()
@@ -432,16 +401,15 @@ namespace Periapsis.UnityIntegration
             tabBarRect.anchorMin = new Vector2(0f, 1f);
             tabBarRect.anchorMax = new Vector2(1f, 1f);
             tabBarRect.pivot = new Vector2(0.5f, 1f);
-            tabBarRect.offsetMin = new Vector2(Margin, -(Margin + TitleHeight + Gap + TabBarHeight));
-            tabBarRect.offsetMax = new Vector2(-Margin, -(Margin + TitleHeight + Gap));
+            tabBarRect.offsetMin = new Vector2(Margin, -(Margin + UiTheme.TitleBarHeight + Gap + TabBarHeight));
+            tabBarRect.offsetMax = new Vector2(-Margin, -(Margin + UiTheme.TitleBarHeight + Gap));
 
-            var tabBarBg = tabBarGo.AddComponent<Image>();
-            tabBarBg.color = new Color(0.10f, 0.10f, 0.10f, 0.9f);
-            tabBarBg.raycastTarget = false;
-
+            // Real tabs: no bar behind them, rounded only on top, sitting directly on the page
+            // (the content area starts where this bar ends). The selected tab is the page colour,
+            // so it reads as part of the page; the others are faint bands.
             var tabBarLayout = tabBarGo.AddComponent<HorizontalLayoutGroup>();
-            tabBarLayout.spacing = 2;
-            tabBarLayout.padding = new RectOffset(2, 2, 2, 2);
+            tabBarLayout.spacing = 4;
+            tabBarLayout.padding = new RectOffset(0, 0, 0, 0);
             tabBarLayout.childControlWidth = true;
             tabBarLayout.childControlHeight = true;
             tabBarLayout.childForceExpandWidth = true;
@@ -461,17 +429,21 @@ namespace Periapsis.UnityIntegration
                 tabGo.AddComponent<RectTransform>();
 
                 var tabImage = tabGo.AddComponent<Image>();
-                tabImage.sprite = DefaultButtonSprite;
-                tabImage.color = i == 0 ? TabActiveBg : TabInactiveBg;
+                tabImage.sprite = UiKit.RoundedTopSprite;
+                tabImage.type = Image.Type.Sliced;
+                tabImage.color = i == 0 ? UiTheme.PanelBg : UiTheme.TabIdle;
                 tabImage.raycastTarget = true;
 
+                // No colour transition: the selected tab must match the page colour exactly,
+                // and a hover tint would break the join.
                 var tabButton = tabGo.AddComponent<Button>();
                 tabButton.targetGraphic = tabImage;
+                tabButton.transition = Selectable.Transition.None;
                 tabButton.onClick.AddListener(() => ShowSection(index));
 
-                var tabText = CreateText(
-                    tabGo.transform, "Label", labels[i], 13, FontStyles.Normal,
-                    i == 0 ? TabActiveText : TabInactiveText);
+                var tabText = UiKit.Label(
+                    tabGo.transform, "Label", labels[i], UiTheme.FontBody,
+                    i == 0 ? UiTheme.Text : UiTheme.TextDim);
                 var textRect = tabText.GetComponent<RectTransform>();
                 textRect.anchorMin = Vector2.zero;
                 textRect.anchorMax = Vector2.one;
@@ -486,12 +458,13 @@ namespace Periapsis.UnityIntegration
                 var indicatorGo = new GameObject("Indicator");
                 indicatorGo.transform.SetParent(tabGo.transform, false);
                 var indicatorRect = indicatorGo.AddComponent<RectTransform>();
-                indicatorRect.anchorMin = new Vector2(0f, 0f);
-                indicatorRect.anchorMax = new Vector2(1f, 0f);
-                indicatorRect.pivot = new Vector2(0.5f, 0f);
-                indicatorRect.sizeDelta = new Vector2(-4f, 2f);
+                // Along the top edge of the selected tab, inset past its rounded corners.
+                indicatorRect.anchorMin = new Vector2(0f, 1f);
+                indicatorRect.anchorMax = new Vector2(1f, 1f);
+                indicatorRect.pivot = new Vector2(0.5f, 1f);
+                indicatorRect.sizeDelta = new Vector2(-2f * UiTheme.CornerRadius, 2f);
                 var indicatorImage = indicatorGo.AddComponent<Image>();
-                indicatorImage.color = TabIndicatorColor;
+                indicatorImage.color = UiTheme.Accent;
                 indicatorImage.raycastTarget = false;
                 indicatorGo.SetActive(i == 0);
 
@@ -536,13 +509,13 @@ namespace Periapsis.UnityIntegration
                 bool active = i == _activeSectionIndex;
 
                 if (_tabBackgrounds[i] != null)
-                    _tabBackgrounds[i].color = active ? TabActiveBg : TabInactiveBg;
+                    _tabBackgrounds[i].color = active ? UiTheme.PanelBg : UiTheme.TabIdle;
 
                 if (_tabButtons != null && _tabButtons[i] != null)
                 {
                     var label = _tabButtons[i].GetComponentInChildren<TextMeshProUGUI>();
                     if (label != null)
-                        label.color = active ? TabActiveText : TabInactiveText;
+                        label.color = active ? UiTheme.Text : UiTheme.TextDim;
                 }
 
                 if (_tabIndicators != null && _tabIndicators[i] != null)
@@ -586,20 +559,12 @@ namespace Periapsis.UnityIntegration
 
         private void BuildUI()
         {
-            // Canvas — same recipe as SettingsUI: overlay, above the menus, 1280x720 reference.
-            var canvasGo = new GameObject("SettingsPaneCanvas");
+            // Canvas — same recipe as SettingsUI: overlay, 1920x1080 reference.
+            var canvasGo = UiKit.Canvas("SettingsPaneCanvas", UiLayers.SettingsPane);
             _canvasTransform = canvasGo.transform;
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
-            canvasGo.AddComponent<GraphicRaycaster>();
 
-            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(PanelWidth, PanelHeight));
-            // CreatePanel copies SettingsUI, which switches its background Image off as a raycast
-            // target. This pane covers screen area that other UI may sit behind, so it swallows
+            _panel = UiKit.Panel(canvasGo.transform, "SettingsPanel", new Vector2(PanelWidth, PanelHeight), strong: true);
+            // This pane covers screen area that other UI may sit behind, so it swallows
             // clicks instead of letting them fall through to whatever is underneath.
             var panelImage = _panel.GetComponent<Image>();
             if (panelImage != null)
@@ -613,16 +578,14 @@ namespace Periapsis.UnityIntegration
             // Explicit offsets make the footer's reserved strip unconditional.
 
             // ---- Title band ----
-            var titleText = CreateText(
-                _panel.transform, "Title", "Settings", 20, FontStyles.Bold, Color.white);
-            var titleRect = titleText.GetComponent<RectTransform>();
+            var titleBar = UiWindow.TitleBar(_panel.transform, "Settings", out var titleText);
+            var titleRect = titleBar.GetComponent<RectTransform>();
             titleRect.anchorMin = new Vector2(0f, 1f);
             titleRect.anchorMax = new Vector2(1f, 1f);
             titleRect.pivot = new Vector2(0.5f, 1f);
-            titleRect.offsetMin = new Vector2(Margin, -(Margin + TitleHeight));
-            titleRect.offsetMax = new Vector2(-Margin, -Margin);
-            titleText.alignment = TextAlignmentOptions.Left;
-            titleText.raycastTarget = false;
+            // Flush with the panel's top edge, like every window and dialog.
+            titleRect.offsetMin = new Vector2(0f, -UiTheme.TitleBarHeight);
+            titleRect.offsetMax = Vector2.zero;
 
             // ---- Fixed footer (OUTSIDE the scroll region, on purpose) ----
             var footerGo = new GameObject("Footer");
@@ -634,13 +597,13 @@ namespace Periapsis.UnityIntegration
             footerRect.offsetMin = new Vector2(Margin, Margin);
             footerRect.offsetMax = new Vector2(-Margin, Margin + FooterHeight);
             var footerLayout = footerGo.AddComponent<HorizontalLayoutGroup>();
-            footerLayout.spacing = 10;
+            footerLayout.spacing = 15;
             footerLayout.childControlWidth = true;
             footerLayout.childControlHeight = true;
             footerLayout.childForceExpandWidth = true;
             footerLayout.childForceExpandHeight = true;
 
-            var closeButton = CreateButton(footerGo.transform, "CloseButton", "Close");
+            var closeButton = UiKit.Button(footerGo.transform, "CloseButton", "Close");
             closeButton.onClick.AddListener(Hide);
 
             // ---- Tab bar: horizontal, below the title, above the content area ----
@@ -656,9 +619,14 @@ namespace Periapsis.UnityIntegration
             contentAreaRect.anchorMin = Vector2.zero;
             contentAreaRect.anchorMax = Vector2.one;
             contentAreaRect.offsetMin = new Vector2(Margin, Margin + FooterHeight + Gap);
-            contentAreaRect.offsetMax = new Vector2(-Margin, -(Margin + TitleHeight + Gap + TabBarHeight + Gap));
+            // Starts exactly where the tab bar ends, so the selected tab joins the page.
+            contentAreaRect.offsetMax = new Vector2(-Margin, -(Margin + UiTheme.TitleBarHeight + Gap + TabBarHeight));
             var contentAreaImage = contentAreaGo.AddComponent<Image>();
-            contentAreaImage.color = new Color(0.12f, 0.12f, 0.12f, 0.8f);
+            contentAreaImage.color = UiTheme.PanelBg;
+            // Square on top (the tabs sit on it), rounded at the bottom, and no edge line: an
+            // outline would draw across the join under the selected tab.
+            contentAreaImage.sprite = UiKit.RoundedBottomSprite;
+            contentAreaImage.type = Image.Type.Sliced;
             contentAreaImage.raycastTarget = false;
 
             // Section containers — one per tab, all filling the content area.
@@ -674,8 +642,8 @@ namespace Periapsis.UnityIntegration
                 sectionRect.offsetMin = Vector2.zero;
                 sectionRect.offsetMax = Vector2.zero;
                 var sectionLayout = sectionGo.AddComponent<VerticalLayoutGroup>();
-                sectionLayout.padding = new RectOffset(16, 16, 12, 12);
-                sectionLayout.spacing = 10;
+                sectionLayout.padding = new RectOffset(24, 24, 18, 18);
+                sectionLayout.spacing = 15;
                 sectionLayout.childControlWidth = true;
                 sectionLayout.childControlHeight = true;
                 sectionLayout.childForceExpandWidth = true;
@@ -706,9 +674,9 @@ namespace Periapsis.UnityIntegration
                 parent,
                 "SectionHeader_" + title.Replace(' ', '_'),
                 title,
-                16,
+                UiTheme.FontTitle,
                 FontStyles.Bold,
-                Color.white);
+                UiTheme.Text);
             header.alignment = TextAlignmentOptions.Left;
             header.raycastTarget = false;
 
@@ -717,7 +685,7 @@ namespace Periapsis.UnityIntegration
             var dividerRect = dividerGo.AddComponent<RectTransform>();
             dividerRect.sizeDelta = new Vector2(0f, 1f);
             var dividerImage = dividerGo.AddComponent<Image>();
-            dividerImage.color = new Color(0.4f, 0.4f, 0.4f);
+            dividerImage.color = UiTheme.Divider;
             dividerImage.raycastTarget = false;
             // The LayoutElement is load-bearing. The content group controls child height, and a
             // bare height-1 RectTransform reports no preferred size — so it either collapses to
@@ -735,13 +703,12 @@ namespace Periapsis.UnityIntegration
         {
             CreateSectionHeader(parent, "Install Path");
 
-            _pathLabel = CreateText(
-                parent, "PathLabel", "Current: (demo-only)", 13, FontStyles.Normal, Color.gray);
-            _pathLabel.alignment = TextAlignmentOptions.TopLeft;
+            _pathLabel = UiKit.Label(
+                parent, "PathLabel", "Current: (demo-only)", UiTheme.FontBody, UiTheme.TextDim, TextAlignmentOptions.TopLeft);
             _pathLabel.raycastTarget = false;
             _pathLabel.textWrappingMode = TextWrappingModes.Normal;
 
-            _browseButton = CreateButton(parent, "BrowseButton", "Browse...");
+            _browseButton = UiKit.Button(parent, "BrowseButton", "Browse...");
             _browseButton.onClick.AddListener(OnBrowse);
 
             // Path input — same construction as PathPickerUI: an Image background plus a stretched
@@ -753,20 +720,20 @@ namespace Periapsis.UnityIntegration
             var inputLayout = inputGo.AddComponent<LayoutElement>();
             inputLayout.flexibleWidth = 1;
             inputLayout.flexibleHeight = 0;
-            inputLayout.minHeight = 30;
-            inputLayout.preferredHeight = 30;
+            inputLayout.minHeight = 45;
+            inputLayout.preferredHeight = 45;
             var inputImage = inputGo.AddComponent<Image>();
-            inputImage.color = new Color(0.2f, 0.2f, 0.2f);
+            inputImage.color = UiTheme.ButtonPressed;
             _pathInput = inputGo.AddComponent<TMP_InputField>();
-            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", 14, FontStyles.Normal);
-            _pathInput.textComponent.color = Color.white;
+            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", UiTheme.FontBody, FontStyles.Normal);
+            _pathInput.textComponent.color = UiTheme.Text;
             _pathInput.textComponent.alignment = TextAlignmentOptions.Left;
             _pathInput.onValueChanged.AddListener(OnPathChanged);
 
-            _validateButton = CreateButton(parent, "ValidateButton", "Validate");
+            _validateButton = UiKit.Button(parent, "ValidateButton", "Validate");
             _validateButton.onClick.AddListener(PerformValidation);
 
-            _statusText = CreateText(parent, "StatusText", "", 13, FontStyles.Normal, Color.white);
+            _statusText = UiKit.Label(parent, "StatusText", "", UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.TopLeft);
             _statusText.alignment = TextAlignmentOptions.TopLeft;
             _statusText.raycastTarget = false;
             _statusText.textWrappingMode = TextWrappingModes.Normal;
@@ -778,19 +745,19 @@ namespace Periapsis.UnityIntegration
             var rowLayoutElement = rowGo.AddComponent<LayoutElement>();
             rowLayoutElement.flexibleWidth = 1;
             rowLayoutElement.flexibleHeight = 0;
-            rowLayoutElement.minHeight = 35;
-            rowLayoutElement.preferredHeight = 35;
+            rowLayoutElement.minHeight = 52;
+            rowLayoutElement.preferredHeight = 52;
             var rowLayout = rowGo.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 10;
+            rowLayout.spacing = 15;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
             rowLayout.childForceExpandWidth = true;
             rowLayout.childForceExpandHeight = true;
 
-            _saveButton = CreateButton(rowGo.transform, "SaveButton", "Save");
+            _saveButton = UiKit.Button(rowGo.transform, "SaveButton", "Save");
             _saveButton.onClick.AddListener(OnSave);
 
-            _clearButton = CreateButton(rowGo.transform, "ClearButton", "Clear");
+            _clearButton = UiKit.Button(rowGo.transform, "ClearButton", "Clear");
             _clearButton.onClick.AddListener(OnClear);
         }
 
@@ -818,7 +785,7 @@ namespace Periapsis.UnityIntegration
                 _lastValidation = null;
                 if (_pathLabel != null)
                     _pathLabel.text = "Current: (service unavailable)";
-                SetStatus("", Color.white);
+                SetStatus("", UiTheme.Text);
                 SetInstallControlsEnabled(false);
                 return;
             }
@@ -883,7 +850,7 @@ namespace Periapsis.UnityIntegration
             if (service == null)
             {
                 _lastValidation = null;
-                SetStatus("Content service unavailable.", new Color(1f, 0.8f, 0.3f));
+                SetStatus("Content service unavailable.", UiTheme.Warning);
                 return;
             }
 
@@ -913,12 +880,12 @@ namespace Periapsis.UnityIntegration
             if (_lastValidation.IsValid)
             {
                 _statusText.text = $"Valid ({_lastValidation.GameDataPath})";
-                _statusText.color = Color.green;
+                _statusText.color = UiTheme.Good;
             }
             else
             {
                 _statusText.text = $"{_lastValidation.Code}: {_lastValidation.Message}";
-                _statusText.color = Color.red;
+                _statusText.color = UiTheme.Danger;
             }
         }
 
@@ -946,7 +913,7 @@ namespace Periapsis.UnityIntegration
             if (_lastValidation == null || !_lastValidation.IsValid)
             {
                 Debug.LogWarning("[Periapsis.SettingsPaneUI] Cannot save an invalid install path.");
-                SetStatus("Not saved — path is not valid.", Color.red);
+                SetStatus("Not saved — path is not valid.", UiTheme.Danger);
                 return;
             }
 
@@ -1014,9 +981,8 @@ namespace Periapsis.UnityIntegration
             // The RESOLVED cache root from CacheManager, never a reconstruction. This label is the
             // regression canary for plan 030: if it ever shows a company segment ("DefaultCompany")
             // or "LocalLow", the cache-root change has regressed.
-            _cachePathLabel = CreateText(
-                parent, "CachePathLabel", "(cache unavailable)", 12, FontStyles.Normal, Color.white);
-            _cachePathLabel.alignment = TextAlignmentOptions.TopLeft;
+            _cachePathLabel = UiKit.Label(
+                parent, "CachePathLabel", "(cache unavailable)", UiTheme.FontSmall, UiTheme.Text, TextAlignmentOptions.TopLeft);
             _cachePathLabel.raycastTarget = false;
             // Wrapped and left-aligned exactly like the install-path label above: a full Windows
             // path does not fit on one line at this pane width.
@@ -1035,15 +1001,15 @@ namespace Periapsis.UnityIntegration
             tableLayoutElement.flexibleWidth = 1;
             tableLayoutElement.flexibleHeight = 0;
             var tableLayout = tableGo.AddComponent<VerticalLayoutGroup>();
-            // 2px rather than the content group's 12: these are table rows, not separate controls.
-            tableLayout.spacing = 2;
+            // 3px rather than the content group's 18: these are table rows, not separate controls.
+            tableLayout.spacing = 3;
             tableLayout.childControlWidth = true;
             tableLayout.childControlHeight = true;
             tableLayout.childForceExpandWidth = true;
             tableLayout.childForceExpandHeight = false;
             _cacheStatsTable = tableGo;
 
-            CreateStatRow(tableGo.transform, "", "Files", "Size", FontStyles.Bold, new Color(0.7f, 0.7f, 0.7f));
+            CreateStatRow(tableGo.transform, "", "Files", "Size", FontStyles.Bold, UiTheme.TextDim);
 
             // Body-texture blobs dominate a real install (~1.07 GB of ~1.08 GB), which is exactly why
             // the breakdown is shown per category instead of collapsing to one total.
@@ -1057,14 +1023,13 @@ namespace Periapsis.UnityIntegration
             AddStatRow(tableGo.transform, "Total", s => s.TotalFileCount, s => s.TotalSizeBytes, true, FontStyles.Bold);
 
             // Visible only when something is wrong (service missing, directory walk threw).
-            _cacheNoteText = CreateText(
-                parent, "CacheNoteText", "", 12, FontStyles.Normal, new Color(1f, 0.8f, 0.3f));
-            _cacheNoteText.alignment = TextAlignmentOptions.TopLeft;
+            _cacheNoteText = UiKit.Label(
+                parent, "CacheNoteText", "", UiTheme.FontSmall, UiTheme.Warning, TextAlignmentOptions.TopLeft);
             _cacheNoteText.raycastTarget = false;
             _cacheNoteText.textWrappingMode = TextWrappingModes.Normal;
             _cacheNoteText.gameObject.SetActive(false);
 
-            _clearCacheButton = CreateButton(parent, "ClearCacheButton", "Clear Cache...");
+            _clearCacheButton = UiKit.Button(parent, "ClearCacheButton", "Clear Cache...");
             _clearCacheButton.onClick.AddListener(OnClearCache);
         }
 
@@ -1077,7 +1042,7 @@ namespace Periapsis.UnityIntegration
             bool alwaysShow,
             FontStyles style = FontStyles.Normal)
         {
-            var row = CreateStatRow(parent, label, "", "", style, Color.white);
+            var row = CreateStatRow(parent, label, "", "", style, UiTheme.Text);
             row.CountSelector = countSelector;
             row.SizeSelector = sizeSelector;
             row.AlwaysShow = alwaysShow;
@@ -1105,10 +1070,10 @@ namespace Periapsis.UnityIntegration
             var rowLayoutElement = rowGo.AddComponent<LayoutElement>();
             rowLayoutElement.flexibleWidth = 1;
             rowLayoutElement.flexibleHeight = 0;
-            rowLayoutElement.minHeight = 18;
-            rowLayoutElement.preferredHeight = 18;
+            rowLayoutElement.minHeight = 27;
+            rowLayoutElement.preferredHeight = 27;
             var rowLayout = rowGo.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 6;
+            rowLayout.spacing = 9;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
             // forceExpandWidth MUST stay false: it would hand leftover width to every child
@@ -1116,24 +1081,24 @@ namespace Periapsis.UnityIntegration
             rowLayout.childForceExpandWidth = false;
             rowLayout.childForceExpandHeight = true;
 
-            var labelText = CreateText(rowGo.transform, "Label", label, 12, style, color);
+            var labelText = CreateText(rowGo.transform, "Label", label, UiTheme.FontBody, style, color);
             var labelLayoutElement = labelText.gameObject.AddComponent<LayoutElement>();
             labelLayoutElement.flexibleWidth = 1;
             labelLayoutElement.flexibleHeight = 0;
             labelText.alignment = TextAlignmentOptions.Left;
             labelText.raycastTarget = false;
 
-            var count = CreateText(rowGo.transform, "Count", countText, 12, style, color);
+            var count = CreateText(rowGo.transform, "Count", countText, UiTheme.FontBody, style, color);
             var countLayoutElement = count.gameObject.AddComponent<LayoutElement>();
-            countLayoutElement.preferredWidth = 52;
+            countLayoutElement.preferredWidth = 78;
             countLayoutElement.flexibleWidth = 0;
             countLayoutElement.flexibleHeight = 0;
             count.alignment = TextAlignmentOptions.Right;
             count.raycastTarget = false;
 
-            var size = CreateText(rowGo.transform, "Size", sizeText, 12, style, color);
+            var size = CreateText(rowGo.transform, "Size", sizeText, UiTheme.FontBody, style, color);
             var sizeLayoutElement = size.gameObject.AddComponent<LayoutElement>();
-            sizeLayoutElement.preferredWidth = 84;
+            sizeLayoutElement.preferredWidth = 126;
             sizeLayoutElement.flexibleWidth = 0;
             sizeLayoutElement.flexibleHeight = 0;
             size.alignment = TextAlignmentOptions.Right;
@@ -1153,36 +1118,33 @@ namespace Periapsis.UnityIntegration
         /// </remarks>
         private void BuildClearCacheConfirmPanel(Transform canvasTransform)
         {
-            _clearCacheConfirmPanel = new GameObject("ClearCacheConfirmPanel");
-            _clearCacheConfirmPanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _clearCacheConfirmPanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(360, 150);
+            _clearCacheConfirmPanel = UiKit.Panel(canvasTransform, "ClearCacheConfirmPanel", new Vector2(540, 225), strong: true);
+            var panelRect = _clearCacheConfirmPanel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.anchoredPosition = Vector2.zero;
 
-            var panelImage = _clearCacheConfirmPanel.AddComponent<Image>();
-            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
+            var panelImage = _clearCacheConfirmPanel.GetComponent<Image>();
             // Swallow clicks: the prompt sits over the pane, and a stray click landing on a control
             // behind it would fire something the player is not looking at.
             panelImage.raycastTarget = true;
 
             var panelLayout = _clearCacheConfirmPanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(16, 16, 16, 16);
-            panelLayout.spacing = 10;
+            panelLayout.padding = new RectOffset(24, 24, 24, 24);
+            panelLayout.spacing = 15;
             panelLayout.childControlWidth = true;
             panelLayout.childControlHeight = true;
             panelLayout.childForceExpandWidth = true;
             panelLayout.childForceExpandHeight = false;
 
-            var promptText = CreateText(
+            var promptText = UiKit.Label(
                 panelLayout.transform,
                 "PromptText",
                 "Clear the entire derived cache?\nEverything in it is rebuilt from the reference install, so the next load takes a few minutes.",
-                13,
-                FontStyles.Normal,
-                Color.white);
-            promptText.alignment = TextAlignmentOptions.Center;
+                UiTheme.FontBody,
+                UiTheme.Text,
+                TextAlignmentOptions.Center);
+            promptText.enableWordWrapping = true;
             promptText.raycastTarget = false;
             promptText.textWrappingMode = TextWrappingModes.Normal;
 
@@ -1192,19 +1154,19 @@ namespace Periapsis.UnityIntegration
             var rowLayoutElement = buttonRow.AddComponent<LayoutElement>();
             rowLayoutElement.flexibleWidth = 1;
             rowLayoutElement.flexibleHeight = 0;
-            rowLayoutElement.minHeight = 35;
-            rowLayoutElement.preferredHeight = 35;
+            rowLayoutElement.minHeight = 52;
+            rowLayoutElement.preferredHeight = 52;
             var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 12;
+            rowLayout.spacing = 18;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
             rowLayout.childForceExpandWidth = true;
             rowLayout.childForceExpandHeight = true;
 
-            var confirmButton = CreateButton(buttonRow.transform, "ConfirmClearButton", "Clear");
+            var confirmButton = UiKit.Button(buttonRow.transform, "ConfirmClearButton", "Clear");
             confirmButton.onClick.AddListener(OnConfirmClearCache);
 
-            var cancelButton = CreateButton(buttonRow.transform, "CancelClearButton", "Cancel");
+            var cancelButton = UiKit.Button(buttonRow.transform, "CancelClearButton", "Cancel");
             cancelButton.onClick.AddListener(OnCancelClearCache);
 
             _clearCacheConfirmPanel.SetActive(false);
@@ -1228,7 +1190,7 @@ namespace Periapsis.UnityIntegration
                 if (_cachePathLabel != null)
                     _cachePathLabel.text = "(cache unavailable)";
                 SetCacheStatsVisible(false);
-                SetCacheNote("Cache statistics are unavailable.", new Color(1f, 0.8f, 0.3f));
+                SetCacheNote("Cache statistics are unavailable.", UiTheme.Warning);
                 if (_clearCacheButton != null)
                     _clearCacheButton.interactable = false;
                 return;
@@ -1254,7 +1216,7 @@ namespace Periapsis.UnityIntegration
             {
                 CacheStatistics stats = cacheManager.GetStatistics();
 
-                SetCacheNote("", Color.white);
+                SetCacheNote("", UiTheme.Text);
                 SetCacheStatsVisible(true);
 
                 foreach (var row in _cacheStatRows)
@@ -1281,7 +1243,7 @@ namespace Periapsis.UnityIntegration
                 // leaving the previous numbers on screen as if they were current.
                 Debug.LogError($"[Periapsis.SettingsPaneUI] GetStatistics error: {ex.Message}\n{ex.StackTrace}");
                 SetCacheStatsVisible(false);
-                SetCacheNote("Could not read cache statistics (see log).", Color.red);
+                SetCacheNote("Could not read cache statistics (see log).", UiTheme.Danger);
             }
         }
 
@@ -1371,7 +1333,7 @@ namespace Periapsis.UnityIntegration
             catch (System.Exception ex)
             {
                 Debug.LogError($"[Periapsis.SettingsPaneUI] ClearCache error: {ex.Message}\n{ex.StackTrace}");
-                SetCacheNote("Clearing the cache failed (see log).", Color.red);
+                SetCacheNote("Clearing the cache failed (see log).", UiTheme.Danger);
             }
         }
 
@@ -1418,15 +1380,14 @@ namespace Periapsis.UnityIntegration
             if (_vsyncDropdown != null)
                 _vsyncDropdown.onValueChanged.AddListener(OnVSyncChanged);
 
-            _applyGraphicsButton = CreateButton(parent, "ApplyGraphicsButton", "Apply Graphics");
+            _applyGraphicsButton = UiKit.Button(parent, "ApplyGraphicsButton", "Apply Graphics");
             _applyGraphicsButton.onClick.AddListener(OnApplyGraphics);
 
             // Feedback line, same recipe as the cache section's note: deactivated while empty so it
             // does not leave a blank line in the content layout. A quality or vsync change is its own
             // feedback, but "saved" is not visible any other way.
-            _graphicsNoteText = CreateText(
-                parent, "GraphicsNoteText", "", 12, FontStyles.Normal, Color.white);
-            _graphicsNoteText.alignment = TextAlignmentOptions.TopLeft;
+            _graphicsNoteText = UiKit.Label(
+                parent, "GraphicsNoteText", "", UiTheme.FontSmall, UiTheme.Text, TextAlignmentOptions.TopLeft);
             _graphicsNoteText.raycastTarget = false;
             _graphicsNoteText.textWrappingMode = TextWrappingModes.Normal;
             _graphicsNoteText.gameObject.SetActive(false);
@@ -1538,7 +1499,7 @@ namespace Periapsis.UnityIntegration
             rowLayoutElement.minHeight = DropdownRowHeight;
             rowLayoutElement.preferredHeight = DropdownRowHeight;
             var rowLayout = rowGo.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 6;
+            rowLayout.spacing = 9;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
             // forceExpandWidth MUST stay false, for the reason CreateStatRow gives: it would hand
@@ -1547,7 +1508,7 @@ namespace Periapsis.UnityIntegration
             rowLayout.childForceExpandHeight = true;
 
             var label = CreateText(
-                rowGo.transform, "Label", labelText, 12, FontStyles.Normal, new Color(0.85f, 0.85f, 0.85f));
+                rowGo.transform, "Label", labelText, UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
             var labelLayoutElement = label.gameObject.AddComponent<LayoutElement>();
             labelLayoutElement.flexibleWidth = 1;
             labelLayoutElement.flexibleHeight = 0;
@@ -1566,8 +1527,8 @@ namespace Periapsis.UnityIntegration
             dropdownLayoutElement.preferredHeight = DropdownRowHeight;
 
             var background = dropdownGo.AddComponent<Image>();
-            background.sprite = DefaultButtonSprite;
-            background.color = new Color(0.2f, 0.2f, 0.2f);
+            background.sprite = UiKit.DefaultButtonSprite;
+            background.color = UiTheme.InputBg;
             // Raycast target stays ON: TMP_Dropdown opens from OnPointerClick, so the raycaster has
             // to hit a Graphic on this GameObject or the control does nothing when clicked.
             background.raycastTarget = true;
@@ -1577,14 +1538,14 @@ namespace Periapsis.UnityIntegration
 
             // Caption, then arrow, then template. Sibling order is draw order, so the template goes
             // last to keep the popup above the caption.
-            var caption = CreateText(dropdownGo.transform, "Label", "", 13, FontStyles.Normal, Color.white);
+            var caption = CreateText(dropdownGo.transform, "Label", "", UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
             var captionRect = caption.GetComponent<RectTransform>();
             captionRect.anchorMin = Vector2.zero;
             captionRect.anchorMax = Vector2.one;
             // Right inset clears the arrow; no wrapping (TMP's default) so a long label clips rather
             // than pushing the caption's height past the row.
-            captionRect.offsetMin = new Vector2(8, 2);
-            captionRect.offsetMax = new Vector2(-22, -2);
+            captionRect.offsetMin = new Vector2(12, 3);
+            captionRect.offsetMax = new Vector2(-33, -3);
             caption.alignment = TextAlignmentOptions.Left;
             caption.raycastTarget = false;
 
@@ -1594,11 +1555,11 @@ namespace Periapsis.UnityIntegration
             arrowRect.anchorMin = new Vector2(1f, 0.5f);
             arrowRect.anchorMax = new Vector2(1f, 0.5f);
             arrowRect.pivot = new Vector2(0.5f, 0.5f);
-            arrowRect.sizeDelta = new Vector2(12, 12);
-            arrowRect.anchoredPosition = new Vector2(-11, 0);
+            arrowRect.sizeDelta = new Vector2(18, 18);
+            arrowRect.anchoredPosition = new Vector2(-16, 0);
             var arrowImage = arrowGo.AddComponent<Image>();
             arrowImage.sprite = DropdownArrowSprite;
-            arrowImage.color = new Color(0.8f, 0.8f, 0.8f);
+            arrowImage.color = UiTheme.TextDim;
             arrowImage.raycastTarget = false;
 
             TextMeshProUGUI itemLabel;
@@ -1649,8 +1610,9 @@ namespace Periapsis.UnityIntegration
             templateRect.sizeDelta = new Vector2(0f, DropdownPopupHeight);
 
             var templateImage = templateGo.AddComponent<Image>();
-            templateImage.sprite = DefaultButtonSprite;
-            templateImage.color = new Color(0.1f, 0.1f, 0.1f, 0.98f);
+            templateImage.sprite = UiKit.DefaultButtonSprite;
+            templateImage.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(templateImage);
             templateImage.raycastTarget = true;
 
             var templateScroll = templateGo.AddComponent<ScrollRect>();
@@ -1670,7 +1632,7 @@ namespace Periapsis.UnityIntegration
             // Fully transparent but still a raycast target, exactly like the pane's own viewport: a
             // drag that starts between two items has to hit a Graphic under this ScrollRect.
             var viewportImage = viewportGo.AddComponent<Image>();
-            viewportImage.color = new Color(1f, 1f, 1f, 0f);
+            viewportImage.color = new Color(0f, 0f, 0f, 0f);
             viewportImage.raycastTarget = true;
 
             var contentGo = new GameObject("Content");
@@ -1683,7 +1645,7 @@ namespace Periapsis.UnityIntegration
             // Deliberately NO layout group here. Show() sizes this rect itself (item height times
             // item count, plus padding it derives from the item's offsets against this one) and
             // positions every item by hand; a VerticalLayoutGroup would fight both.
-            contentRect.sizeDelta = new Vector2(0f, DropdownItemHeight + 8f);
+            contentRect.sizeDelta = new Vector2(0f, DropdownItemHeight + 12f);
 
             templateScroll.viewport = viewportRect;
             templateScroll.content = contentRect;
@@ -1715,8 +1677,8 @@ namespace Periapsis.UnityIntegration
             itemBackgroundRect.offsetMin = Vector2.zero;
             itemBackgroundRect.offsetMax = Vector2.zero;
             var itemBackground = itemBackgroundGo.AddComponent<Image>();
-            itemBackground.sprite = DefaultButtonSprite;
-            itemBackground.color = new Color(0.25f, 0.25f, 0.25f);
+            itemBackground.sprite = UiKit.DefaultButtonSprite;
+            itemBackground.color = UiTheme.ButtonIdle;
             itemBackground.raycastTarget = true;
             // targetGraphic is what the Toggle's colour tint drives — the hover/press highlight.
             itemToggle.targetGraphic = itemBackground;
@@ -1727,23 +1689,23 @@ namespace Periapsis.UnityIntegration
             checkmarkRect.anchorMin = new Vector2(0f, 0.5f);
             checkmarkRect.anchorMax = new Vector2(0f, 0.5f);
             checkmarkRect.pivot = new Vector2(0.5f, 0.5f);
-            checkmarkRect.sizeDelta = new Vector2(10, 10);
-            checkmarkRect.anchoredPosition = new Vector2(12, 0);
+            checkmarkRect.sizeDelta = new Vector2(15, 15);
+            checkmarkRect.anchoredPosition = new Vector2(18, 0);
             var checkmark = checkmarkGo.AddComponent<Image>();
             // A plain tinted quad rather than a tick sprite: the project ships no UI atlas, and an
             // Image with no sprite draws a solid rect, so this needs no asset at all.
-            checkmark.sprite = DefaultButtonSprite;
-            checkmark.color = new Color(0.55f, 0.85f, 1f);
+            checkmark.sprite = UiKit.DefaultButtonSprite;
+            checkmark.color = UiTheme.Accent;
             checkmark.raycastTarget = false;
             // graphic is what the Toggle fades in and out with isOn — the selected-row marker.
             itemToggle.graphic = checkmark;
 
-            itemLabel = CreateText(itemGo.transform, "Item Label", "", 13, FontStyles.Normal, Color.white);
+            itemLabel = CreateText(itemGo.transform, "Item Label", "", UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
             var itemLabelRect = itemLabel.GetComponent<RectTransform>();
             itemLabelRect.anchorMin = Vector2.zero;
             itemLabelRect.anchorMax = Vector2.one;
-            itemLabelRect.offsetMin = new Vector2(22, 1);
-            itemLabelRect.offsetMax = new Vector2(-8, -1);
+            itemLabelRect.offsetMin = new Vector2(33, 1);
+            itemLabelRect.offsetMax = new Vector2(-12, -1);
             itemLabel.alignment = TextAlignmentOptions.Left;
             itemLabel.raycastTarget = false;
 
@@ -1920,7 +1882,7 @@ namespace Periapsis.UnityIntegration
                 // display that rejects the mode. Report and stop: a change that did not take must
                 // not be written to disk.
                 Debug.LogError($"[Periapsis.SettingsPaneUI] ApplyAll error: {ex.Message}\n{ex.StackTrace}");
-                SetGraphicsNote("Could not apply graphics settings (see log).", Color.red);
+                SetGraphicsNote("Could not apply graphics settings (see log).", UiTheme.Danger);
                 return;
             }
 
@@ -1931,7 +1893,7 @@ namespace Periapsis.UnityIntegration
                 // failure rather than throwing.
                 GraphicsSettingsApplier.Save(pending);
                 _appliedGraphics = pending;
-                SetGraphicsNote("Graphics settings applied and saved.", Color.green);
+                SetGraphicsNote("Graphics settings applied and saved.", UiTheme.Good);
                 return;
             }
 
@@ -1945,7 +1907,7 @@ namespace Periapsis.UnityIntegration
             ShowResolutionRevertPrompt();
             SetGraphicsNote(
                 "Resolution applied — not saved until the countdown finishes.",
-                new Color(1f, 0.8f, 0.3f));
+                UiTheme.Warning);
         }
 
         /// <summary>
@@ -1959,32 +1921,33 @@ namespace Periapsis.UnityIntegration
             _revertPromptPanel = new GameObject("ResolutionRevertPanel");
             _revertPromptPanel.transform.SetParent(canvasTransform, false);
             var panelRect = _revertPromptPanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(380, 160);
+            panelRect.sizeDelta = new Vector2(570, 240);
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.anchoredPosition = Vector2.zero;
 
             var panelImage = _revertPromptPanel.AddComponent<Image>();
-            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
+            panelImage.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(panelImage);
             // Swallow clicks, for the reason the Clear Cache prompt gives plus one more: during this
             // prompt a stray click through to the pane could land on a second Apply.
             panelImage.raycastTarget = true;
 
             var panelLayout = _revertPromptPanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(16, 16, 16, 16);
-            panelLayout.spacing = 10;
+            panelLayout.padding = new RectOffset(24, 24, 24, 24);
+            panelLayout.spacing = 15;
             panelLayout.childControlWidth = true;
             panelLayout.childControlHeight = true;
             panelLayout.childForceExpandWidth = true;
             panelLayout.childForceExpandHeight = false;
 
             _revertPromptText = CreateText(
-                panelLayout.transform, "PromptText", RevertPromptMessage, 13, FontStyles.Normal, Color.white);
+                panelLayout.transform, "PromptText", RevertPromptMessage, UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
             _revertPromptText.alignment = TextAlignmentOptions.Center;
             _revertPromptText.raycastTarget = false;
             _revertPromptText.textWrappingMode = TextWrappingModes.Normal;
 
-            var revertButton = CreateButton(panelLayout.transform, "RevertButton", "Revert");
+            var revertButton = UiKit.Button(panelLayout.transform, "RevertButton", "Revert");
             revertButton.onClick.AddListener(OnRevertResolution);
 
             _revertPromptPanel.SetActive(false);
@@ -2008,7 +1971,7 @@ namespace Periapsis.UnityIntegration
                 // nothing can be persisted by a countdown that is not running.
                 Debug.LogWarning("[Periapsis.SettingsPaneUI] Pane is not active — resolution applied but cannot be confirmed by countdown.");
                 _awaitingConfirmation = null;
-                SetGraphicsNote("Resolution applied but could not be confirmed; it will not be saved.", new Color(1f, 0.8f, 0.3f));
+                SetGraphicsNote("Resolution applied but could not be confirmed; it will not be saved.", UiTheme.Warning);
                 if (_revertPromptPanel != null)
                     _revertPromptPanel.SetActive(false);
                 return;
@@ -2077,7 +2040,7 @@ namespace Periapsis.UnityIntegration
             GraphicsSettingsApplier.Save(confirmed);
             _appliedGraphics = confirmed;
             Debug.Log($"[Periapsis.SettingsPaneUI] Resolution change confirmed and saved: {confirmed.ResolutionWidth}x{confirmed.ResolutionHeight}");
-            SetGraphicsNote("Graphics settings applied and saved.", Color.green);
+            SetGraphicsNote("Graphics settings applied and saved.", UiTheme.Good);
         }
 
         private void OnRevertResolution()
@@ -2101,7 +2064,7 @@ namespace Periapsis.UnityIntegration
             catch (System.Exception ex)
             {
                 Debug.LogError($"[Periapsis.SettingsPaneUI] Revert ApplyAll error: {ex.Message}\n{ex.StackTrace}");
-                SetGraphicsNote("Could not revert the resolution (see log).", Color.red);
+                SetGraphicsNote("Could not revert the resolution (see log).", UiTheme.Danger);
                 return;
             }
 
@@ -2109,7 +2072,7 @@ namespace Periapsis.UnityIntegration
             // already holds `restore`, so disk and screen agree again without a write.
             _pendingGraphics = restore;
             RefreshGraphicsSection();
-            SetGraphicsNote("Resolution change reverted.", new Color(1f, 0.8f, 0.3f));
+            SetGraphicsNote("Resolution change reverted.", UiTheme.Warning);
         }
 
         /// <summary>
@@ -2190,7 +2153,7 @@ namespace Periapsis.UnityIntegration
                 parent,
                 "ControlsScopeNote",
                 "Keyboard only for now — mouse buttons, scroll and gamepad are not configurable yet.",
-                11,
+                UiTheme.FontSmall,
                 FontStyles.Normal,
                 BindingReasonColor);
             scopeNote.alignment = TextAlignmentOptions.TopLeft;
@@ -2206,10 +2169,10 @@ namespace Periapsis.UnityIntegration
             var scrollLayoutElement = scrollGo.AddComponent<LayoutElement>();
             scrollLayoutElement.flexibleWidth = 1;
             scrollLayoutElement.flexibleHeight = 1;
-            scrollLayoutElement.minHeight = 80;
+            scrollLayoutElement.minHeight = 120;
 
             var scrollImage = scrollGo.AddComponent<Image>();
-            scrollImage.color = new Color(0.10f, 0.10f, 0.10f, 0.5f);
+            scrollImage.color = UiTheme.InputBg;
             // raycastTarget stays ON: a drag that starts on empty space has to hit a Graphic whose
             // ancestor chain contains the ScrollRect, or drag-to-scroll does nothing.
             scrollImage.raycastTarget = true;
@@ -2229,7 +2192,7 @@ namespace Periapsis.UnityIntegration
             viewportRect.offsetMax = Vector2.zero;
             viewportGo.AddComponent<RectMask2D>();
             var viewportImage = viewportGo.AddComponent<Image>();
-            viewportImage.color = new Color(1f, 1f, 1f, 0f);
+            viewportImage.color = new Color(0f, 0f, 0f, 0f);
             viewportImage.raycastTarget = true;
 
             var contentGo = new GameObject("Content");
@@ -2241,8 +2204,8 @@ namespace Periapsis.UnityIntegration
             contentRect.sizeDelta = Vector2.zero;
 
             var contentLayout = contentGo.AddComponent<VerticalLayoutGroup>();
-            contentLayout.padding = new RectOffset(8, 8, 4, 4);
-            contentLayout.spacing = 2;
+            contentLayout.padding = new RectOffset(12, 12, 6, 6);
+            contentLayout.spacing = 3;
             contentLayout.childControlWidth = true;
             contentLayout.childControlHeight = true;
             contentLayout.childForceExpandWidth = true;
@@ -2269,13 +2232,12 @@ namespace Periapsis.UnityIntegration
                 Debug.LogError($"[Periapsis.SettingsPaneUI] BuildControlsRows error: {ex.Message}\n{ex.StackTrace}");
             }
 
-            _resetControlsButton = CreateButton(parent, "ResetControlsButton", "Reset to Defaults...");
+            _resetControlsButton = UiKit.Button(parent, "ResetControlsButton", "Reset to Defaults...");
             _resetControlsButton.onClick.AddListener(OnResetControls);
             if (_controlsRows.Count == 0 && _resetControlsButton != null)
                 _resetControlsButton.interactable = false;
 
-            _controlsNoteText = CreateText(parent, "ControlsNoteText", "", 12, FontStyles.Normal, Color.white);
-            _controlsNoteText.alignment = TextAlignmentOptions.TopLeft;
+            _controlsNoteText = UiKit.Label(parent, "ControlsNoteText", "", UiTheme.FontSmall, UiTheme.Text, TextAlignmentOptions.TopLeft);
             _controlsNoteText.raycastTarget = false;
             _controlsNoteText.textWrappingMode = TextWrappingModes.Normal;
             // Deactivated while empty, for the reason SetCacheNote gives: an empty TMP label still
@@ -2283,7 +2245,7 @@ namespace Periapsis.UnityIntegration
             _controlsNoteText.gameObject.SetActive(false);
 
             if (buildError != null)
-                SetControlsNote(buildError, Color.red);
+                SetControlsNote(buildError, UiTheme.Danger);
         }
 
         /// <summary>
@@ -2325,7 +2287,7 @@ namespace Periapsis.UnityIntegration
                     continue;
 
                 CreateControlsGroupHeader(
-                    parent, "ControlsGroup_", ContextDisplayName(context), 13f, BindingGroupHeaderColor);
+                    parent, "ControlsGroup_", ContextDisplayName(context), UiTheme.FontBody, BindingGroupHeaderColor);
 
                 bool devHeadingCreated = false;
                 for (int pass = 0; pass < 2; pass++)
@@ -2339,7 +2301,7 @@ namespace Periapsis.UnityIntegration
                         if (developerPass && !devHeadingCreated)
                         {
                             CreateControlsGroupHeader(
-                                parent, "ControlsDevGroup_", DeveloperSubHeading, 12f, BindingDevHeaderColor);
+                                parent, "ControlsDevGroup_", DeveloperSubHeading, UiTheme.FontBody, BindingDevHeaderColor);
                             devHeadingCreated = true;
                         }
 
@@ -2420,13 +2382,13 @@ namespace Periapsis.UnityIntegration
             // Listening-mode tint. raycastTarget stays OFF: a drag that starts on a row has to reach
             // the ScrollRect below it, or the section stops scrolling wherever a row covers it.
             var background = rowGo.AddComponent<Image>();
-            background.sprite = DefaultButtonSprite;
+            background.sprite = UiKit.DefaultButtonSprite;
             background.color = BindingRowIdleTint;
             background.raycastTarget = false;
 
             var rowLayout = rowGo.AddComponent<VerticalLayoutGroup>();
-            // 4px either side so the highlight extends a little past the text without shifting it.
-            rowLayout.padding = new RectOffset(4, 4, 0, 0);
+            // 6px either side so the highlight extends a little past the text without shifting it.
+            rowLayout.padding = new RectOffset(6, 6, 0, 0);
             rowLayout.spacing = 0;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
@@ -2443,7 +2405,7 @@ namespace Periapsis.UnityIntegration
             lineLayoutElement.minHeight = BindingRowHeight;
             lineLayoutElement.preferredHeight = BindingRowHeight;
             var lineLayout = lineGo.AddComponent<HorizontalLayoutGroup>();
-            lineLayout.spacing = 6;
+            lineLayout.spacing = 9;
             lineLayout.childControlWidth = true;
             lineLayout.childControlHeight = true;
             // forceExpandWidth MUST stay false, for the reason CreateStatRow gives: it would hand
@@ -2455,7 +2417,7 @@ namespace Periapsis.UnityIntegration
                 lineGo.transform,
                 "Name",
                 string.IsNullOrEmpty(definition.DisplayName) ? id : definition.DisplayName,
-                12,
+                UiTheme.FontBody,
                 FontStyles.Normal,
                 BindingNameColor);
             var nameLayoutElement = name.gameObject.AddComponent<LayoutElement>();
@@ -2464,7 +2426,7 @@ namespace Periapsis.UnityIntegration
             name.alignment = TextAlignmentOptions.Left;
             name.raycastTarget = false;
 
-            var key = CreateText(lineGo.transform, "Key", "", 12, FontStyles.Normal, BindingKeyColor);
+            var key = CreateText(lineGo.transform, "Key", "", UiTheme.FontBody, FontStyles.Normal, BindingKeyColor);
             var keyLayoutElement = key.gameObject.AddComponent<LayoutElement>();
             keyLayoutElement.preferredWidth = BindingKeyColumnWidth;
             keyLayoutElement.flexibleWidth = 0;
@@ -2476,9 +2438,9 @@ namespace Periapsis.UnityIntegration
             TextMeshProUGUI remapLabel = null;
             if (definition.Remappable)
             {
-                remapButton = CreateButton(lineGo.transform, "RemapButton", RemapButtonLabel);
+                remapButton = UiKit.Button(lineGo.transform, "RemapButton", RemapButtonLabel);
 
-                // CreateButton sizes for a full-width section button (flexibleWidth 1, height 35).
+                // UiKit.Button sizes for a full-width section button (flexibleWidth 1, height 35).
                 // In a row it has to be a small fixed chip, so override the LayoutElement it added.
                 var remapLayoutElement = remapButton.GetComponent<LayoutElement>();
                 if (remapLayoutElement != null)
@@ -2516,7 +2478,7 @@ namespace Periapsis.UnityIntegration
                 var reason = string.IsNullOrEmpty(definition.NotRemappableReason)
                     ? "Not remappable."
                     : definition.NotRemappableReason;
-                var reasonText = CreateText(rowGo.transform, "Reason", reason, 10, FontStyles.Normal, BindingReasonColor);
+                var reasonText = CreateText(rowGo.transform, "Reason", reason, UiTheme.FontSmall, FontStyles.Normal, BindingReasonColor);
                 reasonText.alignment = TextAlignmentOptions.TopLeft;
                 reasonText.raycastTarget = false;
                 // Wrapped so a reason the catalog lengthens later still shows in full; it fits on
@@ -2725,35 +2687,15 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Drop every trace of a remap in progress: the ID being listened for, the static that tells
-        /// other Escape listeners to stand down, and the frame stamp — unless this frame is the one
-        /// that consumed the Escape, in which case the stamp is the whole point and stays.
+        /// Drop every trace of a remap in progress.
         /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Resetting <see cref="EscapeConsumedFrame"/> at all is about Editor play-mode re-entry
-        /// without a domain reload: statics survive it while <see cref="Time.frameCount"/> restarts,
-        /// so a stamp left over from the previous session is eventually reached again and eats one
-        /// Escape press.
-        /// </para>
-        /// <para>
-        /// The current-frame exception is what stops a <see cref="Hide"/> in the same frame as a
-        /// cancel from handing the spent keystroke straight to <see cref="SettingsUI"/> after all.
-        /// </para>
-        /// </remarks>
         private void ClearListeningState()
         {
             _listeningActionId = null;
 
-            // Conditional on identity: a second pane instance must not clear a listen it does not
-            // own. Only one pane exists per scene today, but the static is shared process-wide.
             if (_listeningPane == this)
                 _listeningPane = null;
-
-            if (EscapeConsumedFrame != Time.frameCount)
-                EscapeConsumedFrame = -1;
         }
-
         // ---- Reset to defaults ----
 
         /// <summary>
@@ -2763,38 +2705,35 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void BuildControlsResetConfirmPanel(Transform canvasTransform)
         {
-            _controlsResetConfirmPanel = new GameObject("ControlsResetConfirmPanel");
-            _controlsResetConfirmPanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _controlsResetConfirmPanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(360, 150);
+            _controlsResetConfirmPanel = UiKit.Panel(canvasTransform, "ControlsResetConfirmPanel", new Vector2(540, 225), strong: true);
+            var panelRect = _controlsResetConfirmPanel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.anchoredPosition = Vector2.zero;
 
-            var panelImage = _controlsResetConfirmPanel.AddComponent<Image>();
-            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
+            var panelImage = _controlsResetConfirmPanel.GetComponent<Image>();
             // Swallow clicks, for the reason the Clear Cache prompt gives: a stray click landing on
             // a Remap button behind the prompt would start a listen the player cannot see.
             panelImage.raycastTarget = true;
 
             var panelLayout = _controlsResetConfirmPanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(16, 16, 16, 16);
-            panelLayout.spacing = 10;
+            panelLayout.padding = new RectOffset(24, 24, 24, 24);
+            panelLayout.spacing = 15;
             panelLayout.childControlWidth = true;
             panelLayout.childControlHeight = true;
             panelLayout.childForceExpandWidth = true;
             panelLayout.childForceExpandHeight = false;
 
-            var promptText = CreateText(
+            var promptText = UiKit.Label(
                 panelLayout.transform,
                 "PromptText",
                 "Reset every key binding to its default?\nAny key you have remapped is lost. Other settings are untouched.",
-                13,
-                FontStyles.Normal,
-                Color.white);
-            promptText.alignment = TextAlignmentOptions.Center;
+                UiTheme.FontBody,
+                UiTheme.Text,
+                TextAlignmentOptions.Center);
             promptText.raycastTarget = false;
             promptText.textWrappingMode = TextWrappingModes.Normal;
+            promptText.enableWordWrapping = true;
 
             var buttonRow = new GameObject("ButtonRow");
             buttonRow.transform.SetParent(panelLayout.transform, false);
@@ -2802,19 +2741,19 @@ namespace Periapsis.UnityIntegration
             var rowLayoutElement = buttonRow.AddComponent<LayoutElement>();
             rowLayoutElement.flexibleWidth = 1;
             rowLayoutElement.flexibleHeight = 0;
-            rowLayoutElement.minHeight = 35;
-            rowLayoutElement.preferredHeight = 35;
+            rowLayoutElement.minHeight = 52;
+            rowLayoutElement.preferredHeight = 52;
             var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 12;
+            rowLayout.spacing = 18;
             rowLayout.childControlWidth = true;
             rowLayout.childControlHeight = true;
             rowLayout.childForceExpandWidth = true;
             rowLayout.childForceExpandHeight = true;
 
-            var confirmButton = CreateButton(buttonRow.transform, "ConfirmResetButton", "Reset");
+            var confirmButton = UiKit.Button(buttonRow.transform, "ConfirmResetButton", "Reset");
             confirmButton.onClick.AddListener(OnConfirmResetControls);
 
-            var cancelButton = CreateButton(buttonRow.transform, "CancelResetButton", "Cancel");
+            var cancelButton = UiKit.Button(buttonRow.transform, "CancelResetButton", "Cancel");
             cancelButton.onClick.AddListener(OnCancelResetControls);
 
             _controlsResetConfirmPanel.SetActive(false);
@@ -2852,13 +2791,13 @@ namespace Periapsis.UnityIntegration
             catch (System.Exception ex)
             {
                 Debug.LogError($"[Periapsis.SettingsPaneUI] ResetToDefaults error: {ex.Message}\n{ex.StackTrace}");
-                SetControlsNote("Could not reset the bindings (see log).", Color.red);
+                SetControlsNote("Could not reset the bindings (see log).", UiTheme.Danger);
                 return;
             }
 
             Debug.Log("[Periapsis.SettingsPaneUI] Control bindings reset to their defaults.");
             RefreshControlsSection();
-            SetControlsNote("All bindings reset to their defaults.", Color.green);
+            SetControlsNote("All bindings reset to their defaults.", UiTheme.Good);
         }
 
         private void SetControlsNote(string message, Color color)
@@ -2877,20 +2816,6 @@ namespace Periapsis.UnityIntegration
 
         // ===== UI helpers (pattern copied from SettingsUI / StartMenuUI / PathPickerUI) =====
 
-        private GameObject CreatePanel(Transform parent, string name, Vector2 size)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = size;
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = Vector2.zero;
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
-            img.raycastTarget = false;
-            return go;
-        }
 
         private TextMeshProUGUI CreateText(
             Transform parent,
@@ -2903,7 +2828,7 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0, fontSize + 10);
+            rect.sizeDelta = new Vector2(0, fontSize + 15);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
             text.font = TMP_Settings.defaultFontAsset;
@@ -2922,42 +2847,23 @@ namespace Periapsis.UnityIntegration
             var rect = go.AddComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(5, 0);
-            rect.offsetMax = new Vector2(-5, 0);
+            rect.offsetMin = new Vector2(UiTheme.Pad, 0);
+            rect.offsetMax = new Vector2(-UiTheme.Pad, 0);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
             text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
-            text.color = Color.white;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Left;
             return text;
-        }
-
-        private static Sprite _defaultButtonSprite;
-
-        private static Sprite DefaultButtonSprite
-        {
-            get
-            {
-                if (_defaultButtonSprite == null)
-                {
-                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
-                    var colors = new Color[16];
-                    for (int i = 0; i < 16; i++) colors[i] = Color.white;
-                    tex.SetPixels(colors);
-                    tex.Apply();
-                    _defaultButtonSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
-                }
-                return _defaultButtonSprite;
-            }
         }
 
         private static Sprite _dropdownArrowSprite;
 
         /// <summary>
         /// Downward-pointing caret for a dropdown's right-hand edge, drawn into a texture at runtime
-        /// the same way <see cref="DefaultButtonSprite"/> is.
+        /// the same way <see cref="UiKit.DefaultButtonSprite"/> is.
         /// </summary>
         /// <remarks>
         /// Not a text glyph. The project ships no UI sprite atlas, and the default TMP font asset is
@@ -2970,9 +2876,9 @@ namespace Periapsis.UnityIntegration
             {
                 if (_dropdownArrowSprite == null)
                 {
-                    const int size = 16;
-                    const int bottom = 3;  // transparent margin under the point
-                    const int top = 13;    // transparent margin over the wide edge
+                    const int size = 24;
+                    const int bottom = 4;  // transparent margin under the point
+                    const int top = 19;    // transparent margin over the wide edge
                     int apex = size / 2;
 
                     var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -2994,36 +2900,6 @@ namespace Periapsis.UnityIntegration
                 }
                 return _dropdownArrowSprite;
             }
-        }
-
-        private Button CreateButton(Transform parent, string name, string label)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var layout = go.AddComponent<LayoutElement>();
-            layout.flexibleWidth = 1;
-            // flexibleHeight MUST stay 0 — StartMenuUI documents why: buttons that flex inside a
-            // fixed-height parent split the leftover space and render absurdly tall. Height comes
-            // from min/preferred instead.
-            layout.flexibleHeight = 0;
-            layout.minHeight = 35;
-            layout.preferredHeight = 35;
-            var img = go.AddComponent<Image>();
-            img.sprite = DefaultButtonSprite;
-            img.color = new Color(0.3f, 0.3f, 0.3f);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-
-            var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal, Color.white);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-
-            return btn;
         }
     }
 }

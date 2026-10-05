@@ -7,6 +7,7 @@ using TMPro;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -60,15 +61,6 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public class EditorStagingUI : MonoBehaviour
     {
-        private static readonly Color PanelColor = new Color(0.08f, 0.08f, 0.08f, 0.85f);
-        private static readonly Color StageRowColor = new Color(0.16f, 0.16f, 0.16f, 0.92f);
-        private static readonly Color ActiveStageRowColor = new Color(0.16f, 0.24f, 0.18f, 0.95f);
-        private static readonly Color UnstagedRowColor = new Color(0.22f, 0.18f, 0.12f, 0.92f);
-        private static readonly Color ButtonColor = new Color(0.25f, 0.25f, 0.25f, 1f);
-        private static readonly Color RemoveButtonColor = new Color(0.45f, 0.25f, 0.25f, 1f);
-        private static readonly Color ChipColor = new Color(0.24f, 0.24f, 0.24f, 0.9f);
-        private static readonly Color SecondaryChipColor = new Color(0.18f, 0.18f, 0.18f, 0.6f);
-        private static readonly Color SecondaryTextColor = new Color(0.65f, 0.65f, 0.65f, 1f);
 
         private const float PanelWidth = 280f;
         private const float EdgeMargin = 12f;
@@ -143,7 +135,7 @@ namespace Periapsis.UnityIntegration
             var canvasGo = new GameObject("StagingCanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 102;
+            canvas.sortingOrder = UiLayers.EditorStaging;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
@@ -162,32 +154,26 @@ namespace Periapsis.UnityIntegration
             panelRect.offsetMin = new Vector2(-EdgeMargin - PanelWidth, EdgeMargin);
             panelRect.offsetMax = new Vector2(-EdgeMargin, 0f);
             var panelImage = panel.AddComponent<Image>();
-            panelImage.color = PanelColor;
+            panelImage.color = UiTheme.EditorStagingPanelBg;
+            UiKit.Surface(panelImage);
 
             var outer = panel.AddComponent<VerticalLayoutGroup>();
-            outer.padding = new RectOffset(6, 6, 6, 6);
+            // Title bar flush at the top (the shared window look); padding only below it.
+            outer.padding = new RectOffset(0, 0, 0, (int)UiTheme.Pad);
             outer.spacing = 4;
             outer.childForceExpandWidth = true;
             outer.childForceExpandHeight = false;
             outer.childControlWidth = true;
             outer.childControlHeight = true;
 
-            var header = new GameObject("Header");
-            header.transform.SetParent(panel.transform, false);
-            var headerRect = header.AddComponent<RectTransform>();
-            headerRect.sizeDelta = new Vector2(0, 22);
-            var headerLE = header.AddComponent<LayoutElement>();
-            headerLE.preferredHeight = 22;
-            headerLE.flexibleHeight = 0;
-            var headerLayout = header.AddComponent<HorizontalLayoutGroup>();
-            headerLayout.spacing = 4;
-            headerLayout.childForceExpandWidth = false;
-            headerLayout.childForceExpandHeight = true;
-            AddLabel(header.transform, "Staging (drag parts between stages)", 260, TextAlignmentOptions.Left, 10f);
-            AddButton(header.transform, "+ Stage", 70, delegate
+            var titleBar = UiWindow.TitleBar(panel.transform, "Staging", out _);
+            AddButton(titleBar, "+ Stage", 80, delegate
             {
                 _controller.Draft.AddStage();
             });
+            var hint = AddLabel(panel.transform, "Drag parts between stages", 260, TextAlignmentOptions.Left, UiTheme.FontSmall);
+            hint.color = UiTheme.TextDim;
+            hint.margin = new Vector4(UiTheme.Pad2, 0f, UiTheme.Pad2, 0f);
 
             // Scroll area: takes all height below the header. The Mask clips rows, and the list
             // (its content) is top-anchored and grows downward, so it can never ride up over the
@@ -196,11 +182,14 @@ namespace Periapsis.UnityIntegration
             var scrollRow = new GameObject("ScrollRow");
             scrollRow.transform.SetParent(panel.transform, false);
             scrollRow.AddComponent<RectTransform>();
+            // Inset from the panel edge (the panel itself has no side padding, for the title bar).
+            var scrollPad = (int)UiTheme.Pad;
             var scrollRowLE = scrollRow.AddComponent<LayoutElement>();
             scrollRowLE.flexibleHeight = 1;
             scrollRowLE.minHeight = 40;
             var scrollRowLayout = scrollRow.AddComponent<HorizontalLayoutGroup>();
             scrollRowLayout.spacing = 2;
+            scrollRowLayout.padding = new RectOffset(scrollPad, scrollPad, 0, 0);
             scrollRowLayout.childControlWidth = true;
             scrollRowLayout.childControlHeight = true;
             scrollRowLayout.childForceExpandWidth = false;
@@ -212,7 +201,7 @@ namespace Periapsis.UnityIntegration
             var viewportLE = viewportGo.AddComponent<LayoutElement>();
             viewportLE.flexibleWidth = 1;
             var viewportImage = viewportGo.AddComponent<Image>();
-            viewportImage.color = new Color(0f, 0f, 0f, 0.01f); // raycast target for the wheel
+            viewportImage.color = new Color(0f, 0f, 0f, 0f); // raycast target for the wheel (a zero-alpha Image still raycasts)
             viewportGo.AddComponent<RectMask2D>();
             var scroll = viewportGo.AddComponent<ScrollRect>();
             scroll.horizontal = false;
@@ -228,7 +217,8 @@ namespace Periapsis.UnityIntegration
             scrollbarLE.preferredWidth = 8;
             scrollbarLE.flexibleWidth = 0;
             var trackImage = scrollbarGo.AddComponent<Image>();
-            trackImage.color = new Color(0.22f, 0.22f, 0.26f, 0.9f);
+            trackImage.color = UiTheme.BarTrack;
+            UiKit.Round(trackImage);
             var handleGo = new GameObject("Handle");
             handleGo.transform.SetParent(scrollbarGo.transform, false);
             var handleRect = handleGo.AddComponent<RectTransform>();
@@ -236,7 +226,8 @@ namespace Periapsis.UnityIntegration
             handleRect.anchorMax = Vector2.one;
             handleRect.sizeDelta = Vector2.zero;
             var handleImage = handleGo.AddComponent<Image>();
-            handleImage.color = new Color(0.7f, 0.7f, 0.78f, 1f);
+            handleImage.color = UiTheme.TextDim;
+            UiKit.Round(handleImage);
             var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             scrollbar.targetGraphic = handleImage;
@@ -263,10 +254,10 @@ namespace Periapsis.UnityIntegration
             footerLE.flexibleHeight = 0;
             _footerText = footerGo.AddComponent<TextMeshProUGUI>();
             _footerText.font = TMP_Settings.defaultFontAsset;
-            _footerText.fontSize = 16;
+            _footerText.fontSize = UiTheme.FontSmall;
             _footerText.fontStyle = FontStyles.Bold;
             _footerText.alignment = TextAlignmentOptions.MidlineRight;
-            _footerText.color = Color.white;
+            _footerText.color = UiTheme.Text;
             _footerText.raycastTarget = false;
             _footerText.text = "Total dV -";
             var listLayout = listGo.AddComponent<VerticalLayoutGroup>();
@@ -548,7 +539,8 @@ namespace Periapsis.UnityIntegration
             var rowGo = new GameObject("Stage" + row.Index);
             rowGo.transform.SetParent(_listRoot, false);
             var rowImage = rowGo.AddComponent<Image>();
-            rowImage.color = isActive ? ActiveStageRowColor : StageRowColor;
+            rowImage.color = isActive ? UiTheme.EditorStageRowActive : UiTheme.EditorStageRowBg;
+            UiKit.Round(rowImage);
             var rowLayout = rowGo.AddComponent<VerticalLayoutGroup>();
             rowLayout.padding = new RectOffset(4, 4, 3, 3);
             rowLayout.spacing = 2;
@@ -570,7 +562,8 @@ namespace Periapsis.UnityIntegration
             // Faint tint, not transparent — an Image (any alpha) is what makes this a valid
             // raycast/drag surface at all, and the tint doubles as a "this is a drag handle" hint.
             var headImage = headGo.AddComponent<Image>();
-            headImage.color = new Color(1f, 1f, 1f, 0.06f);
+            headImage.color = UiTheme.EditorStageHead;
+            UiKit.Round(headImage);
             var headLayout = headGo.AddComponent<HorizontalLayoutGroup>();
             headLayout.spacing = 4;
             headLayout.childForceExpandWidth = false;
@@ -598,18 +591,18 @@ namespace Periapsis.UnityIntegration
                 var dvLabel = AddLabel(headGo.transform, dvTwrText, 100, TextAlignmentOptions.Right);
                 // TWR red below 1.0 on the first-firing (active) stage
                 if (isActive && stageTwr > 0 && stageTwr < 1.0)
-                    dvLabel.color = new Color(1f, 0.3f, 0.3f);
+                    dvLabel.color = UiTheme.Danger;
             }
 
             var removeButton = AddButton(headGo.transform, "-", 22, delegate
             {
                 draft.RemoveStage(row.Index);
             });
-            removeButton.color = RemoveButtonColor;
+            UiKit.Danger(removeButton);
 
             var eligibleMembers = FilterShowable(row.Members);
             if (eligibleMembers.Count == 0)
-                AddLabel(rowGo.transform, "  (drop a part here)", 200, TextAlignmentOptions.Left, 10f);
+                AddLabel(rowGo.transform, "  (drop a part here)", 200, TextAlignmentOptions.Left, UiTheme.FontSmall);
             else
                 foreach (var member in eligibleMembers)
                     BuildMemberChip(rowGo.transform, member);
@@ -620,7 +613,8 @@ namespace Periapsis.UnityIntegration
             var rowGo = new GameObject("Unstaged");
             rowGo.transform.SetParent(_listRoot, false);
             var rowImage = rowGo.AddComponent<Image>();
-            rowImage.color = UnstagedRowColor;
+            rowImage.color = UiTheme.EditorUnstagedRowBg;
+            UiKit.Round(rowImage);
             var rowLayout = rowGo.AddComponent<VerticalLayoutGroup>();
             rowLayout.padding = new RectOffset(4, 4, 3, 3);
             rowLayout.spacing = 2;
@@ -662,7 +656,8 @@ namespace Periapsis.UnityIntegration
             var lineRect = lineGo.AddComponent<RectTransform>();
             lineRect.sizeDelta = new Vector2(0, 20);
             var lineImage = lineGo.AddComponent<Image>();
-            lineImage.color = secondary ? SecondaryChipColor : ChipColor;
+            lineImage.color = secondary ? UiTheme.EditorSecondaryChipBg : UiTheme.EditorPartChipBg;
+            UiKit.Round(lineImage);
             var dragItem = lineGo.AddComponent<EditorStagingDragItem>();
             dragItem.EntryId = member.EntryId;
             dragItem.DisplayLabel = displayName;
@@ -675,8 +670,8 @@ namespace Periapsis.UnityIntegration
             lineLayout.childForceExpandWidth = false;
             lineLayout.childForceExpandHeight = true;
 
-            AddLabel(lineGo.transform, displayName, 200, TextAlignmentOptions.Left, 10,
-                secondary ? SecondaryTextColor : Color.white);
+            AddLabel(lineGo.transform, displayName, 200, TextAlignmentOptions.Left, UiTheme.FontSmall,
+                secondary ? UiTheme.EditorSecondaryText : UiTheme.Text);
         }
 
         /// <summary>
@@ -756,7 +751,7 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
-        private static Image AddButton(Transform parent, string caption, float width, UnityEngine.Events.UnityAction onClick)
+        private static Button AddButton(Transform parent, string caption, float width, UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject(caption);
             go.transform.SetParent(parent, false);
@@ -766,9 +761,20 @@ namespace Periapsis.UnityIntegration
             layoutElement.preferredWidth = width;
             layoutElement.preferredHeight = 20;
             var img = go.AddComponent<Image>();
-            img.color = ButtonColor;
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var colors = new ColorBlock
+            {
+                normalColor = UiTheme.ButtonIdle,
+                highlightedColor = UiTheme.ButtonHover,
+                pressedColor = UiTheme.ButtonPressed,
+                disabledColor = UiTheme.ButtonDisabled,
+                colorMultiplier = 1f,
+                fadeDuration = 0.1f
+            };
+            button.colors = colors;
             if (onClick != null)
                 button.onClick.AddListener(onClick);
             var textGo = new GameObject("Text");
@@ -776,8 +782,8 @@ namespace Periapsis.UnityIntegration
             var text = textGo.AddComponent<TextMeshProUGUI>();
             text.text = caption;
             text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 11;
-            text.color = Color.white;
+            text.fontSize = UiTheme.FontSmall;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
             var textRect = text.GetComponent<RectTransform>();
@@ -785,10 +791,10 @@ namespace Periapsis.UnityIntegration
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
-            return img;
+            return button;
         }
 
-        private static TextMeshProUGUI AddLabel(Transform parent, string caption, float width, TextAlignmentOptions alignment, float fontSize = 12f, Color? color = null)
+        private static TextMeshProUGUI AddLabel(Transform parent, string caption, float width, TextAlignmentOptions alignment, float fontSize = UiTheme.FontSmall, Color? color = null)
         {
             var go = new GameObject("Label");
             go.transform.SetParent(parent, false);
@@ -801,7 +807,7 @@ namespace Periapsis.UnityIntegration
             text.text = caption;
             text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
-            text.color = color ?? Color.white;
+            text.color = color ?? UiTheme.Text;
             text.alignment = alignment;
             text.raycastTarget = false;
             return text;

@@ -7,6 +7,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Config;
 using Periapsis.Data.Scene;
 using System.IO;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -58,29 +59,26 @@ namespace Periapsis.UnityIntegration
             BuildUI();
         }
 
+        /// <summary>Left edge of the Launch/Return group in the top bar, past Save/Load. [H] our choice.</summary>
+        public const float TopBarLeft = 420f;
+
+        /// <summary>Button height inside the 36-unit group. [H] our choice.</summary>
+        public const float ButtonHeight = 26f;
+
         private void BuildUI()
         {
-            var canvasGo = new GameObject("LaunchUICanvas");
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 103;
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            canvasGo.AddComponent<GraphicRaycaster>();
+            var canvasGo = UiKit.Canvas("LaunchUICanvas", UiLayers.EditorLaunch);
 
-            var panel = new GameObject("LaunchUIPanel");
-            panel.transform.SetParent(canvasGo.transform, false);
-            var panelRect = panel.AddComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0f, 0f);
-            panelRect.anchorMax = new Vector2(0f, 0f);
-            panelRect.pivot = new Vector2(0f, 0f);
-            panelRect.anchoredPosition = new Vector2(12f, 12f);
-            panelRect.sizeDelta = new Vector2(240f, 36f);
-            var img = panel.AddComponent<Image>();
-            img.color = new Color(0.12f, 0.12f, 0.12f, 0.92f);
+            // In the top bar, just right of the name/Save/Load group: clear of the catalogue and the
+            // staging column, and left of the tool strip even on a 16:9 screen.
+            var panelGo = UiKit.Panel(canvasGo.transform, "LaunchUIPanel", new Vector2(280f, 36f));
+            var panelRect = panelGo.GetComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0f, 1f);
+            panelRect.anchorMax = new Vector2(0f, 1f);
+            panelRect.pivot = new Vector2(0f, 1f);
+            panelRect.anchoredPosition = new Vector2(TopBarLeft, -4f);
 
-            var layout = panel.AddComponent<HorizontalLayoutGroup>();
+            var layout = panelGo.AddComponent<HorizontalLayoutGroup>();
             layout.padding = new RectOffset(6, 6, 5, 5);
             layout.spacing = 4;
             layout.childForceExpandWidth = true;
@@ -88,8 +86,8 @@ namespace Periapsis.UnityIntegration
             layout.childControlWidth = true;
             layout.childControlHeight = true;
 
-            AddButton(panel.transform, "Launch", OnLaunchClicked);
-            AddButton(panel.transform, "Return", OnReturnClicked);
+            UiKit.Button(panelGo.transform, "Launch", "Launch", ButtonHeight).onClick.AddListener(OnLaunchClicked);
+            UiKit.Button(panelGo.transform, "Return", "Return", ButtonHeight).onClick.AddListener(OnReturnClicked);
         }
 
         private void OnLaunchClicked()
@@ -197,34 +195,5 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        private static Image AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)
-        {
-            var go = new GameObject(caption);
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
-            var layoutElement = go.AddComponent<LayoutElement>();
-            layoutElement.flexibleWidth = 1f;
-            layoutElement.minWidth = 80f;
-            if (onClick != null)
-                button.onClick.AddListener(onClick);
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var text = textGo.AddComponent<TextMeshProUGUI>();
-            text.text = caption;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 13;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            return img;
-        }
     }
 }

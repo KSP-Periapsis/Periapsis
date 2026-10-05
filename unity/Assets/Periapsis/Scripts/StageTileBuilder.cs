@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -188,8 +189,8 @@ namespace Periapsis.UnityIntegration
             badgeRect.offsetMax = Vector2.zero;
             var badge = badgeGo.AddComponent<TextMeshProUGUI>();
             badge.font = TMP_Settings.defaultFontAsset;
-            badge.fontSize = 9;
-            badge.color = Color.white;
+            badge.fontSize = UiTheme.FontTiny;
+            badge.color = UiTheme.Text;
             badge.alignment = TextAlignmentOptions.BottomRight;
             badge.raycastTarget = false;
             badgeGo.SetActive(false);

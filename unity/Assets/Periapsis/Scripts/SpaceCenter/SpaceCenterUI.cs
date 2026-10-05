@@ -5,6 +5,7 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -111,24 +112,16 @@ namespace Periapsis.UnityIntegration
                 return;
             _built = true;
 
-            _canvasGo = new GameObject("SpaceCenterCanvas");
+            _canvasGo = UiKit.Canvas("SpaceCenterCanvas", UiLayers.SpaceCenter);
             _canvasGo.transform.SetParent(transform, false);
-            var canvas = _canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            // Below SettingsUI (100), above the world; DebugOverlay is OnGUI at (10,10).
-            canvas.sortingOrder = 20;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
-            _canvasGo.AddComponent<GraphicRaycaster>();
 
             _hintGo = CreateLabel(
                 _canvasGo.transform,
                 "HubHint",
                 "",
-                16f,
+                24f,
                 new Vector2(0.5f, 0f),
-                new Vector2(0f, 28f),
+                new Vector2(0f, 42f),
                 Color.white);
             _hintGo.SetActive(false);
 
@@ -136,9 +129,9 @@ namespace Periapsis.UnityIntegration
                 _canvasGo.transform,
                 "NoCraftMessage",
                 "",
-                18f,
+                27f,
                 new Vector2(0.5f, 0f),
-                new Vector2(0f, 58f),
+                new Vector2(0f, 87f),
                 new Color(1f, 0.85f, 0.4f));
             _messageText = _messageGo.GetComponent<TextMeshProUGUI>();
             _messageGo.SetActive(false);
@@ -160,7 +153,7 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = anchor;
             rect.pivot = new Vector2(0.5f, 0f);
             rect.anchoredPosition = anchoredPos;
-            rect.sizeDelta = new Vector2(900f, fontSize + 12f);
+            rect.sizeDelta = new Vector2(1350f, fontSize + 18f);
 
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;

@@ -6,6 +6,7 @@ using UnityEngine.InputSystem;
 using TMPro;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -129,7 +130,7 @@ namespace Periapsis.UnityIntegration
             _logScaleNoteCanvas = new GameObject("LogScaleNote");
             var canvas = _logScaleNoteCanvas.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 40;
+            canvas.sortingOrder = UiLayers.HudOverlays;
 
             var canvasRectTransform = _logScaleNoteCanvas.GetComponent<RectTransform>();
             canvasRectTransform.anchorMin = Vector2.zero;

@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -35,7 +36,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Pixels of pull at which the rate has doubled. Smaller means it winds up faster.
         /// </summary>
-        public float dragAccelPixels = 100f;
+        public float dragAccelPixels = 150f;
 
         /// <summary>Δv applied by a single click on a handle.</summary>
         public float clickStep = 5f;
@@ -128,25 +129,26 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMin = new Vector2(0f, 0.5f);
             panelRect.anchorMax = new Vector2(0f, 0.5f);
             panelRect.pivot = new Vector2(0f, 0.5f);
-            panelRect.anchoredPosition = new Vector2(16f, 0f);
-            panelRect.sizeDelta = new Vector2(210f, 272f);
+            panelRect.anchoredPosition = new Vector2(24f, 0f);
+            panelRect.sizeDelta = new Vector2(315f, 408f);
 
             var bg = _panelGo.AddComponent<Image>();
-            bg.color = new Color(0.1f, 0.1f, 0.15f, 0.85f);
+            bg.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(bg);
 
-            _titleText = CreateLabel(_panelGo.transform, "Title", "delta-v", 11f,
-                new Color(0.7f, 0.85f, 1f));
+            _titleText = CreateLabel(_panelGo.transform, "Title", "delta-v", UiTheme.FontSmall,
+                UiTheme.Accent);
             var titleRect = _titleText.rectTransform;
             titleRect.anchorMin = new Vector2(0f, 1f);
             titleRect.anchorMax = new Vector2(1f, 1f);
             titleRect.pivot = new Vector2(0.5f, 1f);
-            titleRect.anchoredPosition = new Vector2(0f, -4f);
-            titleRect.sizeDelta = new Vector2(0f, 16f);
+            titleRect.anchoredPosition = new Vector2(0f, -6f);
+            titleRect.sizeDelta = new Vector2(0f, 24f);
             _titleText.alignment = TextAlignmentOptions.Center;
 
             // Prev / next node navigation buttons flanking the title.
-            BuildNavButton(_panelGo.transform, "Btn_PrevNode", "<", new Vector2(4f, -4f), OnPrevNodeClicked);
-            BuildNavButton(_panelGo.transform, "Btn_NextNode", ">", new Vector2(-4f, -4f), OnNextNodeClicked, rightAligned: true);
+            BuildNavButton(_panelGo.transform, "Btn_PrevNode", "<", new Vector2(6f, -6f), OnPrevNodeClicked);
+            BuildNavButton(_panelGo.transform, "Btn_NextNode", ">", new Vector2(-6f, -6f), OnNextNodeClicked, rightAligned: true);
 
             // The gizmo: a centre hub with six handles around it. Screen directions are fixed.
             var gizmo = new GameObject("Gizmo");
@@ -155,49 +157,49 @@ namespace Periapsis.UnityIntegration
             gizmoRect.anchorMin = new Vector2(0.5f, 1f);
             gizmoRect.anchorMax = new Vector2(0.5f, 1f);
             gizmoRect.pivot = new Vector2(0.5f, 1f);
-            gizmoRect.anchoredPosition = new Vector2(0f, -22f);
-            gizmoRect.sizeDelta = new Vector2(150f, 150f);
+            gizmoRect.anchoredPosition = new Vector2(0f, -33f);
+            gizmoRect.sizeDelta = new Vector2(225f, 225f);
 
-            const float r = 52f;
+            const float r = 78f;
             var diag = r * 0.7071f;
 
             // Prograde on the horizontal, normal on the vertical, radial on the diagonal, so
             // no two axes share a screen direction and a drag is never ambiguous.
             AddHandle(gizmoRect, 0, +1, new Vector2(r, 0f), new Vector2(1f, 0f), "pro+",
-                new Color(0.35f, 0.8f, 1f));
+                UiTheme.DeltaVPrograde);
             AddHandle(gizmoRect, 0, -1, new Vector2(-r, 0f), new Vector2(-1f, 0f), "pro-",
-                new Color(0.35f, 0.8f, 1f));
+                UiTheme.DeltaVPrograde);
             AddHandle(gizmoRect, 1, +1, new Vector2(0f, r), new Vector2(0f, 1f), "nrm+",
-                new Color(0.75f, 0.5f, 1f));
+                UiTheme.DeltaVNormal);
             AddHandle(gizmoRect, 1, -1, new Vector2(0f, -r), new Vector2(0f, -1f), "nrm-",
-                new Color(0.75f, 0.5f, 1f));
+                UiTheme.DeltaVNormal);
             AddHandle(gizmoRect, 2, +1, new Vector2(diag, diag), new Vector2(0.7071f, 0.7071f), "rad+",
-                new Color(1f, 0.8f, 0.3f));
+                UiTheme.DeltaVRadial);
             AddHandle(gizmoRect, 2, -1, new Vector2(-diag, -diag), new Vector2(-0.7071f, -0.7071f), "rad-",
-                new Color(1f, 0.8f, 0.3f));
+                UiTheme.DeltaVRadial);
 
             // Numeric readouts below the gizmo.
             for (int i = 0; i < 3; i++)
             {
-                var t = CreateLabel(_panelGo.transform, "Readout_" + AxisNames[i], "", 10f, Color.white);
+                var t = CreateLabel(_panelGo.transform, "Readout_" + AxisNames[i], "", UiTheme.FontSmall, UiTheme.Text);
                 var rect = t.rectTransform;
                 rect.anchorMin = new Vector2(0f, 1f);
                 rect.anchorMax = new Vector2(1f, 1f);
                 rect.pivot = new Vector2(0.5f, 1f);
-                rect.anchoredPosition = new Vector2(0f, -180f - i * 14f);
-                rect.sizeDelta = new Vector2(-12f, 14f);
+                rect.anchoredPosition = new Vector2(0f, -270f - i * 21f);
+                rect.sizeDelta = new Vector2(-18f, 21f);
                 t.alignment = TextAlignmentOptions.Left;
                 _axisReadouts[i] = t;
             }
 
-            _totalText = CreateLabel(_panelGo.transform, "Total", "", 10f,
-                new Color(0.8f, 0.95f, 0.8f));
+            _totalText = CreateLabel(_panelGo.transform, "Total", "", UiTheme.FontSmall,
+                UiTheme.Good);
             var totalRect = _totalText.rectTransform;
             totalRect.anchorMin = new Vector2(0f, 1f);
             totalRect.anchorMax = new Vector2(1f, 1f);
             totalRect.pivot = new Vector2(0.5f, 1f);
-            totalRect.anchoredPosition = new Vector2(0f, -226f);
-            totalRect.sizeDelta = new Vector2(-12f, 14f);
+            totalRect.anchoredPosition = new Vector2(0f, -339f);
+            totalRect.sizeDelta = new Vector2(-18f, 21f);
             _totalText.alignment = TextAlignmentOptions.Left;
 
             BuildDeleteButton(_panelGo.transform);
@@ -218,25 +220,26 @@ namespace Periapsis.UnityIntegration
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -242f);
-            rect.sizeDelta = new Vector2(70f, 20f);
+            rect.anchoredPosition = new Vector2(0f, -363f);
+            rect.sizeDelta = new Vector2(105f, 30f);
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.42f, 0.16f, 0.16f, 0.98f);
+            img.color = UiTheme.Danger;
             img.raycastTarget = true;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
             button.transition = Selectable.Transition.ColorTint;
             var colours = button.colors;
-            colours.highlightedColor = new Color(1.4f, 1.1f, 1.1f, 1f);
-            colours.pressedColor = new Color(0.7f, 0.5f, 0.5f, 1f);
+            colours.normalColor = Color.white;
+            colours.highlightedColor = new Color(1.3f, 1.3f, 1.3f, 1f);
+            colours.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
             button.colors = colours;
             button.onClick.AddListener(OnDeleteClicked);
 
             // Label on a CHILD: Image and TextMeshProUGUI are both Graphics and Unity allows
             // only one per GameObject.
-            var text = CreateLabel(go.transform, "Label", "delete node", 10f, Color.white);
+            var text = CreateLabel(go.transform, "Label", "delete node", UiTheme.FontSmall, UiTheme.Text);
             var textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
@@ -277,22 +280,24 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = rightAligned ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
             rect.pivot = rightAligned ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
             rect.anchoredPosition = anchoredPos;
-            rect.sizeDelta = new Vector2(20f, 16f);
+            rect.sizeDelta = new Vector2(30f, 24f);
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.25f, 0.3f, 0.4f, 0.9f);
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             img.raycastTarget = true;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
             button.transition = Selectable.Transition.ColorTint;
             var colours = button.colors;
-            colours.highlightedColor = new Color(1.2f, 1.2f, 1.3f, 1f);
-            colours.pressedColor = new Color(0.6f, 0.6f, 0.7f, 1f);
+            colours.normalColor = UiTheme.ButtonIdle;
+            colours.highlightedColor = UiTheme.ButtonHover;
+            colours.pressedColor = UiTheme.ButtonPressed;
             button.colors = colours;
             button.onClick.AddListener(onClick);
 
-            var text = CreateLabel(go.transform, "Label", label, 11f, Color.white);
+            var text = CreateLabel(go.transform, "Label", label, UiTheme.FontSmall, UiTheme.Text);
             var textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
@@ -312,14 +317,14 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
             rect.anchoredPosition = offset;
-            rect.sizeDelta = new Vector2(38f, 22f);
+            rect.sizeDelta = new Vector2(57f, 33f);
 
             var img = go.AddComponent<Image>();
             img.color = new Color(colour.r * 0.35f, colour.g * 0.35f, colour.b * 0.35f, 0.95f);
 
             // Label on a CHILD: Image and TextMeshProUGUI are both Graphics, and Unity allows
             // only one Graphic per GameObject.
-            var text = CreateLabel(go.transform, "Label", label, 10f, colour);
+            var text = CreateLabel(go.transform, "Label", label, UiTheme.FontSmall, colour);
             var textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
@@ -420,7 +425,7 @@ namespace Periapsis.UnityIntegration
                 {
                     CancelAllDrags();
                     if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
-                        ManoeuvreNodeInteraction.ConsumeEscape();
+                        UiInput.ConsumeEscape();
                 }
             }
         }

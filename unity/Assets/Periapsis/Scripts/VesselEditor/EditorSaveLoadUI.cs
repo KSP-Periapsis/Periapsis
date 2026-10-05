@@ -8,6 +8,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Config;
 using System.IO;
 using System.Linq;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -113,7 +114,7 @@ namespace Periapsis.UnityIntegration
             var canvasGo = new GameObject("SaveLoadUICanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 101;
+            canvas.sortingOrder = UiLayers.EditorSaveLoad;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
@@ -131,7 +132,7 @@ namespace Periapsis.UnityIntegration
             barRect.anchoredPosition = Vector2.zero;
             barRect.sizeDelta = new Vector2(0f, TopBarHeight);
             var barImage = barGo.AddComponent<Image>();
-            barImage.color = new Color(0.08f, 0.08f, 0.1f, 0.95f);
+            barImage.color = UiTheme.PanelBgStrong; // full-width bar: the panel colour, square (it spans the screen edge)
 
             var panel = new GameObject("SaveLoadUIPanel");
             panel.transform.SetParent(canvasGo.transform, false);
@@ -143,7 +144,8 @@ namespace Periapsis.UnityIntegration
             // Wide enough for the ship-name field plus both Save and Load buttons.
             panelRect.sizeDelta = new Vector2(380f, 36f);
             var img = panel.AddComponent<Image>();
-            img.color = new Color(0.12f, 0.12f, 0.12f, 0.92f);
+            img.color = UiTheme.PanelBg;
+            UiKit.Surface(img);
 
             var layout = panel.AddComponent<HorizontalLayoutGroup>();
             layout.padding = new RectOffset(6, 6, 5, 5);
@@ -165,7 +167,7 @@ namespace Periapsis.UnityIntegration
             _shipNameField.lineType = TMP_InputField.LineType.SingleLine;
 
             var inputImage = inputFieldGo.AddComponent<Image>();
-            inputImage.color = new Color(0.2f, 0.2f, 0.2f, 0.95f);
+            inputImage.color = UiTheme.InputBg;
             _shipNameField.targetGraphic = inputImage;
             // Explicit LayoutElement — see the matching note in AddButton(): without one, this
             // row's real raycastable rect (computed from Image's ambiguous "no sprite" preferred
@@ -191,8 +193,8 @@ namespace Periapsis.UnityIntegration
             var textMesh = textGo.AddComponent<TextMeshProUGUI>();
             textMesh.text = "Untitled Ship";
             textMesh.font = TMP_Settings.defaultFontAsset;
-            textMesh.fontSize = 13;
-            textMesh.color = Color.white;
+            textMesh.fontSize = UiTheme.FontBody;
+            textMesh.color = UiTheme.Text;
             textMesh.raycastTarget = false;
             var textRect = textMesh.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
@@ -232,7 +234,8 @@ namespace Periapsis.UnityIntegration
             fileListPanelRect.anchoredPosition = new Vector2(12f, -60f);
             fileListPanelRect.sizeDelta = new Vector2(300f, 400f);
             var fileListImg = _fileListPanel.AddComponent<Image>();
-            fileListImg.color = new Color(0.12f, 0.12f, 0.12f, 0.95f);
+            fileListImg.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(fileListImg);
 
             // NOTE: _fileListPanel deliberately has NO LayoutGroup of its own. ScrollView and
             // ErrorText below are positioned by explicit anchors (ScrollView fills the panel
@@ -254,7 +257,8 @@ namespace Periapsis.UnityIntegration
             scrollRectTransform.offsetMax = Vector2.zero;
 
             var scrollImage = scrollGo.AddComponent<Image>();
-            scrollImage.color = new Color(0.15f, 0.15f, 0.15f, 0.8f);
+            scrollImage.color = UiTheme.PanelBg;
+            UiKit.Surface(scrollImage);
             // Clip file rows to the scrollable viewport instead of letting them render past it.
             scrollGo.AddComponent<RectMask2D>();
 
@@ -271,7 +275,7 @@ namespace Periapsis.UnityIntegration
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
 
             var scrollbarImage = scrollbarGo.AddComponent<Image>();
-            scrollbarImage.color = new Color(0.2f, 0.2f, 0.2f, 0.8f);
+            scrollbarImage.color = UiTheme.BarTrack;
 
             // Content area
             var contentGo = new GameObject("Content");
@@ -312,8 +316,8 @@ namespace Periapsis.UnityIntegration
             _errorText = errorGo.AddComponent<TextMeshProUGUI>();
             _errorText.text = "";
             _errorText.font = TMP_Settings.defaultFontAsset;
-            _errorText.fontSize = 11;
-            _errorText.color = new Color(1f, 0.4f, 0.4f, 1f);
+            _errorText.fontSize = UiTheme.FontSmall;
+            _errorText.color = UiTheme.Danger;
             _errorText.alignment = TextAlignmentOptions.TopLeft;
             _errorText.raycastTarget = false;
             _errorText.textWrappingMode = TextWrappingModes.Normal;
@@ -433,8 +437,8 @@ namespace Periapsis.UnityIntegration
                 var emptyText = emptyGo.AddComponent<TextMeshProUGUI>();
                 emptyText.text = "No saved craft";
                 emptyText.font = TMP_Settings.defaultFontAsset;
-                emptyText.fontSize = 12;
-                emptyText.color = new Color(0.7f, 0.7f, 0.7f, 0.8f);
+                emptyText.fontSize = UiTheme.FontSmall;
+                emptyText.color = UiTheme.TextDim;
                 emptyText.alignment = TextAlignmentOptions.Center;
                 emptyText.raycastTarget = false;
                 // TextMeshProUGUI (above) already forced a RectTransform onto emptyGo.
@@ -457,17 +461,28 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject(displayName);
             go.transform.SetParent(_fileListContent, false);
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var colors = new ColorBlock
+            {
+                normalColor = UiTheme.ButtonIdle,
+                highlightedColor = UiTheme.ButtonHover,
+                pressedColor = UiTheme.ButtonPressed,
+                disabledColor = UiTheme.ButtonDisabled,
+                colorMultiplier = 1f,
+                fadeDuration = 0.1f
+            };
+            button.colors = colors;
 
             var textGo = new GameObject("Text");
             textGo.transform.SetParent(go.transform, false);
             var text = textGo.AddComponent<TextMeshProUGUI>();
             text.text = displayName;
             text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 11;
-            text.color = Color.white;
+            text.fontSize = UiTheme.FontSmall;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
             var textRect = text.GetComponent<RectTransform>();
@@ -556,14 +571,25 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        private static Image AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)
+        private static Button AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject(caption);
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var colors = new ColorBlock
+            {
+                normalColor = UiTheme.ButtonIdle,
+                highlightedColor = UiTheme.ButtonHover,
+                pressedColor = UiTheme.ButtonPressed,
+                disabledColor = UiTheme.ButtonDisabled,
+                colorMultiplier = 1f,
+                fadeDuration = 0.1f
+            };
+            button.colors = colors;
             if (onClick != null)
                 button.onClick.AddListener(onClick);
             // Explicit LayoutElement so the parent HorizontalLayoutGroup has an unambiguous
@@ -578,8 +604,8 @@ namespace Periapsis.UnityIntegration
             var text = textGo.AddComponent<TextMeshProUGUI>();
             text.text = caption;
             text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 13;
-            text.color = Color.white;
+            text.fontSize = UiTheme.FontBody;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
             var textRect = text.GetComponent<RectTransform>();
@@ -587,7 +613,7 @@ namespace Periapsis.UnityIntegration
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
-            return img;
+            return button;
         }
 
         /// <summary>

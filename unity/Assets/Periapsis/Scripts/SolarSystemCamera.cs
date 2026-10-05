@@ -5,6 +5,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Presentation;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -256,6 +257,9 @@ namespace Periapsis.UnityIntegration
             ApplyTransform(NearbyBodyRadiusMetres());
         }
 
+        /// <summary>True while a right-drag that started off UI is held.</summary>
+        private bool _orbitDragActive;
+
         private void HandleInput()
         {
             var mouse = Mouse.current;
@@ -267,7 +271,14 @@ namespace Periapsis.UnityIntegration
                 // Suppress if a node drag or Δv-panel drag is in progress (map view only).
                 var dragSuppressed = IsMapView && ManoeuvreDragInProgress();
 
-                if (mouse.rightButton.isPressed && !dragSuppressed)
+                // The drag may only START off UI; once started it survives the pointer
+                // crossing a panel, otherwise the view stalls mid-drag.
+                if (mouse.rightButton.wasPressedThisFrame)
+                    _orbitDragActive = UiInput.WorldClickAllowed();
+                else if (!mouse.rightButton.isPressed)
+                    _orbitDragActive = false;
+
+                if (mouse.rightButton.isPressed && !dragSuppressed && _orbitDragActive)
                 {
                     yaw += mouse.delta.x.ReadValue() * 0.1f * rotateSpeed;
                     pitch -= mouse.delta.y.ReadValue() * 0.1f * rotateSpeed;

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using System.Collections.Generic;
+using Periapsis.UnityIntegration.Ui;
 // UnityEditor does not exist in a player build, so this using MUST stay guarded — unguarded it
 // compiles fine in the Editor and then fails the standalone build. It is needed only by OnExit's
 // UNITY_EDITOR branch. No other script under Scripts/ imports UnityEditor at all.
@@ -97,355 +98,131 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        /// <summary>Width of the menu column (title and button panel). [H] our choice.</summary>
+        public const float MenuWidth = 420f;
+
+        /// <summary>Menu column's left inset from the screen edge. [H] our choice.</summary>
+        public const float MenuLeft = 96f;
+
         private void BuildUI()
         {
-            // Canvas with 1280x720 reference resolution
-            var canvasGo = new GameObject("StartMenuCanvas");
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
-            canvasGo.AddComponent<GraphicRaycaster>();
+            var canvasGo = UiKit.Canvas("StartMenuCanvas", UiLayers.StartMenu);
 
-            // Menu column: anchored TOP-left, so the header sits at the top of the column and the
-            // buttons stack beneath it. Anchoring to the vertical centre made the stack's position
-            // depend on its own total height, which is exactly what went wrong when the buttons
-            // over-expanded.
-            var menuColumn = new GameObject("MenuColumn");
-            menuColumn.transform.SetParent(canvasGo.transform, false);
-            var menuRect = menuColumn.AddComponent<RectTransform>();
-            menuRect.anchorMin = new Vector2(0f, 1f);
-            menuRect.anchorMax = new Vector2(0f, 1f);
-            menuRect.pivot = new Vector2(0f, 1f);
-            menuRect.anchoredPosition = new Vector2(40f, -60f);
-            menuRect.sizeDelta = new Vector2(340f, 600f);
+            // Column: game title and tagline on the open scene, then the button panel. Vertically
+            // centred on the left; height follows content.
+            var column = UiKit.Column(canvasGo.transform, "MenuColumn", 0f, UiTheme.Pad);
+            column.anchorMin = new Vector2(0f, 0.5f);
+            column.anchorMax = new Vector2(0f, 0.5f);
+            column.pivot = new Vector2(0f, 0.5f);
+            column.anchoredPosition = new Vector2(MenuLeft, 0f);
+            column.sizeDelta = new Vector2(MenuWidth, 0f);
+            column.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            var menuLayout = menuColumn.AddComponent<VerticalLayoutGroup>();
-            menuLayout.padding = new RectOffset(20, 20, 20, 20);
-            menuLayout.spacing = 12;
-            menuLayout.childForceExpandWidth = true;
-            menuLayout.childForceExpandHeight = false;
-            // Pack from the top rather than distributing slack, so leftover column height ends up
-            // as empty space below the Exit button instead of inflating every row.
-            menuLayout.childAlignment = TextAnchor.UpperLeft;
-            menuLayout.childControlHeight = true;
-            menuLayout.childControlWidth = true;
+            var header = UiKit.Label(column, "Header", ProductName, UiTheme.FontDisplay, UiTheme.Text,
+                TextAlignmentOptions.BottomLeft);
+            header.fontStyle = FontStyles.Bold;
+            header.characterSpacing = 4f;
+            var subtitle = UiKit.Label(column, "Subtitle", SubtitleText, UiTheme.FontBody, UiTheme.TextDim,
+                TextAlignmentOptions.TopLeft);
+            subtitle.margin = new Vector4(2f, 0f, 0f, UiTheme.Pad3);
 
-            // Header: Product Name (large, bold).
-            //
-            // The explicit LayoutElement is load-bearing, not decoration. With childControlHeight
-            // on, a VerticalLayoutGroup asks each child for a preferred height; a TMP object built
-            // this same frame has not laid its glyphs out yet and answers ~0, so the header
-            // collapsed to nothing and vanished. Stating the height removes the dependency on
-            // TMP's layout timing entirely. Same for the subtitle below.
-            var headerText = CreateText(
-                menuLayout.transform,
-                "Header",
-                ProductName,
-                32,
-                FontStyles.Bold,
-                Color.white);
-            headerText.alignment = TextAlignmentOptions.Left;
-            var headerLayout = headerText.gameObject.AddComponent<LayoutElement>();
-            headerLayout.minHeight = 44;
-            headerLayout.preferredHeight = 44;
-            headerLayout.flexibleHeight = 0;
+            // Button panel: the shared panel look, flat rows inside.
+            var panel = UiKit.Panel(column, "MenuPanel", Vector2.zero);
+            var rows = panel.AddComponent<VerticalLayoutGroup>();
+            var pad = (int)UiTheme.Pad;
+            rows.padding = new RectOffset(pad, pad, pad, pad);
+            rows.spacing = 2f;
+            rows.childControlWidth = true;
+            rows.childControlHeight = true;
+            rows.childForceExpandWidth = true;
+            rows.childForceExpandHeight = false;
 
-            // Subtitle (smaller, dimmer)
-            var subtitleText = CreateText(
-                menuLayout.transform,
-                "Subtitle",
-                SubtitleText,
-                14,
-                FontStyles.Normal,
-                new Color(0.75f, 0.75f, 0.78f, 1f));
-            subtitleText.alignment = TextAlignmentOptions.TopLeft;
-            var subtitleLayout = subtitleText.gameObject.AddComponent<LayoutElement>();
-            subtitleLayout.minHeight = 36;
-            subtitleLayout.preferredHeight = 36;
-            subtitleLayout.flexibleHeight = 0;
-
-            // Spacer
-            var spacer1 = new GameObject("Spacer");
-            spacer1.transform.SetParent(menuLayout.transform, false);
-            var spacerRect1 = spacer1.AddComponent<RectTransform>();
-            spacerRect1.sizeDelta = new Vector2(0, 20);
-            var spacerLayout1 = spacer1.AddComponent<LayoutElement>();
-            spacerLayout1.minHeight = 20;
-            spacerLayout1.preferredHeight = 20;
-            spacerLayout1.flexibleHeight = 0;
-
-            // Resume button
-            _resumeButton = CreateButton(menuLayout.transform, "ResumeButton", "Resume");
+            _resumeButton = UiKit.MenuItem(panel.transform, "ResumeButton", "Resume");
             _resumeButton.onClick.AddListener(OnResume);
-
-            // New Game button
-            _newGameButton = CreateButton(menuLayout.transform, "NewGameButton", "New Game");
+            _newGameButton = UiKit.MenuItem(panel.transform, "NewGameButton", "New Game");
             _newGameButton.onClick.AddListener(OnNewGameClicked);
-
-            // Load button
-            _loadButton = CreateButton(menuLayout.transform, "LoadButton", "Load");
+            _loadButton = UiKit.MenuItem(panel.transform, "LoadButton", "Load");
             _loadButton.onClick.AddListener(OnLoadClicked);
-
-            // Settings button
-            _settingsButton = CreateButton(menuLayout.transform, "SettingsButton", "Settings");
+            _settingsButton = UiKit.MenuItem(panel.transform, "SettingsButton", "Settings");
             _settingsButton.onClick.AddListener(OnSettings);
-
-            // Exit button
-            _exitButton = CreateButton(menuLayout.transform, "ExitButton", "Exit");
+            UiKit.Divider(panel.transform);
+            _exitButton = UiKit.MenuItem(panel.transform, "ExitButton", "Exit");
             _exitButton.onClick.AddListener(OnExit);
 
-            // New Game prompt panel (hidden initially)
             BuildNewGamePanel(canvasGo.transform);
-
-            // Load panel (hidden initially)
             BuildLoadPanel(canvasGo.transform);
-
-            // Overwrite confirmation panel (hidden initially)
             BuildOverwritePanel(canvasGo.transform);
         }
 
+        /// <summary>New-game dialog width in canvas units. [H] our choice.</summary>
+        public const float NewGameDialogWidth = 460f;
+
+        /// <summary>Load dialog width in canvas units. [H] our choice.</summary>
+        public const float LoadDialogWidth = 560f;
+
+        /// <summary>Height of the load list before it scrolls. [H] our choice.</summary>
+        public const float LoadListHeight = 420f;
+
+        /// <summary>Height of one game or save row in the load list. [H] our choice.</summary>
+        public const float LoadRowHeight = 60f;
+
+        /// <summary>Side of the square delete button on a load-list row. [H] our choice.</summary>
+        public const float DeleteButtonSize = 30f;
+
+        /// <summary>Overwrite-confirm dialog width in canvas units. [H] our choice.</summary>
+        public const float ConfirmDialogWidth = 440f;
+
         private void BuildNewGamePanel(Transform canvasTransform)
         {
-            _newGamePanel = new GameObject("NewGamePanel");
-            _newGamePanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _newGamePanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(500, 250);
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.anchoredPosition = Vector2.zero;
+            _newGamePanel = UiKit.Dialog(canvasTransform, "NewGamePanel", "New Game", NewGameDialogWidth,
+                out var content);
 
-            var panelImage = _newGamePanel.AddComponent<Image>();
-            panelImage.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
-
-            var panelLayout = _newGamePanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(20, 20, 20, 20);
-            panelLayout.spacing = 15;
-            panelLayout.childForceExpandWidth = true;
-            panelLayout.childForceExpandHeight = false;
-
-            // Title
-            CreateText(
-                panelLayout.transform,
-                "Title",
-                "New Game",
-                20,
-                FontStyles.Bold,
-                Color.white);
-
-            // Name input
-            var inputGo = new GameObject("NameInput");
-            inputGo.transform.SetParent(panelLayout.transform, false);
-            var inputRect = inputGo.AddComponent<RectTransform>();
-            inputRect.sizeDelta = new Vector2(0, 40);
-            var inputImage = inputGo.AddComponent<Image>();
-            inputImage.color = new Color(0.2f, 0.2f, 0.2f);
-            _newGameNameField = inputGo.AddComponent<TMP_InputField>();
-            _newGameNameField.textComponent = CreateTextMeshPro(inputGo.transform, "New Game", 14, FontStyles.Normal);
-            _newGameNameField.textComponent.color = Color.white;
-            _newGameNameField.textComponent.alignment = TextAlignmentOptions.Left;
-            _newGameNameField.text = "New Game";
+            UiKit.Label(content, "NameLabel", "Name", UiTheme.FontSmall, UiTheme.TextDim,
+                TextAlignmentOptions.MidlineLeft);
+            _newGameNameField = UiKit.InputField(content, "NameInput", "New Game");
             _newGameNameField.contentType = TMP_InputField.ContentType.Standard;
-            _newGameNameField.lineType = TMP_InputField.LineType.SingleLine;
 
-            // Buttons row
-            var buttonRow = new GameObject("ButtonRow");
-            buttonRow.transform.SetParent(panelLayout.transform, false);
-            var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 40);
-            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 10;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childForceExpandHeight = true;
-
-            var confirmButton = CreateButton(rowLayout.transform, "ConfirmButton", "Create");
-            confirmButton.onClick.AddListener(OnNewGameConfirm);
-
-            var cancelButton = CreateButton(rowLayout.transform, "CancelButton", "Cancel");
-            cancelButton.onClick.AddListener(OnNewGameCancel);
+            var row = UiKit.ButtonRow(content);
+            UiKit.Button(row, "ConfirmButton", "Create").onClick.AddListener(OnNewGameConfirm);
+            UiKit.Button(row, "CancelButton", "Cancel").onClick.AddListener(OnNewGameCancel);
 
             _newGamePanel.SetActive(false);
         }
 
         private void BuildLoadPanel(Transform canvasTransform)
         {
-            _loadPanel = new GameObject("LoadPanel");
-            _loadPanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _loadPanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(420, 360);
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.anchoredPosition = Vector2.zero;
+            _loadPanel = UiKit.Dialog(canvasTransform, "LoadPanel", "Load Game", LoadDialogWidth,
+                out var content);
 
-            var panelImage = _loadPanel.AddComponent<Image>();
-            panelImage.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
+            var (scrollRoot, listContent) = UiKit.ScrollList(content, "ScrollView", spacing: UiTheme.Pad);
+            var scrollLe = scrollRoot.AddComponent<LayoutElement>();
+            scrollLe.preferredHeight = LoadListHeight;
+            scrollLe.flexibleWidth = 1f;
+            scrollRoot.GetComponent<Image>().color = UiTheme.InputBg;
+            _loadListContent = listContent;
 
-            var panelLayout = _loadPanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(12, 12, 12, 12);
-            panelLayout.spacing = 6;
-            panelLayout.childForceExpandWidth = true;
-            panelLayout.childForceExpandHeight = false;
-            panelLayout.childControlWidth = true;
-            panelLayout.childControlHeight = true;
+            _loadErrorText = UiKit.Label(content, "ErrorText", "", UiTheme.FontSmall, UiTheme.Danger,
+                TextAlignmentOptions.TopLeft);
 
-            // Title
-            CreateText(
-                panelLayout.transform,
-                "Title",
-                "Load Game",
-                18,
-                FontStyles.Bold,
-                Color.white);
-
-            // Scrollable content area — the ScrollRect needs a viewport reference
-            // for clipping to work; without it the content is laid out but never visible.
-            var scrollGo = new GameObject("ScrollView");
-            scrollGo.transform.SetParent(panelLayout.transform, false);
-            var scrollRectTransform = scrollGo.AddComponent<RectTransform>();
-            scrollRectTransform.sizeDelta = new Vector2(0, 220);
-            // LayoutElement is load-bearing: without it the panel's VerticalLayoutGroup
-            // (childControlWidth) overrides the stretch anchors and the ScrollView collapses
-            // to zero size because it has no preferred dimensions to report.
-            var scrollLayoutElement = scrollGo.AddComponent<LayoutElement>();
-            scrollLayoutElement.flexibleWidth = 1;
-            scrollLayoutElement.preferredHeight = 220;
-            var scrollRect = scrollGo.AddComponent<ScrollRect>();
-
-            var scrollImage = scrollGo.AddComponent<Image>();
-            scrollImage.color = new Color(0.12f, 0.12f, 0.12f, 0.8f);
-            scrollGo.AddComponent<RectMask2D>();
-
-            // Viewport — child of the ScrollView, fills it, provides the clipping rect
-            var viewportGo = new GameObject("Viewport");
-            viewportGo.transform.SetParent(scrollGo.transform, false);
-            var viewportRect = viewportGo.AddComponent<RectTransform>();
-            viewportRect.anchorMin = Vector2.zero;
-            viewportRect.anchorMax = Vector2.one;
-            viewportRect.offsetMin = Vector2.zero;
-            viewportRect.offsetMax = Vector2.zero;
-            viewportGo.AddComponent<RectMask2D>();
-
-            var scrollbarGo = new GameObject("Scrollbar");
-            scrollbarGo.transform.SetParent(scrollGo.transform, false);
-            var scrollbarRect = scrollbarGo.AddComponent<RectTransform>();
-            scrollbarRect.anchorMin = new Vector2(1f, 0f);
-            scrollbarRect.anchorMax = new Vector2(1f, 1f);
-            scrollbarRect.offsetMin = new Vector2(-14f, 2f);
-            scrollbarRect.offsetMax = new Vector2(-2f, -2f);
-            var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
-            scrollbar.direction = Scrollbar.Direction.BottomToTop;
-            var scrollbarImage = scrollbarGo.AddComponent<Image>();
-            scrollbarImage.color = new Color(0.25f, 0.25f, 0.25f, 0.9f);
-
-            var contentGo = new GameObject("Content");
-            contentGo.transform.SetParent(viewportGo.transform, false);
-            var contentRect = contentGo.AddComponent<RectTransform>();
-            contentRect.anchorMin = new Vector2(0f, 1f);
-            contentRect.anchorMax = new Vector2(1f, 1f);
-            contentRect.pivot = new Vector2(0.5f, 1f);
-            contentRect.sizeDelta = new Vector2(0f, 0f);
-
-            var contentLayout = contentGo.AddComponent<VerticalLayoutGroup>();
-            contentLayout.padding = new RectOffset(4, 4, 4, 4);
-            contentLayout.spacing = 2;
-            contentLayout.childForceExpandWidth = true;
-            contentLayout.childForceExpandHeight = false;
-            contentLayout.childControlWidth = true;
-            contentLayout.childControlHeight = false;
-
-            var contentFitter = contentGo.AddComponent<ContentSizeFitter>();
-            contentFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-            contentFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            _loadListContent = contentGo.transform;
-            scrollRect.content = contentRect;
-            scrollRect.viewport = viewportRect;
-            scrollRect.vertical = true;
-            scrollRect.horizontal = false;
-            scrollRect.scrollSensitivity = 20f;
-
-            // Error text
-            _loadErrorText = CreateText(
-                panelLayout.transform,
-                "ErrorText",
-                "",
-                12,
-                FontStyles.Normal,
-                new Color(1f, 0.4f, 0.4f, 1f));
-            _loadErrorText.alignment = TextAlignmentOptions.TopLeft;
-
-            // Close button — narrow, left-aligned at the bottom
-            var closeButtonRow = new GameObject("CloseButtonRow");
-            closeButtonRow.transform.SetParent(panelLayout.transform, false);
-            var closeRowRect = closeButtonRow.AddComponent<RectTransform>();
-            closeRowRect.sizeDelta = new Vector2(0, 35);
-            var closeRowLayoutElement = closeButtonRow.AddComponent<LayoutElement>();
-            closeRowLayoutElement.preferredHeight = 35;
-            closeRowLayoutElement.flexibleHeight = 0;
-            var closeRowLayout = closeButtonRow.AddComponent<HorizontalLayoutGroup>();
-            closeRowLayout.spacing = 10;
-            closeRowLayout.childForceExpandWidth = false;
-            closeRowLayout.childForceExpandHeight = false;
-            closeRowLayout.childAlignment = TextAnchor.LowerLeft;
-
-            var closeButton = CreateButton(closeRowLayout.transform, "CloseButton", "Close");
-            closeButton.onClick.AddListener(OnLoadClose);
-            var closeLayout = closeButton.GetComponent<LayoutElement>();
-            if (closeLayout != null)
-            {
-                closeLayout.flexibleWidth = 0;
-                closeLayout.flexibleHeight = 0;
-                closeLayout.minHeight = 30;
-                closeLayout.preferredWidth = 80;
-            }
+            var row = UiKit.ButtonRow(content);
+            UiKit.Button(row, "CloseButton", "Close").onClick.AddListener(OnLoadClose);
 
             _loadPanel.SetActive(false);
         }
 
         private void BuildOverwritePanel(Transform canvasTransform)
         {
-            _overwritePanel = new GameObject("OverwritePanel");
-            _overwritePanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _overwritePanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(340, 140);
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.anchoredPosition = Vector2.zero;
+            _overwritePanel = UiKit.Dialog(canvasTransform, "OverwritePanel", "Overwrite", ConfirmDialogWidth,
+                out var content);
 
-            var panelImage = _overwritePanel.AddComponent<Image>();
-            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
+            UiKit.Label(content, "PromptText", "A save with this name already exists. Overwrite?",
+                UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.Center);
 
-            var panelLayout = _overwritePanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(16, 16, 16, 16);
-            panelLayout.spacing = 10;
-            panelLayout.childForceExpandWidth = true;
-            panelLayout.childForceExpandHeight = false;
-            panelLayout.childControlWidth = true;
-            panelLayout.childControlHeight = true;
-
-            var promptText = CreateText(
-                panelLayout.transform,
-                "PromptText",
-                "A save with this name already exists.\nOverwrite?",
-                14,
-                FontStyles.Normal,
-                Color.white);
-            promptText.alignment = TextAlignmentOptions.Center;
-
-            var buttonRow = new GameObject("ButtonRow");
-            buttonRow.transform.SetParent(panelLayout.transform, false);
-            var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 35);
-            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 12;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childForceExpandHeight = false;
-
-            var overwriteButton = CreateButton(rowLayout.transform, "OverwriteButton", "Overwrite");
-            overwriteButton.onClick.AddListener(OnOverwriteConfirm);
-
-            var cancelButton = CreateButton(rowLayout.transform, "CancelButton", "Cancel");
-            cancelButton.onClick.AddListener(OnOverwriteCancel);
+            var row = UiKit.ButtonRow(content);
+            var overwrite = UiKit.Button(row, "OverwriteButton", "Overwrite");
+            UiKit.Danger(overwrite);
+            overwrite.onClick.AddListener(OnOverwriteConfirm);
+            UiKit.Button(row, "CancelButton", "Cancel").onClick.AddListener(OnOverwriteCancel);
 
             _overwritePanel.SetActive(false);
         }
@@ -498,8 +275,23 @@ namespace Periapsis.UnityIntegration
             HandOffToResume(game.Slug, newest.Name);
         }
 
+        /// <summary>
+        /// Close every start-menu dialog (New Game, Load, overwrite confirm, Settings), so opening
+        /// one from the menu never leaves another open behind it.
+        /// </summary>
+        private void CloseDialogs()
+        {
+            _newGamePanel.SetActive(false);
+            _overwritePanel.SetActive(false);
+            _loadPanelOpen = false;
+            _loadPanel.SetActive(false);
+            if (_settingsPane != null && _settingsPane.IsVisible)
+                _settingsPane.Hide();
+        }
+
         private void OnNewGameClicked()
         {
+            CloseDialogs();
             _newGameNameField.text = "New Game";
             _newGamePanel.SetActive(true);
             _newGameNameField.ActivateInputField();
@@ -586,7 +378,9 @@ namespace Periapsis.UnityIntegration
 
         private void OnLoadClicked()
         {
-            _loadPanelOpen = !_loadPanelOpen;
+            var open = !_loadPanelOpen;
+            CloseDialogs();
+            _loadPanelOpen = open;
             _loadPanel.SetActive(_loadPanelOpen);
             _selectedGameSlug = null;
 
@@ -655,181 +449,77 @@ namespace Periapsis.UnityIntegration
 
         private void ShowEmptyLoadMessage(string message)
         {
-            var emptyGo = new GameObject("EmptyLabel");
-            emptyGo.transform.SetParent(_loadListContent, false);
-            var emptyText = emptyGo.AddComponent<TextMeshProUGUI>();
-            emptyText.text = message;
-            emptyText.font = TMP_Settings.defaultFontAsset;
-            emptyText.fontSize = 12;
-            emptyText.color = new Color(0.7f, 0.7f, 0.7f, 0.8f);
-            emptyText.alignment = TextAlignmentOptions.Center;
-            emptyText.raycastTarget = false;
-            var emptyRect = emptyGo.GetComponent<RectTransform>();
-            emptyRect.sizeDelta = new Vector2(0f, 30f);
+            var label = UiKit.Label(_loadListContent, "EmptyLabel", message, UiTheme.FontBody, UiTheme.TextDim,
+                TextAlignmentOptions.Center);
+            label.gameObject.AddComponent<LayoutElement>().minHeight = LoadRowHeight;
         }
 
         private void AddBackButton()
         {
-            var go = new GameObject("BackButton");
-            go.transform.SetParent(_loadListContent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0f, 30f);
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.2f, 0.2f, 0.25f, 1f);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
-
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var text = textGo.AddComponent<TextMeshProUGUI>();
-            text.text = "← Back to games";
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 12;
-            text.color = new Color(0.8f, 0.8f, 1f);
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-
+            var button = UiKit.Button(_loadListContent, "BackButton", "← Back to games");
             button.onClick.AddListener(() => { _selectedGameSlug = null; RefreshLoadList(); });
         }
 
         private void AddGameButton(Periapsis.Sim.Save.GameEntry game)
         {
-            var row = new GameObject(game.Info.Name + "_Row");
-            row.transform.SetParent(_loadListContent, false);
-            var rowRect = row.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0f, 54f);
-            var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 4;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
-            rowLayout.childControlWidth = true;
-            rowLayout.childControlHeight = true;
-
-            // Game button (fills remaining width)
-            var go = new GameObject(game.Info.Name);
-            go.transform.SetParent(row.transform, false);
-            var saveLayoutElem = go.AddComponent<LayoutElement>();
-            saveLayoutElem.flexibleWidth = 1;
-            saveLayoutElem.minHeight = 54;
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.25f, 0.25f, 0.25f, 1f);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
-
-            var displayText = BuildGameDisplayText(game);
-
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var text = textGo.AddComponent<TextMeshProUGUI>();
-            text.text = displayText;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 11;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.TopLeft;
-            text.raycastTarget = false;
-            text.textWrappingMode = TextWrappingModes.Normal;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(5f, 4f);
-            textRect.offsetMax = new Vector2(-5f, -4f);
-
-            var capturedSlug = game.Slug;
-            button.onClick.AddListener(() => { _selectedGameSlug = capturedSlug; RefreshLoadList(); });
-
-            // Delete (X) button — deletes the entire game
-            var deleteGo = new GameObject("DeleteButton");
-            deleteGo.transform.SetParent(row.transform, false);
-            var deleteLayoutElem = deleteGo.AddComponent<LayoutElement>();
-            deleteLayoutElem.preferredWidth = 32;
-            deleteLayoutElem.flexibleWidth = 0;
-            deleteLayoutElem.minHeight = 54;
-            var deleteImg = deleteGo.AddComponent<Image>();
-            deleteImg.color = new Color(0.35f, 0.18f, 0.18f, 1f);
-            var deleteButton = deleteGo.AddComponent<Button>();
-            deleteButton.targetGraphic = deleteImg;
-            var xText = CreateText(deleteGo.transform, "X", "X", 16, FontStyles.Bold, new Color(0.9f, 0.4f, 0.4f, 1f));
-            var xRect = xText.GetComponent<RectTransform>();
-            xRect.anchorMin = Vector2.zero;
-            xRect.anchorMax = Vector2.one;
-            xRect.sizeDelta = Vector2.zero;
-            xText.raycastTarget = false;
-
-            var capturedSlugForDelete = game.Slug;
-            deleteButton.onClick.AddListener(() => OnDeleteGameClicked(capturedSlugForDelete));
+            var slug = game.Slug;
+            LoadRow(game.Info.Name, BuildGameDisplayText(game),
+                () => { _selectedGameSlug = slug; RefreshLoadList(); },
+                () => OnDeleteGameClicked(slug));
         }
 
         private void AddSavePointButton(Periapsis.Sim.Save.SavePointEntry save, string gameName)
         {
-            var row = new GameObject(save.Name + "_Row");
+            var slug = _selectedGameSlug;
+            var name = save.Name;
+            LoadRow(save.Name, BuildSavePointDisplayText(save, gameName),
+                () => OnLoadSavePointClicked(slug, name),
+                () => OnDeleteSavePointClicked(slug, name));
+        }
+
+        /// <summary>One load-list row: a wide button with the entry's text, and a delete × beside it.</summary>
+        private void LoadRow(string name, string text, UnityEngine.Events.UnityAction onClick,
+            UnityEngine.Events.UnityAction onDelete)
+        {
+            var row = new GameObject(name + "_Row");
             row.transform.SetParent(_loadListContent, false);
-            var rowRect = row.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0f, 54f);
-            var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 4;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
-            rowLayout.childControlWidth = true;
-            rowLayout.childControlHeight = true;
+            row.AddComponent<RectTransform>();
+            var h = row.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = UiTheme.Pad;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+            // Not forced: the entry fills the row height, the delete button stays square and centred.
+            h.childForceExpandHeight = false;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            var rowLe = row.AddComponent<LayoutElement>();
+            rowLe.minHeight = LoadRowHeight;
+            rowLe.preferredHeight = LoadRowHeight;
 
-            var go = new GameObject(save.Name);
-            go.transform.SetParent(row.transform, false);
-            var saveLayoutElem = go.AddComponent<LayoutElement>();
-            saveLayoutElem.flexibleWidth = 1;
-            saveLayoutElem.minHeight = 54;
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.22f, 0.22f, 0.28f, 1f);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
+            var button = UiKit.MenuItem(row.transform, name, "");
+            var buttonLe = button.GetComponent<LayoutElement>();
+            buttonLe.flexibleWidth = 1f;
+            buttonLe.minHeight = LoadRowHeight;
+            buttonLe.preferredHeight = LoadRowHeight;
+            var label = button.GetComponentInChildren<TextMeshProUGUI>();
+            label.text = text;
+            label.fontSize = UiTheme.FontSmall;
+            label.alignment = TextAlignmentOptions.MidlineLeft;
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.rectTransform.offsetMin = new Vector2(UiTheme.Pad2, UiTheme.Pad);
+            label.rectTransform.offsetMax = new Vector2(-UiTheme.Pad2, -UiTheme.Pad);
+            button.onClick.AddListener(onClick);
 
-            var displayText = BuildSavePointDisplayText(save, gameName);
-
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var text = textGo.AddComponent<TextMeshProUGUI>();
-            text.text = displayText;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 11;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.TopLeft;
-            text.raycastTarget = false;
-            text.textWrappingMode = TextWrappingModes.Normal;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(5f, 4f);
-            textRect.offsetMax = new Vector2(-5f, -4f);
-
-            var capturedSlug = _selectedGameSlug;
-            var capturedName = save.Name;
-            button.onClick.AddListener(() => OnLoadSavePointClicked(capturedSlug, capturedName));
-
-            // Delete (X) button — deletes just this save point
-            var deleteGo = new GameObject("DeleteButton");
-            deleteGo.transform.SetParent(row.transform, false);
-            var deleteLayoutElem = deleteGo.AddComponent<LayoutElement>();
-            deleteLayoutElem.preferredWidth = 32;
-            deleteLayoutElem.flexibleWidth = 0;
-            deleteLayoutElem.minHeight = 54;
-            var deleteImg = deleteGo.AddComponent<Image>();
-            deleteImg.color = new Color(0.35f, 0.18f, 0.18f, 1f);
-            var deleteButton = deleteGo.AddComponent<Button>();
-            deleteButton.targetGraphic = deleteImg;
-            var xText = CreateText(deleteGo.transform, "X", "X", 16, FontStyles.Bold, new Color(0.9f, 0.4f, 0.4f, 1f));
-            var xRect = xText.GetComponent<RectTransform>();
-            xRect.anchorMin = Vector2.zero;
-            xRect.anchorMax = Vector2.one;
-            xRect.sizeDelta = Vector2.zero;
-            xText.raycastTarget = false;
-
-            var capturedSlugForDelete = _selectedGameSlug;
-            var capturedNameForDelete = save.Name;
-            deleteButton.onClick.AddListener(() => OnDeleteSavePointClicked(capturedSlugForDelete, capturedNameForDelete));
+            var delete = UiKit.Button(row.transform, "DeleteButton", "×");
+            var deleteLe = delete.GetComponent<LayoutElement>();
+            deleteLe.flexibleWidth = 0f;
+            deleteLe.minWidth = DeleteButtonSize;
+            deleteLe.preferredWidth = DeleteButtonSize;
+            deleteLe.minHeight = DeleteButtonSize;
+            deleteLe.preferredHeight = DeleteButtonSize;
+            delete.GetComponentInChildren<TextMeshProUGUI>().fontSize = UiTheme.FontBody;
+            UiKit.Danger(delete);
+            delete.onClick.AddListener(onDelete);
         }
 
         private void OnDeleteGameClicked(string slug)
@@ -946,7 +636,10 @@ namespace Periapsis.UnityIntegration
         {
             if (_settingsPane != null)
             {
-                _settingsPane.Toggle();
+                var open = !_settingsPane.IsVisible;
+                CloseDialogs();
+                if (open)
+                    _settingsPane.Show();
             }
             else
             {
@@ -1012,97 +705,7 @@ namespace Periapsis.UnityIntegration
             SceneManager.LoadScene("WorldScene");
         }
 
-        // ===== UI HELPER METHODS (copied pattern from PathPickerUI) =====
+        // ===== UI HELPER METHODS =====
 
-        private TextMeshProUGUI CreateText(
-            Transform parent,
-            string name,
-            string content,
-            float fontSize,
-            FontStyles style,
-            Color color)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0, fontSize + 10);
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.text = content;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = color;
-            text.alignment = TextAlignmentOptions.Center;
-            return text;
-        }
-
-        private TextMeshProUGUI CreateTextMeshPro(Transform parent, string content, float fontSize, FontStyles style)
-        {
-            var go = new GameObject("TMP_Text");
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(5, 0);
-            rect.offsetMax = new Vector2(-5, 0);
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.text = content;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.Left;
-            return text;
-        }
-
-        private static Sprite _defaultButtonSprite;
-
-        private static Sprite DefaultButtonSprite
-        {
-            get
-            {
-                if (_defaultButtonSprite == null)
-                {
-                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
-                    var colors = new Color[16];
-                    for (int i = 0; i < 16; i++) colors[i] = Color.white;
-                    tex.SetPixels(colors);
-                    tex.Apply();
-                    _defaultButtonSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
-                }
-                return _defaultButtonSprite;
-            }
-        }
-
-        private Button CreateButton(Transform parent, string name, string label)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var layout = go.AddComponent<LayoutElement>();
-            layout.flexibleWidth = 1;
-            // flexibleHeight MUST stay 0. PathPickerUI sets it to 1, but its buttons sit in a
-            // content-sized panel; here the column is a fixed 640px tall, and five flexible
-            // children split all the leftover space between them — which rendered ~130px-tall
-            // buttons and squeezed the header out of the layout entirely.
-            layout.flexibleHeight = 0;
-            layout.minHeight = 38;
-            layout.preferredHeight = 38;
-            var img = go.AddComponent<Image>();
-            img.sprite = DefaultButtonSprite;
-            img.color = new Color(0.3f, 0.3f, 0.3f);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-
-            var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal, Color.white);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-
-            return btn;
-        }
     }
 }

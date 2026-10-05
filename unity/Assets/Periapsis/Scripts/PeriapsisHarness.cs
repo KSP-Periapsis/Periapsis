@@ -6,6 +6,9 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using TMPro;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -2270,6 +2273,189 @@ namespace Periapsis.UnityIntegration
         {
             var windows = Object.FindObjectOfType<PartActionWindows>();
             return windows == null ? "no PartActionWindows" : windows.DescribeWindows();
+        }
+
+        // ── Plan 073a — UI audit ──────────────────────────────────────────
+
+        /// <summary>
+        /// List every active canvas with its mode, sort order, screen rect, and
+        /// whether it looks like a window or a docked panel.
+        /// </summary>
+        public static string DescribeUi()
+        {
+            var sb = new StringBuilder();
+            var canvases = Object.FindObjectsOfType<Canvas>();
+            sb.AppendLine($"Canvases: {canvases.Length}");
+            foreach (var c in canvases.OrderBy(x => x.sortingOrder))
+            {
+                var rect = c.GetComponent<RectTransform>();
+                var screenRect = rect != null
+                    ? $"{rect.rect.width:F0}×{rect.rect.height:F0} @ {rect.anchoredPosition}"
+                    : "(no rect)";
+                var scaler = c.GetComponent<CanvasScaler>();
+                var res = scaler != null
+                    ? $"{scaler.referenceResolution.x:F0}×{scaler.referenceResolution.y:F0}"
+                    : "n/a";
+                sb.AppendLine($"  [{c.sortingOrder,3}] {c.gameObject.name}  mode={c.renderMode}  ref={res}  rect={screenRect}");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Audit every uGUI surface for theme compliance. Reports:
+        /// <list type="bullet">
+        ///   <item>Graphics whose colour does not match any UiTheme token</item>
+        ///   <item>TMP font sizes not on the type scale</item>
+        ///   <item>Duplicate sort orders</item>
+        /// </list>
+        /// Each count is reported with a denominator (e.g. "3 of 412 graphics off-theme").
+        /// </summary>
+        private static string UiPath(Transform t)
+        {
+            var p = t.name;
+            for (var x = t.parent; x != null; x = x.parent)
+                p = x.name + "/" + p;
+            return p;
+        }
+
+        public static string UiAudit()
+        {
+            var sb = new StringBuilder();
+
+            // Every public Color and every font size on UiTheme (all partial files), by reflection,
+            // so a token added anywhere is allowed without editing this list.
+            var themeColours = new HashSet<Color> { new Color(0f, 0f, 0f, 0f) };
+            foreach (var f in typeof(UiTheme).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+                if (f.FieldType == typeof(Color))
+                    themeColours.Add((Color)f.GetValue(null));
+            var fontScale = new HashSet<float>(UiTheme.FontScale);
+
+            // Graphics audit
+            var graphics = Object.FindObjectsOfType<Graphic>();
+            var offTheme = 0;
+            var offenders = new StringBuilder();
+            foreach (var g in graphics)
+            {
+                // Images showing a texture or sprite other than the kit's plain one carry their own
+                // colours (icons, the navball); only their tint is ours, and white is a theme value.
+                if (themeColours.Contains(g.color) || g is RawImage)
+                    continue;
+                if (g.GetComponentInParent<DebugOverlay>() != null)
+                    continue;
+                offTheme++;
+                if (offTheme <= 25)
+                    offenders.AppendLine($"    colour {g.color} {UiPath(g.transform)}");
+            }
+            sb.AppendLine($"Graphics: {offTheme} of {graphics.Length} off-theme");
+            sb.Append(offenders);
+
+            // Font size audit
+            var tmpTexts = Object.FindObjectsOfType<TextMeshProUGUI>();
+            var offScale = 0;
+            var sizeOffenders = new StringBuilder();
+            foreach (var t in tmpTexts)
+            {
+                if (fontScale.Contains(t.fontSize))
+                    continue;
+                offScale++;
+                if (offScale <= 25)
+                    sizeOffenders.AppendLine($"    size {t.fontSize} {UiPath(t.transform)}");
+            }
+            sb.AppendLine($"Font sizes: {offScale} of {tmpTexts.Length} off-scale");
+            sb.Append(sizeOffenders);
+
+            // Duplicate sort orders
+            var canvases = Object.FindObjectsOfType<Canvas>();
+            var byOrder = new Dictionary<int, List<string>>();
+            foreach (var c in canvases)
+            {
+                if (!byOrder.TryGetValue(c.sortingOrder, out var list))
+                {
+                    list = new List<string>();
+                    byOrder[c.sortingOrder] = list;
+                }
+                list.Add(c.gameObject.name);
+            }
+            var dupes = 0;
+            foreach (var kv in byOrder)
+            {
+                if (kv.Value.Count > 1)
+                {
+                    dupes++;
+                    sb.AppendLine($"  Duplicate sort order {kv.Key}: {string.Join(", ", kv.Value)}");
+                }
+            }
+            sb.AppendLine($"Sort orders: {dupes} duplicate(s) across {canvases.Length} canvases");
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Simulate pressing Escape through <see cref="UiInput"/>.
+        /// Returns "escape pressed" for confirmation.
+        /// </summary>
+        public static string PressEscape()
+        {
+            // A real key press through the Input System: queued down now, up two frames
+            // later, so every Escape listener sees wasPressedThisFrame exactly once.
+            if (UnityEngine.InputSystem.Keyboard.current == null)
+                return "no keyboard";
+            var go = new GameObject("HarnessKeyTap");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.AddComponent<HarnessKeyTap>().Key = UnityEngine.InputSystem.Key.Escape;
+            return "escape queued";
+        }
+
+        /// <summary>
+        /// Capture a screenshot of the game view. Returns the path written.
+        /// </summary>
+        public static string CaptureScreenshot(string tag)
+        {
+            var dir = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dir))
+                System.IO.Directory.CreateDirectory(dir);
+            var path = System.IO.Path.Combine(dir, $"capture-{tag}.png");
+            // The ScreenCapture module is not in this project; read the back buffer at
+            // end of frame instead, which includes the overlay canvases.
+            var go = new GameObject("HarnessScreenGrab");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.AddComponent<HarnessScreenGrab>().Path = path;
+            return path;
+        }
+    }
+
+    /// <summary>One-shot end-of-frame screen grab for <see cref="PeriapsisHarness.CaptureScreenshot"/>.</summary>
+    internal class HarnessScreenGrab : MonoBehaviour
+    {
+        public string Path;
+
+        private System.Collections.IEnumerator Start()
+        {
+            yield return new WaitForEndOfFrame();
+            var tex = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            tex.Apply();
+            System.IO.File.WriteAllBytes(Path, tex.EncodeToPNG());
+            Destroy(tex);
+            Destroy(gameObject);
+        }
+    }
+
+    /// <summary>One-shot key tap through the Input System for <see cref="PeriapsisHarness.PressEscape"/>.</summary>
+    internal class HarnessKeyTap : MonoBehaviour
+    {
+        public UnityEngine.InputSystem.Key Key;
+
+        private System.Collections.IEnumerator Start()
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb,
+                new UnityEngine.InputSystem.LowLevel.KeyboardState(Key));
+            yield return null;
+            yield return null;
+            UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb,
+                new UnityEngine.InputSystem.LowLevel.KeyboardState());
+            Destroy(gameObject);
         }
     }
 }

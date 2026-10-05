@@ -8,6 +8,7 @@ using UnityEngine.UI;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -34,8 +35,8 @@ namespace Periapsis.UnityIntegration
         private Image _fuelBarImage;
         private RectTransform _fuelBarRect;
         private TextMeshProUGUI _fuelBarLabel;
-        private const float FuelBarWidth = 60f;
-        private const float FuelBarHeight = 6f;
+        private const float FuelBarWidth = 90f;
+        private const float FuelBarHeight = 9f;
         private readonly Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button> _holdModeButtons =
             new Dictionary<Periapsis.Sim.Physics.StabilityHoldMode, Button>();
         // Plan 051 Block 4: per-stage stack rows (engines, decouplers, chutes with counts and next-stage marker).
@@ -109,6 +110,10 @@ namespace Periapsis.UnityIntegration
 
         private void UpdateHudDisplay()
         {
+            // ApplyMode hid the HUD outside flight; do not switch it back on below.
+            if (WorldState.CurrentMode != WorldMode.Flight)
+                return;
+
             if (_host?.Session == null)
             {
                 _canvasGo.SetActive(false);
@@ -187,11 +192,11 @@ namespace Periapsis.UnityIntegration
             // coverage, so those rendered as hollow squares and logged a missing-glyph warning
             // every frame. Colour below already carries the on/off distinction.
             _rcsText.text = snapshot.Value.RcsEnabled ? "[x] RCS" : "[ ] RCS";
-            _rcsText.color = snapshot.Value.RcsEnabled ? Color.green : new Color(0.4f, 0.4f, 0.4f);
+            _rcsText.color = snapshot.Value.RcsEnabled ? UiTheme.Good : UiTheme.TextDim;
 
             // Update assist lamp
             _assistText.text = snapshot.Value.StabilityAssistEnabled ? "[x] assist" : "[ ] assist";
-            _assistText.color = snapshot.Value.StabilityAssistEnabled ? Color.green : new Color(0.4f, 0.4f, 0.4f);
+            _assistText.color = snapshot.Value.StabilityAssistEnabled ? UiTheme.Good : UiTheme.TextDim;
 
             // Update view mode
             _viewModeText.text = ModeNameForDisplay(snapshot.Value.EffectiveViewMode);
@@ -228,7 +233,7 @@ namespace Periapsis.UnityIntegration
             {
                 var totalDv = snapshot.Value.CraftTotalDeltaV;
                 _stageTotalDvLabel.text = totalDv > 0
-                    ? $"Σ {totalDv:0} m/s <size=8>vac</size>"
+                    ? $"Σ {totalDv:0} m/s <size=12>vac</size>"
                     : "";
             }
 
@@ -293,10 +298,11 @@ namespace Periapsis.UnityIntegration
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             // Strictly between 20 (SpaceCenterUI) and 100 (SettingsUI)
-            canvas.sortingOrder = 30;
+            canvas.sortingOrder = UiLayers.Hud;
             var scaler = _canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
             _canvasGo.AddComponent<GraphicRaycaster>();
 
             // Create main instrument panel at the bottom center
@@ -306,8 +312,8 @@ namespace Periapsis.UnityIntegration
             mainRect.anchorMin = new Vector2(0.5f, 0f);
             mainRect.anchorMax = new Vector2(0.5f, 0f);
             mainRect.pivot = new Vector2(0.5f, 0f);
-            mainRect.anchoredPosition = new Vector2(0f, 20f);
-            mainRect.sizeDelta = new Vector2(1000f, 150f);
+            mainRect.anchoredPosition = new Vector2(0f, 30f);
+            mainRect.sizeDelta = new Vector2(1500f, 225f);
 
             // Left side: fuel bar
             var leftPanelGo = new GameObject("LeftPanel");
@@ -317,7 +323,7 @@ namespace Periapsis.UnityIntegration
             leftRect.anchorMax = new Vector2(0f, 1f);
             leftRect.pivot = new Vector2(0f, 0f);
             leftRect.anchoredPosition = new Vector2(0f, 0f);
-            leftRect.sizeDelta = new Vector2(80f, 150f);
+            leftRect.sizeDelta = new Vector2(120f, 225f);
 
             // Fuel bar
             var fuelBarGo = new GameObject("FuelBar");
@@ -333,7 +339,7 @@ namespace Periapsis.UnityIntegration
 
             // Fuel bar background
             var fuelBg = fuelBarGo.AddComponent<Image>();
-            fuelBg.color = new Color(0.2f, 0.2f, 0.2f);
+            fuelBg.color = UiTheme.BarTrack;
 
             // Fuel bar fill
             var fuelFillGo = new GameObject("Fill");
@@ -344,7 +350,7 @@ namespace Periapsis.UnityIntegration
             fuelFillRect.offsetMin = Vector2.zero;
             fuelFillRect.offsetMax = Vector2.zero;
             _fuelBarImage = fuelFillGo.AddComponent<Image>();
-            _fuelBarImage.color = new Color(0.2f, 0.8f, 0.2f);
+            _fuelBarImage.color = UiTheme.Good;
 
             // Percentage just right of the bar.
             var fuelLabelGo = new GameObject("Percent");
@@ -353,12 +359,12 @@ namespace Periapsis.UnityIntegration
             fuelLabelRect.anchorMin = new Vector2(1f, 0.5f);
             fuelLabelRect.anchorMax = new Vector2(1f, 0.5f);
             fuelLabelRect.pivot = new Vector2(0f, 0.5f);
-            fuelLabelRect.anchoredPosition = new Vector2(4f, 0f);
-            fuelLabelRect.sizeDelta = new Vector2(60f, 14f);
+            fuelLabelRect.anchoredPosition = new Vector2(6f, 0f);
+            fuelLabelRect.sizeDelta = new Vector2(90f, 21f);
             _fuelBarLabel = fuelLabelGo.AddComponent<TextMeshProUGUI>();
             _fuelBarLabel.font = TMP_Settings.defaultFontAsset;
-            _fuelBarLabel.fontSize = 11;
-            _fuelBarLabel.color = Color.white;
+            _fuelBarLabel.fontSize = UiTheme.FontSmall;
+            _fuelBarLabel.color = UiTheme.Text;
             _fuelBarLabel.alignment = TextAlignmentOptions.MidlineLeft;
             _fuelBarLabel.raycastTarget = false;
 
@@ -373,46 +379,48 @@ namespace Periapsis.UnityIntegration
             rightRect.anchorMax = new Vector2(1f, 1f);
             rightRect.pivot = new Vector2(1f, 0f);
             rightRect.anchoredPosition = new Vector2(0f, 0f);
-            rightRect.sizeDelta = new Vector2(400f, 150f);
+            rightRect.sizeDelta = new Vector2(600f, 225f);
 
             // Create text labels on the right panel
-            _altitudeText = CreateTextLabel(rightPanelGo.transform, "AltitudeLabel", "", 12f,
-                new Vector2(1f, 1f), new Vector2(-10f, -10f), Color.white);
+            _altitudeText = CreateTextLabel(rightPanelGo.transform, "AltitudeLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 1f), new Vector2(-15f, -15f), UiTheme.Text);
 
-            _speedText = CreateTextLabel(rightPanelGo.transform, "SpeedLabel", "", 12f,
-                new Vector2(1f, 1f), new Vector2(-10f, -30f), Color.white);
+            _speedText = CreateTextLabel(rightPanelGo.transform, "SpeedLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 1f), new Vector2(-15f, -45f), UiTheme.Text);
 
-            _apoapsisText = CreateTextLabel(rightPanelGo.transform, "ApoapsisLabel", "", 12f,
-                new Vector2(1f, 1f), new Vector2(-10f, -50f), Color.white);
+            _apoapsisText = CreateTextLabel(rightPanelGo.transform, "ApoapsisLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 1f), new Vector2(-15f, -75f), UiTheme.Text);
 
-            _throttleText = CreateTextLabel(rightPanelGo.transform, "ThrottleLabel", "", 12f,
-                new Vector2(1f, 1f), new Vector2(-10f, -70f), Color.white);
+            _throttleText = CreateTextLabel(rightPanelGo.transform, "ThrottleLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 1f), new Vector2(-15f, -105f), UiTheme.Text);
 
-            _twrText = CreateTextLabel(rightPanelGo.transform, "TWRLabel", "", 12f,
-                new Vector2(1f, 1f), new Vector2(-10f, -90f), Color.white);
+            _twrText = CreateTextLabel(rightPanelGo.transform, "TWRLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 1f), new Vector2(-15f, -135f), UiTheme.Text);
 
-            _attitudeText = CreateTextLabel(rightPanelGo.transform, "AttitudeLabel", "", 12f,
-                new Vector2(1f, 0f), new Vector2(-10f, 10f), Color.white);
+            _attitudeText = CreateTextLabel(rightPanelGo.transform, "AttitudeLabel", "", UiTheme.FontBody,
+                new Vector2(1f, 0f), new Vector2(-15f, 15f), UiTheme.Text);
 
             // Bottom right: lamps and indicators
-            _rcsText = CreateTextLabel(rightPanelGo.transform, "RCSLabel", "", 11f,
-                new Vector2(1f, 0f), new Vector2(-10f, 30f), Color.white);
+            _rcsText = CreateTextLabel(rightPanelGo.transform, "RCSLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 0f), new Vector2(-15f, 45f), UiTheme.Text);
 
-            _assistText = CreateTextLabel(rightPanelGo.transform, "AssistLabel", "", 11f,
-                new Vector2(1f, 0f), new Vector2(-10f, 45f), Color.white);
+            _assistText = CreateTextLabel(rightPanelGo.transform, "AssistLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 0f), new Vector2(-15f, 67.5f), UiTheme.Text);
 
-            _viewModeText = CreateTextLabel(rightPanelGo.transform, "ViewModeLabel", "", 11f,
-                new Vector2(1f, 0f), new Vector2(-10f, 60f), Color.white);
+            _viewModeText = CreateTextLabel(rightPanelGo.transform, "ViewModeLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 0f), new Vector2(-15f, 90f), UiTheme.Text);
 
-            _warpText = CreateTextLabel(rightPanelGo.transform, "WarpLabel", "", 11f,
-                new Vector2(1f, 0f), new Vector2(-10f, 75f), Color.white);
+            _warpText = CreateTextLabel(rightPanelGo.transform, "WarpLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 0f), new Vector2(-15f, 112.5f), UiTheme.Text);
 
-            _dockingText = CreateTextLabel(rightPanelGo.transform, "DockingLabel", "", 11f,
-                new Vector2(1f, 1f), new Vector2(-10f, -110f), Color.white);
+            _dockingText = CreateTextLabel(rightPanelGo.transform, "DockingLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 1f), new Vector2(-15f, -165f), UiTheme.Text);
 
-            AddDockingButton(rightPanelGo.transform, "orbit pair", new Vector2(-330f, 10f), OrbitPairClicked);
-            AddDockingButton(rightPanelGo.transform, "place target", new Vector2(-220f, 10f), PlaceTargetClicked);
-            AddDockingButton(rightPanelGo.transform, "dock", new Vector2(-110f, 10f), DockClicked);
+            // One row above the attitude readout, which runs along the panel's bottom edge.
+            const float DockButtonsY = 60f;
+            AddDockingButton(rightPanelGo.transform, "orbit pair", new Vector2(-495f, DockButtonsY), OrbitPairClicked);
+            AddDockingButton(rightPanelGo.transform, "place target", new Vector2(-330f, DockButtonsY), PlaceTargetClicked);
+            AddDockingButton(rightPanelGo.transform, "dock", new Vector2(-165f, DockButtonsY), DockClicked);
 
             // Manoeuvre node panel (Block 4): right side of screen, above the instrument panel
 
@@ -429,8 +437,8 @@ namespace Periapsis.UnityIntegration
             _stageEnginesPanel.anchorMin = new Vector2(0f, 0f);
             _stageEnginesPanel.anchorMax = new Vector2(0f, 0f);
             _stageEnginesPanel.pivot = new Vector2(0f, 0f);
-            _stageEnginesPanel.anchoredPosition = new Vector2(10f, 180f);
-            _stageEnginesPanel.sizeDelta = new Vector2(220f, 0f);
+            _stageEnginesPanel.anchoredPosition = new Vector2(15f, 270f);
+            _stageEnginesPanel.sizeDelta = new Vector2(330f, 0f);
             _fuelBarRect.SetParent(_stageEnginesPanel, false);
 
             // Craft total Δv label above the stage rows (plan 061 §C)
@@ -441,11 +449,11 @@ namespace Periapsis.UnityIntegration
             totalDvRect.anchorMax = new Vector2(1f, 1f);
             totalDvRect.pivot = new Vector2(0f, 1f);
             totalDvRect.anchoredPosition = new Vector2(0f, 0f);
-            totalDvRect.sizeDelta = new Vector2(0f, 14f);
+            totalDvRect.sizeDelta = new Vector2(0f, 21f);
             _stageTotalDvLabel = totalDvGo.AddComponent<TextMeshProUGUI>();
             _stageTotalDvLabel.font = TMP_Settings.defaultFontAsset;
-            _stageTotalDvLabel.fontSize = 10;
-            _stageTotalDvLabel.color = new Color(0.7f, 0.85f, 1f);
+            _stageTotalDvLabel.fontSize = UiTheme.FontSmall;
+            _stageTotalDvLabel.color = UiTheme.Accent;
             _stageTotalDvLabel.alignment = TextAlignmentOptions.MidlineLeft;
             _stageTotalDvLabel.raycastTarget = false;
             _stageTotalDvLabel.text = "";
@@ -517,8 +525,8 @@ namespace Periapsis.UnityIntegration
 
             var groups = rows[target].IconGroups;
             var tileCount = groups == null ? 0 : groups.Count;
-            var x = tileCount * (StageTileBuilder.TileSize + StageTileBuilder.TileSpacing) + 4f;
-            var y = target * StageTileBuilder.RowHeight + (StageTileBuilder.RowHeight - 2f) / 2f;
+            var x = tileCount * (StageTileBuilder.TileSize + StageTileBuilder.TileSpacing) + 6f;
+            var y = target * StageTileBuilder.RowHeight + (StageTileBuilder.RowHeight - 3f) / 2f;
             _fuelBarRect.anchoredPosition = new Vector2(x, y);
 
             // The bar describes the row it sits beside: that stage's feed-section fuel.
@@ -550,7 +558,7 @@ namespace Periapsis.UnityIntegration
                     Destroy(child.gameObject);
             }
             _stageTileBuilders.Clear();
-            _stageEnginesPanel.sizeDelta = new Vector2(220f, count * StageTileBuilder.RowHeight);
+            _stageEnginesPanel.sizeDelta = new Vector2(330f, count * StageTileBuilder.RowHeight);
 
             for (int i = 0; i < count; i++)
             {
@@ -561,7 +569,7 @@ namespace Periapsis.UnityIntegration
                 rowRect.anchorMax = Vector2.zero;
                 rowRect.pivot = Vector2.zero;
                 rowRect.anchoredPosition = new Vector2(0f, i * StageTileBuilder.RowHeight);
-                rowRect.sizeDelta = new Vector2(220f, StageTileBuilder.RowHeight - 2f);
+                rowRect.sizeDelta = new Vector2(330f, StageTileBuilder.RowHeight - 3f);
                 _stageTileBuilders.Add(new StageTileBuilder(rowRect));
             }
         }
@@ -575,16 +583,22 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = new Vector2(1f, 0f);
             rect.pivot = new Vector2(1f, 0f);
             rect.anchoredPosition = anchoredPos;
-            rect.sizeDelta = new Vector2(100f, 22f);
+            rect.sizeDelta = new Vector2(150f, 33f);
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.2f, 0.2f, 0.2f, 0.9f);
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var colors = button.colors;
+            colors.normalColor = UiTheme.ButtonIdle;
+            colors.highlightedColor = UiTheme.ButtonHover;
+            colors.pressedColor = UiTheme.ButtonPressed;
+            button.colors = colors;
             button.onClick.AddListener(onClick);
 
-            var text = CreateTextLabel(go.transform, "Label", label, 11f,
-                new Vector2(0.5f, 0.5f), Vector2.zero, Color.white);
+            var text = CreateTextLabel(go.transform, "Label", label, UiTheme.FontSmall,
+                new Vector2(0.5f, 0.5f), Vector2.zero, UiTheme.Text);
             var textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
@@ -615,7 +629,7 @@ namespace Periapsis.UnityIntegration
         private void BuildStabilityHoldPanel(Transform parent)
         {
             // Placement calculation (plan 023b, Block 4, Selector panel):
-            // - Reference resolution: 1280x720 (CanvasScaler.referenceResolution)
+            // - Reference resolution: 1920x1080 (CanvasScaler.referenceResolution)
             // - Navball viewportRect: (x=0.30, width=0.40), so navball spans 30%-70% of screen
             // - Navball left edge: 0.30 × 1280 = 384px screen, 384-140=244px within mainPanel
             // - Main panel left: (1280-1000)/2 = 140px
@@ -624,10 +638,10 @@ namespace Periapsis.UnityIntegration
             // - Clearance to navball: 244-200 = 44px at reference resolution
             // Both edges are aspect-dependent through mainPanel positioning and screen size.
 
-            const float PanelLeftPx = 80f;  // Starts after the 80px left panel
-            const float PanelWidthPx = 120f;  // Width of the column
-            const float ButtonHeightPx = 18f;
-            const float ButtonSpacingPx = 2f;
+            const float PanelLeftPx = 120f;  // Starts after the 120px left panel
+            const float PanelWidthPx = 180f;  // Width of the column
+            const float ButtonHeightPx = 27f;
+            const float ButtonSpacingPx = 3f;
 
             _stabilityHoldPanel = new GameObject("StabilityHoldPanel");
             _stabilityHoldPanel.transform.SetParent(parent, false);
@@ -636,12 +650,12 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 0f);
             panelRect.anchoredPosition = new Vector2(PanelLeftPx, 0f);
-            panelRect.sizeDelta = new Vector2(PanelWidthPx, 150f);
+            panelRect.sizeDelta = new Vector2(PanelWidthPx, 225f);
 
             // Shared hover label, above the column: one line naming whichever button the pointer is
             // over. The buttons show only glyphs now, so this is where the words live.
-            _holdModeHoverLabel = CreateTextLabel(_stabilityHoldPanel.transform, "HoverLabel", "", 11f,
-                new Vector2(0f, 1f), new Vector2(0f, 16f), new Color(0.85f, 0.9f, 1f));
+            _holdModeHoverLabel = CreateTextLabel(_stabilityHoldPanel.transform, "HoverLabel", "", UiTheme.FontSmall,
+                new Vector2(0f, 1f), new Vector2(0f, 24f), UiTheme.Accent);
             _holdModeHoverLabel.raycastTarget = false;
 
             // Kept OUT of the vertical layout: the panel's VerticalLayoutGroup manages every child,
@@ -650,7 +664,7 @@ namespace Periapsis.UnityIntegration
             hoverLayout.ignoreLayout = true;
 
             var layout = _stabilityHoldPanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(2, 2, 2, 2);
+            layout.padding = new RectOffset(3, 3, 3, 3);
             layout.spacing = ButtonSpacingPx;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
@@ -699,7 +713,7 @@ namespace Periapsis.UnityIntegration
             go.transform.SetParent(parent, false);
 
             var img = go.AddComponent<Image>();
-            img.color = IdleTint;
+            img.color = UiTheme.StabilityHoldIdle;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
@@ -722,7 +736,7 @@ namespace Periapsis.UnityIntegration
                 iconRect.anchorMax = new Vector2(0.5f, 0.5f);
                 iconRect.pivot = new Vector2(0.5f, 0.5f);
                 iconRect.anchoredPosition = Vector2.zero;
-                iconRect.sizeDelta = new Vector2(height - 6f, height - 6f);
+                iconRect.sizeDelta = new Vector2(height - 9f, height - 9f);
 
                 var icon = iconGo.AddComponent<RawImage>();
                 icon.texture = NavballSymbols.Get(symbol.Value);
@@ -731,7 +745,7 @@ namespace Periapsis.UnityIntegration
             }
             else
             {
-                var text = CreateTextLabel(go.transform, "Text", label, 10f,
+                var text = CreateTextLabel(go.transform, "Text", label, UiTheme.FontSmall,
                     new Vector2(0.5f, 0.5f), Vector2.zero, Color.white);
                 var textRect = text.GetComponent<RectTransform>();
                 textRect.anchorMin = Vector2.zero;
@@ -812,21 +826,19 @@ namespace Periapsis.UnityIntegration
                 // Set the tint based on button state
                 if (shouldBeGreyed)
                 {
-                    img.color = new Color(0.15f, 0.15f, 0.15f, 1f);  // Very dim grey
+                    img.color = UiTheme.TextDisabled;
                 }
                 else if (isActive)
                 {
-                    img.color = OnTint;  // Bright green for active
+                    img.color = UiTheme.AccentOn;
                 }
                 else
                 {
-                    img.color = IdleTint;  // Normal tint for inactive
+                    img.color = UiTheme.StabilityHoldIdle;
                 }
             }
         }
 
-        private static readonly Color IdleTint = new Color(0.25f, 0.25f, 0.25f, 1f);
-        private static readonly Color OnTint = new Color(0.2f, 0.5f, 0.32f, 1f);
 
         // ── Manoeuvre node panel (Block 4) ──────────────────────────────
 
@@ -842,9 +854,9 @@ namespace Periapsis.UnityIntegration
             // The navball viewport (y=0.02, h=0.56) has its visible ball centre around
             // 250px from screen bottom — the bar track (36→194px above panel bottom)
             // spans the lower two-thirds of the ball, which reads as "beside" it.
-            const float BarWidthPx = 18f;
-            const float BarHeightPx = 160f;
-            const float BarLeftPx = 220f;  // 24px gap to navball left edge
+            const float BarWidthPx = 27f;
+            const float BarHeightPx = 240f;
+            const float BarLeftPx = 330f;  // 36px gap to navball left edge
 
             _burnBarPanel = new GameObject("BurnBar");
             _burnBarPanel.transform.SetParent(parent, false);
@@ -853,7 +865,7 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMax = new Vector2(0f, 0f);
             panelRect.pivot = new Vector2(0f, 0f);
             panelRect.anchoredPosition = new Vector2(BarLeftPx, 0f);
-            panelRect.sizeDelta = new Vector2(BarWidthPx + 80f, BarHeightPx + 40f);
+            panelRect.sizeDelta = new Vector2(BarWidthPx + 120f, BarHeightPx + 60f);
 
             // Vertical bar background — right side of the panel, above the text area
             var bgGo = new GameObject("Bg");
@@ -862,10 +874,11 @@ namespace Periapsis.UnityIntegration
             bgRect.anchorMin = new Vector2(1f, 0f);
             bgRect.anchorMax = new Vector2(1f, 1f);
             bgRect.pivot = new Vector2(1f, 0f);
-            bgRect.anchoredPosition = new Vector2(-2f, 5f);
-            bgRect.sizeDelta = new Vector2(BarWidthPx, -7f);
+            bgRect.anchoredPosition = new Vector2(-3f, 7.5f);
+            bgRect.sizeDelta = new Vector2(BarWidthPx, -10.5f);
             var bgImg = bgGo.AddComponent<Image>();
-            bgImg.color = new Color(0.15f, 0.15f, 0.18f);
+            bgImg.color = UiTheme.PanelBg;
+            UiKit.Surface(bgImg);
 
             // Vertical fill bar — height controlled via anchorMax.y (0 = empty, 1 = full)
             var fillGo = new GameObject("Fill");
@@ -876,7 +889,7 @@ namespace Periapsis.UnityIntegration
             fillRect.offsetMin = Vector2.zero;
             fillRect.offsetMax = Vector2.zero;
             _burnBarFill = fillGo.AddComponent<Image>();
-            _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
+            _burnBarFill.color = UiTheme.Accent;
 
             // Amber band — later stages' contribution (plan 061 §D)
             var amberGo = new GameObject("AmberFill");
@@ -887,7 +900,7 @@ namespace Periapsis.UnityIntegration
             amberRect.offsetMin = Vector2.zero;
             amberRect.offsetMax = Vector2.zero;
             _burnBarAmberFill = amberGo.AddComponent<Image>();
-            _burnBarAmberFill.color = new Color(1f, 0.6f, 0.2f); // #FF9933
+            _burnBarAmberFill.color = UiTheme.Warning;
 
             // Red band — short (node exceeds total craft Δv) (plan 061 §D)
             var redGo = new GameObject("RedFill");
@@ -898,25 +911,25 @@ namespace Periapsis.UnityIntegration
             redRect.offsetMin = Vector2.zero;
             redRect.offsetMax = Vector2.zero;
             _burnBarRedFill = redGo.AddComponent<Image>();
-            _burnBarRedFill.color = new Color(0.9f, 0.2f, 0.2f);
+            _burnBarRedFill.color = UiTheme.Danger;
 
             // Label — bottom of the panel, left of the bar
-            _burnBarLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Label", "", 10f,
-                new Color(0.85f, 0.9f, 1f));
+            _burnBarLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Label", "", UiTheme.FontSmall,
+                UiTheme.Accent);
             var labelRect = _burnBarLabel.GetComponent<RectTransform>();
             labelRect.anchorMin = new Vector2(0f, 0f);
             labelRect.anchorMax = new Vector2(0.75f, 1f);
-            labelRect.offsetMin = new Vector2(3f, 0f);
-            labelRect.offsetMax = new Vector2(0f, -2f);
+            labelRect.offsetMin = new Vector2(4.5f, 0f);
+            labelRect.offsetMax = new Vector2(0f, -3f);
             _burnBarLabel.alignment = TextAlignmentOptions.BottomLeft;
 
             // Staging-required label — above the main label at the bottom
             _burnBarStagingLabel = CreateManoeuvreLabel(_burnBarPanel.transform, "Staging", "",
-                9f, new Color(1f, 0.6f, 0.2f));
+                UiTheme.FontSmall, UiTheme.Warning);
             var stagingRect = _burnBarStagingLabel.GetComponent<RectTransform>();
             stagingRect.anchorMin = new Vector2(0f, 0f);
             stagingRect.anchorMax = new Vector2(0.75f, 1f);
-            stagingRect.offsetMin = new Vector2(3f, 14f);
+            stagingRect.offsetMin = new Vector2(4.5f, 21f);
             stagingRect.offsetMax = new Vector2(0f, 0f);
             _burnBarStagingLabel.alignment = TextAlignmentOptions.BottomLeft;
 
@@ -1017,7 +1030,7 @@ namespace Periapsis.UnityIntegration
             if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
                 && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
             {
-                _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
+                _burnBarFill.color = UiTheme.Accent;
                 // The estimate is recomputed from the node's remaining Δv, so while burning the
                 // duration is the burn time still to go: the countdown keeps running instead of
                 // disappearing when the burn starts.
@@ -1033,7 +1046,7 @@ namespace Periapsis.UnityIntegration
                 // Same blue as during the burn: the bands show the plan (active stage, later
                 // stages, shortfall) before the burn, so the active band must not be recoloured
                 // gray/green here or the bar reads as uncoloured until the engine lights.
-                _burnBarFill.color = new Color(0.3f, 0.7f, 1f);
+                _burnBarFill.color = UiTheme.Accent;
 
                 if (countdown > 0)
                     _burnBarLabel.text = $"T-{FormatDuration(countdown)}\n({FormatDuration(duration)})";
@@ -1047,14 +1060,14 @@ namespace Periapsis.UnityIntegration
 
             // Staging cue
             if (snapshot.BurnStagingRequired)
-                _burnBarLabel.text = "<size=9><color=#FF9933>> STAGE</color></size>\n" + _burnBarLabel.text;
+                _burnBarLabel.text = "<size=13.5><color=#FF9933>> STAGE</color></size>\n" + _burnBarLabel.text;
 
             // SHORT when the node exceeds total craft Δv (plan 061 §D). A line of the same
             // bottom-aligned label, like the staging cue above: the separate staging label sits at a
             // fixed offset and overprinted the countdown.
             _burnBarStagingLabel.text = "";
             if (totalDv > 0 && nodeDv > totalDv)
-                _burnBarLabel.text = $"<size=9><color=#CC3333>SHORT {nodeDv - totalDv:0} m/s</color></size>\n"
+                _burnBarLabel.text = $"<size=13.5><color=#CC3333>SHORT {nodeDv - totalDv:0} m/s</color></size>\n"
                     + _burnBarLabel.text;
         }
 
@@ -1073,7 +1086,7 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0f, fontSize + 6f);
+            rect.sizeDelta = new Vector2(0f, fontSize + 9f);
 
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
@@ -1091,16 +1104,16 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject("Btn_" + label);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(40f, 16f);
+            rect.sizeDelta = new Vector2(60f, 24f);
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.2f, 0.2f, 0.25f, 0.9f);
+            img.color = UiTheme.ButtonIdle;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
             button.onClick.AddListener(onClick);
 
-            var text = CreateManoeuvreLabel(go.transform, "Label", label, 9f, Color.white);
+            var text = CreateManoeuvreLabel(go.transform, "Label", label, UiTheme.FontSmall, UiTheme.Text);
             text.alignment = TextAlignmentOptions.Center;
             var textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
@@ -1132,16 +1145,17 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMin = new Vector2(1f, 0f);
             panelRect.anchorMax = new Vector2(1f, 0f);
             panelRect.pivot = new Vector2(1f, 0f);
-            panelRect.anchoredPosition = new Vector2(-10f, 340f);
-            panelRect.sizeDelta = new Vector2(160f, 0f); // Height driven by content
+            panelRect.anchoredPosition = new Vector2(-15f, 510f);
+            panelRect.sizeDelta = new Vector2(240f, 0f); // Height driven by content
 
             // Semi-transparent background
             var bg = _hohmannPanel.AddComponent<Image>();
-            bg.color = new Color(0.1f, 0.1f, 0.15f, 0.85f);
+            bg.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(bg);
 
             var layout = _hohmannPanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(6, 6, 4, 4);
-            layout.spacing = 2f;
+            layout.padding = new RectOffset(9, 9, 6, 6);
+            layout.spacing = 3f;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
@@ -1150,24 +1164,24 @@ namespace Periapsis.UnityIntegration
             panelCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             // Title
-            var title = CreateManoeuvreLabel(_hohmannPanel.transform, "Title", "transfer", 10f,
-                new Color(0.7f, 0.85f, 1f));
+            var title = CreateManoeuvreLabel(_hohmannPanel.transform, "Title", "transfer", UiTheme.FontSmall,
+                UiTheme.Accent);
             title.alignment = TextAlignmentOptions.Center;
 
             // Dropdown button (shows selected target, toggles list)
             var dropdownBtn = new GameObject("DropdownBtn");
             dropdownBtn.transform.SetParent(_hohmannPanel.transform, false);
             var ddRect = dropdownBtn.AddComponent<RectTransform>();
-            ddRect.sizeDelta = new Vector2(0f, 20f);
+            ddRect.sizeDelta = new Vector2(0f, 30f);
             var ddLe = dropdownBtn.AddComponent<UnityEngine.UI.LayoutElement>();
-            ddLe.preferredHeight = 20f;
-            ddLe.minHeight = 20f;
+            ddLe.preferredHeight = 30f;
+            ddLe.minHeight = 30f;
             var ddImg = dropdownBtn.AddComponent<Image>();
-            ddImg.color = new Color(0.25f, 0.25f, 0.3f, 0.9f);
+            ddImg.color = UiTheme.ButtonIdle;
             var ddButton = dropdownBtn.AddComponent<Button>();
             ddButton.targetGraphic = ddImg;
             ddButton.onClick.AddListener(ToggleHohmannTargetList);
-            _hohmannDropdownText = CreateManoeuvreLabel(dropdownBtn.transform, "Label", "select target", 9f, Color.white);
+            _hohmannDropdownText = CreateManoeuvreLabel(dropdownBtn.transform, "Label", "select target", UiTheme.FontSmall, UiTheme.Text);
             _hohmannDropdownText.alignment = TextAlignmentOptions.Center;
             var ddTextRect = _hohmannDropdownText.GetComponent<RectTransform>();
             ddTextRect.anchorMin = Vector2.zero;
@@ -1182,7 +1196,7 @@ namespace Periapsis.UnityIntegration
             var listRect = listContainer.AddComponent<RectTransform>();
             listRect.sizeDelta = new Vector2(0f, 0f);
             var llg = listContainer.AddComponent<VerticalLayoutGroup>();
-            llg.spacing = 3f;
+            llg.spacing = 4.5f;
             llg.childForceExpandWidth = true;
             llg.childForceExpandHeight = false;
             var csf = listContainer.AddComponent<ContentSizeFitter>();
@@ -1191,24 +1205,24 @@ namespace Periapsis.UnityIntegration
             listContainer.SetActive(false); // Hidden by default
 
             // Empty list message (shown when no eligible targets)
-            _hohmannEmptyText = CreateManoeuvreLabel(_hohmannPanel.transform, "EmptyText", "", 9f,
-                new Color(0.6f, 0.6f, 0.6f));
+            _hohmannEmptyText = CreateManoeuvreLabel(_hohmannPanel.transform, "EmptyText", "", UiTheme.FontSmall,
+                UiTheme.TextDim);
             _hohmannEmptyText.alignment = TextAlignmentOptions.Center;
 
             // Plan transfer button
             var planBtn = new GameObject("PlanTransferBtn");
             planBtn.transform.SetParent(_hohmannPanel.transform, false);
             var planRect = planBtn.AddComponent<RectTransform>();
-            planRect.sizeDelta = new Vector2(0f, 20f);
+            planRect.sizeDelta = new Vector2(0f, 30f);
             var planLe = planBtn.AddComponent<UnityEngine.UI.LayoutElement>();
-            planLe.preferredHeight = 20f;
-            planLe.minHeight = 20f;
+            planLe.preferredHeight = 30f;
+            planLe.minHeight = 30f;
             var planImg = planBtn.AddComponent<Image>();
-            planImg.color = new Color(0.2f, 0.3f, 0.2f, 0.9f);
+            planImg.color = UiTheme.ButtonIdle;
             var planButton = planBtn.AddComponent<Button>();
             planButton.targetGraphic = planImg;
             planButton.onClick.AddListener(OnPlanTransferClicked);
-            var planText = CreateManoeuvreLabel(planBtn.transform, "Label", "plan transfer", 9f, Color.white);
+            var planText = CreateManoeuvreLabel(planBtn.transform, "Label", "plan transfer", UiTheme.FontSmall, UiTheme.Text);
             planText.alignment = TextAlignmentOptions.Center;
             var planTextRect = planText.GetComponent<RectTransform>();
             planTextRect.anchorMin = Vector2.zero;
@@ -1218,12 +1232,12 @@ namespace Periapsis.UnityIntegration
             planText.raycastTarget = false;
 
             // Result text (shows wait time, Δv after planning)
-            _hohmannResultText = CreateManoeuvreLabel(_hohmannPanel.transform, "ResultText", "", 9f, Color.white);
+            _hohmannResultText = CreateManoeuvreLabel(_hohmannPanel.transform, "ResultText", "", UiTheme.FontSmall, UiTheme.Text);
             _hohmannResultText.alignment = TextAlignmentOptions.Left;
 
             // Status message (for brief feedback like failures)
-            _hohmannStatusText = CreateManoeuvreLabel(_hohmannPanel.transform, "StatusText", "", 9f,
-                new Color(1f, 0.6f, 0.4f));
+            _hohmannStatusText = CreateManoeuvreLabel(_hohmannPanel.transform, "StatusText", "", UiTheme.FontSmall,
+                UiTheme.HohmannResultDelta);
             _hohmannStatusText.alignment = TextAlignmentOptions.Center;
 
             _hohmannPanel.SetActive(false);
@@ -1285,22 +1299,22 @@ namespace Periapsis.UnityIntegration
             var go = new GameObject("Target_" + bodyId);
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0f, 60f);
+            rect.sizeDelta = new Vector2(0f, 90f);
 
             // Force layout to respect the height
             var le = go.AddComponent<UnityEngine.UI.LayoutElement>();
-            le.preferredHeight = 20f;
-            le.minHeight = 20f;
+            le.preferredHeight = 30f;
+            le.minHeight = 30f;
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.2f, 0.2f, 0.25f, 0.9f);
+            img.color = UiTheme.ButtonIdle;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
             int capturedId = bodyId;
             button.onClick.AddListener(delegate { OnHohmannTargetSelected(capturedId); });
 
-            var text = CreateManoeuvreLabel(go.transform, "Label", label, 9f, Color.white);
+            var text = CreateManoeuvreLabel(go.transform, "Label", label, UiTheme.FontSmall, UiTheme.Text);
             text.alignment = TextAlignmentOptions.Center;
             var textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
@@ -1417,7 +1431,7 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = anchor;
             rect.pivot = anchor;
             rect.anchoredPosition = anchoredPos;
-            rect.sizeDelta = new Vector2(350f, fontSize + 8f);
+            rect.sizeDelta = new Vector2(525f, fontSize + 12f);
 
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;

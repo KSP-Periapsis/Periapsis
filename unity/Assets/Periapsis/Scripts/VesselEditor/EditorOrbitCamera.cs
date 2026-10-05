@@ -3,6 +3,7 @@ using Periapsis.Sim.Craft;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -155,7 +156,7 @@ namespace Periapsis.UnityIntegration
 
             // Scroll: Shift+scroll = vertical pan, plain scroll = zoom.
             // But not when the pointer is over a UI element (catalogue panel).
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (!UiInput.WorldClickAllowed())
                 return;
 
             var scroll = mouse.scroll.y.ReadValue();

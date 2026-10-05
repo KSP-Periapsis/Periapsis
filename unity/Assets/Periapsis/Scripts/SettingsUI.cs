@@ -3,6 +3,7 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.InputSystem;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -49,36 +50,27 @@ namespace Periapsis.UnityIntegration
 
         void Update()
         {
-            if (Keyboard.current != null && Keyboard.current[InputBindings.Ui.TogglePause].wasPressedThisFrame)
+            // Manoeuvre node / Δv drag cancel owns Escape for the frame it fires.
+            if (ManoeuvreNodeInteraction.IsAnyDragActive)
             {
-                // The craft picker is modal and owns Escape while it is up. Both conditions are
-                // required: IsOpen covers the picker's Update not having run yet this frame, and
-                // EscapeConsumedFrame covers it having run and already closed itself — component
-                // Update order is undefined, so either one alone leaves a race that opens settings
-                // on top of the picker.
-                if (CraftPickerUI.IsOpen || CraftPickerUI.EscapeConsumedFrame == Time.frameCount)
-                    return;
-
-                // The settings pane's remap flow uses Escape to cancel a rebind, so it owns the key
-                // while listening and for the frame in which it swallowed the press. This is the
-                // same undefined-Update-order race as the picker above, needing the same two
-                // conditions: IsListeningForBinding covers the pane's Update not having run yet
-                // this frame, EscapeConsumedFrame covers it having run and already cancelled.
-                if (SettingsPaneUI.IsListeningForBinding
-                    || SettingsPaneUI.EscapeConsumedFrame == Time.frameCount)
-                    return;
-
-                // Manoeuvre node / Δv drag cancel owns Escape for the frame it fires.
-                // Two conditions, same race coverage as the craft picker above:
-                // IsAnyDragActive covers ManoeuvreNodeInteraction.Update() not having
-                // run yet this frame; EscapeConsumedFrame covers it having run and
-                // already cancelled the drag.
-                if (ManoeuvreNodeInteraction.IsAnyDragActive
-                    || ManoeuvreNodeInteraction.EscapeConsumedFrame == Time.frameCount)
-                    return;
-
-                Toggle();
+                if (UiInput.EscapePressedThisFrame)
+                {
+                    UiInput.ConsumeEscape();
+                    ManoeuvreNodeInteraction.ConsumeEscape();
+                }
+                return;
             }
+
+            // The settings pane's remap flow uses Escape to cancel a rebind.
+            if (SettingsPaneUI.IsListeningForBinding)
+            {
+                if (UiInput.EscapePressedThisFrame)
+                    UiInput.ConsumeEscape();
+                return;
+            }
+
+            if (UiInput.EscapePressedThisFrame)
+                Toggle();
         }
 
         public void Toggle()
@@ -97,79 +89,54 @@ namespace Periapsis.UnityIntegration
             IsPaused = false;
         }
 
+        /// <summary>Pause-menu width in canvas units. [H] our choice.</summary>
+        public const float MenuWidth = 360f;
+
+        /// <summary>Quit-confirm dialog width in canvas units. [H] our choice.</summary>
+        public const float QuitConfirmWidth = 480f;
+
         private void BuildUI()
         {
-            // Canvas
-            var canvasGo = new GameObject("SettingsCanvas");
-            var canvas = canvasGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
-            canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
-            canvasGo.AddComponent<GraphicRaycaster>();
-
-            // Panel (centered) — compact, only pause-menu controls
-            _panel = CreatePanel(canvasGo.transform, "SettingsPanel", new Vector2(320, 0));
-            var layout = _panel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 12, 12);
-            layout.spacing = 6;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            // Let the panel shrink-wrap its content height
-            var fitter = _panel.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            // Title
-            CreateText(layout.transform, "Title", "Menu", 20, FontStyles.Bold);
+            var canvasGo = UiKit.Canvas("SettingsCanvas", UiLayers.PauseMenu);
+            _panel = UiKit.Dialog(canvasGo.transform, "SettingsPanel", "Menu", MenuWidth, out var content);
+            // Part-window style: flat rows, tight column.
+            var column = content.GetComponent<VerticalLayoutGroup>();
+            column.spacing = 2f;
+            column.padding = new RectOffset((int)UiTheme.Pad, (int)UiTheme.Pad, (int)UiTheme.Pad, (int)UiTheme.Pad);
 
             // Flight exits (plan 022d, revised): return keeps the vessels; revert ends them.
-            _returnHubButton = CreateButton(layout.transform, "ReturnHubButton", "Return to Space Center");
+            _returnHubButton = UiKit.MenuItem(content, "ReturnHubButton", "Return to Space Center");
             _returnHubButton.onClick.AddListener(OnReturnToSpaceCenter);
-            _returnEditorButton = CreateButton(layout.transform, "ReturnEditorButton", "Revert to VAB");
+            _returnEditorButton = UiKit.MenuItem(content, "ReturnEditorButton", "Revert to VAB");
             _returnEditorButton.onClick.AddListener(OnReturnToAssemblyBuilding);
-            _revertPadButton = CreateButton(layout.transform, "RevertPadButton", "Revert to pad");
+            _revertPadButton = UiKit.MenuItem(content, "RevertPadButton", "Revert to pad");
             _revertPadButton.onClick.AddListener(OnRevertToPad);
 
-            // Save game
-            _saveGameButton = CreateButton(layout.transform, "SaveGameButton", "Save Game");
+            _saveGameButton = UiKit.MenuItem(content, "SaveGameButton", "Save Game");
             _saveGameButton.onClick.AddListener(OnSaveGame);
 
             // Debug section (plan 056): developer fixtures moved off F-keys into the Esc menu.
-            _debugGroup = new GameObject("DebugGroup");
-            _debugGroup.transform.SetParent(layout.transform, false);
-            var debugLayout = _debugGroup.AddComponent<VerticalLayoutGroup>();
-            debugLayout.padding = new RectOffset(0, 0, 4, 4);
-            debugLayout.spacing = 4;
-            debugLayout.childForceExpandWidth = true;
-            debugLayout.childForceExpandHeight = false;
-
-            CreateText(debugLayout.transform, "DebugLabel", "Debug", 14, FontStyles.Bold);
-            _spawnDockingPairButton = CreateButton(debugLayout.transform, "SpawnDockingPairButton", "Spawn docking pair");
+            var debug = UiKit.Column(content, "DebugGroup", 0f, 2f);
+            _debugGroup = debug.gameObject;
+            UiKit.Divider(debug);
+            var debugLabel = UiKit.Label(debug, "DebugLabel", "Debug", UiTheme.FontSmall, UiTheme.TextDim,
+                TextAlignmentOptions.MidlineLeft);
+            debugLabel.margin = new Vector4(UiTheme.Pad2, UiTheme.Pad / 2f, UiTheme.Pad2, 0f);
+            _spawnDockingPairButton = UiKit.MenuItem(debug, "SpawnDockingPairButton", "Spawn docking pair");
             _spawnDockingPairButton.onClick.AddListener(OnSpawnDockingPair);
-            _toggleComMarkersButton = CreateButton(debugLayout.transform, "ToggleComMarkersButton", "Toggle CoM markers");
+            _toggleComMarkersButton = UiKit.MenuItem(debug, "ToggleComMarkersButton", "Toggle CoM markers");
             _toggleComMarkersButton.onClick.AddListener(OnToggleComMarkers);
 
-            // Scene exits
-            _exitToMenuButton = CreateButton(layout.transform, "ExitToMenuButton", "Exit to Main Menu");
+            UiKit.Divider(content);
+            _exitToMenuButton = UiKit.MenuItem(content, "ExitToMenuButton", "Exit to Main Menu");
             _exitToMenuButton.onClick.AddListener(OnExitToMainMenu);
-            _exitGameButton = CreateButton(layout.transform, "ExitGameButton", "Exit Game");
+            _exitGameButton = UiKit.MenuItem(content, "ExitGameButton", "Exit Game");
             _exitGameButton.onClick.AddListener(OnExitGame);
 
-            // Quit confirmation overlay (hidden initially)
+            UiKit.MenuItem(content, "CloseButton", "Close").onClick.AddListener(() => Toggle());
+
+            // Quit confirmation overlay (hidden initially), drawn after the menu so it is on top.
             BuildQuitConfirmPanel(canvasGo.transform);
-
-            // Close button row
-            var buttonRow = new GameObject("ButtonRow");
-            buttonRow.transform.SetParent(layout.transform, false);
-            var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 32);
-            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 10;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childForceExpandHeight = true;
-
-            var closeButton = CreateButton(rowLayout.transform, "CloseButton", "Close");
-            closeButton.onClick.AddListener(() => Toggle());
         }
 
         private void RefreshFromSettings()
@@ -341,125 +308,20 @@ namespace Periapsis.UnityIntegration
 
         private void BuildQuitConfirmPanel(Transform canvasTransform)
         {
-            _quitConfirmPanel = new GameObject("QuitConfirmPanel");
-            _quitConfirmPanel.transform.SetParent(canvasTransform, false);
-            var panelRect = _quitConfirmPanel.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(300, 130);
-            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
-            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            panelRect.anchoredPosition = Vector2.zero;
+            _quitConfirmPanel = UiKit.Dialog(canvasTransform, "QuitConfirmPanel", "Exit", QuitConfirmWidth,
+                out var content);
+            UiKit.Label(content, "PromptText", "Save before exiting?", UiTheme.FontBody, UiTheme.Text,
+                TextAlignmentOptions.Center);
 
-            var panelImage = _quitConfirmPanel.AddComponent<Image>();
-            panelImage.color = new Color(0.18f, 0.18f, 0.18f, 0.98f);
-
-            var panelLayout = _quitConfirmPanel.AddComponent<VerticalLayoutGroup>();
-            panelLayout.padding = new RectOffset(14, 14, 14, 14);
-            panelLayout.spacing = 8;
-            panelLayout.childForceExpandWidth = true;
-            panelLayout.childForceExpandHeight = false;
-            panelLayout.childControlWidth = true;
-            panelLayout.childControlHeight = true;
-
-            var promptText = CreateText(
-                panelLayout.transform, "PromptText", "Save before exiting?", 14, FontStyles.Normal);
-            promptText.alignment = TextAlignmentOptions.Center;
-
-            var buttonRow = new GameObject("ButtonRow");
-            buttonRow.transform.SetParent(panelLayout.transform, false);
-            var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 32);
-            var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 8;
-            rowLayout.childForceExpandWidth = true;
-            rowLayout.childForceExpandHeight = false;
-
-            var saveExitBtn = CreateButton(rowLayout.transform, "SaveExitButton", "Save & Exit");
-            saveExitBtn.onClick.AddListener(OnQuitSaveAndExit);
-
-            var dontSaveBtn = CreateButton(rowLayout.transform, "DontSaveButton", "Don't Save");
-            dontSaveBtn.onClick.AddListener(OnQuitExitWithoutSaving);
-
-            var cancelBtn = CreateButton(rowLayout.transform, "CancelButton", "Cancel");
-            cancelBtn.onClick.AddListener(OnQuitCancel);
+            var row = UiKit.ButtonRow(content);
+            UiKit.Button(row, "SaveExitButton", "Save & Exit").onClick.AddListener(OnQuitSaveAndExit);
+            var dontSave = UiKit.Button(row, "DontSaveButton", "Don't Save");
+            UiKit.Danger(dontSave);
+            dontSave.onClick.AddListener(OnQuitExitWithoutSaving);
+            UiKit.Button(row, "CancelButton", "Cancel").onClick.AddListener(OnQuitCancel);
 
             _quitConfirmPanel.SetActive(false);
         }
 
-        // UI helpers
-        private GameObject CreatePanel(Transform parent, string name, Vector2 size)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = size;
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = Vector2.zero;
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
-            img.raycastTarget = false;
-            return go;
-        }
-
-        private TextMeshProUGUI CreateText(Transform parent, string name, string content, float fontSize, FontStyles style)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0, fontSize + 10);
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.text = content;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.Center;
-            return text;
-        }
-
-        private static Sprite _defaultButtonSprite;
-
-        private static Sprite DefaultButtonSprite
-        {
-            get
-            {
-                if (_defaultButtonSprite == null)
-                {
-                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
-                    var colors = new Color[16];
-                    for (int i = 0; i < 16; i++) colors[i] = Color.white;
-                    tex.SetPixels(colors);
-                    tex.Apply();
-                    _defaultButtonSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
-                }
-                return _defaultButtonSprite;
-            }
-        }
-
-        private Button CreateButton(Transform parent, string name, string label)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var layout = go.AddComponent<LayoutElement>();
-            layout.flexibleWidth = 1;
-            layout.flexibleHeight = 1;
-            layout.minHeight = 35;
-            var img = go.AddComponent<Image>();
-            img.sprite = DefaultButtonSprite;
-            img.color = new Color(0.3f, 0.3f, 0.3f);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-
-            var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-
-            return btn;
-        }
     }
 }

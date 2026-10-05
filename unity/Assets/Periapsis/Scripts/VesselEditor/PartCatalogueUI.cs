@@ -17,6 +17,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Presentation;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -188,7 +189,7 @@ namespace Periapsis.UnityIntegration
             var canvasGo = new GameObject("CatalogueCanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
+            canvas.sortingOrder = UiLayers.EditorCatalogue;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
@@ -212,7 +213,7 @@ namespace Periapsis.UnityIntegration
             panelLayout.childForceExpandHeight = false;
 
             // Title
-            _titleText = CreateText(_panel.transform, "Title", "Parts", 22, FontStyles.Bold);
+            _titleText = CreateText(_panel.transform, "Title", "Parts", UiTheme.FontTitle, FontStyles.Bold);
             var titleLE = _titleText.gameObject.AddComponent<LayoutElement>();
             titleLE.preferredHeight = 28;
             titleLE.flexibleWidth = 1;
@@ -238,7 +239,7 @@ namespace Periapsis.UnityIntegration
             iconBarLE.preferredWidth = 40;
             iconBarLE.flexibleWidth = 0;
             var iconBarImage = iconBarGo.AddComponent<Image>();
-            iconBarImage.color = new Color(0.1f, 0.1f, 0.12f, 0.9f);
+            iconBarImage.color = UiTheme.EditorIconBarBg;
             var iconBarLayout = iconBarGo.AddComponent<VerticalLayoutGroup>();
             iconBarLayout.padding = new RectOffset(2, 2, 4, 4);
             iconBarLayout.spacing = 2;
@@ -272,7 +273,8 @@ namespace Periapsis.UnityIntegration
             scrollLE.minHeight = 100;
 
             var scrollImg = scrollGo.AddComponent<Image>();
-            scrollImg.color = new Color(0.12f, 0.12f, 0.12f, 0.9f);
+            scrollImg.color = UiTheme.PanelBg;
+            UiKit.Surface(scrollImg);
             scrollImg.raycastTarget = true;
             var mask = scrollGo.AddComponent<Mask>();
             mask.showMaskGraphic = true;
@@ -315,7 +317,7 @@ namespace Periapsis.UnityIntegration
             scrollbarLE.preferredWidth = 14;
             scrollbarLE.flexibleWidth = 0;
             var scrollbarTrack = scrollbarGo.AddComponent<Image>();
-            scrollbarTrack.color = new Color(0.22f, 0.22f, 0.26f, 0.9f);
+            scrollbarTrack.color = UiTheme.BarTrack;
 
             var handleGo = new GameObject("Handle");
             handleGo.transform.SetParent(scrollbarGo.transform, false);
@@ -324,14 +326,14 @@ namespace Periapsis.UnityIntegration
             handleRect.anchorMax = Vector2.one;
             handleRect.sizeDelta = Vector2.zero;
             var handleImage = handleGo.AddComponent<Image>();
-            handleImage.color = new Color(0.7f, 0.7f, 0.78f, 1f);
+            handleImage.color = UiTheme.TextDim;
 
             var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             scrollbar.targetGraphic = handleImage;
             scrollbar.handleRect = handleRect;
             var scrollbarColors = scrollbar.colors;
-            scrollbarColors.normalColor = new Color(0.7f, 0.7f, 0.78f, 1f);
+            scrollbarColors.normalColor = UiTheme.TextDim;
             scrollbarColors.highlightedColor = new Color(0.82f, 0.82f, 0.9f, 1f);
             scrollbarColors.pressedColor = new Color(0.9f, 0.9f, 1f, 1f);
             scrollbar.colors = scrollbarColors;
@@ -548,15 +550,16 @@ namespace Periapsis.UnityIntegration
             btnLE.preferredHeight = 36;
 
             var btnImage = btnGo.AddComponent<Image>();
-            btnImage.color = new Color(0.2f, 0.2f, 0.22f);
+            btnImage.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(btnImage);
             btnImage.raycastTarget = true;
 
             var button = btnGo.AddComponent<Button>();
             button.targetGraphic = btnImage;
             var colors = button.colors;
-            colors.normalColor = new Color(0.2f, 0.2f, 0.22f);
-            colors.highlightedColor = new Color(0.35f, 0.35f, 0.4f);
-            colors.pressedColor = new Color(0.4f, 0.5f, 0.6f);
+            colors.normalColor = UiTheme.ButtonIdle;
+            colors.highlightedColor = UiTheme.ButtonHover;
+            colors.pressedColor = UiTheme.ButtonPressed;
             button.colors = colors;
 
             _categoryButtons[categoryName] = button;
@@ -591,7 +594,7 @@ namespace Periapsis.UnityIntegration
                 var label = labelGo.AddComponent<TextMeshProUGUI>();
                 label.text = categoryName.Length > 3 ? categoryName.Substring(0, 3) : categoryName;
                 label.font = TMP_Settings.defaultFontAsset;
-                label.fontSize = 10;
+                label.fontSize = UiTheme.FontTiny;
                 label.color = Color.white;
                 label.alignment = TextAlignmentOptions.Center;
                 label.raycastTarget = false;
@@ -604,7 +607,6 @@ namespace Periapsis.UnityIntegration
         /// Map a catalogue category name to the lowercase glyph key used by StageIconAtlas.
         /// </summary>
         // Tint for an inactive category glyph: dimmed, but still readable on the dark icon bar.
-        private static readonly Color InactiveGlyphTint = new Color(0.6f, 0.62f, 0.68f, 1f);
 
         /// <summary>
         /// The unselected glyph artwork is dark, drawn for a light button, so it vanishes on the
@@ -616,7 +618,7 @@ namespace Periapsis.UnityIntegration
             var bright = StageIconAtlas.CategoryGlyph(glyphKey, true);
             var hasBright = bright != null && bright != StageIconAtlas.CategoryGlyph(glyphKey, false);
             img.sprite = bright;
-            img.color = active || !hasBright ? Color.white : InactiveGlyphTint;
+            img.color = active || !hasBright ? Color.white : UiTheme.TextDim;
         }
 
         private static string CategoryNameToGlyphKey(string categoryName)
@@ -660,8 +662,8 @@ namespace Periapsis.UnityIntegration
             {
                 var isActive = kv.Key == categoryName;
                 kv.Value.color = isActive
-                    ? new Color(0.3f, 0.45f, 0.6f)
-                    : new Color(0.2f, 0.2f, 0.22f);
+                    ? UiTheme.Accent
+                    : UiTheme.ButtonIdle;
 
                 var iconImg = kv.Value.transform.Find("Icon");
                 if (iconImg != null)
@@ -807,7 +809,8 @@ namespace Periapsis.UnityIntegration
             rowLE.flexibleWidth = 1;
 
             var rowImage = rowGo.AddComponent<Image>();
-            rowImage.color = new Color(0.18f, 0.18f, 0.22f);
+            rowImage.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(rowImage);
             rowImage.raycastTarget = true;
 
             var rowButton = rowGo.AddComponent<Button>();
@@ -816,8 +819,8 @@ namespace Periapsis.UnityIntegration
             // Hover highlight — a distinct blue tint rather than a barely-visible brightness
             // bump, and a snappier fade so it reads as responsive.
             var colors = rowButton.colors;
-            colors.normalColor = new Color(0.18f, 0.18f, 0.22f);
-            colors.highlightedColor = new Color(0.5f, 0.65f, 0.85f);
+            colors.normalColor = UiTheme.ButtonIdle;
+            colors.highlightedColor = UiTheme.Accent;
             colors.pressedColor = new Color(0.3f, 0.6f, 0.9f);
             colors.fadeDuration = 0.08f;
             rowButton.colors = colors;
@@ -839,7 +842,7 @@ namespace Periapsis.UnityIntegration
             iconLE.preferredHeight = PartPreviewSize;
             iconLE.preferredWidth = PartPreviewSize;
             var iconPlaceholder = iconGo.AddComponent<Image>();
-            iconPlaceholder.color = new Color(0.1f, 0.1f, 0.12f);
+            iconPlaceholder.color = UiTheme.EditorIconBarBg;
             iconPlaceholder.raycastTarget = false;
 
             _iconSlots[part.Name] = iconGo.transform;
@@ -858,8 +861,8 @@ namespace Periapsis.UnityIntegration
                 var tmpText = textGo.AddComponent<TextMeshProUGUI>();
                 tmpText.text = displayName;
                 tmpText.font = TMP_Settings.defaultFontAsset;
-                tmpText.fontSize = 16;
-                tmpText.color = Color.white;
+                tmpText.fontSize = UiTheme.FontSmall;
+                tmpText.color = UiTheme.Text;
                 tmpText.alignment = TextAlignmentOptions.Top;
                 tmpText.textWrappingMode = TextWrappingModes.Normal;
                 tmpText.overflowMode = TextOverflowModes.Truncate;
@@ -870,7 +873,7 @@ namespace Periapsis.UnityIntegration
                 var txt = textGo.AddComponent<Text>();
                 txt.text = displayName;
                 txt.fontSize = 14;
-                txt.color = Color.white;
+                txt.color = UiTheme.Text;
                 txt.alignment = TextAnchor.UpperCenter;
                 txt.horizontalOverflow = HorizontalWrapMode.Wrap;
                 txt.verticalOverflow = VerticalWrapMode.Truncate;
@@ -944,7 +947,7 @@ namespace Periapsis.UnityIntegration
             else
             {
                 var fallback = iconTrans.gameObject.AddComponent<Image>();
-                fallback.color = new Color(0.16f, 0.08f, 0.16f);
+                fallback.color = UiTheme.EditorIconBarBg;
                 fallback.raycastTarget = false;
                 Debug.LogWarning($"[Periapsis] PartCatalogueUI: Preview FAILED for '{partName}'.");
             }
@@ -985,7 +988,8 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.anchoredPosition = Vector2.zero;
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
+            img.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(img);
             img.raycastTarget = false;
             return go;
         }
@@ -1001,7 +1005,7 @@ namespace Periapsis.UnityIntegration
             text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
-            text.color = Color.white;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             return text;
         }

@@ -8,6 +8,7 @@ using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Vessel;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -18,15 +19,8 @@ namespace Periapsis.UnityIntegration
     [RequireComponent(typeof(DemoFreePlayHost))]
     public class ManoeuvreNodeInteraction : MonoBehaviour
     {
-        /// <summary>
-        /// Frame in which Escape was consumed by a manoeuvre drag cancel.
-        /// <see cref="SettingsUI"/> checks this so cancelling a drag does not also
-        /// open the pause menu (same pattern as <c>CraftPickerUI.EscapeConsumedFrame</c>).
-        /// </summary>
-        public static int EscapeConsumedFrame { get; private set; } = -1;
-
-        /// <summary>Mark Escape as consumed this frame so <see cref="SettingsUI"/> skips the pause menu.</summary>
-        public static void ConsumeEscape() => EscapeConsumedFrame = Time.frameCount;
+        /// <summary>Mark Escape as consumed this frame so the pause menu skips toggling.</summary>
+        public static void ConsumeEscape() => UiInput.ConsumeEscape();
 
         /// <summary>
         /// True while any manoeuvre drag (retime or Δv handle) is in progress.
@@ -48,10 +42,10 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public bool IsDragging => _isDragging;
 
-        private const float RightClickSlopPixels = 5f;
+        private const float RightClickSlopPixels = 7.5f;
 
         /// <summary>Screen-space radius within which the cursor counts as "on" a trajectory.</summary>
-        private const float HoverPixelThreshold = 20f;
+        private const float HoverPixelThreshold = 30f;
         private bool _leftPressArmed;
         private bool _leftDragged;
         private Vector2 _leftPressScreenPos;
@@ -88,7 +82,7 @@ namespace Periapsis.UnityIntegration
             // A pointer over UI belongs to the UI. Without this, clicking Delete in the
             // context menu also ran the world click path — which closed the menu and placed a
             // node — and the button's own onClick never got the chance to fire.
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (!UiInput.WorldClickAllowed())
             {
                 SetHoverGhostActive(false);
                 return;
@@ -202,7 +196,7 @@ namespace Periapsis.UnityIntegration
                 if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && _isDragging)
                 {
                     CancelRetimeDrag();
-                    EscapeConsumedFrame = Time.frameCount;
+                    UiInput.ConsumeEscape();
                 }
             }
 
@@ -357,10 +351,10 @@ namespace Periapsis.UnityIntegration
             rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             rectTransform.pivot = new Vector2(0f, 1f);
-            rectTransform.sizeDelta = new Vector2(110f, 48f);
+            rectTransform.sizeDelta = new Vector2(165f, 72f);
 
             // Anchor the menu to the NODE, not the raw cursor pixel. The HUD canvas is
-            // ScaleWithScreenSize at 1280x720, so screen pixels are NOT canvas units —
+            // ScaleWithScreenSize at 1920x1080, so screen pixels are NOT canvas units —
             // assigning the mouse position straight to anchoredPosition (what this did
             // before) puts the menu somewhere else entirely on any non-720p window.
             var screenPos = _unityCamera.WorldToScreenPoint(nodeWorldPos);
@@ -371,19 +365,20 @@ namespace Periapsis.UnityIntegration
                 && RectTransformUtility.ScreenPointToLocalPointInRectangle(
                     canvasRect, screenPos, cam, out localPoint))
             {
-                rectTransform.anchoredPosition = localPoint + new Vector2(8f, -8f);
+                rectTransform.anchoredPosition = localPoint + new Vector2(12f, -12f);
             }
 
             var bg = _contextMenuGo.AddComponent<Image>();
-            bg.color = new Color(0.1f, 0.1f, 0.15f, 0.95f);
+            bg.color = UiTheme.PanelBgStrong;
+            UiKit.Surface(bg);
 
             // childControlWidth/Height must be ON for the group to actually size its children.
             // With them off (the default on a bare AddComponent) the buttons keep their own
             // zero-ish rect and stack on top of each other, which is why they overlapped and
             // did not read as buttons.
             var layout = _contextMenuGo.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(4, 4, 4, 4);
-            layout.spacing = 3f;
+            layout.padding = new RectOffset(6, 6, 6, 6);
+            layout.spacing = 4.5f;
             layout.childAlignment = TextAnchor.UpperCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -429,20 +424,21 @@ namespace Periapsis.UnityIntegration
 
             // A LayoutElement is what gives the layout group a height to work with.
             var le = go.AddComponent<LayoutElement>();
-            le.minHeight = 20f;
-            le.preferredHeight = 20f;
+            le.minHeight = 30f;
+            le.preferredHeight = 30f;
 
             var img = go.AddComponent<Image>();
-            img.color = new Color(0.22f, 0.24f, 0.30f, 0.98f);
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             img.raycastTarget = true;
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
             button.transition = Selectable.Transition.ColorTint;
             var colours = button.colors;
-            colours.normalColor = Color.white;
-            colours.highlightedColor = new Color(1.5f, 1.5f, 1.6f, 1f);
-            colours.pressedColor = new Color(0.7f, 0.7f, 0.8f, 1f);
+            colours.normalColor = UiTheme.ButtonIdle;
+            colours.highlightedColor = UiTheme.ButtonHover;
+            colours.pressedColor = UiTheme.ButtonPressed;
             button.colors = colours;
             button.onClick.AddListener(onClick);
             button.onClick.AddListener(CloseContextMenu);
@@ -455,8 +451,8 @@ namespace Periapsis.UnityIntegration
             var text = textGo.AddComponent<TextMeshProUGUI>();
             text.text = label;
             text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 12f;
-            text.color = Color.white;
+            text.fontSize = UiTheme.FontSmall;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
 

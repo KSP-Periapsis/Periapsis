@@ -3,6 +3,7 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using Periapsis.Data.Content;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -64,65 +65,71 @@ namespace Periapsis.UnityIntegration
             canvas.renderMode = RenderMode.ScreenSpaceCamera;
             canvas.worldCamera = Camera.main;
             canvas.planeDistance = 1;
+            canvas.sortingOrder = UiLayers.Modal;
             canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
+            canvasGo.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1920, 1080);
+            canvasGo.GetComponent<CanvasScaler>().matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Root panel (centered)
-            var panel = CreatePanel(canvasGo.transform, "Panel", new Vector2(600, 400));
+            var panel = UiKit.Panel(canvasGo.transform, "Panel", Vector2.zero, strong: true);
+            var panelRect = panel.GetComponent<RectTransform>();
+            panelRect.sizeDelta = new Vector2(900, 600);
+            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRect.anchoredPosition = Vector2.zero;
             var layout = panel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(20, 20, 20, 20);
-            layout.spacing = 10;
+            layout.padding = new RectOffset((int)UiTheme.Pad3, (int)UiTheme.Pad3, (int)UiTheme.Pad3, (int)UiTheme.Pad3);
+            layout.spacing = (int)UiTheme.Pad2;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
             // Title
-            _titleText = CreateText(panel.transform, "Title", "Periapsis — Reference Install", 24, FontStyles.Bold);
+            _titleText = UiKit.Label(panel.transform, "Title", "Periapsis — Reference Install", UiTheme.FontHeading, UiTheme.Text, TextAlignmentOptions.Center);
+            _titleText.fontStyle = FontStyles.Bold;
 
             // Path label
-            _pathLabel = CreateText(panel.transform, "PathLabel", "Current: (none)", 14, FontStyles.Normal);
-            _pathLabel.color = Color.gray;
+            _pathLabel = UiKit.Label(panel.transform, "PathLabel", "Current: (none)", UiTheme.FontBody, UiTheme.TextDim, TextAlignmentOptions.Left);
 
             // Browse button
-            _browseButton = CreateButton(panel.transform, "BrowseButton", "Browse...");
+            _browseButton = UiKit.Button(panel.transform, "BrowseButton", "Browse...", UiTheme.ButtonHeight);
             _browseButton.onClick.AddListener(OnBrowse);
 
             // Path input (TMP_InputField)
             var inputGo = new GameObject("PathInput");
             inputGo.transform.SetParent(panel.transform, false);
             var inputRect = inputGo.AddComponent<RectTransform>();
-            inputRect.sizeDelta = new Vector2(0, 30);
+            inputRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight);
             var inputImage = inputGo.AddComponent<Image>();
-            inputImage.color = new Color(0.2f, 0.2f, 0.2f);
+            inputImage.color = UiTheme.InputBg;
             _pathInput = inputGo.AddComponent<TMP_InputField>();
-            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", 14, FontStyles.Normal);
-            _pathInput.textComponent.color = Color.white;
+            _pathInput.textComponent = CreateTextMeshPro(inputGo.transform, "", UiTheme.FontBody, FontStyles.Normal);
+            _pathInput.textComponent.color = UiTheme.Text;
             _pathInput.textComponent.alignment = TextAlignmentOptions.Left;
             _pathInput.onValueChanged.AddListener(OnPathChanged);
 
             // Validate button
-            _validateButton = CreateButton(panel.transform, "ValidateButton", "Validate");
+            _validateButton = UiKit.Button(panel.transform, "ValidateButton", "Validate", UiTheme.ButtonHeight);
             _validateButton.onClick.AddListener(PerformValidation);
 
             // Status text
-            _statusText = CreateText(panel.transform, "StatusText", "", 14, FontStyles.Normal);
-            _statusText.alignment = TextAlignmentOptions.Left;
+            _statusText = UiKit.Label(panel.transform, "StatusText", "", UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.Left);
 
             // Button row
             var buttonRow = new GameObject("ButtonRow");
             buttonRow.transform.SetParent(panel.transform, false);
             var rowRect = buttonRow.AddComponent<RectTransform>();
-            rowRect.sizeDelta = new Vector2(0, 40);
+            rowRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight);
             var rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 10;
+            rowLayout.spacing = (int)UiTheme.Pad2;
             rowLayout.childForceExpandWidth = true;
             rowLayout.childForceExpandHeight = true;
 
-            _saveButton = CreateButton(rowLayout.transform, "SaveButton", "Save & Continue");
+            _saveButton = UiKit.Button(rowLayout.transform, "SaveButton", "Save & Continue", UiTheme.ButtonHeight);
             _saveButton.onClick.AddListener(OnSaveAndContinue);
-            _demoOnlyButton = CreateButton(rowLayout.transform, "DemoOnlyButton", "Continue Demo-Only");
+            _demoOnlyButton = UiKit.Button(rowLayout.transform, "DemoOnlyButton", "Continue Demo-Only", UiTheme.ButtonHeight);
             _demoOnlyButton.onClick.AddListener(OnDemoOnly);
-            _clearButton = CreateButton(rowLayout.transform, "ClearButton", "Clear Settings");
+            _clearButton = UiKit.Button(rowLayout.transform, "ClearButton", "Clear Settings", UiTheme.ButtonHeight);
             _clearButton.onClick.AddListener(OnClear);
         }
 
@@ -191,12 +198,12 @@ namespace Periapsis.UnityIntegration
             if (_lastValidation.IsValid)
             {
                 _statusText.text = $"Valid ({_lastValidation.GameDataPath})";
-                _statusText.color = Color.green;
+                _statusText.color = UiTheme.Good;
             }
             else
             {
                 _statusText.text = $"{_lastValidation.Code}: {_lastValidation.Message}";
-                _statusText.color = Color.red;
+                _statusText.color = UiTheme.Danger;
             }
         }
 
@@ -246,37 +253,7 @@ namespace Periapsis.UnityIntegration
         }
 
         // UI helpers
-        private GameObject CreatePanel(Transform parent, string name, Vector2 size)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = size;
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = Vector2.zero;
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.15f, 0.15f, 0.15f, 0.95f);
-            img.raycastTarget = false;
-            return go;
-        }
-
-        private TextMeshProUGUI CreateText(Transform parent, string name, string content, float fontSize, FontStyles style)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0, fontSize + 10);
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.text = content;
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.Center;
-            return text;
-        }
-
+        /// <summary>Create a text input component for use in panels.</summary>
         private TextMeshProUGUI CreateTextMeshPro(Transform parent, string content, float fontSize, FontStyles style)
         {
             var go = new GameObject("TMP_Text");
@@ -284,61 +261,16 @@ namespace Periapsis.UnityIntegration
             var rect = go.AddComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(5, 0);
-            rect.offsetMax = new Vector2(-5, 0);
+            rect.offsetMin = new Vector2(UiTheme.Pad, 0);
+            rect.offsetMax = new Vector2(-UiTheme.Pad, 0);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.text = content;
             text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
-            text.color = Color.white;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Left;
             return text;
-        }
-
-        private static Sprite _defaultButtonSprite;
-
-        private static Sprite DefaultButtonSprite
-        {
-            get
-            {
-                if (_defaultButtonSprite == null)
-                {
-                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
-                    var colors = new Color[16];
-                    for (int i = 0; i < 16; i++) colors[i] = Color.white;
-                    tex.SetPixels(colors);
-                    tex.Apply();
-                    _defaultButtonSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
-                }
-                return _defaultButtonSprite;
-            }
-        }
-
-        private Button CreateButton(Transform parent, string name, string label)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var layout = go.AddComponent<LayoutElement>();
-            layout.flexibleWidth = 1;
-            layout.flexibleHeight = 1;
-            layout.minHeight = 35;
-            var img = go.AddComponent<Image>();
-            img.sprite = DefaultButtonSprite;
-            img.color = new Color(0.3f, 0.3f, 0.3f);
-            var btn = go.AddComponent<Button>();
-            btn.targetGraphic = img;
-
-            var text = CreateText(go.transform, "Text", label, 14, FontStyles.Normal);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.sizeDelta = Vector2.zero;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-
-            return btn;
         }
     }
 }

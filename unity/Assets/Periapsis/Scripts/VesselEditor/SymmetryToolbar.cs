@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
 using Periapsis.Sim.Craft;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -13,16 +14,13 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public class SymmetryToolbar : MonoBehaviour
     {
-        private static readonly Color IdleTint = new Color(0.25f, 0.25f, 0.25f, 1f);
-        private static readonly Color OnTint = new Color(0.2f, 0.5f, 0.32f, 1f);
-
         private VesselEditorController _controller;
         private TextMeshProUGUI _label;
-        private Image _mirrorButtonImage;
-        private Image _radialButtonImage;
-        private Image _snapButtonImage;
+        private Button _mirrorButton;
+        private Button _radialButton;
+        private Button _snapButton;
         private readonly Dictionary<int, GameObject> _countButtons = new Dictionary<int, GameObject>();
-        private readonly Dictionary<int, Image> _countButtonImages = new Dictionary<int, Image>();
+        private readonly Dictionary<int, Button> _countButtonButtons = new Dictionary<int, Button>();
 
         void Start()
         {
@@ -69,10 +67,11 @@ namespace Periapsis.UnityIntegration
             var canvasGo = new GameObject("SymmetryCanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 101;
+            canvas.sortingOrder = UiLayers.EditorSymmetry;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
             var panel = new GameObject("SymmetryPanel");
@@ -82,9 +81,10 @@ namespace Periapsis.UnityIntegration
             panelRect.anchorMax = new Vector2(1f, 1f);
             panelRect.pivot = new Vector2(1f, 1f);
             panelRect.anchoredPosition = new Vector2(-12f, -56f);
-            panelRect.sizeDelta = new Vector2(340f, 102f);
+            panelRect.sizeDelta = new Vector2(440f, 150f);
             var img = panel.AddComponent<Image>();
-            img.color = new Color(0.12f, 0.12f, 0.12f, 0.92f);
+            img.color = UiTheme.PanelBg;
+            UiKit.Surface(img);
 
             var layout = panel.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(8, 8, 6, 6);
@@ -94,9 +94,9 @@ namespace Periapsis.UnityIntegration
 
             // "rev3" is a deliberately loud marker so a build/reload can be confirmed visually
             // in-Editor before trusting any behavioural bug report against this code.
-            var title = CreateLabel(panel.transform, "SymmetryTitle", "Symmetry  (X count, R mode, C snap)", 16, FontStyles.Bold);
+            var title = CreateLabel(panel.transform, "SymmetryTitle", "Symmetry  (X count, R mode, C snap)", UiTheme.FontSmall, FontStyles.Bold);
             var titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = 22;
+            titleLe.preferredHeight = 24;
 
             var modeRow = new GameObject("ModeButtons");
             modeRow.transform.SetParent(panel.transform, false);
@@ -105,11 +105,11 @@ namespace Periapsis.UnityIntegration
             modeLayout.childForceExpandWidth = true;
             modeLayout.childForceExpandHeight = true;
             var modeLe = modeRow.AddComponent<LayoutElement>();
-            modeLe.preferredHeight = 26;
+            modeLe.preferredHeight = 34;
 
-            _mirrorButtonImage = AddButton(modeRow.transform, "Mirror", delegate { SetTool(EditorSymmetryMethod.Mirror); });
-            _radialButtonImage = AddButton(modeRow.transform, "Radial", delegate { SetTool(EditorSymmetryMethod.Radial); });
-            _snapButtonImage = AddButton(modeRow.transform, "Snap", delegate { ToggleSnap(); });
+            _mirrorButton = AddButton(modeRow.transform, "Mirror", delegate { SetTool(EditorSymmetryMethod.Mirror); });
+            _radialButton = AddButton(modeRow.transform, "Radial", delegate { SetTool(EditorSymmetryMethod.Radial); });
+            _snapButton = AddButton(modeRow.transform, "Snap", delegate { ToggleSnap(); });
 
             var countRow = new GameObject("CountButtons");
             countRow.transform.SetParent(panel.transform, false);
@@ -118,7 +118,7 @@ namespace Periapsis.UnityIntegration
             countLayout.childForceExpandWidth = true;
             countLayout.childForceExpandHeight = true;
             var countLe = countRow.AddComponent<LayoutElement>();
-            countLe.preferredHeight = 26;
+            countLe.preferredHeight = 34;
 
             AddCountButton(countRow.transform, 1);
             AddCountButton(countRow.transform, 2);
@@ -127,9 +127,9 @@ namespace Periapsis.UnityIntegration
             AddCountButton(countRow.transform, 6);
             AddCountButton(countRow.transform, 8);
 
-            _label = CreateLabel(panel.transform, "SymmetryState", "", 14, FontStyles.Normal);
+            _label = CreateLabel(panel.transform, "SymmetryState", "", UiTheme.FontBody, FontStyles.Normal);
             var labelLe = _label.gameObject.AddComponent<LayoutElement>();
-            labelLe.preferredHeight = 18;
+            labelLe.preferredHeight = 24;
         }
 
         private void SetTool(EditorSymmetryMethod method)
@@ -163,10 +163,10 @@ namespace Periapsis.UnityIntegration
                 return;
             var draft = _controller.Draft;
             var extras = draft.RadialCount > 1;
-            SetHighlight(_mirrorButtonImage, extras && draft.ToolMethod == EditorSymmetryMethod.Mirror);
-            SetHighlight(_radialButtonImage, extras && draft.ToolMethod == EditorSymmetryMethod.Radial);
-            SetHighlight(_snapButtonImage, draft.SurfaceSnap);
-            foreach (var kv in _countButtonImages)
+            SetHighlight(_mirrorButton, extras && draft.ToolMethod == EditorSymmetryMethod.Mirror);
+            SetHighlight(_radialButton, extras && draft.ToolMethod == EditorSymmetryMethod.Radial);
+            SetHighlight(_snapButton, draft.SurfaceSnap);
+            foreach (var kv in _countButtonButtons)
                 SetHighlight(kv.Value, kv.Key == draft.RadialCount);
 
             if (_label == null)
@@ -201,33 +201,47 @@ namespace Periapsis.UnityIntegration
 
         private void AddCountButton(Transform parent, int count)
         {
-            var image = AddButton(parent, count.ToString(), delegate { SetCount(count); });
-            _countButtons[count] = image.gameObject;
-            _countButtonImages[count] = image;
+            var button = AddButton(parent, count.ToString(), delegate { SetCount(count); });
+            _countButtons[count] = button.gameObject;
+            _countButtonButtons[count] = button;
         }
 
-        private static Image AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)
+        private static Button AddButton(Transform parent, string caption, UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject(caption);
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            img.color = IdleTint;
+            img.color = Color.white; // the ColorBlock carries the face colour
+            UiKit.Round(img);
             var button = go.AddComponent<Button>();
             button.targetGraphic = img;
+            var colors = new ColorBlock
+            {
+                normalColor = UiTheme.ButtonIdle,
+                highlightedColor = UiTheme.ButtonHover,
+                pressedColor = UiTheme.ButtonPressed,
+                disabledColor = UiTheme.ButtonDisabled,
+                colorMultiplier = 1f,
+                fadeDuration = 0.1f
+            };
+            button.colors = colors;
             button.onClick.AddListener(onClick);
-            var text = CreateLabel(go.transform, "Text", caption, 13, FontStyles.Normal);
+            var text = CreateLabel(go.transform, "Text", caption, UiTheme.FontBody, FontStyles.Normal);
             var textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
-            return img;
+            return button;
         }
 
-        private static void SetHighlight(Image image, bool on)
+        private static void SetHighlight(Button button, bool on)
         {
-            if (image != null)
-                image.color = on ? OnTint : IdleTint;
+            if (button == null)
+                return;
+            var colors = button.colors;
+            colors.normalColor = on ? UiTheme.AccentOn : UiTheme.ButtonIdle;
+            button.colors = colors;
         }
 
         private static TextMeshProUGUI CreateLabel(Transform parent, string name, string content, float fontSize, FontStyles style)
@@ -239,7 +253,7 @@ namespace Periapsis.UnityIntegration
             text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.fontStyle = style;
-            text.color = Color.white;
+            text.color = UiTheme.Text;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
             return text;

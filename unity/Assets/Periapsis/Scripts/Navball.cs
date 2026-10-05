@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Math;
+using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
 {
@@ -916,10 +917,11 @@ namespace Periapsis.UnityIntegration
                 var canvas = canvasGo.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 // Below FlightHud (30) so the selector panel and readouts draw over it.
-                canvas.sortingOrder = 29;
+                canvas.sortingOrder = UiLayers.Navball;
                 var scaler = canvasGo.AddComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1280, 720);
+                scaler.referenceResolution = new Vector2(1920, 1080);
+                scaler.matchWidthOrHeight = 0.5f;
                 _gaugeCanvasGo = canvasGo;
             }
 
@@ -954,13 +956,13 @@ namespace Periapsis.UnityIntegration
             rect.anchorMax = new Vector2(centreX, centreY);
             rect.pivot = new Vector2(0.5f, 0.5f);
             rect.anchoredPosition = Vector2.zero;
-            rect.sizeDelta = new Vector2(28f, 28f);
+            rect.sizeDelta = new Vector2(42f, 42f);
 
             // The crosshair is the two bars and NOTHING else - no Image on this container, which
             // would draw a translucent square over the middle of the instrument. It is a layout
             // parent, not a graphic.
-            CreateReticleBar(rect, new Vector2(28f, 2f));
-            CreateReticleBar(rect, new Vector2(2f, 28f));
+            CreateReticleBar(rect, new Vector2(42f, 3f));
+            CreateReticleBar(rect, new Vector2(3f, 42f));
         }
 
         /// <summary>One bar of the nose reticle, centred on its parent.</summary>
@@ -997,10 +999,11 @@ namespace Periapsis.UnityIntegration
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             // Same layer band as FlightHud (30); this is a small decoration next to the ball,
             // not an independent instrument, so it does not need its own ordering slot.
-            canvas.sortingOrder = 29;
+            canvas.sortingOrder = UiLayers.Navball + 1;
             var scaler = _gaugeCanvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
             _gaugeCanvasGo.AddComponent<GraphicRaycaster>();
 
             var gaugeGo = new GameObject("ThrottleGauge");
@@ -1009,8 +1012,8 @@ namespace Periapsis.UnityIntegration
             rect.anchorMin = new Vector2(0.5f, 0f);
             rect.anchorMax = new Vector2(0.5f, 0f);
             rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(-160f, 20f);
-            rect.sizeDelta = new Vector2(24f, 150f);
+            rect.anchoredPosition = new Vector2(-240f, 30f);
+            rect.sizeDelta = new Vector2(36f, 225f);
 
             _throttleGaugeImage = gaugeGo.AddComponent<Image>();
             var sprite = Sprite.Create(
