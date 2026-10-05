@@ -22,14 +22,24 @@ engine section, while its boosters (`solidBooster1-1`) resolve with title and th
 this craft may produce no thrust when staged. Next step: harness-check thrust after staging GDLV3, and look at
 `PartCatalogue.FromDirectory` load errors for this part. Gameplay impact if confirmed.
 
-### Legs and landing gear are always deployed — [verified], plan 068 §F
+### Solar panel parse inverts `isTracking` — [verified in code 2026-10-05, found reviewing 072c]
 
-Periapsis has no deploy/retract state. Every `ModuleWheelBase` part is a ground-contact element at
-full extension, including the parts that carry `ModuleWheelDeployment`: in the stock corpus that is
-7 of the 13 `ModuleWheelBase` parts — the 3 `LEG` parts and 4 of the 6 `FREE` gear parts (`GearFixed`
-and `GearFree` are fixed gear and carry none; nor do the 4 `MOTORIZED` wheels). Counted by grep over
-`GameData/Squad/Parts`, 2026-10-03. A lander's legs therefore touch first even if the player would
-have them stowed, and retractable gear cannot be stowed for flight. Fix with plan 068 Future 2.
+`SolarPanelData` sets tracking OFF when `isTracking = True`. (The retractable half of this entry is fixed:
+deployable = `ModuleDeployableSolarPanel` with `animationName`; `retractable = false` marks one that cannot
+fold back, absent means it can — per the owner, 2026-10-05.) Tracking only feeds the generation estimate,
+which has its own approximation below.
+
+### Solar generation uses body +Y as every panel's normal — [measured 2026-10-05, plan 072c live check]
+
+`ElectricalSystem.BuildSolarGenerators` dots body +Y with the sun direction for every panel (plan 040
+approximation). On the pad the stock lander's 4 extended panels generate ~0.0001 EC/s at every hour of a
+6-hour sweep (0.0000 retracted), so 072c's gating is visible but the magnitude is not trustworthy. Needs per-panel
+normals / tracking.
+
+### An undocked piece is named "-debris" — [verified 2026-10-05, plan 072b]
+
+"Undock here" reuses `World.DecouplerSplit`, which names every split-off piece `<name>-debris`. A real
+undock should keep the other vessel's own name; the dock merge does not keep it today.
 
 ### Facility sweep places collision spheres in the wrong frame — [verified in code 2026-10-04, found fixing EVA boarding]
 
@@ -62,6 +72,21 @@ cases (070 Outcome). Plan 070 expected the engine/tank to go and the pod to surv
 itself works (one batch per step, survivors keep flying between losses); the gap is aerodynamic — no
 part of this stack is a heat shield, and nothing holds it engine-first. Revisit with ablation (070
 Future 1) and once the atmosphere profile above is settled.
+
+### SPH planes launched on the runway spawn tumbled — [measured 2026-10-05, found testing 072c gear]
+
+`LaunchStock("Aeris 4A", "runway")` reads tilt 137–172° and `M2X Stork` 62° on the first readouts, not
+resting on their gear; `PlaceOnSurfaceHere(90, 0.3)` stands the Stork up on 3 loaded gear. Not A/B'd
+against the pre-072 build (that sim DLL no longer loads against the current Unity scripts), so whether it is
+older than 072 is unknown. Compare with the VAB-on-runway entry below.
+
+### No belly landing: gear can only retract while unloaded — [verified 2026-10-05, plan 072c]
+
+With every contact element retracted, a landed craft falls back to the legacy surface hold, which assumes
+a nose-up rocket: an upright plane retracting its gear on the runway ended 7.8 m up, standing on its tail,
+and stayed there after re-extending ("out of probe range"). 072c therefore refuses to retract gear or legs
+that carry load ("carrying load"; G reports "gear is carrying load"). A real fix is hull contact for a
+landed craft without gear.
 
 ### A VAB craft launched on the runway spawns on its side and falls over — [verified 2026-10-03, plan 069]
 

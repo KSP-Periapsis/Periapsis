@@ -1,0 +1,817 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// One action available on a part (plan 072b). Read-only query result; commands go through
+/// <see cref="DemoFreePlaySession.ExecuteAction"/>.
+/// </summary>
+public readonly record struct PartAction(
+    string ActionId,
+    string Label,
+    bool Enabled,
+    string? DisabledReason);
+
+/// <summary>
+/// Partial class: action list and command execution for the part info window (plan 072b/072c).
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    // ── Action ID constants ──────────────────────────────────────────────────────────────
+
+    /// <summary>Stage just this part (engine, parachute, or decoupler).</summary>
+    public const string ActionActivatePart = "ActivatePart";
+
+    /// <summary>Decouple at this part.</summary>
+    public const string ActionDecoupleHere = "DecoupleHere";
+
+    /// <summary>Undock at this docking port.</summary>
+    public const string ActionUndockHere = "UndockHere";
+
+    /// <summary>Prefix: <c>GoEva:&lt;crewName&gt;</c> per crew member.</summary>
+    public const string ActionGoEvaPrefix = "GoEva:";
+
+    /// <summary>Set thrust limit (the slider is UI-side; the command takes a double 0..1 via <c>value</c>).</summary>
+    public const string ActionThrustLimit = "ThrustLimit";
+
+    /// <summary>Arm the parachute for deployment.</summary>
+    public const string ActionParachuteDeploy = "ParachuteDeploy";
+
+    /// <summary>Cut the parachute canopy.</summary>
+    public const string ActionParachuteCut = "ParachuteCut";
+
+    /// <summary>Extend a deployable solar panel.</summary>
+    public const string ActionDeployPanel = "DeployPanel";
+
+    /// <summary>Retract a deployable solar panel.</summary>
+    public const string ActionRetractPanel = "RetractPanel";
+
+    /// <summary>Extend a landing leg.</summary>
+    public const string ActionDeployLeg = "DeployLeg";
+
+    /// <summary>Retract a landing leg.</summary>
+    public const string ActionRetractLeg = "RetractLeg";
+
+    /// <summary>Extend a deployable antenna (state only: nothing models comms yet).</summary>
+    public const string ActionDeployAntenna = "DeployAntenna";
+
+    /// <summary>Retract a deployable antenna.</summary>
+    public const string ActionRetractAntenna = "RetractAntenna";
+
+    /// <summary>Toggle all landing legs on the vessel.</summary>
+    public const string ActionToggleGear = "ToggleGear";
+
+    // ── Action list ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Available actions for a part on any vessel. Read-only info works on any vessel;
+    /// commands are only enabled on the controlled vessel (<see cref="PrimaryVesselIndex"/>).
+    /// </summary>
+    public IReadOnlyList<PartAction> GetAvailableActions(int vesselIndex, string partInstanceId)
+    {
+        if (string.IsNullOrEmpty(partInstanceId))
+            return Array.Empty<PartAction>();
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return Array.Empty<PartAction>();
+
+        var entry = World.Vessels[vesselIndex];
+        var asmParts = entry.AssemblyParts;
+        if (asmParts is null || asmParts.Count == 0)
+            return Array.Empty<PartAction>();
+
+        CraftAssemblyPart? asmPart = null;
+        for (var i = 0; i < asmParts.Count; i++)
+        {
+            if (string.Equals(asmParts[i].PartInstanceId, partInstanceId, StringComparison.Ordinal))
+            {
+                asmPart = asmParts[i];
+                break;
+            }
+        }
+        if (asmPart is null)
+            return Array.Empty<PartAction>();
+
+        var part = asmPart.Value;
+        var partName = part.PartName ?? string.Empty;
+        var isControlled = vesselIndex == PrimaryVesselIndex;
+        var actions = new List<PartAction>();
+
+        var isEngine = IsEnginePartByName(partName);
+        var isParachute = _parachuteDataByPartName is not null && _parachuteDataByPartName.ContainsKey(partName);
+        var isDecoupler = _decouplerPartNames is not null && _decouplerPartNames.Contains(partName);
+        var isDockingPort = DockingMagnet.IsDockingPort(partName);
+        var isDeployablePanel = _solarPanelsByPartName is not null
+            && _solarPanelsByPartName.TryGetValue(partName, out var solar)
+            && solar.IsDeployable;
+        var isLeg = _wheelsByPartName is not null
+            && _wheelsByPartName.TryGetValue(partName, out var wheel)
+            && (wheel.Kind == WheelKind.Leg || wheel.Deployable);
+
+        // ActivatePart: enabled when the part is an engine, parachute, or decoupler
+        if (isEngine || isParachute || isDecoupler)
+        {
+            var alreadyActivated = entry.ActivatedPartIds?.Contains(partInstanceId) ?? false;
+            actions.Add(new PartAction(
+                ActionActivatePart,
+                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : "Stage decoupler",
+                isControlled && !alreadyActivated,
+                !isControlled ? "not controlled" : alreadyActivated ? "already active" : null));
+        }
+
+        // DecoupleHere
+        if (isDecoupler)
+        {
+            actions.Add(new PartAction(
+                ActionDecoupleHere,
+                "Decouple here",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
+        // UndockHere
+        if (isDockingPort)
+        {
+            actions.Add(new PartAction(
+                ActionUndockHere,
+                "Undock here",
+                isControlled && DockedCutId(entry, part) is not null,
+                !isControlled ? "not controlled" : DockedCutId(entry, part) is null ? "not docked" : null));
+        }
+
+        // GoEva: one per crew member in the part
+        var crew = BuildPartCrew(entry.Crew, partInstanceId);
+        foreach (var name in crew)
+        {
+            var canGoEva = isControlled && PrimaryKind == VesselKind.Craft && !IsCrashed;
+            actions.Add(new PartAction(
+                ActionGoEvaPrefix + name,
+                $"Go EVA: {name}",
+                canGoEva,
+                canGoEva ? null : "not available"));
+        }
+
+        // ThrustLimit: only on engine parts
+        if (isEngine)
+        {
+            var currentLimit = entry.ThrustLimits is { } limits && limits.TryGetValue(partInstanceId, out var l)
+                ? l : 1.0;
+            actions.Add(new PartAction(
+                ActionThrustLimit,
+                $"Thrust limit ({(int)(currentLimit * 100)}%)",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
+        // ParachuteDeploy / ParachuteCut
+        if (isParachute)
+        {
+            var chutePhase = entry.ParachuteStates is { } chutes && chutes.TryGetValue(partInstanceId, out var ps)
+                ? ps.Phase : ParachutePhase.Stowed;
+
+            actions.Add(new PartAction(
+                ActionParachuteDeploy,
+                "Deploy parachute",
+                isControlled && chutePhase == ParachutePhase.Stowed,
+                !isControlled ? "not controlled" : chutePhase != ParachutePhase.Stowed ? $"phase is {chutePhase}" : null));
+
+            var isOpen = chutePhase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
+                or ParachutePhase.Deploying or ParachutePhase.Deployed;
+            actions.Add(new PartAction(
+                ActionParachuteCut,
+                "Cut parachute",
+                isControlled && isOpen,
+                !isControlled ? "not controlled" : !isOpen ? "not deployed" : null));
+        }
+
+        // One toggle per deployable (plan 072c): Deploy while retracted or retracting, Retract
+        // while extended or extending (reverses mid-move). A panel with no stow state gets no
+        // button once it is deploying: it can only expand.
+        if (isDeployablePanel)
+            AddDeployToggle(actions, entry, partInstanceId, isControlled, "panel",
+                ActionDeployPanel, ActionRetractPanel, IsRetractablePanelName(partName));
+        if (IsAntennaName(partName))
+            AddDeployToggle(actions, entry, partInstanceId, isControlled, "antenna",
+                ActionDeployAntenna, ActionRetractAntenna, canRetract: true);
+        if (isLeg)
+            AddDeployToggle(actions, entry, partInstanceId, isControlled,
+                _wheelsByPartName![partName].Kind == WheelKind.Leg ? "leg" : "gear",
+                ActionDeployLeg, ActionRetractLeg, canRetract: true,
+                retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
+
+        return actions;
+    }
+
+    private void AddDeployToggle(List<PartAction> actions, WorldVessel entry, string partInstanceId,
+        bool isControlled, string noun, string deployId, string retractId, bool canRetract,
+        string? retractBlockedReason = null)
+    {
+        var state = DeployStateOf(entry, partInstanceId);
+        var deploying = state.Phase is DeployPhase.Extended or DeployPhase.Extending;
+        if (!deploying)
+        {
+            actions.Add(new PartAction(deployId, "Deploy " + noun, isControlled,
+                isControlled ? null : "not controlled"));
+        }
+        else if (canRetract)
+        {
+            actions.Add(new PartAction(retractId, "Retract " + noun,
+                isControlled && retractBlockedReason is null,
+                !isControlled ? "not controlled" : retractBlockedReason));
+        }
+    }
+
+    // ── Command execution ────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Execute an action on a part. Returns null on success, an error string on failure.
+    /// Refuses commands on non-controlled vessel (except read-only queries).
+    /// </summary>
+    /// <param name="vesselIndex">Which vessel the part is on.</param>
+    /// <param name="partInstanceId">The part to act on.</param>
+    /// <param name="actionId">One of the <c>Action*</c> constants.</param>
+    /// <param name="value">Continuous value for <see cref="ActionThrustLimit"/> (0..1).</param>
+    public string? ExecuteAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
+    {
+        if (vesselIndex != PrimaryVesselIndex)
+            return "actions only on controlled vessel";
+        if (string.IsNullOrEmpty(actionId))
+            return "no action";
+
+        // ToggleGear is vessel-wide: the G key passes no part.
+        if (string.Equals(actionId, ActionToggleGear, StringComparison.Ordinal))
+        {
+            return ToggleAllGear(vesselIndex);
+        }
+
+        if (string.IsNullOrEmpty(partInstanceId))
+            return "no part";
+
+        // ThrustLimit
+        if (string.Equals(actionId, ActionThrustLimit, StringComparison.Ordinal))
+        {
+            if (double.IsNaN(value))
+                return "invalid thrust limit";
+            return SetThrustLimit(vesselIndex, partInstanceId, System.Math.Clamp(value, 0.0, 1.0));
+        }
+
+        // GoEva: the crew member must be in this part.
+        if (actionId.StartsWith(ActionGoEvaPrefix, StringComparison.Ordinal))
+        {
+            var crewName = actionId.Substring(ActionGoEvaPrefix.Length);
+            if (vesselIndex >= World.Vessels.Count
+                || !BuildPartCrew(World.Vessels[vesselIndex].Crew, partInstanceId).Contains(crewName))
+                return "crew member not in this part";
+            return GoEva(crewName);
+        }
+
+        // All remaining actions need a valid part
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (!HasPart(entry, partInstanceId))
+            return "part not found";
+
+        // ActivatePart
+        if (string.Equals(actionId, ActionActivatePart, StringComparison.Ordinal))
+        {
+            return ActivateThisPart(vesselIndex, partInstanceId);
+        }
+
+        // DecoupleHere
+        if (string.Equals(actionId, ActionDecoupleHere, StringComparison.Ordinal))
+        {
+            return DecoupleAtPart(vesselIndex, partInstanceId);
+        }
+
+        // UndockHere
+        if (string.Equals(actionId, ActionUndockHere, StringComparison.Ordinal))
+        {
+            return UndockAtPart(vesselIndex, partInstanceId);
+        }
+
+        var partName = PartNameOf(entry, partInstanceId);
+        var isChute = _parachuteDataByPartName is not null && _parachuteDataByPartName.ContainsKey(partName);
+        var isPanel = IsDeployablePanelName(partName);
+        var isLeg = IsLegName(partName);
+
+        if ((actionId == ActionParachuteDeploy || actionId == ActionParachuteCut) && !isChute)
+            return "not a parachute";
+        if ((actionId == ActionDeployPanel || actionId == ActionRetractPanel) && !isPanel)
+            return "not a deployable panel";
+        if (actionId == ActionRetractPanel && !IsRetractablePanelName(partName))
+            return "not retractable";
+        if ((actionId == ActionDeployLeg || actionId == ActionRetractLeg) && !isLeg)
+            return "not a landing leg";
+        if (actionId == ActionRetractLeg && GearCarriesLoad(vesselIndex, partInstanceId))
+            return "carrying load";
+        if (actionId == ActionDeployAntenna || actionId == ActionRetractAntenna)
+        {
+            if (!IsAntennaName(partName))
+                return "not a deployable antenna";
+            return SetDeployState(vesselIndex, partInstanceId, extending: actionId == ActionDeployAntenna);
+        }
+
+        // ParachuteDeploy
+        if (string.Equals(actionId, ActionParachuteDeploy, StringComparison.Ordinal))
+        {
+            return DeployParachuteAtPart(vesselIndex, partInstanceId);
+        }
+
+        // ParachuteCut
+        if (string.Equals(actionId, ActionParachuteCut, StringComparison.Ordinal))
+        {
+            return CutParachuteAtPart(vesselIndex, partInstanceId);
+        }
+
+        // DeployPanel / RetractPanel
+        if (string.Equals(actionId, ActionDeployPanel, StringComparison.Ordinal))
+        {
+            return SetDeployState(vesselIndex, partInstanceId, extending: true);
+        }
+        if (string.Equals(actionId, ActionRetractPanel, StringComparison.Ordinal))
+        {
+            return SetDeployState(vesselIndex, partInstanceId, extending: false);
+        }
+
+        // DeployLeg / RetractLeg
+        if (string.Equals(actionId, ActionDeployLeg, StringComparison.Ordinal))
+        {
+            return SetDeployState(vesselIndex, partInstanceId, extending: true);
+        }
+        if (string.Equals(actionId, ActionRetractLeg, StringComparison.Ordinal))
+        {
+            return SetDeployState(vesselIndex, partInstanceId, extending: false);
+        }
+
+        return $"unknown action: {actionId}";
+    }
+
+    // ── Block B1: shared per-part activation ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Activate a single part without changing <see cref="CurrentStage"/>. Shared path used by
+    /// both staging and the per-part action (plan 072b Block B1).
+    /// </summary>
+    public string? ActivateThisPart(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        if (_partCatalogueByName is null)
+            return "no part catalogue";
+
+        var entry = World.Vessels[vesselIndex];
+        var asmParts = entry.AssemblyParts;
+        if (asmParts is null || asmParts.Count == 0)
+            return "no parts";
+
+        // Find the part
+        CraftAssemblyPart? target = null;
+        foreach (var p in asmParts)
+        {
+            if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+            {
+                target = p;
+                break;
+            }
+        }
+        if (target is null)
+            return "part not found";
+
+        var part = target.Value;
+        var isEngine = IsEnginePart(part, _partCatalogueByName);
+        var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
+        var isDecoupler = _decouplerPartNames?.Contains(part.PartName) ?? false;
+
+        if (isEngine || isParachute)
+        {
+            // Add to activated set
+            var activated = new HashSet<string>(
+                entry.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+            activated.Add(partInstanceId);
+            World.SetActivatedPartIds(vesselIndex, activated);
+
+            // If this is the controlled vessel, recompute the thruster
+            if (vesselIndex == PrimaryVesselIndex)
+                RecomputeThrusterFromActivated();
+            return null;
+        }
+        if (isDecoupler)
+            return DecoupleAtPart(vesselIndex, partInstanceId);
+        return "nothing to activate";
+    }
+
+    // ── Thrust limit helpers ─────────────────────────────────────────────────────────────
+
+    /// <summary>Set the thrust limit for one engine. Returns null on success.</summary>
+    private string? SetThrustLimit(int vesselIndex, string partInstanceId, double limit)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+
+        var entry = World.Vessels[vesselIndex];
+        if (!HasPart(entry, partInstanceId))
+            return "part not found";
+        if (!IsEnginePartByName(entry, partInstanceId))
+            return "not an engine";
+
+        var dict = new Dictionary<string, double>(
+            entry.ThrustLimits ?? new Dictionary<string, double>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+        if (System.Math.Abs(limit - 1.0) < 1e-12)
+            dict.Remove(partInstanceId); // default is 1.0, no need to store
+        else
+            dict[partInstanceId] = limit;
+
+        World.SetThrustLimits(vesselIndex, dict.Count > 0 ? dict : null);
+
+        // Recompute thruster to apply the new limit
+        if (vesselIndex == PrimaryVesselIndex)
+            RecomputeThrusterFromActivated();
+
+        return null;
+    }
+
+    /// <summary>
+    /// Get the thrust limit for an engine part. Returns 1.0 when no limit is set.
+    /// </summary>
+    public double GetThrustLimit(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return 1.0;
+        var entry = World.Vessels[vesselIndex];
+        if (entry.ThrustLimits is { } limits && limits.TryGetValue(partInstanceId, out var l))
+            return l;
+        return 1.0;
+    }
+
+    // ── Decouple / undock helpers ────────────────────────────────────────────────────────
+
+    /// <summary>Decouple at a single decoupler part. Returns null on success.</summary>
+    private string? DecoupleAtPart(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        if (_decouplerPartNames is null)
+            return "no decoupler data";
+        var partName = PartNameOf(World.Vessels[vesselIndex], partInstanceId);
+        if (partName.Length == 0)
+            return "part not found";
+        if (!_decouplerPartNames.Contains(partName))
+            return "not a decoupler";
+        return SplitAtParts(vesselIndex, new[] { partInstanceId }, withEjection: true);
+    }
+
+    /// <summary>
+    /// Cut the vessel tree at each part's parent edge in one split, the way a stage fires all its
+    /// decouplers together (plan 072b Block B1: staging and "decouple here" share this path).
+    /// Returns null on success.
+    /// </summary>
+    internal string? SplitAtParts(int vesselIndex, IReadOnlyCollection<string> cutPartIds, bool withEjection)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count < 2)
+            return "not enough parts";
+        if (cutPartIds.Count == 0)
+            return "nothing to cut";
+
+        // Each decoupler's ejection push, from its part definition.
+        Dictionary<string, double>? ejection = null;
+        if (withEjection && _partCatalogueByName is not null)
+        {
+            ejection = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var id in cutPartIds)
+            {
+                if (_partCatalogueByName.TryGetValue(PartNameOf(entry, id), out var decDef))
+                {
+                    var j = DecouplerEjection.ImpulseNewtonSeconds(decDef);
+                    if (j > 0)
+                        ejection[id] = j;
+                }
+            }
+        }
+
+        var stagingDryMass = BuildDryMassByInstanceId();
+
+        // The split places both pieces, and gives the debris its attitude, from the world
+        // record's attitude. Sync the live attitude first, as TryDockWithTarget does.
+        World.SetAttitude(vesselIndex, EffectiveAttitude);
+        var pieces = World.DecouplerSplit(vesselIndex, cutPartIds,
+            ejectionImpulseByDecouplerId: ejection,
+            dryMassByPartId: stagingDryMass);
+        if (pieces == 0)
+            return "nothing separated";
+
+        // Rebuild flight state from the new (re-anchored) vessel
+        if (vesselIndex == PrimaryVesselIndex && _flight is { Mode: FlightMode.Physics } fs)
+        {
+            var body = FindBody(World, fs.DominantBodyId);
+            var newVessel = World.Vessels[vesselIndex].Vessel;
+            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
+            var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
+            _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
+                .WithAttitude(fs.Attitude ?? _attitude);
+        }
+
+        RecomputeThrusterFromActivated();
+        return null;
+    }
+
+    /// <summary>
+    /// Undock at a docking port (plan 072b). Docking parents the captured port to the host port
+    /// (<see cref="DockingMagnet.MergeTargetIntoHost"/>), so the docked joint is the edge between
+    /// two ports: cut it whichever side was clicked. Returns null on success.
+    /// </summary>
+    private string? UndockAtPart(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        var parts = entry.AssemblyParts;
+        if (parts is null)
+            return "part not found";
+
+        CraftAssemblyPart? port = null;
+        foreach (var p in parts)
+        {
+            if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+            {
+                port = p;
+                break;
+            }
+        }
+        if (port is null)
+            return "part not found";
+        if (!DockingMagnet.IsDockingPort(port.Value.PartName))
+            return "not a docking port";
+
+        var cutId = DockedCutId(entry, port.Value);
+        if (cutId is null)
+            return "not docked";
+
+        return SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false);
+    }
+
+    /// <summary>The part whose parent edge is the docked joint at this port, or null when undocked.</summary>
+    private static string? DockedCutId(WorldVessel entry, CraftAssemblyPart port)
+    {
+        if (entry.AssemblyParts is null)
+            return null;
+        var parentId = port.ParentInstanceId;
+        if (!string.IsNullOrEmpty(parentId) && DockingMagnet.IsDockingPort(PartNameOf(entry, parentId!)))
+            return port.PartInstanceId;
+        foreach (var p in entry.AssemblyParts)
+        {
+            if (string.Equals(p.ParentInstanceId, port.PartInstanceId, StringComparison.Ordinal)
+                && DockingMagnet.IsDockingPort(p.PartName))
+                return p.PartInstanceId;
+        }
+        return null;
+    }
+
+    // ── Parachute helpers ────────────────────────────────────────────────────────────────
+
+    /// <summary>Arm a parachute by adding its part id to the activated set.</summary>
+    private string? DeployParachuteAtPart(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+
+        var entry = World.Vessels[vesselIndex];
+        if (!HasPart(entry, partInstanceId))
+            return "part not found";
+
+        // Add to activated set — ParachuteState.Step will transition from Stowed to Armed
+        var activated = new HashSet<string>(
+            entry.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        activated.Add(partInstanceId);
+        World.SetActivatedPartIds(vesselIndex, activated);
+        return null;
+    }
+
+    /// <summary>Cut a parachute canopy.</summary>
+    private string? CutParachuteAtPart(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+
+        var entry = World.Vessels[vesselIndex];
+        var chutes = entry.ParachuteStates;
+        if (chutes is null || !chutes.TryGetValue(partInstanceId, out var ps))
+            return "no parachute state";
+
+        var cut = ps.ManualCut();
+        var newChutes = new Dictionary<string, ParachuteState>(chutes, StringComparer.Ordinal)
+        {
+            [partInstanceId] = cut
+        };
+        World.SetParachuteStates(vesselIndex, newChutes);
+        return null;
+    }
+
+    // ── Deploy state helpers ─────────────────────────────────────────────────────────────
+
+    /// <summary>Begin extending or retracting a deployable part.</summary>
+    private string? SetDeployState(int vesselIndex, string partInstanceId, bool extending)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+
+        var entry = World.Vessels[vesselIndex];
+        if (!HasPart(entry, partInstanceId))
+            return "part not found";
+
+        var current = DeployStateOf(entry, partInstanceId);
+
+        var next = extending ? current.BeginExtend() : current.BeginRetract();
+
+        var newStates = new Dictionary<string, DeployState>(
+            entry.DeployStates ?? new Dictionary<string, DeployState>(StringComparer.Ordinal),
+            StringComparer.Ordinal)
+        {
+            [partInstanceId] = next
+        };
+        World.SetDeployStates(vesselIndex, newStates);
+        return null;
+    }
+
+    /// <summary>Toggle all landing legs between Extended and Retracted.</summary>
+    private string? ToggleAllGear(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        if (_wheelsByPartName is null)
+            return "no wheel data";
+
+        var entry = World.Vessels[vesselIndex];
+        var asmParts = entry.AssemblyParts;
+        if (asmParts is null || asmParts.Count == 0)
+            return "no parts";
+
+        // Find all leg parts
+        var legIds = new List<string>();
+        foreach (var part in asmParts)
+        {
+            if (part.PartName is not null
+                && _wheelsByPartName.TryGetValue(part.PartName, out var spec)
+                && (spec.Kind == WheelKind.Leg || spec.Deployable))
+            {
+                legIds.Add(part.PartInstanceId);
+            }
+        }
+
+        if (legIds.Count == 0)
+            return "no landing legs";
+
+        // Determine current state: if any leg is extended (or extending), retract all; else extend all.
+        var anyExtended = false;
+        foreach (var id in legIds)
+        {
+            var state = entry.DeployStates is { } ds && ds.TryGetValue(id, out var d)
+                ? d
+                : new DeployState(DeployPhase.Extended, 1.0); // legs default extended
+            if (state.IsExtended || state.Phase == DeployPhase.Extending)
+            {
+                anyExtended = true;
+                break;
+            }
+        }
+
+        if (anyExtended)
+        {
+            foreach (var id in legIds)
+            {
+                if (GearCarriesLoad(vesselIndex, id))
+                    return "gear is carrying load";
+            }
+        }
+
+        var newStates = new Dictionary<string, DeployState>(
+            entry.DeployStates ?? new Dictionary<string, DeployState>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+        foreach (var id in legIds)
+        {
+            var current = newStates.TryGetValue(id, out var d)
+                ? d
+                : new DeployState(DeployPhase.Extended, 1.0);
+            newStates[id] = anyExtended ? current.BeginRetract() : current.BeginExtend();
+        }
+
+        World.SetDeployStates(vesselIndex, newStates);
+        return null;
+    }
+
+    // ── Private helpers ──────────────────────────────────────────────────────────────────
+
+    private static string PartNameOf(WorldVessel entry, string partInstanceId)
+    {
+        if (entry.AssemblyParts is null)
+            return string.Empty;
+        foreach (var p in entry.AssemblyParts)
+        {
+            if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                return p.PartName ?? string.Empty;
+        }
+        return string.Empty;
+    }
+
+    private bool IsDeployablePanelName(string partName) =>
+        _solarPanelsByPartName is not null
+        && _solarPanelsByPartName.TryGetValue(partName, out var solar)
+        && solar.IsDeployable;
+
+    private bool IsRetractablePanelName(string partName) =>
+        _solarPanelsByPartName is not null
+        && _solarPanelsByPartName.TryGetValue(partName, out var solar)
+        && solar.IsRetractable;
+
+    private bool IsAntennaName(string partName) =>
+        _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def)
+        && PartStagingEligibility.IsDeployableAntenna(def);
+
+    /// <summary>
+    /// True when this leg/gear part is a ground-contact element carrying load right now (plan 072c).
+    /// Retracting it would leave the craft to the legacy surface hold, which stands it nose-up (a
+    /// plane on the runway ended 7.8 m up on its tail), so loaded gear refuses to retract.
+    /// </summary>
+    private bool GearCarriesLoad(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || _wheelParts is not { } wheels || _contactStates is not { } states)
+            return false;
+        for (var i = 0; i < wheels.Count && i < states.Length; i++)
+        {
+            if (string.Equals(wheels[i].PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                return states[i].InContact && states[i].LoadNewtons > 0;
+        }
+        return false;
+    }
+
+    private bool IsLegName(string partName) =>
+        _wheelsByPartName is not null
+        && _wheelsByPartName.TryGetValue(partName, out var wheel)
+        && (wheel.Kind == WheelKind.Leg || wheel.Deployable);
+
+    /// <summary>
+    /// A part's deploy state with the launch default when none is stored (plan 072c): legs
+    /// start extended, deployable panels start retracted.
+    /// </summary>
+    public DeployState DeployStateOf(WorldVessel entry, string partInstanceId)
+    {
+        if (entry.DeployStates is { } ds && ds.TryGetValue(partInstanceId, out var d))
+            return d;
+        return IsLegName(PartNameOf(entry, partInstanceId))
+            ? new DeployState(DeployPhase.Extended, 1.0)
+            : new DeployState(DeployPhase.Retracted, 0.0);
+    }
+
+    private static bool HasPart(WorldVessel entry, string partInstanceId)
+    {
+        if (entry.AssemblyParts is null)
+            return false;
+        foreach (var p in entry.AssemblyParts)
+        {
+            if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private bool IsEnginePartByName(string partName)
+    {
+        if (_partCatalogueByName is null || string.IsNullOrEmpty(partName))
+            return false;
+        if (!_partCatalogueByName.TryGetValue(partName, out var def))
+            return false;
+        if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
+            && stockSpec.VacuumIspSeconds > 0)
+            return true;
+        if (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0)
+            return true;
+        return false;
+    }
+
+    private bool IsEnginePartByName(WorldVessel entry, string partInstanceId)
+    {
+        if (entry.AssemblyParts is null || _partCatalogueByName is null)
+            return false;
+        foreach (var p in entry.AssemblyParts)
+        {
+            if (!string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                continue;
+            return IsEnginePartByName(p.PartName ?? "");
+        }
+        return false;
+    }
+}

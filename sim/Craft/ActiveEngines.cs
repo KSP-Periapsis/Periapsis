@@ -26,11 +26,13 @@ public static class ActiveEngines
     /// <param name="activatedPartIds">Set of activated part instance ids.</param>
     /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
+    /// <param name="thrustLimits">Per-engine thrust limits (0..1) by part instance id (plan 072b). Default 1.0 when absent.</param>
     public static SimpleThruster? BuildThruster(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        IReadOnlyDictionary<string, double>? thrustLimits = null)
     {
         if (parts is null || parts.Count == 0)
             return null;
@@ -55,16 +57,21 @@ public static class ActiveEngines
             if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
                 continue;
 
+            // Apply thrust limit (plan 072b): default 1.0 when no limit set
+            var limit = thrustLimits is not null && thrustLimits.TryGetValue(part.PartInstanceId, out var l)
+                ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+
             // Try stock engine first, then demo.engine
             if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
             {
                 if (stockSpec.VacuumIspSeconds <= 0)
                     continue;
 
-                var thrustN = stockSpec.MaxThrustNewtons;
+                var thrustN = stockSpec.MaxThrustNewtons * limit;
                 if (thrustN <= 0)
                     continue;
 
+                // ṁ = F / (Isp · g₀) with F already limited, so fuel flow scales with the limit.
                 var mdot = thrustN / (stockSpec.VacuumIspSeconds * SimpleThruster.StandardGravity);
                 if (mdot <= 0)
                     continue;
@@ -91,12 +98,13 @@ public static class ActiveEngines
                 if (demoSpec.IspSeconds <= 0 || demoSpec.MassFlowKgPerSec <= 0)
                     continue;
 
-                var thrustN = demoSpec.IspSeconds * SimpleThruster.StandardGravity * demoSpec.MassFlowKgPerSec;
+                var thrustN = demoSpec.IspSeconds * SimpleThruster.StandardGravity * demoSpec.MassFlowKgPerSec * limit;
+                var limitedMdot = demoSpec.MassFlowKgPerSec * limit;
 
                 totalThrustN += thrustN;
-                totalMassFlow += demoSpec.MassFlowKgPerSec;
-                vacIspFlowSum += demoSpec.IspSeconds * demoSpec.MassFlowKgPerSec;
-                slIspFlowSum += demoSpec.IspSeconds * demoSpec.MassFlowKgPerSec;
+                totalMassFlow += limitedMdot;
+                vacIspFlowSum += demoSpec.IspSeconds * limitedMdot;
+                slIspFlowSum += demoSpec.IspSeconds * limitedMdot;
 
                 if (thrustN > bestPropellantThrust)
                 {

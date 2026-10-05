@@ -36,6 +36,8 @@ public static class SolarPanelData
     public const string KeyChargeRate = "chargeRate";
     public const string KeyIsTracking = "isTracking";
     public const string KeyDeployNormal = "deployNormal";
+    public const string KeyAnimationName = "animationName";
+    public const string KeyRetractable = "retractable";
 
     /// <summary>
     /// Build-by-part-name join used by the simulation session.
@@ -103,7 +105,12 @@ public static class SolarPanelData
                 continue;
 
             found = true;
-            isDeployable = string.Equals(moduleName, ModuleNameDeployable, StringComparison.Ordinal);
+            // A static panel can carry the deployable module with nothing to animate (plan 072c;
+            // evidence in PartStagingEligibility.AnimationNameKey): only a block that names an
+            // animation actually deploys. Without this a fixed panel got a Deploy button and
+            // generated nothing until "deployed".
+            isDeployable = string.Equals(moduleName, ModuleNameDeployable, StringComparison.Ordinal)
+                && node.GetValues(KeyAnimationName).Count > 0;
 
             var rateVals = node.GetValues(KeyChargeRate);
             if (rateVals.Count > 0
@@ -123,12 +130,14 @@ public static class SolarPanelData
                     isTracking = true; // default for deployable: tracking on
             }
 
+            // retractable = false marks a deployable panel that cannot be folded back once opened
+            // (owner, 2026-10-05). Absent means it retracts. Was read from deployNormal, which made
+            // every stock panel expand-only.
             if (isDeployable)
             {
-                var deployVals = node.GetValues(KeyDeployNormal);
-                if (deployVals.Count > 0
-                    && string.Equals(deployVals[0], "True", StringComparison.OrdinalIgnoreCase))
-                    isRetractable = true;
+                var retractVals = node.GetValues(KeyRetractable);
+                isRetractable = !(retractVals.Count > 0
+                    && string.Equals(retractVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase));
             }
         }
 

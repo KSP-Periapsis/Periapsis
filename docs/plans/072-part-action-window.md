@@ -1,6 +1,6 @@
 # 072-part-action-window.md — Right-click a part: information and manual actions
 
-**Status:** PLANNED (2026-10-04). Three sub-plans delivered in order, each with its own gate:
+**Status:** DONE (2026-10-05). 072a, 072b and 072c accepted; deployables are state-only until part animations land (plan 074). Planned 2026-10-04. Three sub-plans delivered in order, each with its own gate:
 **072a picking and read-only window**, **072b actions on existing mechanics**, **072c deployables**. One branch
 per sub-plan (`072a-part-window`, `072b-part-actions`, `072c-deployables`).
 

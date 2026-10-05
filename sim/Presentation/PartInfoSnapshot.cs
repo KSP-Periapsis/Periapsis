@@ -42,4 +42,5 @@ public readonly record struct PartInfoSnapshot(
     bool IsDecoupler,
     bool IsDockingPort,
     bool IsDeployablePanel,
-    bool IsLandingLeg);
+    bool IsLandingLeg,
+    bool IsDeployableAntenna = false);

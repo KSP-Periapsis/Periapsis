@@ -117,12 +117,15 @@ public static class FlightSave
             out var t) ? System.Math.Clamp(t, 0.0, 1.0) : null;
         var partCrew = ExtractPartCrew(vessel);
         var kind = ExtractKind(vessel);
+        var thrustLimits = ExtractThrustLimits(vessel);
+        var deployStates = ExtractDeployStates(vessel);
 
         snapshot = new FlightVesselSnapshot(
             name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
             parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle,
             partCrew, kind, FirstPair(vessel, "PERIAPSIS_FLAG_PLANTER"),
-            FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"));
+            FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"),
+            thrustLimits, deployStates);
         return true;
     }
 
@@ -518,6 +521,67 @@ public static class FlightSave
                 return VesselKind.Flag;
         }
         return VesselKind.Craft;
+    }
+
+    /// <summary>Extract per-engine thrust limits from PERIAPSIS_THRUST_LIMITS key (plan 072b).
+    /// Format: <c>partId1=0.5,partId2=0.75</c>.</summary>
+    private static IReadOnlyDictionary<string, double>? ExtractThrustLimits(ConfigNode vessel)
+    {
+        var raw = FirstPair(vessel, "PERIAPSIS_THRUST_LIMITS");
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var entry in raw.Split(','))
+        {
+            var kv = entry.Split('=', 2);
+            if (kv.Length != 2)
+                continue;
+            var partId = kv[0].Trim();
+            if (string.IsNullOrWhiteSpace(partId))
+                continue;
+            if (!double.TryParse(kv[1].Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var limit))
+                continue;
+            result[partId] = System.Math.Clamp(limit, 0.0, 1.0);
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract per-part deploy states from PERIAPSIS_DEPLOY_STATES key (plan 072c).
+    /// Format: <c>partId1=Extended,partId2=Retracting:0.5</c>.</summary>
+    private static IReadOnlyDictionary<string, Craft.DeployState>? ExtractDeployStates(ConfigNode vessel)
+    {
+        var raw = FirstPair(vessel, "PERIAPSIS_DEPLOY_STATES");
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var result = new Dictionary<string, Craft.DeployState>(StringComparer.Ordinal);
+        foreach (var entry in raw.Split(','))
+        {
+            var kv = entry.Split('=', 2);
+            if (kv.Length != 2)
+                continue;
+            var partId = kv[0].Trim();
+            if (string.IsNullOrWhiteSpace(partId))
+                continue;
+
+            var valueParts = kv[1].Split(':', 2);
+            var phaseStr = valueParts[0].Trim();
+            if (!System.Enum.TryParse<Craft.DeployPhase>(phaseStr, out var phase))
+                continue;
+
+            var progress = 0.0;
+            if (valueParts.Length > 1
+                && double.TryParse(valueParts[1].Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var p))
+                progress = p;
+
+            result[partId] = new Craft.DeployState(phase, progress);
+        }
+
+        return result.Count > 0 ? result : null;
     }
 }
 

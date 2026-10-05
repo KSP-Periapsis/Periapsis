@@ -141,6 +141,24 @@ public sealed class World
         _vessels[index] = entry with { ParachuteStates = states };
     }
 
+    /// <summary>Set per-engine thrust limits on a vessel (plan 072b). Null clears all limits.</summary>
+    public void SetThrustLimits(int index, IReadOnlyDictionary<string, double>? limits)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { ThrustLimits = limits };
+    }
+
+    /// <summary>Set per-part deploy states on a vessel (plan 072c). Null clears all states.</summary>
+    public void SetDeployStates(int index, IReadOnlyDictionary<string, Craft.DeployState>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { DeployStates = states };
+    }
+
     /// <summary>
     /// Record which launch site a vessel was launched from (<c>"Pad"</c> or <c>"Runway"</c>), so a
     /// loaded save still reverts and returns to the right building. Null clears it.
@@ -431,7 +449,9 @@ public sealed class World
                 Crew: snap.PartCrew,
                 Kind: snap.Kind,
                 FlagPlanter: snap.FlagPlanter,
-                LaunchSite: snap.LaunchSite));
+                LaunchSite: snap.LaunchSite,
+                ThrustLimits: snap.ThrustLimits,
+                DeployStates: snap.DeployStates));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -590,7 +610,9 @@ public sealed class World
             }
         }
 
-        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind);
+        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind,
+            ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, b.ThrustLimits), asmParts),
+            DeployStates: KeepForParts(MergeById(a.DeployStates, b.DeployStates), asmParts));
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -656,6 +678,34 @@ public sealed class World
         double fractionMass = 0.5,
         double separationDistance = 10.0) =>
         SplitVessel(vesselIndex, fractionMass, separationDistance, nameSuffix: "-debris");
+
+    /// <summary>The entries of a per-part map whose part is in <paramref name="parts"/>; null when none.</summary>
+    private static IReadOnlyDictionary<string, T>? KeepForParts<T>(
+        IReadOnlyDictionary<string, T>? map, IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (map is not { Count: > 0 } || parts is null)
+            return null;
+        Dictionary<string, T>? kept = null;
+        foreach (var p in parts)
+        {
+            if (map.TryGetValue(p.PartInstanceId, out var v))
+                (kept ??= new Dictionary<string, T>(StringComparer.Ordinal))[p.PartInstanceId] = v;
+        }
+        return kept;
+    }
+
+    /// <summary>Union of two per-part maps. A wins a clash: a clashing B part is renamed on dock, so
+    /// its entry no longer names it and simply drops out.</summary>
+    private static IReadOnlyDictionary<string, T>? MergeById<T>(
+        IReadOnlyDictionary<string, T>? a, IReadOnlyDictionary<string, T>? b)
+    {
+        if (a is null) return b;
+        if (b is null) return a;
+        var m = new Dictionary<string, T>(StringComparer.Ordinal);
+        foreach (var (k, v) in b) m[k] = v;
+        foreach (var (k, v) in a) m[k] = v;
+        return m;
+    }
 
     /// <summary>Shared mass/orbit split used by undock and free-play decouple.</summary>
     private UndockResult SplitVessel(
@@ -1273,7 +1323,9 @@ public sealed class World
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
-            Crew: primaryCrew, Kind: parent.Kind);
+            Crew: primaryCrew, Kind: parent.Kind,
+            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
+            DeployStates: KeepForParts(parent.DeployStates, primaryParts));
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1288,7 +1340,9 @@ public sealed class World
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
-                Crew: debrisCrew[i - 1], Kind: parent.Kind));
+                Crew: debrisCrew[i - 1], Kind: parent.Kind,
+                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
+                DeployStates: KeepForParts(parent.DeployStates, compParts)));
             debrisCount++;
         }
 
@@ -1788,7 +1842,9 @@ public sealed class World
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
-            Crew: primaryCrew, Kind: parent.Kind);
+            Crew: primaryCrew, Kind: parent.Kind,
+            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
+            DeployStates: KeepForParts(parent.DeployStates, primaryParts));
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -1803,7 +1859,9 @@ public sealed class World
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
-                Crew: debrisCrew[i - 1], Kind: parent.Kind));
+                Crew: debrisCrew[i - 1], Kind: parent.Kind,
+                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
+                DeployStates: KeepForParts(parent.DeployStates, compParts)));
             debrisCount++;
         }
 
@@ -1934,6 +1992,30 @@ public sealed class World
 
         if (entry.Throttle is double throttle)
             kids.Add(new ConfigPair("PERIAPSIS_THROTTLE", ConfigWriter.FormatFloat(throttle)));
+
+        // Serialize thrust limits (plan 072b)
+        if (entry.ThrustLimits is { Count: > 0 })
+        {
+            var limitParts = new List<string>();
+            foreach (var (partId, limit) in entry.ThrustLimits)
+                limitParts.Add($"{partId}={ConfigWriter.FormatFloat(limit)}");
+            kids.Add(new ConfigPair("PERIAPSIS_THRUST_LIMITS", string.Join(",", limitParts)));
+        }
+
+        // Serialize deploy states (plan 072c)
+        if (entry.DeployStates is { Count: > 0 })
+        {
+            var deployParts = new List<string>();
+            foreach (var (partId, dState) in entry.DeployStates)
+            {
+                var phaseStr = dState.Phase.ToString();
+                if (dState.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting)
+                    deployParts.Add($"{partId}={phaseStr}:{ConfigWriter.FormatFloat(dState.Progress)}");
+                else
+                    deployParts.Add($"{partId}={phaseStr}");
+            }
+            kids.Add(new ConfigPair("PERIAPSIS_DEPLOY_STATES", string.Join(",", deployParts)));
+        }
 
         // Serialize assembly parts as PART nodes if present
         var asmParts = entry.AssemblyParts;
@@ -2299,7 +2381,9 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Crew = null,
     VesselKind Kind = VesselKind.Craft,
     string? FlagPlanter = null,
-    string? LaunchSite = null);
+    string? LaunchSite = null,
+    IReadOnlyDictionary<string, double>? ThrustLimits = null,
+    IReadOnlyDictionary<string, Craft.DeployState>? DeployStates = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

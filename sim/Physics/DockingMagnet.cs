@@ -17,7 +17,7 @@ public static class DockingMagnet
     public const double AcquireForceNewtons = 600.0;
     public const double MinForwardDot = 0.5;
 
-    public readonly record struct Port(Vec3 BodyPosition, Vec3 BodyOut);
+    public readonly record struct Port(Vec3 BodyPosition, Vec3 BodyOut, string? PartInstanceId = null);
 
     public static IReadOnlyList<Port> PortsOn(IReadOnlyList<CraftAssemblyPart>? parts)
     {
@@ -37,7 +37,7 @@ public static class DockingMagnet
             var bodyOut = CraftAssembly.AssemblyToBodyPosition(assemblyOut);
             if (bodyOut.SqrMagnitude < 1e-18)
                 bodyOut = Vec3.UnitZ;
-            ports.Add(new Port(bodyPos, bodyOut.Normalized));
+            ports.Add(new Port(bodyPos, bodyOut.Normalized, part.PartInstanceId));
         }
 
         return ports;
@@ -182,6 +182,48 @@ public static class DockingMagnet
         var merged = new List<CraftAssemblyPart>(host.Count + target.Count);
         merged.AddRange(host);
 
+        // Ids first, so parent links can be remapped through the "#dock" renames.
+        var newIdByOld = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in target)
+        {
+            var id = part.PartInstanceId;
+            if (!usedIds.Add(id))
+            {
+                id += "#dock";
+                var n = 2;
+                while (!usedIds.Add(id))
+                {
+                    id = part.PartInstanceId + "#dock" + n;
+                    n++;
+                }
+            }
+            newIdByOld[part.PartInstanceId] = id;
+        }
+
+        // Keep the target's tree, re-rooted at its captured port, and hang that port off the host
+        // port (plan 072b), so the docked joint is a real edge "undock here" can cut. Without a
+        // snapped pair the target's root stays parentless, as before.
+        var parentByNewId = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var part in target)
+        {
+            var newId = newIdByOld[part.PartInstanceId];
+            parentByNewId[newId] = part.ParentInstanceId is { } pid && newIdByOld.TryGetValue(pid, out var np) ? np : null;
+        }
+        if (snap && portA.PartInstanceId is { } hostPortId
+            && portB.PartInstanceId is { } targetPortOld
+            && newIdByOld.TryGetValue(targetPortOld, out var cur))
+        {
+            string? carry = hostPortId;
+            var guard = target.Count + 1;
+            while (cur is not null && guard-- > 0)
+            {
+                var oldParent = parentByNewId[cur];
+                parentByNewId[cur] = carry;
+                carry = cur;
+                cur = oldParent!;
+            }
+        }
+
         foreach (var part in target)
         {
             var bodyPos = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - targetCom);
@@ -198,17 +240,7 @@ public static class DockingMagnet
             var hostBodyRot = (hostAttitude.Inverse * worldRot).Normalized;
             var asmPos = CraftAssembly.BodyToAssemblyPosition(hostBodyPos) + hostCom;
             var asmRot = CraftAssembly.BodyToAssemblyOrientation(hostBodyRot);
-            var id = part.PartInstanceId;
-            if (!usedIds.Add(id))
-            {
-                id += "#dock";
-                var n = 2;
-                while (!usedIds.Add(id))
-                {
-                    id = part.PartInstanceId + "#dock" + n;
-                    n++;
-                }
-            }
+            var id = newIdByOld[part.PartInstanceId];
 
             merged.Add(new CraftAssemblyPart(
                 id,
@@ -216,7 +248,8 @@ public static class DockingMagnet
                 new Pose(asmPos, asmRot),
                 part.MassKg,
                 part.Stage,
-                part.AftExtentBelowOrigin));
+                part.AftExtentBelowOrigin,
+                ParentInstanceId: parentByNewId[id]));
         }
 
         return merged;

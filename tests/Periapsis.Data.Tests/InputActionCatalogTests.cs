@@ -19,7 +19,8 @@ public class InputActionCatalogTests
         // added flight.quicksave + flight.quickload, removed flight.dev_spawn_docking_pair +
         // debug.toggle_com_markers — net zero. 72 -> 76: plan 071c added the crew context
         // (crew.go_outside, crew.board, crew.plant_flag, crew.take_control).
-        Assert.Equal(76, InputActionCatalog.All.Count);
+        // 76 -> 77: plan 072c added flight.gear.
+        Assert.Equal(77, InputActionCatalog.All.Count);
     }
 
     [Fact]
@@ -161,17 +162,17 @@ public class InputActionCatalogTests
     #region Cross-context key sharing
 
     /// <summary>
-    /// The four keys that two different scripts bind today. They are safe ONLY because the action IDs
+    /// The keys that two or three different scripts bind today. They are safe ONLY because the action IDs
     /// are namespaced per context. If someone ever collapses the contexts into one flat namespace these
     /// become live conflicts, so this test asserts the sharing exists rather than asserting it away —
     /// it is the guard on the decision, not a restatement of the data.
     /// </summary>
     [Theory]
-    [InlineData("G", "debug.toggle_shrouds", "eva.toggle_surface_mode")]
-    [InlineData("N", "flight.translate_forward_negative", "debug.load_random_part")]
-    [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method")]
-    [InlineData("X", "flight.throttle_cut", "editor.symmetry_cycle_count")]
-    public void SharedKeys_AreBoundByTwoDifferentContexts(string keyName, string idA, string idB)
+    [InlineData("G", "debug.toggle_shrouds", "eva.toggle_surface_mode", "flight.gear")]
+    [InlineData("N", "flight.translate_forward_negative", "debug.load_random_part", null)]
+    [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method", null)]
+    [InlineData("X", "flight.throttle_cut", "editor.symmetry_cycle_count", null)]
+    public void SharedKeys_AreBoundByDifferentContexts(string keyName, string idA, string idB, string? idC)
     {
         var a = InputActionCatalog.Find(idA);
         var b = InputActionCatalog.Find(idB);
@@ -182,14 +183,24 @@ public class InputActionCatalogTests
         Assert.Equal(keyName, b!.DefaultKeyName);
         Assert.NotEqual(a.Context, b.Context);
 
-        // And every action that defaults to this key is accounted for by the two above, so a third
-        // context silently adopting the same key would show up here.
+        var expected = new List<string> { idA, idB };
+        if (idC is not null)
+        {
+            var c = InputActionCatalog.Find(idC);
+            Assert.NotNull(c);
+            Assert.Equal(keyName, c!.DefaultKeyName);
+            Assert.NotEqual(a.Context, c.Context);
+            Assert.NotEqual(b.Context, c.Context);
+            expected.Add(idC);
+        }
+
+        // And every action that defaults to this key is accounted for by the expected set.
         var allWithKey = InputActionCatalog.All
             .Where(x => x.DefaultKeyName == keyName)
             .Select(x => x.Id)
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
-        Assert.Equal(new[] { idA, idB }.OrderBy(x => x, StringComparer.Ordinal), allWithKey);
+        Assert.Equal(expected.OrderBy(x => x, StringComparer.Ordinal), allWithKey);
     }
 
     [Fact]

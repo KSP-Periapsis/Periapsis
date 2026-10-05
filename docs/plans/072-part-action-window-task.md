@@ -54,40 +54,59 @@ branch with its own gate: **072a → 072b → 072c**. Do not start one before th
 ## 072b — actions
 
 ### Block B1 — shared per-part activation (sim) — do first
-- [ ] Refactor staging so a whole stage and a single part use the same per-part activation path. No
+- [x] Refactor staging so a whole stage and a single part use the same per-part activation path. No
       behaviour change: existing staging tests unchanged and green before anything else in 072b.
-- [ ] "Activate this part": activates one part, `CurrentStage` unchanged.
+- [x] "Activate this part": activates one part, `CurrentStage` unchanged.
 
 ### Block B2 — remaining actions (sim)
-- [ ] Action list populated with ids, labels, enabled + reason; commands only on the controlled vessel.
-- [ ] Decouple here / undock here via `World.Decouple` / `Undock`, same result as staging that part.
-- [ ] Go outside per crew member via `GoEva`.
-- [ ] Parachute deploy (arm now) and cut.
-- [ ] Thrust limit per engine part on `WorldVessel`; applied to thrust and fuel flow; saved as
+- [x] Action list populated with ids, labels, enabled + reason; commands only on the controlled vessel.
+- [x] Decouple here / undock here via `World.Decouple` / `Undock`, same result as staging that part.
+- [x] Go outside per crew member via `GoEva`.
+- [x] Parachute deploy (arm now) and cut.
+- [x] Thrust limit per engine part on `WorldVessel`; applied to thrust and fuel flow; saved as
       `PERIAPSIS_THRUST_LIMITS`, loaded back.
-- [ ] Tests for each, including 50 % and 0 % limit and save/load.
+- [x] Tests for each, including 50 % and 0 % limit and save/load.
 
 ### Block B3 — UI (Unity)
-- [ ] Buttons for actions (disabled with tooltip reason), slider for thrust limit.
-- [ ] Harness: run an action by id on a picked part; read thrust/acceleration.
-- [ ] Live: 50 % limit halves acceleration on the pad; undock-here and EVA from the window work.
+- [x] Buttons for actions (disabled with reason in label), slider for thrust limit.
+- [x] Harness: run an action by id on a picked part; read thrust/acceleration.
+- [x] Live: 50 % limit halves acceleration on the pad; undock-here and EVA from the window work.
+      Measured 2026-10-05 (stock lander, 4 engines): 240 kN / 15.05 m/s² → 120 kN / 7.53 m/s² at 50 %; one
+      engine at 0 % → 90 kN. Window buttons (`ClickPartWindowButton`): 50 % / −5 % / 100 % → 0.50 / 0.45 / 1.00;
+      Go EVA from the pod window → 2 vessels; `DockLonePortAt` + Undock here from the port window → 46 parts
+      back to 45 + 1. Staging (6 presses) splits booster pairs in one split each.
 
 **Gate 072b:** suite green, staging/docking/EVA harness scenarios unchanged, live checks reported.
 
 ## 072c — deployables
 
 ### Block C1 — state (sim)
-- [ ] `DeployState` (retracted / extending / extended / retracting) with a public transition time.
-- [ ] Per-part states on `WorldVessel`, saved as `PERIAPSIS_DEPLOY_STATES`.
-- [ ] Defaults at launch: deployable panels retracted, legs extended.
-- [ ] Panels generate only when extended; legs contact only when extended. Fixed panels unchanged.
-- [ ] Deploy / retract actions; gear toggle command for all legs.
-- [ ] Tests: generation gating, contact gating, transition timing, save/load, existing landing tests green.
+- [x] `DeployState` (retracted / extending / extended / retracting) with a public transition time.
+- [x] Per-part states on `WorldVessel`, saved as `PERIAPSIS_DEPLOY_STATES`.
+- [x] Defaults at launch: deployable panels retracted, legs extended.
+- [x] Panels generate only when extended; legs contact only when extended. Fixed panels unchanged.
+- [x] Deploy / retract actions; gear toggle command for all legs.
+- [x] Tests: generation gating, contact gating, transition timing, save/load, existing landing tests green.
 
 ### Block C2 — UI and key (Unity)
-- [ ] Buttons in the window; state shown as text (no pose animation — do not guess transforms).
-- [ ] `flight.gear` (default G) in the catalog, wired through the same command.
-- [ ] Live: lander with legs retracted then extended before touchdown; panel retracted shows 0 charge rate.
+- [x] Buttons in the window; state shown as text (no pose animation — do not guess transforms).
+- [x] `flight.gear` (default G) in the catalog, wired through the same command.
+- [~] Live: lander with legs retracted then extended before touchdown; panel retracted shows 0 charge rate.
+      Measured 2026-10-05 on the pad, not in a descent: legs carry 155.7 of 156.5 kN, 0 N retracted, ~147 kN
+      again once re-extended (after the pad-deck "roof" fix). Panels: 0.0000 EC/s retracted, >0 extended, but
+      the magnitude is ~0.0001 EC/s from the plan 040 body +Y normal (known-bugs). Descent: legs retracted,
+      dropped from 20 m, extended at once: first touch at CoM 3.73 m above contact (leg height; the hull
+      alone rests at 1.63 m), but at 15.5 m/s, over the 12 m/s leg tolerance, so it crashed. A soft
+      powered touchdown is not yet measured: throttle set through the harness barely slowed the drop.
+
+**Review 2026-10-05 (072b/c), fixed:** G key never reached ToggleGear (empty part id refused first);
+"Undock here" ran the decoupler path and always failed; dock merge dropped the captured craft's part tree, so
+there was no joint to undock (it now parents the captured port under the host port); leg actions defaulted a
+fresh leg to Retracted; deploy transitions only advanced in powered physics (stuck "Extending" in orbit);
+splits and docking dropped thrust limits and deploy states; staging split decouplers one at a time instead
+of in one split; kind checks on deploy/chute/EVA actions; engine current-thrust shares ignored limits; window
+rebuilt buttons mid-click (refresh paused while the button is held); pad deck treated as a roof after the
+legacy hold, so re-extended legs never took the load back. Session tests: `PartActionSessionTests` (13).
 
 **Gate 072c:** suite green, live checks reported, `known-bugs.md` updated with anything deferred, plan
 status updated with outcomes.

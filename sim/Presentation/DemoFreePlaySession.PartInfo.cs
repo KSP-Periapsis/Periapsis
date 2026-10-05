@@ -83,7 +83,7 @@ public sealed partial class DemoFreePlaySession
             && solar.IsDeployable;
         var isLeg = _wheelsByPartName is not null
             && _wheelsByPartName.TryGetValue(partName, out var wheel)
-            && wheel.Kind == WheelKind.Leg;
+            && (wheel.Kind == WheelKind.Leg || wheel.Deployable);
 
         return new PartInfoSnapshot(
             vesselIndex,
@@ -99,7 +99,8 @@ public sealed partial class DemoFreePlaySession
             isDecoupler,
             isDockingPort,
             isDeployablePanel,
-            isLeg);
+            isLeg,
+            IsAntennaName(partName));
     }
 
     private static IReadOnlyList<PartTankInfo> BuildPartTanks(ResourceInventory? inventory, string partInstanceId)
@@ -174,15 +175,18 @@ public sealed partial class DemoFreePlaySession
                         continue;
                     if (_partCatalogueByName.TryGetValue(p.PartName, out var pDef))
                     {
+                        // Shares follow the limited thrust (plan 072b), as the thruster sums them.
+                        var pLimit = GetThrustLimit(PrimaryVesselIndex, p.PartInstanceId);
                         if (DemoEngineModule.TryParseStockEngine(pDef, out var ss) && ss is not null)
-                            totalMaxThrust += ss.MaxThrustNewtons;
+                            totalMaxThrust += ss.MaxThrustNewtons * pLimit;
                         else if (DemoEngineModule.TryFindOnPart(pDef, out var ds) && ds.IspSeconds > 0)
-                            totalMaxThrust += ds.MassFlowKgPerSec * ds.IspSeconds * SimpleThruster.StandardGravity;
+                            totalMaxThrust += ds.MassFlowKgPerSec * ds.IspSeconds * SimpleThruster.StandardGravity * pLimit;
                     }
                 }
             }
             if (totalMaxThrust > 0)
-                currentThrustN = _thruster.ThrustForceNewtons * (maxThrustN / totalMaxThrust);
+                currentThrustN = _thruster.ThrustForceNewtons
+                    * (maxThrustN * GetThrustLimit(PrimaryVesselIndex, part.PartInstanceId) / totalMaxThrust);
         }
 
         var isFlamedOut = isActive && isControlledVessel && IsStarved();

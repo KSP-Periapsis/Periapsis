@@ -358,6 +358,13 @@ public sealed partial class DemoFreePlaySession
     public EcState EcState => _ecState;
 
     /// <summary>
+    /// Set the primary vessel's pooled charge, clamped to capacity (harness and tests: a full
+    /// battery hides any generation rate). The tanks follow on the next electrical step.
+    /// </summary>
+    public void SetPooledEc(double ec) =>
+        _ecState = _ecState with { Ec = System.Math.Max(0.0, System.Math.Min(_ecState.MaxEc, ec)) };
+
+    /// <summary>
     /// The vessel's rotational state, and the session's single source of truth for orientation
     /// whenever <see cref="AttitudeDynamicsAvailable"/> holds.
     /// </summary>
@@ -2346,99 +2353,45 @@ public sealed partial class DemoFreePlaySession
             // Capture the stage being fired BEFORE ActivateStage drops the counter
             var firedStage = PrimaryInventory?.CurrentStage ?? 0;
 
-            // Plan 046 Phase A: activate engine parts in the fired stage BEFORE decoupler split,
-            // so each child vessel gets only its own activated engines.
+            // Plan 072b Block B1: staging and the part window share one per-part activation path.
+            // Engines and chutes are armed BEFORE the decoupler split so each piece keeps its own.
             if (World.Vessels.Count > PrimaryVesselIndex && _partCatalogueByName is not null)
             {
                 var primary = World.Vessels[PrimaryVesselIndex];
                 var asmParts = primary.AssemblyParts;
                 if (asmParts is { Count: > 0 })
                 {
-                    var activated = new HashSet<string>(
-                        primary.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
-                        StringComparer.Ordinal);
-
-                    // Chutes too (plan 050): ParachuteState arms on this set. Every engine reader
-                    // (ActiveEngines) filters the set by engine module, so a chute id in it is inert there.
+                    // Pass 1: activate engines and chutes
                     foreach (var part in asmParts)
                     {
-                        if (part.Stage.HasValue && part.Stage.Value == firedStage
-                            && (IsEnginePart(part, _partCatalogueByName)
-                                || (_parachuteDataByPartName?.ContainsKey(part.PartName) ?? false)))
+                        if (part.Stage.HasValue && part.Stage.Value == firedStage)
                         {
-                            activated.Add(part.PartInstanceId);
+                            var isEngine = IsEnginePart(part, _partCatalogueByName);
+                            var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
+                            if (isEngine || isParachute)
+                                ActivateThisPart(PrimaryVesselIndex, part.PartInstanceId);
                         }
                     }
-
-                    World.SetActivatedPartIds(PrimaryVesselIndex, activated);
                 }
             }
 
             if (PrimaryInventory is ResourceInventory staged)
                 World.ReplaceInventory(PrimaryVesselIndex, Staging.ActivateStage(staged));
 
-            // Decoupler split (plan 045 Phase B): cut the tree at each decoupler that fires
-            // in the stage that was just fired (firedStage), not the new CurrentStage.
-            // If no decoupler fires, no split happens.
-            if (World.Vessels.Count > PrimaryVesselIndex && _decouplerPartNames is not null)
+            // Decoupler split (plan 045 Phase B): cut the tree at every decoupler in the fired
+            // stage in ONE split, the same path "decouple here" uses for a single part.
+            if (World.Vessels.Count > PrimaryVesselIndex && _decouplerPartNames is not null
+                && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: >= 2 } splitParts)
             {
-                var primary = World.Vessels[PrimaryVesselIndex];
-                var asmParts = primary.AssemblyParts;
-                if (asmParts is { Count: >= 2 })
+                var decouplerIds = new List<string>();
+                foreach (var part in splitParts)
                 {
-                    var decouplerIds = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var part in asmParts)
-                    {
-                        if (part.Stage.HasValue
-                            && part.Stage.Value == firedStage
-                            && _decouplerPartNames.Contains(part.PartName))
-                        {
-                            decouplerIds.Add(part.PartInstanceId);
-                        }
-                    }
-
-                    if (decouplerIds.Count > 0)
-                    {
-                        // Each decoupler's ejection push, from its part definition.
-                        Dictionary<string, double>? ejection = null;
-                        if (_partCatalogueByName is not null)
-                        {
-                            ejection = new Dictionary<string, double>(StringComparer.Ordinal);
-                            foreach (var part in asmParts)
-                            {
-                                if (decouplerIds.Contains(part.PartInstanceId)
-                                    && _partCatalogueByName.TryGetValue(part.PartName, out var decDef))
-                                {
-                                    var j = DecouplerEjection.ImpulseNewtonSeconds(decDef);
-                                    if (j > 0)
-                                        ejection[part.PartInstanceId] = j;
-                                }
-                            }
-                        }
-                        // Plan 062: build per-instance dry mass for the split (catalogue kg by part id).
-                        var stagingDryMass = BuildDryMassByInstanceId();
-
-                        // The split places both pieces, and gives the debris its attitude, from
-                        // the world record's attitude. Only docking kept that in sync, so staging
-                        // used a stale one: the debris was drawn flipped (90° on a pad launch) and
-                        // started offset. Sync the live attitude first, as TryDockWithTarget does.
-                        World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
-                        World.DecouplerSplit(PrimaryVesselIndex, decouplerIds,
-                            ejectionImpulseByDecouplerId: ejection,
-                            dryMassByPartId: stagingDryMass);
-
-                        // Rebuild flight state from the new (re-anchored) vessel
-                        if (_flight is { Mode: FlightMode.Physics } fs)
-                        {
-                            var body = FindBody(World, fs.DominantBodyId);
-                            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
-                            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
-                            var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
-                            _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
-                                .WithAttitude(fs.Attitude ?? _attitude);
-                        }
-                    }
+                    if (part.Stage.HasValue && part.Stage.Value == firedStage
+                        && _decouplerPartNames.Contains(part.PartName))
+                        decouplerIds.Add(part.PartInstanceId);
                 }
+                if (decouplerIds.Count > 0)
+                    SplitAtParts(PrimaryVesselIndex, decouplerIds, withEjection: true);
             }
 
             // Recompute thruster from activated engines (after split, so each vessel has its own)
@@ -2446,6 +2399,11 @@ public sealed partial class DemoFreePlaySession
 
             _controls = _controls with { StageRequested = false };
         }
+
+        // Plan 072c: deployables move on every step, whatever the flight mode. Only stepping them
+        // in powered physics left a panel deployed while coasting in orbit stuck "Extending".
+        if (World.Vessels.Count > PrimaryVesselIndex && World.Vessels[PrimaryVesselIndex].AssemblyParts is { } deployParts)
+            StepDeployStates(deployParts, deltaTime);
 
         if (IsCrashed)
         {
@@ -4269,7 +4227,8 @@ public sealed partial class DemoFreePlaySession
             return;
         }
 
-        _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities);
+        _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities,
+            primary.ThrustLimits);
     }
 
     /// <summary>
@@ -4526,11 +4485,28 @@ public sealed partial class DemoFreePlaySession
         if (_wheelsByPartName is not { Count: > 0 })
             return System.Array.Empty<CraftAssemblyPart>();
 
+        // Plan 072c: legs only provide ground contact when their deploy state is Extended.
+        // Wheels (non-legs) always provide contact.
+        var entry = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex] : default;
+        var deployStates = entry.DeployStates;
+
         var wheels = new List<CraftAssemblyPart>();
         foreach (var part in parts)
         {
-            if (part.PartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
-                wheels.Add(part);
+            if (part.PartName is null || !_wheelsByPartName.TryGetValue(part.PartName, out var spec))
+                continue;
+
+            // If this is a leg, check deploy state
+            // Plan 072c: legs and retractable gear (ModuleWheelDeployment) both stow.
+            if (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable)
+            {
+                var deployState = deployStates is not null && deployStates.TryGetValue(part.PartInstanceId, out var d)
+                    ? d : new Craft.DeployState(Craft.DeployPhase.Extended, 1.0); // legs default extended
+                if (!deployState.IsExtended)
+                    continue; // Retracted or transitioning — no ground contact
+            }
+
+            wheels.Add(part);
         }
 
         return wheels;
@@ -5206,7 +5182,12 @@ public sealed partial class DemoFreePlaySession
         {
             var (rLat, rLon, _) = BodyFixedFrame.ToElevationSpherical(BodyFixedFrame.FromInertial(phys.Position, thetaNow));
             var ground = SurfaceQuery.ContactRadius(body, ElevationSampler, rLat, rLon);
-            if (_restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres)
+            // The pad deck is not a roof: the contact path probes it itself. A craft held by the
+            // legacy pin on the deck (legs retracted, plan 072c) records the deck as its resting
+            // surface, and without this its legs never took the load back once extended.
+            var isPadDeck = SpawnedOnPad && body.Id == PadBodyId && IsInPadFootprint(phys)
+                && _restingSurfaceRadiusMetres <= PadBodyFixedPosition.Magnitude + RoofAboveGroundMetres;
+            if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres)
                 return Decide(false, "on a roof");
         }
 
@@ -5729,7 +5710,28 @@ public sealed partial class DemoFreePlaySession
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
             return inventory;
 
-        var partNames = entry.AssemblyParts.Select(p => p.PartName).ToList();
+        // Plan 072c: filter out deployable panels that are not extended.
+        // Fixed panels (non-deployable) always generate. Deployable panels only generate when Extended.
+        var partNames = new List<string>();
+        foreach (var part in entry.AssemblyParts)
+        {
+            if (part.PartName is null)
+                continue;
+
+            // Check if this is a deployable panel
+            if (_solarPanelsByPartName is not null
+                && _solarPanelsByPartName.TryGetValue(part.PartName, out var solar)
+                && solar.IsDeployable)
+            {
+                // Only include if extended
+                var deployState = entry.DeployStates is { } ds && ds.TryGetValue(part.PartInstanceId, out var d)
+                    ? d : new Craft.DeployState(Craft.DeployPhase.Retracted, 0.0);
+                if (!deployState.IsExtended)
+                    continue; // Retracted or transitioning — no generation
+            }
+
+            partNames.Add(part.PartName);
+        }
 
         // Build generator entries with current sun direction.
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
@@ -6348,6 +6350,61 @@ public sealed partial class DemoFreePlaySession
             World.SetParachuteStates(vesselIndex, next);
 
         return overrides;
+    }
+
+    // ── Plan 072c: deploy state stepping ──
+
+    /// <summary>
+    /// Advance deploy state transitions for all deployable parts on the vessel (plan 072c).
+    /// Panels extending/retracting, legs deploying/retracting.
+    /// </summary>
+    private void StepDeployStates(IReadOnlyList<CraftAssemblyPart> assemblyParts, double deltaTime, int vesselIndex = PrimaryVesselIndex)
+    {
+        if (World.Vessels.Count <= vesselIndex)
+            return;
+
+        var entry = World.Vessels[vesselIndex];
+        if (entry.DeployStates is null || entry.DeployStates.Count == 0)
+            return;
+
+        // [H] Transition time for deployables: 5 seconds for panels, 2 seconds for legs.
+        const double PanelTransitionTime = 5.0;
+        const double LegTransitionTime = 2.0;
+
+        var changed = false;
+        var newStates = new Dictionary<string, Craft.DeployState>(entry.DeployStates, StringComparer.Ordinal);
+
+        foreach (var (partId, currentState) in entry.DeployStates)
+        {
+            // Only step if in a transitioning phase
+            if (currentState.Phase is not (Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting))
+                continue;
+
+            // Determine transition time based on part type
+            var transitionTime = PanelTransitionTime;
+            foreach (var part in assemblyParts)
+            {
+                if (!string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
+                    continue;
+                if (part.PartName is not null && _wheelsByPartName is not null
+                    && _wheelsByPartName.TryGetValue(part.PartName, out var spec)
+                    && (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable))
+                {
+                    transitionTime = LegTransitionTime;
+                }
+                break;
+            }
+
+            var newState = Craft.DeployState.Step(currentState, deltaTime, transitionTime);
+            if (newState.Phase != currentState.Phase || System.Math.Abs(newState.Progress - currentState.Progress) > 1e-12)
+            {
+                newStates[partId] = newState;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            World.SetDeployStates(vesselIndex, newStates);
     }
 
     // ── Plan 062: per-part crash tolerance ──

@@ -2254,6 +2254,59 @@ namespace Periapsis.UnityIntegration
             return windows == null ? "no PartActionWindows" : windows.ToggleWindowAt(new Vector2(screenX, screenY));
         }
 
+        /// <summary>
+        /// Plan 072b: dock a lone copy of a port onto the controlled vessel's port
+        /// <paramref name="hostPortId"/>, facing it <paramref name="gapMetres"/> out, through the
+        /// session's own dock (target + TryDockWithTarget). Sets up a live "undock here" check.
+        /// </summary>
+        public static string DockLonePortAt(string hostPortId, double gapMetres = 0.3)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            if (!s.TryPrimaryPhys(out var phys, out var body)) return "no physics";
+            var entry = s.World.Vessels[Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+            var parts = entry.AssemblyParts;
+            if (parts == null) return "no parts";
+            Sim.Craft.CraftAssemblyPart? hostPort = null;
+            foreach (var p in parts) if (p.PartInstanceId == hostPortId) hostPort = p;
+            if (hostPort == null) return "no part " + hostPortId;
+
+            // The host port's body-frame arm and outward axis, as the dock merge itself sees it.
+            var ports = Sim.Physics.DockingMagnet.PortsOn(parts);
+            Sim.Physics.DockingMagnet.Port? hp = null;
+            foreach (var port in ports) if (port.PartInstanceId == hostPortId) hp = port;
+            if (hp == null) return "not a docking port";
+            var att = s.EffectiveAttitude;
+            var outWorld = att.Rotate(hp.Value.BodyOut);
+            var portWorld = phys.Position + att.Rotate(hp.Value.BodyPosition);
+
+            // A one-part target: its port at its CoM, identity part pose (outward = body +Z), turned
+            // to face the host port.
+            var targetAtt = Sim.Physics.DockingMagnet.RotationFromTo(Sim.Math.Vec3.UnitZ, outWorld * -1.0);
+            var targetPos = portWorld + outWorld * gapMetres;
+            var targetPart = new Sim.Craft.CraftAssemblyPart("dockTarget_1", hostPort.Value.PartName,
+                new Sim.Math.Pose(Sim.Math.Vec3.Zero, Sim.Math.Quat.Identity), hostPort.Value.MassKg ?? 50);
+            var el = Sim.Orbit.TwoBody.ElementsFromState(body.Mu,
+                new Sim.Orbit.StateVector(targetPos, phys.Velocity), phys.UniversalTime, body.Id);
+            var rails = new Sim.Vessel.RailsVessel(body.Id, el, phys.UniversalTime, "Dock target");
+            s.World.AddVessel(rails, null, new[] { hostPort.Value.PartName }, entry.Sit,
+                new[] { targetPart }, targetAtt, onRails: true);
+
+            var targetIndex = s.World.Vessels.Count - 1;
+            for (var k = 0; k < s.World.Vessels.Count && s.TargetVesselIndex != targetIndex; k++)
+                s.CycleTarget();
+            if (s.TargetVesselIndex != targetIndex) return "could not target";
+            return s.TryDockWithTarget() ? "docked, vessels=" + s.World.Vessels.Count : "dock failed: " + s.LastDockFailureReason;
+        }
+
+        /// <summary>Plan 072b: open a part's window by id (for parts the camera cannot see).</summary>
+        public static string OpenPartWindow(int vesselIndex, string partInstanceId)
+        {
+            var windows = Object.FindObjectOfType<PartActionWindows>();
+            return windows == null ? "no PartActionWindows" : windows.OpenWindowFor(vesselIndex, partInstanceId);
+        }
+
         /// <summary>Plan 072a: a click at a screen point (bottom-left origin), as the mouse would deliver it.</summary>
         public static string ClickAt(float screenX, float screenY, bool rightButton)
         {
@@ -2273,6 +2326,156 @@ namespace Periapsis.UnityIntegration
         {
             var windows = Object.FindObjectOfType<PartActionWindows>();
             return windows == null ? "no PartActionWindows" : windows.DescribeWindows();
+        }
+
+        /// <summary>Plan 072b: execute an action on a part. Returns null on success, error string on failure.</summary>
+        public static string ExecutePartAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var result = host.Session.ExecuteAction(vesselIndex, partInstanceId, actionId, value);
+            return result ?? "ok";
+        }
+
+        /// <summary>Plan 072b: list available actions for a part.</summary>
+        public static string DescribePartActions(int vesselIndex, string partInstanceId)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var actions = host.Session.GetAvailableActions(vesselIndex, partInstanceId);
+            var sb = new StringBuilder();
+            sb.AppendFormat("actions={0}\n", actions.Count);
+            foreach (var a in actions)
+                sb.AppendFormat("  {0} '{1}' enabled={2}{3}\n",
+                    a.ActionId, a.Label, a.Enabled,
+                    a.DisabledReason != null ? " reason='" + a.DisabledReason + "'" : "");
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 072b: read the thrust limit for an engine part.</summary>
+        public static double GetPartThrustLimit(int vesselIndex, string partInstanceId)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return 1.0;
+            return host.Session.GetThrustLimit(vesselIndex, partInstanceId);
+        }
+
+        /// <summary>
+        /// Plan 072b/c: every part on a vessel with its kind flags, deploy state and thrust limit,
+        /// so a live check can find the ids to act on.
+        /// </summary>
+        public static string ListParts(int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            if (vesselIndex < 0 || vesselIndex >= s.World.Vessels.Count) return "no vessel " + vesselIndex;
+            var entry = s.World.Vessels[vesselIndex];
+            var sb = new StringBuilder();
+            sb.AppendFormat("vessel[{0}] '{1}' parts={2} vessels={3}\n", vesselIndex, entry.Vessel.Name,
+                entry.AssemblyParts?.Count ?? 0, s.World.Vessels.Count);
+            if (entry.AssemblyParts == null) return sb.ToString();
+            foreach (var p in entry.AssemblyParts)
+            {
+                var info = s.GetPartInfo(vesselIndex, p.PartInstanceId);
+                if (info == null) continue;
+                var i = info.Value;
+                var flags = new List<string>();
+                if (i.Engine != null) flags.Add("engine limit=" + s.GetThrustLimit(vesselIndex, p.PartInstanceId).ToString("F2"));
+                if (i.IsDecoupler) flags.Add("decoupler");
+                if (i.IsDockingPort) flags.Add("port");
+                if (i.ParachutePhase != null) flags.Add("chute=" + i.ParachutePhase.Value);
+                if (i.IsDeployablePanel || i.IsLandingLeg || i.IsDeployableAntenna)
+                {
+                    var d = s.DeployStateOf(entry, p.PartInstanceId);
+                    flags.Add((i.IsLandingLeg ? "leg=" : i.IsDeployableAntenna ? "antenna=" : "panel=") + d.Phase + ":" + d.Progress.ToString("F2"));
+                }
+                if (i.CrewNames.Count > 0) flags.Add("crew=" + string.Join("|", i.CrewNames));
+                sb.AppendFormat("  {0,-28} {1,-28} parent={2} {3}\n", p.PartInstanceId, p.PartName,
+                    p.ParentInstanceId ?? "(root)", string.Join(" ", flags));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 072b: set the throttle, step the sim, and report thrust, mass and thrust/mass
+        /// acceleration (the figure the thrust limit must scale). Throttle stays set afterwards.
+        /// </summary>
+        public static string MeasureThrust(double throttle = 1.0, int steps = 25, double dt = 0.02)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            SetControls(throttle, 0);
+            for (var k = 0; k < steps; k++) s.Step(dt);
+            var mass = s.PrimaryInventory?.TotalMassKg ?? 0;
+            var f = s.ThrustForceNewtons;
+            return string.Format("throttle={0:F2} thrust={1:F1}N mass={2:F1}kg accel={3:F4}m/s2 UT={4:F2}",
+                throttle, f, mass, mass > 0 ? f / mass : 0, s.UniversalTime);
+        }
+
+        /// <summary>
+        /// Plan 072c: the electric charge rate on the controlled vessel over a short run, units/s.
+        /// </summary>
+        public static string MeasureChargeRate(double seconds = 2.0, double dt = 0.02)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            double Ec() => s.EcState.Ec;
+            var before = Ec();
+            var ut0 = s.UniversalTime;
+            var n = Mathf.Max(1, Mathf.RoundToInt((float)(seconds / dt)));
+            for (var k = 0; k < n; k++) s.Step(dt);
+            var after = Ec();
+            var el = s.UniversalTime - ut0;
+            return string.Format("ec {0:F3} -> {1:F3} over {2:F2}s rate={3:F4}/s", before, after, el,
+                el > 0 ? (after - before) / el : 0);
+        }
+
+        /// <summary>
+        /// Plan 072c: set the controlled vessel's pooled electric charge to a fraction of capacity
+        /// (a full battery hides any generation). Returns the new pooled amount.
+        /// </summary>
+        public static string SetChargeFraction(double fraction)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            s.SetPooledEc(s.EcState.MaxEc * fraction);
+            return string.Format("ec={0:F3}/{1:F3}", s.EcState.Ec, s.EcState.MaxEc);
+        }
+
+        /// <summary>
+        /// Plan 072b/c: press a named button inside an open part window (e.g. "Act_UndockHere",
+        /// "ThrustHalf"), through the button's own onClick — the same path a mouse click takes.
+        /// Returns the button label pressed, or why it could not be pressed.
+        /// </summary>
+        public static string ClickPartWindowButton(int vesselIndex, string partInstanceId, string buttonName)
+        {
+            if (!UiWindows.Exists) return "no windows";
+            var key = vesselIndex + ":" + partInstanceId;
+            foreach (var w in UiWindows.Instance.Windows)
+            {
+                if (!(w.UserData is string ud) || ud != key || w.Content == null) continue;
+                var names = new List<string>();
+                foreach (var b in w.Content.GetComponentsInChildren<Button>(true))
+                {
+                    names.Add(b.name);
+                    if (b.name != buttonName) continue;
+                    if (!b.interactable) return "button not interactable: " + LabelOf(b);
+                    b.onClick.Invoke();
+                    return "pressed '" + LabelOf(b) + "'";
+                }
+                return "no button " + buttonName + " (have: " + string.Join(", ", names) + ")";
+            }
+            return "no window for " + key;
+        }
+
+        private static string LabelOf(Button b)
+        {
+            var t = b.GetComponentInChildren<TextMeshProUGUI>(true);
+            return t != null ? t.text : b.name;
         }
 
         // ── Plan 073a — UI audit ──────────────────────────────────────────

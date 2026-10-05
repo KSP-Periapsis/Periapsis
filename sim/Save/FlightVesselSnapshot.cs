@@ -35,7 +35,9 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, IReadOnlyList<string>>? partCrew = null,
         VesselKind kind = VesselKind.Craft,
         string? flagPlanter = null,
-        string? launchSite = null)
+        string? launchSite = null,
+        IReadOnlyDictionary<string, double>? thrustLimits = null,
+        IReadOnlyDictionary<string, DeployState>? deployStates = null)
     {
         Name = name;
         Sit = sit;
@@ -56,6 +58,8 @@ public sealed class FlightVesselSnapshot
         Kind = kind;
         FlagPlanter = flagPlanter;
         LaunchSite = launchSite;
+        ThrustLimits = thrustLimits;
+        DeployStates = deployStates;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -115,6 +119,12 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Vessel kind: Craft, Eva, or Flag (plan 071a).</summary>
     public VesselKind Kind { get; }
+
+    /// <summary>Per-engine thrust limits (0..1) by part instance id, or null if not stored (plan 072b).</summary>
+    public IReadOnlyDictionary<string, double>? ThrustLimits { get; }
+
+    /// <summary>Per-part deploy states, or null if not stored (plan 072c).</summary>
+    public IReadOnlyDictionary<string, DeployState>? DeployStates { get; }
 
     /// <summary>
     /// Map to on-rails vessel. <c>REF</c> must match a body id with μ.

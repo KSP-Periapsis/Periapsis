@@ -333,6 +333,8 @@ namespace Periapsis.UnityIntegration
             public static Key DevToggleCsvLog => GetKey("flight.dev_toggle_csv_log");
             public static Key DevDumpTorque => GetKey("flight.dev_dump_torque");
             public static Key DevInfinitePropellant => GetKey("flight.dev_infinite_propellant");
+            /// <summary>Landing gear toggle (plan 072c).</summary>
+            public static Key Gear => GetKey("flight.gear");
         }
 
         /// <summary>Map/orbit camera (SolarSystemCamera). Every one of these is polled in LateUpdate.</summary>

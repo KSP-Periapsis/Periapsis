@@ -1380,6 +1380,17 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Stability assist {(enabled ? "enabled" : "disabled")}");
             }
 
+            // G (remappable, plan 072c): toggle all landing legs.
+            if (keyboard[InputBindings.Flight.Gear].wasPressedThisFrame)
+            {
+                var result = Session.ExecuteAction(
+                    DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear);
+                if (result != null)
+                    Debug.Log($"[Periapsis] Gear toggle: {result}");
+                else
+                    Debug.Log("[Periapsis] Gear toggled");
+            }
+
             // F8 (remappable): infinite propellant, a DEVELOPER CHEAT and not a game feature.
             //
             // DemoFreePlaySession.UnlimitedPropellant has existed since the session was written and

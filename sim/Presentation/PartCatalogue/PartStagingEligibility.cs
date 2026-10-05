@@ -179,6 +179,23 @@ public static class PartStagingEligibility
         return false;
     }
 
+    /// <summary>
+    /// True if <paramref name="part"/> is an antenna that actually deploys (plan 072c): a
+    /// <c>ModuleDeployableAntenna</c> block with an <c>animationName</c> key, the same test
+    /// <see cref="IsActionGroupCandidate"/> applies.
+    /// </summary>
+    public static bool IsDeployableAntenna(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (string.Equals(GetModuleName(node), "ModuleDeployableAntenna", StringComparison.Ordinal)
+                && node.GetValues(AnimationNameKey).Count > 0)
+                return true;
+        }
+
+        return false;
+    }
+
     private static IEnumerable<ConfigNode> StageActionModules(PartDefinition part)
     {
         Guard.ThrowIfNull(part);
