@@ -144,6 +144,20 @@ public class PartActionSessionTests
                 chargeRate = 1.0
             }
         }
+        PART
+        {
+            name = test.radiator
+            title = Test Radiator
+            category = Thermal
+            mass = 0.05
+            MODULE
+            {
+                name = ModuleDeployableRadiator
+                animationName = deploy
+                pivotName = pivot
+                trackingSpeed = 0.1
+            }
+        }
         """;
 
     private const string Craft = """
@@ -160,6 +174,7 @@ public class PartActionSessionTests
             link = test.dockingPort_2
             link = test.decoupler_3
             link = test.panel_7
+            link = test.radiator_9
         }
         PART
         {
@@ -207,11 +222,18 @@ public class PartActionSessionTests
             pos = 0.6,0,0
             rot = 0,0,0,1
         }
+        PART
+        {
+            part = test.radiator_9
+            pos = -0.6,0,0
+            rot = 0,0,0,1
+        }
         """;
 
     private const int P = DemoFreePlaySession.PrimaryVesselIndex;
     private const string Pod = "test.pod_1", Port = "test.dockingPort_2", Dec = "test.decoupler_3",
-        Tank = "test.tank_4", Engine = "test.engine_5", Leg = "test.leg_6", Panel = "test.panel_7", Gear = "test.gear_8";
+        Tank = "test.tank_4", Engine = "test.engine_5", Leg = "test.leg_6", Panel = "test.panel_7", Gear = "test.gear_8",
+        Radiator = "test.radiator_9";
 
     private static DemoFreePlaySession CreateSession()
     {
@@ -247,37 +269,41 @@ public class PartActionSessionTests
     {
         var s = CreateSession();
         var parts = s.World.Vessels[P].AssemblyParts!;
-        Assert.Equal(8, parts.Count);
+        Assert.Equal(9, parts.Count);
         Assert.Equal(Tank, parts.Single(p => p.PartInstanceId == Engine).ParentInstanceId);
         Assert.Equal(Pod, parts.Single(p => p.PartInstanceId == Dec).ParentInstanceId);
     }
 
     [Fact]
-    public void Defaults_LegExtended_PanelRetracted()
+    public void Defaults_LegRetracted_GearExtended_PanelRetracted()
     {
+        // Owner's decision (2026-10-06): with no saved state, legs start up and wheeled gear down.
         var s = CreateSession();
-        Assert.Equal(DeployPhase.Extended, Phase(s, Leg));
+        Assert.Equal(DeployPhase.Retracted, Phase(s, Leg));
+        Assert.Equal(DeployPhase.Extended, Phase(s, Gear));
         Assert.Equal(DeployPhase.Retracted, Phase(s, Panel));
     }
 
     [Fact]
-    public void ToggleGear_WithNoPart_RetractsThenExtends()
+    public void ToggleGear_WithNoPart_LowersAllWhileAnyIsUp_ThenRaisesAll()
     {
         var s = CreateSession();
+        // The leg starts up and the gear down: the first press lowers everything.
+        Assert.Null(s.ExecuteAction(P, "", DemoFreePlaySession.ActionToggleGear));
+        Assert.Equal(DeployPhase.Extending, Phase(s, Leg));
+        Assert.Equal(DeployPhase.Extended, Phase(s, Gear));
+        // All down (or going down): the second press raises everything.
         Assert.Null(s.ExecuteAction(P, "", DemoFreePlaySession.ActionToggleGear));
         Assert.Equal(DeployPhase.Retracting, Phase(s, Leg));
         Assert.Equal(DeployPhase.Retracting, Phase(s, Gear));
-        Assert.Null(s.ExecuteAction(P, "", DemoFreePlaySession.ActionToggleGear));
-        Assert.Equal(DeployPhase.Extending, Phase(s, Leg));
-        Assert.Equal(DeployPhase.Extending, Phase(s, Gear));
     }
 
     [Fact]
-    public void DeployLeg_OnAFreshLeg_StaysExtended_RetractLegStartsRetracting()
+    public void DeployLeg_OnAFreshLeg_StartsExtending_RetractLegReverses()
     {
         var s = CreateSession();
         Assert.Null(s.ExecuteAction(P, Leg, DemoFreePlaySession.ActionDeployLeg));
-        Assert.Equal(DeployPhase.Extended, Phase(s, Leg));
+        Assert.Equal(DeployPhase.Extending, Phase(s, Leg));
         Assert.Null(s.ExecuteAction(P, Leg, DemoFreePlaySession.ActionRetractLeg));
         Assert.Equal(DeployPhase.Retracting, Phase(s, Leg));
     }
@@ -304,7 +330,7 @@ public class PartActionSessionTests
         Assert.Empty(s.GetAvailableActions(P, Panel));
 
         var legIds = s.GetAvailableActions(P, Leg).Select(a => a.ActionId).ToArray();
-        Assert.Equal(new[] { DemoFreePlaySession.ActionRetractLeg }, legIds);
+        Assert.Equal(new[] { DemoFreePlaySession.ActionDeployLeg }, legIds);
         var gear = Assert.Single(s.GetAvailableActions(P, Gear));
         Assert.Equal("Retract gear", gear.Label);
 
@@ -343,6 +369,23 @@ public class PartActionSessionTests
         var folding = Assert.Single(retractable.Values);
         Assert.True(folding.IsDeployable);
         Assert.True(folding.IsRetractable);
+    }
+
+    [Fact]
+    public void Radiator_StartsRetracted_AndTogglesLikeAnAntenna()
+    {
+        // Plan 074: radiators get deploy state so their clip can be shown.
+        var s = CreateSession();
+        Assert.Equal(DeployPhase.Retracted, Phase(s, Radiator));
+        var ids = s.GetAvailableActions(P, Radiator).Select(a => a.ActionId).ToArray();
+        Assert.Equal(new[] { DemoFreePlaySession.ActionDeployRadiator }, ids);
+        Assert.Null(s.ExecuteAction(P, Radiator, DemoFreePlaySession.ActionDeployRadiator));
+        Assert.Equal(DeployPhase.Extending, Phase(s, Radiator));
+        Run(s, 6.0);
+        Assert.Equal(DeployPhase.Extended, Phase(s, Radiator));
+        Assert.Null(s.ExecuteAction(P, Radiator, DemoFreePlaySession.ActionRetractRadiator));
+        Assert.Equal(DeployPhase.Retracting, Phase(s, Radiator));
+        Assert.NotNull(s.ExecuteAction(P, Panel, DemoFreePlaySession.ActionDeployRadiator));
     }
 
     [Fact]

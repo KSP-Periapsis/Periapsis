@@ -940,6 +940,16 @@ namespace Periapsis.UnityIntegration
                         Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {v2Path}");
                         return v2Path;
                     }
+
+                    // docs/21 §2.3: when mesh= does not resolve and the part's directory holds
+                    // exactly one .mu, load that (14 of 14 stock parts).
+                    var configDir2 = System.IO.Path.GetDirectoryName(configPath);
+                    var mus = System.IO.Directory.GetFiles(configDir2, "*.mu");
+                    if (mus.Length == 1)
+                    {
+                        Debug.Log($"[Periapsis] Part '{partName}' mesh '{modelRef}' not found, using single .mu in directory: {mus[0]}");
+                        return mus[0];
+                    }
                 }
 
                 return fullPath;

@@ -83,6 +83,18 @@ public class PartStagingEligibilityTests
     }
 
     [Fact]
+    public void IsDeployableRadiator_requires_animationName()
+    {
+        // Plan 074: radiators deploy like antennas (docs/21 §2.1); the same animationName test.
+        Assert.True(PartStagingEligibility.IsDeployableRadiator(
+            Part("MODULE\n{\nname = ModuleDeployableRadiator\nanimationName = Deploy\n}\n")));
+        Assert.False(PartStagingEligibility.IsDeployableRadiator(
+            Part("MODULE\n{\nname = ModuleDeployableRadiator\n}\n")));
+        Assert.False(PartStagingEligibility.IsDeployableRadiator(
+            Part("MODULE\n{\nname = ModuleDeployableAntenna\nanimationName = Deploy\n}\n")));
+    }
+
+    [Fact]
     public void IsActionGroupCandidate_true_for_wheel_deployment_module_alone()
     {
         // Unlike solar panels/antennas, ModuleWheelDeployment presence alone is the whole

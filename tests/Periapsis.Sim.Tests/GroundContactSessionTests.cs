@@ -81,7 +81,7 @@ public class GroundContactSessionTests
         ship = Test Lander
         version = periapsis-test
         type = VAB
-        description = Synthetic legged lander (not stock), for plan 068.
+        description = Synthetic legged lander (not stock), for plan 068. Legs saved deployed.
 
         PART
         {
@@ -113,6 +113,12 @@ public class GroundContactSessionTests
             pos = 1,-0.3,1
             rot = 0,0,0,1
             link = demo.probeCore_1
+            MODULE
+            {
+                name = ModuleWheelDeployment
+                stateString = Deployed
+                position = 1
+            }
         }
 
         PART
@@ -121,6 +127,12 @@ public class GroundContactSessionTests
             pos = -1,-0.3,1
             rot = 0,0,0,1
             link = demo.probeCore_1
+            MODULE
+            {
+                name = ModuleWheelDeployment
+                stateString = Deployed
+                position = 1
+            }
         }
 
         PART
@@ -129,6 +141,12 @@ public class GroundContactSessionTests
             pos = 1,-0.3,-1
             rot = 0,0,0,1
             link = demo.probeCore_1
+            MODULE
+            {
+                name = ModuleWheelDeployment
+                stateString = Deployed
+                position = 1
+            }
         }
 
         PART
@@ -137,6 +155,12 @@ public class GroundContactSessionTests
             pos = -1,-0.3,-1
             rot = 0,0,0,1
             link = demo.probeCore_1
+            MODULE
+            {
+                name = ModuleWheelDeployment
+                stateString = Deployed
+                position = 1
+            }
         }
         """;
 

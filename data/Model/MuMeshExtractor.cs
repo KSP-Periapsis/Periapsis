@@ -148,7 +148,8 @@ public static class MuMeshExtractor
         List<ModelAnimation> allAnimations,
         int depth,
         out ObjectNode? node,
-        out string? error)
+        out string? error,
+        string parentPath = "")
     {
         error = null;
         node = null;
@@ -161,6 +162,9 @@ public static class MuMeshExtractor
         try
         {
             var objectName = r.ReadString();
+            var currentPath = string.IsNullOrEmpty(parentPath)
+                ? (objectName ?? "")
+                : parentPath + "/" + objectName;
             if (!TryReadTransform(r, out var position, out var rotation, out var scale, out error))
                 return false;
 
@@ -176,7 +180,7 @@ public static class MuMeshExtractor
                 // §8.9: recognise naked (un-prefixed) valid object headers as well as tag-0 children.
                 if (LooksLikeObjectHeader(r))
                 {
-                    if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error))
+                    if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error, currentPath))
                         return false;
                     if (childNode != null)
                         children.Add(childNode);
@@ -199,7 +203,7 @@ public static class MuMeshExtractor
                 if (!IsKnownObjectChunkTag(tag))
                     break;
 
-                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error, currentPath))
                     return false;
             }
 
@@ -241,14 +245,15 @@ public static class MuMeshExtractor
         string objectName,
         List<ObjectNode> children,
         ref int[]? rendererMaterials,
-        out string? error)
+        out string? error,
+        string ownerPath = "")
     {
         error = null;
         switch (tag)
         {
             case 0:
                 r.ReadUInt32();
-                if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error))
+                if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error, ownerPath))
                     return false;
                 if (childNode != null)
                     children.Add(childNode);
@@ -317,7 +322,7 @@ public static class MuMeshExtractor
                 return true;
             case 2:
                 r.ReadUInt32();
-                if (!TryReadAnimationData(r, out var anim, out error))
+                if (!TryReadAnimationData(r, out var anim, out error, ownerPath))
                     return false;
                 if (anim is not null)
                     allAnimations.Add(anim);
@@ -682,7 +687,7 @@ public static class MuMeshExtractor
         return true;
     }
 
-    private static bool TryReadAnimationData(MuBinaryReader r, out ModelAnimation? animation, out string? error)
+    private static bool TryReadAnimationData(MuBinaryReader r, out ModelAnimation? animation, out string? error, string ownerPath = "")
     {
         error = null;
         animation = null;
@@ -708,7 +713,9 @@ public static class MuMeshExtractor
             {
                 var targetPath = r.ReadString();
                 var property = r.ReadString();
-                r.Skip(12); // 3 × uint32
+                var kindWord = r.ReadUInt32(); // word 0: target kind (0=transform, 1=material, 2=component)
+                r.Skip(8); // words 1,2: pre/post extrapolation (8,8 throughout corpus)
+                var kind = kindWord <= 2 ? (AnimationCurveKind)kindWord : AnimationCurveKind.Transform;
                 var keyCount = r.ReadUInt32();
                 if (keyCount > 1_000_000 || r.Remaining < (long)keyCount * 5 * 4)
                 {
@@ -725,14 +732,14 @@ public static class MuMeshExtractor
                     var tangentMode = r.ReadUInt32();
                     keys.Add(new AnimationKeyframe(time, value, inSlope, outSlope, tangentMode));
                 }
-                curves.Add(new AnimationCurve(targetPath ?? "", property ?? "", keys));
+                curves.Add(new AnimationCurve(targetPath ?? "", property ?? "", keys, kind));
             }
             clips.Add(new AnimationClip(clipName ?? "", curves));
         }
 
         var defaultClipName = r.ReadString();
         r.Skip(5); // trailer (docs/02 §8.10 correction)
-        animation = new ModelAnimation(clips, defaultClipName ?? "");
+        animation = new ModelAnimation(clips, defaultClipName ?? "", ownerPath);
         return true;
     }
 

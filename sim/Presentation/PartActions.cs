@@ -64,6 +64,12 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Retract a deployable antenna.</summary>
     public const string ActionRetractAntenna = "RetractAntenna";
 
+    /// <summary>Extend a deployable radiator (plan 074; state only, nothing models heat rejection).</summary>
+    public const string ActionDeployRadiator = "DeployRadiator";
+
+    /// <summary>Retract a deployable radiator.</summary>
+    public const string ActionRetractRadiator = "RetractRadiator";
+
     /// <summary>Toggle all landing legs on the vessel.</summary>
     public const string ActionToggleGear = "ToggleGear";
 
@@ -198,6 +204,9 @@ public sealed partial class DemoFreePlaySession
         if (IsAntennaName(partName))
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "antenna",
                 ActionDeployAntenna, ActionRetractAntenna, canRetract: true);
+        if (IsRadiatorName(partName))
+            AddDeployToggle(actions, entry, partInstanceId, isControlled, "radiator",
+                ActionDeployRadiator, ActionRetractRadiator, canRetract: true);
         if (isLeg)
             AddDeployToggle(actions, entry, partInstanceId, isControlled,
                 _wheelsByPartName![partName].Kind == WheelKind.Leg ? "leg" : "gear",
@@ -315,6 +324,13 @@ public sealed partial class DemoFreePlaySession
             if (!IsAntennaName(partName))
                 return "not a deployable antenna";
             return SetDeployState(vesselIndex, partInstanceId, extending: actionId == ActionDeployAntenna);
+        }
+
+        if (actionId == ActionDeployRadiator || actionId == ActionRetractRadiator)
+        {
+            if (!IsRadiatorName(partName))
+                return "not a deployable radiator";
+            return SetDeployState(vesselIndex, partInstanceId, extending: actionId == ActionDeployRadiator);
         }
 
         // ParachuteDeploy
@@ -673,19 +689,21 @@ public sealed partial class DemoFreePlaySession
         if (legIds.Count == 0)
             return "no landing legs";
 
-        // Determine current state: if any leg is extended (or extending), retract all; else extend all.
-        var anyExtended = false;
+        // If any leg or gear is up (retracted or retracting), lower them all; only when all are
+        // down (or going down) raise them all. Lowering first is the safe direction, and with legs
+        // starting up and gear down (CraftDeployStates.LaunchDefault) the old "any extended →
+        // retract all" made G try to raise loaded gear on the runway and do nothing.
+        var anyUp = false;
         foreach (var id in legIds)
         {
-            var state = entry.DeployStates is { } ds && ds.TryGetValue(id, out var d)
-                ? d
-                : new DeployState(DeployPhase.Extended, 1.0); // legs default extended
-            if (state.IsExtended || state.Phase == DeployPhase.Extending)
+            var phase = DeployStateOf(entry, id).Phase;
+            if (phase is DeployPhase.Retracted or DeployPhase.Retracting)
             {
-                anyExtended = true;
+                anyUp = true;
                 break;
             }
         }
+        var anyExtended = !anyUp;
 
         if (anyExtended)
         {
@@ -704,7 +722,7 @@ public sealed partial class DemoFreePlaySession
         {
             var current = newStates.TryGetValue(id, out var d)
                 ? d
-                : new DeployState(DeployPhase.Extended, 1.0);
+                : DeployStateOf(entry, id);
             newStates[id] = anyExtended ? current.BeginRetract() : current.BeginExtend();
         }
 
@@ -741,6 +759,11 @@ public sealed partial class DemoFreePlaySession
         && _partCatalogueByName.TryGetValue(partName, out var def)
         && PartStagingEligibility.IsDeployableAntenna(def);
 
+    private bool IsRadiatorName(string partName) =>
+        _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def)
+        && PartStagingEligibility.IsDeployableRadiator(def);
+
     /// <summary>
     /// True when this leg/gear part is a ground-contact element carrying load right now (plan 072c).
     /// Retracting it would leave the craft to the legacy surface hold, which stands it nose-up (a
@@ -764,15 +787,16 @@ public sealed partial class DemoFreePlaySession
         && (wheel.Kind == WheelKind.Leg || wheel.Deployable);
 
     /// <summary>
-    /// A part's deploy state with the launch default when none is stored (plan 072c): legs
-    /// start extended, deployable panels start retracted.
+    /// A part's deploy state with the launch default when none is stored: landing legs and
+    /// panels start retracted, wheeled gear extended (<see cref="CraftDeployStates.LaunchDefault"/>).
     /// </summary>
     public DeployState DeployStateOf(WorldVessel entry, string partInstanceId)
     {
         if (entry.DeployStates is { } ds && ds.TryGetValue(partInstanceId, out var d))
             return d;
-        return IsLegName(PartNameOf(entry, partInstanceId))
-            ? new DeployState(DeployPhase.Extended, 1.0)
+        var partName = PartNameOf(entry, partInstanceId);
+        return IsLegName(partName)
+            ? CraftDeployStates.LaunchDefault(_wheelsByPartName![partName])
             : new DeployState(DeployPhase.Retracted, 0.0);
     }
 

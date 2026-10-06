@@ -100,7 +100,8 @@ public sealed partial class DemoFreePlaySession
             isDockingPort,
             isDeployablePanel,
             isLeg,
-            IsAntennaName(partName));
+            IsAntennaName(partName),
+            IsRadiatorName(partName));
     }
 
     private static IReadOnlyList<PartTankInfo> BuildPartTanks(ResourceInventory? inventory, string partInstanceId)

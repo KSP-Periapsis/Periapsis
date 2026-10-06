@@ -34,6 +34,20 @@ public readonly record struct DeployState(
     public bool IsRetracted => Phase == DeployPhase.Retracted;
 
     /// <summary>
+    /// Fraction toward the extended state (plan 074 Block C). 0 when fully retracted, 1 when fully
+    /// extended, and the transition progress in between. For <see cref="DeployPhase.Retracting"/>
+    /// the fraction is <c>1 − Progress</c> (the part is moving back toward retracted).
+    /// </summary>
+    public double FractionTowardExtended => Phase switch
+    {
+        DeployPhase.Extended => 1.0,
+        DeployPhase.Retracted => 0.0,
+        DeployPhase.Extending => Progress,
+        DeployPhase.Retracting => 1.0 - Progress,
+        _ => 0.0,
+    };
+
+    /// <summary>
     /// Advance one step. Progress goes 0→1 during Extending/Retracting. When Progress
     /// reaches 1, switch to the target phase.
     /// </summary>

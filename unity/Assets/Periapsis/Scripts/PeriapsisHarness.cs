@@ -2612,6 +2612,254 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Capture a screenshot of the game view. Returns the path written.
         /// </summary>
+        /// <summary>
+        /// Plan 074: every deploy presenter on a vessel — part index, instance id, sim deploy state,
+        /// clip, fraction, and each animated transform's local pose against the sampler's value
+        /// (dPos/dRot are 0 when the transform shows exactly the sampled pose; wheel offsets on
+        /// shared transforms and tracking on the pivot show up as non-zero there).
+        /// </summary>
+        public static string DescribeDeploy(int vesselIndex = 0, string match = null)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var map = renderer != null ? renderer.DeployPresentersOf(vesselIndex) : null;
+            if (map == null) return "no deploy presenters on vessel " + vesselIndex;
+            var entry = host.Session.World.Vessels[vesselIndex];
+            var sun = renderer.LastSunWorld(vesselIndex);
+            var sb = new StringBuilder();
+            sb.AppendFormat("vessel[{0}] presenters={1} sunWorld={2}\n", vesselIndex, map.Count,
+                sun.HasValue ? sun.Value.ToString("F3") : "null");
+            foreach (var kv in map.OrderBy(k => k.Key))
+            {
+                var id = PartIdAt(entry, kv.Key);
+                if (!Matches(kv.Value, id, match)) continue;
+                var d = host.Session.DeployStateOf(entry, id);
+                var box = kv.Value.GetComponent<BoxCollider>();
+                sb.AppendFormat("[{0}] {1} sim={2}:{3:F2}{4} box={5} ", kv.Key, id, d.Phase, d.Progress,
+                    kv.Value.OverrideFraction.HasValue ? " OVERRIDE=" + kv.Value.OverrideFraction.Value.ToString("F2") : "",
+                    box != null ? box.size.ToString("F2") : "-");
+                sb.Append(kv.Value.Describe(sun));
+            }
+            return sb.ToString();
+        }
+
+        private static string PartIdAt(Sim.World.WorldVessel entry, int index) =>
+            entry.AssemblyParts != null && index < entry.AssemblyParts.Count
+                ? entry.AssemblyParts[index].PartInstanceId : "?";
+
+        private static bool Matches(DeployAnimationPresenter p, string id, string match) =>
+            string.IsNullOrEmpty(match)
+            || (p.PartName ?? "").IndexOf(match, System.StringComparison.OrdinalIgnoreCase) >= 0
+            || (id ?? "").IndexOf(match, System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>
+        /// Plan 074: force the deploy fraction of every presenter whose part name or instance id
+        /// contains <paramref name="match"/> (null/empty: all). A negative fraction clears the override.
+        /// </summary>
+        public static string SetDeployOverride(string match, double fraction, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
+            if (map == null) return "no deploy presenters";
+            var entry = host.Session.World.Vessels[vesselIndex];
+            var n = 0;
+            foreach (var kv in map)
+            {
+                if (!Matches(kv.Value, PartIdAt(entry, kv.Key), match)) continue;
+                kv.Value.OverrideFraction = fraction < 0 ? (double?)null : fraction;
+                n++;
+            }
+            return "overrides set on " + n;
+        }
+
+        /// <summary>
+        /// Plan 074: run the real deploy/retract part action on every matching deployable part
+        /// (the sim path, not an override).
+        /// </summary>
+        public static string DeployAll(bool deploy, string match = null, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var entry = s.World.Vessels[vesselIndex];
+            var sb = new StringBuilder();
+            foreach (var p in entry.AssemblyParts)
+            {
+                if (!string.IsNullOrEmpty(match) && p.PartName.IndexOf(match, System.StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                foreach (var a in s.GetAvailableActions(vesselIndex, p.PartInstanceId))
+                {
+                    if (a.ActionId.Contains("Parachute")) continue;
+                    var want = deploy ? a.ActionId.StartsWith("Deploy") : a.ActionId.StartsWith("Retract");
+                    if (!want) continue;
+                    var err = s.ExecuteAction(vesselIndex, p.PartInstanceId, a.ActionId, 0);
+                    sb.AppendFormat("{0} {1}: {2}\n", p.PartInstanceId, a.ActionId, err ?? "ok");
+                }
+            }
+            return sb.Length == 0 ? "nothing to do" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 074: set the tracking axes ([H] constants) and a tracking-rate scale for quick
+        /// settling in tests. Axes are "x", "y", "z", "-x", "-y", "-z".
+        /// </summary>
+        public static string SetTrackingAxes(string axis, string facing, double rateScale = 1.0)
+        {
+            DeployAnimationPresenter.TrackingAxisLocal = ParseAxis(axis);
+            DeployAnimationPresenter.FacingAxisLocal = ParseAxis(facing);
+            DeployAnimationPresenter.TrackingRateScale = rateScale;
+            return "axis=" + DeployAnimationPresenter.TrackingAxisLocal + " facing=" + DeployAnimationPresenter.FacingAxisLocal + " scale=" + rateScale;
+        }
+
+        private static Vector3 ParseAxis(string a)
+        {
+            var neg = a.StartsWith("-");
+            var name = a.TrimStart('-').ToLowerInvariant();
+            var v = name == "x" ? Vector3.right : name == "z" ? Vector3.forward : Vector3.up;
+            return neg ? -v : v;
+        }
+
+        /// <summary>
+        /// Plan 074: dump the transform hierarchy (name, local pose) of the first presenter part per
+        /// matching part name, flagging names containing "pivot" or "sun", the candidates for a
+        /// panel's tracking pivot.
+        /// </summary>
+        public static string DumpPartHierarchy(string partNameContains, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
+            if (map == null) return "no deploy presenters";
+            var sb = new StringBuilder();
+            var seen = new HashSet<string>();
+            foreach (var kv in map)
+            {
+                var pn = kv.Value.PartName ?? "";
+                if (pn.IndexOf(partNameContains ?? "", System.StringComparison.OrdinalIgnoreCase) < 0 || !seen.Add(pn))
+                    continue;
+                sb.AppendLine(pn + " clip=" + kv.Value.ClipName);
+                DumpTransform(kv.Value.transform, 0, sb);
+            }
+            return sb.ToString();
+        }
+
+        private static void DumpTransform(Transform t, int depth, StringBuilder sb)
+        {
+            var n = t.name.ToLowerInvariant();
+            var flag = n.Contains("pivot") || n.Contains("sun") ? "  <==" : "";
+            sb.AppendFormat("{0}{1} pos={2} rot={3}{4}\n", new string(' ', depth * 2), t.name,
+                t.localPosition.ToString("F3"), t.localRotation.eulerAngles.ToString("F1"), flag);
+            for (var i = 0; i < t.childCount; i++)
+                DumpTransform(t.GetChild(i), depth + 1, sb);
+        }
+
+        /// <summary>
+        /// Plan 074: render a close-up of the first deploy-presenter part matching
+        /// <paramref name="match"/> with a temporary camera, framed on the part's renderer bounds
+        /// from the given azimuth/elevation (degrees, around world up). Returns the PNG path.
+        /// </summary>
+        public static string CapturePart(string match, string tag, float azimuthDeg = 0f, float elevationDeg = 20f,
+            float distanceScale = 2.2f, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
+            if (map == null) return "no deploy presenters";
+            var entry = host.Session.World.Vessels[vesselIndex];
+            DeployAnimationPresenter target = null;
+            foreach (var kv in map.OrderBy(k => k.Key))
+                if (Matches(kv.Value, PartIdAt(entry, kv.Key), match)) { target = kv.Value; break; }
+            if (target == null) return "no match";
+
+            var renderers = target.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return "no renderers";
+            var b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+
+            // Look from outside the vessel: start from the outward (vessel root -> part) bearing,
+            // then add the requested azimuth and elevation. Other parts are hidden while rendering.
+            var up = Vector3.up;
+            var vesselRoot = target.transform.parent != null ? target.transform.parent : target.transform;
+            var outward = Vector3.ProjectOnPlane(b.center - vesselRoot.position, up);
+            if (outward.sqrMagnitude < 1e-4f) outward = Vector3.forward;
+            var inward = Quaternion.AngleAxis(azimuthDeg, up) * (-outward.normalized);
+            var side = Vector3.Cross(up, inward).normalized;
+            var dir = Quaternion.AngleAxis(elevationDeg, side) * inward;
+            // Render only the part: move its renderers to a spare layer the camera alone culls to.
+            const int isolateLayer = 31;
+            var layers = new List<(GameObject Go, int Layer)>();
+            foreach (var r in renderers) { layers.Add((r.gameObject, r.gameObject.layer)); r.gameObject.layer = isolateLayer; }
+            var go = new GameObject("HarnessPartCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            var main = Camera.main;
+            if (main != null) cam.CopyFrom(main);
+            cam.fieldOfView = 40f;
+            var radius = Mathf.Max(b.extents.magnitude, 0.3f);
+            cam.transform.position = b.center - dir * radius * distanceScale;
+            cam.transform.LookAt(b.center, up);
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = Mathf.Max(radius * 20f, 1000f);
+
+            const int w = 1024, h = 768;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.cullingMask = 1 << isolateLayer;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.55f, 0.6f, 0.65f);
+            cam.Render();
+            foreach (var (lgo, layer) in layers) lgo.layer = layer;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "part-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path;
+        }
+
+        /// <summary>
+        /// Plan 074: capture a part at deploy fractions 0, 0.5 and 1 (override, two frames apart),
+        /// then clear the override. Files are part-{tag}-0/-05/-1.png in Temp/captures.
+        /// </summary>
+        public static string CaptureDeploySeries(string match, string tag, float azimuthDeg = 0f,
+            float elevationDeg = 15f, float distanceScale = 2.2f)
+        {
+            var go = new GameObject("HarnessDeploySeries");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var c = go.AddComponent<HarnessDeploySeries>();
+            c.Match = match; c.Tag = tag; c.Azimuth = azimuthDeg; c.Elevation = elevationDeg; c.Distance = distanceScale;
+            return "started";
+        }
+
+        /// <summary>
+        /// Plan 074: set a trial tracking pivot by transform name on every matching tracking part
+        /// (panels name no pivot; docs/21 §6.1). For the owner's pivot choice, not a default.
+        /// </summary>
+        public static string SetTrialPivot(string match, string pivotName, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
+            if (map == null) return "no deploy presenters";
+            var entry = host.Session.World.Vessels[vesselIndex];
+            var n = 0;
+            foreach (var kv in map)
+                if (Matches(kv.Value, PartIdAt(entry, kv.Key), match) && kv.Value.SetTrialPivot(pivotName)) n++;
+            return "pivot set on " + n;
+        }
+
         public static string CaptureScreenshot(string tag)
         {
             var dir = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
@@ -2624,6 +2872,26 @@ namespace Periapsis.UnityIntegration
             go.hideFlags = HideFlags.HideAndDontSave;
             go.AddComponent<HarnessScreenGrab>().Path = path;
             return path;
+        }
+    }
+
+    /// <summary>Coroutine behind <see cref="PeriapsisHarness.CaptureDeploySeries"/>.</summary>
+    internal class HarnessDeploySeries : MonoBehaviour
+    {
+        public string Match, Tag;
+        public float Azimuth, Elevation, Distance;
+
+        private System.Collections.IEnumerator Start()
+        {
+            foreach (var (f, name) in new[] { (0.0, "0"), (0.5, "05"), (1.0, "1") })
+            {
+                PeriapsisHarness.SetDeployOverride(Match, f);
+                yield return null;
+                yield return null;
+                PeriapsisHarness.CapturePart(Match, Tag + "-" + name, Azimuth, Elevation, Distance);
+            }
+            PeriapsisHarness.SetDeployOverride(Match, -1);
+            Destroy(gameObject);
         }
     }
 

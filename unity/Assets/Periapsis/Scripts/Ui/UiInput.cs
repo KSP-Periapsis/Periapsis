@@ -12,6 +12,29 @@ namespace Periapsis.UnityIntegration.Ui
     public static class UiInput
     {
         private static int _escapeConsumedFrame = -1;
+
+        /// <summary>
+        /// Turn off uGUI keyboard navigation in every scene. The Input System UI module maps WASD
+        /// and the arrows to Navigate, so after clicking a catalogue row the editor's WASD part
+        /// rotation also walked the selection through the menu. No screen uses keyboard
+        /// navigation; mouse clicks are unaffected.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void DisableKeyboardNavigation()
+        {
+            DisableNavigationOnCurrent();
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+
+        private static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) =>
+            DisableNavigationOnCurrent();
+
+        private static void DisableNavigationOnCurrent()
+        {
+            foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+                es.sendNavigationEvents = false;
+        }
         private static readonly System.Collections.Generic.List<RaycastResult> _hits =
             new System.Collections.Generic.List<RaycastResult>();
 

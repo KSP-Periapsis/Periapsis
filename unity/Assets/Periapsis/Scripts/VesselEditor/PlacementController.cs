@@ -107,6 +107,13 @@ namespace Periapsis.UnityIntegration
         // Plan 057: Q/E roll about the surface normal while surface-attaching, in degrees.
         private float _surfaceRoll;
 
+        /// <summary>
+        /// W/A/S/D tilt of a surface-attached part, in the surface frame (z = outward normal,
+        /// y = the parent's axis projected onto the surface). Q/E roll stays in
+        /// <see cref="_surfaceRoll"/>.
+        /// </summary>
+        private Quaternion _surfaceTilt = Quaternion.identity;
+
         // Orientation of the assembly as picked or copied (identity for a catalogue pick).
         private Quaternion _inHandBaseRotation = Quaternion.identity;
 
@@ -329,6 +336,7 @@ namespace Periapsis.UnityIntegration
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
             _surfaceRoll = 0f;
+            _surfaceTilt = Quaternion.identity;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -667,7 +675,8 @@ namespace Periapsis.UnityIntegration
                 // direction goes onto targetDir, and the part's own up (projected off the node
                 // axis) goes onto the parent's axis projected into the surface plane. Moving round
                 // a pod or tank then only changes heading, never tilt. Q/E roll about the surface
-                // normal (_surfaceRoll); the world-axis _inHandRotation does not apply here.
+                // normal (_surfaceRoll) and W/A/S/D tilt in the surface frame (_surfaceTilt); the
+                // world-axis _inHandRotation does not apply here.
                 var partRef = Vector3.ProjectOnPlane(Vector3.up, childLocalDir);
                 if (partRef.sqrMagnitude < 1e-6f)
                     partRef = Vector3.ProjectOnPlane(Vector3.forward, childLocalDir);
@@ -676,7 +685,11 @@ namespace Periapsis.UnityIntegration
                     worldRef = Vector3.ProjectOnPlane(parentTransform.forward, targetDir);
                 var baseRot = Quaternion.LookRotation(targetDir, worldRef)
                     * Quaternion.Inverse(Quaternion.LookRotation(childLocalDir, partRef));
-                ghostWorldRot = Quaternion.AngleAxis(_surfaceRoll, normal) * baseRot;
+                var surfaceFrame = Quaternion.LookRotation(normal, worldRef.sqrMagnitude > 1e-6f
+                    ? Vector3.ProjectOnPlane(worldRef, normal)
+                    : Vector3.ProjectOnPlane(parentTransform.forward, normal));
+                var tilt = surfaceFrame * _surfaceTilt * Quaternion.Inverse(surfaceFrame);
+                ghostWorldRot = Quaternion.AngleAxis(_surfaceRoll, normal) * tilt * baseRot;
                 ghostWorldPos = _surfaceHitPoint - ghostWorldRot * childLocal;
                 return;
             }
@@ -1049,7 +1062,8 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// WASD/QE rotate the in-hand ghost about world axes in 90° steps. Shift+the same
         /// key flips 180° on that axis. W/S = world X, A/D = world Z (spin in the editor
-        /// XY plane), Q/E = world Y.
+        /// XY plane), Q/E = world Y. Surface-attached, W/S and A/D tilt in the surface frame and
+        /// Q/E roll about the normal.
         /// </summary>
         private void HandleInHandRotation()
         {
@@ -1061,6 +1075,25 @@ namespace Periapsis.UnityIntegration
                 ? 180f
                 : 90f;
 
+            // On a surface, W/A/S/D tilt in the surface frame instead of about world axes, which
+            // the surface pose ignores (plan 057 rebuilds it from the normal every frame).
+            if (_surfaceAttach)
+            {
+                if (keyboard[InputBindings.Editor.RotateXPositive].wasPressedThisFrame)
+                    _surfaceTilt = Quaternion.AngleAxis(angle, Vector3.right) * _surfaceTilt;
+                if (keyboard[InputBindings.Editor.RotateXNegative].wasPressedThisFrame)
+                    _surfaceTilt = Quaternion.AngleAxis(-angle, Vector3.right) * _surfaceTilt;
+                if (keyboard[InputBindings.Editor.RotateZPositive].wasPressedThisFrame)
+                    _surfaceTilt = Quaternion.AngleAxis(angle, Vector3.up) * _surfaceTilt;
+                if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
+                    _surfaceTilt = Quaternion.AngleAxis(-angle, Vector3.up) * _surfaceTilt;
+                if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
+                    _surfaceRoll = (_surfaceRoll + angle) % 360f;
+                if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
+                    _surfaceRoll = (_surfaceRoll - angle) % 360f;
+                return;
+            }
+
             if (keyboard[InputBindings.Editor.RotateXPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.right) * _inHandRotation;
             if (keyboard[InputBindings.Editor.RotateXNegative].wasPressedThisFrame)
@@ -1069,16 +1102,6 @@ namespace Periapsis.UnityIntegration
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.forward) * _inHandRotation;
             if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.forward) * _inHandRotation;
-            // Plan 057: on a surface, Q/E roll the part about the surface normal (its own
-            // mounting axis), not world Y.
-            if (_surfaceAttach)
-            {
-                if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
-                    _surfaceRoll = (_surfaceRoll + angle) % 360f;
-                if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
-                    _surfaceRoll = (_surfaceRoll - angle) % 360f;
-                return;
-            }
             if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
                 _inHandRotation = Quaternion.AngleAxis(angle, Vector3.up) * _inHandRotation;
             if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
@@ -1291,6 +1314,7 @@ namespace Periapsis.UnityIntegration
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
             _surfaceRoll = 0f;
+            _surfaceTilt = Quaternion.identity;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -1319,6 +1343,7 @@ namespace Periapsis.UnityIntegration
             _inHandSubtree = null;
             _inHandRotation = Quaternion.identity;
             _surfaceRoll = 0f;
+            _surfaceTilt = Quaternion.identity;
             _inHandBaseRotation = Quaternion.identity;
             _inHandFromCraft = false;
             _inHandWasRoot = false;
@@ -1546,6 +1571,7 @@ namespace Periapsis.UnityIntegration
                 _inHandSubtree = CopyEntries(subtree);
                 _inHandRotation = Quaternion.identity;
                 _surfaceRoll = 0f;
+                _surfaceTilt = Quaternion.identity;
                 _inHandBaseRotation = worldPoses[0].rotation;
                 _inHandFromCraft = true;
                 _inHandWasRoot = pickingRoot;
@@ -1610,6 +1636,7 @@ namespace Periapsis.UnityIntegration
             _inHandSubtree = CopyEntries(subtree);
             _inHandRotation = Quaternion.identity;
             _surfaceRoll = 0f;
+            _surfaceTilt = Quaternion.identity;
             _inHandBaseRotation = worldPoses[0].rotation;
             _inHandFromCraft = true;
             _inHandWasRoot = false;

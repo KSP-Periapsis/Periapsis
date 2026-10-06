@@ -12,7 +12,8 @@ namespace Periapsis.Sim.Craft;
 /// implementing .craft header emission, per-part key emission, symmetry keys,
 /// and the derived staging field math (dstg/sepI/sqor/sidx) per
 /// docs/01-config-container-format.md §12.6 and docs/plans/018b-craft-writer.md.
-/// No module subtrees are emitted (scope cut per 018b), and size/missionFlag/vesselType
+/// The only module subtree emitted is legs' and gear's <c>ModuleWheelDeployment</c> state (plan 074
+/// follow-up; otherwise the 018b scope cut stands), and size/missionFlag/vesselType
 /// are stubs (placeholder/empty/fixed defaults) until future plans add real bounding-box
 /// and mission-flag backing data.
 /// </summary>
@@ -191,8 +192,25 @@ public static class EditorAssemblyDraftCraftWriter
             var pairs = BuildPartPairs(
                 entry, partValue, partIds, childrenByParent, draft, classification, stagingFields);
             var elements = new List<ConfigElement>(pairs);
+            var nodes = new List<ConfigNode>();
 
-            parts.Add(new CraftPart(partValue, pairs, new List<ConfigNode>(), elements));
+            // Legs and gear save their deploy state so launch matches the editor (no editor toggle
+            // yet: legs retracted, gear extended — CraftDeployStates.LaunchDefault).
+            if (catalogue.TryGet(entry.PartName, out var wheelDef) && wheelDef is not null
+                && WheelPartData.TryParseWheel(wheelDef, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel))
+            {
+                var deployed = CraftDeployStates.LaunchDefault(wheel).IsExtended;
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", CraftDeployStates.WheelDeploymentModule),
+                    new ConfigPair("stateString", deployed ? "Deployed" : "Retracted"),
+                    new ConfigPair("position", deployed ? "1" : "0"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
+            parts.Add(new CraftPart(partValue, pairs, nodes, elements));
         }
 
         return new CraftDocument(headerPairs, parts);

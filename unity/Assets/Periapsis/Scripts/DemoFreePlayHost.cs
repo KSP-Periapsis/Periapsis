@@ -1386,7 +1386,10 @@ namespace Periapsis.UnityIntegration
                 var result = Session.ExecuteAction(
                     DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear);
                 if (result != null)
+                {
+                    FlightMessage.Show("Gear: " + result);
                     Debug.Log($"[Periapsis] Gear toggle: {result}");
+                }
                 else
                     Debug.Log("[Periapsis] Gear toggled");
             }

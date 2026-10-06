@@ -2260,6 +2260,10 @@ public sealed partial class DemoFreePlaySession
                 resourceDensities: resourceDensities,
                 currentStage: maxIstg);
         world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
+        // Gear and legs launch as the craft saved them, else legs retracted and gear extended.
+        var savedDeploy = CraftDeployStates.ForLaunch(craft, assemblyParts, externalPartCatalogue.ByName);
+        if (savedDeploy.Count > 0)
+            world.SetDeployStates(world.Vessels.Count - 1, savedDeploy);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -2971,6 +2975,9 @@ public sealed partial class DemoFreePlaySession
 
         World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
             assemblyParts: assembly.Parts, attitude: att0);
+        var savedDeploy = CraftDeployStates.ForLaunch(craft, assembly.Parts, catalogue.ByName);
+        if (savedDeploy.Count > 0)
+            World.SetDeployStates(PrimaryVesselIndex, savedDeploy);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -4501,7 +4508,7 @@ public sealed partial class DemoFreePlaySession
             if (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable)
             {
                 var deployState = deployStates is not null && deployStates.TryGetValue(part.PartInstanceId, out var d)
-                    ? d : new Craft.DeployState(Craft.DeployPhase.Extended, 1.0); // legs default extended
+                    ? d : CraftDeployStates.LaunchDefault(spec);
                 if (!deployState.IsExtended)
                     continue; // Retracted or transitioning — no ground contact
             }

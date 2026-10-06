@@ -501,6 +501,44 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
   consumed and stays (GameObject trees included) in the static store for the session; there is no
   release hook if the hub is never entered. Minor memory, no functional effect.
 
+### Craft resting on its hull plus one wheel explodes on the pad (100–240 m/s impacts) — [verified 2026-10-06]
+
+The owner's `sandbox-23/Ships/VAB/test.craft` (pod, tank, four panels, `miniLandingLeg`, `landingLeg1-2`,
+`landingLeg1`, a side-mounted `SmallGearBay`) launched on the pad with its legs retracted. These are the new
+launch defaults: legs retracted, gear extended. It tips over (161°) and is destroyed by UT 1.6–2.8 s with
+reported part impact speeds of 79–242 m/s, from rest. The same craft with its legs saved deployed also tips
+(98°, the legs are mounted at odd angles) but survives. So the trigger is ground contact carried by the hull
+spheres plus a single wheel, and the impact speeds are solver output, not real motion. Repro: launch that craft
+on the pad and call `PeriapsisHarness.DescribeImpact()`. Not caused by the deploy-state change, which only
+exposed it.
+
+### Gear spotlight flare quads render as opaque planes — [verified, plan 074 live check]
+
+`GearMedium` and `SmallGearBay` carry a `Flare` child of `Lamp` whose material (`Flare`) loads with the
+standard opaque shader, so a large brown/black quad shows beside the gear whether the light is on or not
+(visible in plan 074's `part-gearM-*` / `part-bay-1` captures). Not an animation defect; the lights are
+`ModuleLight` (out of 074's scope). Needs an asset dump and an owner decision on how flare materials load.
+
+### Engine gimbal rest rotations are cached per vessel by transform name — [verified, plan 074 review]
+
+Same pattern plan 074 fixed for wheels (`WheelRestKey`): `_gimbalRestRotations` is keyed by
+`GimbalTransformName` alone, so two engine types on one vessel that share a gimbal transform name with
+different authored rest rotations both use the first one captured. Key it by part type + name.
+
+### Landing-leg visual compression exceeds the strut's stroke — [verified, plan 074 live check]
+
+On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 m suspension, but the deploy
+clip's piston stroke is 0.49 m. The visual is capped at the stroke (piston fully home), so the sim's
+suspension distance and the model's stroke disagree. Check the leg's suspension spec against the model.
+
+### Visible sun tracking disagrees with generation's body +Y approximation — [reported, plan 074 Block D]
+
+Deploy animation presenters track the sun visually (radiators rotate their `pivotName` toward the
+snapshot's sun direction; panels once the owner picks their pivot, docs/21 §6.1), but the
+electrical generation estimate still uses the body +Y approximation (plan 072c). A panel that
+visually faces the sun may not generate at its tracked-normal maximum. Future 2: generation from
+each panel's tracked normal instead of body +Y.
+
 ---
 
 ## Resolved

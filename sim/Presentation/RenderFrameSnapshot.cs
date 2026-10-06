@@ -54,7 +54,8 @@ public readonly struct RenderPartSnapshot
         bool engineRunning = false,
         bool hasStackChildBelow = false,
         Craft.ParachuteState? parachute = null,
-        string? partInstanceId = null)
+        string? partInstanceId = null,
+        double? deployFraction = null)
     {
         Parachute = parachute;
         PartName = partName;
@@ -66,6 +67,7 @@ public readonly struct RenderPartSnapshot
         WheelCompressionMetres = wheelCompressionMetres;
         EngineRunning = engineRunning;
         HasStackChildBelow = hasStackChildBelow;
+        DeployFraction = deployFraction;
     }
 
     /// <summary>
@@ -111,6 +113,14 @@ public readonly struct RenderPartSnapshot
     /// carries no chute states. Drives the canopy presenter.
     /// </summary>
     public Craft.ParachuteState? Parachute { get; }
+
+    /// <summary>
+    /// This part's deploy fraction toward extended (plan 074 Block C), or null when the part is
+    /// not deployable. 0 = fully retracted, 1 = fully extended. Drives the deploy animation
+    /// presenter. Filled by <see cref="SimPresentationAdapter"/> from the vessel's deploy states
+    /// with 072c's defaults (legs and gear extended, panels and antennas retracted).
+    /// </summary>
+    public double? DeployFraction { get; }
 }
 
 /// <summary>
@@ -132,7 +142,8 @@ public readonly struct RenderVesselSnapshot
         double gimbalYawRadians = 0.0,
         VesselForceSnapshot? forceSnapshot = null,
         Float3? cameraLocalAirflow = null,
-        double airspeedMetresPerSecond = 0.0)
+        double airspeedMetresPerSecond = 0.0,
+        Float3? cameraLocalSunDirection = null)
     {
         CameraLocalAirflow = cameraLocalAirflow;
         AirspeedMetresPerSecond = airspeedMetresPerSecond;
@@ -147,6 +158,7 @@ public readonly struct RenderVesselSnapshot
         GimbalPitchRadians = gimbalPitchRadians;
         GimbalYawRadians = gimbalYawRadians;
         ForceSnapshot = forceSnapshot;
+        CameraLocalSunDirection = cameraLocalSunDirection;
     }
 
     public int Index { get; }
@@ -212,6 +224,12 @@ public readonly struct RenderVesselSnapshot
 
     /// <summary>Surface-relative speed, m/s, that <see cref="CameraLocalAirflow"/> came from.</summary>
     public double AirspeedMetresPerSecond { get; }
+
+    /// <summary>
+    /// Camera-local unit direction toward the sun (plan 074 Block D). Null when unknown.
+    /// Used by deploy-animation presenters for sun tracking on panels and radiators.
+    /// </summary>
+    public Float3? CameraLocalSunDirection { get; }
 }
 
 /// <summary>

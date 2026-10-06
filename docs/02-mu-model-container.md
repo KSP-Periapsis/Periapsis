@@ -781,6 +781,8 @@ clip metadata block is **not** zero throughout the corpus. In `rapier.mu` the la
 Nothing depends on the value — it is skipped — but "zero throughout the corpus" was an over-claim from a
 narrower sample.
 
+**What the skipped words mean, and how parts bind to clips, is in `21-part-animation.md`.** Briefly: curve word 0 is the target kind (0 transform, 1 material, 2 component; 13,098 of 13,098), and the clip block is six floats plus a wrap-mode word (`[P]`).
+
 Keyframes are the classic five-field Unity form — `tangentMode` as a trailing int alongside the two slopes.
 Clip names read unambiguously as animation clips (`IntakeCircularHeat`, `InflatableHS`, `Deploy`,
 `Mk1Lights`), and the property channel is a material property with a component suffix, so this chunk drives

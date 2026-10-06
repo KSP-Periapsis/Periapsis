@@ -82,14 +82,17 @@ public static class SimPresentationAdapter
             var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
             var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
             var airflow = SurfaceAirflow(world, entry.Vessel, origin, out var airspeed);
+            var sunDir = CameraLocalSunDirection(world, inertial, origin);
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
                 entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
                 // Plume = burning THIS step, not merely activated: an activated engine whose
                 // section is dry, or one riding away on debris, must not show exhaust.
                 i == primaryVesselIndex ? primaryBurningPartIds : null,
                 parachuteStatesByInstanceId: entry.ParachuteStates,
+                deployStatesByInstanceId: entry.DeployStates,
                 cameraLocalAirflow: airflow,
-                airspeedMetresPerSecond: airspeed));
+                airspeedMetresPerSecond: airspeed,
+                cameraLocalSunDirection: sunDir));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -153,16 +156,19 @@ public static class SimPresentationAdapter
         HashSet<string>? activatedPartIds = null,
         bool rebaseToCentreOfMass = true,
         IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
+        IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null,
         Float3? cameraLocalAirflow = null,
-        double airspeedMetresPerSecond = 0.0)
+        double airspeedMetresPerSecond = 0.0,
+        Float3? cameraLocalSunDirection = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId);
+        var renderParts = BuildRenderParts(assemblyParts, out var aftClearanceMetres, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts, aftClearanceMetres,
-            gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond);
+            gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
+            cameraLocalSunDirection);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)
@@ -223,7 +229,8 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
         HashSet<string>? activatedPartIds = null,
         bool rebaseToCentreOfMass = true,
-        IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null)
+        IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
+        IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -279,9 +286,15 @@ public static class SimPresentationAdapter
                 && parachuteStatesByInstanceId.TryGetValue(p.PartInstanceId, out var chuteState))
                 chute = chuteState;
 
+            // Plan 074 Block C: deploy fraction for animated deployables.
+            double? deployFraction = null;
+            if (deployStatesByInstanceId != null
+                && deployStatesByInstanceId.TryGetValue(p.PartInstanceId, out var deployState))
+                deployFraction = deployState.FractionTowardExtended;
+
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
                 steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute,
-                p.PartInstanceId));
+                p.PartInstanceId, deployFraction));
         }
         return render;
     }
@@ -333,6 +346,27 @@ public static class SimPresentationAdapter
             return new Float3(0f, 0f, 1f);
 
         return CameraLocalDirection(st.Position, v, origin);
+    }
+
+    /// <summary>
+    /// Plan 074: camera-local unit direction from a vessel toward the sun (the root body, as
+    /// <c>ElectricalSystem.ComputeSunDirectionBodyFrame</c> identifies it), or null when there is
+    /// no sun or the vessel sits at its centre.
+    /// </summary>
+    public static Float3? CameraLocalSunDirection(SimWorld world, Vec3 vesselInertial, Vec3 origin)
+    {
+        foreach (var body in world.Bodies)
+        {
+            if (body.ParentId is not null)
+                continue;
+            if (!world.BodyPositions.TryGetValue(body.Id, out var sunPos))
+                return null;
+            var toSun = sunPos - vesselInertial;
+            if (toSun.SqrMagnitude < 1e-12)
+                return null;
+            return CameraLocalDirection(vesselInertial, toSun, origin);
+        }
+        return null;
     }
 
     private static Float3 CameraLocalDirection(Vec3 worldPosition, Vec3 worldDirection, Vec3 origin)

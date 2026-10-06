@@ -61,45 +61,9 @@ public readonly record struct ChuteCanopyPose(
     /// Sample the local scale a clip gives the transform named <paramref name="targetName"/> at
     /// <paramref name="fraction"/> of the clip's length, on our own Hermite evaluator. Components the
     /// clip does not animate keep <paramref name="restScale"/>. A curve matches when its target path
-    /// is the name or ends in <c>/name</c>.
+    /// is the name or ends in <c>/name</c>. Delegates to <see cref="ClipPose.SampleScale"/>.
     /// </summary>
     public static (double X, double Y, double Z) SampleScale(
         AnimationClip clip, string targetName, double fraction, (double X, double Y, double Z) restScale)
-    {
-        var x = restScale.X;
-        var y = restScale.Y;
-        var z = restScale.Z;
-        var time = clip.Duration * System.Math.Max(0.0, System.Math.Min(1.0, fraction));
-        foreach (var curve in clip.Curves)
-        {
-            if (!TargetMatches(curve.TargetPath, targetName) || curve.Keys.Count == 0)
-                continue;
-            var value = Evaluate(curve, time);
-            switch (curve.Property)
-            {
-                case LocalScaleX: x = value; break;
-                case LocalScaleY: y = value; break;
-                case LocalScaleZ: z = value; break;
-            }
-        }
-        return (x, y, z);
-    }
-
-    private static bool TargetMatches(string path, string name) =>
-        string.Equals(path, name, System.StringComparison.Ordinal)
-        || path.EndsWith("/" + name, System.StringComparison.Ordinal);
-
-    private static double Evaluate(AnimationCurve curve, double time)
-    {
-        var keys = new Keyframe[curve.Keys.Count];
-        for (var i = 0; i < keys.Length; i++)
-        {
-            var k = curve.Keys[i];
-            // A non-finite slope marks a stepped key; read it as flat (hold) — our choice, [H].
-            var inSlope = float.IsFinite(k.InSlope) ? k.InSlope : 0.0;
-            var outSlope = float.IsFinite(k.OutSlope) ? k.OutSlope : 0.0;
-            keys[i] = Keyframe.Explicit(k.Time, k.Value, inSlope, outSlope);
-        }
-        return new HermiteCurve(keys).Evaluate(time);
-    }
+        => ClipPose.SampleScale(clip, targetName, fraction, restScale);
 }

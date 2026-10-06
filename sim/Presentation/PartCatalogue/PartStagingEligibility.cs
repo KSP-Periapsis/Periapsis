@@ -196,6 +196,22 @@ public static class PartStagingEligibility
         return false;
     }
 
+    /// <summary>
+    /// True if <paramref name="part"/> is a radiator that actually deploys (plan 074): a
+    /// <c>ModuleDeployableRadiator</c> block with an <c>animationName</c> key (docs/21 §2.1, 3 parts).
+    /// </summary>
+    public static bool IsDeployableRadiator(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (string.Equals(GetModuleName(node), "ModuleDeployableRadiator", StringComparison.Ordinal)
+                && node.GetValues(AnimationNameKey).Count > 0)
+                return true;
+        }
+
+        return false;
+    }
+
     private static IEnumerable<ConfigNode> StageActionModules(PartDefinition part)
     {
         Guard.ThrowIfNull(part);

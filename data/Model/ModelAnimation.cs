@@ -10,10 +10,12 @@ public sealed class ModelAnimation
 {
     public ModelAnimation(
         IReadOnlyList<AnimationClip> clips,
-        string defaultClipName)
+        string defaultClipName,
+        string ownerPath = "")
     {
         Clips = clips ?? Array.Empty<AnimationClip>();
         DefaultClipName = defaultClipName ?? string.Empty;
+        OwnerPath = ownerPath ?? string.Empty;
     }
 
     /// <summary>All clips decoded from the chunk.</summary>
@@ -21,6 +23,13 @@ public sealed class ModelAnimation
 
     /// <summary>Default clip name (may be empty). The clip the model starts with.</summary>
     public string DefaultClipName { get; }
+
+    /// <summary>
+    /// Hierarchy path of the object that carries this animation chunk (docs/02 §8.10,
+    /// docs/21 §8.9). Curve target paths are relative to this object. Empty means the
+    /// chunk was carried by the root object.
+    /// </summary>
+    public string OwnerPath { get; }
 
     /// <summary>Find a clip by name (ordinal), or null.</summary>
     public AnimationClip? FindClip(string name)
@@ -73,6 +82,21 @@ public sealed class AnimationClip
 }
 
 /// <summary>
+/// Target kind of an animation curve (docs/21 §1.1). Word 0 of the per-curve 3-word block.
+/// </summary>
+public enum AnimationCurveKind : uint
+{
+    /// <summary>Transform curve: m_LocalRotation.*, m_LocalPosition.*, m_LocalScale.*.</summary>
+    Transform = 0,
+
+    /// <summary>Material property curve: _EmissiveColor.*, _Color.*, etc.</summary>
+    Material = 1,
+
+    /// <summary>Other component curve: m_Intensity, m_Enabled, m_Color.* (light, renderer).</summary>
+    Component = 2,
+}
+
+/// <summary>
 /// A single animation curve: targets a transform path and property with keyframes.
 /// The target path is a hierarchy path relative to the animated object (may be empty = self).
 /// The property is a Unity property string (e.g. "localScale.x", "_EmissiveColor.r").
@@ -82,11 +106,13 @@ public sealed class AnimationCurve
     public AnimationCurve(
         string targetPath,
         string property,
-        IReadOnlyList<AnimationKeyframe> keys)
+        IReadOnlyList<AnimationKeyframe> keys,
+        AnimationCurveKind kind = AnimationCurveKind.Transform)
     {
         TargetPath = targetPath ?? string.Empty;
         Property = property ?? string.Empty;
         Keys = keys ?? Array.Empty<AnimationKeyframe>();
+        Kind = kind;
     }
 
     /// <summary>Hierarchy path of the target transform (empty = this object).</summary>
@@ -97,6 +123,9 @@ public sealed class AnimationCurve
 
     /// <summary>Keyframes in time order.</summary>
     public IReadOnlyList<AnimationKeyframe> Keys { get; }
+
+    /// <summary>Target kind (word 0 of the 3-word block): transform, material or component.</summary>
+    public AnimationCurveKind Kind { get; }
 }
 
 /// <summary>

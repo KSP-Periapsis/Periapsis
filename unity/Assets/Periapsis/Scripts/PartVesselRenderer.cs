@@ -94,10 +94,11 @@ namespace Periapsis.UnityIntegration
         /// compose-onto-rest pattern <see cref="_gimbalRestRotations"/> already uses, and for the
         /// same reason (039e's task doc names this exact trap: replacing rather than composing
         /// produced a 90°-rotated gimbal the first time this pattern was written, plan 024).
-        /// Reusing one rest rotation per transform NAME rather than per part instance is correct
-        /// here, not just convenient: every wheel of the same part type shares the identical
-        /// authored rest pose in its own local space, regardless of where that instance is mounted
-        /// on the vessel.
+        /// Reusing one rest rotation per part type and transform name (<see cref="WheelRestKey"/>)
+        /// rather than per part instance is correct here: every wheel of the same part type shares
+        /// the identical authored rest pose in its own local space, regardless of where that
+        /// instance is mounted. Different part types do not (plan 074 correction: keying by
+        /// transform name alone broke the gear bay beside medium gear).
         /// </summary>
         private readonly Dictionary<int, Dictionary<string, Quaternion>> _wheelRestRotations =
             new Dictionary<int, Dictionary<string, Quaternion>>();
@@ -119,6 +120,24 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private readonly Dictionary<int, Dictionary<int, ChuteCanopyPresenter>> _chutePresenters =
             new Dictionary<int, Dictionary<int, ChuteCanopyPresenter>>();
+
+        /// <summary>
+        /// Plan 074: vessel index → part index → deploy animation presenter. Built in
+        /// <see cref="RebuildChildren"/>, cleared with it.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, DeployAnimationPresenter>> _deployPresenters =
+            new Dictionary<int, Dictionary<int, DeployAnimationPresenter>>();
+
+        /// <summary>Plan 074: last world-space sun direction per vessel, for harness readouts.</summary>
+        private readonly Dictionary<int, Vector3?> _lastSunWorld = new Dictionary<int, Vector3?>();
+
+        /// <summary>Plan 074 harness: the deploy presenters of a vessel, by part index.</summary>
+        public IReadOnlyDictionary<int, DeployAnimationPresenter> DeployPresentersOf(int vesselIndex) =>
+            _deployPresenters.TryGetValue(vesselIndex, out var m) ? m : null;
+
+        /// <summary>Plan 074 harness: the last world-space sun direction used for a vessel.</summary>
+        public Vector3? LastSunWorld(int vesselIndex) =>
+            _lastSunWorld.TryGetValue(vesselIndex, out var v) ? v : null;
 
         private readonly Dictionary<int, Dictionary<int, EngineExhaustEffect>> _exhaustEffects =
             new Dictionary<int, Dictionary<int, EngineExhaustEffect>>();
@@ -455,6 +474,7 @@ namespace Periapsis.UnityIntegration
             _gimbalRestRotations.Remove(i);
             _exhaustEffects.Remove(i);
             _chutePresenters.Remove(i);
+            _deployPresenters.Remove(i);
             _comMarkers.Remove(i);
             _cotMarkers.Remove(i);
             _vesselEngines.Remove(i);
@@ -494,6 +514,7 @@ namespace Periapsis.UnityIntegration
             _wheelRestPositions.Remove(i);
             _exhaustEffects.Remove(i);
             _chutePresenters.Remove(i);
+            _deployPresenters.Remove(i);
             _vesselEngines.Remove(i);
 
             var root = _vesselRoots.TryGetValue(i, out var r) ? r.transform : null;
@@ -511,6 +532,7 @@ namespace Periapsis.UnityIntegration
             var engines = new List<(Transform Thrust, double MaxThrust)>();
             // Plan 054: canopy presenters for chute parts.
             var chuteMap = new Dictionary<int, ChuteCanopyPresenter>();
+            var deployMap = new Dictionary<int, DeployAnimationPresenter>();
 
             if (hasParts && vessel.Parts != null)
             {
@@ -562,6 +584,20 @@ namespace Periapsis.UnityIntegration
                             chuteMap[p] = presenter;
                     }
 
+                    // Plan 074: deploy animation from sim state.
+                    if (partDef != null && DeployAnimationData.TryParse(partDef, out var deploySpec) && deploySpec != null)
+                    {
+                        registry.TryGetTemplate(partName, out var template);
+                        // Same launch default the sim applies when no state is stored.
+                        var defaultFraction = WheelPartData.TryParseWheel(partDef, out var deployWheel)
+                            && Periapsis.Sim.Craft.CraftDeployStates.IsDeployableWheel(deployWheel)
+                            ? Periapsis.Sim.Craft.CraftDeployStates.LaunchDefault(deployWheel).FractionTowardExtended
+                            : 0.0;
+                        var presenter = DeployAnimationPresenter.Attach(clone, deploySpec.Value, template?.Model, partName, defaultFraction);
+                        if (presenter != null)
+                            deployMap[p] = presenter;
+                    }
+
                     // Block 8: exhaust effect + CoT weight (same thrust transform, reused — not
                     // re-derived — for the centre-of-thrust debug marker).
                     if (partDef != null && HasEngineModule(partDef))
@@ -604,14 +640,14 @@ namespace Periapsis.UnityIntegration
                     // before ApplyWheelAnimation has ever touched them.
                     if (partDef != null && WheelPartData.TryParseWheel(partDef, out var wheelSpec))
                     {
-                        CaptureWheelRestPose(clone, wheelSpec.SteeringTransformName, wheelRestRotations);
-                        CaptureWheelRestPose(clone, wheelSpec.WheelName, wheelRestRotations);
+                        CaptureWheelRestPose(clone, partDef.Name, wheelSpec.SteeringTransformName, wheelRestRotations);
+                        CaptureWheelRestPose(clone, partDef.Name, wheelSpec.WheelName, wheelRestRotations);
                         if (!string.IsNullOrEmpty(wheelSpec.SuspensionTransformName)
-                            && !wheelRestPositions.ContainsKey(wheelSpec.SuspensionTransformName))
+                            && !wheelRestPositions.ContainsKey(WheelRestKey(partDef.Name, wheelSpec.SuspensionTransformName)))
                         {
                             var suspensionT = FindChildInHierarchy(clone.transform, wheelSpec.SuspensionTransformName);
                             if (suspensionT != null)
-                                wheelRestPositions[wheelSpec.SuspensionTransformName] = suspensionT.localPosition;
+                                wheelRestPositions[WheelRestKey(partDef.Name, wheelSpec.SuspensionTransformName)] = suspensionT.localPosition;
                         }
                     }
                 }
@@ -704,6 +740,7 @@ namespace Periapsis.UnityIntegration
             if (partDefs.Count > 0) _vesselPartDefs[i] = partDefs;
             if (exhaustMap.Count > 0) _exhaustEffects[i] = exhaustMap;
             if (chuteMap.Count > 0) _chutePresenters[i] = chuteMap;
+            if (deployMap.Count > 0) _deployPresenters[i] = deployMap;
             if (engines.Count > 0) _vesselEngines[i] = engines;
             if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
             if (wheelRestRotations.Count > 0) _wheelRestRotations[i] = wheelRestRotations;
@@ -813,6 +850,7 @@ namespace Periapsis.UnityIntegration
             _vesselPartDefs.TryGetValue(i, out var partDefs);
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
             _chutePresenters.TryGetValue(i, out var chuteMap);
+            _deployPresenters.TryGetValue(i, out var deployMap);
             Vector3? airflowWorld = null;
             if (chuteMap != null && vessel.CameraLocalAirflow is Periapsis.Sim.Math.Float3 flow)
             {
@@ -821,6 +859,14 @@ namespace Periapsis.UnityIntegration
                 var d = DisplayScale.SimDirToDisplay(flow, SurfaceFrameTheta(_host.Session.World));
                 airflowWorld = root.transform.parent != null ? root.transform.parent.TransformDirection(d) : d;
             }
+            // Plan 074: sun direction for tracking, same camera-local → world conversion as airflow.
+            Vector3? sunWorld = null;
+            if (deployMap != null && vessel.CameraLocalSunDirection is Periapsis.Sim.Math.Float3 sunLocal)
+            {
+                var d = DisplayScale.SimDirToDisplay(sunLocal, SurfaceFrameTheta(_host.Session.World));
+                sunWorld = root.transform.parent != null ? root.transform.parent.TransformDirection(d) : d;
+            }
+            _lastSunWorld[i] = sunWorld;
             _gimbalRestRotations.TryGetValue(i, out var gimbalRestRotations);
             _wheelRestRotations.TryGetValue(i, out var wheelRestRotations);
             _wheelRestPositions.TryGetValue(i, out var wheelRestPositions);
@@ -861,11 +907,25 @@ namespace Periapsis.UnityIntegration
                 // Plan 039e: wheel animation — per-PART steering/spin/compression, unlike gimbal's
                 // vessel-wide pitch/yaw above, because a vessel's own wheels genuinely differ from
                 // each other (see RenderPartSnapshot's remarks on why this isn't the gimbal shape).
+                // Plan 074: deploy pose first; wheel offsets compose onto it (docs/21 §3.5).
+                DeployAnimationPresenter deploy = null;
+                if (deployMap != null && deployMap.TryGetValue(p, out deploy) && deploy != null)
+                {
+                    deploy.Apply(part.DeployFraction, sunWorld, Time.deltaTime);
+                    // Pick box follows the settled pose (plan 074 Block D).
+                    if (deploy.ConsumeSettledChange() && deploy.TryGetComponent<BoxCollider>(out var pickBox))
+                    {
+                        var pb = ComputePartLocalBounds(deploy.gameObject);
+                        pickBox.center = pb.center;
+                        pickBox.size = pb.size;
+                    }
+                }
+
                 if (partDefs != null && partDefs.TryGetValue(p, out var wheelDef))
                 {
                     ApplyWheelAnimation(child, wheelDef, part.WheelSteeringAngleRadians,
                         part.WheelSpinAngleRadians, part.WheelCompressionMetres,
-                        wheelRestRotations, wheelRestPositions);
+                        wheelRestRotations, wheelRestPositions, deploy);
                 }
 
                 // Block 8: exhaust effect update (plan 046: per-part engine running flag)
@@ -1073,7 +1133,8 @@ namespace Periapsis.UnityIntegration
         /// </remarks>
         private static void ApplyWheelAnimation(GameObject clone, PartDefinition partDef,
             double steeringAngleRadians, double spinAngleRadians, double compressionMetres,
-            Dictionary<string, Quaternion> wheelRestRotations, Dictionary<string, Vector3> wheelRestPositions)
+            Dictionary<string, Quaternion> wheelRestRotations, Dictionary<string, Vector3> wheelRestPositions,
+            DeployAnimationPresenter deploy = null)
         {
             if (!WheelPartData.TryParseWheel(partDef, out var wheel))
                 return;
@@ -1091,8 +1152,10 @@ namespace Periapsis.UnityIntegration
                 {
                     var restRotation = Quaternion.identity;
                     if (wheelRestRotations != null
-                        && wheelRestRotations.TryGetValue(wheel.SteeringTransformName, out var cachedSteerRest))
+                        && wheelRestRotations.TryGetValue(WheelRestKey(partDef.Name, wheel.SteeringTransformName), out var cachedSteerRest))
                         restRotation = cachedSteerRest;
+                    if (deploy != null && deploy.TryGetPosed(steeringTransform, out _, out var posedSteer))
+                        restRotation = posedSteer;
 
                     steeringTransform.localRotation = restRotation * Quaternion.Euler(0f, steeringDegrees, 0f);
                 }
@@ -1106,8 +1169,10 @@ namespace Periapsis.UnityIntegration
                 {
                     var restRotation = Quaternion.identity;
                     if (wheelRestRotations != null
-                        && wheelRestRotations.TryGetValue(wheel.WheelName, out var cachedSpinRest))
+                        && wheelRestRotations.TryGetValue(WheelRestKey(partDef.Name, wheel.WheelName), out var cachedSpinRest))
                         restRotation = cachedSpinRest;
+                    if (deploy != null && deploy.TryGetPosed(spinTransform, out _, out var posedSpin))
+                        restRotation = posedSpin;
 
                     spinTransform.localRotation = restRotation * Quaternion.Euler(spinDegrees, 0f, 0f);
                 }
@@ -1123,11 +1188,18 @@ namespace Periapsis.UnityIntegration
                 {
                     var restPosition = Vector3.zero;
                     if (wheelRestPositions != null
-                        && wheelRestPositions.TryGetValue(wheel.SuspensionTransformName, out var cachedSuspRest))
+                        && wheelRestPositions.TryGetValue(WheelRestKey(partDef.Name, wheel.SuspensionTransformName), out var cachedSuspRest))
                         restPosition = cachedSuspRest;
+                    if (deploy != null && deploy.TryGetPosed(suspensionTransform, out var posedSusp, out _))
+                        restPosition = posedSusp;
 
                     var travel = Mathf.Clamp((float)compressionMetres, 0f, (float)wheel.SuspensionDistanceMetres);
-                    suspensionTransform.localPosition = restPosition + new Vector3(0f, -travel, 0f);
+                    // Plan 074: a strut the deploy clip slides compresses back along that stroke,
+                    // never past its stowed end (docs/21 §3.5). Otherwise the generic local −Y.
+                    if (deploy != null && deploy.TryGetStroke(suspensionTransform, out var stroke))
+                        suspensionTransform.localPosition = restPosition - stroke.normalized * Mathf.Min(travel, stroke.magnitude);
+                    else
+                        suspensionTransform.localPosition = restPosition + new Vector3(0f, -travel, 0f);
                 }
             }
         }
@@ -1356,15 +1428,24 @@ namespace Periapsis.UnityIntegration
         /// reusing one entry per transform name (not per part instance) is correct here.
         /// </summary>
         private static void CaptureWheelRestPose(
-            GameObject clone, string transformName, Dictionary<string, Quaternion> restRotations)
+            GameObject clone, string partName, string transformName, Dictionary<string, Quaternion> restRotations)
         {
-            if (string.IsNullOrEmpty(transformName) || restRotations.ContainsKey(transformName))
+            if (string.IsNullOrEmpty(transformName) || restRotations.ContainsKey(WheelRestKey(partName, transformName)))
                 return;
 
             var t = FindChildInHierarchy(clone.transform, transformName);
             if (t != null)
-                restRotations[transformName] = t.localRotation;
+                restRotations[WheelRestKey(partName, transformName)] = t.localRotation;
         }
+
+        /// <summary>
+        /// Plan 074: wheel rest poses are cached per part TYPE and transform name. Keyed by name
+        /// alone, a vessel mixing wheel types (a gear bay beside medium gear, both with a
+        /// <c>SuspensionPivot</c>) gave every type the first type's rest pose, which put the
+        /// bay's wheel 1.5 m off its strut.
+        /// </summary>
+        private static string WheelRestKey(string partName, string transformName) =>
+            partName + "/" + transformName;
 
         private static Transform FindChildRecursiveStatic(Transform parent, string name)
         {
@@ -1603,12 +1684,19 @@ namespace Periapsis.UnityIntegration
             var bounds = new Bounds(Vector3.zero, Vector3.zero);
             foreach (var r in renderers)
             {
-                var wb = r.bounds;
-                var c = wb.center;
-                var e = wb.extents;
+                // Plan 074: corners of the mesh's own bounds, taken through the renderer's
+                // transform. The world AABB (r.bounds) inflated the box whenever the vessel was
+                // rotated, which showed once the box was re-measured in flight.
+                Bounds mb;
+                Matrix4x4 toWorld;
+                if (r is SkinnedMeshRenderer smr) { mb = smr.localBounds; toWorld = r.transform.localToWorldMatrix; }
+                else if (r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null) { mb = mf.sharedMesh.bounds; toWorld = r.transform.localToWorldMatrix; }
+                else { mb = r.bounds; toWorld = Matrix4x4.identity; }
+                var c = mb.center;
+                var e = mb.extents;
                 for (var k = 0; k < 8; k++)
                 {
-                    var corner = c + new Vector3((k & 1) == 0 ? -e.x : e.x, (k & 2) == 0 ? -e.y : e.y, (k & 4) == 0 ? -e.z : e.z);
+                    var corner = toWorld.MultiplyPoint3x4(c + new Vector3((k & 1) == 0 ? -e.x : e.x, (k & 2) == 0 ? -e.y : e.y, (k & 4) == 0 ? -e.z : e.z));
                     var local = t.InverseTransformPoint(corner);
                     if (!any) { bounds = new Bounds(local, Vector3.zero); any = true; }
                     else bounds.Encapsulate(local);
