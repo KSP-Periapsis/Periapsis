@@ -22,7 +22,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     double? MassTonnes,
     string? SymmetryGroupId = null,
     Pose? NaturalAssemblyPose = null,
-    int? Stage = null);
+    int? Stage = null,
+    PartLaunchSettings? LaunchSettings = null);
 
 /// <summary>
 /// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
@@ -848,6 +849,26 @@ public sealed class EditorAssemblyDraft
             var i = IndexOf(m.EntryId);
             if (i >= 0)
                 _entries[i] = _entries[i] with { Stage = stage };
+        }
+    }
+
+    /// <summary>
+    /// Set <paramref name="entryId"/>'s launch settings (deploy state, resource fills, thrust limit)
+    /// and apply the same settings to every current symmetry-group member (plan 075). Throws for
+    /// an unknown entry id.
+    /// </summary>
+    public void SetLaunchSettings(string entryId, PartLaunchSettings settings)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+
+        var members = GetGroupMembers(entryId);
+        foreach (var m in members)
+        {
+            var i = IndexOf(m.EntryId);
+            if (i >= 0)
+                _entries[i] = _entries[i] with { LaunchSettings = settings };
         }
     }
 

@@ -280,13 +280,15 @@ public static class ActiveEngines
     /// <param name="decouplerPartNames">Part names that are decouplers (edges to cut).</param>
     /// <param name="inventory">Resource inventory (to map tank OwnerPartInstanceId → tank index).</param>
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
+    /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
     public static IReadOnlyList<ThrusterGroup> BuildThrusterGroups(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         HashSet<string>? decouplerPartNames,
         ResourceInventory? inventory,
-        IReadOnlyDictionary<string, double>? resourceDensities = null)
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        IReadOnlyDictionary<string, double>? thrustLimits = null)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();
@@ -347,7 +349,7 @@ public static class ActiveEngines
             foreach (var idx in engineIndices)
                 sectionActivated.Add(parts[idx].PartInstanceId);
 
-            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities);
+            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits);
             if (thruster is null)
                 continue;
 

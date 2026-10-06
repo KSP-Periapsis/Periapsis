@@ -1557,6 +1557,51 @@ caveat).
   round-trip must keep the fully-connected `sym` reference set intact; this subsection only supplies the
   geometry a writer needs to *compute* new poses, not a substitute for storing group membership.
 
+#### 12.6.4 Per-part launch settings — deploy state, thrust limit, resource fills **[C]**
+
+Measured by `docs/analysis-tools/craftmodulescensus.py` over 59 stock `.craft` files (2,578 PART blocks).
+Keys a writer must emit and a reader must recognise for per-part launch state.
+
+**Deploy state — `deployState` key [C]**
+
+| MODULE name | Parts found | `deployState` values |
+|---|---|---|
+| `ModuleDeployableSolarPanel` | 102 of 2,578 | `EXTENDED` (82), `RETRACTED` (20) |
+| `ModuleDeployableAntenna` | 31 of 2,578 | `RETRACTED` (26), `EXTENDED` (5) |
+| `ModuleDeployableRadiator` | 0 of 2,578 | not present in stock craft |
+
+The key is `deployState`; values are the uppercase strings `EXTENDED` and `RETRACTED`. Other MODULE keys
+(`currentRotation`, `storedAnimationTime`, `storedAnimationSpeed`, `wasActiveBeforePartWasAdjusted`) are
+runtime state or boilerplate — not written by a craft editor.
+
+**Engine thrust limit — `thrustPercentage` key [C]**
+
+| MODULE name | Parts found | `thrustPercentage` distribution |
+|---|---|---|
+| `ModuleEngines` | 98 of 2,578 | `100` (69), `50` (10), `60` (9), `37.5` (4), others (6) |
+| `ModuleEnginesFX` | 152 of 2,578 | `100` (141), `0` (4), `66.5` (2), `42` (2), `74` (2), others (1) |
+
+The key is `thrustPercentage`; values are numeric strings representing 0–100. Default (unset) is `100`.
+
+**Instance resource fills [C]**
+
+957 of 2,578 PART blocks carry instance `RESOURCE` nodes. 187 of 957 have `amount < maxAmount`.
+Keys per `RESOURCE` node:
+
+| Key | Unique values | Notes |
+|---|---|---|
+| `name` | 12 | Resource identifier (e.g. `LiquidFuel`, `ElectricCharge`) |
+| `amount` | 87 | Current fill level (numeric) |
+| `maxAmount` | 88 | Tank capacity (numeric) |
+| `flowMode` | 1 | Always `Both` — not a per-instance setting |
+| `flowState` | 2 | `True` (900), `False` (57) — whether flow is enabled |
+| `hideFlow` | 2 | `False` (889), `True` (68) |
+| `isTweakable` | 2 | `True` (760), `False` (197) |
+| `isVisible` | 2 | `True` (811), `False` (146) |
+
+A writer must emit `amount` and `maxAmount` per instance `RESOURCE` node. `flowState` is the only other
+key with meaningful per-instance variation.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |

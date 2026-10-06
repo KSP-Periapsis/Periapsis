@@ -94,6 +94,9 @@ namespace Periapsis.UnityIntegration.Ui
         /// <summary>Text selection highlight in inputs. [H] our choice.</summary>
         public static readonly Color Selection = new Color(0.55f, 0.85f, 1.00f, 0.35f);
 
+        /// <summary>Fill of bars and sliders that carry white text: deep enough for contrast. [H] our choice.</summary>
+        public static readonly Color BarFill = new Color(0.16f, 0.42f, 0.62f, 1f);
+
         /// <summary>Fill-bar track.</summary>
         public static readonly Color BarTrack = new Color(0f, 0f, 0f, 0.4f);
 

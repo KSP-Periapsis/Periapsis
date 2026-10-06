@@ -58,8 +58,21 @@ public static class EditorStageAnalysis
         if (parts.Count == 0)
             return Array.Empty<StageAnalysisRow>();
 
-        // Compute initial masses for each part (from config or draft entry)
-        var massById = ComputePartMasses(connected, partCatalogue, resourceDensities);
+        // Build per-entry launch settings lookup (entry id == part instance id in editor context)
+        var launchSettingsById = new Dictionary<string, PartLaunchSettings>(StringComparer.Ordinal);
+        var thrustLimits = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var entry in connected.Entries)
+        {
+            if (entry.LaunchSettings is { } ls && !ls.IsEmpty)
+            {
+                launchSettingsById[entry.EntryId] = ls;
+                if (ls.ThrustLimit is double tl)
+                    thrustLimits[entry.EntryId] = tl;
+            }
+        }
+
+        // Compute initial masses for each part (from config or draft entry, respecting per-entry fills)
+        var massById = ComputePartMasses(connected, partCatalogue, resourceDensities, launchSettingsById);
 
         // Build stage info: which parts belong to each stage, what kind they are
         var stageCount = connected.StageCount;
@@ -120,12 +133,12 @@ public static class EditorStageAnalysis
         var initialPartIds = new HashSet<string>(
             parts.Select(p => p.PartInstanceId), StringComparer.Ordinal);
 
-        // Inventory builder: builds a synthetic inventory from the part configs
+        // Inventory builder: builds a synthetic inventory from the part configs (with per-entry fills)
         var inventoryBuilder = new StageWalk.InventoryBuilder(
             (survivingPartIds, drained) =>
             {
                 var inv = BuildSyntheticInventory(parts, partCatalogue, resourceDensities,
-                    survivingPartIds, massById, drained);
+                    survivingPartIds, massById, drained, launchSettingsById);
                 double totalWetMass = 0;
                 foreach (var id in survivingPartIds)
                 {
@@ -149,7 +162,8 @@ public static class EditorStageAnalysis
         // Run the shared walk
         var walkResults = StageWalk.Walk(
             parts, stageInputs, initialPartIds, inventoryBuilder,
-            decouplerPartNames, partCatalogue, resourceDensities, afterBurn);
+            decouplerPartNames, partCatalogue, resourceDensities, afterBurn,
+            thrustLimits: thrustLimits.Count > 0 ? thrustLimits : null);
 
         // Build a lookup for walk results by stage
         var walkByStage = new Dictionary<int, StageWalk.StageResult>();
@@ -214,7 +228,8 @@ public static class EditorStageAnalysis
         IReadOnlyDictionary<string, double>? resourceDensities,
         HashSet<string> survivingPartIds,
         Dictionary<string, double> massById,
-        IReadOnlyDictionary<string, double> drained)
+        IReadOnlyDictionary<string, double> drained,
+        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null)
     {
         var tanks = new List<ResourceTank>();
         double dryMass = 0;
@@ -228,6 +243,11 @@ public static class EditorStageAnalysis
             // Part dry mass = total mass minus resource mass
             var partMass = massById.TryGetValue(part.PartInstanceId, out var m) ? m : 0;
             var partResourceMass = 0.0;
+
+            // Per-entry resource fills (plan 075 Block C): override definition amounts
+            var fills = launchSettingsById is not null
+                && launchSettingsById.TryGetValue(part.PartInstanceId, out var ls)
+                ? ls.ResourceFills : null;
 
             // Parse RESOURCE nodes from the part definition
             foreach (var node in def.SourceNode.Nodes)
@@ -244,9 +264,20 @@ public static class EditorStageAnalysis
                 if (!double.TryParse(maxValues[0], System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var maxAmount))
                     continue;
-                var amount = amtValues.Count > 0 && double.TryParse(amtValues[0],
-                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-                    out var a) ? a : maxAmount;
+
+                // Use per-entry fill if available, otherwise definition amount, otherwise maxAmount
+                double amount;
+                if (fills is not null && fills.TryGetValue(resName, out var fillAmount))
+                {
+                    amount = fillAmount;
+                }
+                else
+                {
+                    amount = amtValues.Count > 0 && double.TryParse(amtValues[0],
+                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                        out var a) ? a : maxAmount;
+                }
+
                 if (drained.TryGetValue(part.PartInstanceId + "/" + resName, out var used))
                     amount = System.Math.Max(0, amount - used);
 
@@ -276,11 +307,13 @@ public static class EditorStageAnalysis
     /// Wet mass per entry (kg): the config/draft mass is the dry mass, so the RESOURCE nodes'
     /// starting contents are added on top. <see cref="BuildSyntheticInventory"/> subtracts the
     /// same resource mass back out to recover the dry mass.
+    /// Uses per-entry <see cref="PartLaunchSettings.ResourceFills"/> when available (plan 075 Block C).
     /// </summary>
     private static Dictionary<string, double> ComputePartMasses(
         EditorAssemblyDraft draft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
-        IReadOnlyDictionary<string, double>? resourceDensities)
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null)
     {
         var masses = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var entry in draft.Entries)
@@ -301,7 +334,12 @@ public static class EditorStageAnalysis
             }
             var mass = MassUnits.TonnesToKg(massTonnes);
             if (resourceDensities != null && partCatalogue.TryGetValue(entry.PartName, out var resDef))
-                mass += StartingResourceMass(resDef, resourceDensities);
+            {
+                var fills = launchSettingsById is not null
+                    && launchSettingsById.TryGetValue(entry.EntryId, out var ls)
+                    ? ls.ResourceFills : null;
+                mass += StartingResourceMass(resDef, resourceDensities, fills);
+            }
             masses[entry.EntryId] = mass;
         }
         return masses;
@@ -309,7 +347,8 @@ public static class EditorStageAnalysis
 
     private static double StartingResourceMass(
         PartDefinition def,
-        IReadOnlyDictionary<string, double> resourceDensities)
+        IReadOnlyDictionary<string, double> resourceDensities,
+        IReadOnlyDictionary<string, double>? perEntryFills = null)
     {
         double total = 0;
         foreach (var node in def.SourceNode.Nodes)
@@ -319,12 +358,26 @@ public static class EditorStageAnalysis
             var nameValues = node.GetValues("name");
             if (nameValues.Count == 0 || !resourceDensities.TryGetValue(nameValues[0], out var density))
                 continue;
-            var amtValues = node.GetValues("amount");
+
+            var resName = nameValues[0];
             var maxValues = node.GetValues("maxAmount");
-            var raw = amtValues.Count > 0 ? amtValues[0] : maxValues.Count > 0 ? maxValues[0] : null;
-            if (raw != null && double.TryParse(raw, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var amount))
-                total += amount * density;
+            var amtValues = node.GetValues("amount");
+
+            // Use per-entry fill if available, otherwise fall back to definition amount
+            double amount;
+            if (perEntryFills is not null && perEntryFills.TryGetValue(resName, out var fillAmount))
+            {
+                amount = fillAmount;
+            }
+            else
+            {
+                var raw = amtValues.Count > 0 ? amtValues[0] : maxValues.Count > 0 ? maxValues[0] : null;
+                if (raw == null || !double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out amount))
+                    continue;
+            }
+
+            total += amount * density;
         }
         return total;
     }

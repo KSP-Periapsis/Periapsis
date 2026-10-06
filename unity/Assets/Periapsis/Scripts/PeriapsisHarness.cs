@@ -2448,7 +2448,7 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Plan 072b/c: press a named button inside an open part window (e.g. "Act_UndockHere",
-        /// "ThrustHalf"), through the button's own onClick — the same path a mouse click takes.
+        /// "DeployToggle"), through the button's own onClick — the same path a mouse click takes.
         /// Returns the button label pressed, or why it could not be pressed.
         /// </summary>
         public static string ClickPartWindowButton(int vesselIndex, string partInstanceId, string buttonName)
@@ -2470,6 +2470,30 @@ namespace Periapsis.UnityIntegration
                 return "no button " + buttonName + " (have: " + string.Join(", ", names) + ")";
             }
             return "no window for " + key;
+        }
+
+        /// <summary>
+        /// Plan 075: drag a slider in an open part window (flight or editor) to
+        /// <paramref name="value"/> (0–1), through the slider's own value change — so it snaps like a
+        /// drag does. <paramref name="windowKey"/> is the window's id: "vessel:partId" in flight, the
+        /// draft entry id in the editor. Slider names: "ThrustSlider", "Res_&lt;resource&gt;".
+        /// Returns the value after snapping and the label shown.
+        /// </summary>
+        public static string SetPartWindowSlider(string windowKey, string sliderName, float value)
+        {
+            if (!UiWindows.Exists) return "no windows";
+            foreach (var w in UiWindows.Instance.Windows)
+            {
+                if (w.CloseRequested || !(w.UserData is string ud) || ud != windowKey || w.Content == null) continue;
+                var t = w.Content.Find(sliderName);
+                var slider = t != null ? t.GetComponent<Slider>() : null;
+                if (slider == null) return "no slider " + sliderName;
+                slider.value = value;
+                var label = t.Find("Label");
+                var tmp = label != null ? label.GetComponent<TextMeshProUGUI>() : null;
+                return string.Format("value={0:F2} label='{1}'", slider.value, tmp != null ? tmp.text : "");
+            }
+            return "no window " + windowKey;
         }
 
         private static string LabelOf(Button b)
@@ -2872,6 +2896,291 @@ namespace Periapsis.UnityIntegration
             go.hideFlags = HideFlags.HideAndDontSave;
             go.AddComponent<HarnessScreenGrab>().Path = path;
             return path;
+        }
+
+        // ── Editor part window (plan 075 Block D) ─────────────────
+
+        /// <summary>Plan 075: open the editor part window for a draft entry by id.</summary>
+        /// <param name="x">Top-left x in screen pixels; negative centres the window.</param>
+        /// <param name="y">Top-left y in screen pixels (origin bottom-left).</param>
+        public static string EditorOpenPartWindow(string entryId, float x = -1f, float y = -1f)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
+            var win = EditorPartWindow.OpenForEntry(controller, catalogueUI.Catalogue, entryId,
+                x < 0f ? (Vector2?)null : new Vector2(x, y));
+            return win != null ? "opened" : "already open or cap reached";
+        }
+
+        /// <summary>Plan 075: set deploy state (Extended/Retracted/Unset) on a draft entry.</summary>
+        public static string EditorSetDeployState(string entryId, string state)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var idx = FindDraftEntryIndex(controller, entryId);
+            if (idx < 0) return "entry not found: " + entryId;
+            var entry = controller.Draft.Entries[idx];
+            var settings = entry.LaunchSettings ?? default;
+            var choice = settings.Deploy;
+            if (string.Equals(state, "Extended", System.StringComparison.OrdinalIgnoreCase))
+                choice = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Extended;
+            else if (string.Equals(state, "Retracted", System.StringComparison.OrdinalIgnoreCase))
+                choice = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Retracted;
+            else
+                choice = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Unset;
+            controller.Draft.SetLaunchSettings(entryId, settings.WithDeploy(choice));
+            controller.RebuildPreview();
+            return "deploy=" + choice;
+        }
+
+        /// <summary>Plan 075: set a resource fill amount on a draft entry.</summary>
+        public static string EditorSetResourceFill(string entryId, string resourceName, double amount)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var idx = FindDraftEntryIndex(controller, entryId);
+            if (idx < 0) return "entry not found: " + entryId;
+            var entry = controller.Draft.Entries[idx];
+            var settings = entry.LaunchSettings ?? default;
+            controller.Draft.SetLaunchSettings(entryId, settings.WithResourceFill(resourceName, amount));
+            controller.RebuildPreview();
+            return string.Format("fill {0}={1:F1}", resourceName, amount);
+        }
+
+        /// <summary>Plan 075: set thrust limit (0–1, null for 100%) on a draft entry.</summary>
+        public static string EditorSetThrustLimit(string entryId, double limit)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var idx = FindDraftEntryIndex(controller, entryId);
+            if (idx < 0) return "entry not found: " + entryId;
+            var entry = controller.Draft.Entries[idx];
+            var settings = entry.LaunchSettings ?? default;
+            var clamped = System.Math.Max(0.0, System.Math.Min(1.0, limit));
+            controller.Draft.SetLaunchSettings(entryId,
+                settings.WithThrustLimit(clamped >= 1.0 ? (double?)null : clamped));
+            controller.RebuildPreview();
+            return string.Format("thrust={0:F2}", clamped);
+        }
+
+        /// <summary>Plan 075: describe launch settings for every draft entry.</summary>
+        public static string EditorDescribeDraftSettings()
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var entries = controller.Draft.Entries;
+            var sb = new StringBuilder();
+            sb.AppendFormat("entries={0}\n", entries.Count);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                var s = e.LaunchSettings;
+                if (s == null || s.Value.IsEmpty)
+                {
+                    sb.AppendFormat("  [{0}] {1} id={2} (defaults)\n", i, e.PartName, e.EntryId);
+                    continue;
+                }
+                var sv = s.Value;
+                sb.AppendFormat("  [{0}] {1} id={2}", i, e.PartName, e.EntryId);
+                if (sv.Deploy != Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Unset)
+                    sb.AppendFormat(" deploy={0}", sv.Deploy);
+                if (sv.ThrustLimit.HasValue)
+                    sb.AppendFormat(" thrust={0:F2}", sv.ThrustLimit.Value);
+                if (sv.ResourceFills != null && sv.ResourceFills.Count > 0)
+                {
+                    sb.Append(" fills={");
+                    var first = true;
+                    foreach (var kv in sv.ResourceFills)
+                    {
+                        if (!first) sb.Append(", ");
+                        sb.AppendFormat("{0}={1:F1}", kv.Key, kv.Value);
+                        first = false;
+                    }
+                    sb.Append("}");
+                }
+                sb.Append("\n");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 075: the editor's dV/TWR readout as displayed (footer + per-stage rows).</summary>
+        public static string EditorDescribeReadout()
+        {
+            var ui = Object.FindObjectOfType<EditorStagingUI>();
+            return ui != null ? ui.DescribeReadout() : "no EditorStagingUI";
+        }
+
+        /// <summary>
+        /// Plan 075: write the current editor draft to <paramref name="path"/> through the same
+        /// writer Save and Launch use. Returns the path, or an error.
+        /// </summary>
+        public static string EditorSaveCraft(string path, string shipName = "Harness Craft")
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
+            var facility = controller.Draft.Facility == Periapsis.Data.Scene.EditorFacility.SPH ? "SPH" : "VAB";
+            var doc = Periapsis.Sim.Craft.EditorAssemblyDraftCraftWriter.Write(
+                controller.Draft, catalogueUI.Catalogue, shipName, "", facility);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+            Periapsis.Data.Config.ConfigWriter.WriteFile(doc.ToConfigFile(), path);
+            return path;
+        }
+
+        /// <summary>
+        /// Plan 075: load <paramref name="craftPath"/> into the editor draft through the same
+        /// loader the Load button uses. A relative path resolves against the content root.
+        /// </summary>
+        public static string EditorLoadCraft(string craftPath)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
+            var resolved = ResolveCraftPath(craftPath);
+            if (resolved == null) return "craft not found: " + craftPath;
+            var parsed = Periapsis.Data.Config.ConfigParser.ParseFile(resolved);
+            if (!parsed.Success || parsed.File == null) return "parse failed: " + resolved;
+            var result = Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.Load(
+                Periapsis.Data.Craft.CraftDocument.Parse(parsed.File), catalogueUI.Catalogue);
+            if (result is Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Success ok)
+            {
+                controller.ReplaceDraft(ok.Draft);
+                return "loaded " + resolved + " entries=" + ok.Draft.Entries.Count;
+            }
+            return result is Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Failure f
+                ? "load failed: " + string.Join("; ", f.Problems) : "load failed";
+        }
+
+        /// <summary>
+        /// Plan 075: replace the editor draft with a small staged test craft that has one of every
+        /// launch-setting kind: pod → tank → engine (engine on stage 0), plus a 2-way symmetric pair
+        /// each of landing legs and deployable solar panels on the tank. Returns the entry list.
+        /// Radial poses are placed by hand around the tank (assembly +Y up), not by the placement
+        /// controller, so the scenario does not depend on mouse input.
+        /// </summary>
+        public static string EditorBuildTestCraft(
+            string pod = "mk1pod.v2", string tank = "fuelTank", string engine = "liquidEngine",
+            string leg = "landingLeg1", string panel = "solarPanels4")
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
+            var cat = catalogueUI.Catalogue;
+            foreach (var n in new[] { pod, tank, engine, leg, panel })
+                if (!cat.ByName.ContainsKey(n))
+                {
+                    var stem = n.Length > 5 ? n.Substring(0, 5) : n;
+                    return "part not in catalogue: " + n + " (similar: " + string.Join(", ",
+                        cat.ByName.Keys.Where(k => k.IndexOf(stem, System.StringComparison.OrdinalIgnoreCase) >= 0).Take(20)) + ")";
+                }
+
+            Periapsis.Data.Parts.AttachmentNode Node(string part, string key)
+            {
+                // GetAttachmentNodes applies the part's scale (old parts declare nodes at scale 0.1),
+                // the same nodes the placement controller mates.
+                foreach (var a in cat.ByName[part].GetAttachmentNodes())
+                    if (a.Key == key) return a;
+                throw new System.InvalidOperationException(part + " has no " + key);
+            }
+
+            var draft = new Periapsis.Sim.Craft.EditorAssemblyDraft();
+            var podId = draft.PlaceRoot(pod);
+            var tankId = draft.Attach(podId, Node(pod, "node_stack_bottom"), tank, Node(tank, "node_stack_top"));
+            var engId = draft.Attach(tankId, Node(tank, "node_stack_bottom"), engine, Node(engine, "node_stack_top"));
+            draft.AddStage();
+            draft.AssignStage(engId, 0);
+
+            draft.TryGetEntry(tankId, out var tankEntry);
+            var srf = new Periapsis.Data.Parts.AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+            string Radial(string part, double angleDeg, double radius, double height)
+            {
+                var rot = Periapsis.Sim.Math.Quat.FromAxisAngle(
+                    new Periapsis.Sim.Math.Vec3(0, 1, 0), angleDeg * System.Math.PI / 180.0);
+                var offset = rot.Rotate(new Periapsis.Sim.Math.Vec3(radius, height, 0));
+                var pose = tankEntry.AssemblyPose.Compose(new Periapsis.Sim.Math.Pose(offset, rot));
+                return draft.AttachAt(tankId, srf, part, Node(part, "node_attach"), pose);
+            }
+            var legA = Radial(leg, 0, 0.65, -0.6);
+            var legB = Radial(leg, 180, 0.65, -0.6);
+            draft.FormGroup(new[] { legA, legB });
+            var panA = Radial(panel, 90, 0.65, 0.4);
+            var panB = Radial(panel, 270, 0.65, 0.4);
+            draft.FormGroup(new[] { panA, panB });
+
+            controller.ReplaceDraft(draft);
+            return EditorDescribeDraftSettings();
+        }
+
+        /// <summary>
+        /// Plan 075: perform the still-right-click on entry <paramref name="entryId"/>'s preview part,
+        /// through the placement controller's own raycast, at that part's render-bounds centre on
+        /// screen. Returns which entry the click resolved to (the window opens for that one).
+        /// </summary>
+        public static string EditorRightClickPart(string entryId)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var placement = Object.FindObjectOfType<PlacementController>();
+            var preview = controller != null ? controller.GetComponent<EditorPreviewRenderer>() : null;
+            if (placement == null || preview == null || Camera.main == null) return "no editor";
+            var idx = FindDraftEntryIndex(controller, entryId);
+            if (idx < 0 || idx >= preview.Instances.Count || preview.Instances[idx] == null) return "no instance for " + entryId;
+            var renderers = preview.Instances[idx].GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return "no renderers";
+            var b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+            var screen = Camera.main.WorldToScreenPoint(b.center);
+            var hit = placement.OpenPartWindowAt(new Vector2(screen.x, screen.y));
+            return string.Format("clicked ({0:F0},{1:F0}) -> {2}", screen.x, screen.y, hit ?? "nothing");
+        }
+
+        /// <summary>Plan 075: point the editor camera at the craft's render bounds, for screenshots.</summary>
+        public static string EditorFrameCraft(float distance = 8f, float yaw = -30f, float pitch = 10f)
+        {
+            var cam = Object.FindObjectOfType<EditorOrbitCamera>();
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var preview = controller != null ? controller.GetComponent<EditorPreviewRenderer>() : null;
+            if (cam == null || preview == null) return "no editor camera/preview";
+            var any = false;
+            var bounds = new Bounds();
+            foreach (var go in preview.Instances)
+            {
+                if (go == null) continue;
+                if (!any) { bounds = new Bounds(go.transform.position, Vector3.zero); any = true; }
+                else bounds.Encapsulate(go.transform.position);
+            }
+            if (!any) return "no parts";
+            cam.CentreOnWorldPoint(bounds.center);
+            cam.distanceMetres = distance;
+            cam.yaw = yaw;
+            cam.pitch = pitch;
+            return "framed " + bounds.center;
+        }
+
+        /// <summary>Plan 075: describe open editor part windows.</summary>
+        public static string EditorDescribePartWindows()
+        {
+            return EditorPartWindow.DescribeWindows();
+        }
+
+        /// <summary>Plan 075: close all editor part windows.</summary>
+        public static string EditorClosePartWindows()
+        {
+            EditorPartWindow.CloseAll();
+            return "closed";
+        }
+
+        private static int FindDraftEntryIndex(VesselEditorController controller, string entryId)
+        {
+            var entries = controller.Draft.Entries;
+            for (var i = 0; i < entries.Count; i++)
+                if (string.Equals(entries[i].EntryId, entryId, System.StringComparison.Ordinal))
+                    return i;
+            return -1;
         }
     }
 

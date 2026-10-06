@@ -261,144 +261,113 @@ namespace Periapsis.UnityIntegration
                 if (w.Kind == Kind) UiWindows.Close(w);
         }
 
-        // -- Content population --
+        // -- Content: the shared part window (PartWindowView) fed from the live session --
+
+        /// <summary>Deploy/retract actions; they drive the window's single deploy toggle.</summary>
+        private static readonly System.Collections.Generic.HashSet<string> DeployActionIds =
+            new System.Collections.Generic.HashSet<string>
+            {
+                DemoFreePlaySession.ActionDeployPanel, DemoFreePlaySession.ActionRetractPanel,
+                DemoFreePlaySession.ActionDeployLeg, DemoFreePlaySession.ActionRetractLeg,
+                DemoFreePlaySession.ActionDeployAntenna, DemoFreePlaySession.ActionRetractAntenna,
+                DemoFreePlaySession.ActionDeployRadiator, DemoFreePlaySession.ActionRetractRadiator,
+                DemoFreePlaySession.ActionToggleGear,
+            };
 
         private void PopulateContent(UiWindow win, PartInfoSnapshot info)
         {
-            var content = win.Content;
-
             // Immediate, so the old and new rows never lay out together for a frame.
             win.ClearContent();
-            _structureKeys[win] = StructureKey(info);
-
-            if (info.Tanks.Count > 0)
-            {
-                UiKit.Label(content, "ResHeader", "Resources",
-                    UiTheme.FontSmall, UiTheme.TextDim, TextAlignmentOptions.MidlineLeft);
-                foreach (var tank in info.Tanks)
-                {
-                    UiKit.Label(content, "Tank_" + tank.ResourceName, TankText(tank),
-                        UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-                    UiKit.Bar(content, "Bar_" + tank.ResourceName,
-                        (float)tank.FillFraction, "");
-                }
-            }
-
-            if (info.TemperatureKelvin.HasValue)
-            {
-                UiKit.Label(content, "Temp", TempText(info),
-                    UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-            }
-
-            if (info.CrewNames.Count > 0)
-            {
-                UiKit.Label(content, "CrewHeader", "Crew",
-                    UiTheme.FontSmall, UiTheme.TextDim, TextAlignmentOptions.MidlineLeft);
-                foreach (var name in info.CrewNames)
-                {
-                    UiKit.Label(content, "Crew_" + name, name,
-                        UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-                }
-            }
-
-            if (info.Engine.HasValue)
-            {
-                UiKit.Label(content, "Engine", EngineText(info.Engine.Value),
-                    UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-            }
-
-            if (info.ParachutePhase.HasValue)
-            {
-                UiKit.Label(content, "Parachute",
-                    "Parachute: " + info.ParachutePhase.Value,
-                    UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-            }
-
-            // Deploy state (072c)
-            if (info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna)
-            {
-                var phaseText = GetDeployPhaseText(info);
-                UiKit.Label(content, "DeployState", phaseText,
-                    UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-            }
-
-            // Action buttons (072b)
-            PopulateActions(win, info);
+            var model = BuildModel(info);
+            _structureKeys[win] = PartWindowView.StructureKey(model);
+            PartWindowView.Build(win.Content, model);
         }
 
-        // -- In-place refresh --
-
-        // What a window was last built from. A refresh whose key matches only rewrites text and
-        // bar fills: rebuilding at the refresh rate made every button flicker (and could eat a click).
+        // What a window was last built from. A refresh whose key matches only rewrites values in
+        // place: rebuilding at the refresh rate made every button flicker (and could eat a click).
         private readonly System.Collections.Generic.Dictionary<UiWindow, string> _structureKeys =
             new System.Collections.Generic.Dictionary<UiWindow, string>();
 
-        private string StructureKey(PartInfoSnapshot info)
+        /// <summary>The flight view of a part: live values, actions on the session.</summary>
+        private PartWindowModel BuildModel(PartInfoSnapshot info)
         {
-            var sb = new System.Text.StringBuilder();
-            foreach (var t in info.Tanks) sb.Append("T:").Append(t.ResourceName).Append('|');
-            sb.Append(info.TemperatureKelvin.HasValue ? "temp|" : "");
-            foreach (var c in info.CrewNames) sb.Append("C:").Append(c).Append('|');
-            sb.Append(info.Engine.HasValue ? "eng|" : "");
-            sb.Append(info.ParachutePhase.HasValue ? "chute|" : "");
-            sb.Append(info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna ? "dep|" : "");
-            if (_host != null && _host.Session != null)
-            {
-                foreach (var a in _host.Session.GetAvailableActions(info.VesselIndex, info.PartInstanceId))
-                {
-                    sb.Append("A:").Append(a.ActionId);
-                    // The thrust row's label is not shown (it is a bar and buttons).
-                    if (a.ActionId != DemoFreePlaySession.ActionThrustLimit)
-                        sb.Append(':').Append(a.Label).Append(':').Append(a.Enabled).Append(':').Append(a.DisabledReason);
-                    sb.Append('|');
-                }
-            }
-            return sb.ToString();
-        }
+            var m = new PartWindowModel();
+            var session = _host != null ? _host.Session : null;
+            var vi = info.VesselIndex;
+            var pid = info.PartInstanceId;
 
-        private void UpdateInPlace(UiWindow win, PartInfoSnapshot info)
-        {
-            var content = win.Content;
             foreach (var tank in info.Tanks)
+                m.Resources.Add(new PartWindowResource
+                {
+                    Name = tank.ResourceName, Amount = tank.Amount, MaxAmount = tank.MaxAmount,
+                });
+
+            if (info.TemperatureKelvin.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Temp", TempText(info)));
+            if (info.Engine.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Engine", EngineText(info.Engine.Value)));
+            if (info.ParachutePhase.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Parachute", "Parachute: " + info.ParachutePhase.Value));
+            m.Crew.AddRange(info.CrewNames);
+
+            if (session == null) return m;
+            var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
+            PartAction? deployAction = null;
+            foreach (var action in session.GetAvailableActions(vi, pid))
             {
-                SetText(content, "Tank_" + tank.ResourceName, TankText(tank));
-                SetBar(content, "Bar_" + tank.ResourceName, (float)tank.FillFraction, null);
+                if (action.ActionId == DemoFreePlaySession.ActionThrustLimit)
+                {
+                    m.Thrust = new PartWindowThrust
+                    {
+                        Limit = session.GetThrustLimit(vi, pid),
+                        Set = v =>
+                        {
+                            if (_host?.Session == null) return;
+                            _host.Session.ExecuteAction(vi, pid, DemoFreePlaySession.ActionThrustLimit, v);
+                        },
+                    };
+                    continue;
+                }
+                if (DeployActionIds.Contains(action.ActionId))
+                {
+                    deployAction = action;
+                    deployable = true;
+                    continue;
+                }
+                var actionId = action.ActionId;
+                m.Actions.Add(new PartWindowAction
+                {
+                    Id = actionId, Label = action.Label, Enabled = action.Enabled, DisabledReason = action.DisabledReason,
+                    Invoke = () => RunAction(vi, pid, actionId),
+                });
             }
-            if (info.TemperatureKelvin.HasValue) SetText(content, "Temp", TempText(info));
-            if (info.Engine.HasValue) SetText(content, "Engine", EngineText(info.Engine.Value));
-            if (info.ParachutePhase.HasValue) SetText(content, "Parachute", "Parachute: " + info.ParachutePhase.Value);
-            if (info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna)
-                SetText(content, "DeployState", GetDeployPhaseText(info));
-            if (info.Engine.HasValue && _host != null && _host.Session != null)
+
+            if (deployable)
             {
-                var limit = _host.Session.GetThrustLimit(info.VesselIndex, info.PartInstanceId);
-                SetBar(content, "ThrustBar", (float)limit, Mathf.RoundToInt((float)(limit * 100)) + "%");
+                var state = DeployState(info);
+                var extended = state.HasValue && (state.Value.Phase == Periapsis.Sim.Craft.DeployPhase.Extended
+                    || state.Value.Phase == Periapsis.Sim.Craft.DeployPhase.Extending);
+                var id = deployAction?.ActionId;
+                m.Deploy = new PartWindowDeploy
+                {
+                    Extended = extended,
+                    Label = DeployLabel(state),
+                    Enabled = deployAction.HasValue && deployAction.Value.Enabled,
+                    DisabledReason = deployAction.HasValue ? deployAction.Value.DisabledReason : null,
+                    Toggle = () => { if (id != null) RunAction(vi, pid, id); },
+                };
             }
+            return m;
         }
 
-        private static void SetText(Transform content, string name, string text)
+        private void RunAction(int vesselIndex, string partInstanceId, string actionId)
         {
-            var row = content.Find(name);
-            var tmp = row != null ? row.GetComponent<TextMeshProUGUI>() : null;
-            if (tmp != null && tmp.text != text) tmp.text = text;
+            if (_host?.Session == null) return;
+            var err = _host.Session.ExecuteAction(vesselIndex, partInstanceId, actionId);
+            if (err != null)
+                Debug.Log("[Periapsis] Part action " + actionId + ": " + err);
+            _lastRefreshTime = 0; // show the result now
         }
-
-        private static void SetBar(Transform content, string name, float fraction, string label)
-        {
-            var row = content.Find(name);
-            if (row == null) return;
-            var fill = row.Find("Fill") as RectTransform;
-            if (fill != null) fill.anchorMax = new Vector2(Mathf.Clamp01(fraction), 1f);
-            if (label != null)
-            {
-                var lab = row.Find("Label");
-                var tmp = lab != null ? lab.GetComponent<TextMeshProUGUI>() : null;
-                if (tmp != null && tmp.text != label) tmp.text = label;
-            }
-        }
-
-        private static string TankText(PartTankInfo tank) =>
-            string.Format("{0}: {1:F1} / {2:F1}", tank.ResourceName, tank.Amount, tank.MaxAmount);
 
         private static string TempText(PartInfoSnapshot info) =>
             string.Format("Temp: {0:F0} K / {1:F0} K", info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0);
@@ -408,90 +377,21 @@ namespace Periapsis.UnityIntegration
                 eng.CurrentThrustNewtons / 1000.0, eng.MaxThrustNewtons / 1000.0,
                 eng.IsActive ? " [active]" : "", eng.IsFlamedOut ? " [flamed out]" : "");
 
-        private string GetDeployPhaseText(PartInfoSnapshot info)
+        private Periapsis.Sim.Craft.DeployState? DeployState(PartInfoSnapshot info)
         {
-            if (_host == null || _host.Session == null) return "Deploy: unknown";
-            if (info.VesselIndex < 0 || info.VesselIndex >= _host.Session.World.Vessels.Count)
-                return "Deploy: unknown";
-            var state = _host.Session.DeployStateOf(_host.Session.World.Vessels[info.VesselIndex], info.PartInstanceId);
-            if (state.Phase == Periapsis.Sim.Craft.DeployPhase.Extending
-                || state.Phase == Periapsis.Sim.Craft.DeployPhase.Retracting)
-                return "Deploy: " + state.Phase + " " + Mathf.RoundToInt((float)(state.Progress * 100)) + "%";
-            return "Deploy: " + state.Phase;
+            if (_host == null || _host.Session == null) return null;
+            if (info.VesselIndex < 0 || info.VesselIndex >= _host.Session.World.Vessels.Count) return null;
+            return _host.Session.DeployStateOf(_host.Session.World.Vessels[info.VesselIndex], info.PartInstanceId);
         }
 
-        private void PopulateActions(UiWindow win, PartInfoSnapshot info)
+        private static string DeployLabel(Periapsis.Sim.Craft.DeployState? state)
         {
-            if (_host == null || _host.Session == null) return;
-
-            var actions = _host.Session.GetAvailableActions(info.VesselIndex, info.PartInstanceId);
-            if (actions.Count == 0) return;
-
-            var content = win.Content;
-            UiKit.Divider(content, "ActionDivider");
-            UiKit.Label(content, "ActionsHeader", "Actions",
-                UiTheme.FontSmall, UiTheme.TextDim, TextAlignmentOptions.MidlineLeft);
-
-            foreach (var action in actions)
-            {
-                // ThrustLimit gets a slider, not a button
-                if (action.ActionId == Periapsis.Sim.Presentation.DemoFreePlaySession.ActionThrustLimit)
-                {
-                    PopulateThrustSlider(content, info);
-                    continue;
-                }
-
-                var btnLabel = action.Enabled ? action.Label : action.Label + " (" + action.DisabledReason + ")";
-                var btn = UiKit.Button(content, "Act_" + action.ActionId, btnLabel);
-                btn.interactable = action.Enabled;
-                if (action.Enabled)
-                {
-                    var actionId = action.ActionId;
-                    btn.onClick.AddListener(() =>
-                    {
-                        if (_host?.Session == null) return;
-                        var err = _host.Session.ExecuteAction(info.VesselIndex, info.PartInstanceId, actionId);
-                        if (err != null)
-                            Debug.Log("[Periapsis] Part action " + actionId + ": " + err);
-                        _lastRefreshTime = 0; // show the result now
-                    });
-                }
-            }
-        }
-
-        /// <summary>Thrust limit step for the window's − / + buttons. [H] our choice.</summary>
-        public const double ThrustLimitStep = 0.05;
-
-        private void PopulateThrustSlider(Transform content, PartInfoSnapshot info)
-        {
-            if (_host?.Session == null) return;
-            var currentLimit = _host.Session.GetThrustLimit(info.VesselIndex, info.PartInstanceId);
-
-            UiKit.Label(content, "ThrustLimitLabel", "Thrust limit",
-                UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
-            UiKit.Bar(content, "ThrustBar", (float)currentLimit,
-                Mathf.RoundToInt((float)(currentLimit * 100)) + "%", UiTheme.Accent);
-
-            var row = UiKit.ButtonRow(content, "ThrustButtons");
-            AddThrustButton(row, info, "ThrustDown", "-5%", () => _host.Session.GetThrustLimit(info.VesselIndex, info.PartInstanceId) - ThrustLimitStep);
-            AddThrustButton(row, info, "ThrustUp", "+5%", () => _host.Session.GetThrustLimit(info.VesselIndex, info.PartInstanceId) + ThrustLimitStep);
-            AddThrustButton(row, info, "ThrustHalf", "50%", () => 0.5);
-            AddThrustButton(row, info, "ThrustFull", "100%", () => 1.0);
-        }
-
-        private void AddThrustButton(Transform row, PartInfoSnapshot info, string name, string label,
-            System.Func<double> next)
-        {
-            var btn = UiKit.Button(row, name, label);
-            btn.onClick.AddListener(() =>
-            {
-                if (_host?.Session == null) return;
-                // Round to whole percent so repeated steps do not drift.
-                var v = System.Math.Round(System.Math.Max(0.0, System.Math.Min(1.0, next())), 2);
-                _host.Session.ExecuteAction(info.VesselIndex, info.PartInstanceId,
-                    DemoFreePlaySession.ActionThrustLimit, v);
-                _lastRefreshTime = 0; // show the result now
-            });
+            if (!state.HasValue) return "Unknown";
+            var s = state.Value;
+            if (s.Phase == Periapsis.Sim.Craft.DeployPhase.Extending
+                || s.Phase == Periapsis.Sim.Craft.DeployPhase.Retracting)
+                return s.Phase + " " + Mathf.RoundToInt((float)(s.Progress * 100)) + "%";
+            return s.Phase.ToString();
         }
 
         // -- Data refresh --
@@ -520,8 +420,9 @@ namespace Periapsis.UnityIntegration
                         UiWindows.Close(w);
                         continue;
                     }
-                    if (_structureKeys.TryGetValue(w, out var key) && key == StructureKey(info.Value))
-                        UpdateInPlace(w, info.Value);
+                    var model = BuildModel(info.Value);
+                    if (_structureKeys.TryGetValue(w, out var key) && key == PartWindowView.StructureKey(model))
+                        PartWindowView.Update(w.Content, model);
                     else
                         PopulateContent(w, info.Value);
                 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Periapsis.Data.Scene;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
@@ -194,6 +195,9 @@ public static class EditorAssemblyDraftCraftLoader
 
         // Pass 5: Reconstruct stages.
         ReconstructStages(craft, draft, entryIdByPartIndex);
+
+        // Pass 6: Read per-part launch settings (plan 075) — deploy state, resource fills, thrust limit.
+        ReadLaunchSettings(craft, draft, entryIdByPartIndex, catalogue);
 
         return new LoadResult.Success(draft);
     }
@@ -497,6 +501,139 @@ public static class EditorAssemblyDraftCraftLoader
                     if (entryIdByPartIndex.TryGetValue(partIdx, out var entryId))
                         draft.AssignStage(entryId, istg);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pass 6: read per-part launch settings (plan 075) from MODULE and RESOURCE child nodes.
+    /// Sets deploy state, resource fills, and thrust limit on the corresponding draft entries.
+    /// </summary>
+    private static void ReadLaunchSettings(
+        CraftDocument craft,
+        EditorAssemblyDraft draft,
+        Dictionary<int, string> entryIdByPartIndex,
+        PartCatalogue catalogue)
+    {
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            if (!entryIdByPartIndex.TryGetValue(i, out var entryId))
+                continue;
+
+            var part = craft.Parts[i];
+            var settings = new PartLaunchSettings();
+            var hasAny = false;
+
+            // Read MODULE nodes for deploy state and thrust limit
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+
+                var names = node.GetValues("name");
+                if (names.Count == 0)
+                    continue;
+
+                var moduleName = names[0].Trim();
+
+                // Deploy state: ModuleDeployableSolarPanel, ModuleDeployableAntenna, ModuleDeployableRadiator
+                if (moduleName is "ModuleDeployableSolarPanel"
+                    or "ModuleDeployableAntenna"
+                    or "ModuleDeployableRadiator")
+                {
+                    var stateValues = node.GetValues("deployState");
+                    if (stateValues.Count > 0)
+                    {
+                        var stateStr = stateValues[0].Trim();
+                        if (string.Equals(stateStr, "EXTENDED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            settings = settings with { Deploy = PartLaunchSettings.DeployChoice.Extended };
+                            hasAny = true;
+                        }
+                        else if (string.Equals(stateStr, "RETRACTED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            settings = settings with { Deploy = PartLaunchSettings.DeployChoice.Retracted };
+                            hasAny = true;
+                        }
+                    }
+                }
+
+                // Wheel deploy state: ModuleWheelDeployment
+                if (string.Equals(moduleName, CraftDeployStates.WheelDeploymentModule, StringComparison.Ordinal))
+                {
+                    bool? deployed = null;
+                    var stateStr = node.GetValues("stateString");
+                    if (stateStr.Count > 0)
+                    {
+                        var s = stateStr[0].Trim();
+                        if (string.Equals(s, "Deployed", StringComparison.OrdinalIgnoreCase))
+                            deployed = true;
+                        else if (string.Equals(s, "Retracted", StringComparison.OrdinalIgnoreCase))
+                            deployed = false;
+                    }
+                    if (deployed is null)
+                    {
+                        var pos = node.GetValues("position");
+                        if (pos.Count > 0 && double.TryParse(pos[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var p))
+                            deployed = p >= 0.5;
+                    }
+                    if (deployed is bool d)
+                    {
+                        settings = settings with
+                        {
+                            Deploy = d ? PartLaunchSettings.DeployChoice.Extended : PartLaunchSettings.DeployChoice.Retracted,
+                        };
+                        hasAny = true;
+                    }
+                }
+
+                // Engine thrust limit: ModuleEngines, ModuleEnginesFX
+                if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
+                {
+                    var pctValues = node.GetValues("thrustPercentage");
+                    if (pctValues.Count > 0
+                        && double.TryParse(pctValues[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var pct))
+                    {
+                        // Only store if not the default 100%
+                        if (System.Math.Abs(pct - 100.0) > 1e-9)
+                        {
+                            settings = settings with { ThrustLimit = pct / 100.0 };
+                            hasAny = true;
+                        }
+                    }
+                }
+            }
+
+            // Read RESOURCE nodes for fill amounts
+            Dictionary<string, double>? fills = null;
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "RESOURCE", StringComparison.Ordinal))
+                    continue;
+
+                var nameValues = node.GetValues("name");
+                var amtValues = node.GetValues("amount");
+                var maxValues = node.GetValues("maxAmount");
+                if (nameValues.Count == 0 || amtValues.Count == 0 || maxValues.Count == 0)
+                    continue;
+
+                if (!double.TryParse(amtValues[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var amount))
+                    continue;
+                if (!double.TryParse(maxValues[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var maxAmount))
+                    continue;
+
+                fills ??= new Dictionary<string, double>(StringComparer.Ordinal);
+                fills[nameValues[0].Trim()] = amount;
+                hasAny = true;
+            }
+
+            if (fills is not null)
+                settings = settings with { ResourceFills = fills };
+
+            if (hasAny)
+            {
+                // SetLaunchSettings fans out to symmetry group members automatically
+                draft.SetLaunchSettings(entryId, settings);
             }
         }
     }

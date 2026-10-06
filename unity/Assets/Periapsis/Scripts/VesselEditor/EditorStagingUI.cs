@@ -481,6 +481,20 @@ namespace Periapsis.UnityIntegration
         /// Run <see cref="EditorStageAnalysis.Analyse"/> once for the whole draft and index the
         /// result by raw stage, so each row looks its numbers up instead of re-analysing.
         /// </summary>
+        /// <summary>
+        /// Harness seam (plan 075): the footer text exactly as displayed plus the cached per-stage
+        /// analysis behind it — what the player sees, so a missed refresh shows up here too.
+        /// </summary>
+        public string DescribeReadout()
+        {
+            var sb = new StringBuilder();
+            sb.Append("footer='").Append(_footerText != null ? _footerText.text : "?").Append("'\n");
+            foreach (var kv in _stageAnalysis)
+                sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                    "  S{0}: dV={1:F1} TWR={2:F3}\n", kv.Key, kv.Value.DeltaVMetresPerSecond, kv.Value.ThrustToWeightRatio);
+            return sb.ToString();
+        }
+
         private void RefreshStageAnalysis(EditorAssemblyDraft draft)
         {
             _stageAnalysis.Clear();
@@ -747,7 +761,20 @@ namespace Periapsis.UnityIntegration
             var sb = new StringBuilder();
             sb.Append(draft.StageCount).Append('|');
             foreach (var e in draft.Entries)
-                sb.Append(e.EntryId).Append(':').Append(e.Stage?.ToString() ?? "u").Append(',');
+            {
+                sb.Append(e.EntryId).Append(':').Append(e.Stage?.ToString() ?? "u");
+                // Plan 075: launch settings change dV/TWR/mass, so they are part of the signature.
+                if (e.LaunchSettings is { } ls && !ls.IsEmpty)
+                {
+                    sb.Append(':').Append((int)ls.Deploy).Append(':')
+                        .Append(ls.ThrustLimit?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "-");
+                    if (ls.ResourceFills != null)
+                        foreach (var kv in ls.ResourceFills)
+                            sb.Append(':').Append(kv.Key).Append('=')
+                                .Append(kv.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                sb.Append(',');
+            }
             return sb.ToString();
         }
 

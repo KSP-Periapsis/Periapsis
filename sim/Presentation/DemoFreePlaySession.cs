@@ -2264,6 +2264,10 @@ public sealed partial class DemoFreePlaySession
         var savedDeploy = CraftDeployStates.ForLaunch(craft, assemblyParts, externalPartCatalogue.ByName);
         if (savedDeploy.Count > 0)
             world.SetDeployStates(world.Vessels.Count - 1, savedDeploy);
+        // Engine thrust limits from the craft file (plan 075 Block C)
+        var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
+        if (craftThrustLimits.Count > 0)
+            world.SetThrustLimits(world.Vessels.Count - 1, craftThrustLimits);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -2978,6 +2982,10 @@ public sealed partial class DemoFreePlaySession
         var savedDeploy = CraftDeployStates.ForLaunch(craft, assembly.Parts, catalogue.ByName);
         if (savedDeploy.Count > 0)
             World.SetDeployStates(PrimaryVesselIndex, savedDeploy);
+        // Engine thrust limits from the craft file (plan 075 Block C)
+        var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
+        if (craftThrustLimits.Count > 0)
+            World.SetThrustLimits(PrimaryVesselIndex, craftThrustLimits);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);

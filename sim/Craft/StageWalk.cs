@@ -84,6 +84,7 @@ public static class StageWalk
     /// <param name="partCatalogue">Part definitions keyed by part name (needed for thruster group building).</param>
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="afterBurn">Optional callback invoked after each stage's burn with the burned tanks.</param>
+    /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
     public static IReadOnlyList<StageResult> Walk(
         IReadOnlyList<CraftAssemblyPart> allParts,
         IReadOnlyList<StageInput> stages,
@@ -92,7 +93,8 @@ public static class StageWalk
         HashSet<string>? decouplerPartNames,
         IReadOnlyDictionary<string, PartDefinition>? partCatalogue = null,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        AfterBurnCallback? afterBurn = null)
+        AfterBurnCallback? afterBurn = null,
+        IReadOnlyDictionary<string, double>? thrustLimits = null)
     {
         if (stages.Count == 0)
             return Array.Empty<StageResult>();
@@ -147,7 +149,7 @@ public static class StageWalk
                 var groups = ActiveEngines.BuildThrusterGroups(
                     allParts, survivingEngineIds,
                     partCatalogue,
-                    decouplerPartNames, inventory, resourceDensities);
+                    decouplerPartNames, inventory, resourceDensities, thrustLimits);
 
                 if (groups.Count > 0)
                 {

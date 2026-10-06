@@ -425,6 +425,12 @@ namespace Periapsis.UnityIntegration.Ui
 
         // ── Bar ───────────────────────────────────────────────────
 
+        /// <summary>Outline width of a bar's label (TMP units, 0–1). [H] our choice.</summary>
+        public const float BarLabelOutlineWidth = 0.3f;
+
+        /// <summary>Outline colour of a bar's label. [H] our choice.</summary>
+        public static readonly Color32 BarLabelOutlineColor = new Color32(0, 0, 0, 220);
+
         /// <summary>
         /// Horizontal fill bar with an optional label. Fill fraction 0–1.
         /// Returns the fill Image so the caller can update the fraction later.
@@ -470,8 +476,128 @@ namespace Periapsis.UnityIntegration.Ui
             tmp.color = UiTheme.Text;
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
             tmp.raycastTarget = false;
+            // The label sits over both the light fill and the dark track; a dark outline keeps it
+            // readable on either.
+            tmp.outlineWidth = BarLabelOutlineWidth;
+            tmp.outlineColor = BarLabelOutlineColor;
 
             return (root, fillImg, tmp);
+        }
+
+        // ── Slider ────────────────────────────────────────────────
+
+        /// <summary>Coarse slider step: the notches drawn on the track. [H] our choice.</summary>
+        public const float SliderStep = 0.05f;
+
+        /// <summary>Slider step while Shift is held. [H] our choice.</summary>
+        public const float SliderFineStep = 0.01f;
+
+        /// <summary>Notch colour. [H] our choice.</summary>
+        public static readonly Color SliderNotchColor = new Color(0f, 0f, 0f, 0.45f);
+
+        /// <summary>Handle width in canvas units. [H] our choice.</summary>
+        public const float SliderHandleWidth = 10f;
+
+        /// <summary>
+        /// Horizontal 0–1 slider drawn like <see cref="Bar"/> (track, accent fill, label inside),
+        /// with a notch every <see cref="SliderStep"/>. Values snap to that step, or to
+        /// <see cref="SliderFineStep"/> while Shift is held. <paramref name="onChanged"/> gets the
+        /// snapped value, once per change; <paramref name="format"/> turns it into the label.
+        /// </summary>
+        public static Slider Slider(Transform parent, string name, float value,
+            System.Func<float, string> format, System.Action<float> onChanged)
+        {
+            var (root, fill, label) = Bar(parent, name, value, format(value), UiTheme.BarFill);
+            root.GetComponent<Image>().raycastTarget = true;
+
+            // Notches, under the label.
+            for (var i = 1; i * SliderStep < 1f - 1e-4f; i++)
+            {
+                var tick = new GameObject("Notch" + i);
+                tick.transform.SetParent(root.transform, false);
+                tick.transform.SetSiblingIndex(fill.transform.GetSiblingIndex() + 1);
+                var r = tick.AddComponent<RectTransform>();
+                var x = i * SliderStep;
+                r.anchorMin = new Vector2(x, i % 5 == 0 ? 0f : 0.65f);
+                r.anchorMax = new Vector2(x, 1f);
+                r.sizeDelta = new Vector2(1f, 0f);
+                var img = tick.AddComponent<Image>();
+                img.color = SliderNotchColor; // dark and translucent: reads on fill and track alike
+                img.raycastTarget = false;
+            }
+
+            var handleArea = new GameObject("HandleArea");
+            handleArea.transform.SetParent(root.transform, false);
+            var areaRect = handleArea.AddComponent<RectTransform>();
+            areaRect.anchorMin = Vector2.zero;
+            areaRect.anchorMax = Vector2.one;
+            areaRect.offsetMin = Vector2.zero;
+            areaRect.offsetMax = Vector2.zero;
+            var handle = new GameObject("Handle");
+            handle.transform.SetParent(handleArea.transform, false);
+            var handleRect = handle.AddComponent<RectTransform>();
+            handleRect.sizeDelta = new Vector2(SliderHandleWidth, 0f);
+            var handleImg = handle.AddComponent<Image>();
+            Round(handleImg);
+            handleImg.color = UiTheme.Text;
+
+            var slider = root.AddComponent<UnityEngine.UI.Slider>();
+            slider.fillRect = (RectTransform)fill.transform;
+            slider.handleRect = handleRect;
+            slider.targetGraphic = handleImg;
+            slider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.SetValueWithoutNotify(Mathf.Clamp01(value));
+
+            var state = root.AddComponent<UiSliderState>();
+            state.Last = Mathf.Clamp01(value);
+            state.Label = label;
+            state.Format = format;
+            slider.onValueChanged.AddListener(v =>
+            {
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                var fine = kb != null && kb.shiftKey.isPressed;
+                var step = fine ? SliderFineStep : SliderStep;
+                var snapped = Mathf.Clamp01(Mathf.Round(v / step) * step);
+                slider.SetValueWithoutNotify(snapped);
+                if (Mathf.Abs(snapped - state.Last) < 1e-5f) return;
+                state.Last = snapped;
+                label.text = format(snapped);
+                onChanged(snapped);
+            });
+            return slider;
+        }
+
+        /// <summary>
+        /// Set a <see cref="Slider"/>'s value and label from outside (a data refresh) without firing
+        /// its callback. Left alone while the user is dragging it, so a refresh never fights a drag.
+        /// </summary>
+        public static void SetSliderValue(UnityEngine.UI.Slider slider, float value, string labelText)
+        {
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            var state = slider.GetComponent<UiSliderState>();
+            if (mouse != null && mouse.leftButton.isPressed
+                && UnityEngine.EventSystems.EventSystem.current != null
+                && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject == slider.gameObject)
+                return;
+            value = Mathf.Clamp01(value);
+            slider.SetValueWithoutNotify(value);
+            if (state != null)
+            {
+                state.Last = value;
+                if (state.Label != null && state.Label.text != labelText) state.Label.text = labelText;
+            }
+        }
+
+        /// <summary>Update a <see cref="Bar"/>'s fill and label in place.</summary>
+        public static void SetBar(Transform bar, float fraction, string labelText)
+        {
+            var fill = bar.Find("Fill") as RectTransform;
+            if (fill != null) fill.anchorMax = new Vector2(Mathf.Clamp01(fraction), 1f);
+            var lab = bar.Find("Label");
+            var tmp = lab != null ? lab.GetComponent<TextMeshProUGUI>() : null;
+            if (tmp != null && labelText != null && tmp.text != labelText) tmp.text = labelText;
         }
 
         // ── ScrollList ────────────────────────────────────────────
@@ -550,5 +676,13 @@ namespace Periapsis.UnityIntegration.Ui
             _last = _button.interactable;
             _label.color = _last ? UiTheme.Text : UiTheme.TextDisabled;
         }
+    }
+
+    /// <summary>Per-slider state behind <see cref="UiKit.Slider"/>: last snapped value and its label.</summary>
+    public sealed class UiSliderState : MonoBehaviour
+    {
+        public float Last;
+        public TextMeshProUGUI Label;
+        public System.Func<float, string> Format;
     }
 }

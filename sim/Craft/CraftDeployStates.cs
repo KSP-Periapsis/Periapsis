@@ -10,11 +10,20 @@ namespace Periapsis.Sim.Craft;
 /// and <c>position = 1 | 0</c>. Over the stock ships, 39 of 129 such blocks are saved retracted, so
 /// 072c's blanket "legs and gear start extended" launched a craft built with its gear up with the
 /// gear down.
+/// Also reads deploy state for solar panels, antennas and radiators (plan 075 Block C).
 /// </summary>
 public static class CraftDeployStates
 {
     /// <summary>The module whose state a craft saves for legs and gear.</summary>
     public const string WheelDeploymentModule = "ModuleWheelDeployment";
+
+    /// <summary>Deployable module names that use <c>deployState = EXTENDED | RETRACTED</c>.</summary>
+    private static readonly string[] DeployablePanelModules =
+    {
+        "ModuleDeployableSolarPanel",
+        "ModuleDeployableAntenna",
+        "ModuleDeployableRadiator",
+    };
 
     /// <summary>True for a wheel part that deploys: a landing leg or retractable gear.</summary>
     public static bool IsDeployableWheel(WheelSpec spec) => spec.Kind == WheelKind.Leg || spec.Deployable;
@@ -29,24 +38,63 @@ public static class CraftDeployStates
             : new DeployState(DeployPhase.Extended, 1.0);
 
     /// <summary>
-    /// Launch deploy states for a craft: the saved state where the craft has one (<see cref="Read"/>),
-    /// otherwise <see cref="LaunchDefault"/> for every leg and gear part.
+    /// Launch deploy states for a craft: the saved state where the craft has one
+    /// (<see cref="ReadAllDeployStates"/>), otherwise defaults for every deployable part
+    /// (legs retracted, gear extended, panels/antennas/radiators retracted).
     /// </summary>
     public static IReadOnlyDictionary<string, DeployState> ForLaunch(
         CraftDocument craft,
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyDictionary<string, PartDefinition> catalogue)
     {
-        var result = new Dictionary<string, DeployState>(Read(craft), StringComparer.Ordinal);
+        var result = new Dictionary<string, DeployState>(ReadAllDeployStates(craft), StringComparer.Ordinal);
         foreach (var p in parts)
         {
             if (result.ContainsKey(p.PartInstanceId) || p.PartName is null
-                || !catalogue.TryGetValue(p.PartName, out var def)
-                || !WheelPartData.TryParseWheel(def, out var spec) || !IsDeployableWheel(spec))
+                || !catalogue.TryGetValue(p.PartName, out var def))
                 continue;
-            result[p.PartInstanceId] = LaunchDefault(spec);
+
+            // Wheel/leg deploy defaults
+            if (WheelPartData.TryParseWheel(def, out var spec) && IsDeployableWheel(spec))
+            {
+                result[p.PartInstanceId] = LaunchDefault(spec);
+                continue;
+            }
+
+            // Panel/antenna/radiator deploy defaults (retracted)
+            if (DeployableModuleName(def) is not null)
+            {
+                result[p.PartInstanceId] = new DeployState(DeployPhase.Retracted, 0.0);
+            }
         }
         return result;
+    }
+
+    /// <summary>
+    /// The deployable panel/antenna/radiator MODULE name a part carries, or null. Only a block
+    /// with an <c>animationName</c> key counts: a static variant of the same module (e.g. a fixed
+    /// solar panel) has nothing to deploy (same rule as
+    /// <c>PartStagingEligibility.IsActionGroupCandidate</c>). Shared by launch, the craft writer
+    /// and the editor part window so all three agree on which parts deploy (plan 075).
+    /// </summary>
+    public static string? DeployableModuleName(PartDefinition def)
+    {
+        foreach (var node in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0)
+                continue;
+            var moduleName = names[0].Trim();
+            foreach (var candidate in DeployablePanelModules)
+            {
+                if (string.Equals(moduleName, candidate, StringComparison.Ordinal)
+                    && node.GetValues("animationName").Count > 0)
+                    return candidate;
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -93,6 +141,103 @@ public static class CraftDeployStates
                 break;
             }
         }
+        return result;
+    }
+
+    /// <summary>
+    /// Read deploy states for ALL deployable module types: wheels (<see cref="Read"/>) plus
+    /// solar panels, antennas and radiators (plan 075 Block C). Keyed by part instance id
+    /// (PartValue from the craft document).
+    /// </summary>
+    public static IReadOnlyDictionary<string, DeployState> ReadAllDeployStates(CraftDocument craft)
+    {
+        var result = new Dictionary<string, DeployState>(Read(craft), StringComparer.Ordinal);
+
+        foreach (var part in craft.Parts)
+        {
+            if (result.ContainsKey(part.PartValue))
+                continue; // wheel deploy already captured this part
+
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0)
+                    continue;
+                var moduleName = names[0].Trim();
+
+                bool isPanelModule = false;
+                foreach (var candidate in DeployablePanelModules)
+                {
+                    if (string.Equals(moduleName, candidate, StringComparison.Ordinal))
+                    {
+                        isPanelModule = true;
+                        break;
+                    }
+                }
+                if (!isPanelModule)
+                    continue;
+
+                var stateValues = node.GetValues("deployState");
+                if (stateValues.Count == 0)
+                    continue;
+
+                var stateStr = stateValues[0].Trim();
+                if (string.Equals(stateStr, "EXTENDED", StringComparison.OrdinalIgnoreCase))
+                {
+                    result[part.PartValue] = new DeployState(DeployPhase.Extended, 1.0);
+                }
+                else if (string.Equals(stateStr, "RETRACTED", StringComparison.OrdinalIgnoreCase))
+                {
+                    result[part.PartValue] = new DeployState(DeployPhase.Retracted, 0.0);
+                }
+                break; // first matching module per part wins
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Read per-engine thrust limits from a craft document (plan 075 Block C). Iterates PART
+    /// nodes, finds <c>ModuleEngines</c>/<c>ModuleEnginesFX</c> MODULE blocks, reads
+    /// <c>thrustPercentage</c>, and returns a dictionary keyed by part instance id (PartValue)
+    /// with values as fractions (0–1). Parts at 100% are omitted (the default).
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> ReadThrustLimits(CraftDocument craft)
+    {
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+
+        foreach (var part in craft.Parts)
+        {
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0)
+                    continue;
+                var moduleName = names[0].Trim();
+
+                if (moduleName is not ("ModuleEngines" or "ModuleEnginesFX"))
+                    continue;
+
+                var pctValues = node.GetValues("thrustPercentage");
+                if (pctValues.Count == 0
+                    || !double.TryParse(pctValues[0].Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out var pct))
+                    continue;
+
+                // Only store non-default limits (not 100%)
+                if (System.Math.Abs(pct - 100.0) > 1e-9)
+                {
+                    result[part.PartValue] = System.Math.Clamp(pct / 100.0, 0.0, 1.0);
+                }
+                break; // first engine module per part wins
+            }
+        }
+
         return result;
     }
 }

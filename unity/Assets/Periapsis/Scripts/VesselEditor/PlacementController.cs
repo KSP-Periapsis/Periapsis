@@ -228,6 +228,8 @@ namespace Periapsis.UnityIntegration
                 if (mouse.rightButton.wasReleasedThisFrame)
                 {
                     var drop = _rightPressArmed && !_rightDragged && _state == State.Placing;
+                    // Plan 075: still right-click in idle on a placed part opens the part window.
+                    var idleClickPart = _rightPressArmed && !_rightDragged && _state == State.Idle;
                     _rightPressArmed = false;
                     _rightDragged = false;
                     if (drop)
@@ -235,6 +237,10 @@ namespace Periapsis.UnityIntegration
                         CancelPlacement();
                         _pickedFromCatalogueThisFrame = false;
                         return;
+                    }
+                    if (idleClickPart && !IsPointerOverUi(mouse))
+                    {
+                        HandleIdleRightClick(mouse);
                     }
                 }
             }
@@ -1288,6 +1294,18 @@ namespace Periapsis.UnityIntegration
 
             CommitSymmetryCopies(newRootId, assemblyPose, primaryIdMap);
 
+            // Plan 075: re-placing creates fresh entries, so carry each picked-up part's launch
+            // settings over. SetLaunchSettings fans out to the symmetry copies just committed.
+            if (primaryIdMap != null && _inHandSubtree != null)
+            {
+                foreach (var old in _inHandSubtree)
+                {
+                    if (old.LaunchSettings is { } ls && !ls.IsEmpty
+                        && primaryIdMap.TryGetValue(old.EntryId, out var newId))
+                        _controller.Draft.SetLaunchSettings(newId, ls);
+                }
+            }
+
             ReleaseInHandClone();
             _hasCandidate = false;
             _restoreOnCancel = null;
@@ -1503,6 +1521,47 @@ namespace Periapsis.UnityIntegration
 
             Debug.Log("[Periapsis.Move] Select '" + entry.EntryId + "' for " + tool);
             OffsetGizmo.Select(entry.EntryId);
+        }
+
+        /// <summary>
+        /// Plan 075 Block D: right-click in idle state on a placed part opens the editor part
+        /// window for that part's launch settings. Uses the same raycast and instance resolution
+        /// as <see cref="HandleIdleLeftClick"/>.
+        /// </summary>
+        private void HandleIdleRightClick(Mouse mouse)
+        {
+            OpenPartWindowAt(mouse.position.ReadValue());
+        }
+
+        /// <summary>
+        /// The still-right-click action at <paramref name="screenPos"/> (screen pixels): raycast,
+        /// resolve the placed part, open its window. Returns the entry id opened for, or null.
+        /// Public as a harness seam so the raycast/instance mapping is exercised without a mouse.
+        /// </summary>
+        public string OpenPartWindowAt(Vector2 screenPos)
+        {
+            var camera = Camera.main;
+            if (camera == null || _controller == null || _catalogueUI == null || _catalogueUI.Catalogue == null)
+                return null;
+
+            var ray = camera.ScreenPointToRay(screenPos);
+            if (!Physics.Raycast(ray, out var hit, maxRaycastDistance, PlacementRaycastMask))
+                return null;
+
+            var instanceIndex = FindInstanceIndex(hit.transform);
+            if (instanceIndex < 0)
+                return null;
+
+            var entries = _controller.Draft.Entries;
+            if (instanceIndex >= entries.Count)
+                return null;
+
+            var entry = entries[instanceIndex];
+            // Top-left just right of and below the click (screen pixels, origin bottom-left).
+            var openPos = new Vector2(screenPos.x + EditorPartWindow.OpenOffsetPixels,
+                screenPos.y - EditorPartWindow.OpenOffsetPixels);
+            EditorPartWindow.OpenForEntry(_controller, _catalogueUI.Catalogue, entry.EntryId, openPos, closeOthers: true);
+            return entry.EntryId;
         }
 
         /// <summary>

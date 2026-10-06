@@ -1,0 +1,91 @@
+using System.Globalization;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// Per-part launch settings a player can configure in the editor (plan 075).
+/// Immutable; equality by value. Unset fields mean "the part's default" so existing
+/// drafts and craft files are unchanged.
+/// </summary>
+public readonly record struct PartLaunchSettings
+{
+    /// <summary>Deploy choice for deployable parts (legs, gear, panels, antennas, radiators).</summary>
+    public DeployChoice Deploy { get; init; }
+
+    /// <summary>
+    /// Per-resource fill amounts (resource name → amount). Null means "all full" (use definition
+    /// maxAmount). A resource absent from the dictionary but present in the definition uses the
+    /// definition's amount (full by default).
+    /// </summary>
+    public IReadOnlyDictionary<string, double>? ResourceFills { get; init; }
+
+    /// <summary>
+    /// Engine thrust limit (0–1). Null means 100% (no limit). Stored as a fraction, not a percentage.
+    /// </summary>
+    public double? ThrustLimit { get; init; }
+
+    /// <summary>True when no field is set (all defaults).</summary>
+    public bool IsEmpty => Deploy == DeployChoice.Unset
+                           && (ResourceFills is null || ResourceFills.Count == 0)
+                           && ThrustLimit is null;
+
+    /// <summary>Deploy choice for launch settings.</summary>
+    public enum DeployChoice
+    {
+        /// <summary>No preference; use the part's default (legs retracted, gear extended).</summary>
+        Unset = 0,
+        /// <summary>Start extended.</summary>
+        Extended = 1,
+        /// <summary>Start retracted.</summary>
+        Retracted = 2,
+    }
+
+    /// <summary>Return settings with the deploy choice changed.</summary>
+    public PartLaunchSettings WithDeploy(DeployChoice choice) => this with { Deploy = choice };
+
+    /// <summary>Return settings with a resource fill amount set.</summary>
+    public PartLaunchSettings WithResourceFill(string resourceName, double amount)
+    {
+        var fills = ResourceFills is null
+            ? new Dictionary<string, double>(StringComparer.Ordinal)
+            : new Dictionary<string, double>(ResourceFills, StringComparer.Ordinal);
+        fills[resourceName] = amount;
+        return this with { ResourceFills = fills };
+    }
+
+    /// <summary>Return settings with the thrust limit changed (0–1, null = 100%).</summary>
+    public PartLaunchSettings WithThrustLimit(double? limit) => this with { ThrustLimit = limit };
+
+    /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
+    public bool Equals(PartLaunchSettings other)
+    {
+        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit)
+            return false;
+        var a = ResourceFills;
+        var b = other.ResourceFills;
+        if ((a?.Count ?? 0) != (b?.Count ?? 0))
+            return false;
+        if (a is null || b is null)
+            return true;
+        foreach (var kv in a)
+            if (!b.TryGetValue(kv.Key, out var v) || v != kv.Value)
+                return false;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        var hash = HashCode.Combine(Deploy, ThrustLimit);
+        if (ResourceFills is not null)
+            foreach (var kv in ResourceFills)
+                hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent
+        return hash;
+    }
+
+    /// <summary>
+    /// Format a double for craft file output (invariant culture, no trailing zeros).
+    /// </summary>
+    internal static string FormatDouble(double value) =>
+        value.ToString("G", CultureInfo.InvariantCulture);
+}

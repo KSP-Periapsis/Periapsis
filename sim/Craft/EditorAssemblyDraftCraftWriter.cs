@@ -194,21 +194,8 @@ public static class EditorAssemblyDraftCraftWriter
             var elements = new List<ConfigElement>(pairs);
             var nodes = new List<ConfigNode>();
 
-            // Legs and gear save their deploy state so launch matches the editor (no editor toggle
-            // yet: legs retracted, gear extended — CraftDeployStates.LaunchDefault).
-            if (catalogue.TryGet(entry.PartName, out var wheelDef) && wheelDef is not null
-                && WheelPartData.TryParseWheel(wheelDef, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel))
-            {
-                var deployed = CraftDeployStates.LaunchDefault(wheel).IsExtended;
-                var module = new ConfigNode("MODULE", new ConfigElement[]
-                {
-                    new ConfigPair("name", CraftDeployStates.WheelDeploymentModule),
-                    new ConfigPair("stateString", deployed ? "Deployed" : "Retracted"),
-                    new ConfigPair("position", deployed ? "1" : "0"),
-                });
-                nodes.Add(module);
-                elements.Add(module);
-            }
+            // Per-part launch settings (plan 075): deploy state, resource fills, thrust limit.
+            BuildPartChildNodes(entry, catalogue, nodes, elements);
 
             parts.Add(new CraftPart(partValue, pairs, nodes, elements));
         }
@@ -328,6 +315,149 @@ public static class EditorAssemblyDraftCraftWriter
         pairs.Add(new ConfigPair("attm", ConfigWriter.FormatInt(attm)));
 
         return pairs;
+    }
+
+    /// <summary>
+    /// Build child MODULE and RESOURCE nodes for a part from its launch settings (plan 075).
+    /// Emits only the keys measured by the Block A census (docs/01 §12.6.4).
+    /// </summary>
+    private static void BuildPartChildNodes(
+        EditorAssemblyDraftEntry entry,
+        PartCatalogue catalogue,
+        List<ConfigNode> nodes,
+        List<ConfigElement> elements)
+    {
+        var settings = entry.LaunchSettings;
+        var hasSettings = settings.HasValue && !settings.Value.IsEmpty;
+
+        // --- Deploy state MODULE block ---
+        var deployChoice = settings?.Deploy ?? PartLaunchSettings.DeployChoice.Unset;
+        var isWheel = false;
+        bool wheelDeployed = false;
+
+        if (catalogue.TryGet(entry.PartName, out var def) && def is not null)
+        {
+            // Wheel deploy (legs/gear)
+            if (WheelPartData.TryParseWheel(def, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel))
+            {
+                isWheel = true;
+                wheelDeployed = deployChoice != PartLaunchSettings.DeployChoice.Unset
+                    ? deployChoice == PartLaunchSettings.DeployChoice.Extended
+                    : CraftDeployStates.LaunchDefault(wheel).IsExtended;
+
+                // Emit wheel deploy module: always for wheels (default or explicit)
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", CraftDeployStates.WheelDeploymentModule),
+                    new ConfigPair("stateString", wheelDeployed ? "Deployed" : "Retracted"),
+                    new ConfigPair("position", wheelDeployed ? "1" : "0"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
+            // Deployable panels, antennas, radiators — only when the player chose a state
+            if (deployChoice != PartLaunchSettings.DeployChoice.Unset && !isWheel)
+            {
+                var deployModuleName = CraftDeployStates.DeployableModuleName(def);
+                if (deployModuleName is not null)
+                {
+                    var stateStr = deployChoice == PartLaunchSettings.DeployChoice.Extended
+                        ? "EXTENDED"
+                        : "RETRACTED";
+                    var module = new ConfigNode("MODULE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", deployModuleName),
+                        new ConfigPair("deployState", stateStr),
+                    });
+                    nodes.Add(module);
+                    elements.Add(module);
+                }
+            }
+
+            // --- Engine thrust limit MODULE block ---
+            if (settings?.ThrustLimit is double limit)
+            {
+                var engineModuleName = GetEngineModuleName(def);
+                if (engineModuleName is not null)
+                {
+                    var pct = System.Math.Round(System.Math.Clamp(limit, 0.0, 1.0) * 100.0, 4);
+                    var module = new ConfigNode("MODULE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", engineModuleName),
+                        new ConfigPair("thrustPercentage", PartLaunchSettings.FormatDouble(pct)),
+                    });
+                    nodes.Add(module);
+                    elements.Add(module);
+                }
+            }
+
+            // --- Instance RESOURCE nodes ---
+            if (settings?.ResourceFills is not null)
+            {
+                EmitResourceNodes(def, settings.Value.ResourceFills, nodes, elements);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Return the engine MODULE name for a part definition, or null if the part has no engine module.
+    /// </summary>
+    private static string? GetEngineModuleName(PartDefinition def)
+    {
+        foreach (var node in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0)
+                continue;
+            var name = names[0];
+            if (string.Equals(name, "ModuleEngines", StringComparison.Ordinal)
+                || string.Equals(name, "ModuleEnginesFX", StringComparison.Ordinal))
+                return name;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Emit instance RESOURCE nodes from the part definition, overriding amounts from the
+    /// player's fill settings. Resources not in <paramref name="fills"/> use the definition's
+    /// default amount.
+    /// </summary>
+    private static void EmitResourceNodes(
+        PartDefinition def,
+        IReadOnlyDictionary<string, double> fills,
+        List<ConfigNode> nodes,
+        List<ConfigElement> elements)
+    {
+        foreach (var node in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "RESOURCE", StringComparison.Ordinal))
+                continue;
+
+            var nameValues = node.GetValues("name");
+            var maxValues = node.GetValues("maxAmount");
+            if (nameValues.Count == 0 || maxValues.Count == 0)
+                continue;
+
+            var resName = nameValues[0];
+            var maxAmount = maxValues[0];
+
+            // Use the player's fill if set, otherwise the definition's default amount
+            var amount = fills.TryGetValue(resName, out var fillAmount)
+                ? PartLaunchSettings.FormatDouble(fillAmount)
+                : (node.GetValues("amount").Count > 0 ? node.GetValues("amount")[0] : maxAmount);
+
+            var resNode = new ConfigNode("RESOURCE", new ConfigElement[]
+            {
+                new ConfigPair("name", resName),
+                new ConfigPair("amount", amount),
+                new ConfigPair("maxAmount", maxAmount),
+            });
+            nodes.Add(resNode);
+            elements.Add(resNode);
+        }
     }
 
     private static Dictionary<string, PartClassification> ClassifyAllParts(

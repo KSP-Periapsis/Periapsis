@@ -957,7 +957,7 @@ namespace Periapsis.UnityIntegration
         /// Resolve the part's display name: uses localization dictionary when available,
         /// falls back to literal title / part name.
         /// </summary>
-        private string GetDisplayName(PartDefinition part)
+        public string GetDisplayName(PartDefinition part)
         {
             return PartNameResolver.ResolveDisplayName(part, _localization);
         }

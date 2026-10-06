@@ -158,6 +158,19 @@ namespace Periapsis.UnityIntegration
                 if (_instances[i] != null)
                 {
                     Pose(_instances[i], part);
+                    // Plan 075: show deployables in the pose they will launch in. Instances are
+                    // index-parallel to the draft entries (PlacementController relies on the same).
+                    var deploy = _instances[i].GetComponent<DeployAnimationPresenter>();
+                    if (deploy != null)
+                    {
+                        var choice = draftEntries != null && i < draftEntries.Count
+                            && draftEntries[i].LaunchSettings is { } ls
+                            ? ls.Deploy : PartLaunchSettings.DeployChoice.Unset;
+                        double? fraction = choice == PartLaunchSettings.DeployChoice.Extended ? 1.0
+                            : choice == PartLaunchSettings.DeployChoice.Retracted ? 0.0
+                            : (double?)null;
+                        deploy.Apply(fraction, null, 0f); // instant: Apply samples the clip directly
+                    }
                 }
             }
 
@@ -197,11 +210,30 @@ namespace Periapsis.UnityIntegration
                 var presentationRoot = controller != null ? controller.PresentationRoot : transform;
                 clone.transform.SetParent(presentationRoot, worldPositionStays: false);
                 EnsureCollider(clone);
+                AttachDeployPresenter(clone, part.PartName, registry);
                 Debug.Log($"[EditorPreviewRenderer] Loaded part '{part.PartName}' at index {index}, pose: pos={part.VesselBodyLocalPosition} rot={part.VesselBodyLocalRotation}");
             }
 
             _instances[index] = clone;
             _instancedPartNames[index] = part.PartName;
+        }
+
+        /// <summary>
+        /// Plan 075: the plan 074 deploy presenter on deployable parts, defaulting to the same
+        /// launch default flight uses (legs retracted, gear extended, panels retracted) so the
+        /// preview no longer shows the model's stored pose.
+        /// </summary>
+        private static void AttachDeployPresenter(GameObject clone, string partName, PartRegistry registry)
+        {
+            var template = registry.LoadPart(partName);
+            var partDef = template?.GetPartDefinition();
+            if (partDef == null || !DeployAnimationData.TryParse(partDef, out var spec) || spec == null)
+                return;
+            var defaultFraction = WheelPartData.TryParseWheel(partDef, out var wheel)
+                && CraftDeployStates.IsDeployableWheel(wheel)
+                ? CraftDeployStates.LaunchDefault(wheel).FractionTowardExtended
+                : 0.0;
+            DeployAnimationPresenter.Attach(clone, spec.Value, template.Model, partName, defaultFraction);
         }
 
         private void ReleaseLast()
