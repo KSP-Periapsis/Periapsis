@@ -119,13 +119,16 @@ public static class FlightSave
         var kind = ExtractKind(vessel);
         var thrustLimits = ExtractThrustLimits(vessel);
         var deployStates = ExtractDeployStates(vessel);
+        double? lastEcAdvanceUt = double.TryParse(FirstPair(vessel, "PERIAPSIS_LAST_EC_ADVANCE_UT"),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+            out var ecUt) ? ecUt : null;
 
         snapshot = new FlightVesselSnapshot(
             name, sit, orbit, partNames, inventory, attitude, stagingIndex, onRails, assemblyParts,
             parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle,
             partCrew, kind, FirstPair(vessel, "PERIAPSIS_FLAG_PLANTER"),
             FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"),
-            thrustLimits, deployStates);
+            thrustLimits, deployStates, lastEcAdvanceUt);
         return true;
     }
 

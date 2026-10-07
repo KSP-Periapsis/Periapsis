@@ -159,6 +159,15 @@ public sealed class World
         _vessels[index] = entry with { DeployStates = states };
     }
 
+    /// <summary>Set the last EC catch-up UT for a vessel (plan 076 Block E). Null clears it.</summary>
+    public void SetLastEcAdvanceUt(int index, double? lastEcAdvanceUt)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { LastEcAdvanceUt = lastEcAdvanceUt };
+    }
+
     /// <summary>
     /// Record which launch site a vessel was launched from (<c>"Pad"</c> or <c>"Runway"</c>), so a
     /// loaded save still reverts and returns to the right building. Null clears it.
@@ -451,7 +460,8 @@ public sealed class World
                 FlagPlanter: snap.FlagPlanter,
                 LaunchSite: snap.LaunchSite,
                 ThrustLimits: snap.ThrustLimits,
-                DeployStates: snap.DeployStates));
+                DeployStates: snap.DeployStates,
+                LastEcAdvanceUt: snap.LastEcAdvanceUt));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -2017,6 +2027,10 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_DEPLOY_STATES", string.Join(",", deployParts)));
         }
 
+        // Serialize last EC advance UT (plan 076 Block E)
+        if (entry.LastEcAdvanceUt is double lastEcUt)
+            kids.Add(new ConfigPair("PERIAPSIS_LAST_EC_ADVANCE_UT", ConfigWriter.FormatFloat(lastEcUt)));
+
         // Serialize assembly parts as PART nodes if present
         var asmParts = entry.AssemblyParts;
         if (asmParts != null && asmParts.Count > 0)
@@ -2383,7 +2397,8 @@ public readonly record struct WorldVessel(
     string? FlagPlanter = null,
     string? LaunchSite = null,
     IReadOnlyDictionary<string, double>? ThrustLimits = null,
-    IReadOnlyDictionary<string, Craft.DeployState>? DeployStates = null);
+    IReadOnlyDictionary<string, Craft.DeployState>? DeployStates = null,
+    double? LastEcAdvanceUt = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

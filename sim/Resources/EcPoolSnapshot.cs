@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Resources;
+
+/// <summary>
+/// Variable generator entry (solar panel) in the EC pool snapshot.
+/// </summary>
+public readonly record struct EcVariableGenerator(
+    /// <summary>Part instance id (unique per part in the assembly).</summary>
+    string PartInstanceId,
+    /// <summary>Part name (for lookup in solar panel data dictionary).</summary>
+    string PartName,
+    /// <summary>EC generated per second at full sun-facing (EC/sec).</summary>
+    double ChargeRate,
+    /// <summary>True when this panel tracks the sun (deployable panels default true).</summary>
+    bool IsTracking,
+    /// <summary>Panel facing axis in part-local frame (default +Y).</summary>
+    Vec3 FacingAxisLocal,
+    /// <summary>
+    /// Panel normal in the vessel body frame at tracking angle 0 (part pose × facing axis), precomputed
+    /// at build so the step does not touch part poses.
+    /// </summary>
+    Vec3 NormalBodyFrame = default,
+    /// <summary>Tracking (pivot) axis in the vessel body frame; zero for fixed panels.</summary>
+    Vec3 TrackingAxisBodyFrame = default,
+    /// <summary>True when the panel deploys and generates only while extended (plan 072c).</summary>
+    bool IsDeployable = false);
+
+/// <summary>
+/// Engine alternator in the EC pool snapshot (plan 076 Block F).
+/// </summary>
+public readonly record struct EcAlternator(
+    /// <summary>The engine's part instance id.</summary>
+    string PartInstanceId,
+    /// <summary>EC per second at full thrust.</summary>
+    double MaxRate);
+
+/// <summary>
+/// Variable consumer entry (reaction wheel) in the EC pool snapshot.
+/// </summary>
+public readonly record struct EcVariableConsumer(
+    /// <summary>Part instance id (unique per part in the assembly).</summary>
+    string PartInstanceId,
+    /// <summary>Part name (for lookup in reaction wheel EC data dictionary).</summary>
+    string PartName,
+    /// <summary>Max EC consumed per second at full torque demand (EC/sec).</summary>
+    double MaxRate);
+
+/// <summary>
+/// Stage bucket for EC tank drain/charge ordering.
+/// </summary>
+public readonly record struct EcStageBucket(
+    /// <summary>Stage number (the tank's <c>istg</c>: higher activates, and is dropped, sooner — docs/01).</summary>
+    int StageNumber,
+    /// <summary>Tank indices in this bucket (from the inventory's tank list).</summary>
+    IReadOnlyList<int> TankIndices,
+    /// <summary>Total capacity across all tanks in this bucket (EC units).</summary>
+    double TotalCapacity);
+
+/// <summary>
+/// Precomputed EC pool structure, built on vessel structure changes (spawn, staging, decouple, dock).
+/// Contains stage buckets in drain/charge order, constant-rate generation/draw sums, and variable generator/consumer entries.
+/// </summary>
+public sealed class EcPoolSnapshot
+{
+    /// <summary>
+    /// Stage buckets in drain order (soonest-dropped stage first, i.e. highest stage number first).
+    /// </summary>
+    public IReadOnlyList<EcStageBucket> DrainOrderBuckets { get; }
+
+    /// <summary>
+    /// Stage buckets in charge order (longest-kept stage first, i.e. lowest stage number first).
+    /// Same buckets as DrainOrderBuckets but reversed.
+    /// </summary>
+    public IReadOnlyList<EcStageBucket> ChargeOrderBuckets { get; }
+
+    /// <summary>
+    /// Total EC capacity across all tanks (EC units).
+    /// </summary>
+    public double TotalCapacity { get; }
+
+    /// <summary>
+    /// Constant-rate generation sum (RTGs, EC/sec).
+    /// </summary>
+    public double ConstantGenerationRate { get; }
+
+    /// <summary>
+    /// Constant-rate draw sum (command modules, EC/sec).
+    /// </summary>
+    public double ConstantDrawRate { get; }
+
+    /// <summary>
+    /// Variable generator entries (solar panels).
+    /// </summary>
+    public IReadOnlyList<EcVariableGenerator> VariableGenerators { get; }
+
+    /// <summary>
+    /// Engine alternators: EC at full thrust per engine, scaled each step by that engine's thrust fraction.
+    /// </summary>
+    public IReadOnlyList<EcAlternator> Alternators { get; private set; } = Array.Empty<EcAlternator>();
+
+    /// <summary>
+    /// Variable consumer entries (reaction wheels).
+    /// </summary>
+    public IReadOnlyList<EcVariableConsumer> VariableConsumers { get; }
+
+    private EcPoolSnapshot(
+        IReadOnlyList<EcStageBucket> drainOrderBuckets,
+        IReadOnlyList<EcStageBucket> chargeOrderBuckets,
+        double totalCapacity,
+        double constantGenerationRate,
+        double constantDrawRate,
+        IReadOnlyList<EcVariableGenerator> variableGenerators,
+        IReadOnlyList<EcVariableConsumer> variableConsumers)
+    {
+        DrainOrderBuckets = drainOrderBuckets;
+        ChargeOrderBuckets = chargeOrderBuckets;
+        TotalCapacity = totalCapacity;
+        ConstantGenerationRate = constantGenerationRate;
+        ConstantDrawRate = constantDrawRate;
+        VariableGenerators = variableGenerators;
+        VariableConsumers = variableConsumers;
+    }
+
+    /// <summary>
+    /// Build the EC pool snapshot from vessel state. Called on structure changes (spawn, staging, decouple, dock).
+    /// </summary>
+    /// <param name="assemblyParts">Vessel assembly parts (for part instance ids and poses).</param>
+    /// <param name="inventory">Vessel resource inventory (for EC tanks).</param>
+    /// <param name="solarPanelDataByPartName">Solar panel data by part name.</param>
+    /// <param name="generatorDataByPartName">Generator data by part name (RTGs).</param>
+    /// <param name="commandModuleDataByPartName">Command module data by part name.</param>
+    /// <param name="reactionWheelEcDataByPartName">Reaction wheel EC data by part name.</param>
+    /// <param name="alternatorDataByPartName">Alternator data by part name (plan 076 Block F).</param>
+    /// <param name="sasModuleDataByPartName">SAS module data by part name (plan 076 Block F).</param>
+    /// <param name="activeRadiatorEcDataByPartName">Active radiator EC data by part name (plan 076 Block F).</param>
+    /// <returns>Precomputed EC pool snapshot.</returns>
+    public static EcPoolSnapshot Build(
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        ResourceInventory inventory,
+        IReadOnlyDictionary<string, SolarPanelEntry> solarPanelDataByPartName,
+        IReadOnlyDictionary<string, GeneratorEntry> generatorDataByPartName,
+        IReadOnlyDictionary<string, CommandModuleEntry> commandModuleDataByPartName,
+        IReadOnlyDictionary<string, ReactionWheelEcEntry> reactionWheelEcDataByPartName,
+        IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
+        IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
+        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null)
+    {
+        if (assemblyParts is null)
+            throw new ArgumentNullException(nameof(assemblyParts));
+        if (inventory is null)
+            throw new ArgumentNullException(nameof(inventory));
+
+        // 1. Build stage buckets from EC tanks (PoolOnly flow mode).
+        var tanksByStage = new Dictionary<int, List<int>>();
+        double totalCapacity = 0;
+
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var tank = inventory.Tanks[i];
+            if (!string.Equals(tank.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                continue;
+            if (tank.EcFlowMode != EcFlowMode.PoolOnly)
+                continue;
+
+            if (!tanksByStage.TryGetValue(tank.Stage, out var list))
+            {
+                list = new List<int>();
+                tanksByStage[tank.Stage] = list;
+            }
+            list.Add(i);
+            totalCapacity += tank.MaxAmount;
+        }
+
+        // Sort stages. Tank stages are istg values: higher activates (and drops) sooner, stage 0 last
+        // (docs/01). Drain order = descending (soonest-dropped first); charge order = ascending
+        // (longest-kept first).
+        var drainBuckets = new List<EcStageBucket>();
+        var chargeBuckets = new List<EcStageBucket>();
+
+        var sortedStages = new List<int>(tanksByStage.Keys);
+        sortedStages.Sort((a, b) => b.CompareTo(a)); // descending
+
+        foreach (var stage in sortedStages)
+        {
+            var tankIndices = tanksByStage[stage];
+            double bucketCapacity = 0;
+            foreach (var idx in tankIndices)
+                bucketCapacity += inventory.Tanks[idx].MaxAmount;
+
+            drainBuckets.Add(new EcStageBucket(stage, tankIndices, bucketCapacity));
+        }
+
+        // Charge order = reverse of drain order.
+        for (var i = drainBuckets.Count - 1; i >= 0; i--)
+            chargeBuckets.Add(drainBuckets[i]);
+
+        // 2. Constant-rate generation (RTGs + alternators).
+        double constantGeneration = 0;
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !generatorDataByPartName.TryGetValue(part.PartName, out var gen))
+                continue;
+            if (gen.IsGroundFixture)
+                continue; // launch clamps don't fly
+            constantGeneration += gen.EcRatePerSecond;
+        }
+
+        // 2b. Engine alternators (plan 076 Block F): variable, scaled by each engine's thrust fraction at
+        // step time — linear in thrust % (owner, measured in the original 2026-10-07). Not constant.
+        var alternators = new List<EcAlternator>();
+        if (alternatorDataByPartName is not null)
+        {
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null || !alternatorDataByPartName.TryGetValue(part.PartName, out var alt))
+                    continue;
+                if (alt.EcRatePerSecond > 0)
+                    alternators.Add(new EcAlternator(part.PartInstanceId, alt.EcRatePerSecond));
+            }
+        }
+
+        // 3. Constant-rate draw (command modules + SAS + active radiators).
+        double constantDraw = 0;
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !commandModuleDataByPartName.TryGetValue(part.PartName, out var cmd))
+                continue;
+            constantDraw += cmd.EcRatePerSecond;
+        }
+
+        // 3b. SAS module draw (plan 076 Block F).
+        if (sasModuleDataByPartName is not null)
+        {
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null || !sasModuleDataByPartName.TryGetValue(part.PartName, out var sas))
+                    continue;
+                constantDraw += sas.EcRatePerSecond;
+            }
+        }
+
+        // 3c. Active radiator draw (plan 076 Block F). Constant for now; on/off toggle is [H].
+        if (activeRadiatorEcDataByPartName is not null)
+        {
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null || !activeRadiatorEcDataByPartName.TryGetValue(part.PartName, out var rad))
+                    continue;
+                constantDraw += rad.EcRatePerSecond;
+            }
+        }
+
+        // 4. Variable generators (solar panels).
+        var variableGenerators = new List<EcVariableGenerator>();
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !solarPanelDataByPartName.TryGetValue(part.PartName, out var solar))
+                continue;
+            if (solar.GenerationRate <= 0)
+                continue;
+
+            // Facing and tracking axes in the part frame (ElectricalSystem tunables, [H]). A tracking
+            // panel's facing axis must be perpendicular to its pivot axis, or turning cannot aim it.
+            var facingAxisLocal = solar.IsTracking
+                ? ElectricalSystem.TrackingPanelFacingLocal
+                : ElectricalSystem.DefaultPanelFacingLocal;
+            var rotation = part.LocalPose.Rotation;
+            var trackingAxisBody = solar.IsTracking
+                ? rotation.Rotate(ElectricalSystem.TrackingPanelAxisLocal).Normalized
+                : Vec3.Zero;
+            variableGenerators.Add(new EcVariableGenerator(
+                part.PartInstanceId,
+                part.PartName,
+                solar.GenerationRate,
+                solar.IsTracking,
+                facingAxisLocal,
+                rotation.Rotate(facingAxisLocal).Normalized,
+                trackingAxisBody,
+                solar.IsDeployable));
+        }
+
+        // 5. Variable consumers (reaction wheels).
+        var variableConsumers = new List<EcVariableConsumer>();
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !reactionWheelEcDataByPartName.TryGetValue(part.PartName, out var rw))
+                continue;
+            if (rw.EcRatePerSecond <= 0)
+                continue;
+
+            variableConsumers.Add(new EcVariableConsumer(
+                part.PartInstanceId,
+                part.PartName,
+                rw.EcRatePerSecond));
+        }
+
+        var snapshot = new EcPoolSnapshot(
+            drainBuckets,
+            chargeBuckets,
+            totalCapacity,
+            constantGeneration,
+            constantDraw,
+            variableGenerators,
+            variableConsumers);
+        snapshot.Alternators = alternators;
+        return snapshot;
+    }
+}

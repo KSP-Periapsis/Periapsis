@@ -37,7 +37,8 @@ public sealed class FlightVesselSnapshot
         string? flagPlanter = null,
         string? launchSite = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
-        IReadOnlyDictionary<string, DeployState>? deployStates = null)
+        IReadOnlyDictionary<string, DeployState>? deployStates = null,
+        double? lastEcAdvanceUt = null)
     {
         Name = name;
         Sit = sit;
@@ -60,6 +61,7 @@ public sealed class FlightVesselSnapshot
         LaunchSite = launchSite;
         ThrustLimits = thrustLimits;
         DeployStates = deployStates;
+        LastEcAdvanceUt = lastEcAdvanceUt;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -125,6 +127,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Per-part deploy states, or null if not stored (plan 072c).</summary>
     public IReadOnlyDictionary<string, DeployState>? DeployStates { get; }
+
+    /// <summary>UT at which EC was last advanced for this vessel (plan 076 Block E), or null if not stored.</summary>
+    public double? LastEcAdvanceUt { get; }
 
     /// <summary>
     /// Map to on-rails vessel. <c>REF</c> must match a body id with μ.

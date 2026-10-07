@@ -590,7 +590,9 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static bool LaunchStock(string name, string site = "runway")
         {
-            var content = Object.FindFirstObjectByType<ContentRootService>();
+            var content = ContentRootService.Instance != null ? ContentRootService.Instance : Object.FindFirstObjectByType<ContentRootService>();
+            // A scene copy may not have run Awake yet (play entered straight into the start menu); initialisation is idempotent.
+            if (content != null) content.EnsureInitialized();
             var install = content?.Roots?.InstallRoot;
             if (string.IsNullOrEmpty(install))
             {
@@ -829,6 +831,66 @@ namespace Periapsis.UnityIntegration
         /// against the flow, heat shield first for a pod), "prograde" (nose first), anything else keeps
         /// the current attitude. Temperatures are reset to the ambient there.
         /// </summary>
+        /// <summary>
+        /// Plan 076: put the controlled vessel in a circular equatorial orbit at <paramref name="altitudeMetres"/>,
+        /// with the speed computed from the body's own gravity (a hand-typed speed crashed the craft). Builds
+        /// on <see cref="PlaceOnReentry"/>, whose speed is relative to the turning surface, so the surface speed
+        /// at that radius is subtracted. Release launch clamps (stage) first.
+        /// </summary>
+        public static string PlaceInCircularOrbit(double altitudeMetres, string attitude = "prograde")
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out _, out var body) || body.EquatorialRadius is not double radius)
+                return "no session / no primary physics";
+            var r = radius + altitudeMetres;
+            var inertial = System.Math.Sqrt(body.Mu / r);
+            var surface = body.RotationPeriod is double p && p != 0 ? 2 * System.Math.PI * r / p : 0;
+            return PlaceOnReentry(altitudeMetres, inertial - surface, 0, attitude)
+                   + string.Format(" (circular {0:F1} m/s inertial, period {1:F0} s)", inertial, 2 * System.Math.PI * r / inertial);
+        }
+
+        /// <summary>
+        /// Plan 076 review: trace the primary vessel's orbit through warp — per chunk UT, mode, altitude, speed,
+        /// periapsis/apoapsis altitude (from the rails elements and from the physics state), landed/crashed.
+        /// Used to find where a placed orbit goes wrong.
+        /// </summary>
+        public static string TraceOrbit(double chunkSeconds = 30, int count = 10, double warpRate = 100)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var s = host != null ? host.Session : null;
+            if (s == null) return "no session";
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i <= count; i++)
+            {
+                if (i > 0) StepWarp(chunkSeconds, warpRate);
+                var v = s.World.Vessels[0].Vessel;
+                var body = default(Sim.Bodies.BodyRecord);
+                foreach (var b in s.World.Bodies) if (b.Id == v.DominantBodyId) body = b;
+                var R = body.EquatorialRadius ?? 0;
+                var el = v.Elements;
+                var railsPe = el.SemiMajorAxis * (1 - el.Eccentricity) - R;
+                var railsAp = el.SemiMajorAxis * (1 + el.Eccentricity) - R;
+                var rel = v.RelativeState(body.Mu);
+                sb.AppendFormat("UT={0:F0} mode={1} rails: alt={2:F0} spd={3:F1} pe={4:F0} ap={5:F0} e={6:F4} epoch={7:F0}",
+                    s.UniversalTime, s.FlightMode, rel.Position.Magnitude - R, rel.Velocity.Magnitude, railsPe, railsAp,
+                    el.Eccentricity, el.Epoch);
+                if (s.TryPrimaryPhys(out var ph, out _))
+                {
+                    // Physics-state orbit, from vis-viva on the body-relative state.
+                    var r = ph.Position.Magnitude; var sp = ph.Velocity.Magnitude;
+                    var a = 1.0 / (2.0 / r - sp * sp / body.Mu);
+                    var h = Sim.Math.Vec3.Cross(ph.Position, ph.Velocity).Magnitude;
+                    var e = System.Math.Sqrt(System.Math.Max(0, 1 - h * h / (body.Mu * a)));
+                    sb.AppendFormat(" | phys: alt={0:F0} spd={1:F1} pe={2:F0} ap={3:F0} ut={4:F0}",
+                        r - R, sp, a * (1 - e) - R, a * (1 + e) - R, ph.UniversalTime);
+                }
+                sb.AppendFormat(" landed={0} crashed={1}\n", s.IsLanded, s.IsCrashed);
+                if (s.IsCrashed) break;
+            }
+            return sb.ToString();
+        }
+
         public static string PlaceOnReentry(double altitudeMetres, double speedMetresPerSecond, double flightPathAngleDegrees,
             string attitude = "retrograde")
         {
@@ -840,7 +902,13 @@ namespace Periapsis.UnityIntegration
             var theta = body.RotationAngleAt(session.UniversalTime);
             var here = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, theta);
             var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(here);
-            var (up, _, east) = LocalBasis(lat, lon);
+            var (up, north, _) = LocalBasis(lat, lon);
+            // Horizontal direction of the body's spin (ω × r with ω on +Z): north × up. Not LocalBasis's
+            // "east", which is up × north — the opposite way (see LocalBasis). Using that one launched every
+            // placed flight against the spin, so a "circular" speed came out ~2 × surface speed short and
+            // the orbit fell in (plan 076 review, measured with TraceOrbit: 2043 m/s surface-relative gave
+            // 1839 m/s inertial instead of 2246).
+            var east = Sim.Math.Vec3.Cross(north, up).Normalized;
             var gamma = flightPathAngleDegrees * System.Math.PI / 180;
             var velocityBodyFixed = (east * System.Math.Cos(gamma) + up * System.Math.Sin(gamma)) * speedMetresPerSecond;
             var positionBodyFixed = up * (radius + altitudeMetres);
@@ -1606,6 +1674,13 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Radial up, north and east at an elevation-map footprint, body-fixed.</summary>
+        /// <summary>
+        /// Local up/north/"east" at a body-fixed latitude/longitude. Caution: <c>East = up × north</c> points
+        /// <b>against</b> the body's spin (spin is ω × r with ω on +Z, i.e. north × up) — it follows the
+        /// elevation-longitude direction (<c>atan2(X, Y)</c>), which is mirrored. Headings built on it
+        /// (PlaceOnSurface, FindSlope, PlaceFacingFacility) are therefore in that mirrored sense, consistently;
+        /// anything that needs the physical spin direction (orbital placement) must use north × up instead.
+        /// </summary>
         private static (Sim.Math.Vec3 Up, Sim.Math.Vec3 North, Sim.Math.Vec3 East) LocalBasis(double lat, double lon)
         {
             var up = Sim.Frames.BodyFixedFrame.FromElevationSpherical(lat, lon, 1.0);
@@ -2434,6 +2509,121 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 076: the controlled vessel's EC pool and every EC tank (stage, owner, amount/max), plus the
+        /// vessel's current stage — to check charge order and capacity after staging.
+        /// </summary>
+        public static string DescribeEc()
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var inv = s.PrimaryInventory;
+            if (inv == null) return "no inventory";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendFormat("pool={0:F3}/{1:F3} gen={2:F4}/s draw={3:F4}/s currentStage={4} tanks={5}\n",
+                s.EcState.Ec, s.EcState.MaxEc, s.LastEcGenerationRate, s.LastEcDrawRate,
+                inv.CurrentStage, inv.Tanks.Count);
+            double sumMax = 0;
+            foreach (var t in inv.Tanks)
+            {
+                if (t.Definition.Name != "ElectricCharge") continue;
+                sumMax += t.MaxAmount;
+                sb.AppendFormat("  stage={0} owner={1} {2:F3}/{3:F3} flow={4}\n",
+                    t.Stage, t.OwnerPartInstanceId, t.Amount, t.MaxAmount, t.EcFlowMode);
+            }
+            sb.AppendFormat("inventory EC max sum={0:F3}\n", sumMax);
+            var sun = s.LastEcSunDirectionBody;
+            sb.AppendFormat("sunBody=({0:F3},{1:F3},{2:F3}) shadow={3}\n", sun.X, sun.Y, sun.Z, s.LastEcInShadow);
+            if (s.TryPrimaryPhys(out var ecPhys, out _))
+            {
+                var sunId = -1;
+                foreach (var b in s.World.Bodies) if (b.ParentId == null) { sunId = b.Id; break; }
+                sb.AppendFormat("homeBodyId={0} distScale={1:F4}\n", Sim.Resources.ElectricalSystem.HomeBodyId,
+                    Sim.Resources.ElectricalSystem.SunDistanceScale(s.World,
+                        // PhysicsState.Position is relative to the dominant body; the scale needs world position.
+                        s.World.BodyPositions.TryGetValue(ecPhys.DominantBodyId, out var dom) ? dom + ecPhys.Position : ecPhys.Position,
+                        sunId));
+            }
+            var snap = s.EcSnapshot;
+            if (snap != null)
+            {
+                sb.AppendFormat("constGen={0:F4}/s constDraw={1:F4}/s wheels={2}\n",
+                    snap.ConstantGenerationRate, snap.ConstantDrawRate, snap.VariableConsumers.Count);
+                foreach (var g in snap.VariableGenerators)
+                {
+                    var n = g.NormalBodyFrame;
+                    var tr = s.EcPanelTracking != null ? s.EcPanelTracking.Get(g.PartInstanceId) : null;
+                    sb.AppendFormat("  panel {0} rate={1:F3} track={2} deploy={3} n0=({4:F3},{5:F3},{6:F3}) cos0={7:F3} angle={8}\n",
+                        g.PartInstanceId, g.ChargeRate, g.IsTracking, g.IsDeployable, n.X, n.Y, n.Z,
+                        n.X * sun.X + n.Y * sun.Y + n.Z * sun.Z,
+                        tr.HasValue ? (tr.Value.CurrentAngleRadians * Mathf.Rad2Deg).ToString("F1") + "deg" : "-");
+                    // Part axes in the body frame, to identify the facing axis against the mount direction.
+                    var parts = s.World.Vessels[0].AssemblyParts;
+                    if (parts == null) continue;
+                    foreach (var p in parts)
+                    {
+                        if (p.PartInstanceId != g.PartInstanceId) continue;
+                        var r = p.LocalPose.Rotation;
+                        var ax = r.Rotate(Periapsis.Sim.Math.Vec3.UnitX);
+                        var az = r.Rotate(Periapsis.Sim.Math.Vec3.UnitZ);
+                        var pos = p.LocalPose.Position;
+                        sb.AppendFormat("    pos=({0:F2},{1:F2},{2:F2}) X->({3:F2},{4:F2},{5:F2}) Z->({6:F2},{7:F2},{8:F2})\n",
+                            pos.X, pos.Y, pos.Z, ax.X, ax.Y, ax.Z, az.X, az.Y, az.Z);
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 076: advance time in <paramref name="count"/> warp chunks of <paramref name="hoursPerStep"/>
+        /// hours and print, per chunk, UT, pool, generation, draw, shadow and the body-frame sun direction —
+        /// a day/night sweep that also exercises the rails EC path. Leaves the pool half full first so
+        /// neither clamp hides a rate.
+        /// </summary>
+        public static string EcSunSweep(double hoursPerStep = 1.0, int count = 8, double warpRate = 100.0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            s.SetPooledEc(s.EcState.MaxEc * 0.5);
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < count; i++)
+            {
+                var ec0 = s.EcState.Ec;
+                var ut0 = s.UniversalTime;
+                StepWarp(hoursPerStep * 3600.0, warpRate);
+                var el = s.UniversalTime - ut0;
+                var sun = s.LastEcSunDirectionBody;
+                sb.AppendFormat("UT={0:F0} ec={1:F2} net={2:F4}/s gen={3:F4}/s draw={4:F4}/s shadow={5} sun=({6:F2},{7:F2},{8:F2}) mode={9} landed={10} crashed={11} frozen={12}\n",
+                    s.UniversalTime, s.EcState.Ec, el > 0 ? (s.EcState.Ec - ec0) / el : 0,
+                    s.LastEcGenerationRate, s.LastEcDrawRate, s.LastEcInShadow, sun.X, sun.Y, sun.Z, s.FlightMode,
+                    s.IsLanded, s.IsCrashed, s.Frozen);
+                if (s.EcState.Ec <= 0 || s.EcState.Ec >= s.EcState.MaxEc) s.SetPooledEc(s.EcState.MaxEc * 0.5);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 076: names of the reference install's stock craft (VAB and SPH), for <see cref="LaunchStock"/>.</summary>
+        public static string ListStockCraft()
+        {
+            var content = ContentRootService.Instance != null ? ContentRootService.Instance : Object.FindFirstObjectByType<ContentRootService>();
+            // A scene copy may not have run Awake yet (play entered straight into the start menu); initialisation is idempotent.
+            if (content != null) content.EnsureInitialized();
+            var install = content?.Roots?.InstallRoot;
+            if (string.IsNullOrEmpty(install)) return "no configured install";
+            var sb = new System.Text.StringBuilder();
+            foreach (var sub in new[] { "VAB", "SPH" })
+            {
+                var dir = System.IO.Path.Combine(install, "Ships", sub);
+                if (!System.IO.Directory.Exists(dir)) continue;
+                foreach (var f in System.IO.Directory.GetFiles(dir, "*.craft"))
+                    sb.Append(sub).Append(": ").Append(System.IO.Path.GetFileNameWithoutExtension(f)).Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 072c: set the controlled vessel's pooled electric charge to a fraction of capacity
         /// (a full battery hides any generation). Returns the new pooled amount.
         /// </summary>
@@ -2865,6 +3055,197 @@ namespace Periapsis.UnityIntegration
             var c = go.AddComponent<HarnessDeploySeries>();
             c.Match = match; c.Tag = tag; c.Azimuth = azimuthDeg; c.Elevation = elevationDeg; c.Distance = distanceScale;
             return "started";
+        }
+
+        /// <summary>Plan 076: tile size of a <see cref="DumpPanelPivotCandidates"/> contact sheet.</summary>
+        public const int PivotTileWidth = 400, PivotTileHeight = 300;
+
+        /// <summary>Plan 076: how far a candidate pivot is turned for its test tiles (degrees).</summary>
+        public const float PivotTestAngleDeg = 60f;
+
+        /// <summary>
+        /// Plan 076 Block A (docs/21 §6.1): for every deployable solar panel in the loaded catalogue
+        /// (<c>ModuleDeployableSolarPanel</c> with <c>animationName</c>), build the part alone, pose it
+        /// fully extended, and render a contact sheet: row 0 is the extended pose from four angles;
+        /// each further row is one pivot candidate (transforms named like "pivot"/"sun", plus the
+        /// module's <c>breakName</c>/<c>pivotName</c> targets) turned <see cref="PivotTestAngleDeg"/>
+        /// about its local X, Y and Z, beside the untouched pose. Writes
+        /// <c>Temp/captures/panel-pivots/&lt;part&gt;.png</c> and an <c>index.md</c> naming every row.
+        /// Works in any scene with a part registry and a catalogue (the VAB).
+        /// </summary>
+        public static string DumpPanelPivotCandidates()
+        {
+            var registry = PartRegistry.Instance;
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (registry == null || catalogueUI == null || catalogueUI.Catalogue == null) return "need a part registry and catalogue (VAB)";
+            var dir = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures", "panel-pivots");
+            System.IO.Directory.CreateDirectory(dir);
+            var index = new StringBuilder();
+            index.AppendLine("# Deployable panel pivot candidates (plan 076, docs/21 §6.1)");
+            index.AppendLine();
+            index.AppendLine("Each sheet: row 0 = fully extended, four views. Rows 1+ = one candidate each:");
+            index.AppendLine("columns = untouched, turned " + PivotTestAngleDeg + "° about local X, local Y, local Z.");
+            index.AppendLine();
+            var done = 0;
+            foreach (var def in catalogueUI.Catalogue.Parts)
+            {
+                if (Periapsis.Sim.Craft.CraftDeployStates.DeployableModuleName(def) != "ModuleDeployableSolarPanel") continue;
+                if (!Periapsis.Data.Parts.DeployAnimationData.TryParse(def, out var spec) || spec == null) continue;
+                var template = registry.LoadPart(def.Name);
+                var clone = registry.LoadForSlot(def.Name);
+                if (template == null || clone == null) { index.AppendLine("- " + def.Name + ": could not load"); continue; }
+                clone.transform.position = new Vector3(0f, 5000f, 0f);
+                clone.transform.rotation = Quaternion.identity;
+                var presenter = DeployAnimationPresenter.Attach(clone, spec.Value, template.Model, def.Name, 1.0);
+                if (presenter != null) presenter.Apply(1.0, null, 0f);
+
+                // Candidates: names like pivot/sun, plus the module's named transforms.
+                var named = new List<string>();
+                foreach (var node in def.SourceNode.Nodes)
+                {
+                    if (node.Name != "MODULE" || node.GetValues("name").Count == 0
+                        || node.GetValues("name")[0].Trim() != "ModuleDeployableSolarPanel") continue;
+                    foreach (var key in new[] { "pivotName", "breakName", "secondaryTransformName", "raycastTransformName" })
+                        foreach (var v in node.GetValues(key)) named.Add(key + "=" + v.Trim());
+                }
+                var candidates = new List<Transform>();
+                foreach (var t in clone.GetComponentsInChildren<Transform>(true))
+                {
+                    var n = t.name.ToLowerInvariant();
+                    var byName = n.Contains("pivot") || n.Contains("sun");
+                    var byKey = named.Any(k => k.EndsWith("=" + t.name, System.StringComparison.Ordinal));
+                    if ((byName || byKey) && t != clone.transform && !candidates.Contains(t)) candidates.Add(t);
+                }
+
+                var rows = 1 + candidates.Count;
+                var sheet = new Texture2D(PivotTileWidth * 4, PivotTileHeight * rows, TextureFormat.RGB24, false);
+                var renderers = clone.GetComponentsInChildren<Renderer>();
+                // Row 0 at the top of the image (textures are bottom-up).
+                for (var c = 0; c < 4; c++)
+                    BlitTile(sheet, RenderIsolated(renderers, c * 90f, 20f), c, rows - 1);
+                index.AppendLine("## " + def.Name + "  (" + (def.Title ?? "") + ")");
+                index.AppendLine("module keys: " + (named.Count > 0 ? string.Join(", ", named) : "(none)"));
+                for (var r = 0; r < candidates.Count; r++)
+                {
+                    var t = candidates[r];
+                    var rest = t.localRotation;
+                    var axes = new[] { Vector3.zero, Vector3.right, Vector3.up, Vector3.forward };
+                    for (var c = 0; c < 4; c++)
+                    {
+                        t.localRotation = c == 0 ? rest : rest * Quaternion.AngleAxis(PivotTestAngleDeg, axes[c]);
+                        BlitTile(sheet, RenderIsolated(renderers, 30f, 20f), c, rows - 2 - r);
+                    }
+                    t.localRotation = rest;
+                    index.AppendLine("- row " + (r + 1) + ": `" + PathOf(t, clone.transform) + "`");
+                }
+                sheet.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, def.Name + ".png"), sheet.EncodeToPNG());
+                Object.Destroy(sheet);
+                index.AppendLine();
+                registry.ReleaseCloneImmediate(clone);
+                done++;
+            }
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "index.md"), index.ToString());
+            return done + " panels -> " + dir;
+        }
+
+        /// <summary>
+        /// Plan 076 Block A: sweep one candidate pivot. Builds <paramref name="partName"/> alone, fully
+        /// extended, and renders a sheet whose rows (top down) turn the transform named
+        /// <paramref name="transformName"/> by 0, step, 2·step … about its local <paramref name="axis"/>
+        /// ("x", "y" or "z"), and whose four columns view the part from azimuth 0, 90, 180, 270.
+        /// Writes <c>Temp/captures/panel-pivots/sweep-&lt;part&gt;-&lt;transform&gt;-&lt;axis&gt;.png</c>.
+        /// </summary>
+        public static string SweepPanelPivot(string partName, string transformName, string axis, float stepDeg = 45f)
+        {
+            var registry = PartRegistry.Instance;
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (registry == null || catalogueUI == null || catalogueUI.Catalogue == null) return "need a part registry and catalogue (VAB)";
+            if (!catalogueUI.Catalogue.ByName.TryGetValue(partName, out var def)) return "no part " + partName;
+            if (!Periapsis.Data.Parts.DeployAnimationData.TryParse(def, out var spec) || spec == null) return "no deploy animation";
+            var template = registry.LoadPart(partName);
+            var clone = registry.LoadForSlot(partName);
+            if (template == null || clone == null) return "could not load";
+            clone.transform.position = new Vector3(0f, 5000f, 0f);
+            clone.transform.rotation = Quaternion.identity;
+            var presenter = DeployAnimationPresenter.Attach(clone, spec.Value, template.Model, partName, 1.0);
+            if (presenter != null) presenter.Apply(1.0, null, 0f);
+            Transform target = null;
+            foreach (var t in clone.GetComponentsInChildren<Transform>(true))
+                if (t.name == transformName) { target = t; break; }
+            if (target == null) { registry.ReleaseCloneImmediate(clone); return "no transform " + transformName; }
+            var a = (axis ?? "y").Trim().ToLowerInvariant();
+            var axisVec = a == "x" ? Vector3.right : a == "z" ? Vector3.forward : Vector3.up;
+
+            var rows = Mathf.Max(1, Mathf.RoundToInt(360f / Mathf.Max(1f, stepDeg)));
+            var sheet = new Texture2D(PivotTileWidth * 4, PivotTileHeight * rows, TextureFormat.RGB24, false);
+            var renderers = clone.GetComponentsInChildren<Renderer>();
+            var rest = target.localRotation;
+            for (var r = 0; r < rows; r++)
+            {
+                target.localRotation = rest * Quaternion.AngleAxis(r * stepDeg, axisVec);
+                for (var c = 0; c < 4; c++)
+                    BlitTile(sheet, RenderIsolated(renderers, c * 90f, 20f), c, rows - 1 - r);
+            }
+            target.localRotation = rest;
+            sheet.Apply();
+            var dir = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures", "panel-pivots");
+            System.IO.Directory.CreateDirectory(dir);
+            var path = System.IO.Path.Combine(dir, "sweep-" + partName + "-" + transformName + "-" + a + ".png");
+            System.IO.File.WriteAllBytes(path, sheet.EncodeToPNG());
+            Object.Destroy(sheet);
+            registry.ReleaseCloneImmediate(clone);
+            return path;
+        }
+
+        private static string PathOf(Transform t, Transform root)
+        {
+            var path = t.name;
+            for (var p = t.parent; p != null && p != root; p = p.parent) path = p.name + "/" + path;
+            return path;
+        }
+
+        private static void BlitTile(Texture2D sheet, Texture2D tile, int col, int row)
+        {
+            sheet.SetPixels(col * PivotTileWidth, row * PivotTileHeight, PivotTileWidth, PivotTileHeight, tile.GetPixels());
+            Object.Destroy(tile);
+        }
+
+        /// <summary>Render only <paramref name="renderers"/> from an azimuth/elevation around their bounds.</summary>
+        private static Texture2D RenderIsolated(Renderer[] renderers, float azimuthDeg, float elevationDeg)
+        {
+            var b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+            const int isolateLayer = 31;
+            var layers = new List<(GameObject Go, int Layer)>();
+            foreach (var r in renderers) { layers.Add((r.gameObject, r.gameObject.layer)); r.gameObject.layer = isolateLayer; }
+            var go = new GameObject("HarnessPivotCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = 40f;
+            var radius = Mathf.Max(b.extents.magnitude, 0.3f);
+            var dir = Quaternion.Euler(elevationDeg, azimuthDeg, 0f) * Vector3.forward;
+            cam.transform.position = b.center - dir * radius * 2.4f;
+            cam.transform.LookAt(b.center, Vector3.up);
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = radius * 20f + 10f;
+            var rt = new RenderTexture(PivotTileWidth, PivotTileHeight, 24);
+            cam.targetTexture = rt;
+            cam.cullingMask = 1 << isolateLayer;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.55f, 0.6f, 0.65f);
+            cam.Render();
+            foreach (var (lgo, layer) in layers) lgo.layer = layer;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(PivotTileWidth, PivotTileHeight, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, PivotTileWidth, PivotTileHeight), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return tex;
         }
 
         /// <summary>

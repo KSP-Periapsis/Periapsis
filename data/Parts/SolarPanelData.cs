@@ -124,10 +124,10 @@ public static class SolarPanelData
             {
                 var trackVals = node.GetValues(KeyIsTracking);
                 if (trackVals.Count > 0
-                    && string.Equals(trackVals[0], "True", StringComparison.OrdinalIgnoreCase))
-                    isTracking = false; // explicit false; otherwise deployable defaults to tracking
+                    && string.Equals(trackVals[0], "false", StringComparison.OrdinalIgnoreCase))
+                    isTracking = false; // explicit false
                 else
-                    isTracking = true; // default for deployable: tracking on
+                    isTracking = true; // default for deployable: tracking on (plan 076: fixed inversion)
             }
 
             // retractable = false marks a deployable panel that cannot be folded back once opened

@@ -1,155 +1,109 @@
 using System;
 using System.Collections.Generic;
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using SimWorld = Periapsis.Sim.World.World;
 
 namespace Periapsis.Sim.Resources;
 
 /// <summary>
-/// Per-instance EC generator entry as resolved at step time, carrying the
-/// effective (sun-angle-attenuated) output rate.
+/// Result of stepping the EC pool one tick.
 /// </summary>
-public readonly record struct EcGeneratorEntry(
-    /// <summary>Part name that identified this generator.</summary>
-    string PartName,
-    /// <summary>Module type name (e.g. "ModuleSolarPanel").</summary>
-    string ModuleType,
-    /// <summary>EC generated per second at current sun angle (EC/sec). Zero when shadowed or stowed.</summary>
-    double GenerationRate);
+public readonly record struct EcStepResult(
+    /// <summary>Updated resource inventory (EC tank amounts changed).</summary>
+    ResourceInventory Inventory,
+    /// <summary>Computed EC state view (current charge / max capacity).</summary>
+    EcState State,
+    /// <summary>True when the pool is fully depleted (charge ≈ 0).</summary>
+    bool Depleted,
+    /// <summary>Total EC generated this tick (EC/sec × dt).</summary>
+    double TotalGeneration,
+    /// <summary>Total EC drawn this tick (EC/sec × dt).</summary>
+    double TotalDraw);
 
 /// <summary>
-/// Pure static engine for the pooled-buffer electrical system (docs/040).
-/// Reads solar panel, battery, and EC consumer data off a vessel's part list, then steps the
-/// pooled EC state forward one tick.
+/// Pure static engine for the pooled-buffer electrical system (plan 076).
+/// Reads solar panel, battery, EC consumer/generator data off a vessel's assembly,
+/// then steps the pooled EC state forward one tick via <see cref="StepPool"/>.
+///
+/// Architecture:
+/// <list type="bullet">
+/// <item><see cref="EcPoolSnapshot"/> — precomputed on structure change (spawn, staging, decouple, dock).
+///   Contains stage buckets in drain/charge order, constant-rate sums, and variable generator/consumer entries.</item>
+/// <item><see cref="PanelTrackingState"/> — per-instance tracking angle for tracking panels.</item>
+/// <item><see cref="EcState"/> — computed view (sum of inventory EC tanks).</item>
+/// </list>
 /// </summary>
-/// <remarks>
-/// <see cref="EcState"/> carries the vessel's pooled EC charge. This class does NOT
-/// mutate the <see cref="ResourceInventory"/> directly — callers must apply the returned
-/// state to the inventory's <c>ElectricCharge</c> tank.
-/// </remarks>
 public static class ElectricalSystem
 {
-    /// <summary>
-    /// Total EC storage capacity across all batteries on the vessel.
-    /// Zero when the vessel has no battery parts or when the join is unavailable.
-    /// </summary>
-    public static double SumBatteryCapacity(
-        IReadOnlyList<string> vesselPartNames,
-        IReadOnlyDictionary<string, BatteryEntry> batteryDataByPartName)
-    {
-        if (vesselPartNames is null)
-            throw new ArgumentNullException(nameof(vesselPartNames));
-
-        if (batteryDataByPartName is null)
-            return 0;
-
-        double total = 0;
-        foreach (var name in vesselPartNames)
-        {
-            if (name is null || !batteryDataByPartName.TryGetValue(name, out var entry))
-                continue;
-            total += entry.MaxAmount;
-        }
-        return total;
-    }
+    // ── Tuning constants ──────────────────────────────────────────────────────
 
     /// <summary>
-    /// Builds per-part effective generator entries for all solar panels on the vessel,
-    /// each attenuated by the cosine of the sun-panel angle in the panel's local frame.
-    ///
-    ///<paramref name="sunDirection"/> is the unit vector FROM the vessel TO the sun,
-    /// expressed in the VESSEL body frame (the inverse of the vessel's attitude quaternion
-    /// applied to the inertial sun-bearing).
+    /// Epsilon for float comparison (EC amounts, rates). [H] — chosen for EC unit magnitudes.
     /// </summary>
-    public static IReadOnlyList<EcGeneratorEntry> BuildSolarGenerators(
-        IReadOnlyList<string> vesselPartNames,
-        IReadOnlyDictionary<string, SolarPanelEntry> solarDataByPartName,
-        Vec3 sunDirectionBodyFrame)
-    {
-        if (vesselPartNames is null)
-            throw new ArgumentNullException(nameof(vesselPartNames));
-        if (solarDataByPartName is null)
-            throw new ArgumentNullException(nameof(solarDataByPartName));
-
-        // No per-panel normal available at this layer (SolarPanelEntry does not expose one yet),
-        // so treat every panel as +Y-facing in the vessel body frame. Deployable tracking panels
-        // have their effective normal rotated toward the sun at a higher layer — here we
-        // approximate by using the vessel's own body-frame +Y axis as each panel's normal.
-        // This is a known approximation; tracking panels will slightly under-report when the
-        // vessel is not aligned with the sun.
-        var vesselUp = Vec3.UnitY;
-        var entries = new List<EcGeneratorEntry>(vesselPartNames.Count);
-
-        foreach (var name in vesselPartNames)
-        {
-            if (name is null || !solarDataByPartName.TryGetValue(name, out var entry))
-                continue;
-
-            // Cosine angle between panel normal and sun direction, clamped to [0, 1].
-            var cosine = Vec3.Dot(vesselUp, sunDirectionBodyFrame);
-            if (cosine <= 0)
-                continue; // Shadowed — panel contributes nothing this tick.
-
-            var effective = entry.GenerationRate * cosine;
-            entries.Add(new EcGeneratorEntry(name,
-                entry.IsDeployable
-                    ? "ModuleDeployableSolarPanel"
-                    : "ModuleSolarPanel",
-                effective));
-        }
-
-        return entries;
-    }
+    public const double Epsilon = 1e-9;
 
     /// <summary>
-    /// Steps the pooled EC state forward by <paramref name="deltaTime"/> seconds.
-    /// Adds solar generation up to <see cref="EcState.MaxEc"/>, then deducts consumer draw.
-    /// Charge is always clamped to <c>[0, MaxEc]</c>.
+    /// Facing axis of a fixed panel in the part frame: local +Z. [H] — measured live (plan 076 review,
+    /// 2026-10-07): on a stock craft's two surface-mounted fixed panels, part +Z pointed straight out from
+    /// the tank on both (2 of 2) while +Y ran along the tank; the earlier +Y guess gave 0 output at every
+    /// sun angle about the vessel's long axis. One craft, one panel model — confirm on others.
     /// </summary>
-    /// <returns>
-    /// The updated <see cref="EcState"/> and a bool indicating whether the state is depleted
-    /// (charge is exactly zero) at the end of the step. Depletion is sticky: once depleted,
-    /// the state remains at zero until some external source adds charge.
-    /// </returns>
-    public static (EcState State, bool DepletedAfter) Step(
-        EcState state,
-        IReadOnlyList<EcGeneratorEntry> generators,
-        IReadOnlyList<EcConsumerEntry> consumers,
-        double deltaTime)
+    public static Vec3 DefaultPanelFacingLocal { get; set; } = Vec3.UnitZ;
+
+    /// <summary>
+    /// Pivot axis of a tracking panel in the part frame: the pivot turns about its local Y (docs/21 §6.1,
+    /// owner-confirmed); taken here as the part's Y. [H] — pivot and part frames assumed aligned.
+    /// </summary>
+    public static Vec3 TrackingPanelAxisLocal { get; set; } = Vec3.UnitY;
+
+    /// <summary>
+    /// Facing axis of a tracking panel in the part frame at tracking angle 0. Must be perpendicular to
+    /// <see cref="TrackingPanelAxisLocal"/>. Mirrors the presenter's <c>FacingAxisLocal</c> (local forward). [H]
+    /// </summary>
+    public static Vec3 TrackingPanelFacingLocal { get; set; } = Vec3.UnitZ;
+
+    /// <summary>
+    /// Home body id for distance normalization: panels give their rated output at the home body's orbital
+    /// distance from the sun. Our choice. Defaults to the project-wide home body id
+    /// (<see cref="Periapsis.Data.Scene.LaunchSiteDecalCatalog.HomeBodyId"/>); the earlier default of 1 named a
+    /// different, inner planet and scaled every panel by about 4.6× (found live in the plan 076 review).
+    /// </summary>
+    public static int HomeBodyId { get; set; } = Periapsis.Data.Scene.LaunchSiteDecalCatalog.HomeBodyId;
+
+    // ── Snapshot builder ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Build the EC pool snapshot from vessel state. Creates <see cref="EcPoolSnapshot"/>
+    /// with stage buckets, constant-rate sums, and variable generator/consumer entries.
+    /// Call on structure changes (spawn, staging, decouple, dock).
+    /// </summary>
+    public static EcPoolSnapshot BuildSnapshot(
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        ResourceInventory inventory,
+        IReadOnlyDictionary<string, SolarPanelEntry> solarPanelDataByPartName,
+        IReadOnlyDictionary<string, GeneratorEntry> generatorDataByPartName,
+        IReadOnlyDictionary<string, CommandModuleEntry> commandModuleDataByPartName,
+        IReadOnlyDictionary<string, ReactionWheelEcEntry> reactionWheelEcDataByPartName,
+        IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
+        IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
+        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null)
     {
-        if (deltaTime < 0)
-            throw new ArgumentOutOfRangeException(nameof(deltaTime), "Delta time must be non-negative.");
-
-        if (deltaTime == 0)
-            return (state, state.Ec <= 0);
-
-        var maxEc = state.MaxEc;
-        var ec = state.Ec;
-
-        // Add solar generation, capped at max capacity.
-        foreach (var gen in generators)
-        {
-            if (gen.GenerationRate > 0)
-                ec = System.Math.Min(ec + gen.GenerationRate * deltaTime, maxEc);
-        }
-
-        // Deduct consumer draw.
-        foreach (var cons in consumers)
-        {
-            if (cons.RatePerInstance > 0)
-                ec -= cons.RatePerInstance * deltaTime;
-        }
-
-        // Clamp and determine depletion.
-        if (ec < 0)
-            ec = 0;
-        if (ec > maxEc)
-            ec = maxEc;
-
-        var depleted = ec <= 0;
-        return (new EcState(ec, maxEc), depleted);
+        return EcPoolSnapshot.Build(
+            assemblyParts,
+            inventory,
+            solarPanelDataByPartName,
+            generatorDataByPartName,
+            commandModuleDataByPartName,
+            reactionWheelEcDataByPartName,
+            alternatorDataByPartName,
+            sasModuleDataByPartName,
+            activeRadiatorEcDataByPartName);
     }
+
+    // ── Sun direction and geometry ────────────────────────────────────────────
 
     /// <summary>
     /// Computes the unit vector from the vessel to the sun in the vessel body frame.
@@ -189,5 +143,669 @@ public static class ElectricalSystem
         // orientation quaternion, which maps world-frame vectors into body-local ones.
         var sunDirBodyFrame = vesselOrientationInertial.Inverse.Rotate(toSunInertial);
         return sunDirBodyFrame.Normalized;
+    }
+
+    /// <summary>
+    /// Sun direction in body frame from a known sun body id (avoids re-scanning the body list).
+    /// </summary>
+    public static Vec3 ComputeSunDirectionBodyFrame(
+        SimWorld world,
+        Vec3 vesselPositionInertial,
+        Quat vesselOrientationInertial,
+        int sunBodyId)
+    {
+        if (world is null)
+            throw new ArgumentNullException(nameof(world));
+
+        if (!world.BodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return Vec3.UnitZ;
+
+        var toSunInertial = sunPos - vesselPositionInertial;
+        if (toSunInertial.SqrMagnitude < 1e-12)
+            return Vec3.UnitZ;
+
+        var sunDirBodyFrame = vesselOrientationInertial.Inverse.Rotate(toSunInertial);
+        return sunDirBodyFrame.Normalized;
+    }
+
+    /// <summary>
+    /// Body-sphere shadow test: does the vessel-to-sun ray pass through any body sphere?
+    /// Returns true when the vessel is in shadow (no direct sunlight).
+    /// </summary>
+    /// <param name="world">World with body positions and radii.</param>
+    /// <param name="vesselPosition">Vessel position in inertial frame (m).</param>
+    /// <param name="sunBodyId">Sun body id.</param>
+    /// <returns>True when the vessel is in shadow.</returns>
+    public static bool IsInShadow(
+        SimWorld world,
+        Vec3 vesselPosition,
+        int sunBodyId)
+    {
+        if (world is null)
+            throw new ArgumentNullException(nameof(world));
+
+        if (!world.BodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return false; // sun not found — assume lit
+
+        var toSun = sunPos - vesselPosition;
+        var toSunDist = toSun.Magnitude;
+        if (toSunDist < Epsilon)
+            return false; // at the sun — assume lit
+
+        var toSunDir = toSun / toSunDist;
+
+        // Check every body (except the sun itself) for sphere intersection with the ray.
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == sunBodyId)
+                continue;
+            if (body.EquatorialRadius is not double radius || radius <= 0)
+                continue;
+            if (!world.BodyPositions.TryGetValue(body.Id, out var bodyPos))
+                continue;
+
+            // Ray-sphere intersection: ray from vesselPosition toward sun.
+            // oc = bodyPos - vesselPosition; project onto toSunDir.
+            var oc = bodyPos - vesselPosition;
+            var proj = Vec3.Dot(oc, toSunDir);
+            if (proj < 0)
+                continue; // body is behind the vessel (away from sun)
+            if (proj > toSunDist)
+                continue; // body is beyond the sun
+
+            // Perpendicular distance from body center to the ray.
+            var closest = vesselPosition + toSunDir * proj;
+            var perp = bodyPos - closest;
+            var perpDistSq = perp.SqrMagnitude;
+
+            if (perpDistSq < radius * radius)
+                return true; // inside shadow cone
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Inverse-square distance scale from the sun, normalized to the home body's orbit distance.
+    /// Returns 1.0 at the home body's distance, falls off as 1/r² beyond, increases inside.
+    /// [H] — no powerCurve in data, so use pure inverse-square.
+    /// </summary>
+    /// <param name="world">World with body positions.</param>
+    /// <param name="vesselPosition">Vessel position in inertial frame (m).</param>
+    /// <param name="sunBodyId">Sun body id.</param>
+    /// <returns>Distance scale factor (1.0 at home body orbit distance).</returns>
+    public static double SunDistanceScale(
+        SimWorld world,
+        Vec3 vesselPosition,
+        int sunBodyId)
+    {
+        if (world is null)
+            throw new ArgumentNullException(nameof(world));
+
+        if (!world.BodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return 1.0; // sun not found — assume 1 AU equivalent
+
+        var toSun = sunPos - vesselPosition;
+        var distance = toSun.Magnitude;
+        if (distance < Epsilon)
+            return 1.0; // at the sun — clamp to 1
+
+        // Find home body's orbit distance (semi-major axis from ephemeris, or position magnitude).
+        var homeDistance = FindHomeBodyOrbitDistance(world, sunBodyId);
+        if (homeDistance < Epsilon)
+            return 1.0; // no home body info — no scaling
+
+        // Inverse-square normalized: (homeDistance / distance)²
+        var ratio = homeDistance / distance;
+        return ratio * ratio;
+    }
+
+    /// <summary>
+    /// Find the home body's orbit distance from the sun (semi-major axis or current distance).
+    /// </summary>
+    private static double FindHomeBodyOrbitDistance(SimWorld world, int sunBodyId)
+    {
+        // Try to find the home body by id.
+        if (!world.BodyPositions.TryGetValue(HomeBodyId, out var homePos))
+            return 0;
+        if (!world.BodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return 0;
+
+        // If the home body has an ephemeris, use its semi-major axis.
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id != HomeBodyId)
+                continue;
+            if (body.Ephemeris is { } eph)
+                return eph.Elements.SemiMajorAxis;
+        }
+
+        // Fall back to current distance from sun.
+        var diff = homePos - sunPos;
+        return diff.Magnitude;
+    }
+
+    /// <summary>
+    /// Shadow check using explicit body positions (plan 076 Block E catch-up integrator).
+    /// Same algorithm as <see cref="IsInShadow"/> but reads positions from the provided dictionary
+    /// instead of a World object, so the caller can supply positions at a past/future UT.
+    /// </summary>
+    public static bool IsInShadowAt(
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyList<BodyRecord> bodies,
+        Vec3 vesselPosition,
+        int sunBodyId)
+    {
+        if (!bodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return false;
+
+        var toSun = sunPos - vesselPosition;
+        var toSunDist = toSun.Magnitude;
+        if (toSunDist < Epsilon)
+            return false;
+
+        var toSunDir = toSun / toSunDist;
+
+        foreach (var body in bodies)
+        {
+            if (body.Id == sunBodyId)
+                continue;
+            if (body.EquatorialRadius is not double radius || radius <= 0)
+                continue;
+            if (!bodyPositions.TryGetValue(body.Id, out var bodyPos))
+                continue;
+
+            var oc = bodyPos - vesselPosition;
+            var proj = Vec3.Dot(oc, toSunDir);
+            if (proj < 0)
+                continue;
+            if (proj > toSunDist)
+                continue;
+
+            var closest = vesselPosition + toSunDir * proj;
+            var perp = bodyPos - closest;
+            var perpDistSq = perp.SqrMagnitude;
+
+            if (perpDistSq < radius * radius)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Distance scale using explicit body positions (plan 076 Block E catch-up integrator).
+    /// Same algorithm as <see cref="SunDistanceScale"/> but reads positions from the provided
+    /// dictionary instead of a World object.
+    /// </summary>
+    public static double SunDistanceScaleAt(
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyList<BodyRecord> bodies,
+        Vec3 vesselPosition,
+        int sunBodyId)
+    {
+        if (!bodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return 1.0;
+
+        var toSun = sunPos - vesselPosition;
+        var distance = toSun.Magnitude;
+        if (distance < Epsilon)
+            return 1.0;
+
+        // Find home body orbit distance.
+        var homeDistance = FindHomeBodyOrbitDistanceAt(bodyPositions, bodies, sunBodyId);
+        if (homeDistance < Epsilon)
+            return 1.0;
+
+        var ratio = homeDistance / distance;
+        return ratio * ratio;
+    }
+
+    private static double FindHomeBodyOrbitDistanceAt(
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyList<BodyRecord> bodies,
+        int sunBodyId)
+    {
+        if (!bodyPositions.TryGetValue(HomeBodyId, out var homePos))
+            return 0;
+        if (!bodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return 0;
+
+        foreach (var body in bodies)
+        {
+            if (body.Id != HomeBodyId)
+                continue;
+            if (body.Ephemeris is { } eph)
+                return eph.Elements.SemiMajorAxis;
+        }
+
+        var diff = homePos - sunPos;
+        return diff.Magnitude;
+    }
+
+    // ── Pool step ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Step the EC pool forward one tick.
+    /// <list type="bullet">
+    /// <item>Read pool = sum of all EC tank amounts from inventory.</item>
+    /// <item>Compute constant generation (RTGs from snapshot).</item>
+    /// <item>Compute variable generation (panels: cos(normal, sun) × chargeRate × distanceScale × shadowFactor;
+    ///   tracking panels use tracking angle).</item>
+    /// <item>Compute constant draw (command modules).</item>
+    /// <item>Compute variable draw (reaction wheels: rate × torque-demand fraction).</item>
+    /// <item>Generation fills the pool first (capped at capacity).</item>
+    /// <item>Draw competes for what is available. When the pool cannot cover all draw,
+    ///   every consumer gets the same fraction of its demand (proportional sharing, plan 076 Block C).</item>
+    /// <item>Apply delta to inventory tanks using stage buckets:
+    ///   draw drains front-to-back (drain order), charge fills back-to-front (charge order).
+    ///   Within a bucket, all tanks hold the same fraction.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="snapshot">Precomputed EC pool snapshot.</param>
+    /// <param name="inventory">Current resource inventory.</param>
+    /// <param name="sunDirectionBodyFrame">Sun direction unit vector in vessel body frame.</param>
+    /// <param name="trackingState">Per-instance tracking state for tracking panels.</param>
+    /// <param name="deltaTime">Time step (seconds).</param>
+    /// <param name="world">World (for shadow and distance checks).</param>
+    /// <param name="vesselPosition">Vessel position in inertial frame (m).</param>
+    /// <param name="sunBodyId">Sun body id (for shadow/distance).</param>
+    /// <param name="deployStates">
+    /// Per-part deploy state (plan 072c): a deployable panel generates, and tracks, only while extended.
+    /// Null treats every deployable panel as retracted.
+    /// </param>
+    /// <param name="engineThrustFractions">
+    /// Thrust fraction (0..1) of each engine burning this step, by part instance id; drives alternators.
+    /// Null or absent means not burning.
+    /// </param>
+    /// <param name="wheelDemandFraction">
+    /// Reaction-wheel use this step, 0..1: the largest of the pitch/yaw/roll torque demands as a fraction
+    /// of full torque (owner, 2026-10-07; scaling [H]). Wheels draw their rate × this, so idle wheels draw 0.
+    /// </param>
+    /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
+    public static EcStepResult StepPool(
+        EcPoolSnapshot snapshot,
+        ResourceInventory inventory,
+        Vec3 sunDirectionBodyFrame,
+        PanelTrackingState trackingState,
+        double deltaTime,
+        SimWorld world,
+        Vec3 vesselPosition,
+        int sunBodyId,
+        IReadOnlyDictionary<string, DeployState>? deployStates = null,
+        double wheelDemandFraction = 0.0,
+        double? shadowFactorOverride = null,
+        double? distanceScaleOverride = null,
+        IReadOnlyDictionary<string, double>? engineThrustFractions = null)
+    {
+        if (snapshot is null)
+            throw new ArgumentNullException(nameof(snapshot));
+        if (inventory is null)
+            throw new ArgumentNullException(nameof(inventory));
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime), "Delta time must be non-negative.");
+
+        // 0. Early out for zero dt.
+        if (deltaTime == 0)
+        {
+            var stateZero = ComputeState(inventory, snapshot.TotalCapacity);
+            return new EcStepResult(inventory, stateZero, stateZero.Ec <= Epsilon, 0, 0);
+        }
+
+        // a. Read pool = sum of all EC tank amounts from inventory.
+        double pool = 0;
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var tank = inventory.Tanks[i];
+            if (string.Equals(tank.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal)
+                && tank.EcFlowMode == EcFlowMode.PoolOnly)
+            {
+                pool += tank.Amount;
+            }
+        }
+
+        // b. Compute constant generation (RTGs from snapshot).
+        var constantGen = snapshot.ConstantGenerationRate;
+
+        // b2. Engine alternators: rate × the engine's thrust fraction (0..1), linear in thrust % — measured
+        // by the owner in the original (2026-10-07). Engines absent from the map are not burning: 0.
+        if (engineThrustFractions is not null && engineThrustFractions.Count > 0)
+        {
+            var alts = snapshot.Alternators;
+            for (var k = 0; k < alts.Count; k++)
+            {
+                if (engineThrustFractions.TryGetValue(alts[k].PartInstanceId, out var f))
+                    constantGen += alts[k].MaxRate * System.Math.Clamp(f, 0.0, 1.0);
+            }
+        }
+
+        // c. Compute variable generation (panels).
+        // Build panel normals in body frame from assembly part poses.
+        var shadowFactor = shadowFactorOverride ?? (IsInShadow(world, vesselPosition, sunBodyId) ? 0.0 : 1.0);
+        var distanceScale = distanceScaleOverride ?? SunDistanceScale(world, vesselPosition, sunBodyId);
+
+        // Normals and tracking axes are precomputed in the snapshot; tracking angles are stepped in
+        // place. No per-step allocation here.
+        double variableGen = 0;
+        var gens = snapshot.VariableGenerators;
+        for (var g = 0; g < gens.Count; g++)
+        {
+            var gen = gens[g];
+            if (gen.IsDeployable && !IsExtended(deployStates, gen.PartInstanceId))
+                continue; // retracted or moving: no generation, no tracking (plan 072c)
+
+            var normalBodyFrame = gen.NormalBodyFrame;
+            if (gen.IsTracking)
+            {
+                var angle = trackingState.StepTowardSun(
+                    gen.PartInstanceId, gen.TrackingAxisBodyFrame, normalBodyFrame, sunDirectionBodyFrame, deltaTime);
+                normalBodyFrame = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, angle).Rotate(normalBodyFrame);
+            }
+
+            // Cosine attenuation: cos(normal, sun), clamped to [0, 1].
+            var cos = Vec3.Dot(normalBodyFrame, sunDirectionBodyFrame);
+            if (cos <= Epsilon)
+                continue;
+
+            variableGen += gen.ChargeRate * cos * distanceScale * shadowFactor;
+        }
+
+        // d. Compute constant draw (command modules).
+        var constantDraw = snapshot.ConstantDrawRate;
+
+        // e. Variable draw: reaction wheels in proportion to use.
+        var demand = System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);
+        double variableDraw = 0;
+        if (demand > 0)
+        {
+            var consumers = snapshot.VariableConsumers;
+            for (var c = 0; c < consumers.Count; c++)
+                variableDraw += consumers[c].MaxRate * demand;
+        }
+
+        // f. Total generation and draw rates.
+        var totalGenerationRate = constantGen + variableGen;
+        var totalDrawRate = constantDraw + variableDraw;
+
+        // g. Generation first: pool grows by generation (capped at capacity).
+        var poolAfterGen = System.Math.Min(pool + totalGenerationRate * deltaTime, snapshot.TotalCapacity);
+
+        // h. Draw: proportional sharing when pool is short.
+        // When the pool cannot cover all draw in this step, every consumer gets the same fraction
+        // of its demand (plan 076 Block C). availableFraction = poolAfterGen / (totalDrawRate × dt).
+        var demandedDraw = totalDrawRate * deltaTime;
+        double actualDraw;
+        if (demandedDraw > Epsilon && poolAfterGen < demandedDraw - Epsilon)
+        {
+            // Pool can't cover all draw — each consumer gets rate × availableFraction × dt,
+            // so the total actual draw equals the available pool.
+            actualDraw = poolAfterGen;
+        }
+        else
+        {
+            actualDraw = System.Math.Min(demandedDraw, poolAfterGen);
+        }
+
+        var newPool = System.Math.Clamp(poolAfterGen - actualDraw, 0, snapshot.TotalCapacity);
+
+        // i. Apply delta to inventory tanks using stage buckets.
+        var delta = newPool - pool;
+        var newInventory = ApplyDeltaToInventory(inventory, snapshot, delta);
+
+        // j. Return result.
+        var state = ComputeState(newInventory, snapshot.TotalCapacity);
+        var depleted = newPool <= Epsilon;
+        var totalGen = totalGenerationRate * deltaTime;
+        var totalDrw = actualDraw; // actual draw consumed (not demanded), reflects proportional sharing
+
+        return new EcStepResult(newInventory, state, depleted, totalGen, totalDrw);
+    }
+
+    /// <summary>
+    /// Apply a delta (positive = charge, negative = drain) to inventory EC tanks using stage buckets.
+    /// Draw drains front-to-back (drain order = soonest-dropped first).
+    /// Charge fills back-to-front (charge order = longest-kept first).
+    /// Within a bucket, all tanks hold the same fraction.
+    /// </summary>
+    private static bool IsExtended(IReadOnlyDictionary<string, DeployState>? deployStates, string partInstanceId) =>
+        deployStates is not null
+        && partInstanceId is not null
+        && deployStates.TryGetValue(partInstanceId, out var d)
+        && d.IsExtended;
+
+    private static ResourceInventory ApplyDeltaToInventory(
+        ResourceInventory inventory,
+        EcPoolSnapshot snapshot,
+        double delta)
+    {
+        if (System.Math.Abs(delta) < Epsilon)
+            return inventory;
+
+        var tanks = new ResourceTank[inventory.Tanks.Count];
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+            tanks[i] = inventory.Tanks[i];
+
+        if (delta < 0)
+        {
+            // Drain: drain order (soonest-dropped first).
+            var remaining = -delta; // positive amount to drain
+            foreach (var bucket in snapshot.DrainOrderBuckets)
+            {
+                if (remaining <= Epsilon)
+                    break;
+                remaining = DrainBucket(tanks, bucket, remaining);
+            }
+        }
+        else
+        {
+            // Charge: charge order (longest-kept first).
+            var remaining = delta; // positive amount to add
+            foreach (var bucket in snapshot.ChargeOrderBuckets)
+            {
+                if (remaining <= Epsilon)
+                    break;
+                remaining = ChargeBucket(tanks, bucket, remaining);
+            }
+        }
+
+        return inventory.WithTanks(tanks);
+    }
+
+    /// <summary>
+    /// Drain from a stage bucket. All tanks in the bucket hold the same fraction.
+    /// Returns remaining amount to drain (what this bucket couldn't cover).
+    /// </summary>
+    private static double DrainBucket(ResourceTank[] tanks, EcStageBucket bucket, double remaining)
+    {
+        if (bucket.TotalCapacity <= Epsilon)
+            return remaining;
+
+        // Total amount available in this bucket.
+        double bucketAmount = 0;
+        foreach (var idx in bucket.TankIndices)
+            bucketAmount += tanks[idx].Amount;
+
+        if (bucketAmount <= Epsilon)
+            return remaining;
+
+        var toDrain = System.Math.Min(remaining, bucketAmount);
+        // Fraction of bucket to drain.
+        var fraction = toDrain / bucketAmount;
+
+        foreach (var idx in bucket.TankIndices)
+        {
+            var drain = tanks[idx].Amount * fraction;
+            tanks[idx] = tanks[idx].WithAmount(tanks[idx].Amount - drain);
+        }
+
+        return remaining - toDrain;
+    }
+
+    /// <summary>
+    /// Charge a stage bucket. All tanks in the bucket hold the same fraction.
+    /// Returns remaining amount to charge (what this bucket couldn't absorb).
+    /// </summary>
+    private static double ChargeBucket(ResourceTank[] tanks, EcStageBucket bucket, double remaining)
+    {
+        if (bucket.TotalCapacity <= Epsilon)
+            return remaining;
+
+        // Total free space in this bucket.
+        double bucketFree = 0;
+        foreach (var idx in bucket.TankIndices)
+            bucketFree += tanks[idx].MaxAmount - tanks[idx].Amount;
+
+        if (bucketFree <= Epsilon)
+            return remaining;
+
+        var toCharge = System.Math.Min(remaining, bucketFree);
+        // Fraction of free space to fill.
+        var fraction = toCharge / bucketFree;
+
+        foreach (var idx in bucket.TankIndices)
+        {
+            var free = tanks[idx].MaxAmount - tanks[idx].Amount;
+            var charge = free * fraction;
+            tanks[idx] = tanks[idx].WithAmount(tanks[idx].Amount + charge);
+        }
+
+        return remaining - toCharge;
+    }
+
+    // ── EcState computed view ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Compute the EC state view from the inventory (sum of EC tank amounts / total capacity).
+    /// </summary>
+    public static EcState ComputeState(ResourceInventory inventory, double totalCapacity)
+    {
+        double current = 0;
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var tank = inventory.Tanks[i];
+            if (string.Equals(tank.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal)
+                && tank.EcFlowMode == EcFlowMode.PoolOnly)
+            {
+                current += tank.Amount;
+            }
+        }
+        return new EcState(current, totalCapacity);
+    }
+
+    // ── Legacy API (kept for backward compat; delegates to new architecture) ──
+
+    /// <summary>
+    /// Total EC storage capacity across all batteries on the vessel.
+    /// Zero when the vessel has no battery parts or when the join is unavailable.
+    /// </summary>
+    public static double SumBatteryCapacity(
+        IReadOnlyList<string> vesselPartNames,
+        IReadOnlyDictionary<string, BatteryEntry> batteryDataByPartName)
+    {
+        if (vesselPartNames is null)
+            throw new ArgumentNullException(nameof(vesselPartNames));
+
+        if (batteryDataByPartName is null)
+            return 0;
+
+        double total = 0;
+        foreach (var name in vesselPartNames)
+        {
+            if (name is null || !batteryDataByPartName.TryGetValue(name, out var entry))
+                continue;
+            total += entry.MaxAmount;
+        }
+        return total;
+    }
+
+    // ── Legacy API (backward compat for DemoFreePlaySession) ──────────────────
+
+    /// <summary>
+    /// Per-instance EC generator entry as resolved at step time (legacy API).
+    /// Kept for backward compatibility with DemoFreePlaySession.
+    /// </summary>
+    public readonly record struct EcGeneratorEntry(
+        /// <summary>Part name that identified this generator.</summary>
+        string PartName,
+        /// <summary>Module type name (e.g. "ModuleSolarPanel").</summary>
+        string ModuleType,
+        /// <summary>EC generated per second at current sun angle (EC/sec). Zero when shadowed or stowed.</summary>
+        double GenerationRate);
+
+    /// <summary>
+    /// Builds per-part effective generator entries for all solar panels on the vessel (legacy API).
+    /// Kept for backward compatibility with DemoFreePlaySession.
+    /// </summary>
+    public static IReadOnlyList<EcGeneratorEntry> BuildSolarGenerators(
+        IReadOnlyList<string> vesselPartNames,
+        IReadOnlyDictionary<string, SolarPanelEntry> solarDataByPartName,
+        Vec3 sunDirectionBodyFrame)
+    {
+        if (vesselPartNames is null)
+            throw new ArgumentNullException(nameof(vesselPartNames));
+        if (solarDataByPartName is null)
+            throw new ArgumentNullException(nameof(solarDataByPartName));
+
+        var vesselUp = Vec3.UnitY;
+        var entries = new List<EcGeneratorEntry>(vesselPartNames.Count);
+
+        foreach (var name in vesselPartNames)
+        {
+            if (name is null || !solarDataByPartName.TryGetValue(name, out var entry))
+                continue;
+
+            var cosine = Vec3.Dot(vesselUp, sunDirectionBodyFrame);
+            if (cosine <= 0)
+                continue;
+
+            var effective = entry.GenerationRate * cosine;
+            entries.Add(new EcGeneratorEntry(name,
+                entry.IsDeployable
+                    ? "ModuleDeployableSolarPanel"
+                    : "ModuleSolarPanel",
+                effective));
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Steps the pooled EC state forward by <paramref name="deltaTime"/> seconds (legacy API).
+    /// Kept for backward compatibility with DemoFreePlaySession.
+    /// </summary>
+    public static (EcState State, bool DepletedAfter) Step(
+        EcState state,
+        IReadOnlyList<EcGeneratorEntry> generators,
+        IReadOnlyList<EcConsumerEntry> consumers,
+        double deltaTime)
+    {
+        if (deltaTime < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime), "Delta time must be non-negative.");
+
+        if (deltaTime == 0)
+            return (state, state.Ec <= 0);
+
+        var maxEc = state.MaxEc;
+        var ec = state.Ec;
+
+        foreach (var gen in generators)
+        {
+            if (gen.GenerationRate > 0)
+                ec = System.Math.Min(ec + gen.GenerationRate * deltaTime, maxEc);
+        }
+
+        foreach (var cons in consumers)
+        {
+            if (cons.RatePerInstance > 0)
+                ec -= cons.RatePerInstance * deltaTime;
+        }
+
+        if (ec < 0)
+            ec = 0;
+        if (ec > maxEc)
+            ec = maxEc;
+
+        var depleted = ec <= 0;
+        return (new EcState(ec, maxEc), depleted);
     }
 }

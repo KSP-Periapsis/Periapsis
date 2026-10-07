@@ -39,19 +39,22 @@ engine section, while its boosters (`solidBooster1-1`) resolve with title and th
 this craft may produce no thrust when staged. Next step: harness-check thrust after staging GDLV3, and look at
 `PartCatalogue.FromDirectory` load errors for this part. Gameplay impact if confirmed.
 
-### Solar panel parse inverts `isTracking` — [verified in code 2026-10-05, found reviewing 072c]
+### Plan 076 deferred — electric charge items not built — [recorded 2026-10-07, plan 076]
 
-`SolarPanelData` sets tracking OFF when `isTracking = True`. (The retractable half of this entry is fixed:
-deployable = `ModuleDeployableSolarPanel` with `animationName`; `retractable = false` marks one that cannot
-fold back, absent means it can — per the owner, 2026-10-05.) Tracking only feeds the generation estimate,
-which has its own approximation below.
+Plan 076 closed with these open (task doc has the detail): HUD EC readout; part-window generation/draw lines;
+`DeployAnimationPresenter` rendering the sim's tracking angle (visual and generation can disagree); tracking
+angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ion engines
+on EC (also blocked by the ion-probe spawn crash above); rover motor draw; fuel cells, drills/ISRU, lab and
+probe hibernation toggles; the per-step EC benchmark (the step still allocates, because the inventory is
+immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
 
-### Solar generation uses body +Y as every panel's normal — [measured 2026-10-05, plan 072c live check]
+### The stock ion probe craft fails to spawn — [measured 2026-10-07, found reviewing plan 076]
 
-`ElectricalSystem.BuildSolarGenerators` dots body +Y with the sun direction for every panel (plan 040
-approximation). On the pad the stock lander's 4 extended panels generate ~0.0001 EC/s at every hour of a
-6-hour sweep (0.0000 retracted), so 072c's gating is visible but the magnitude is not trustworthy. Needs per-panel
-normals / tracking.
+Launching the stock "Ion-Powered Space Probe" throws `ArgumentOutOfRangeException: Mass fraction must be
+positive` in `SimpleThruster..ctor` via `DemoEngineModule.TryCreateStockThruster`: the ion engine's propellant
+mix includes electric charge, whose density is 0, so its mass fraction is 0 and the thruster rejects it. No
+flight session is created. Not caused by plan 076 (neither file is touched on the branch), but it is plan 076
+Block C's "ion engines draw EC through the propellant path" item, and blocks that item's live check.
 
 ### An undocked piece is named "-debris" — [verified 2026-10-05, plan 072b]
 
@@ -559,6 +562,23 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### ~~Solar panel parse inverts `isTracking`~~ — [resolved 2026-10-07, plan 076]
+
+Fixed in plan 076 Block A. `SolarPanelData` now correctly reads `isTracking = false` as OFF and defaults deployable panels to tracking ON.
+
+### ~~Solar generation uses body +Y as every panel's normal~~ — [resolved 2026-10-07, plan 076]
+
+Fixed in plan 076 Block B. `ElectricalSystem.StepPool` now computes per-panel normals from part pose × facing axis, with sim-owned tracking angle for tracking panels. Body-sphere shadow and inverse-square distance scaling are also implemented.
+
+**Correction (plan 076 review, 2026-10-07):** Block B as first committed did not fix this. It still used part +Y as
+the facing axis (so fixed side-mounted panels gave 0 at every sun angle about the long axis), used +Y for both
+the tracking axis and the facing axis (so turning could not aim a panel), never stepped the tracking angle, and
+let retracted deployable panels generate (a regression of plan 072c). Fixed in the review: fixed and tracking
+panels face part +Z (measured live: +Z points out from the mount on 6 of 6 fixed panels across two stock craft),
+tracking turns about part +Y at 2°/s only while extended. Live: a stock station core's two large tracking panels
+went from 24.4 to 48.8 EC/s as the far one turned 178° to the sun; a pad day/night sweep gives 0 at night and up
+to 0.338 EC/s by day from two 0.35 EC/s fixed panels.
 
 ### ~~Space centre floats over the sea after the map-longitude fix — [interim, plan 059]~~ — [fixed, plan 066: the space-centre decal blends the ground to the observed 64.785 m plateau; the 115 m pin is gone]
 

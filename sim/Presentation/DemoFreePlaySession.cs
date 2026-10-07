@@ -344,25 +344,117 @@ public sealed partial class DemoFreePlaySession
     /// <summary>EC consumer data per part name, from the part catalogue.</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? _ecConsumersByPartName;
 
+    /// <summary>Generator data (RTGs) per part name, from the part catalogue (plan 076).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.GeneratorEntry>? _generatorsByPartName;
+
+    /// <summary>Command module EC draw data per part name, from the part catalogue (plan 076).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry>? _commandModulesByPartName;
+
+    /// <summary>Reaction wheel EC draw data per part name, from the part catalogue (plan 076).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry>? _reactionWheelEcByPartName;
+
+    /// <summary>Alternator EC generation data per part name, from the part catalogue (plan 076 Block F).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.AlternatorEntry>? _alternatorsByPartName;
+
+    /// <summary>SAS module EC draw data per part name, from the part catalogue (plan 076 Block F).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.SasModuleEntry>? _sasModulesByPartName;
+
+    /// <summary>Active radiator EC draw data per part name, from the part catalogue (plan 076 Block F).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.ActiveRadiatorEcEntry>? _activeRadiatorsByPartName;
+
     /// <summary>Part names that are decouplers or clamps (plan 045 Phase B).</summary>
     private readonly HashSet<string>? _decouplerPartNames;
 
-    /// <summary>Pooled electrical charge state for the primary vessel.</summary>
-    private EcState _ecState;
+    /// <summary>Precomputed EC pool snapshot for the primary vessel (plan 076). Rebuilt on structure changes.</summary>
+    private EcPoolSnapshot? _ecSnapshot;
+
+    /// <summary>Per-instance solar panel tracking state for the primary vessel (plan 076).</summary>
+    private PanelTrackingState? _panelTracking;
+
+    // ── Plan 076 Block E: per-vessel EC catch-up ────────────────────────────
 
     /// <summary>
-    /// Pooled electrical charge for the primary vessel (plan 040). Read-only view of the state
-    /// <see cref="ElectricalSystem.Step"/> advances each tick; consumed by the EC end-to-end tests
-    /// and by telemetry.
+    /// Seconds of game UT between periodic EC catch-up ticks for unfocused vessels (plan 076 Block E).
+    /// Public tunable — lower values give more accurate EC at the cost of more computation.
     /// </summary>
-    public EcState EcState => _ecState;
+    public double UnfocusedEcCatchUpIntervalSeconds { get; set; } = 60.0;
+
+    /// <summary>
+    /// Maximum sub-step duration (seconds) for the EC catch-up integrator (plan 076 Block E).
+    /// Caps each integration step so shadow/distance changes are sampled at this resolution.
+    /// </summary>
+    public double MaxEcCatchUpSubStepSeconds { get; set; } = 60.0;
+
+    /// <summary>
+    /// UT at which the periodic unfocused-vessel EC catch-up last ran (plan 076 Block E).
+    /// Compared against <see cref="SimWorld.UniversalTime"/> to decide when to tick.
+    /// </summary>
+    private double _lastUnfocusedEcCatchUpUt;
+
+    /// <summary>
+    /// True once the session has initialised its per-vessel EC tracking (plan 076 Block E).
+    /// Set on the first Step after construction or load so the primary vessel gets a baseline.
+    /// </summary>
+    private bool _ecCatchUpInitialised;
+
+    /// <summary>
+    /// Pooled electrical charge for the primary vessel (plan 076). Computed from the inventory's
+    /// EC tanks — no separate field. Consumed by the EC end-to-end tests and by telemetry.
+    /// </summary>
+    public EcState EcState
+    {
+        get
+        {
+            if (World.Vessels.Count <= PrimaryVesselIndex)
+                return new EcState(0, 0);
+            var entry = World.Vessels[PrimaryVesselIndex];
+            if (entry.Inventory is not ResourceInventory inv)
+                return new EcState(0, 0);
+            return ElectricalSystem.ComputeState(inv, _ecSnapshot?.TotalCapacity ?? 0);
+        }
+    }
 
     /// <summary>
     /// Set the primary vessel's pooled charge, clamped to capacity (harness and tests: a full
-    /// battery hides any generation rate). The tanks follow on the next electrical step.
+    /// battery hides any generation rate). Writes directly to the inventory's PoolOnly EC tanks.
     /// </summary>
-    public void SetPooledEc(double ec) =>
-        _ecState = _ecState with { Ec = System.Math.Max(0.0, System.Math.Min(_ecState.MaxEc, ec)) };
+    public void SetPooledEc(double ec)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.Inventory is not ResourceInventory inv)
+            return;
+
+        var maxEc = _ecSnapshot?.TotalCapacity ?? 0;
+        var clamped = System.Math.Max(0.0, System.Math.Min(maxEc, ec));
+
+        // Find PoolOnly EC tanks.
+        var poolOnlyIndices = new List<int>();
+        for (var i = 0; i < inv.Tanks.Count; i++)
+        {
+            var t = inv.Tanks[i];
+            if (string.Equals(t.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal)
+                && t.EcFlowMode == EcFlowMode.PoolOnly)
+                poolOnlyIndices.Add(i);
+        }
+        if (poolOnlyIndices.Count == 0)
+            return;
+
+        // Distribute proportionally to tank capacities.
+        double totalCap = 0;
+        foreach (var idx in poolOnlyIndices)
+            totalCap += inv.Tanks[idx].MaxAmount;
+
+        var newTanks = new List<ResourceTank>(inv.Tanks);
+        foreach (var idx in poolOnlyIndices)
+        {
+            var tank = newTanks[idx];
+            var fraction = totalCap > 0 ? tank.MaxAmount / totalCap : 0;
+            newTanks[idx] = tank.WithAmount(clamped * fraction);
+        }
+        World.ReplaceInventory(PrimaryVesselIndex, inv.WithTanks(newTanks));
+    }
 
     /// <summary>
     /// The vessel's rotational state, and the session's single source of truth for orientation
@@ -423,6 +515,12 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null,
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.GeneratorEntry>? generatorsByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry>? commandModulesByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry>? reactionWheelEcByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.AlternatorEntry>? alternatorsByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.SasModuleEntry>? sasModulesByPartName = null,
+        IReadOnlyDictionary<string, Data.Parts.ActiveRadiatorEcEntry>? activeRadiatorsByPartName = null,
         HashSet<string>? decouplerPartNames = null,
         bool standingOnPadDeck = true,
         IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null,
@@ -462,6 +560,12 @@ public sealed partial class DemoFreePlaySession
         _solarPanelsByPartName = solarPanelsByPartName;
         _batteriesByPartName = batteriesByPartName;
         _ecConsumersByPartName = ecConsumersByPartName;
+        _generatorsByPartName = generatorsByPartName;
+        _commandModulesByPartName = commandModulesByPartName;
+        _reactionWheelEcByPartName = reactionWheelEcByPartName;
+        _alternatorsByPartName = alternatorsByPartName;
+        _sasModulesByPartName = sasModulesByPartName;
+        _activeRadiatorsByPartName = activeRadiatorsByPartName;
         _decouplerPartNames = decouplerPartNames;
         _partCatalogueByName = partCatalogueByName;
         _resourceDensities = resourceDensities;
@@ -945,6 +1049,11 @@ public sealed partial class DemoFreePlaySession
     {
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
+
+        // Plan 076 Block E: catch up all vessels' EC to current UT before saving,
+        // so the saved EC state reflects the full time elapsed.
+        CatchUpAllVesselsEc(World.UniversalTime);
+
         if (_flight?.ActivePhysics is { } live)
         {
             var body = FindBody(World, live.DominantBodyId);
@@ -1888,6 +1997,12 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.SolarPanelEntry>? solarPanelsByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.BatteryEntry>? batteriesByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.EcConsumerEntry>? ecConsumersByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.GeneratorEntry>? generatorsByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry>? commandModulesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry>? reactionWheelEcByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.AlternatorEntry>? alternatorsByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.SasModuleEntry>? sasModulesByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.ActiveRadiatorEcEntry>? activeRadiatorsByPartName = null;
         HashSet<string>? decouplerPartNames = null;
 
         string? rcsResolutionFailure = null;
@@ -1970,6 +2085,12 @@ public sealed partial class DemoFreePlaySession
             solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
+            generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);
+            commandModulesByPartName = Data.Parts.CommandModuleData.BuildByPartName(catalogue.Parts);
+            reactionWheelEcByPartName = Data.Parts.ReactionWheelEcData.BuildByPartName(catalogue.Parts);
+            alternatorsByPartName = Data.Parts.AlternatorData.BuildByPartName(catalogue.Parts);
+            sasModulesByPartName = Data.Parts.SasModuleData.BuildByPartName(catalogue.Parts);
+            activeRadiatorsByPartName = Data.Parts.ActiveRadiatorEcData.BuildByPartName(catalogue.Parts);
 
             // Decoupler/clamp part names (plan 045 Phase B).
             var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
@@ -2090,6 +2211,8 @@ public sealed partial class DemoFreePlaySession
             reactionWheelsByPartName, rcsByPartName, gimbalsByPartName, maxThrustByPartName, partExtentsByPartName,
             wheelsByPartName, loadedPhysics, aeroProfile: null,
             solarPanelsByPartName, batteriesByPartName, ecConsumersByPartName,
+            generatorsByPartName, commandModulesByPartName, reactionWheelEcByPartName,
+            alternatorsByPartName, sasModulesByPartName, activeRadiatorsByPartName,
             decouplerPartNames,
             standingOnPadDeck: onPadDeck,
             partCatalogueByName: externalPartCatalogue?.ByName,
@@ -2105,7 +2228,10 @@ public sealed partial class DemoFreePlaySession
         session.FillLaunchCrew();
 
         session._attitude = seededAttitudeState;
-        session._ecState = ComputeInitialEcState(world, session);
+
+        // Plan 076: build EC pool snapshot and panel tracking state from the primary vessel.
+        session.RebuildEcSnapshot();
+
         return session;
     }
 
@@ -2195,6 +2321,10 @@ public sealed partial class DemoFreePlaySession
         _attitude = seededAttitudeState;
         _controls = new FlightControls(0, seededAttitude);
         Frozen = false;
+
+        // Plan 076: rebuild EC snapshot after respawn.
+        RebuildEcSnapshot();
+
         return true;
     }
 
@@ -2344,6 +2474,19 @@ public sealed partial class DemoFreePlaySession
         // roof-landed craft was teleported to the terrain on the following frame.
         ConsumePendingFacilityContacts();
 
+        // Plan 076 Block E: initialise per-vessel EC tracking on first Step.
+        InitialiseEcCatchUp();
+
+        // Plan 076 Block E: during warp, periodically catch up unfocused vessels' EC.
+        // This runs the EC integrator for non-primary vessels so their batteries reflect
+        // generation and drain while the player isn't focused on them.
+        if (UnfocusedEcCatchUpIntervalSeconds > 0
+            && World.UniversalTime - _lastUnfocusedEcCatchUpUt >= UnfocusedEcCatchUpIntervalSeconds)
+        {
+            CatchUpAllVesselsEc(World.UniversalTime);
+            _lastUnfocusedEcCatchUpUt = World.UniversalTime;
+        }
+
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
 
         // Kinematic attitude override — only for vessels that are NOT on the attitude-dynamics path.
@@ -2426,10 +2569,14 @@ public sealed partial class DemoFreePlaySession
             if (IsLanded)
             {
                 HoldOnSurface(deltaTime);
+                // Landed warp is the commonest warp of all (waiting on the pad, a parked lander):
+                // charge must move here too, against the turning body's sun angle.
+                ApplyElectricalOnRails(deltaTime);
                 return;
             }
 
             AdvanceRailsCheckingContact(deltaTime);
+            ApplyElectricalOnRails(deltaTime); // plan 076 Block D
             return;
         }
 
@@ -2451,6 +2598,7 @@ public sealed partial class DemoFreePlaySession
             AdvanceAttitudeOnly(deltaTime);
             AdvanceRailsCheckingContact(deltaTime);
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
+            ApplyElectricalOnRails(deltaTime); // plan 076 Block D: coasting
         }
     
         // A node the vessel coasted past is a missed burn window, not a cancelled plan:
@@ -3925,6 +4073,8 @@ public sealed partial class DemoFreePlaySession
         {
             inventory = StepElectrical(inventory, deltaTime);
             World.ReplaceInventory(PrimaryVesselIndex, inventory);
+            // Plan 076 Block E: track when the primary's EC was last advanced.
+            World.SetLastEcAdvanceUt(PrimaryVesselIndex, World.UniversalTime);
         }
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
@@ -5690,31 +5840,122 @@ public sealed partial class DemoFreePlaySession
         return CraftSpawn.CircularBookkeepingAt(body, phys.Position, phys.UniversalTime, name);
     }
 
-    private static EcState ComputeInitialEcState(SimWorld world, DemoFreePlaySession session)
+    /// <summary>
+    /// Rebuild the EC pool snapshot and panel tracking state from the primary vessel's current
+    /// assembly and inventory. Call on structure changes (spawn, staging, decouple, dock).
+    /// Plan 076.
+    /// </summary>
+    private void RebuildEcSnapshot()
     {
-        if (world is null || world.Vessels.Count <= PrimaryVesselIndex)
-            return new EcState(0, 0);
-
-        var entry = world.Vessels[PrimaryVesselIndex];
-        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
-            return new EcState(0, 0);
-
-        var partNames = entry.AssemblyParts.Select(p => p.PartName).ToList();
-        var maxEc = ElectricalSystem.SumBatteryCapacity(partNames, session._batteriesByPartName);
-        if (maxEc <= 0)
-            return new EcState(0, 0);
-
-        // Read initial charge from the inventory's EC tank(s).
-        if (entry.Inventory is ResourceInventory inv && inv.IndexOf(ResourceDefinition.ElectricCharge.Name) >= 0)
+        if (World.Vessels.Count <= PrimaryVesselIndex)
         {
-            var idx = inv.IndexOf(ResourceDefinition.ElectricCharge.Name);
-            var initialEc = inv.Tanks[idx].Amount;
-            return new EcState(initialEc, maxEc);
+            _ecSnapshot = null;
+            _panelTracking = null;
+            return;
         }
 
-        // No tank data — start at full charge for convenience.
-        return new EcState(maxEc, maxEc);
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0 || entry.Inventory is not ResourceInventory inv)
+        {
+            _ecSnapshot = null;
+            _panelTracking = null;
+            return;
+        }
+
+        var emptySolar = EmptySolarPanelDict;
+        var emptyGen = EmptyGeneratorDict;
+        var emptyCmd = EmptyCommandModuleDict;
+        var emptyRw = EmptyReactionWheelEcDict;
+
+        _ecSnapshot = ElectricalSystem.BuildSnapshot(
+            entry.AssemblyParts,
+            inv,
+            _solarPanelsByPartName ?? emptySolar,
+            _generatorsByPartName ?? emptyGen,
+            _commandModulesByPartName ?? emptyCmd,
+            _reactionWheelEcByPartName ?? emptyRw,
+            _alternatorsByPartName,
+            _sasModulesByPartName,
+            _activeRadiatorsByPartName);
+
+        // Keep tracking angles of panels still aboard, so a structure change does not snap them back.
+        var previousTracking = _panelTracking;
+        _panelTracking = PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
+        if (previousTracking is not null)
+        {
+            foreach (var gen in _ecSnapshot.VariableGenerators)
+            {
+                if (gen.IsTracking && previousTracking.Get(gen.PartInstanceId) is { } kept)
+                    _panelTracking.Set(gen.PartInstanceId, kept);
+            }
+        }
+        _ecSnapshotParts = entry.AssemblyParts;
+        _ecWheelCapacity = _reactionWheelsByPartName is null
+            ? default
+            : Data.Parts.ReactionWheelData.SumForParts(
+                _reactionWheelsByPartName, entry.AssemblyParts.Select(p => p.PartName));
+        _ecSnapshotTankCount = inv.Tanks.Count;
     }
+
+    private IReadOnlyList<CraftAssemblyPart>? _ecSnapshotParts;
+
+    /// <summary>Reused per step for <see cref="EngineThrustFractions"/> (no per-step allocation).</summary>
+    private readonly Dictionary<string, double> _engineThrustFractions = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Thrust fraction (0..1) of every engine that burned this step: throttle × the engine's thrust limiter.
+    /// Drives engine alternators, whose output is linear in thrust % (owner, measured in the original
+    /// 2026-10-07). Engines not burning are absent (no output).
+    /// </summary>
+    private IReadOnlyDictionary<string, double> EngineThrustFractions(Periapsis.Sim.World.WorldVessel entry)
+    {
+        _engineThrustFractions.Clear();
+        if (_burningEnginePartIds.Count == 0)
+            return _engineThrustFractions;
+        var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        foreach (var id in _burningEnginePartIds)
+        {
+            var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(id, out var l) ? l : 1.0;
+            _engineThrustFractions[id] = throttle * System.Math.Clamp(limit, 0.0, 1.0);
+        }
+        return _engineThrustFractions;
+    }
+
+    /// <summary>Summed reaction-wheel torque capacity of the primary vessel, cached with the EC snapshot.</summary>
+    private Data.Parts.ReactionWheelData.TorquePerAxis _ecWheelCapacity;
+
+    /// <summary>
+    /// Reaction-wheel use over the last physics step, 0..1: the largest per-axis ratio of applied wheel
+    /// torque to capacity (plan 076). Zero when no torque was applied.
+    /// </summary>
+    private double WheelDemandFraction()
+    {
+        if (_flight is null || _ecWheelCapacity.IsZero)
+            return 0.0;
+        var t = _flight.LastReactionWheelTorqueBodyFrame;
+        static double Ratio(double torque, double capacity) =>
+            capacity > 0 ? System.Math.Abs(torque) / capacity : 0.0;
+        var f = System.Math.Max(Ratio(t.X, _ecWheelCapacity.Pitch),
+            System.Math.Max(Ratio(t.Y, _ecWheelCapacity.Yaw), Ratio(t.Z, _ecWheelCapacity.Roll)));
+        return System.Math.Min(1.0, f);
+    }
+    private int _ecSnapshotTankCount = -1;
+
+    /// <summary>
+    /// True when the primary vessel's part list or tank list is not the one the EC snapshot was built
+    /// from. Reference and count checks only, so the per-step cost is constant.
+    /// </summary>
+    private bool EcStructureChanged(Periapsis.Sim.World.WorldVessel entry, ResourceInventory inv) =>
+        !ReferenceEquals(entry.AssemblyParts, _ecSnapshotParts) || inv.Tanks.Count != _ecSnapshotTankCount;
+
+    private static readonly IReadOnlyDictionary<string, SolarPanelEntry> EmptySolarPanelDict =
+        new Dictionary<string, SolarPanelEntry>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, Data.Parts.GeneratorEntry> EmptyGeneratorDict =
+        new Dictionary<string, Data.Parts.GeneratorEntry>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry> EmptyCommandModuleDict =
+        new Dictionary<string, Data.Parts.CommandModuleEntry>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry> EmptyReactionWheelEcDict =
+        new Dictionary<string, Data.Parts.ReactionWheelEcEntry>(StringComparer.Ordinal);
 
     private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
     {
@@ -5724,106 +5965,330 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
             return inventory;
-
-        // Plan 072c: filter out deployable panels that are not extended.
-        // Fixed panels (non-deployable) always generate. Deployable panels only generate when Extended.
-        var partNames = new List<string>();
-        foreach (var part in entry.AssemblyParts)
-        {
-            if (part.PartName is null)
-                continue;
-
-            // Check if this is a deployable panel
-            if (_solarPanelsByPartName is not null
-                && _solarPanelsByPartName.TryGetValue(part.PartName, out var solar)
-                && solar.IsDeployable)
-            {
-                // Only include if extended
-                var deployState = entry.DeployStates is { } ds && ds.TryGetValue(part.PartInstanceId, out var d)
-                    ? d : new Craft.DeployState(Craft.DeployPhase.Retracted, 0.0);
-                if (!deployState.IsExtended)
-                    continue; // Retracted or transitioning — no generation
-            }
-
-            partNames.Add(part.PartName);
-        }
-
-        // Build generator entries with current sun direction.
-        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
-        Vec3 sunDir;
-        if (_flight?.ActivePhysics is { } phys)
-            sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, phys.Position, _attitude is { } a ? a.Orientation : Quat.Identity);
-        else
-            sunDir = Vec3.UnitZ;
-
-        var generators = ElectricalSystem.BuildSolarGenerators(partNames, _solarPanelsByPartName, sunDir);
-
-        // Build consumer entries — all consumers are "on" when EC is available.
-        var consumers = new List<Periapsis.Sim.Resources.EcConsumerEntry>();
-        foreach (var name in partNames)
-        {
-            if (name is null || _ecConsumersByPartName is null || !_ecConsumersByPartName.TryGetValue(name, out var cons))
-                continue;
-            var rate = cons.RatePerInstance;
-            if (rate <= 0)
-                continue;
-            consumers.Add(new Periapsis.Sim.Resources.EcConsumerEntry(cons.PartName, cons.ModuleType, rate));
-        }
-
-        var (newState, depleted) = ElectricalSystem.Step(_ecState, generators, consumers, deltaTime);
-
-        // Clamp to capacity — the pooled model tracks it, but the inventory tanks
-        // must not exceed their individual max amounts either.
-        if (newState.MaxEc > 0)
-            _ecState = newState;
-
-        // Apply the new pooled state to the inventory's EC tank(s).
-        // PoolOnly tanks are managed by ElectricalSystem — we write the pooled state
-        // into the first PoolOnly EC tank, proportional to its share of total capacity.
-        var ecIdx = inventory.IndexOf(ResourceDefinition.ElectricCharge.Name);
-        if (ecIdx < 0)
+        if (entry.Inventory is not ResourceInventory inv)
             return inventory;
 
-        // Find the PoolOnly EC tanks so we can update them.
-        var poolOnlyIndices = new List<int>();
-        for (var i = 0; i < inventory.Tanks.Count; i++)
+        // Rebuild the snapshot when missing or when the structure changed (staging, decouple, dock, EVA).
+        if (_ecSnapshot is null || EcStructureChanged(entry, inv))
+            RebuildEcSnapshot();
+        if (_ecSnapshot is null)
+            return inventory;
+
+        // Sun direction in body frame.
+        Vec3 sunDir;
+        Vec3 vesselPosition;
+        int sunBodyId;
+        if (_flight?.ActivePhysics is { } phys)
         {
-            var t = inventory.Tanks[i];
-            if (string.Equals(t.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal)
-                && t.EcFlowMode == EcFlowMode.PoolOnly)
-                poolOnlyIndices.Add(i);
+            // PhysicsState.Position is relative to the dominant body; shadow, sun distance and sun
+            // direction compare against world body positions, so convert (plan 076 review: in the
+            // body frame the distance scale read ~5e8 and shadow was never found at physics speed).
+            vesselPosition = World.BodyPositions.TryGetValue(phys.DominantBodyId, out var dominantPos)
+                ? dominantPos + phys.Position
+                : phys.Position;
+            sunBodyId = FindSunBodyId();
+            sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
+                World, vesselPosition,
+                _attitude is { } a ? a.Orientation : Quat.Identity,
+                sunBodyId);
+        }
+        else
+        {
+            vesselPosition = Vec3.Zero;
+            sunBodyId = FindSunBodyId();
+            sunDir = Vec3.UnitZ;
         }
 
-        if (poolOnlyIndices.Count == 0)
+        // Step panel tracking.
+        var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
+
+        // Step the pool.
+        var result = ElectricalSystem.StepPool(
+            _ecSnapshot, inv, sunDir, tracking, deltaTime,
+            World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
+            engineThrustFractions: EngineThrustFractions(entry));
+
+        _panelTracking = tracking;
+        LastEcSunDirectionBody = sunDir;
+        LastEcInShadow = ElectricalSystem.IsInShadow(World, vesselPosition, sunBodyId);
+        RecordEcRates(result, deltaTime);
+        return result.Inventory;
+    }
+
+    /// <summary>
+    /// Find the sun body id (root body with no parent). Returns -1 when not found.
+    /// </summary>
+    private int FindSunBodyId()
+    {
+        foreach (var body in World.Bodies)
         {
-            // Fallback: write into the first EC tank regardless of flow mode.
-            var tank = inventory.Tanks[ecIdx];
-            var fraction = tank.MaxAmount > 0 ? tank.MaxAmount / _ecState.MaxEc : 0;
-            var newAmount = _ecState.Ec * fraction;
-            var updatedTank = tank.WithAmount(newAmount);
-            var updateTanks = new List<ResourceTank>(inventory.Tanks);
-            updateTanks[ecIdx] = updatedTank;
-            return inventory.WithTanks(updateTanks);
+            if (body.ParentId is null)
+                return body.Id;
+        }
+        return -1;
+    }
+
+    /// <summary>Step EC on rails (warp, coasting, landed hold) and write the result back (plan 076 Block D).</summary>
+    private void ApplyElectricalOnRails(double deltaTime)
+    {
+        if (UnlimitedPropellant)
+            return;
+        var railsInv = StepElectricalOnRails(deltaTime);
+        if (railsInv is not null)
+        {
+            World.ReplaceInventory(PrimaryVesselIndex, railsInv);
+            // Plan 076 Block E: track when the primary's EC was last advanced.
+            World.SetLastEcAdvanceUt(PrimaryVesselIndex, World.UniversalTime);
+        }
+    }
+
+    /// <summary>
+    /// Step EC during rails/warp when no active physics is available.
+    /// Uses the vessel's orbital position for sun direction computation.
+    /// Plan 076 Block D.
+    /// </summary>
+    private ResourceInventory? StepElectricalOnRails(double deltaTime)
+    {
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
+            return null;
+        if (entry.Inventory is not ResourceInventory inv)
+            return null;
+        if (_ecSnapshot is null || EcStructureChanged(entry, inv))
+            RebuildEcSnapshot();
+        if (_ecSnapshot is null)
+            return null;
+
+        // Compute vessel position from orbital state.
+        var vessel = entry.Vessel;
+        var bodyId = vessel.DominantBodyId;
+        if (!World.BodyPositions.TryGetValue(bodyId, out var bodyPos))
+            return null;
+        var body = World.Bodies.First(b => b.Id == bodyId);
+        var rel = vessel.RelativeState(body.Mu);
+        var vesselPosition = bodyPos + rel.Position;
+
+        var sunBodyId = FindSunBodyId();
+        if (sunBodyId < 0)
+            return null;
+
+        // Sun direction in the body frame, using the held attitude on rails (fixed panels keep their
+        // angle; tracking panels turn toward the sun as in flight).
+        var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
+            World, vesselPosition, _attitude is { } att ? att.Orientation : Quat.Identity, sunBodyId);
+
+        // Step panel tracking (assume on target during warp).
+        var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
+
+        var result = ElectricalSystem.StepPool(
+            _ecSnapshot, inv, sunDir, tracking, deltaTime,
+            World, vesselPosition, sunBodyId, entry.DeployStates);
+
+        _panelTracking = tracking;
+        LastEcSunDirectionBody = sunDir;
+        LastEcInShadow = ElectricalSystem.IsInShadow(World, vesselPosition, sunBodyId);
+        RecordEcRates(result, deltaTime);
+        return result.Inventory;
+    }
+
+    /// <summary>The primary vessel's EC snapshot (harness readouts; null before the first build).</summary>
+    public EcPoolSnapshot? EcSnapshot => _ecSnapshot;
+
+    /// <summary>Per-panel tracking angles of the primary vessel (harness readouts).</summary>
+    public PanelTrackingState? EcPanelTracking => _panelTracking;
+
+    /// <summary>Unit sun direction in the vessel body frame at the last electrical step (plan 076).</summary>
+    public Vec3 LastEcSunDirectionBody { get; private set; }
+
+    /// <summary>True when the last electrical step found the sun blocked by a body (plan 076).</summary>
+    public bool LastEcInShadow { get; private set; }
+
+    private void RecordEcRates(EcStepResult result, double deltaTime)
+    {
+        IsEcDepleted = result.Depleted;
+        if (deltaTime <= 0)
+            return;
+        LastEcGenerationRate = result.TotalGeneration / deltaTime;
+        LastEcDrawRate = result.TotalDraw / deltaTime;
+    }
+
+    /// <summary>EC generation rate (EC/s) over the last electrical step, before clamping to the pool (plan 076).</summary>
+    public double LastEcGenerationRate { get; private set; }
+
+    /// <summary>EC draw rate (EC/s) over the last electrical step, before clamping to the pool (plan 076).</summary>
+    public double LastEcDrawRate { get; private set; }
+
+    /// <summary>
+    /// True when the EC pool was fully depleted at the last electrical step (plan 076 Block C).
+    /// When depleted, reaction wheels have no torque authority (draw goes to 0, proportional sharing
+    /// gives every consumer a 0 fraction).
+    /// </summary>
+    public bool IsEcDepleted { get; private set; }
+
+    // ── Plan 076 Block E: per-vessel EC catch-up ────────────────────────────
+
+    /// <summary>
+    /// Integrate EC for a vessel from <paramref name="fromUt"/> to <paramref name="toUt"/> using
+    /// sub-steps of at most <see cref="MaxEcCatchUpSubStepSeconds"/>. Uses the vessel's orbital
+    /// position at each sub-step for sun direction, and computes body positions at each sub-step
+    /// for accurate shadow and distance checks. Writes the resulting inventory back to the world.
+    /// Plan 076 Block E.
+    /// </summary>
+    private void CatchUpEcForVessel(int vesselIndex, double fromUt, double toUt)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return;
+        if (toUt <= fromUt)
+            return;
+
+        var entry = World.Vessels[vesselIndex];
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
+            return;
+        if (entry.Inventory is not ResourceInventory inventory)
+            return;
+
+        // Build an EC snapshot for this vessel using the session's part catalogues.
+        var snapshot = BuildEcSnapshotForVessel(entry);
+        if (snapshot is null)
+            return;
+
+        var sunBodyId = FindSunBodyId();
+        if (sunBodyId < 0)
+            return;
+
+        var body = World.Bodies.First(b => b.Id == entry.Vessel.DominantBodyId);
+        var mu = body.Mu;
+        var elements = entry.Vessel.Elements;
+        var attitude = entry.Attitude ?? Quat.Identity;
+        var tracking = PanelTrackingState.BuildInitial(snapshot, entry.AssemblyParts);
+        var currentInventory = inventory;
+
+        var remaining = toUt - fromUt;
+        var currentUt = fromUt;
+
+        while (remaining > 1e-9)
+        {
+            var subDt = System.Math.Min(remaining, MaxEcCatchUpSubStepSeconds);
+            var subUt = currentUt + subDt;
+
+            // Compute body positions at this sub-step UT for accurate shadow/distance.
+            var bodyPositions = BodyPropagator.ComputePositions(World.Bodies, subUt);
+
+            // Vessel position from orbital elements at sub-step UT.
+            var relState = TwoBody.StateFromElements(mu, elements, subUt);
+            var vesselPos = (bodyPositions.TryGetValue(entry.Vessel.DominantBodyId, out var bp) ? bp : Vec3.Zero) + relState.Position;
+
+            // Sun direction in body frame.
+            var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId);
+
+            // Shadow and distance from body positions at sub-step UT (override StepPool's world-based computation).
+            var shadow = ElectricalSystem.IsInShadowAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
+            var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
+
+            var result = ElectricalSystem.StepPool(
+                snapshot, currentInventory, sunDir, tracking, subDt,
+                World, vesselPos, sunBodyId, entry.DeployStates,
+                wheelDemandFraction: 0.0,
+                shadowFactorOverride: shadow ? 0.0 : 1.0,
+                distanceScaleOverride: distScale);
+
+            currentInventory = result.Inventory;
+            currentUt = subUt;
+            remaining -= subDt;
         }
 
-        // Distribute pooled EC across PoolOnly tanks proportionally to their max capacities.
-        double totalPoolMax = 0;
-        for (var i = 0; i < poolOnlyIndices.Count; i++)
-            totalPoolMax += inventory.Tanks[poolOnlyIndices[i]].MaxAmount;
+        // Write the resulting inventory back to the world.
+        World.ReplaceInventory(vesselIndex, currentInventory);
+        World.SetLastEcAdvanceUt(vesselIndex, toUt);
+    }
 
-        var newTanks = new List<ResourceTank>(inventory.Tanks);
-        foreach (var idx in poolOnlyIndices)
+    /// <summary>
+    /// Build an EC pool snapshot for a vessel (not necessarily the primary) using the session's
+    /// part catalogues. Returns null when the vessel has no EC-relevant parts. Plan 076 Block E.
+    /// </summary>
+    private EcPoolSnapshot? BuildEcSnapshotForVessel(Periapsis.Sim.World.WorldVessel entry)
+    {
+        if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
+            return null;
+        if (entry.Inventory is not ResourceInventory inv)
+            return null;
+
+        var emptySolar = EmptySolarPanelDict;
+        var emptyGen = EmptyGeneratorDict;
+        var emptyCmd = EmptyCommandModuleDict;
+        var emptyRw = EmptyReactionWheelEcDict;
+
+        return ElectricalSystem.BuildSnapshot(
+            entry.AssemblyParts,
+            inv,
+            _solarPanelsByPartName ?? emptySolar,
+            _generatorsByPartName ?? emptyGen,
+            _commandModulesByPartName ?? emptyCmd,
+            _reactionWheelEcByPartName ?? emptyRw,
+            _alternatorsByPartName,
+            _sasModulesByPartName,
+            _activeRadiatorsByPartName);
+    }
+
+    /// <summary>
+    /// Catch up all vessels' EC to the current world UT. Called before save and during periodic
+    /// warp ticks. Skips vessels whose last-advanced UT is already current. Plan 076 Block E.
+    /// </summary>
+    private void CatchUpAllVesselsEc(double currentUt)
+    {
+        if (UnlimitedPropellant)
+            return;
+        for (var i = 0; i < World.Vessels.Count; i++)
         {
-            var tank = newTanks[idx];
-            if (totalPoolMax > 0)
+            var entry = World.Vessels[i];
+            var lastUt = entry.LastEcAdvanceUt;
+            if (lastUt is null)
             {
-                var fraction = tank.MaxAmount / totalPoolMax;
-                var newAmount = totalPoolMax > 0 ? _ecState.Ec * fraction : 0;
-                newTanks[idx] = tank.WithAmount(newAmount);
+                // First time seeing this vessel — baseline at current UT (no catch-up).
+                World.SetLastEcAdvanceUt(i, currentUt);
+                continue;
             }
+            if (currentUt <= lastUt.Value)
+                continue;
+            CatchUpEcForVessel(i, lastUt.Value, currentUt);
         }
+    }
 
-        return inventory.WithTanks(newTanks);
+    /// <summary>
+    /// Initialise per-vessel EC tracking on the first Step after construction or load.
+    /// Sets the last-advanced UT for every vessel that doesn't already have one.
+    /// Plan 076 Block E.
+    /// </summary>
+    private void InitialiseEcCatchUp()
+    {
+        if (_ecCatchUpInitialised)
+            return;
+        _ecCatchUpInitialised = true;
+        var ut = World.UniversalTime;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (World.Vessels[i].LastEcAdvanceUt is null)
+                World.SetLastEcAdvanceUt(i, ut);
+        }
+        _lastUnfocusedEcCatchUpUt = ut;
+    }
+
+    /// <summary>
+    /// Called when the primary vessel changes (host switches focus to another vessel).
+    /// Catches up the new primary from its last-advanced UT to the current UT.
+    /// Plan 076 Block E.
+    /// </summary>
+    public void OnVesselSwitched()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var lastUt = entry.LastEcAdvanceUt;
+        var currentUt = World.UniversalTime;
+        if (lastUt is not null && currentUt > lastUt.Value)
+            CatchUpEcForVessel(PrimaryVesselIndex, lastUt.Value, currentUt);
+        else
+            World.SetLastEcAdvanceUt(PrimaryVesselIndex, currentUt);
     }
 
     private static bool CanFormRails(PhysicsState? phys)

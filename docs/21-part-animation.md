@@ -309,7 +309,19 @@ their deploy clips animate different transforms than the wheel modules reference
 
 1. **Which transform a deployable solar panel's sun tracking rotates.** No `pivotName` is set on 9 of 9, so the
    default name is not in the data. Candidates from `breakName` (`sunPivot`, `sunParent`) are suggestive only.
-   `[H]` → behavioural check.
+   **Answered 2026-10-07 (plan 076), `[P]`:** every one of the 9 deployable panels has a transform named
+   `sunPivot` (9 of 9; its depth in the hierarchy differs per part). Rotating it about its **local Y** turns the
+   panel about its arm/boom with the base fixed, on 9 of 9; local X tilts the panel across the arm and local Z
+   spins it in its own plane (both checked on `solarPanelOX10C`). Other candidates move the base or a single
+   leaf (`sunParent`, `rootHinge` about X, `Panel_*`). Evidence: `PeriapsisHarness.DumpPanelPivotCandidates` and
+   `SweepPanelPivot` contact sheets, judged by the owner. `[P]`, not `[C]`: the evidence is visual, not a
+   byte-level rule; `breakName` names `sunPivot` on only 1 of 9, so it is not the source of the name.
+   **Facing axis, 2026-10-07 (plan 076 review), `[P]`:** a panel faces its **part +Z**. On 6 of 6 fixed
+   (non-deployable) panels across two stock craft, part +Z pointed straight out from the surface the panel is
+   mounted on, while part +Y ran along it; generation computed with +Z follows the sun through a pad day/night
+   sweep (`PeriapsisHarness.EcSunSweep`, `DescribeEc`). The sim tracks about part +Y with the panel facing part +Z
+   at angle 0 (`ElectricalSystem.TrackingPanelAxisLocal` / `TrackingPanelFacingLocal`), assuming the `sunPivot`
+   frame is aligned with the part frame — `[H]` until the presenter renders the sim's angle and the two agree.
 2. **Curve words 1–2 (`8, 8`) and keyframe `tangentMode`.** They are constant or ignorable in the corpus, so not
    decodable from it.
 3. **Clip word 6 = `1`** — `[H]`; see §1.2.
