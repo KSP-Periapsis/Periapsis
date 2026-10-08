@@ -470,6 +470,21 @@ public sealed class CraftAssembly
         AssemblyToBodyBasis.Rotate(assemblyPos);
 
     /// <summary>
+    /// Map an assembly-frame offset to a vessel-body offset <b>as drawn</b>: <see cref="AssemblyToBodyPosition"/>
+    /// followed by negating X. The vessel root on screen is the body frame with X mirrored
+    /// (<c>docs/23</c> §1.2), so a part the player sees at root-local +x sits at body −x once the
+    /// attitude is applied. Use this only to place something in inertial space that must appear where
+    /// the parts were drawn (split pieces, broken-off parts, the CoM shift of a merged vessel).
+    /// Never use it for torque lever arms, CoM maths, docking alignment or collision spheres: those
+    /// stay inside the sim's own consistent model and keep <see cref="AssemblyToBodyPosition"/>.
+    /// </summary>
+    public static Vec3 AssemblyOffsetToDrawnBody(Vec3 assemblyOffset)
+    {
+        var body = AssemblyToBodyPosition(assemblyOffset);
+        return new Vec3(-body.X, body.Y, body.Z);
+    }
+
+    /// <summary>
     /// Map an assembly-frame orientation to vessel-body frame via conjugation
     /// (<c>q' = B * q * B.Inverse</c>), not composition. Identity in → identity out.
     /// </summary>

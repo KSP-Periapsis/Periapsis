@@ -1572,6 +1572,95 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Body-fixed distance (total, and radial component) from the last <see cref="MarkPosition"/>.</summary>
+        private static Dictionary<string, Vector3> _partMarks;
+        private static Dictionary<string, string> _partMarkNames;
+
+        /// <summary>
+        /// Plan 080: remember where every rendered part of every vessel is, relative to the launch site
+        /// (site-local metres, so a floating-origin shift between the two calls does not count as motion).
+        /// Pair with <see cref="PartJumpReport"/> after a split, at zero throttle, once a frame has rendered.
+        /// </summary>
+        public static string MarkPartPositions()
+        {
+            if (!TryPartPositions(out var positions, out var names, out var why))
+                return why;
+            _partMarks = positions;
+            _partMarkNames = names;
+            return "marked " + positions.Count + " parts";
+        }
+
+        /// <summary>
+        /// Plan 080: how far each part marked by <see cref="MarkPartPositions"/> has moved on screen, in metres,
+        /// split into radial (along the site's up) and horizontal. One line per vessel kind, worst part first,
+        /// then the maximum. A split at zero throttle should move nothing.
+        /// </summary>
+        public static string PartJumpReport(int maxLines = 12)
+        {
+            if (_partMarks == null)
+                return "no mark";
+            if (!TryPartPositions(out var positions, out _, out var why))
+                return why;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var site = GameObject.Find("KSC_Site").transform;
+            var bodies = host.GetComponent<BodyRenderer>();
+            if (bodies == null || !bodies.TryGetBodyTransform(host.Session.PadBodyId, out var body))
+                return "no body transform";
+            // Radial up from the body centre, never world Y (docs/23 §1.2a).
+            var up = (site.position - body.position).normalized;
+            var rows = new List<(double Total, string Line)>();
+            var max = 0.0;
+            var missing = 0;
+            foreach (var kv in _partMarks)
+            {
+                if (!positions.TryGetValue(kv.Key, out var now)) { missing++; continue; }
+                var d = site.TransformVector(now - kv.Value);
+                var radial = Vector3.Dot(d, up);
+                var horizontal = Vector3.ProjectOnPlane(d, up).magnitude;
+                max = System.Math.Max(max, d.magnitude);
+                rows.Add((d.magnitude, string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "  {0} [{1}]: moved {2:F3} m (radial {3:F3}, horizontal {4:F3}, d={5})",
+                    _partMarkNames[kv.Key], kv.Key, d.magnitude, radial, horizontal, d.ToString("F3"))));
+            }
+            rows.Sort((a, b) => b.Total.CompareTo(a.Total));
+            var sb = new StringBuilder();
+            for (var v = 0; v < host.Session.World.Vessels.Count; v++)
+                sb.AppendLine("vessel " + v + " " + host.Session.World.Vessels[v].Kind
+                    + " parts=" + (host.Session.World.Vessels[v].AssemblyParts?.Count ?? 0)
+                    + " residual=" + renderer.GetGroundResidualMetres(v).ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " m");
+            for (var i = 0; i < rows.Count && i < maxLines; i++)
+                sb.AppendLine(rows[i].Line);
+            sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "max jump {0:F3} m over {1} parts ({2} not found)", max, rows.Count, missing));
+            return sb.ToString();
+        }
+
+        private static bool TryPartPositions(out Dictionary<string, Vector3> positions, out Dictionary<string, string> names, out string why)
+        {
+            positions = new Dictionary<string, Vector3>();
+            names = new Dictionary<string, string>();
+            why = null;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null || host.LastFrame == null) { why = "no session"; return false; }
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var siteGo = GameObject.Find("KSC_Site");
+            if (renderer == null || siteGo == null) { why = "no renderer or KSC_Site"; return false; }
+            var site = siteGo.transform;
+            foreach (var vessel in host.LastFrame.Vessels)
+            {
+                var children = renderer.GetVesselChildren(vessel.Index);
+                if (children == null || vessel.Parts == null) continue;
+                for (var p = 0; p < vessel.Parts.Count && p < children.Count; p++)
+                {
+                    var id = vessel.Parts[p].PartInstanceId;
+                    if (string.IsNullOrEmpty(id) || children[p] == null) continue;
+                    // Site-local, so the report can turn the delta back into world units (metres near the craft).
+                    positions[id] = site.InverseTransformPoint(children[p].transform.position);
+                    names[id] = children[p].name;
+                }
+            }
+            return true;
+        }
+
         public static string DistanceFromMark()
         {
             if (_mark is not { } mark || !TryGround(out _, out var g))

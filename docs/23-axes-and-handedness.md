@@ -83,6 +83,12 @@ What we did about it, and what we did not:
   Vector3(x, y, z))`, a plain cast into the root. It does **not** go through the camera-local path
   (`SimDirToDisplay` then the parent transform). That path disagrees with the root's frame by the same
   mirror.
+- Plan 080: pieces the sim *places* from part geometry (`DecouplerSplit` positions and ejection direction,
+  `RemoveParts`, the dock-merge CoM shift, `ComputeSplitStates`) go through
+  `CraftAssembly.AssemblyOffsetToDrawnBody`, which negates X after the assembly-to-body change of basis, so a
+  split piece lands where it was drawn. Measured before the fix on stock three-clamp launch: fixtures jumped
+  4.07 m and 2.03 m horizontally (exactly -2x) at release. Torque, CoM, docking and collision keep the
+  unmirrored offset.
 - **Open [H]:** the underlying mismatch is still there. Physics, torque and anything else that mixes
   body-frame part geometry with inertial directions may be acting on the mirror image of the craft on
   screen. Symmetric craft cannot show it. A deliberately asymmetric craft (one heavy side tank, one side

@@ -14,27 +14,20 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Released launch clamps stand 5.4 m too high and mirrored across the craft — [verified 2026-10-08, plan 079 review]
+### Boosters dropped on the pad snap about 9 m down — [verified 2026-10-08, plan 080 review]
 
-When the clamp stage fires, each clamp becomes a `GroundFixture` vessel, but the fixture is drawn somewhere
-other than where the clamp stood. Measured on stock `Kerbal X`, released at zero throttle so the craft and the
-floating origin did not move. The clone's world position was compared just before and just after the split:
+Stock `Kerbal X` on the pad, clamps released, then the stage that drops the first booster pair: within a
+second both boosters moved 9.4 m down (radial) and 6.7-8.5 m outward on screen (`PartJumpReport`), every part of
+each by the same vector. The outward part matches the decoupler push. The drop is a snap: debris touchdown
+(`StepDebrisInBubble` → `LandDebris` → `HoldPieceOnSurface`) uses the terrain contact radius, not the pad deck,
+and a piece that starts within its clearance of that radius is placed on it at once. Probably as old as plan
+067; not A/B'd. Related: the rocket on its clamps hangs 7.1 m above where it rests on its engines, so after a
+zero-throttle release it falls 7.1 m (8.1 m/s, nothing broke).
 
-- **Vertical:** every fixture moves **+5.41 m** along radial up. Truss top 4.44 m above the pad attached,
-  9.85 m after.
-- **Horizontal:** the fixtures are **mirrored across the craft's X axis**. The shift is −4.07 m for the clamp
-  at body x = +2.03 and +2.03 m for the two at x = −1.02, i.e. exactly −2x. This is the root-frame X mirror of
-  `docs/23` §1.2.
+### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
 
-Rotation is unchanged. The cause is in the split/fixture placement or the fixture's render pose (sim
-`World.DecouplerSplit` → `MarkClampFixtures`, then `PartVesselRenderer` posing the new vessel root), not the
-model: the loader only changes geometry inside the clone.
-
-The fixture is also not unfolded. It is a fresh clone, and `LaunchClampPresenter.Apply` unfolds only while
-attached. That is deliberate until the placement is fixed: tried during the 079 review, the fixture's ground
-probe hit the departing craft, since it ignores only its own vessel's colliders. The probe must ignore every
-vessel once fixtures are unfolded. Harness: `DescribeClamps`; the release-at-zero-throttle comparison is in
-plan 079's Outcome.
+At clamp release (zero throttle) the parts of the rocket move up to 0.08 m: the pod one way, the booster
+engines the other, so a small attitude change, not a placement error. Not investigated.
 
 ### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
 
@@ -669,6 +662,14 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Released launch clamps stand 5.4 m too high and mirrored across the craft — [fixed 2026-10-08, plan 080]
+
+Two causes. The sim placed split pieces with an unmirrored body offset while the vessel root draws the body frame
+with X negated (`docs/23` §1.2), and the renderer re-measured the ground residual for every rebuilt vessel, so the
+rocket dropped 2.0 m and each clamp rose 3.8 m at release. Split placement now uses
+`CraftAssembly.AssemblyOffsetToDrawnBody`, the residual follows the parts, and a released clamp unfolds every
+frame against the ground with every vessel ignored by its probe. Max on-screen jump at release 6.77 m → 0.08 m.
 
 ### Launch clamp head and arm loaded on the wrong side of the hull — [fixed 2026-10-08, plan 079]
 

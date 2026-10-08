@@ -154,6 +154,21 @@ namespace Periapsis.UnityIntegration
             return null;
         }
 
+        /// <summary>
+        /// Harness accessor (plan 080): the part clones of a vessel, in the order of the vessel's render parts.
+        /// Null when the vessel has no children.
+        /// </summary>
+        public IReadOnlyList<GameObject> GetVesselChildren(int vesselIndex)
+        {
+            return _vesselChildren.TryGetValue(vesselIndex, out var children) ? children : null;
+        }
+
+        /// <summary>Harness accessor (plan 080): the Block 13 ground residual applied to a vessel's root, in metres.</summary>
+        public double GetGroundResidualMetres(int vesselIndex)
+        {
+            return _groundResidualsMetres.TryGetValue(vesselIndex, out var r) ? r : 0.0;
+        }
+
         // ------------------------------------------------------------------
         // Block 8: debug markers (centre of mass / centre of thrust)
         // ------------------------------------------------------------------
@@ -214,8 +229,23 @@ namespace Periapsis.UnityIntegration
         /// (the actual rotation pivot) stayed put, decoupling rotation from true CoM (Block 12's Bug
         /// A). Shifting root instead moves the whole rigid mesh — true CoM included — together as
         /// one unit, so "root = true CoM, rotation pivots there" still holds exactly.</para>
+        ///
+        /// <para><b>The residual follows the parts, not the vessel (plan 080).</b> It is a display-only
+        /// correction that makes the craft as spawned sit on the pad; re-measuring it whenever the part
+        /// layout changes made every split jump (the rocket dropped 2 m, a released clamp rose 5 m). A
+        /// rebuilt vessel therefore inherits the residual its parts were last drawn with
+        /// (<see cref="_partGroundResidualsMetres"/>); only a vessel none of whose parts were drawn
+        /// before is measured. Staging and docking do not move the drawn craft.</para>
         /// </summary>
         private readonly Dictionary<int, double> _groundResidualsMetres = new Dictionary<int, double>();
+
+        /// <summary>
+        /// Part instance id to the ground residual (metres) that part was last drawn with. See
+        /// <see cref="_groundResidualsMetres"/>. Pruned in <see cref="RemoveStaleVessels"/> for parts no
+        /// longer drawn by any vessel; lives and dies with this renderer (cleared on scene teardown).
+        /// </summary>
+        private readonly Dictionary<string, double> _partGroundResidualsMetres =
+            new Dictionary<string, double>(System.StringComparer.Ordinal);
 
         void Awake()
         {
@@ -343,7 +373,7 @@ namespace Periapsis.UnityIntegration
             }
 
             // Remove stale vessels
-            RemoveStaleVessels(seen);
+            RemoveStaleVessels(seen, frame);
         }
 
         // ------------------------------------------------------------------
@@ -701,10 +731,45 @@ namespace Periapsis.UnityIntegration
             // overhang (e.g. an engine bell extending below its part origin) no longer clips into
             // the pad. Zero (no residual, no root shift) when real mesh bounds happen to match
             // part origins exactly — the already-verified Block 12 baseline.
-            var realLowestZ = hasParts ? MeasureLowestRenderedZ(oldChildren, vessel.Parts) : null;
-            _groundResidualsMetres[i] = realLowestZ.HasValue
-                ? realLowestZ.Value - (-vessel.AftClearanceMetres)
-                : 0.0;
+            // Plan 080: inherit instead when any of this vessel's parts was already drawn (a split or
+            // merge of a vessel that was on screen). The root part (render part 0) comes first, so its
+            // residual wins; else the first part that has one.
+            double? inherited = null;
+            if (hasParts && vessel.Parts != null)
+            {
+                for (var p = 0; p < vessel.Parts.Count; p++)
+                {
+                    var pid = vessel.Parts[p].PartInstanceId;
+                    if (pid != null && _partGroundResidualsMetres.TryGetValue(pid, out var known))
+                    {
+                        inherited = known;
+                        break;
+                    }
+                }
+            }
+
+            double residual;
+            if (inherited.HasValue)
+            {
+                residual = inherited.Value;
+            }
+            else
+            {
+                var realLowestZ = hasParts ? MeasureLowestRenderedZ(oldChildren, vessel.Parts) : null;
+                residual = realLowestZ.HasValue
+                    ? realLowestZ.Value - (-vessel.AftClearanceMetres)
+                    : 0.0;
+            }
+            _groundResidualsMetres[i] = residual;
+            if (hasParts && vessel.Parts != null)
+            {
+                for (var p = 0; p < vessel.Parts.Count; p++)
+                {
+                    var pid = vessel.Parts[p].PartInstanceId;
+                    if (pid != null)
+                        _partGroundResidualsMetres[pid] = residual;
+                }
+            }
 
             // Block 8/10/12: the CoM marker sits at the root's own local origin — trivially the
             // true CoM, by construction of Block 1's rebase, now that nothing shifts the rendered
@@ -1527,7 +1592,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Destroy roots and children for vessel indices no longer present in the frame.
         /// </summary>
-        private void RemoveStaleVessels(HashSet<int> seen)
+        private void RemoveStaleVessels(HashSet<int> seen, RenderFrameSnapshot frame)
         {
             var stale = new List<int>();
             foreach (var kv in _vesselRoots)
@@ -1538,6 +1603,24 @@ namespace Periapsis.UnityIntegration
             foreach (var idx in stale)
             {
                 DestroyVesselRoot(idx);
+            }
+
+            // Plan 080: forget the per-part residual of parts no vessel in this frame draws any more.
+            if (stale.Count > 0 && _partGroundResidualsMetres.Count > 0)
+            {
+                var alive = new HashSet<string>(System.StringComparer.Ordinal);
+                for (var v = 0; v < frame.Vessels.Count; v++)
+                {
+                    var vesselParts = frame.Vessels[v].Parts;
+                    if (vesselParts == null) continue;
+                    for (var p = 0; p < vesselParts.Count; p++)
+                        if (vesselParts[p].PartInstanceId != null) alive.Add(vesselParts[p].PartInstanceId);
+                }
+                var gone = new List<string>();
+                foreach (var key in _partGroundResidualsMetres.Keys)
+                    if (!alive.Contains(key)) gone.Add(key);
+                for (var g = 0; g < gone.Count; g++)
+                    _partGroundResidualsMetres.Remove(gone[g]);
             }
         }
 

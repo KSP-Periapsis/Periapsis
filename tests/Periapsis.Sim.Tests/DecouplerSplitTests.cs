@@ -315,4 +315,91 @@ public class DecouplerSplitTests
         // 980.665 NÂ·s on 2000 kg (half of 4 t by part mass) = 0.49 m/s.
         Assert.True(System.Math.Abs(dvStage.Magnitude - 980.665 / 2000) < 1e-6, $"|dv| {dvStage.Magnitude}");
     }
+
+    // Plan 080: split pieces are placed where the parts were drawn. The vessel root on screen is the body
+    // frame with X negated (docs/23 §1.2), so a piece at assembly +x lands at inertial body -x.
+    [Fact]
+    public void DecouplerSplit_places_the_piece_on_the_drawn_side_x_mirrored()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("core_1", "core", new Pose(Vec3.Zero, Quat.Identity), 3.0),
+            new CraftAssemblyPart("dec_2", "radialDecoupler", new Pose(new Vec3(0.6, 0, 0), Quat.Identity), 0.5, ParentInstanceId: "core_1"),
+            new CraftAssemblyPart("boost_3", "booster", new Pose(new Vec3(1.3, 0, 0), Quat.Identity), 1.5, ParentInstanceId: "dec_2"),
+        };
+        world.AddVessel(MakeRails(), new Periapsis.Sim.Resources.ResourceInventory(5000),
+            parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+
+        world.DecouplerSplit(0, new HashSet<string> { "dec_2" });
+
+        var delta = world.Vessels[1].Vessel.RelativeState(1e14).Position
+                  - world.Vessels[0].Vessel.RelativeState(1e14).Position;
+        // Debris CoM (decoupler + booster, mass-weighted) sits 1.125 m from the core at assembly +x.
+        Assert.True(System.Math.Abs(delta.X + 1.125) < 1e-3, $"expected x = -1.125, got {delta}");
+        Assert.True(System.Math.Abs(delta.Y) < 1e-3 && System.Math.Abs(delta.Z) < 1e-3, $"only X flips, got {delta}");
+    }
+
+    [Fact]
+    public void DecouplerSplit_ejection_pushes_along_the_drawn_offset()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("core_1", "core", new Pose(Vec3.Zero, Quat.Identity), 3.0),
+            new CraftAssemblyPart("dec_2", "radialDecoupler", new Pose(new Vec3(0.6, 0, 0), Quat.Identity), 0.5, ParentInstanceId: "core_1"),
+            new CraftAssemblyPart("boost_3", "booster", new Pose(new Vec3(1.3, 0, 0), Quat.Identity), 1.5, ParentInstanceId: "dec_2"),
+        };
+        world.AddVessel(MakeRails(), new Periapsis.Sim.Resources.ResourceInventory(5000),
+            parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        var v0 = world.Vessels[0].Vessel.RelativeState(1e14).Velocity;
+
+        world.DecouplerSplit(0, new HashSet<string> { "dec_2" },
+            ejectionImpulseByDecouplerId: new Dictionary<string, double> { ["dec_2"] = 1000 });
+
+        var dvBoost = world.Vessels[1].Vessel.RelativeState(1e14).Velocity - v0;
+        Assert.True(dvBoost.X < -0.4, $"booster must be pushed to drawn -x (away from the core), got {dvBoost}");
+    }
+
+    [Fact]
+    public void RemoveParts_places_the_broken_off_piece_on_the_drawn_side()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("root_1", "core", new Pose(Vec3.Zero, Quat.Identity), 3.0),
+            new CraftAssemblyPart("mid_2", "strut", new Pose(new Vec3(1, 0, 0), Quat.Identity), 0.5, ParentInstanceId: "root_1"),
+            new CraftAssemblyPart("tip_3", "tip", new Pose(new Vec3(2, 0, 0), Quat.Identity), 1.0, ParentInstanceId: "mid_2"),
+        };
+        world.AddVessel(MakeRails(), new Periapsis.Sim.Resources.ResourceInventory(4500),
+            parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        var dry = new Dictionary<string, double>(StringComparer.Ordinal) { ["root_1"] = 3000, ["mid_2"] = 500, ["tip_3"] = 1000 };
+
+        var debris = world.RemoveParts(0, new HashSet<string> { "mid_2" }, dry);
+
+        Assert.Equal(1, debris);
+        var delta = world.Vessels[1].Vessel.RelativeState(1e14).Position
+                  - world.Vessels[0].Vessel.RelativeState(1e14).Position;
+        Assert.True(System.Math.Abs(delta.X + 2.0) < 1e-3, $"expected x = -2, got {delta}");
+    }
+
+    [Fact]
+    public void TailSplit_places_both_halves_on_their_drawn_sides()
+    {
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("a_1", "core", new Pose(Vec3.Zero, Quat.Identity), 1.0),
+            new CraftAssemblyPart("b_2", "tail", new Pose(new Vec3(2, 0, 0), Quat.Identity), 1.0, ParentInstanceId: "a_1"),
+        };
+        world.AddVessel(MakeRails(), new Periapsis.Sim.Resources.ResourceInventory(2000),
+            parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+
+        var result = world.TailSplit(0, 1, 0.0);
+
+        Assert.True(result.Success);
+        var delta = world.Vessels[result.NewVesselIndex].Vessel.RelativeState(1e14).Position
+                  - world.Vessels[0].Vessel.RelativeState(1e14).Position;
+        Assert.True(System.Math.Abs(delta.X + 2.0) < 1e-3, $"expected x = -2, got {delta}");
+    }
 }

@@ -138,11 +138,13 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public void Apply(Transform bodyTransform, bool isFixture, float deltaSeconds)
         {
-            // Every frame while attached, not once: the first frames can come before the vessel root has its
-            // final pose, and a pose set in world space then turns with the root (the tower stood upside down
-            // above the craft, 2026-10-08). A released fixture is not unfolded: it is a fresh clone on its own
-            // vessel, and that vessel is not yet placed where the clamp stood (known-bugs, plan 079 review).
-            if (!_released && !isFixture && bodyTransform != null)
+            // Every frame, not once: the first frames can come before the vessel root has its final pose, and a
+            // pose set in world space then turns with the root (the tower stood upside down above the craft,
+            // 2026-10-08). That holds for a released fixture too: it is a fresh clone on its own vessel, and an
+            // unfold on its first frame stood the tower 11 m tall from an unposed root (plan 080 review). Plan 080
+            // places the fixture where the clamp stood, and the ground probe ignores every vessel, so the
+            // departing craft is never "the ground".
+            if (bodyTransform != null)
                 Unfold(bodyTransform);
 
             if (isFixture && !_released)
@@ -157,6 +159,9 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        /// <summary>Set once the "no ground" warning has been logged, so a per-frame unfold logs it once.</summary>
+        private bool _noGroundLogged;
+
         private void Unfold(Transform bodyTransform)
         {
             var up = RadialUp(bodyTransform);
@@ -167,7 +172,9 @@ namespace Periapsis.UnityIntegration
             var head = _truss.position;
             if (!TryFindGround(head, up, out var ground))
             {
-                Debug.LogWarning($"[LaunchClamp] '{name}': no ground under head {head}");
+                if (!_noGroundLogged)
+                    Debug.LogWarning($"[LaunchClamp] '{name}': no ground under head {head}");
+                _noGroundLogged = true;
                 return;
             }
 
@@ -220,8 +227,9 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// First hit on the way down from H along radial down, ignoring this vessel's own colliders (the clamp's
-        /// pick boxes and every part of the craft it stands on).
+        /// First hit on the way down from H along radial down, ignoring the colliders of every vessel root
+        /// (<c>Vessel_N</c> siblings under the renderer, plan 080): the clamp's own pick boxes, the craft it
+        /// stood on and any craft that is departing or still overlapping. Terrain and facilities still hit.
         /// </summary>
         private bool TryFindGround(Vector3 head, Vector3 up, out Vector3 ground)
         {
@@ -230,9 +238,10 @@ namespace Periapsis.UnityIntegration
             var hits = Physics.RaycastAll(origin, -up, GroundProbeStartMetres + GroundProbeLengthMetres);
             System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             var vesselRoot = transform.parent != null ? transform.parent : transform;
+            var container = vesselRoot.parent;
             foreach (var hit in hits)
             {
-                if (IsUnder(hit.collider.transform, vesselRoot))
+                if (IsUnder(hit.collider.transform, vesselRoot) || IsUnderAnyVesselRoot(hit.collider.transform, container))
                     continue;
                 ground = hit.point;
                 return true;
@@ -254,6 +263,18 @@ namespace Periapsis.UnityIntegration
                 t.localRotation = new Quaternion((float)pose.Rotation.X, (float)pose.Rotation.Y, (float)pose.Rotation.Z, (float)pose.Rotation.W);
                 t.localScale = new Vector3((float)pose.Scale.X, (float)pose.Scale.Y, (float)pose.Scale.Z);
             }
+        }
+
+        /// <summary>True when <paramref name="t"/> is under a direct child of <paramref name="container"/> named <c>Vessel_N</c>.</summary>
+        private static bool IsUnderAnyVesselRoot(Transform t, Transform container)
+        {
+            if (t == null || container == null) return false;
+            for (var p = t; p != null; p = p.parent)
+            {
+                if (p.parent == container && p.name.StartsWith("Vessel_", System.StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
         }
 
         private static bool IsUnder(Transform t, Transform ancestor)
