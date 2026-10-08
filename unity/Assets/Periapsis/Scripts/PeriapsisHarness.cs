@@ -2064,6 +2064,123 @@ namespace Periapsis.UnityIntegration
         /// <summary>Press the stage key once, on the next frame of the live loop.</summary>
         public static void PressStage() => _stagePending = true;
 
+        /// <summary>The thruster groups the physics flies, with their feed tanks (diagnostic).</summary>
+        public static string DescribeEngineFeed()
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            return "unlimited=" + host.Session.UnlimitedPropellant + " rcs=" + host.Session.RcsEnabled + " | " + host.Session.DescribeEngineFeed();
+        }
+
+        /// <summary>Switch RCS on or off and report the thrusters, how many fired last step, and monopropellant.</summary>
+        public static string Rcs(bool? on = null)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            if (on.HasValue) s.RcsEnabled = on.Value;
+            int Firing(double[] a) { var n = 0; if (a != null) foreach (var v in a) if (v > 1e-6) n++; return n; }
+            double mono = 0;
+            if (s.PrimaryInventory != null)
+                foreach (var t in s.PrimaryInventory.Tanks)
+                    if (t.Definition.Name == "MonoPropellant") mono += t.Amount;
+            return "rcs=" + s.RcsEnabled + " thrusters=" + (s.LastRcsThrusters?.Count ?? 0)
+                + " firingTorque=" + Firing(s.LastRcsTorqueFiringThrusters)
+                + " firingTranslate=" + Firing(s.LastRcsTranslationFiringThrusters)
+                + " mono=" + mono.ToString("F3");
+        }
+
+        /// <summary>
+        /// Hold a spring slider in the docked tool (by GameObject name, e.g. "Slider_prograde") at a
+        /// deflection in -1..1 for some real seconds, as a held drag would.
+        /// </summary>
+        public static string HoldDockedSlider(string sliderName, float deflection, float seconds)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            var panel = rail != null ? rail.DockedPanelRoot : null;
+            if (panel == null || !panel.gameObject.activeInHierarchy) return "nothing docked";
+            foreach (var sp in panel.GetComponentsInChildren<UiSpringSlider>())
+            {
+                if (sp.name != sliderName) continue;
+                sp.HoldFor(deflection, seconds);
+                return "holding " + sliderName + " at " + deflection + " (rate " + sp.RateFor(deflection).ToString("F3") + "/s)";
+            }
+            return "no slider " + sliderName;
+        }
+
+        /// <summary>
+        /// Every game with its save-point and craft counts. With <paramref name="deleteEmpty"/>, deletes the
+        /// "Sandbox" games that hold no save points and no craft (the ones Editor Play and harness launches
+        /// used to leave behind), except the active one.
+        /// </summary>
+        public static string ListGames(bool deleteEmpty = false)
+        {
+            var folder = GameSaveService.GetGameFolder();
+            var sb = new StringBuilder();
+            int deleted = 0;
+            foreach (var g in folder.EnumerateGames())
+            {
+                var saves = folder.ListSavePoints(g.Slug).Count;
+                var craft = folder.ListCraft(g.Slug, "VAB").Count + folder.ListCraft(g.Slug, "SPH").Count;
+                var empty = saves == 0 && craft == 0
+                    && string.Equals(g.Info.Name, GameSaveService.SandboxName, System.StringComparison.OrdinalIgnoreCase)
+                    && g.Slug != WorldState.ActiveGameSlug;
+                if (deleteEmpty && empty)
+                {
+                    folder.DeleteGame(g.Slug);
+                    deleted++;
+                    continue;
+                }
+                sb.AppendLine($"{g.Slug}  name='{g.Info.Name}' saves={saves} craft={craft}{(empty ? "  (empty sandbox)" : "")}");
+            }
+            if (deleteEmpty) sb.AppendLine("deleted " + deleted + " empty sandbox game(s)");
+            return sb.ToString();
+        }
+
+        /// <summary>Delete every game named "Sandbox" except <paramref name="keepSlug"/>. Other games are never touched.</summary>
+        public static string DeleteSandboxesExcept(string keepSlug)
+        {
+            var folder = GameSaveService.GetGameFolder();
+            if (folder.TryGetGame(keepSlug) == null) return "keep game '" + keepSlug + "' not found; nothing deleted";
+            int n = 0;
+            foreach (var g in folder.EnumerateGames())
+            {
+                if (g.Slug == keepSlug) continue;
+                if (!string.Equals(g.Info.Name, GameSaveService.SandboxName, System.StringComparison.OrdinalIgnoreCase)) continue;
+                folder.DeleteGame(g.Slug);
+                n++;
+            }
+            return "deleted " + n + " sandbox game(s), kept " + keepSlug;
+        }
+
+        /// <summary>Turn the session's unlimited-propellant developer toggle on or off.</summary>
+        public static string SetUnlimitedPropellant(bool on)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            host.Session.UnlimitedPropellant = on;
+            return "unlimited propellant " + (on ? "on" : "off");
+        }
+
+        private static double _throttleOverride = double.NaN;
+
+        /// <summary>
+        /// Hold the throttle at <paramref name="throttle"/> (0–1) in the live loop; a negative value
+        /// hands it back to the keyboard.
+        /// </summary>
+        public static string HoldThrottle(double throttle)
+        {
+            _throttleOverride = throttle < 0 ? double.NaN : System.Math.Min(1.0, throttle);
+            return double.IsNaN(_throttleOverride) ? "throttle released" : "throttle held at " + _throttleOverride;
+        }
+
+        /// <summary>Called by the host after it reads the throttle from the keyboard.</summary>
+        internal static void ApplyThrottleOverride(ref double throttle)
+        {
+            if (!double.IsNaN(_throttleOverride)) throttle = _throttleOverride;
+        }
+
         /// <summary>Called by the host while it builds FlightControls from the keyboard.</summary>
         internal static void ApplyInputOverrides(ref double pitch, ref bool stageRequested)
         {
@@ -2821,6 +2938,247 @@ namespace Periapsis.UnityIntegration
             go.hideFlags = HideFlags.HideAndDontSave;
             go.AddComponent<HarnessKeyTap>().Key = UnityEngine.InputSystem.Key.Escape;
             return "escape queued";
+        }
+
+        // ── Tool rail (plan 077) ──────────────────────────────────
+
+        /// <summary>
+        /// Describe the current state of the flight tool rail: buttons, lit state, badges,
+        /// docked tool, popped-out tools, and screen rectangles.
+        /// </summary>
+        public static string DescribeToolRail()
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            if (hud == null) return "no FlightHud";
+            var rail = hud.GetComponentInChildren<UiToolRail>(true);
+            if (rail == null) return "no UiToolRail on FlightHud";
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"Docked: {rail.DockedToolId ?? "(none)"}");
+            sb.AppendLine($"Rail rect: {rail.RailScreenRect}");
+            sb.AppendLine($"Docked rect: {rail.DockedScreenRect}");
+            var popped = rail.PoppedOutToolIds;
+            sb.AppendLine($"Popped out: {popped.Count} ({string.Join(", ", popped)})");
+            foreach (var line in rail.DescribeButtons())
+                sb.AppendLine("  " + line);
+            // The same raycast UiInput.PointerOverUi does, at the centre of each surface.
+            var docked = rail.DockedScreenRect;
+            sb.AppendLine($"Blocks world: rail={RaycastsUi(rail.RailScreenRect.center)} docked={(docked.width > 0f ? RaycastsUi(docked.center).ToString() : "n/a")}");
+            return sb.ToString();
+        }
+
+        /// <summary>Click a rail button through the real pointer path (<see cref="ClickAt"/>).</summary>
+        public static string ClickToolButton(string toolId)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            if (rail == null) return "no UiToolRail";
+            var r = rail.ButtonScreenRect(toolId);
+            if (r.width <= 0f) return "no button " + toolId;
+            return UiClickAt(r.center.x, r.center.y);
+        }
+
+        /// <summary>Click the docked panel's pin (pop) or × (close) through the real pointer path.</summary>
+        public static string ClickDockedTitleButton(bool pin)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            if (rail == null) return "no UiToolRail";
+            var r = rail.DockedTitleButtonScreenRect(pin);
+            if (r.width <= 0f) return "no docked panel";
+            return UiClickAt(r.center.x, r.center.y);
+        }
+
+        /// <summary>
+        /// A left click at a screen point the way the event system would route it: UI under the
+        /// point gets the click (pointer click on the topmost raycast hit); only when nothing
+        /// UI is there does it fall through to the world (<see cref="ClickAt"/>).
+        /// </summary>
+        public static string UiClickAt(float screenX, float screenY)
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null) return "no EventSystem";
+            var data = new UnityEngine.EventSystems.PointerEventData(es) { position = new Vector2(screenX, screenY) };
+            var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+            es.RaycastAll(data, hits);
+            if (hits.Count == 0) return "world: " + ClickAt(screenX, screenY, false);
+            var target = UnityEngine.EventSystems.ExecuteEvents.GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(hits[0].gameObject);
+            if (target == null) return "ui (no handler): " + hits[0].gameObject.name;
+            data.pointerPressRaycast = hits[0];
+            data.pointerCurrentRaycast = hits[0];
+            UnityEngine.EventSystems.ExecuteEvents.Execute(target, data, UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler);
+            return "ui: " + target.name;
+        }
+
+        /// <summary>Click a popped-out tool window's × through the real pointer path.</summary>
+        public static string ClickToolWindowClose(string toolId)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            var win = rail != null ? rail.PoppedOutWindow(toolId) : null;
+            if (win == null) return "no window for " + toolId;
+            foreach (var b in win.Root.GetComponentsInChildren<Button>())
+            {
+                if (b.name != "Close") continue;
+                var c = new Vector3[4];
+                ((RectTransform)b.transform).GetWorldCorners(c);
+                return UiClickAt((c[0].x + c[2].x) * 0.5f, (c[0].y + c[2].y) * 0.5f);
+            }
+            return "no close button";
+        }
+
+        private static bool RaycastsUi(Vector2 screen)
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null) return false;
+            var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+            es.RaycastAll(new UnityEngine.EventSystems.PointerEventData(es) { position = screen }, hits);
+            return hits.Count > 0;
+        }
+
+        /// <summary>Plan 077: every text in the docked tool panel, in order, one per line.</summary>
+        public static string DescribeDockedTool()
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            if (rail == null) return "no UiToolRail";
+            var panel = rail.DockedPanelRoot;
+            if (panel == null || !panel.gameObject.activeInHierarchy) return "nothing docked";
+            var sb = new StringBuilder();
+            sb.AppendLine("docked " + rail.DockedToolId);
+            foreach (var t in panel.GetComponentsInChildren<TextMeshProUGUI>())
+                if (!string.IsNullOrEmpty(t.text)) sb.AppendLine("  [" + t.transform.parent.name + "/" + t.name + "] " + t.text.Replace('\n', ' '));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 077: click the <paramref name="index"/>-th button named <paramref name="buttonName"/>
+        /// inside the docked tool panel (real pointer path).
+        /// </summary>
+        public static string ClickDockedButton(string buttonName, int index = 0)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            var rail = hud != null ? hud.GetComponentInChildren<UiToolRail>(true) : null;
+            var panel = rail != null ? rail.DockedPanelRoot : null;
+            if (panel == null || !panel.gameObject.activeInHierarchy) return "nothing docked";
+            var n = 0;
+            foreach (var b in panel.GetComponentsInChildren<Button>())
+            {
+                if (b.name != buttonName || n++ != index) continue;
+                var c = new Vector3[4];
+                ((RectTransform)b.transform).GetWorldCorners(c);
+                return UiClickAt((c[0].x + c[2].x) * 0.5f, (c[0].y + c[2].y) * 0.5f);
+            }
+            return "no button " + buttonName + "[" + index + "]";
+        }
+
+        /// <summary>Plan 077: the session's resource summary, for comparison with DescribeEc and the inventory.</summary>
+        public static string DescribeResourceSummary()
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session.BuildResourceSummary();
+            var sb = new StringBuilder();
+            sb.AppendLine($"thisStage={s.ThisStage} badge={s.BadgeLevel} ecNet={s.EcNetRate:F3} steady={s.EcSteady} toEmpty={s.EcTimeToEmpty?.ToString("F0") ?? "-"} toFull={s.EcTimeToFull?.ToString("F0") ?? "-"}");
+            foreach (var r in s.Rows)
+                sb.AppendLine($"  {r.Name}: whole {r.WholeAmount:F2}/{r.WholeCapacity:F2} ({r.WholeLevel}) {r.WholeMassKg:F1} kg; stage {r.StageAmount:F2}/{r.StageCapacity:F2} ({r.StageLevel})");
+            var dep = host.Session.PlannedTransferDepartureUt;
+            sb.AppendLine($"transferDeparture={(dep.HasValue ? (dep.Value - host.Session.UniversalTime).ToString("F0") + " s" : "-")} nodes={host.Session.ManoeuvrePlan.Count} selected={host.Session.ManoeuvrePlan.SelectedIndex}");
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 077: add a manoeuvre node a quarter period ahead with this prograde dv.</summary>
+        public static string AddManoeuvreNode(double prograde)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            return host.Session.TryAddManoeuvreNode(prograde, 0, 0, out var reason)
+                ? "added, nodes=" + host.Session.ManoeuvrePlan.Count
+                : "failed: " + reason;
+        }
+
+        /// <summary>
+        /// Plan 077: plan a transfer straight through the session (the baseline the Transfer tool's
+        /// result must match), then remove the node it added so the plan is unchanged.
+        /// </summary>
+        public static string PlanTransferDirect(int targetBodyId)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            if (!host.Session.TryPlanHohmannTo(targetBodyId, out var reason, out var wait, out var dv))
+                return "failed: " + reason;
+            host.Session.RemoveSelectedManoeuvre();
+            return $"wait={wait:F1} s dv={dv:F1} m/s";
+        }
+
+        /// <summary>Plan 077: eligible transfer targets (id list) for the primary vessel.</summary>
+        public static string ListTransferTargets()
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var sb = new StringBuilder();
+            foreach (var b in host.Session.GetEligibleHohmannTargets()) sb.Append(b.Id).Append(' ');
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 077: the open flight tool remembered in the settings file. A non-null
+        /// <paramref name="set"/> writes it first ("" clears it).
+        /// </summary>
+        public static string SavedFlightTool(string set = null)
+        {
+            if (set != null)
+            {
+                var file = Periapsis.Data.Settings.GameSettingsStore.Load();
+                var ui = string.IsNullOrEmpty(set) ? null : new Periapsis.Data.Settings.UiSettings { OpenFlightToolId = set };
+                Periapsis.Data.Settings.GameSettingsStore.Save(file.WithUi(ui));
+            }
+            return Periapsis.Data.Settings.GameSettingsStore.Load().Ui?.OpenFlightToolId ?? "(none)";
+        }
+
+        /// <summary>Switch the camera into or out of map view.</summary>
+        public static string SetMapView(bool on)
+        {
+            var cam = Object.FindObjectOfType<SolarSystemCamera>();
+            if (cam == null) return "no SolarSystemCamera";
+            if (cam.IsMapView != on) cam.ToggleMapView();
+            return "map=" + cam.IsMapView;
+        }
+
+        /// <summary>Open a tool in the docked panel by id.</summary>
+        public static string OpenTool(string toolId)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            if (hud == null) return "no FlightHud";
+            var rail = hud.GetComponentInChildren<UiToolRail>(true);
+            if (rail == null) return "no UiToolRail";
+            rail.OpenDocked(toolId);
+            return $"opened {toolId}, docked={rail.DockedToolId ?? "(none)"}";
+        }
+
+        /// <summary>Close the docked tool.</summary>
+        public static string CloseTool(string toolId)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            if (hud == null) return "no FlightHud";
+            var rail = hud.GetComponentInChildren<UiToolRail>(true);
+            if (rail == null) return "no UiToolRail";
+            if (rail.DockedToolId == toolId)
+                rail.CloseDocked();
+            return $"closed {toolId}, docked={rail.DockedToolId ?? "(none)"}";
+        }
+
+        /// <summary>Pop the docked tool out into a floating window.</summary>
+        public static string PopOutTool(string toolId)
+        {
+            var hud = Object.FindObjectOfType<FlightHud>();
+            if (hud == null) return "no FlightHud";
+            var rail = hud.GetComponentInChildren<UiToolRail>(true);
+            if (rail == null) return "no UiToolRail";
+            if (rail.DockedToolId == toolId)
+                rail.PopOutDocked();
+            var popped = rail.PoppedOutToolIds;
+            return $"popped {toolId}, popped={string.Join(",", popped)}";
         }
 
         /// <summary>

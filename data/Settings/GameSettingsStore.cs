@@ -81,6 +81,7 @@ public static class GameSettingsStore
                     : GameSettingsFile.CurrentSchemaVersion,
                 Graphics = ToModel(dto.Graphics),
                 Controls = ToModel(dto.Controls),
+                Ui = ToModel(dto.Ui),
             };
         }
         catch (JsonException)
@@ -123,6 +124,7 @@ public static class GameSettingsStore
                 : GameSettingsFile.CurrentSchemaVersion,
             Graphics = ToDto(settings.Graphics),
             Controls = ToDto(settings.Controls),
+            Ui = ToDto(settings.Ui),
         };
 
         var json = JsonConvert.SerializeObject(dto, JsonSettings);
@@ -215,6 +217,28 @@ public static class GameSettingsStore
         return new ControlsDto { Bindings = bindings };
     }
 
+    private static UiSettings? ToModel(UiDto? dto)
+    {
+        if (dto is null)
+            return null;
+
+        return new UiSettings
+        {
+            OpenFlightToolId = dto.OpenFlightToolId,
+        };
+    }
+
+    private static UiDto? ToDto(UiSettings? model)
+    {
+        if (model is null)
+            return null;
+
+        return new UiDto
+        {
+            OpenFlightToolId = model.OpenFlightToolId,
+        };
+    }
+
     private static void TryDelete(string path)
     {
         try
@@ -240,6 +264,7 @@ public static class GameSettingsStore
         public int SchemaVersion { get; set; } = GameSettingsFile.CurrentSchemaVersion;
         public GraphicsDto? Graphics { get; set; }
         public ControlsDto? Controls { get; set; }
+        public UiDto? Ui { get; set; }
     }
 
     private sealed class ControlsDto
@@ -255,5 +280,10 @@ public static class GameSettingsStore
         public int FullscreenMode { get; set; } = GraphicsSettings.DefaultFullscreenMode;
         public int QualityLevel { get; set; } = GraphicsSettings.DefaultQualityLevel;
         public int VSyncCount { get; set; } = GraphicsSettings.DefaultVSyncCount;
+    }
+
+    private sealed class UiDto
+    {
+        public string? OpenFlightToolId { get; set; }
     }
 }

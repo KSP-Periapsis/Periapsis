@@ -108,6 +108,12 @@ public sealed class EcPoolSnapshot
     /// </summary>
     public IReadOnlyList<EcVariableConsumer> VariableConsumers { get; }
 
+    /// <summary>
+    /// Rover wheel motors: EC at full drive command per motor, scaled each step by the drive command's
+    /// magnitude (plan 076, carried into 077). Idle motors draw nothing (<c>idleDrain = 0</c>, docs/22 §3.5).
+    /// </summary>
+    public IReadOnlyList<EcVariableConsumer> DriveMotors { get; private set; } = Array.Empty<EcVariableConsumer>();
+
     private EcPoolSnapshot(
         IReadOnlyList<EcStageBucket> drainOrderBuckets,
         IReadOnlyList<EcStageBucket> chargeOrderBuckets,
@@ -148,7 +154,8 @@ public sealed class EcPoolSnapshot
         IReadOnlyDictionary<string, ReactionWheelEcEntry> reactionWheelEcDataByPartName,
         IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
-        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null)
+        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
+        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null)
     {
         if (assemblyParts is null)
             throw new ArgumentNullException(nameof(assemblyParts));
@@ -270,6 +277,12 @@ public sealed class EcPoolSnapshot
                 ? ElectricalSystem.TrackingPanelFacingLocal
                 : ElectricalSystem.DefaultPanelFacingLocal;
             var rotation = part.LocalPose.Rotation;
+            // A tracking panel's axes are the model's (the sunPivot's, docs/21 §6.1). LocalPose is in the
+            // assembly frame, so the model frame in the body frame is basis * rotation — exactly what the
+            // renderer poses the model with (CraftAssembly.AssemblyToBodyPose then the basis). Fixed panels
+            // keep the older rotation-only frame their facing was measured in.
+            if (solar.IsTracking)
+                rotation = CraftAssembly.AssemblyToBodyBasis * rotation;
             var trackingAxisBody = solar.IsTracking
                 ? rotation.Rotate(ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;
@@ -308,6 +321,21 @@ public sealed class EcPoolSnapshot
             variableGenerators,
             variableConsumers);
         snapshot.Alternators = alternators;
+
+        // 6. Rover wheel motors (variable, by drive command).
+        if (wheelMotorEcDataByPartName is { Count: > 0 })
+        {
+            var motors = new List<EcVariableConsumer>();
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null || !wheelMotorEcDataByPartName.TryGetValue(part.PartName, out var wm))
+                    continue;
+                if (wm.EcRatePerSecond <= 0)
+                    continue;
+                motors.Add(new EcVariableConsumer(part.PartInstanceId, part.PartName, wm.EcRatePerSecond));
+            }
+            snapshot.DriveMotors = motors;
+        }
         return snapshot;
     }
 }

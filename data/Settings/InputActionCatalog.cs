@@ -8,7 +8,7 @@ namespace Periapsis.Data.Settings;
 /// The action ID is namespaced by context (<c>flight.</c>, <c>camera.</c>, <c>editor.</c>, …) and
 /// <see cref="Context"/> is derived from that prefix rather than stored separately, so the two cannot
 /// disagree. Namespacing is what makes the cross-context key sharing safe: <c>G</c> is both
-/// <c>debug.toggle_shrouds</c> and <c>eva.toggle_surface_mode</c>, and because those are different
+/// <c>debug.toggle_shrouds</c> and <c>flight.gear</c>, and because those are different
 /// actions they can be remapped independently instead of colliding in one global table.
 /// </para>
 /// <para>
@@ -90,7 +90,6 @@ public static class InputActionCatalog
     public const string ContextFlight = "flight";
     public const string ContextCamera = "camera";
     public const string ContextFreeCamera = "freecam";
-    public const string ContextEva = "eva";
     public const string ContextCrew = "crew";
     public const string ContextEditor = "editor";
     public const string ContextDebug = "debug";
@@ -108,7 +107,6 @@ public static class InputActionCatalog
         ContextFlight,
         ContextCamera,
         ContextFreeCamera,
-        ContextEva,
         ContextCrew,
         ContextEditor,
         ContextDebug,
@@ -228,18 +226,10 @@ public static class InputActionCatalog
         list.Add(Action("freecam.move_down", "Move down", "Q"));
         list.Add(Frozen("freecam.fast_move", "Fast move", "LeftShift", ReasonModifier));
 
-        // ---- EVA (Surface/SurfaceCharacter, Surface/SurfaceModeController) ----
-        list.Add(Action("eva.move_forward", "Move forward", "W"));
-        list.Add(Action("eva.move_back", "Move back", "S"));
-        list.Add(Action("eva.strafe_right", "Strafe right", "D"));
-        list.Add(Action("eva.strafe_left", "Strafe left", "A"));
-        list.Add(Action("eva.jump", "Jump", "Space"));
-        list.Add(Action("eva.toggle_surface_mode", "Toggle surface mode", "G"));
-
         // ---- Crew (plan 071c: DemoFreePlayHost) ----
         // Our own choices. B is the craft brake in flight; boarding only reads it while a person outside
-        // is controlled, when there is nothing to brake. G (the plan's pick for the flag) already toggles
-        // the surface mode above, so the flag is U.
+        // is controlled, when there is nothing to brake. G (the plan's pick for the flag) is flight.gear,
+        // so the flag is U.
         list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O"));
         list.Add(Action("crew.board", "Board nearest free seat", "B"));
         list.Add(Action("crew.plant_flag", "Plant flag", "U"));

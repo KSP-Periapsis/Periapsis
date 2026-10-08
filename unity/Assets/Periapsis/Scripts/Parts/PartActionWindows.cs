@@ -311,6 +311,9 @@ namespace Periapsis.UnityIntegration
             m.Crew.AddRange(info.CrewNames);
 
             if (session == null) return m;
+            var exposure = session.GetSolarPanelExposure(vi, pid);
+            if (exposure.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Sun", SunText(exposure.Value)));
             var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
             PartAction? deployAction = null;
             foreach (var action in session.GetAvailableActions(vi, pid))
@@ -351,7 +354,7 @@ namespace Periapsis.UnityIntegration
                 m.Deploy = new PartWindowDeploy
                 {
                     Extended = extended,
-                    Label = DeployLabel(state),
+                    Label = DeployLabel(state, deployAction?.Label),
                     Enabled = deployAction.HasValue && deployAction.Value.Enabled,
                     DisabledReason = deployAction.HasValue ? deployAction.Value.DisabledReason : null,
                     Toggle = () => { if (id != null) RunAction(vi, pid, id); },
@@ -369,6 +372,15 @@ namespace Periapsis.UnityIntegration
             _lastRefreshTime = 0; // show the result now
         }
 
+        private static string SunText(Periapsis.Sim.Presentation.SolarPanelExposure e)
+        {
+            if (e.Retracted) return "Sun: 0% (retracted)";
+            if (e.OccluderBodyId.HasValue)
+                return "Sun: eclipsed by " + Tools.TransferTool.GetBodyRoleName(e.OccluderBodyId.Value);
+            if (e.FacingAway) return "Sun: 0% (facing away)";
+            return "Sun: " + (e.Fraction * 100.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+        }
+
         private static string TempText(PartInfoSnapshot info) =>
             string.Format("Temp: {0:F0} K / {1:F0} K", info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0);
 
@@ -384,14 +396,25 @@ namespace Periapsis.UnityIntegration
             return _host.Session.DeployStateOf(_host.Session.World.Vessels[info.VesselIndex], info.PartInstanceId);
         }
 
-        private static string DeployLabel(Periapsis.Sim.Craft.DeployState? state)
+        /// <summary>
+        /// What a click will do (the sim's action label, e.g. "Retract panel"), with the movement in
+        /// brackets while the part is moving. With no action left (a panel that cannot retract, once
+        /// out) the state is shown instead.
+        /// </summary>
+        private static string DeployLabel(Periapsis.Sim.Craft.DeployState? state, string actionLabel)
         {
+            string moving = null;
+            if (state.HasValue)
+            {
+                var s = state.Value;
+                if (s.Phase == Periapsis.Sim.Craft.DeployPhase.Extending
+                    || s.Phase == Periapsis.Sim.Craft.DeployPhase.Retracting)
+                    moving = s.Phase.ToString().ToLowerInvariant() + " " + Mathf.RoundToInt((float)(s.Progress * 100)) + "%";
+            }
+            if (!string.IsNullOrEmpty(actionLabel))
+                return moving == null ? actionLabel : actionLabel + " (" + moving + ")";
             if (!state.HasValue) return "Unknown";
-            var s = state.Value;
-            if (s.Phase == Periapsis.Sim.Craft.DeployPhase.Extending
-                || s.Phase == Periapsis.Sim.Craft.DeployPhase.Retracting)
-                return s.Phase + " " + Mathf.RoundToInt((float)(s.Progress * 100)) + "%";
-            return s.Phase.ToString();
+            return moving ?? state.Value.Phase.ToString();
         }
 
         // -- Data refresh --

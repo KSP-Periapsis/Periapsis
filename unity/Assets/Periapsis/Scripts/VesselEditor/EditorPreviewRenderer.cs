@@ -269,21 +269,38 @@ namespace Periapsis.UnityIntegration
             if (go.GetComponent<BoxCollider>() != null)
                 return;
 
-            var renderers = go.GetComponentsInChildren<MeshRenderer>();
+            // Bounds in the part's OWN local space: each mesh's local bounds, corner by corner, through
+            // mesh-local -> world -> part-local. The earlier version took the world AABB and used its size
+            // as the local size, which swapped axes on any rotated part (a tank laid on its side got a box
+            // standing 0.35 m proud of its top, swallowing the clicks meant for a panel mounted there —
+            // owner, 2026-10-08).
+            var toLocal = go.transform.worldToLocalMatrix;
+            var filters = go.GetComponentsInChildren<MeshFilter>();
             Bounds bounds = default;
             var hasBounds = false;
-            for (var i = 0; i < renderers.Length; i++)
+            for (var i = 0; i < filters.Length; i++)
             {
-                var r = renderers[i];
-                if (r == null || r.gameObject.name.StartsWith("node_"))
+                var f = filters[i];
+                if (f == null || f.sharedMesh == null || f.gameObject.name.StartsWith("node_"))
                     continue;
-                if (!hasBounds)
+                var r = f.GetComponent<MeshRenderer>();
+                if (r == null)
+                    continue;
+                var mb = f.sharedMesh.bounds;
+                var m = toLocal * f.transform.localToWorldMatrix;
+                for (var c = 0; c < 8; c++)
                 {
-                    bounds = r.bounds;
-                    hasBounds = true;
+                    var corner = mb.center + Vector3.Scale(mb.extents, new Vector3(
+                        (c & 1) == 0 ? -1f : 1f, (c & 2) == 0 ? -1f : 1f, (c & 4) == 0 ? -1f : 1f));
+                    var local = m.MultiplyPoint3x4(corner);
+                    if (!hasBounds)
+                    {
+                        bounds = new Bounds(local, Vector3.zero);
+                        hasBounds = true;
+                    }
+                    else
+                        bounds.Encapsulate(local);
                 }
-                else
-                    bounds.Encapsulate(r.bounds);
             }
 
             if (!hasBounds)
@@ -292,14 +309,8 @@ namespace Periapsis.UnityIntegration
             var box = go.AddComponent<BoxCollider>();
             if (go.GetComponent<EditorPickBox>() == null)
                 go.AddComponent<EditorPickBox>();
-            // Transform bounds from world to local space. Use lossyScale to avoid rotation
-            // artefacts on the size (InverseTransformVector would rotate the extent vector).
-            var scale = go.transform.lossyScale;
-            box.center = go.transform.InverseTransformPoint(bounds.center);
-            box.size = new Vector3(
-                Mathf.Abs(bounds.size.x / Mathf.Max(scale.x, 1e-6f)),
-                Mathf.Abs(bounds.size.y / Mathf.Max(scale.y, 1e-6f)),
-                Mathf.Abs(bounds.size.z / Mathf.Max(scale.z, 1e-6f)));
+            box.center = bounds.center;
+            box.size = bounds.size;
         }
 
         /// <summary>

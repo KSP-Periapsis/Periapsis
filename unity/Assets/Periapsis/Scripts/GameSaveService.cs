@@ -57,9 +57,25 @@ namespace Periapsis.UnityIntegration
             var folder = GetGameFolder();
             if (!string.IsNullOrEmpty(slug) && folder.TryGetGame(slug) != null)
                 return slug;
-            slug = folder.CreateGame("Sandbox");
+            slug = FindOrCreateSandbox(folder);
             WorldState.ActiveGameSlug = slug;
             return slug;
+        }
+
+        /// <summary>Display name of the game used when the world is reached without the start menu.</summary>
+        public const string SandboxName = "Sandbox";
+
+        /// <summary>
+        /// The existing "Sandbox" game, or a new one when there is none. Reusing it keeps Editor Play
+        /// sessions and harness launches from leaving a new, usually empty, game behind each time
+        /// (owner, 2026-10-08).
+        /// </summary>
+        public static string FindOrCreateSandbox(GameFolder folder)
+        {
+            foreach (var g in folder.EnumerateGames())
+                if (string.Equals(g.Info.Name, SandboxName, System.StringComparison.OrdinalIgnoreCase))
+                    return g.Slug;
+            return folder.CreateGame(SandboxName);
         }
 
         /// <summary>

@@ -19,7 +19,7 @@ namespace Periapsis.UnityIntegration
     /// </para>
     /// <para>
     /// Action IDs are namespaced per context, so <c>G</c> can be both <c>debug.toggle_shrouds</c> and
-    /// <c>eva.toggle_surface_mode</c> without conflict. See plan 032d.
+    /// <c>flight.gear</c> without conflict (they run in different scenes). See plan 032d.
     /// </para>
     /// </remarks>
     public static class InputBindings
@@ -372,17 +372,6 @@ namespace Periapsis.UnityIntegration
 
             /// <summary>Frozen: a held modifier, and "either shift" has no single Key value.</summary>
             public static Key FastMove => GetKey("freecam.fast_move");
-        }
-
-        /// <summary>Surface/EVA movement (Surface/SurfaceCharacter, Surface/SurfaceModeController).</summary>
-        public static class Eva
-        {
-            public static Key MoveForward => GetKey("eva.move_forward");
-            public static Key MoveBack => GetKey("eva.move_back");
-            public static Key StrafeRight => GetKey("eva.strafe_right");
-            public static Key StrafeLeft => GetKey("eva.strafe_left");
-            public static Key Jump => GetKey("eva.jump");
-            public static Key ToggleSurfaceMode => GetKey("eva.toggle_surface_mode");
         }
 
         /// <summary>Vessel editor. Rotation here is edge-triggered, unlike the held flight axes.</summary>

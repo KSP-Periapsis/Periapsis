@@ -29,7 +29,7 @@ namespace Periapsis.UnityIntegration
     /// its consumer.
     ///
     /// <b>Fixed-local-origin, but a moving one — the one way this differs from
-    /// <see cref="SurfaceModeController.OriginBodyFixed"/>.</b> Surface mode fixes its origin once at
+    /// the removed debug surface mode (plan 007).</b> Surface mode fixes its origin once at
     /// spawn and holds it for a whole walking session, because <see cref="CharacterController"/> needs
     /// transform continuity. A driving rover covers real distance, so this patch recentres as the
     /// vessel approaches its edge — but the <em>GameObject's own transform never moves</em>: only the
@@ -226,7 +226,7 @@ namespace Periapsis.UnityIntegration
             _mesh.RecalculateBounds();
 
             // PhysX refuses (or clamps) collider bounds beyond +/-1e6 units — see
-            // SurfaceModeController.BuildGround's identical check. This patch sits at a few hundred
+            // the removed surface mode's identical check. This patch sits at a few hundred
             // units at most, nowhere near the bound, but the check is cheap and this mesh's scale
             // could change with the tuning fields above.
             if (patchHalfExtentMetres > 1e6f)
@@ -278,7 +278,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Sim (Z-up) -> Unity (Y-up), the same convention <see cref="SurfaceModeController.SimToUnity"/>
+        /// Sim (Z-up) -> Unity (Y-up), the same convention the removed surface mode used
         /// already defines — duplicated here rather than referenced because this component's local
         /// frame has its own origin (<see cref="OriginBodyFixed"/>) and is not Surface mode's, and a
         /// shared helper would invite conflating the two.

@@ -20,7 +20,8 @@ public class InputActionCatalogTests
         // debug.toggle_com_markers — net zero. 72 -> 76: plan 071c added the crew context
         // (crew.go_outside, crew.board, crew.plant_flag, crew.take_control).
         // 76 -> 77: plan 072c added flight.gear.
-        Assert.Equal(77, InputActionCatalog.All.Count);
+        // 77 -> 71: the debug surface mode (plan 007) was removed with its six eva.* actions.
+        Assert.Equal(71, InputActionCatalog.All.Count);
     }
 
     [Fact]
@@ -168,7 +169,7 @@ public class InputActionCatalogTests
     /// it is the guard on the decision, not a restatement of the data.
     /// </summary>
     [Theory]
-    [InlineData("G", "debug.toggle_shrouds", "eva.toggle_surface_mode", "flight.gear")]
+    [InlineData("G", "debug.toggle_shrouds", "flight.gear", null)]
     [InlineData("N", "flight.translate_forward_negative", "debug.load_random_part", null)]
     [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method", null)]
     [InlineData("X", "flight.throttle_cut", "editor.symmetry_cycle_count", null)]

@@ -308,7 +308,7 @@ namespace Periapsis.UnityIntegration
             scrollRect.content = contentRect;
             scrollRect.vertical = true;
             scrollRect.horizontal = false;
-            scrollRect.scrollSensitivity = 5f;
+            scrollRect.scrollSensitivity = UiTheme.ScrollStep;
 
             // Error text area
             var errorGo = new GameObject("ErrorText");

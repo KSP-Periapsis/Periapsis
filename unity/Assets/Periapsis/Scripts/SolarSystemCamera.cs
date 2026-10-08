@@ -651,7 +651,7 @@ namespace Periapsis.UnityIntegration
             var zoomFar = 3f * distance;
             if (zoomFar > far) far = zoomFar;
 
-            // Hub mode: use fixed clip planes matching SurfaceModeController's approach —
+            // Hub mode: use fixed clip planes matching the removed surface mode's approach —
             // Surface mode works because it doesn't recalculate clips per frame. Static
             // values keep depth buffer sane while still allowing metre-scale visibility.
             if (HubMode)
@@ -850,7 +850,7 @@ namespace Periapsis.UnityIntegration
             orbitMetres *= multiplier;
         }
 
-        void ToggleMapView()
+        public void ToggleMapView()
         {
             // Looking at a body with no craft: M returns to the active vessel,
             // not the body's surface and not a map of that body.

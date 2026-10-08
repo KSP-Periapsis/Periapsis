@@ -14,6 +14,64 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### The sun disc disappears when the camera zooms close to the craft — [reported 2026-10-08, owner]
+
+In flight, zooming the camera in on the vessel makes the drawn sun vanish; it is back when zoomed out. Not
+investigated. First suspects: the close-up camera's far clip (the sun's display position is far beyond it
+when the camera hugs the craft), or `BodyRenderer`'s LOD/visibility culling of the star at close tiers.
+Lighting itself is unaffected (the directional light is aimed from inertial positions, not from the sun's
+mesh).
+
+### EC readout halves overnight with no draw — [seen 2026-10-08, plan 077 panel-tracking check]
+
+`PeriapsisHarness.EcSunSweep` on the `sandbox-63` rover (Mk1 pod, 50 EC, one tracking panel) reports
+`ec=50.00` by day and `ec=25.00` in shadow with `draw=0.0000/s`, back to 50 at sunrise. Either the
+readout or the pool loses half its charge at night. Not yet investigated.
+
+### The panel tracking angle is never wrapped — [seen 2026-10-08, plan 077]
+
+`PanelTrackingState` keeps `CurrentAngleRadians` unwrapped (read 630° for an effective −90°). Harmless
+now (the renderer uses the facing direction, not the angle), but it grows without bound.
+
+### UPCOMING FEATURE: shadows on the ground (and craft on craft) — [requested 2026-10-08, owner]
+
+Nothing casts a shadow yet. The sun light has shadows switched off on purpose (`BodyRenderer`:
+planet-scale meshes self-shadowed as crawling cascade acne on 7 km facets). Ground shadows need their own
+plan: shadows only for craft and close-range terrain and facility meshes (shadow distance in metres around
+the camera, or a separate shadow-casting light, or culling layers), never the planet-scale meshes; check
+the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
+graphics quality.
+
+### The HUD stage fuel bar sums every tank, not the current stage's — [verified 2026-10-07, plan 077]
+
+The current-stage fuel bar (`DemoFreePlaySession.BuildFlightHudSnapshot`, the stage stack rows'
+`FuelFraction`) sums the active engines' propellants over **every** tank on the vessel, not just the tanks
+that drop with the current stage. The Resources tool (plan 077 Block C) must not copy this — it uses the
+"highest remaining tank `Stage`" rule (decision 6) for its "this stage" totals. Not fixed here because it
+touches the snapshot build and the stage tile display; needs its own pass.
+
+### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
+
+A stage press queued before the session was ready, then a second press, gave two decouples in quick
+succession (49 → 42 → 30 tanks). Afterwards the primary vessel had no EC pool and only LiquidFuel/Oxidizer,
+which looks like a booster, not the command pod. A single press decoupled cleanly and kept the pod as primary.
+Seen twice through `PressStage`; not reproduced deliberately.
+
+### "Orbit pair" spawns one craft and sets no target — [verified 2026-10-07, found reviewing plan 077]
+
+`DemoFreePlayHost.SpawnOrbitalDockingPair` is documented as "two copies of dock.craft … second already
+targeted", but it calls `TrySpawnSingleCraftOrbital` and, with no `dock.craft` in the active game, falls back
+to the selected craft. Live: after "orbit pair" the Docking tool read "no target" until "place target" was
+pressed, then "vessel 1, 30 m". Not changed by plan 077 (the tool calls the same method the old HUD button
+did); the doc comment or the fixture needs to be made true.
+
+### One unexplained `Periapsis.Data.Tests` failure — [reported 2026-10-07, plan 077 review]
+
+The first data-test run of the 077 review reported 1 failure of 675; the next five runs, before and after
+the review's changes, all passed and the failing test's name was not captured. The new 077 settings tests use
+unique temp files, so they are unlikely causes. If it recurs, capture the test name
+(`dotnet test --logger "console;verbosity=normal"`) before re-running.
+
 ### Most stock VAB craft do not load into the editor — [measured 2026-10-06, found reviewing plan 075]
 
 `PeriapsisHarness.EditorLoadCraft` over all 27 stock `Ships/VAB` craft: 1 of 27 loads (Viewmatic Survey
@@ -44,7 +102,9 @@ this craft may produce no thrust when staged. Next step: harness-check thrust af
 Plan 076 closed with these open (task doc has the detail): HUD EC readout; part-window generation/draw lines;
 `DeployAnimationPresenter` rendering the sim's tracking angle (visual and generation can disagree); tracking
 angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ion engines
-on EC (also blocked by the ion-probe spawn crash above); rover motor draw; fuel cells, drills/ISRU, lab and
+on EC (also blocked by the ion-probe spawn crash above); ~~rover motor draw~~ (done 2026-10-08 on the 077
+branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unpowered control-loss rule
+(ticked in 076 but never enforced); fuel cells, drills/ISRU, lab and
 probe hibernation toggles; the per-step EC benchmark (the step still allocates, because the inventory is
 immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
 
@@ -562,6 +622,27 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Engines and RCS used no propellant; the thrust limiter did not limit the burn — [fixed 2026-10-07, plan 077]
+
+Two bugs, both found live in the 077 review.
+
+- **No propellant use.** `DemoFreePlaySession.StepElectrical` (plan 076) stepped the EC pool on
+  `entry.Inventory`, the world's copy from before the step, and returned it. That refilled every tank the
+  engines and RCS had just drained, but only on craft with an EC system, which is why the sim fixtures
+  (no EC) never showed it. It now steps the inventory it is given. Live after the fix: the stock craft drains
+  LiquidFuel 37.0/s and Oxidizer 45.2/s, exactly 6 × 68.51 kg/s in a 45/55 mix, and RCS uses
+  monopropellant.
+- **Thrust limiter.** `StepPowered` built the per-section thruster groups, which the physics flies, without
+  `ThrustLimits`. So TWR and the readouts were limited but the burn was not. Fixed at all three
+  `BuildThrusterGroups` call sites. Live at 50%: each group gives 107.5 kN and 34.26 kg/s, half its full
+  value, and the drain halves.
+
+Tests: `PartActionSessionTests.ThrustLimit_HalvesTheAccelerationAndFuelUseOfARealBurn` failed before the
+fix. `Burning_DrainsPropellant_WhenTheCraftHasElectricCharge` does **not** catch the EC bug: the fixture
+runs the powered branch that has no physics state yet, which writes back before the electrical step. It
+needs a fixture that reaches the full physics branch. Open, so the EC regression has live coverage only.
+
 
 ### ~~Solar panel parse inverts `isTracking`~~ — [resolved 2026-10-07, plan 076]
 

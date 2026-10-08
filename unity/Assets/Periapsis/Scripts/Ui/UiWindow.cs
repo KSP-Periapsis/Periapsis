@@ -110,7 +110,7 @@ namespace Periapsis.UnityIntegration.Ui
 
         /// <summary>
         /// The shared title-bar look, also used by docked panels that have a title but no window
-        /// behaviour (<c>CrewPanel</c>). Returns the bar; <paramref name="titleText"/> is its label.
+        /// behaviour (the tool rail's docked panel). Returns the bar; <paramref name="titleText"/> is its label.
         /// </summary>
         public static RectTransform TitleBar(Transform parent, string title, out TextMeshProUGUI titleText)
         {
@@ -146,7 +146,8 @@ namespace Periapsis.UnityIntegration.Ui
             return bar;
         }
 
-        private static Button TitleButton(Transform bar, string name, string glyph)
+        /// <summary>A square title-bar button with a text glyph (also used by <see cref="UiToolRail"/>).</summary>
+        internal static Button TitleButton(Transform bar, string name, string glyph)
         {
             var go = new GameObject(name);
             go.transform.SetParent(bar, false);

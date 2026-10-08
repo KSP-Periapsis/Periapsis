@@ -146,7 +146,22 @@ namespace Periapsis.UnityIntegration
             if (_returnHubButton != null)
                 _returnHubButton.gameObject.SetActive(inFlight);
             if (_returnEditorButton != null)
+            {
                 _returnEditorButton.gameObject.SetActive(inFlight);
+                // Name the building this vessel launched from (saved with it, so a loaded rover
+                // from the runway says SPH); was a fixed "Revert to VAB".
+                var site = host != null ? host.CurrentLaunchSite : WorldState.LastLaunchSite;
+                var label = _returnEditorButton.GetComponentInChildren<TMP_Text>();
+                if (label != null)
+                    label.text = site == LaunchSite.Runway ? "Revert to SPH" : "Revert to VAB";
+            }
+            if (_revertPadButton != null)
+            {
+                var site = host != null ? host.CurrentLaunchSite : WorldState.LastLaunchSite;
+                var label = _revertPadButton.GetComponentInChildren<TMP_Text>();
+                if (label != null)
+                    label.text = site == LaunchSite.Runway ? "Revert to runway" : "Revert to pad";
+            }
             if (_revertPadButton != null)
                 _revertPadButton.gameObject.SetActive(inFlight);
             if (_saveGameButton != null)

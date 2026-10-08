@@ -54,16 +54,22 @@ public static class ElectricalSystem
     public static Vec3 DefaultPanelFacingLocal { get; set; } = Vec3.UnitZ;
 
     /// <summary>
-    /// Pivot axis of a tracking panel in the part frame: the pivot turns about its local Y (docs/21 §6.1,
-    /// owner-confirmed); taken here as the part's Y. [H] — pivot and part frames assumed aligned.
+    /// Pivot axis of a tracking panel in its MODEL frame: the sunPivot turns about its local Y (docs/21
+    /// §6.1, owner-confirmed), which on <c>solarPanels2</c> is model +X (measured live 2026-10-08 on five
+    /// radially mounted copies). The snapshot maps it to the body frame with the assembly basis, as the
+    /// renderer does. Was "part +Y" applied without the basis, which turned every panel on a rover about
+    /// one vertical axis, so none could face an overhead sun. [P] for <c>solarPanels2</c>, [H] for other
+    /// panel models.
     /// </summary>
-    public static Vec3 TrackingPanelAxisLocal { get; set; } = Vec3.UnitY;
+    public static Vec3 TrackingPanelAxisLocal { get; set; } = Vec3.UnitX;
 
     /// <summary>
-    /// Facing axis of a tracking panel in the part frame at tracking angle 0. Must be perpendicular to
-    /// <see cref="TrackingPanelAxisLocal"/>. Mirrors the presenter's <c>FacingAxisLocal</c> (local forward). [H]
+    /// Facing axis of a tracking panel in its model frame at tracking angle 0: the sunPivot's forward,
+    /// model −Z on <c>solarPanels2</c> (same measurement). Must be perpendicular to
+    /// <see cref="TrackingPanelAxisLocal"/>. The presenter turns the pivot to the sim's facing, so only
+    /// the sign of the cells' side depends on this.
     /// </summary>
-    public static Vec3 TrackingPanelFacingLocal { get; set; } = Vec3.UnitZ;
+    public static Vec3 TrackingPanelFacingLocal { get; set; } = -Vec3.UnitZ;
 
     /// <summary>
     /// Home body id for distance normalization: panels give their rated output at the home body's orbital
@@ -89,7 +95,8 @@ public static class ElectricalSystem
         IReadOnlyDictionary<string, ReactionWheelEcEntry> reactionWheelEcDataByPartName,
         IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
-        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null)
+        IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
+        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null)
     {
         return EcPoolSnapshot.Build(
             assemblyParts,
@@ -100,7 +107,8 @@ public static class ElectricalSystem
             reactionWheelEcDataByPartName,
             alternatorDataByPartName,
             sasModuleDataByPartName,
-            activeRadiatorEcDataByPartName);
+            activeRadiatorEcDataByPartName,
+            wheelMotorEcDataByPartName);
     }
 
     // ── Sun direction and geometry ────────────────────────────────────────────
@@ -146,6 +154,17 @@ public static class ElectricalSystem
     }
 
     /// <summary>
+    /// The sun direction in the frame the part poses are laid out in, which is the body frame with X
+    /// mirrored. The renderer maps body directions to display by swapping Y and Z (a reflection) and then
+    /// builds the vessel root with a left-handed LookRotation, so the root's local X is body −X while
+    /// part poses are cast into it unchanged: the craft on screen is the parts' numbers read in that
+    /// mirrored frame. Measured 2026-10-08: the light in the root frame was (0.032, 0.326, −0.945)
+    /// against a body-frame sun of (−0.032, 0.326, −0.945); panels on a rover facing north or south
+    /// turned away from the sun until this was applied. Only X differs.
+    /// </summary>
+    public static Vec3 PartFrameSun(Vec3 sunBodyFrame) => new(-sunBodyFrame.X, sunBodyFrame.Y, sunBodyFrame.Z);
+
+    /// <summary>
     /// Sun direction in body frame from a known sun body id (avoids re-scanning the body list).
     /// </summary>
     public static Vec3 ComputeSunDirectionBodyFrame(
@@ -183,46 +202,79 @@ public static class ElectricalSystem
     {
         if (world is null)
             throw new ArgumentNullException(nameof(world));
+        return FindOccluderAt(world.BodyPositions, world.Bodies, vesselPosition, sunBodyId) is not null;
+    }
 
-        if (!world.BodyPositions.TryGetValue(sunBodyId, out var sunPos))
-            return false; // sun not found — assume lit
+    /// <summary>
+    /// The body blocking the straight line from the vessel to the sun — the one nearest the vessel when
+    /// several do — or null when the sun is in view (plan 077: the solar panel says what eclipses it).
+    /// Same ray–sphere test as <see cref="IsInShadow"/>, which is defined by it.
+    /// </summary>
+    public static int? FindOccluder(SimWorld world, Vec3 vesselPosition, int sunBodyId)
+    {
+        if (world is null)
+            throw new ArgumentNullException(nameof(world));
+        return FindOccluderAt(world.BodyPositions, world.Bodies, vesselPosition, sunBodyId);
+    }
+
+    /// <summary><see cref="FindOccluder"/> on explicit body positions (the catch-up integrator's form).</summary>
+    public static int? FindOccluderAt(
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyList<BodyRecord> bodies,
+        Vec3 vesselPosition,
+        int sunBodyId)
+    {
+        if (!bodyPositions.TryGetValue(sunBodyId, out var sunPos))
+            return null; // sun not found — assume lit
 
         var toSun = sunPos - vesselPosition;
         var toSunDist = toSun.Magnitude;
         if (toSunDist < Epsilon)
-            return false; // at the sun — assume lit
+            return null; // at the sun — assume lit
 
         var toSunDir = toSun / toSunDist;
+        int? nearest = null;
+        var nearestProj = double.MaxValue;
 
-        // Check every body (except the sun itself) for sphere intersection with the ray.
-        foreach (var body in world.Bodies)
+        // Every body except the sun: does the ray toward the sun pass through its sphere?
+        foreach (var body in bodies)
         {
             if (body.Id == sunBodyId)
                 continue;
             if (body.EquatorialRadius is not double radius || radius <= 0)
                 continue;
-            if (!world.BodyPositions.TryGetValue(body.Id, out var bodyPos))
+            if (!bodyPositions.TryGetValue(body.Id, out var bodyPos))
                 continue;
 
-            // Ray-sphere intersection: ray from vesselPosition toward sun.
-            // oc = bodyPos - vesselPosition; project onto toSunDir.
             var oc = bodyPos - vesselPosition;
             var proj = Vec3.Dot(oc, toSunDir);
             if (proj < 0)
-                continue; // body is behind the vessel (away from sun)
+                continue; // behind the vessel (away from the sun)
             if (proj > toSunDist)
-                continue; // body is beyond the sun
+                continue; // beyond the sun
 
-            // Perpendicular distance from body center to the ray.
             var closest = vesselPosition + toSunDir * proj;
-            var perp = bodyPos - closest;
-            var perpDistSq = perp.SqrMagnitude;
-
-            if (perpDistSq < radius * radius)
-                return true; // inside shadow cone
+            if ((bodyPos - closest).SqrMagnitude < radius * radius && proj < nearestProj)
+            {
+                nearest = body.Id;
+                nearestProj = proj;
+            }
         }
 
-        return false;
+        return nearest;
+    }
+
+    /// <summary>
+    /// A panel's output as a fraction of its rated output (plan 077): cos(normal, sun) clamped at 0,
+    /// times the sun-distance scale, or 0 when occluded. Can exceed 1 nearer the sun than the home body.
+    /// The same factors <see cref="StepPool"/> applies per panel.
+    /// </summary>
+    public static double PanelSunFraction(Vec3 normalBodyFrame, Vec3 sunDirectionBodyFrame, double distanceScale, bool occluded)
+    {
+        if (occluded)
+            return 0.0;
+        var cos = Vec3.Dot(normalBodyFrame, sunDirectionBodyFrame);
+        return cos <= Epsilon ? 0.0 : cos * distanceScale;
     }
 
     /// <summary>
@@ -294,44 +346,8 @@ public static class ElectricalSystem
         IReadOnlyDictionary<int, Vec3> bodyPositions,
         IReadOnlyList<BodyRecord> bodies,
         Vec3 vesselPosition,
-        int sunBodyId)
-    {
-        if (!bodyPositions.TryGetValue(sunBodyId, out var sunPos))
-            return false;
-
-        var toSun = sunPos - vesselPosition;
-        var toSunDist = toSun.Magnitude;
-        if (toSunDist < Epsilon)
-            return false;
-
-        var toSunDir = toSun / toSunDist;
-
-        foreach (var body in bodies)
-        {
-            if (body.Id == sunBodyId)
-                continue;
-            if (body.EquatorialRadius is not double radius || radius <= 0)
-                continue;
-            if (!bodyPositions.TryGetValue(body.Id, out var bodyPos))
-                continue;
-
-            var oc = bodyPos - vesselPosition;
-            var proj = Vec3.Dot(oc, toSunDir);
-            if (proj < 0)
-                continue;
-            if (proj > toSunDist)
-                continue;
-
-            var closest = vesselPosition + toSunDir * proj;
-            var perp = bodyPos - closest;
-            var perpDistSq = perp.SqrMagnitude;
-
-            if (perpDistSq < radius * radius)
-                return true;
-        }
-
-        return false;
-    }
+        int sunBodyId) =>
+        FindOccluderAt(bodyPositions, bodies, vesselPosition, sunBodyId) is not null;
 
     /// <summary>
     /// Distance scale using explicit body positions (plan 076 Block E catch-up integrator).
@@ -422,6 +438,10 @@ public static class ElectricalSystem
     /// Reaction-wheel use this step, 0..1: the largest of the pitch/yaw/roll torque demands as a fraction
     /// of full torque (owner, 2026-10-07; scaling [H]). Wheels draw their rate × this, so idle wheels draw 0.
     /// </param>
+    /// <param name="driveDemandFraction">
+    /// Rover drive command magnitude this step, 0..1 (owner, 2026-10-07; scaling [H]). Wheel motors draw
+    /// their rate × this, so a rover standing still draws nothing for its motors.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -436,7 +456,8 @@ public static class ElectricalSystem
         double wheelDemandFraction = 0.0,
         double? shadowFactorOverride = null,
         double? distanceScaleOverride = null,
-        IReadOnlyDictionary<string, double>? engineThrustFractions = null)
+        IReadOnlyDictionary<string, double>? engineThrustFractions = null,
+        double driveDemandFraction = 0.0)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -521,6 +542,13 @@ public static class ElectricalSystem
             var consumers = snapshot.VariableConsumers;
             for (var c = 0; c < consumers.Count; c++)
                 variableDraw += consumers[c].MaxRate * demand;
+        }
+        var drive = System.Math.Clamp(driveDemandFraction, 0.0, 1.0);
+        if (drive > 0)
+        {
+            var motors = snapshot.DriveMotors;
+            for (var c = 0; c < motors.Count; c++)
+                variableDraw += motors[c].MaxRate * drive;
         }
 
         // f. Total generation and draw rates.

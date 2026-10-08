@@ -1,0 +1,144 @@
+# Axes and Handedness — Sim Frames vs Unity
+
+**Status:** living document
+**Created:** 2026-10-08 (plan 077 review, solar-panel tracking)
+**Companion to:** `19-camera-and-origin-contracts.md` §1 (the three coordinate spaces), `09-simulation-core.md`
+§1.1 (frame set)
+
+> `19` covers *positions*: which space a point is in and how far it is from the origin. This document
+> covers *directions and orientations*: which way an axis points once it has been through the sim → Unity
+> conversions, and in particular where a **mirror** sneaks in. In one afternoon three separate bugs in one
+> feature (sun-tracking panels) came from frame mistakes. Each one looked plausible on its own and each was
+> invisible from one direction of view. Read this before writing code that compares a sim direction with
+> something on screen (a light, a mesh axis, a transform's `forward`).
+
+---
+
+## 1. The frames a direction can be in
+
+| Frame | Handedness | Up / nose | Where it comes from | Type |
+|---|---|---|---|---|
+| **Assembly** | sim (right-handed maths) | assembly +Y = stack/nose | `CraftAssemblyPart.LocalPose` — **every part pose stored in a vessel is in this frame** | `Pose` / `Quat` |
+| **Body** | sim | body +Z = nose | `CraftAssembly.AssemblyToBodyPose(p)` = conjugation by `AssemblyToBodyBasis` (90° about +X) | `Quat` |
+| **Model** | as authored in the `.mu` | — | the part's own mesh/transform hierarchy (`sunPivot`, `thrustTransform`, …) | Unity `Transform` |
+| **Inertial / camera-local** | sim | Z-up | vessel attitude × body vectors; `SimPresentationAdapter.CameraLocal*` | `Vec3`, `Float3` |
+| **Unity display (world)** | **left-handed**, Y-up | — | `DisplayScale.SimDirToDisplay` = `(x, z, y)` after the surface co-rotation | `Vector3` |
+| **Vessel root local** | Unity | — | children of `Vessel_N` under `SimHost` | `Vector3` |
+
+Three relations between these are not obvious, and each one has caused a bug.
+
+### 1.1 Part poses are *assembly* frame, not body frame **[C]**
+
+`LocalPose.Rotation` is **not** the part's orientation in the vessel body frame. The renderer gets to body
+frame with `AssemblyToBodyPose` (conjugation `B·q·B⁻¹`). It then poses the model with
+`ToUnityPartRotation(body) = body · B`, so **the model frame in body coordinates is `B · q`**:
+
+```
+model axis v  →  body direction  (AssemblyToBodyBasis * LocalPose.Rotation).Rotate(v)
+```
+
+`q.Rotate(v)` on its own is a 90°-wrong answer that still produces reasonable-looking numbers. The
+original panel-tracking code did exactly this. On a rover lying along body Z it gave every radially
+mounted panel the same vertical tracking axis, and five panels made 0.32 EC/s under an overhead sun
+instead of 8.2. Fixed in `EcPoolSnapshot` for tracking panels.
+
+**Not yet audited:** fixed (non-tracking) panels still use `q.Rotate(DefaultPanelFacingLocal)`. Their +Z
+facing was "confirmed" on two craft in that frame, which may only have matched by coincidence (`22`
+review notes). Any other code that does `LocalPose.Rotation.Rotate(someModelAxis)` has the same suspicion
+on it. Grep for it.
+
+### 1.2 Sim → display is a reflection, and the vessel root is not one **[C]**
+
+`SimDirToDisplay` maps `(x, y, z) → (x, z, y)`. Swapping two axes has **determinant −1**: it is a mirror,
+not a rotation. Positions and free vectors that go through it (the sun light, airflow, body meshes) come
+out as the correct mirror image. The world on screen is internally consistent.
+
+The vessel root is built differently:
+
+```csharp
+t.localRotation = Quaternion.LookRotation(SimDirToDisplay(forward), SimDirToDisplay(up));
+```
+
+`LookRotation` always returns a **proper rotation**. Its local X is Unity's `up × forward`. That is the
+*negative* of the mirrored body +X. Children are then posed by casting body-frame numbers straight into
+the root's local space (`ReposeChildren`, "a plain double → float cast").
+
+**Consequence:** the vessel root's local frame is the body frame **with X negated**. A body-frame direction
+`(x, y, z)` and the same numbers read as root-local `(x, y, z)` point to mirror-image places across the
+vessel's left/right plane.
+
+Measured 2026-10-08 on a landed rover: the light direction expressed in the root frame was
+`(0.032, 0.326, −0.945)`, while the sim's body-frame sun was `(−0.032, 0.326, −0.945)`. Only X differed.
+After a 65° turn it was `(0.850, 0.387, −0.358)` in both once corrected.
+
+**Why it hid:** the error is proportional to the lateral component. With the nose pointed at the sun it is
+near zero and everything looks right; side-on, panels turned away from the sun. Two mirror-image 45°
+panels also *swapped* their facings, while the vertical-arm pair (symmetric under the mirror) looked fine.
+
+What we did about it, and what we did not:
+
+- `ElectricalSystem.PartFrameSun` mirrors X on the sun direction before it meets part-pose geometry. The
+  part numbers *are* what the player built and sees, so the sun is brought into their frame.
+- The renderer turns a panel to a sim **body-frame** direction with `root.TransformDirection(new
+  Vector3(x, y, z))`, a plain cast into the root. It does **not** go through the camera-local path
+  (`SimDirToDisplay` then the parent transform). That path disagrees with the root's frame by the same
+  mirror.
+- **Open [H]:** the underlying mismatch is still there. Physics, torque and anything else that mixes
+  body-frame part geometry with inertial directions may be acting on the mirror image of the craft on
+  screen. Symmetric craft cannot show it. A deliberately asymmetric craft (one heavy side tank, one side
+  RCS block) is the test.
+
+### 1.3 A model's own axes are not the part's axes **[P]**
+
+The tracking pivot on `solarPanels2` is the transform `sunPivot` (`21` §6.1). It turns about its local Y.
+In the **model** frame that is +X, and its face is model −Z. These came from measurement, not from the
+data: `sunPivot`'s rest rotation inside the model maps its Y onto model X. `ElectricalSystem.TrackingPanelAxisLocal`
+/ `TrackingPanelFacingLocal` hold these values. They are `[P]` for `solarPanels2` only. Another panel
+model's pivot may sit differently in its model.
+
+---
+
+## 2. Rules
+
+1. **Never compare a sim direction with a Unity direction until both are in one named frame.** Write the
+   frame in the variable name (`sunBody`, `facingWorld`, `armInPart`). Most of these bugs were a correct
+   vector compared with a correct vector from a different frame.
+2. **Part pose → body:** `(AssemblyToBodyBasis * LocalPose.Rotation).Rotate(modelAxis)`. Never
+   `LocalPose.Rotation.Rotate(...)` for a model axis.
+3. **Body → screen for something attached to the vessel:** `vesselRoot.TransformDirection(new
+   Vector3(x, y, z))`. Do not take the camera-local path. It mirrors X relative to the root.
+4. **Inertial / free directions → screen:** `SimDirToDisplay` then the root's *parent* (the sun light,
+   airflow, the navball). Do not mix the two paths for one comparison.
+5. **A model-axis claim needs a measurement on the rendered model**, not a reading of the cfg. Do not
+   assume pivot = part = model frame (`21` §6.1 assumed it, and was wrong).
+6. **Test with the geometry turned sideways.** Every mirror and 90° error here was invisible from one
+   heading, and the bug report was "works facing west, wrong facing north". If a test only checks one
+   attitude, it checks nothing about the frame.
+
+## 3. How to check a frame claim live
+
+All of these run from an MCP `RunCommand` in play mode (`PeriapsisHarness`; see the live-loop notes):
+
+| Question | Measurement | Correct when |
+|---|---|---|
+| Does the sim's sun match the light? | `vesselRoot.InverseTransformDirection(-light.forward)` vs `DescribeEc`'s `sunBody` | equal, all three components |
+| Does a panel model follow the sim? | `dot(sunPivot.up, presenter.SimFacingWorld)` | 0 (facing ⟂ arm) |
+| Is the panel aimed as well as it can be? | `dot(sunPivot.forward, sun)` vs `sqrt(1 − dot(arm, sun)²)` | equal |
+| Which model axis is the arm? | `clone.InverseTransformDirection(sunPivot.up)` | a stable unit axis across copies |
+
+Turn the vessel (`PeriapsisHarness.Drive(0.6, 1.0, false, 6)` gives ~65° on a rover) and repeat. A
+claim that holds at only one heading is a frame bug.
+
+---
+
+## 4. History (corrections in place)
+
+- **2026-10-08** — panel tracking about "part +Y" (`ElectricalSystem`, plan 076) assumed pivot, part and
+  model frames aligned *and* that `LocalPose` was body frame. Both were wrong (§1.1, §1.3). Replaced by
+  model +X through `B · q`.
+- **2026-10-08** — the panel renderer first copied the sim's tracking *angle* onto `sunPivot`. The sim's
+  angle zero is not the model's, so panels sat 90° off. Replaced by turning the pivot to the sim's facing
+  *direction*.
+- **2026-10-08** — that direction first went through the camera-local path. It mirrored X relative to the
+  vessel root (§1.2) and swapped the two 45° panels. Replaced by a body-frame cast into the root. The sim
+  sun gained `PartFrameSun` for the same mirror.

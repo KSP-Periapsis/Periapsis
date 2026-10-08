@@ -852,6 +852,12 @@ namespace Periapsis.UnityIntegration
                     hitNormal = snapNormal;
                 }
             }
+            // Square the part to the parent's axis: a faceted mesh's triangle normal is off the true
+            // outward direction by up to half a facet, which tilted surface parts (a panel on a tank
+            // lay a few degrees askew — owner, 2026-10-08). Snapped or not, it is applied last so a
+            // re-probed facet normal cannot bring the tilt back.
+            if (parentRoot != null)
+                SquareNormalToAxis(parentRoot, hitPoint, ref hitNormal);
 
             _surfaceHitPoint = hitPoint;
             _surfaceHitNormal = hitNormal;
@@ -937,6 +943,37 @@ namespace Periapsis.UnityIntegration
                 return false;
             return true;
         }
+
+        /// <summary>
+        /// Replace the normal's heading around <paramref name="parent"/>'s axis (its local up, the stack
+        /// axis) with the true radial direction from that axis out to <paramref name="point"/>, keeping
+        /// the normal's slope along the axis. On a cylinder side this is exactly square to the radius; on
+        /// an end cap the normal stays along the axis; on a cone the part still lies against the slope.
+        /// </summary>
+        private static void SquareNormalToAxis(Transform parent, Vector3 point, ref Vector3 normal)
+        {
+            var axis = parent.up;
+            var fromAxis = point - parent.position;
+            var radial = fromAxis - axis * Vector3.Dot(fromAxis, axis);
+            if (radial.sqrMagnitude < 1e-8f)
+                return; // on the axis (centre of an end cap): no heading to correct
+            var axial = Vector3.Dot(normal, axis);
+            var heading = normal - axis * axial;
+            if (heading.sqrMagnitude < 1e-8f)
+                return; // the normal runs along the axis (an end cap): already square
+            // Only a facet-sized error is corrected. A flat face (a plate, a wing) can point well away
+            // from the axis-radial direction, and forcing it there would tilt the part instead.
+            if (Vector3.Angle(heading, radial) > SquareToAxisMaxDegrees)
+                return;
+            var horizontal = Mathf.Sqrt(Mathf.Max(0f, 1f - axial * axial));
+            normal = (radial.normalized * horizontal + axis * axial).normalized;
+        }
+
+        /// <summary>
+        /// Largest heading error <see cref="SquareNormalToAxis"/> corrects, in degrees: covers the
+        /// facet error of a cylinder with 15 or more sides (±12°) and leaves flat faces alone. [H] our choice.
+        /// </summary>
+        public static float SquareToAxisMaxDegrees = 12f;
 
         private static void SnapSurfaceHitToOctant(Transform parent, ref Vector3 point, ref Vector3 normal)
         {
@@ -1443,7 +1480,7 @@ namespace Periapsis.UnityIntegration
                 && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             var tool = _controller.Draft.HangarTool;
 
-            if (!Physics.Raycast(ray, out var hit, maxRaycastDistance, PlacementRaycastMask))
+            if (!TryRaycastSurfaceHit(ray, out var hit))
             {
                 Debug.Log("[Periapsis.Move] 3D raycast miss");
                 if (OffsetGizmo != null)
@@ -1545,7 +1582,7 @@ namespace Periapsis.UnityIntegration
                 return null;
 
             var ray = camera.ScreenPointToRay(screenPos);
-            if (!Physics.Raycast(ray, out var hit, maxRaycastDistance, PlacementRaycastMask))
+            if (!TryRaycastSurfaceHit(ray, out var hit))
                 return null;
 
             var instanceIndex = FindInstanceIndex(hit.transform);
@@ -1578,7 +1615,7 @@ namespace Periapsis.UnityIntegration
 
             var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
 
-            if (Physics.Raycast(ray, out var hit, maxRaycastDistance, PlacementRaycastMask))
+            if (TryRaycastSurfaceHit(ray, out var hit))
             {
                 var instanceIndex = FindInstanceIndex(hit.transform);
                 if (instanceIndex < 0)
@@ -1653,7 +1690,7 @@ namespace Periapsis.UnityIntegration
                 return;
 
             var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
-            if (!Physics.Raycast(ray, out var hit, maxRaycastDistance, PlacementRaycastMask))
+            if (!TryRaycastSurfaceHit(ray, out var hit))
                 return;
 
             var instanceIndex = FindInstanceIndex(hit.transform);

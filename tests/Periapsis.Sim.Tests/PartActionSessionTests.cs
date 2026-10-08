@@ -235,9 +235,28 @@ public class PartActionSessionTests
         Tank = "test.tank_4", Engine = "test.engine_5", Leg = "test.leg_6", Panel = "test.panel_7", Gear = "test.gear_8",
         Radiator = "test.radiator_9";
 
-    private static DemoFreePlaySession CreateSession()
+    private static DemoFreePlaySession CreateSession() => CreateSession(Parts);
+
+    /// <summary>The fixture with a battery in the pod, so the session runs its electrical step.</summary>
+    private static string PartsWithBattery() => Parts.Replace(
+        """
+            CrewCapacity = 1
+        }
+        """,
+        """
+            CrewCapacity = 1
+            RESOURCE
+            {
+                name = ElectricCharge
+                amount = 100
+                maxAmount = 100
+            }
+        }
+        """);
+
+    private static DemoFreePlaySession CreateSession(string partsText)
     {
-        var catalogue = PartCatalogue.FromText(Parts);
+        var catalogue = PartCatalogue.FromText(partsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-072-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -412,6 +431,65 @@ public class PartActionSessionTests
 
         Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionThrustLimit, 0.0));
         Assert.Equal(0.0, s.ThrustForceNewtons, 9);
+    }
+
+    /// <summary>Burn the activated engine at full throttle for one second; return (Δv, fuel used).</summary>
+    private static (double DeltaV, double FuelUsed) BurnOneSecond(DemoFreePlaySession s)
+    {
+        s.UnlimitedPropellant = false;
+        double Fuel() => s.PrimaryInventory!.Tanks.Where(t => t.Definition.Name == "LiquidFuel").Sum(t => t.Amount);
+        var v0 = s.BuildFlightHudSnapshot()!.Value.OrbitalSpeedMetresPerSecond;
+        var f0 = Fuel();
+        for (var i = 0; i < 50; i++)
+        {
+            s.SetControls(new FlightControls(Throttle: 1, Attitude: s.EffectiveAttitude));
+            s.Step(0.02);
+        }
+        return (System.Math.Abs(s.BuildFlightHudSnapshot()!.Value.OrbitalSpeedMetresPerSecond - v0), f0 - Fuel());
+    }
+
+    [Fact]
+    public void Burning_DrainsPropellant()
+    {
+        // Plan 077 review: in the live game engines thrust while every tank stays full.
+        var s = CreateSession();
+        Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        var (dv, used) = BurnOneSecond(s);
+        Assert.True(dv > 0.01, "engine should accelerate the craft, dv=" + dv);
+        Assert.True(used > 1e-6, "a burning engine must use propellant, used=" + used);
+    }
+
+    [Fact]
+    public void Burning_DrainsPropellant_WhenTheCraftHasElectricCharge()
+    {
+        // Plan 077 review: the electrical step stepped the world's pre-step inventory and returned
+        // it, refilling every tank the engines had just drained. Only craft with EC run that step.
+        var s = CreateSession(PartsWithBattery());
+        Assert.True(s.PrimaryInventory!.Tanks.Any(t => t.Definition.Name == "ElectricCharge"),
+            "fixture should carry EC");
+        Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        var (dv, used) = BurnOneSecond(s);
+        Assert.True(dv > 0.01, "engine should accelerate the craft, dv=" + dv);
+        Assert.True(used > 1e-6, "a burning engine must use propellant, used=" + used);
+    }
+
+    [Fact]
+    public void ThrustLimit_HalvesTheAccelerationAndFuelUseOfARealBurn()
+    {
+        // Plan 077 review: the limiter scaled the reported thrust (and TWR) but the physics flew
+        // the per-section thruster groups, which were built without the limits.
+        var full = CreateSession();
+        Assert.Null(full.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        var (dvFull, usedFull) = BurnOneSecond(full);
+
+        var half = CreateSession();
+        Assert.Null(half.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        Assert.Null(half.ExecuteAction(P, Engine, DemoFreePlaySession.ActionThrustLimit, 0.5));
+        var (dvHalf, usedHalf) = BurnOneSecond(half);
+
+        // Half the thrust on (nearly) the same mass: about half the dv; half the mass flow exactly.
+        Assert.InRange(dvHalf / dvFull, 0.45, 0.55);
+        Assert.Equal(usedFull * 0.5, usedHalf, 6);
     }
 
     [Fact]

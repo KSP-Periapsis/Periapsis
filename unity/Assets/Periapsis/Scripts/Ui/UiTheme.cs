@@ -148,8 +148,12 @@ namespace Periapsis.UnityIntegration.Ui
         /// <summary>Height of a flat menu row. [H] our choice.</summary>
         public const float MenuItemHeight = 40f;
 
-        /// <summary>Scroll distance per mouse-wheel notch. [H] our choice.</summary>
-        public const float ScrollStep = 30f;
+        /// <summary>
+        /// Scroll distance per mouse-wheel notch, and the floor for every scroll view in the game: Unity's
+        /// default is roughly a tenth of a usable speed (owner). Views may scroll faster, never slower.
+        /// [H] our choice.
+        /// </summary>
+        public const float ScrollStep = 300f;
 
         /// <summary>Fill-bar height.</summary>
         public const float BarHeight = 20f;

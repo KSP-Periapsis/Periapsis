@@ -8,6 +8,8 @@ using UnityEngine.UI;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
+using Periapsis.Data.Settings;
+using Periapsis.UnityIntegration.Tools;
 using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
@@ -67,17 +69,11 @@ namespace Periapsis.UnityIntegration
         private double _burnPrevActiveDv;
         private double _burnPrevRemainingDv;
 
-        // Hohmann transfer panel (Block 3 / plan 023e)
-        private GameObject _hohmannPanel;
-        private Transform _hohmannTargetListContainer;
-        private TextMeshProUGUI _hohmannDropdownText;
-        private TextMeshProUGUI _hohmannEmptyText;
-        private TextMeshProUGUI _hohmannResultText;
-        private TextMeshProUGUI _hohmannStatusText;
-        private int _selectedHohmannTargetId = -1;
-        private float _hohmannStatusFadeTimer;
-        private bool _hohmannListOpen;
         private bool _built;
+
+        // Tool rail (plan 077 Block A)
+        private UiToolRail _toolRail;
+        private GameObject _railCanvasGo;
 
         void Start()
         {
@@ -91,14 +87,10 @@ namespace Periapsis.UnityIntegration
             ApplyMode(WorldState.CurrentMode);
             UpdateHudDisplay();
 
+            // Tool rail refresh (plan 077 Block A).
+            if (_toolRail != null)
+                _toolRail.Tick();
 
-            // Fade out Hohmann status text after a short delay
-            if (_hohmannStatusFadeTimer > 0f)
-            {
-                _hohmannStatusFadeTimer -= Time.deltaTime;
-                if (_hohmannStatusFadeTimer <= 0f && _hohmannStatusText != null)
-                    _hohmannStatusText.text = "";
-            }
         }
 
         private void ApplyMode(WorldMode mode)
@@ -106,6 +98,8 @@ namespace Periapsis.UnityIntegration
             EnsureBuilt();
             var inFlight = mode == WorldMode.Flight;
             _canvasGo.SetActive(inFlight);
+            if (_railCanvasGo != null)
+                _railCanvasGo.SetActive(inFlight);
         }
 
         private void UpdateHudDisplay()
@@ -239,9 +233,6 @@ namespace Periapsis.UnityIntegration
 
             // Update burn execution bar (plan 035)
             UpdateBurnBar(snapshot.Value);
-
-            // Update Hohmann transfer panel (plan 023e, Block 3)
-            UpdateHohmannPanel();
         }
 
         private double GetSpeedForMode(FlightHudSnapshot snapshot)
@@ -416,16 +407,11 @@ namespace Periapsis.UnityIntegration
             _dockingText = CreateTextLabel(rightPanelGo.transform, "DockingLabel", "", UiTheme.FontSmall,
                 new Vector2(1f, 1f), new Vector2(-15f, -165f), UiTheme.Text);
 
-            // One row above the attitude readout, which runs along the panel's bottom edge.
-            const float DockButtonsY = 60f;
-            AddDockingButton(rightPanelGo.transform, "orbit pair", new Vector2(-495f, DockButtonsY), OrbitPairClicked);
-            AddDockingButton(rightPanelGo.transform, "place target", new Vector2(-330f, DockButtonsY), PlaceTargetClicked);
-            AddDockingButton(rightPanelGo.transform, "dock", new Vector2(-165f, DockButtonsY), DockClicked);
+            // The docking actions live in the rail's Docking tool (plan 077).
 
             // Manoeuvre node panel (Block 4): right side of screen, above the instrument panel
 
-            // Hohmann transfer panel (plan 023e, Block 3): right side, above manoeuvre panel
-            BuildHohmannPanel();
+            // The transfer planner lives in the rail's Transfer tool (plan 077).
 
             // Burn execution bar (plan 035): left of navball
             BuildBurnBar(mainPanelGo.transform);
@@ -458,6 +444,34 @@ namespace Periapsis.UnityIntegration
             _stageTotalDvLabel.raycastTarget = false;
             _stageTotalDvLabel.text = "";
 
+            // Tool rail (plan 077 Block A): separate canvas at HudPanels layer, right edge.
+            _railCanvasGo = UiKit.Canvas("ToolRailCanvas", UiLayers.HudPanels);
+            _railCanvasGo.transform.SetParent(transform, false);
+
+            _toolRail = _railCanvasGo.AddComponent<UiToolRail>();
+
+            // Plan 077: the five flight tools, in the plan's order. They read the host's session
+            // when they run, so a session created or replaced after this build is picked up.
+            _toolRail.Register(ResourcesTool.Create(_host));
+            _toolRail.Register(ManoeuvreTool.Create(_host));
+            _toolRail.Register(TransferTool.Create(_host));
+            _toolRail.Register(DockingTool.Create(_host));
+            _toolRail.Register(CrewTool.Create(_host));
+            _toolRail.Build(_railCanvasGo.transform);
+
+            // Block D persistence: save the docked tool id when it changes.
+            _toolRail.OnDockedToolChanged = toolId =>
+            {
+                var current = GameSettingsStore.Load();
+                var ui = current.Ui ?? new UiSettings();
+                ui.OpenFlightToolId = toolId;
+                GameSettingsStore.Save(current.WithUi(ui));
+            };
+
+            // Restore the previously docked tool from settings.
+            var savedTool = GameSettingsStore.Load().Ui?.OpenFlightToolId;
+            if (!string.IsNullOrEmpty(savedTool))
+                _toolRail.OpenDocked(savedTool);
         }
 
         // Plan 052 Block 5: one row per stage, one tile per icon group.
@@ -572,58 +586,6 @@ namespace Periapsis.UnityIntegration
                 rowRect.sizeDelta = new Vector2(330f, StageTileBuilder.RowHeight - 3f);
                 _stageTileBuilders.Add(new StageTileBuilder(rowRect));
             }
-        }
-
-        private void AddDockingButton(Transform parent, string label, Vector2 anchoredPos, UnityEngine.Events.UnityAction onClick)
-        {
-            var go = new GameObject(label);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 0f);
-            rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = anchoredPos;
-            rect.sizeDelta = new Vector2(150f, 33f);
-
-            var img = go.AddComponent<Image>();
-            img.color = Color.white; // the ColorBlock carries the face colour
-            UiKit.Round(img);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
-            var colors = button.colors;
-            colors.normalColor = UiTheme.ButtonIdle;
-            colors.highlightedColor = UiTheme.ButtonHover;
-            colors.pressedColor = UiTheme.ButtonPressed;
-            button.colors = colors;
-            button.onClick.AddListener(onClick);
-
-            var text = CreateTextLabel(go.transform, "Label", label, UiTheme.FontSmall,
-                new Vector2(0.5f, 0.5f), Vector2.zero, UiTheme.Text);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-        }
-
-        private void PlaceTargetClicked()
-        {
-            if (_host?.Session != null)
-                _host.Session.SpawnDockingTarget();
-        }
-
-        private void OrbitPairClicked()
-        {
-            if (_host != null)
-                _host.SpawnOrbitalDockingPair();
-        }
-
-        private void DockClicked()
-        {
-            if (_host?.Session != null)
-                _host.Session.TryDockWithTarget();
         }
 
         private void BuildStabilityHoldPanel(Transform parent)
@@ -1133,287 +1095,6 @@ namespace Periapsis.UnityIntegration
 
 
         // ── End manoeuvre node panel ────────────────────────────────────
-
-        // ── Hohmann transfer panel (plan 023e, Block 3) ────────────────
-
-        private void BuildHohmannPanel()
-        {
-            // Panel anchored to the right side of the screen, above the manoeuvre panel.
-            _hohmannPanel = new GameObject("HohmannPanel");
-            _hohmannPanel.transform.SetParent(_canvasGo.transform, false);
-            var panelRect = _hohmannPanel.AddComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(1f, 0f);
-            panelRect.anchorMax = new Vector2(1f, 0f);
-            panelRect.pivot = new Vector2(1f, 0f);
-            panelRect.anchoredPosition = new Vector2(-15f, 510f);
-            panelRect.sizeDelta = new Vector2(240f, 0f); // Height driven by content
-
-            // Semi-transparent background
-            var bg = _hohmannPanel.AddComponent<Image>();
-            bg.color = UiTheme.PanelBgStrong;
-            UiKit.Surface(bg);
-
-            var layout = _hohmannPanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(9, 9, 6, 6);
-            layout.spacing = 3f;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-
-            // Grow panel vertically to fit content
-            var panelCsf = _hohmannPanel.AddComponent<ContentSizeFitter>();
-            panelCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            // Title
-            var title = CreateManoeuvreLabel(_hohmannPanel.transform, "Title", "transfer", UiTheme.FontSmall,
-                UiTheme.Accent);
-            title.alignment = TextAlignmentOptions.Center;
-
-            // Dropdown button (shows selected target, toggles list)
-            var dropdownBtn = new GameObject("DropdownBtn");
-            dropdownBtn.transform.SetParent(_hohmannPanel.transform, false);
-            var ddRect = dropdownBtn.AddComponent<RectTransform>();
-            ddRect.sizeDelta = new Vector2(0f, 30f);
-            var ddLe = dropdownBtn.AddComponent<UnityEngine.UI.LayoutElement>();
-            ddLe.preferredHeight = 30f;
-            ddLe.minHeight = 30f;
-            var ddImg = dropdownBtn.AddComponent<Image>();
-            ddImg.color = UiTheme.ButtonIdle;
-            var ddButton = dropdownBtn.AddComponent<Button>();
-            ddButton.targetGraphic = ddImg;
-            ddButton.onClick.AddListener(ToggleHohmannTargetList);
-            _hohmannDropdownText = CreateManoeuvreLabel(dropdownBtn.transform, "Label", "select target", UiTheme.FontSmall, UiTheme.Text);
-            _hohmannDropdownText.alignment = TextAlignmentOptions.Center;
-            var ddTextRect = _hohmannDropdownText.GetComponent<RectTransform>();
-            ddTextRect.anchorMin = Vector2.zero;
-            ddTextRect.anchorMax = Vector2.one;
-            ddTextRect.offsetMin = Vector2.zero;
-            ddTextRect.offsetMax = Vector2.zero;
-            _hohmannDropdownText.raycastTarget = false;
-
-            // Target list container (hidden by default, shown when dropdown is open)
-            var listContainer = new GameObject("TargetList");
-            listContainer.transform.SetParent(_hohmannPanel.transform, false);
-            var listRect = listContainer.AddComponent<RectTransform>();
-            listRect.sizeDelta = new Vector2(0f, 0f);
-            var llg = listContainer.AddComponent<VerticalLayoutGroup>();
-            llg.spacing = 4.5f;
-            llg.childForceExpandWidth = true;
-            llg.childForceExpandHeight = false;
-            var csf = listContainer.AddComponent<ContentSizeFitter>();
-            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _hohmannTargetListContainer = listContainer.transform;
-            listContainer.SetActive(false); // Hidden by default
-
-            // Empty list message (shown when no eligible targets)
-            _hohmannEmptyText = CreateManoeuvreLabel(_hohmannPanel.transform, "EmptyText", "", UiTheme.FontSmall,
-                UiTheme.TextDim);
-            _hohmannEmptyText.alignment = TextAlignmentOptions.Center;
-
-            // Plan transfer button
-            var planBtn = new GameObject("PlanTransferBtn");
-            planBtn.transform.SetParent(_hohmannPanel.transform, false);
-            var planRect = planBtn.AddComponent<RectTransform>();
-            planRect.sizeDelta = new Vector2(0f, 30f);
-            var planLe = planBtn.AddComponent<UnityEngine.UI.LayoutElement>();
-            planLe.preferredHeight = 30f;
-            planLe.minHeight = 30f;
-            var planImg = planBtn.AddComponent<Image>();
-            planImg.color = UiTheme.ButtonIdle;
-            var planButton = planBtn.AddComponent<Button>();
-            planButton.targetGraphic = planImg;
-            planButton.onClick.AddListener(OnPlanTransferClicked);
-            var planText = CreateManoeuvreLabel(planBtn.transform, "Label", "plan transfer", UiTheme.FontSmall, UiTheme.Text);
-            planText.alignment = TextAlignmentOptions.Center;
-            var planTextRect = planText.GetComponent<RectTransform>();
-            planTextRect.anchorMin = Vector2.zero;
-            planTextRect.anchorMax = Vector2.one;
-            planTextRect.offsetMin = Vector2.zero;
-            planTextRect.offsetMax = Vector2.zero;
-            planText.raycastTarget = false;
-
-            // Result text (shows wait time, Δv after planning)
-            _hohmannResultText = CreateManoeuvreLabel(_hohmannPanel.transform, "ResultText", "", UiTheme.FontSmall, UiTheme.Text);
-            _hohmannResultText.alignment = TextAlignmentOptions.Left;
-
-            // Status message (for brief feedback like failures)
-            _hohmannStatusText = CreateManoeuvreLabel(_hohmannPanel.transform, "StatusText", "", UiTheme.FontSmall,
-                UiTheme.HohmannResultDelta);
-            _hohmannStatusText.alignment = TextAlignmentOptions.Center;
-
-            _hohmannPanel.SetActive(false);
-        }
-
-        private void UpdateHohmannPanel()
-        {
-            if (_hohmannPanel == null || _host?.Session == null)
-                return;
-
-            var targets = _host.Session.GetEligibleHohmannTargets();
-            bool hasTargets = targets.Count > 0;
-            bool hasResult = _hohmannResultText != null && !string.IsNullOrEmpty(_hohmannResultText.text);
-
-            // Show panel when there are targets or a result is being displayed
-            _hohmannPanel.SetActive(hasTargets || hasResult);
-
-            if (!hasTargets && !hasResult)
-                return;
-
-            // Rebuild target button list if needed
-            RebuildHohmannTargetList(targets);
-
-            // Show/hide empty text
-            if (_hohmannEmptyText != null)
-            {
-                _hohmannEmptyText.text = hasTargets ? "" : "no sibling bodies";
-            }
-        }
-
-        private int _lastHohmannTargetCount = -1;
-        private void RebuildHohmannTargetList(IReadOnlyList<BodyRecord> targets)
-        {
-            if (_hohmannTargetListContainer == null)
-                return;
-
-            // Only rebuild when the count changes
-            if (targets.Count == _lastHohmannTargetCount)
-                return;
-            _lastHohmannTargetCount = targets.Count;
-
-            // Clear existing buttons
-            foreach (Transform child in _hohmannTargetListContainer)
-            {
-                Destroy(child.gameObject);
-            }
-
-            // Build one button per eligible target
-            for (int i = 0; i < targets.Count; i++)
-            {
-                var body = targets[i];
-                var roleLabel = GetBodyRoleName(body.Id);
-                AddHohmannTargetButton(_hohmannTargetListContainer, roleLabel, body.Id);
-            }
-        }
-
-        private void AddHohmannTargetButton(Transform parent, string label, int bodyId)
-        {
-            var go = new GameObject("Target_" + bodyId);
-            go.transform.SetParent(parent, false);
-            var rect = go.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(0f, 90f);
-
-            // Force layout to respect the height
-            var le = go.AddComponent<UnityEngine.UI.LayoutElement>();
-            le.preferredHeight = 30f;
-            le.minHeight = 30f;
-
-            var img = go.AddComponent<Image>();
-            img.color = UiTheme.ButtonIdle;
-
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = img;
-            int capturedId = bodyId;
-            button.onClick.AddListener(delegate { OnHohmannTargetSelected(capturedId); });
-
-            var text = CreateManoeuvreLabel(go.transform, "Label", label, UiTheme.FontSmall, UiTheme.Text);
-            text.alignment = TextAlignmentOptions.Center;
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-            text.raycastTarget = false;
-        }
-
-        private void OnHohmannTargetSelected(int bodyId)
-        {
-            _selectedHohmannTargetId = bodyId;
-            // Update dropdown text and hide the list
-            if (_hohmannDropdownText != null)
-                _hohmannDropdownText.text = GetBodyRoleName(bodyId);
-            _hohmannListOpen = false;
-            if (_hohmannTargetListContainer != null)
-                _hohmannTargetListContainer.gameObject.SetActive(false);
-        }
-
-        private void ToggleHohmannTargetList()
-        {
-            _hohmannListOpen = !_hohmannListOpen;
-            if (_hohmannTargetListContainer != null)
-                _hohmannTargetListContainer.gameObject.SetActive(_hohmannListOpen);
-        }
-
-        private void OnPlanTransferClicked()
-        {
-            if (_host?.Session == null) return;
-
-            if (_selectedHohmannTargetId < 0)
-            {
-                ShowHohmannStatus("select a target first");
-                return;
-            }
-
-            if (_host.Session.TryPlanHohmannTo(_selectedHohmannTargetId, out var reason,
-                out var waitTime, out var totalDeltaV))
-            {
-                var targetName = GetBodyRoleName(_selectedHohmannTargetId);
-                var waitStr = FormatWaitTime(waitTime);
-                ShowHohmannResult($"transfer to {targetName}\nwait: {waitStr}  Dv: {totalDeltaV:F1} m/s");
-            }
-            else
-            {
-                ShowHohmannStatus(reason ?? "transfer failed");
-            }
-        }
-
-        private static string FormatWaitTime(double seconds)
-        {
-            if (seconds < 60) return $"{seconds:F0}s";
-            if (seconds < 3600) return $"{(int)(seconds / 60)}m {(int)(seconds % 60)}s";
-            if (seconds < 86400) return $"{(int)(seconds / 3600)}h {(int)((seconds % 3600) / 60)}m";
-            return $"{(int)(seconds / 86400)}d {(int)((seconds % 86400) / 3600)}h";
-        }
-
-        private void ShowHohmannResult(string message)
-        {
-            if (_hohmannResultText == null) return;
-            _hohmannResultText.text = message + "\ncoplanar approximation, circular at SMA \u2014 trim the node";
-        }
-
-        private void ShowHohmannStatus(string message)
-        {
-            if (_hohmannStatusText == null) return;
-            _hohmannStatusText.text = message;
-            _hohmannStatusFadeTimer = 2.0f;
-        }
-
-        /// <summary>
-        /// Map body id to its role name from docs/06-terminology.md §3.
-        /// Returns a fallback for unknown ids.
-        /// </summary>
-        private static string GetBodyRoleName(int bodyId)
-        {
-            switch (bodyId)
-            {
-                case 1: return "the star";
-                case 2: return "the inner scorched world";
-                case 3: return "the veiled world";
-                case 4: return "the veiled world's captured moon";
-                case 5: return "the home body";
-                case 6: return "the home body's major moon";
-                case 7: return "the home body's minor moon";
-                case 8: return "the rust world";
-                case 9: return "the rust world's moon";
-                case 10: return "the lone belt world";
-                case 11: return "the ocean moon";
-                case 12: return "the ice moon";
-                case 13: return "the great moon";
-                case 14: return "the tumbling moon";
-                case 15: return "the polar moon";
-                default: return "body " + bodyId;
-            }
-        }
-
-        // ── End Hohmann transfer panel ─────────────────────────────────
 
         private static TextMeshProUGUI CreateTextLabel(
             Transform parent,

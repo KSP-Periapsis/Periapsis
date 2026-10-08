@@ -33,6 +33,11 @@ forgetting the other is the classic failure:
    implementations: `SurfaceModeController.SimToUnity`, `BodyRenderer.BodyFixedToMeshLocal`.
 2. **Scale** — multiply by `WorldScale.Factor`. See `DisplayScale.SimToDisplay`.
 
+> **Directions and orientations:** the axis swap is a *reflection*. The vessel root, built with
+> `LookRotation`, is not, so the root's local frame is the body frame with X negated. Part poses are
+> in the assembly frame, not the body frame. See `23-axes-and-handedness.md` before comparing any sim
+> direction with something on screen.
+
 ### 1.1 `(0,0,0)` is not "nowhere"
 
 The Sun is the root body and its true inertial position is **exactly** `(0,0,0)`. Therefore a

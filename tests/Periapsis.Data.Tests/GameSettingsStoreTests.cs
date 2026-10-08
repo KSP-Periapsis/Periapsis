@@ -428,4 +428,49 @@ public class GameSettingsStoreTests
     }
 
     #endregion
+
+    #region Ui settings (plan 077)
+
+    [Fact]
+    public void Ui_round_trip_via_store()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"gs-ui-{Guid.NewGuid():N}.json");
+        try
+        {
+            var settings = GameSettingsFile.Default.WithUi(new UiSettings
+            {
+                OpenFlightToolId = "resources",
+            });
+            GameSettingsStore.Save(settings, path);
+
+            var loaded = GameSettingsStore.Load(path);
+            Assert.NotNull(loaded.Ui);
+            Assert.Equal("resources", loaded.Ui!.OpenFlightToolId);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Old_file_without_ui_loads_with_null_ui()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"gs-old-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{\"schemaVersion\":1,\"graphics\":{\"resolutionWidth\":1920}}");
+
+            var loaded = GameSettingsStore.Load(path);
+            Assert.Null(loaded.Ui);
+            Assert.NotNull(loaded.Graphics);
+            Assert.Equal(1920, loaded.Graphics!.ResolutionWidth);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    #endregion
 }

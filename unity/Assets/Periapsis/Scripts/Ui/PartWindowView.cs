@@ -17,11 +17,14 @@ namespace Periapsis.UnityIntegration.Ui
         public Action<double> SetAmount;
     }
 
-    /// <summary>The deploy toggle: one button showing the current state, a click flips it.</summary>
+    /// <summary>
+    /// The deploy toggle: one button naming what a click will do ("Deploy panel", "Retract panel"),
+    /// with progress while it moves; the state itself is visible on the part (owner, 2026-10-08).
+    /// </summary>
     public struct PartWindowDeploy
     {
         public bool Extended;
-        /// <summary>Button text, e.g. "Extended", "Retracted", "Extending 40%".</summary>
+        /// <summary>Button text, e.g. "Deploy panel", "Retract panel (extending 40%)".</summary>
         public string Label;
         public bool Enabled;
         public string DisabledReason;
@@ -174,6 +177,12 @@ namespace Periapsis.UnityIntegration.Ui
                 {
                     SetText(btnT, DeployText(m.Deploy.Value));
                     PaintDeploy(btn, m.Deploy.Value);
+                    // Rebind every refresh: the click must run the CURRENT action. The listener added
+                    // at build time kept the first one (Deploy), so a second click did nothing until
+                    // the window was reopened (owner, 2026-10-08).
+                    var toggle = m.Deploy.Value.Toggle;
+                    btn.onClick.RemoveAllListeners();
+                    btn.onClick.AddListener(() => toggle?.Invoke());
                 }
             }
             foreach (var r in m.Resources)

@@ -207,7 +207,7 @@ namespace Periapsis.UnityIntegration
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = StageListScrollSensitivity;
+            scroll.scrollSensitivity = Mathf.Max(StageListScrollSensitivity, UiTheme.ScrollStep);
             scroll.viewport = viewportRect;
 
             var scrollbarGo = new GameObject("Scrollbar");

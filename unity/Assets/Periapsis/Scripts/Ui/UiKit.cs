@@ -114,6 +114,12 @@ namespace Periapsis.UnityIntegration.Ui
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.matchWidthOrHeight = 0.5f;
+            // The scaler only applies its factor on its next update, so a canvas created and
+            // used in the same frame (UiWindows on its first Open) would place and clamp at
+            // scale 1. Set the same factor the scaler will compute (log-space blend) now.
+            var logW = Mathf.Log(Screen.width / scaler.referenceResolution.x, 2f);
+            var logH = Mathf.Log(Screen.height / scaler.referenceResolution.y, 2f);
+            canvas.scaleFactor = Mathf.Pow(2f, Mathf.Lerp(logW, logH, scaler.matchWidthOrHeight));
             go.AddComponent<GraphicRaycaster>();
             return go;
         }
@@ -588,6 +594,60 @@ namespace Periapsis.UnityIntegration.Ui
                 state.Last = value;
                 if (state.Label != null && state.Label.text != labelText) state.Label.text = labelText;
             }
+        }
+
+        /// <summary>
+        /// A centred, spring-loaded rate slider (<see cref="UiSpringSlider"/>): the track of a
+        /// <see cref="Bar"/> with a centre mark and the slider handle, no fill, no snapping.
+        /// <paramref name="onHold"/> gets (rate, dt) every frame it is held off centre.
+        /// </summary>
+        public static UiSpringSlider SpringSlider(Transform parent, string name, double maxRate,
+            System.Action<double, float> onHold)
+        {
+            var (root, fill, label) = Bar(parent, name, 0f, "");
+            root.GetComponent<Image>().raycastTarget = true;
+            // The spring slider shows neither fill nor label: hide them.
+            fill.gameObject.SetActive(false);
+            label.gameObject.SetActive(false);
+
+            var mark = new GameObject("Centre");
+            mark.transform.SetParent(root.transform, false);
+            var markRect = mark.AddComponent<RectTransform>();
+            markRect.anchorMin = new Vector2(0.5f, 0f);
+            markRect.anchorMax = new Vector2(0.5f, 1f);
+            markRect.sizeDelta = new Vector2(1f, 0f);
+            var markImg = mark.AddComponent<Image>();
+            markImg.color = SliderNotchColor;
+            markImg.raycastTarget = false;
+
+            var handleArea = new GameObject("HandleArea");
+            handleArea.transform.SetParent(root.transform, false);
+            var areaRect = handleArea.AddComponent<RectTransform>();
+            areaRect.anchorMin = Vector2.zero;
+            areaRect.anchorMax = Vector2.one;
+            areaRect.offsetMin = new Vector2(SliderHandleWidth * 0.5f, 0f);
+            areaRect.offsetMax = new Vector2(-SliderHandleWidth * 0.5f, 0f);
+            var handle = new GameObject("Handle");
+            handle.transform.SetParent(handleArea.transform, false);
+            var handleRect = handle.AddComponent<RectTransform>();
+            handleRect.sizeDelta = new Vector2(SliderHandleWidth, 0f);
+            var handleImg = handle.AddComponent<Image>();
+            Round(handleImg);
+            handleImg.color = UiTheme.Text;
+
+            var slider = root.AddComponent<UnityEngine.UI.Slider>();
+            slider.handleRect = handleRect;
+            slider.targetGraphic = handleImg;
+            slider.direction = UnityEngine.UI.Slider.Direction.LeftToRight;
+            slider.minValue = -1f;
+            slider.maxValue = 1f;
+            slider.SetValueWithoutNotify(0f);
+
+            var spring = root.AddComponent<UiSpringSlider>();
+            spring.Slider = slider;
+            spring.MaxRate = maxRate;
+            spring.OnHold = onHold;
+            return spring;
         }
 
         /// <summary>Update a <see cref="Bar"/>'s fill and label in place.</summary>

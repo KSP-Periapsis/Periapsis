@@ -75,6 +75,17 @@ namespace Periapsis.UnityIntegration
         /// <summary>Harness: when set, overrides the sim's deploy fraction for this part.</summary>
         public double? OverrideFraction;
 
+        /// <summary>
+        /// World direction the sim says this panel faces (primary vessel), including its tracking
+        /// turn. When set, the pivot turns to face it at once instead of seeking the sun, so the
+        /// picture matches the EC the sim computes. The sim's angle itself is not used: its zero
+        /// (part +Z) is not the model pivot's zero, which sat 90° off on `solarPanels2` (2026-10-08).
+        /// </summary>
+        public Vector3? SimFacingWorld;
+
+        /// <summary>The transform panels track with when the cfg names no pivotName (docs/21 §6.1).</summary>
+        public const string PanelPivotName = "sunPivot";
+
         private struct AnimatedTransform
         {
             public Transform Transform;
@@ -215,11 +226,17 @@ namespace Periapsis.UnityIntegration
 
             presenter.MeasureStrokes();
 
-            if (spec.TracksSun && !string.IsNullOrEmpty(spec.PivotName))
+            if (spec.TracksSun)
             {
-                presenter._pivot = FindDeep(clone.transform, spec.PivotName);
+                // Panels name no pivotName; every deployable panel has `sunPivot` (docs/21 §6.1, [P]).
+                var pivotName = !string.IsNullOrEmpty(spec.PivotName) ? spec.PivotName : PanelPivotName;
+                presenter._pivot = FindDeep(clone.transform, pivotName);
                 if (presenter._pivot == null)
-                    Debug.LogWarning($"[DeployAnimationPresenter] '{partName}': pivot '{spec.PivotName}' not found; no tracking");
+                    Debug.LogWarning($"[DeployAnimationPresenter] '{partName}': pivot '{pivotName}' not found; no tracking");
+                else if (presenter._targetIndex.TryGetValue(presenter._pivot, out var pi))
+                    presenter._pivotClipRotation = presenter._targets[pi].PosedLocalRotation;
+                else
+                    presenter._pivotClipRotation = presenter._pivot.localRotation;
             }
 
             return presenter;
@@ -351,6 +368,8 @@ namespace Periapsis.UnityIntegration
             _hasSun = sunWorld.HasValue;
             var extended = fraction >= 1.0 - 1e-9;
             var target = 0.0;
+            if (SimFacingWorld.HasValue)
+                sunWorld = SimFacingWorld;
             if (extended && sunWorld is Vector3 sun && sun.sqrMagnitude > 1e-12f)
             {
                 // The angle about the pivot axis that brings the facing axis closest to the sun,
@@ -366,7 +385,9 @@ namespace Periapsis.UnityIntegration
             }
             _trackTarget = target;
 
-            var rate = (_spec.TrackingSpeed > 0 ? _spec.TrackingSpeed : DefaultPanelTrackingRate) * TrackingRateScale;
+            var rate = SimFacingWorld.HasValue
+                ? double.MaxValue
+                : (_spec.TrackingSpeed > 0 ? _spec.TrackingSpeed : DefaultPanelTrackingRate) * TrackingRateScale;
             var maxStep = rate * deltaTime;
             var delta = WrapPi(target - _trackAngle);
             if (System.Math.Abs(delta) < 1e-6 && _trackAngle == target)

@@ -9,6 +9,9 @@ Shader "Periapsis/BodyLOD"
         _HeightGradientScale ("Height Gradient Scale", Float) = 0
         _FlatColor ("Flat Color", Color) = (0.5, 0.5, 0.5, 1)
         _LodBlend ("Lod Blend (0=textured, 1=flat)", Range(0, 1)) = 0
+        // Brightness of the side facing away from the sun ([H] our choice). The day side keeps the
+        // old 0.3 ambient floor; it used to apply to the night side too, which read as lit.
+        _NightFloor ("Night-side floor", Range(0, 0.3)) = 0.05
 
         // Elevation-driven terrain ramp (plan 009 Solution A). Four band tints keyed to three
         // metre-valued thresholds, read per-vertex from the mesh's second UV channel. Original
@@ -50,6 +53,7 @@ Shader "Periapsis/BodyLOD"
             #pragma multi_compile _ HEIGHT_DEBUG
             #pragma multi_compile _ TERRAIN_COLOR
             #include "UnityCG.cginc"
+            #include "UnityLightingCommon.cginc"
 
             struct appdata
             {
@@ -83,6 +87,7 @@ Shader "Periapsis/BodyLOD"
             half _NormalStrength;
             fixed4 _FlatColor;
             half _LodBlend;
+            half _NightFloor;
             // Single-channel elevation map (plan 006 M1). _TexelSize is supplied by Unity for any
             // texture property; defaults to "black", which makes every gradient sample equal and
             // the perturbation below exactly zero.
@@ -157,9 +162,14 @@ Shader "Periapsis/BodyLOD"
                 // Default "bump" texture (0.5, 0.5, 1.0) reconstructs to flat (0,0,1),
                 // so this path is safe even when no normal map is assigned.
                 float4 packedNormal = tex2D(_BumpMap, i.uv);
-                float2 ny_nz = packedNormal.ga * 2.0 - 1.0;
-                float nx = sqrt(max(0.0, 1.0 - dot(ny_nz, ny_nz)));
-                float3 sampledNormal = normalize(float3(nx, ny_nz.x, ny_nz.y));
+                // DXT5nm layout: x in alpha, y in green, z reconstructed (measured on the shipped
+                // scaled-space map: R = 1 everywhere, G = B, mean 0.5). CORRECTION (plan 077 review):
+                // this read (reconstructed, g, a), so a flat texel decoded to (1, 0, 0) — a normal
+                // lying in the surface — and the planet's lighting followed the map instead of the
+                // sun: the night side lit up in map view (owner, 2026-10-08).
+                float2 nxy = packedNormal.ag * 2.0 - 1.0;
+                float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+                float3 sampledNormal = normalize(float3(nxy.x, nxy.y, nz));
 
                 // Blend between flat tangent normal and sampled, then transform to world
                 float3 tangentNormal = lerp(float3(0, 0, 1), sampledNormal, normalInfluence);
@@ -189,14 +199,21 @@ Shader "Periapsis/BodyLOD"
                 tbn[2] = geomNormal;
                 float3 norm = normalize(mul(tangentNormal, tbn));
 
-                // Diffuse (Lambert) with ambient floor
+                // Diffuse (Lambert) with an ambient floor on the DAY side only, eased across a soft
+                // terminator band; the night side keeps _NightFloor. The light's intensity scales
+                // everything above that floor, so a sun hidden from the craft (BodyRenderer fades
+                // the light) darkens the terrain too — this shader used to read only the direction.
+                // (Owner, 2026-10-08: the night side in map view looked lit.)
                 float diff = saturate(dot(norm, lightDir));
-                float diffuse = diff * 0.7 + 0.3;
+                float dayside = smoothstep(-0.15, 0.15, dot(geomNormal, lightDir));
+                float lightI = max(max(_LightColor0.r, _LightColor0.g), _LightColor0.b);
+                float diffuse = _NightFloor
+                    + (diff * 0.7 + lerp(_NightFloor, 0.3, dayside) - _NightFloor) * lightI;
 
-                // Rim light uses geometric normal for consistent edge glow
+                // Rim light uses geometric normal for consistent edge glow — on the lit side only.
                 float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
                 float ndotv = saturate(dot(geomNormal, viewDir));
-                float rim = pow(1.0 - ndotv, 3.0) * 0.35;
+                float rim = pow(1.0 - ndotv, 3.0) * 0.35 * dayside * lightI;
 
 #ifdef TERRAIN_COLOR
                 // Elevation ramp path (plan 009 Solution A). This takes priority over both the
@@ -206,7 +223,8 @@ Shader "Periapsis/BodyLOD"
                 fixed3 rampAlbedo = TerrainRampAlbedo(i.elevation);
                 // Close-range ramp is darker than the scaled-space albedo; lift the
                 // ambient floor so the switch at 10 km is not a cave.
-                float rampDiffuse = diff * 0.55 + 0.5;
+                float rampDiffuse = _NightFloor
+                    + (diff * 0.55 + lerp(_NightFloor, 0.5, dayside) - _NightFloor) * lightI;
                 fixed3 rampLit = rampAlbedo * rampDiffuse + rampAlbedo * rim;
                 return fixed4(rampLit, 1.0);
 #endif
@@ -324,9 +342,14 @@ Shader "Periapsis/BodyLOD"
 
                 float normalInfluence = saturate((1.0 - _LodBlend) * _NormalStrength);
                 float4 packedNormal = tex2D(_BumpMap, i.uv);
-                float2 ny_nz = packedNormal.ga * 2.0 - 1.0;
-                float nx = sqrt(max(0.0, 1.0 - dot(ny_nz, ny_nz)));
-                float3 sampledNormal = normalize(float3(nx, ny_nz.x, ny_nz.y));
+                // DXT5nm layout: x in alpha, y in green, z reconstructed (measured on the shipped
+                // scaled-space map: R = 1 everywhere, G = B, mean 0.5). CORRECTION (plan 077 review):
+                // this read (reconstructed, g, a), so a flat texel decoded to (1, 0, 0) — a normal
+                // lying in the surface — and the planet's lighting followed the map instead of the
+                // sun: the night side lit up in map view (owner, 2026-10-08).
+                float2 nxy = packedNormal.ag * 2.0 - 1.0;
+                float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+                float3 sampledNormal = normalize(float3(nxy.x, nxy.y, nz));
                 float3 tangentNormal = lerp(float3(0, 0, 1), sampledNormal, normalInfluence);
 
                 // Height-derived detail normal — identical composition to the ForwardBase pass.

@@ -40,6 +40,9 @@ namespace Periapsis.UnityIntegration
     {
         private DemoFreePlayHost _host;
         private Light _sunLight;
+
+        /// <summary>The co-rotation angle the bodies were displayed with this frame (NaN: inertial display).</summary>
+        private double _displayThetaRadians = double.NaN;
         private readonly Dictionary<int, BodyDisplay> _bodies = new();
         private bool _catalogInitialized;
         private bool _surfaceMode;
@@ -567,7 +570,10 @@ namespace Periapsis.UnityIntegration
                         }
                 }
 
-                var displayPos = thetaRadians != double.NaN
+                // CORRECTION (plan 077 review): this tested `thetaRadians != double.NaN`, which is always
+                // true (NaN equals nothing); the overload's own IsNaN guard hid it.
+                _displayThetaRadians = thetaRadians;
+                var displayPos = !double.IsNaN(thetaRadians)
                     ? DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions, thetaRadians)
                     : DisplayScale.GetBodyDisplayPosition(body.Id, world, origin, displayPositions);
 
@@ -1271,6 +1277,64 @@ namespace Periapsis.UnityIntegration
             }
 
             _sunLight.transform.rotation = Quaternion.LookRotation(sunToFocus.normalized);
+            _sunLight.intensity = SunLightIntensity * SunVisibilityAtCameraFocus();
+        }
+
+        /// <summary>Directional light intensity with the sun in view. [H] our choice.</summary>
+        public const float SunLightIntensity = 1.0f;
+
+        /// <summary>
+        /// Width of the fade as the sun crosses the horizon, degrees of sun elevation (centred on the
+        /// horizon). [H] our choice: a little over the sun's disc, so sunrise does not snap on.
+        /// </summary>
+        public const float HorizonFadeDegrees = 2f;
+
+        /// <summary>
+        /// 0..1: how much of the sun the camera's focus (the craft) can see past the nearest body. The
+        /// directional light casts no shadows, so without this a craft on the night side was still lit
+        /// from the sun's direction, straight through the planet (owner, 2026-10-08). Map view keeps
+        /// full light: the planets there need it for their day and night sides.
+        /// </summary>
+        private float SunVisibilityAtCameraFocus()
+        {
+            var world = _host?.Session?.World;
+            if (world == null || _camera == null || _camera.IsMapView || !_camera.HasCraftFocus)
+                return 1f;
+            if (!world.BodyPositions.TryGetValue(1, out var sun))
+                return 1f;
+
+            var target = _camera.CameraOriginInertial;
+            // The body whose surface is nearest the focus is the one that can hide the sun.
+            Vec3 bodyCentre = default;
+            double radius = 0, nearest = double.MaxValue;
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id == 1 || b.EquatorialRadius is not double r || r <= 0) continue;
+                if (!world.BodyPositions.TryGetValue(b.Id, out var pos)) continue;
+                var surfaceDistance = (target - pos).Magnitude - r;
+                if (surfaceDistance < nearest)
+                {
+                    nearest = surfaceDistance;
+                    bodyCentre = pos;
+                    radius = r;
+                }
+            }
+            if (radius <= 0)
+                return 1f;
+
+            var fromCentre = target - bodyCentre;
+            var distance = fromCentre.Magnitude;
+            var toSun = sun - target;
+            if (distance < 1e-6 || toSun.Magnitude < 1e-6)
+                return 1f;
+
+            // Sun elevation above the local horizontal, and how far below horizontal the true horizon
+            // lies at this height (the horizon dips as the craft climbs).
+            var up = fromCentre / distance;
+            var elevation = System.Math.Asin(System.Math.Clamp(Vec3.Dot(up, toSun / toSun.Magnitude), -1.0, 1.0));
+            var dip = System.Math.Acos(System.Math.Clamp(radius / System.Math.Max(distance, radius), -1.0, 1.0));
+            var aboveHorizonDeg = (float)((elevation + dip) * 180.0 / System.Math.PI);
+            return Mathf.Clamp01(aboveHorizonDeg / HorizonFadeDegrees + 0.5f);
         }
 
         /// <summary>
@@ -1292,6 +1356,12 @@ namespace Periapsis.UnityIntegration
             if (d.SqrMagnitude < 1e-20)
                 return false;
 
+            // In surface/rover view the display co-rotates with the focused body (R_z(-θ), plan 041),
+            // in map view too. The light must turn with it, or it stays fixed in inertial space while the
+            // drawn sun circles: the planet was lit from one constant side, up to 90°+ off the drawn sun
+            // (owner, 2026-10-08).
+            if (!double.IsNaN(_displayThetaRadians))
+                d = DisplayScale.RotateBodyFixed(d, _displayThetaRadians);
             sunToTargetUnity = new Vector3((float)d.X, (float)d.Z, (float)d.Y);
             return sunToTargetUnity.sqrMagnitude > 1e-12f;
         }

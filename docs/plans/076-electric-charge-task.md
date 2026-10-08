@@ -75,7 +75,11 @@ Read `docs/plans/076-electric-charge.md` first for the full context. Branch: `07
 - [ ] Reaction-wheel draw = rate × max torque-demand fraction; rover motor draw = rate × |drive command|; 0 idle
       (owner, 2026-10-07; scaling [H]). *Review: wheels drew full rate at all times; wheel part done (applied
       torque / capacity, largest axis; live 0.45 EC/s at full pitch, ~0.05 holding on the pad, 0 on rails).
-      Rover motors still open.*
+      Rover motors still open.* *Done 2026-10-08 on the plan 077 branch (owner): `WheelMotorEcData` reads the
+      motor rate (`ModuleWheelMotor` / `ModuleWheelMotorSteering`), the snapshot carries `DriveMotors`, and the
+      pool draws rate × |drive throttle| while the vessel is drivable, 0 idle. Live: the owner's four-wheel
+      rover drew 10.0 EC/s at full throttle (4 × 2.5). Tests `WheelMotorEcDataTests`,
+      `WheelMotors_draw_their_rate_times_the_drive_command_and_nothing_idle`.*
 - [ ] Lights: on/off part action, saved state, draw while on. *Note: the Block B rewrite dropped the old
       always-on light draw, so lights currently draw nothing.*
 - [ ] Ion engines draw EC through the propellant path (drain-order rule allows engine propellant only).
@@ -84,6 +88,13 @@ Read `docs/plans/076-electric-charge.md` first for the full context. Branch: `07
 - [x] Empty pool (rule confirmed by the owner 2026-10-07): no wheel torque; no rover drive torque; unmanned + unpowered → no control
       input, SAS off, throttle frozen; ion thrust 0; lights off. Crewed craft keep manual control. Rule
       constants public and [H].
+      *CORRECTION (2026-10-08, plan 077 review): this was ticked, but nothing read `IsEcDepleted`; no
+      consequence was enforced, and wheels kept full torque on an empty pool. Now enforced through
+      `DemoFreePlaySession.IsOutOfPower` (depleted AND the vessel has charge storage, so craft with no EC system
+      are unaffected [H]): no reaction-wheel torque, no rover drive (steering and brakes need no power). Live:
+      the rover drained 50 EC in ~5 s, then coasted under full throttle (4.9 → 4.8 m/s). Still NOT enforced:
+      unmanned + unpowered control loss (SAS off, throttle frozen), lights off (lights draw nothing yet), ion
+      flame-out (ion EC path not built).*
 - [x] Tests: proportional sharing, wheel torque gating, ion flame-out on empty, control loss and recovery.
 
 ## Block D — warp and display (Unity + sim)

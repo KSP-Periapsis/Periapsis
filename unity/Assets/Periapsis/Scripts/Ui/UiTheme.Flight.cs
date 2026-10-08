@@ -21,5 +21,19 @@ namespace Periapsis.UnityIntegration.Ui
 
         /// <summary>Δv handle colour: radial axis. [H] our choice.</summary>
         public static readonly Color DeltaVRadial = new Color(1f, 0.8f, 0.3f, 1f);
+
+        // ── Tool rail (plan 077) ──────────────────────────────────
+
+        /// <summary>Rail button background when its tool is open (docked or popped out). [H] our choice.</summary>
+        public static readonly Color RailButtonLit = new Color(0.20f, 0.50f, 0.32f, 1f);
+
+        /// <summary>Badge text colour when a resource is in the amber (low) range. [H] our choice.</summary>
+        public static readonly Color BadgeAmber = new Color(1.00f, 0.72f, 0.10f, 1f);
+
+        /// <summary>Badge text colour when a resource is in the red (critical) range. [H] our choice.</summary>
+        public static readonly Color BadgeRed = new Color(1.00f, 0.25f, 0.20f, 1f);
+
+        /// <summary>Default badge text colour (tool open or idle, no alert). [H] our choice.</summary>
+        public static readonly Color BadgeDefault = new Color(0.70f, 0.70f, 0.70f, 1f);
     }
 }

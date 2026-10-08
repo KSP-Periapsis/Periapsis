@@ -64,6 +64,30 @@ public class WorldRemovePartsTests
     /// Middle part destroyed → two pieces.
     /// </summary>
     [Fact]
+    public void The_primary_keeps_its_launch_site_when_a_part_breaks_off()
+    {
+        // Owner 2026-10-08: a rover launched from the runway lost a part, and its Esc menu then
+        // offered "Revert to VAB" because the rebuilt record dropped the launch site.
+        var world = MakeWorld();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("pod_1", "mk1pod", new Pose(new Vec3(0, 4, 0), Quat.Identity), 1.0, ParentInstanceId: null),
+            new CraftAssemblyPart("dec_2", "Decoupler_1", new Pose(new Vec3(0, 2, 0), Quat.Identity), 0.5, ParentInstanceId: "pod_1"),
+            new CraftAssemblyPart("tank_3", "fuelTank", new Pose(new Vec3(0, 0, 0), Quat.Identity), 2.0, ParentInstanceId: "dec_2"),
+        };
+        world.AddVessel(MakeRails(), new ResourceInventory(5000), parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        world.SetLaunchSite(0, "Runway");
+        var dryMass = new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["pod_1"] = 800, ["dec_2"] = 100, ["tank_3"] = 1200,
+        };
+
+        world.RemoveParts(0, new HashSet<string> { "dec_2" }, dryMass);
+
+        Assert.Equal("Runway", world.Vessels[0].LaunchSite);
+    }
+
+    [Fact]
     public void Middle_part_destroyed_two_pieces()
     {
         var world = MakeWorld();

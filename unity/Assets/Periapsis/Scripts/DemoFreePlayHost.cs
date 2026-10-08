@@ -789,24 +789,11 @@ namespace Periapsis.UnityIntegration
                 Debug.Log("[Periapsis] Added ManoeuvreDeltaVPanel");
             }
 
-            // Plan 071c: crew list with EVA buttons, and the outside person's key hints.
-            if (GetComponent<CrewPanel>() == null)
-                gameObject.AddComponent<CrewPanel>();
+            // Plan 071c's crew list now lives in the flight tool rail's Crew tool (plan 077).
 
             // Plan 072a: right-click part info windows.
             if (GetComponent<PartActionWindows>() == null)
                 gameObject.AddComponent<PartActionWindows>();
-
-            // Surface mode (plan 007) — the G-key toggle that swaps the solar-system view for a
-            // walking character on a body's terrain. SceneBuilder declares this at scene-build time
-            // too; this is the same belt-and-braces the four components above already have, so the
-            // toggle still works in a scene that has not been rebuilt since plan 007 landed.
-            var surfaceMode = GetComponent<SurfaceModeController>();
-            if (surfaceMode == null)
-            {
-                gameObject.AddComponent<SurfaceModeController>();
-                Debug.Log("[Periapsis] Added SurfaceModeController");
-            }
 
             // Flight-scene ground collider (plan 039d) — a raycast-only true-scale terrain patch for
             // wheel contact, built and recentred around the active vessel only while it is grounded
@@ -1037,7 +1024,7 @@ namespace Periapsis.UnityIntegration
             var slug = WorldState.ActiveGameSlug;
             if (slug == null)
             {
-                slug = folder.CreateGame("Sandbox");
+                slug = GameSaveService.FindOrCreateSandbox(folder);
                 WorldState.ActiveGameSlug = slug;
             }
 
@@ -1046,6 +1033,13 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning($"[Periapsis] Autosave ({reason}) failed: {error}");
             else
                 Debug.Log($"[Periapsis] Autosaved ({reason}) to game '{slug}' at UT={Session.World.UniversalTime:F1}");
+        }
+
+        void OnDestroy()
+        {
+            // The KSC anchor is ours (created in PlaceKscAnchor) and DontSave; never leave it behind.
+            if (kscAnchor != null)
+                Destroy(kscAnchor);
         }
 
         void OnApplicationQuit()
@@ -1456,6 +1450,7 @@ namespace Periapsis.UnityIntegration
 
             var stageRequested = keyboard[InputBindings.Flight.Stage].wasPressedThisFrame;
             PeriapsisHarness.ApplyInputOverrides(ref pitch, ref stageRequested);
+            PeriapsisHarness.ApplyThrottleOverride(ref throttle);
 
             Session.SetControls(new FlightControls(
                 throttle,
@@ -2240,7 +2235,12 @@ namespace Periapsis.UnityIntegration
                 return;
             // Site is needed in Flight too (editor Launch / pad launch) so the
             // buildings exist around the craft. Hub camera is hub-only.
-            var needSite = WorldState.CurrentMode == WorldMode.SpaceCenter || Session.SpawnedOnPad;
+            // ...and whenever the vessel is anywhere in the pad body's sphere of influence (owner,
+            // 2026-10-08: "always build it"). A save resumed with the craft parked at the space centre
+            // was neither of the above, so the site was never built; a craft coming home from orbit is
+            // covered the same way. Built once; SpaceCenterController only shows it within 80 km.
+            var needSite = WorldState.CurrentMode == WorldMode.SpaceCenter || Session.SpawnedOnPad
+                || Session.PrimaryDistanceToPadMetres.HasValue;
             if (!needSite)
                 return;
 
@@ -2321,7 +2321,13 @@ namespace Periapsis.UnityIntegration
         private bool PlaceKscAnchor()
         {
             if (kscAnchor == null)
+            {
+                // Parented at once (placement below re-parents to the same host): a DontSave object
+                // outside any scene survives scene unloads, and every session whose placement never
+                // succeeded left an empty "KSC" behind (plan 077 review). OnDestroy is the backstop.
                 kscAnchor = new GameObject("KSC");
+                kscAnchor.transform.SetParent(transform, false);
+            }
             kscAnchor.hideFlags = HideFlags.DontSave;
 
             // Find the body transform on the host's BodyRenderer.
@@ -2500,7 +2506,7 @@ namespace Periapsis.UnityIntegration
             var slug = WorldState.ActiveGameSlug;
             if (slug == null)
             {
-                slug = folder.CreateGame("Sandbox");
+                slug = GameSaveService.FindOrCreateSandbox(folder);
                 WorldState.ActiveGameSlug = slug;
             }
 

@@ -24,6 +24,9 @@ public sealed class GameSettingsFile
     /// <summary>Keybinding overrides, or null when the player has never remapped anything.</summary>
     public ControlsSettings? Controls { get; init; }
 
+    /// <summary>UI preferences (plan 077), or null when the player has never customised the UI.</summary>
+    public UiSettings? Ui { get; init; }
+
     /// <summary>Preferences as shipped: no category has been chosen yet.</summary>
     public static GameSettingsFile Default { get; } = new();
 
@@ -41,6 +44,7 @@ public sealed class GameSettingsFile
         SchemaVersion = SchemaVersion,
         Graphics = graphics,
         Controls = Controls,
+        Ui = Ui,
     };
 
     /// <summary>
@@ -52,5 +56,18 @@ public sealed class GameSettingsFile
         SchemaVersion = SchemaVersion,
         Graphics = Graphics,
         Controls = controls,
+        Ui = Ui,
+    };
+
+    /// <summary>
+    /// A copy of this file with the UI category replaced, carrying every other category across.
+    /// See <see cref="WithGraphics"/> for why the carry-across matters.
+    /// </summary>
+    public GameSettingsFile WithUi(UiSettings? ui) => new()
+    {
+        SchemaVersion = SchemaVersion,
+        Graphics = Graphics,
+        Controls = Controls,
+        Ui = ui,
     };
 }

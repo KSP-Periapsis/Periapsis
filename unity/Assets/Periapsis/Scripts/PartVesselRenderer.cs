@@ -911,6 +911,15 @@ namespace Periapsis.UnityIntegration
                 DeployAnimationPresenter deploy = null;
                 if (deployMap != null && deployMap.TryGetValue(p, out deploy) && deploy != null)
                 {
+                    if (deploy.TracksSun)
+                    {
+                        // Body frame = the root's local frame (children are posed in it), so a plain cast.
+                        var facing = _host?.Session != null && part.PartInstanceId != null
+                            ? _host.Session.GetSolarPanelFacingBody(i, part.PartInstanceId) : null;
+                        deploy.SimFacingWorld = facing is Periapsis.Sim.Math.Vec3 f
+                            ? root.transform.TransformDirection(new Vector3((float)f.X, (float)f.Y, (float)f.Z))
+                            : (Vector3?)null;
+                    }
                     deploy.Apply(part.DeployFraction, sunWorld, Time.deltaTime);
                     // Pick box follows the settled pose (plan 074 Block D).
                     if (deploy.ConsumeSettledChange() && deploy.TryGetComponent<BoxCollider>(out var pickBox))

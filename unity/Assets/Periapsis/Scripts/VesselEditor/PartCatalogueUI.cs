@@ -283,7 +283,7 @@ namespace Periapsis.UnityIntegration
             _scrollView.horizontal = false;
             _scrollView.vertical = true;
             _scrollView.movementType = ScrollRect.MovementType.Clamped;
-            _scrollView.scrollSensitivity = 600f;
+            _scrollView.scrollSensitivity = Mathf.Max(600f, UiTheme.ScrollStep);
             _scrollView.viewport = scrollRect;
 
             // Content — single grid for the active category

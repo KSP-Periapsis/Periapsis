@@ -771,6 +771,23 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Body the pad is attached to (the Create <c>bodyId</c>).</summary>
     public int PadBodyId { get; }
 
+    /// <summary>
+    /// Straight-line distance (m) from the primary vessel to the pad, or null when the vessel is not
+    /// in the pad body's sphere of influence. Lets the presentation build the launch site for a vessel
+    /// that is near it without having been spawned there this session (a resumed save — the site was
+    /// missing after "Resume" with the rover parked by the runway, owner 2026-10-08).
+    /// </summary>
+    public double? PrimaryDistanceToPadMetres
+    {
+        get
+        {
+            if (!TryGetPrimaryRelativeState(out var state, out var body) || body.Id != PadBodyId)
+                return null;
+            var bodyFixed = BodyFixedFrame.FromInertial(state.Position, body.RotationAngleAt(UniversalTime));
+            return (bodyFixed - PadBodyFixedPosition).Magnitude;
+        }
+    }
+
     /// <summary>True when this session's primary vessel was spawned on the pad.</summary>
     public bool SpawnedOnPad
     {
@@ -912,7 +929,8 @@ public sealed partial class DemoFreePlaySession
                 if (activated is { Count: > 0 } && asmParts is { Count: > 0 })
                 {
                     var groups = Craft.ActiveEngines.BuildThrusterGroups(
-                        asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv, _resourceDensities);
+                        asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv, _resourceDensities,
+                        entry.ThrustLimits);
                     if (groups.Count > 0)
                     {
                         // Starved only if ALL groups have no drainable fuel (mix-aware)
@@ -1426,8 +1444,44 @@ public sealed partial class DemoFreePlaySession
 
         waitTime = plan.WaitTime;
         totalDeltaV = System.Math.Abs(plan.Node1.DeltaVPrograde);
+        PlannedTransferDepartureUt = plan.Node1.UniversalTime;
         return true;
     }
+
+    /// <summary>
+    /// UT of the departure node the last successful <see cref="TryPlanHohmannTo"/> added, or null.
+    /// Null again once that node is no longer in the plan (deleted, or burned and removed).
+    /// </summary>
+    public double? PlannedTransferDepartureUt
+    {
+        get
+        {
+            if (_plannedTransferDepartureUt is not double ut) return null;
+            foreach (var n in ManoeuvrePlan.Nodes)
+                if (System.Math.Abs(n.UniversalTime - ut) <= 1e-6 * System.Math.Max(1.0, System.Math.Abs(ut)))
+                    return ut;
+            return null;
+        }
+        private set => _plannedTransferDepartureUt = value;
+    }
+
+    private double? _plannedTransferDepartureUt;
+
+    /// <summary>
+    /// Plan 077: the primary vessel's resource summary (whole vessel and this stage, EC rate and
+    /// times), built on demand from the current inventory and the last step's EC rates.
+    /// </summary>
+    public ResourceSummary BuildResourceSummary() =>
+        ResourceSummary.Build(PrimaryInventory, EcState, LastEcGenerationRate, LastEcDrawRate);
+
+    /// <summary>
+    /// Plan 077: estimated burn duration for a Δv magnitude with the current staging, from the
+    /// same per-stage analysis the burn bar uses; null when it has no answer (no engines).
+    /// </summary>
+    public double? EstimateBurnDurationSeconds(double deltaVMagnitude) =>
+        deltaVMagnitude > 1e-12
+            ? FlightStageAnalysis.BurnDurationSeconds(GetOrRecomputeFlightAnalysis(), deltaVMagnitude)
+            : 0.0;
 
     /// <summary>
     /// Speed in the current view frame: surface-relative, orbital (inertial about
@@ -2877,7 +2931,7 @@ public sealed partial class DemoFreePlaySession
         // be a second, independent copy.
         MaintainHoldAttitude(attitude.Orientation);
 
-        var reactionWheelTorque = _reactionWheelsByPartName is null
+        var reactionWheelTorque = _reactionWheelsByPartName is null || IsOutOfPower
             ? default
             : Data.Parts.ReactionWheelData.SumForParts(
                 _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
@@ -3872,8 +3926,11 @@ public sealed partial class DemoFreePlaySession
             var activated = entry.ActivatedPartIds;
             if (activated is { Count: > 0 })
             {
+                // The groups are what the physics flies, so they must carry the limiter too (plan 077
+                // review: without it the readout and TWR were limited but the burn was not).
                 thrusterGroups = ActiveEngines.BuildThrusterGroups(
-                    assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities);
+                    assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
+                    entry.ThrustLimits);
             }
         }
 
@@ -3909,7 +3966,7 @@ public sealed partial class DemoFreePlaySession
             _momentOfInertia = momentOfInertia;
 
             // Control authority from this VESSEL's parts, not the whole catalogue.
-            var reactionWheelTorque = _reactionWheelsByPartName is null
+            var reactionWheelTorque = _reactionWheelsByPartName is null || IsOutOfPower
                 ? default
                 : Data.Parts.ReactionWheelData.SumForParts(
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
@@ -4466,6 +4523,36 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Diagnostic (harness): one line per thruster group the physics flies — engines, thrust, mass
+    /// flow, propellant mix and how many feed tanks (with their resources) it can drain.
+    /// </summary>
+    public string DescribeEngineFeed()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return "no vessel";
+        var primary = World.Vessels[PrimaryVesselIndex];
+        if (primary.AssemblyParts is not { Count: > 0 } asm || primary.ActivatedPartIds is not { Count: > 0 } act || primary.Inventory is not { } inv)
+            return "no activated engines";
+        var groups = ActiveEngines.BuildThrusterGroups(asm, act, _partCatalogueByName, _decouplerPartNames, inv,
+            _resourceDensities, primary.ThrustLimits);
+        var sb = new System.Text.StringBuilder();
+        sb.Append("groups=").Append(groups.Count).Append(" activated=").Append(act.Count)
+            .Append(" tanksWithOwner=").Append(inv.Tanks.Count(t => t.OwnerPartInstanceId is not null))
+            .Append('/').Append(inv.Tanks.Count).AppendLine();
+        foreach (var g in groups)
+        {
+            var mix = string.Join("+", g.Thruster.PropellantMix.Select(m => m.Name + ":" + m.MassFraction.ToString("F2")));
+            var feed = string.Join(",", g.FeedTankIndices.Select(i => inv.Tanks[i].Definition.Name).Distinct());
+            sb.Append("  engines=").Append(g.EnginePartIndices.Count)
+                .Append(" thrust=").Append(g.Thruster.ThrustForceNewtons.ToString("F0"))
+                .Append(" mdot=").Append(g.Thruster.PropellantMassFlowKgPerSec.ToString("F2"))
+                .Append(" mix=").Append(mix)
+                .Append(" feedTanks=").Append(g.FeedTankIndices.Count).Append(" (").Append(feed).AppendLine(")");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Collect feed tank indices for the activated engines (plan 061 §B).
     /// Used by BurnEstimate to compute feed-section capacity.
     /// </summary>
@@ -4482,7 +4569,8 @@ public sealed partial class DemoFreePlaySession
             return null;
 
         var groups = ActiveEngines.BuildThrusterGroups(
-            asmParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities);
+            asmParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
+            primary.ThrustLimits);
         if (groups.Count == 0)
             return null;
 
@@ -5419,8 +5507,10 @@ public sealed partial class DemoFreePlaySession
         var preAttitudeBodyFixed = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * pre.Attitude.Orientation).Normalized;
         var state = new GroundContactState(preBodyFixed, preVelocityBodyFixed, preAttitudeBodyFixed, pre.Attitude.AngularVelocity);
 
+        // Empty pool: no drive torque (plan 076, owner 2026-10-07); steering and brakes need no power.
+        var driveThrottle = IsOutOfPower ? 0.0 : _controls.PitchRate;
         var command = _isDrivable
-            ? new DriveCommand(_controls.PitchRate, _controls.YawRate, _controls.Brake > 0.5)
+            ? new DriveCommand(driveThrottle, _controls.YawRate, _controls.Brake > 0.5)
             : new DriveCommand(0, 0, _controls.Brake > 0.5);
 
         var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -5876,7 +5966,8 @@ public sealed partial class DemoFreePlaySession
             _reactionWheelEcByPartName ?? emptyRw,
             _alternatorsByPartName,
             _sasModulesByPartName,
-            _activeRadiatorsByPartName);
+            _activeRadiatorsByPartName,
+            WheelMotorEcByPartName);
 
         // Keep tracking angles of panels still aboard, so a structure change does not snap them back.
         var previousTracking = _panelTracking;
@@ -5954,6 +6045,21 @@ public sealed partial class DemoFreePlaySession
         new Dictionary<string, Data.Parts.GeneratorEntry>(StringComparer.Ordinal);
     private static readonly IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry> EmptyCommandModuleDict =
         new Dictionary<string, Data.Parts.CommandModuleEntry>(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, Data.Parts.WheelMotorEcEntry>? _wheelMotorEcByPartName;
+
+    /// <summary>Rover wheel motor EC rates from the part catalogue, built once on first use (plan 076 carried into 077).</summary>
+    private IReadOnlyDictionary<string, Data.Parts.WheelMotorEcEntry>? WheelMotorEcByPartName =>
+        _wheelMotorEcByPartName ??= _partCatalogueByName is { Count: > 0 } catalogue
+            ? Data.Parts.WheelMotorEcData.BuildByPartName(catalogue.Values.ToList())
+            : null;
+
+    /// <summary>
+    /// Rover drive command magnitude this step, 0..1, for wheel-motor EC draw: |throttle| while the vessel
+    /// is a drivable rover, else 0. Braking and steering alone draw nothing ([H], docs/22 §3.5 idleDrain = 0).
+    /// </summary>
+    private double DriveDemandFraction() =>
+        _isDrivable ? System.Math.Clamp(System.Math.Abs(_controls.PitchRate), 0.0, 1.0) : 0.0;
+
     private static readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry> EmptyReactionWheelEcDict =
         new Dictionary<string, Data.Parts.ReactionWheelEcEntry>(StringComparer.Ordinal);
 
@@ -5965,8 +6071,11 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
             return inventory;
-        if (entry.Inventory is not ResourceInventory inv)
-            return inventory;
+        // Step the pool on the inventory this step produced (after engine and RCS drain), never on
+        // the world's copy from before the step: returning that copy refilled every tank the
+        // engines and RCS had just drawn from (found in the plan 077 review — engines thrust with
+        // full tanks, monopropellant never ran out).
+        var inv = inventory;
 
         // Rebuild the snapshot when missing or when the structure changed (staging, decouple, dock, EVA).
         if (_ecSnapshot is null || EcStructureChanged(entry, inv))
@@ -5987,10 +6096,10 @@ public sealed partial class DemoFreePlaySession
                 ? dominantPos + phys.Position
                 : phys.Position;
             sunBodyId = FindSunBodyId();
-            sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
+            sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(
                 World, vesselPosition,
                 _attitude is { } a ? a.Orientation : Quat.Identity,
-                sunBodyId);
+                sunBodyId));
         }
         else
         {
@@ -6006,11 +6115,12 @@ public sealed partial class DemoFreePlaySession
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
-            engineThrustFractions: EngineThrustFractions(entry));
+            engineThrustFractions: EngineThrustFractions(entry),
+            driveDemandFraction: DriveDemandFraction());
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
-        LastEcInShadow = ElectricalSystem.IsInShadow(World, vesselPosition, sunBodyId);
+        RecordSunView(vesselPosition, sunBodyId);
         RecordEcRates(result, deltaTime);
         return result.Inventory;
     }
@@ -6074,8 +6184,8 @@ public sealed partial class DemoFreePlaySession
 
         // Sun direction in the body frame, using the held attitude on rails (fixed panels keep their
         // angle; tracking panels turn toward the sun as in flight).
-        var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
-            World, vesselPosition, _attitude is { } att ? att.Orientation : Quat.Identity, sunBodyId);
+        var sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(
+            World, vesselPosition, _attitude is { } att ? att.Orientation : Quat.Identity, sunBodyId));
 
         // Step panel tracking (assume on target during warp).
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
@@ -6086,7 +6196,7 @@ public sealed partial class DemoFreePlaySession
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
-        LastEcInShadow = ElectricalSystem.IsInShadow(World, vesselPosition, sunBodyId);
+        RecordSunView(vesselPosition, sunBodyId);
         RecordEcRates(result, deltaTime);
         return result.Inventory;
     }
@@ -6102,6 +6212,71 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>True when the last electrical step found the sun blocked by a body (plan 076).</summary>
     public bool LastEcInShadow { get; private set; }
+
+    /// <summary>The body blocking the sun at the last electrical step, or null when it is in view (plan 077).</summary>
+    public int? LastEcOccluderBodyId { get; private set; }
+
+    /// <summary>Sun-distance scale at the last electrical step (1 at the home body's distance, plan 077).</summary>
+    public double LastEcDistanceScale { get; private set; } = 1.0;
+
+    private void RecordSunView(Vec3 vesselPosition, int sunBodyId)
+    {
+        LastEcOccluderBodyId = ElectricalSystem.FindOccluder(World, vesselPosition, sunBodyId);
+        LastEcInShadow = LastEcOccluderBodyId is not null;
+        LastEcDistanceScale = ElectricalSystem.SunDistanceScale(World, vesselPosition, sunBodyId);
+    }
+
+    /// <summary>
+    /// How much sun a primary-vessel solar panel gets, for its part window (plan 077, owner 2026-10-08):
+    /// its output as a fraction of rated (cosine to the sun × distance scale, so above 1 nearer the sun),
+    /// and why it is zero when it is. Null for a part that is not a panel of the primary vessel, or before
+    /// the first electrical step.
+    /// </summary>
+    public SolarPanelExposure? GetSolarPanelExposure(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || _ecSnapshot is null || World.Vessels.Count <= vesselIndex)
+            return null;
+        foreach (var gen in _ecSnapshot.VariableGenerators)
+        {
+            if (gen.PartInstanceId != partInstanceId)
+                continue;
+            var entry = World.Vessels[vesselIndex];
+            var retracted = gen.IsDeployable
+                && DeployStateOf(entry, partInstanceId).Phase != Periapsis.Sim.Craft.DeployPhase.Extended;
+            var normal = gen.NormalBodyFrame;
+            if (gen.IsTracking && _panelTracking?.Get(partInstanceId) is { } t)
+                normal = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, t.CurrentAngleRadians).Rotate(normal);
+            var occluded = LastEcOccluderBodyId is not null;
+            var fraction = retracted ? 0.0
+                : ElectricalSystem.PanelSunFraction(normal, LastEcSunDirectionBody, LastEcDistanceScale, occluded);
+            var facingAway = !retracted && !occluded && Vec3.Dot(normal, LastEcSunDirectionBody) <= ElectricalSystem.Epsilon;
+            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The direction a primary-vessel solar panel faces in the vessel body frame, including its sun
+    /// tracking turn: what the EC step computes generation from. The renderer turns the model's pivot
+    /// to this so the picture matches the power (plan 077). Body frame, not camera-local: the vessel
+    /// root's local frame IS the body frame, while the camera-local path mirrored left and right (two
+    /// mirror-image 45° panels swapped facings, 2026-10-08). Null when not a primary panel.
+    /// </summary>
+    public Vec3? GetSolarPanelFacingBody(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || _ecSnapshot is null)
+            return null;
+        foreach (var gen in _ecSnapshot.VariableGenerators)
+        {
+            if (gen.PartInstanceId != partInstanceId)
+                continue;
+            var normal = gen.NormalBodyFrame;
+            if (gen.IsTracking && _panelTracking?.Get(partInstanceId) is { } t)
+                normal = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, t.CurrentAngleRadians).Rotate(normal);
+            return normal.Normalized;
+        }
+        return null;
+    }
 
     private void RecordEcRates(EcStepResult result, double deltaTime)
     {
@@ -6124,6 +6299,14 @@ public sealed partial class DemoFreePlaySession
     /// gives every consumer a 0 fraction).
     /// </summary>
     public bool IsEcDepleted { get; private set; }
+
+    /// <summary>
+    /// True when the primary vessel HAS charge storage and it ran dry at the last electrical step: reaction
+    /// wheels then give no torque and rover motors no drive (plan 076, owner 2026-10-07). A vessel with no
+    /// storage at all is not "out of power" here — test fixtures and craft without an EC system keep their
+    /// behaviour [H]. Enforced from the plan 077 review; until then nothing read the depletion flag.
+    /// </summary>
+    public bool IsOutOfPower => IsEcDepleted && _ecSnapshot is { TotalCapacity: > 0 };
 
     // ── Plan 076 Block E: per-vessel EC catch-up ────────────────────────────
 
@@ -6179,7 +6362,7 @@ public sealed partial class DemoFreePlaySession
             var vesselPos = (bodyPositions.TryGetValue(entry.Vessel.DominantBodyId, out var bp) ? bp : Vec3.Zero) + relState.Position;
 
             // Sun direction in body frame.
-            var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId);
+            var sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId));
 
             // Shadow and distance from body positions at sub-step UT (override StepPool's world-based computation).
             var shadow = ElectricalSystem.IsInShadowAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
@@ -6227,7 +6410,8 @@ public sealed partial class DemoFreePlaySession
             _reactionWheelEcByPartName ?? emptyRw,
             _alternatorsByPartName,
             _sasModulesByPartName,
-            _activeRadiatorsByPartName);
+            _activeRadiatorsByPartName,
+            WheelMotorEcByPartName);
     }
 
     /// <summary>
@@ -7175,3 +7359,10 @@ public sealed partial class DemoFreePlaySession
     }
 
 }
+
+/// <summary>
+/// A solar panel's sunlight for display (plan 077): <see cref="Fraction"/> of rated output (can exceed 1
+/// nearer the sun), and the reason it is zero when it is — retracted, eclipsed by <see cref="OccluderBodyId"/>,
+/// or turned away from the sun.
+/// </summary>
+public readonly record struct SolarPanelExposure(double Fraction, bool Retracted, int? OccluderBodyId, bool FacingAway);

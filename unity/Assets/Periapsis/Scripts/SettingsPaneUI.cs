@@ -1619,7 +1619,7 @@ namespace Periapsis.UnityIntegration
             templateScroll.horizontal = false;
             templateScroll.vertical = true;
             templateScroll.movementType = ScrollRect.MovementType.Clamped;
-            templateScroll.scrollSensitivity = 20f;
+            templateScroll.scrollSensitivity = UiTheme.ScrollStep;
 
             var viewportGo = new GameObject("Viewport");
             viewportGo.transform.SetParent(templateGo.transform, false);
@@ -2181,7 +2181,7 @@ namespace Periapsis.UnityIntegration
             _controlsScrollRect.movementType = ScrollRect.MovementType.Clamped;
             _controlsScrollRect.vertical = true;
             _controlsScrollRect.horizontal = false;
-            _controlsScrollRect.scrollSensitivity = ScrollSensitivity;
+            _controlsScrollRect.scrollSensitivity = Mathf.Max(ScrollSensitivity, UiTheme.ScrollStep);
 
             var viewportGo = new GameObject("Viewport");
             viewportGo.transform.SetParent(scrollGo.transform, false);
@@ -2325,7 +2325,6 @@ namespace Periapsis.UnityIntegration
                 case InputActionCatalog.ContextFlight: return "Flight";
                 case InputActionCatalog.ContextCamera: return "Camera";
                 case InputActionCatalog.ContextFreeCamera: return "Free camera";
-                case InputActionCatalog.ContextEva: return "EVA";
                 case InputActionCatalog.ContextEditor: return "Vessel editor";
                 case InputActionCatalog.ContextDebug: return "Debug and viewer";
                 case InputActionCatalog.ContextUserInterface: return "UI";

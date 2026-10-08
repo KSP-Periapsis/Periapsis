@@ -237,4 +237,27 @@ public class HohmannPlannerSessionTests
         Assert.Equal(0, waitTime);
         Assert.Equal(0, totalDeltaV);
     }
+
+    [Fact]
+    public void PlannedTransferDepartureUt_tracks_the_departure_node_until_it_is_deleted()
+    {
+        // Plan 077: the transfer tool's badge counts down to this.
+        var session = TestCraftHelper.CreateSession(
+            bodyId: PlanetAId,
+            altitudeAboveSurface: 200_000,
+            bodiesConfigText: MultiBodyBodiesText,
+            spawnOnPad: false);
+        Assert.Null(session.PlannedTransferDepartureUt);
+
+        var ok = session.TryPlanHohmannTo(MoonBetaId, out var failureReason, out var waitTime, out _);
+        Assert.True(ok, failureReason ?? "TryPlanHohmannTo should succeed.");
+
+        var departure = session.PlannedTransferDepartureUt;
+        Assert.NotNull(departure);
+        Assert.Equal(session.ManoeuvrePlan.SelectedNode!.Value.UniversalTime, departure!.Value, 6);
+        Assert.True(departure.Value >= session.UniversalTime);
+
+        session.RemoveSelectedManoeuvre();
+        Assert.Null(session.PlannedTransferDepartureUt);
+    }
 }

@@ -484,12 +484,12 @@ public class ElectricalSystem076Tests
     [Fact]
     public void TrackingPanel_TurnsTowardSunAtItsRate_ThenGeneratesFull()
     {
-        // Pivot about body Y, facing +Z at angle 0. Sun along +X: 90° away, reachable by turning.
+        // Pivot about part X, facing part +Y at angle 0 (identity pose). Sun along +Z: 90° away, reachable by turning.
         var snapshot = PanelSnapshot(deployable: true, tracking: true, out var inv);
-        var world = MakeSimpleWorld(sunId: 0, sunPos: new Vec3(1e10, 0, 0));
+        var world = MakeSimpleWorld(sunId: 0, sunPos: new Vec3(0, 0, 1e10));
         var extended = new Dictionary<string, DeployState> { ["panel_1"] = new DeployState(DeployPhase.Extended, 1.0) };
         var tracking = new PanelTrackingState();
-        var sun = Vec3.UnitX;
+        var sun = Vec3.UnitZ;
 
         var first = ElectricalSystem.StepPool(snapshot, inv, sun, tracking, 1.0, world, Vec3.Zero, 0, extended);
         var expectedFirst = 10.0 * System.Math.Sin(PanelTrackingState.TrackingSpeedRadPerSec * 1.0);
@@ -595,6 +595,55 @@ public class ElectricalSystem076Tests
         Assert.True(System.Math.Abs(result.State.Ec - 89.6) < 0.01,
             $"Expected pool at 89.6, got {result.State.Ec}");
         Assert.False(result.Depleted);
+    }
+
+    // ── Panel sun readout (plan 077) ─────────────────────────────────────────
+
+    [Fact]
+    public void FindOccluder_names_the_body_between_the_vessel_and_the_sun()
+    {
+        // Sun far along +X, a 600 km body centred 1000 km toward it: the vessel is on its night side.
+        var world = MakeWorldWithSunAndBody(sunId: 1, sunPos: new Vec3(1e11, 0, 0), bodyId: 5,
+            bodyPos: new Vec3(1e6, 0, 0), bodyRadius: 6e5);
+        Assert.Equal(5, ElectricalSystem.FindOccluder(world, Vec3.Zero, 1));
+        Assert.True(ElectricalSystem.IsInShadow(world, Vec3.Zero, 1));
+
+        // Beside the body, off the line to the sun: in view, no occluder.
+        Assert.Null(ElectricalSystem.FindOccluder(world, new Vec3(0, 2e6, 0), 1));
+    }
+
+    [Fact]
+    public void PanelSunFraction_is_cosine_times_distance_and_zero_when_occluded_or_turned_away()
+    {
+        var sun = Vec3.UnitX;
+        Assert.Equal(1.0, ElectricalSystem.PanelSunFraction(Vec3.UnitX, sun, 1.0, occluded: false), 9);
+        Assert.Equal(0.5, ElectricalSystem.PanelSunFraction(new Vec3(0.5, System.Math.Sqrt(0.75), 0), sun, 1.0, false), 9);
+        Assert.Equal(2.25, ElectricalSystem.PanelSunFraction(Vec3.UnitX, sun, 2.25, false), 9); // nearer the sun: above 100 %
+        Assert.Equal(0.0, ElectricalSystem.PanelSunFraction(Vec3.UnitX, sun, 1.0, occluded: true), 9);
+        Assert.Equal(0.0, ElectricalSystem.PanelSunFraction(-Vec3.UnitX, sun, 1.0, false), 9);
+    }
+
+    // ── Rover wheel motors (plan 076, carried into 077) ─────────────────────
+
+    [Fact]
+    public void WheelMotors_draw_their_rate_times_the_drive_command_and_nothing_idle()
+    {
+        var parts = new List<CraftAssemblyPart> { MakePart("m_1", "motor"), MakePart("m_2", "motor") };
+        var inv = MakeInventory(MakeEcTank(100, 100));
+        var motorData = new Dictionary<string, WheelMotorEcEntry> { ["motor"] = new WheelMotorEcEntry(EcRatePerSecond: 2.5) };
+        var snapshot = ElectricalSystem.BuildSnapshot(parts, inv, new Dictionary<string, SolarPanelEntry>(),
+            new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(),
+            new Dictionary<string, ReactionWheelEcEntry>(), wheelMotorEcDataByPartName: motorData);
+        var world = MakeSimpleWorld(sunId: 0, sunPos: new Vec3(1e10, 0, 0));
+
+        double Draw(double drive) => ElectricalSystem.StepPool(snapshot, inv, Vec3.UnitX, new PanelTrackingState(),
+            1.0, world, Vec3.Zero, 0, null, driveDemandFraction: drive).TotalDraw;
+
+        Assert.Equal(2, snapshot.DriveMotors.Count);
+        Assert.Equal(0.0, Draw(0.0), 9);   // standing still: idleDrain = 0
+        Assert.Equal(2.5, Draw(0.5), 9);   // 2 motors x 2.5 EC/s x 0.5
+        Assert.Equal(5.0, Draw(1.0), 9);
+        Assert.Equal(5.0, Draw(2.0), 9);   // clamped
     }
 
     // ── Empty pool consequences (plan 076 Block C) ───────────────────────────

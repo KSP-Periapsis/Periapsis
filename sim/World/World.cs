@@ -622,7 +622,8 @@ public sealed class World
 
         var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind,
             ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, b.ThrustLimits), asmParts),
-            DeployStates: KeepForParts(MergeById(a.DeployStates, b.DeployStates), asmParts));
+            DeployStates: KeepForParts(MergeById(a.DeployStates, b.DeployStates), asmParts),
+            LaunchSite: a.LaunchSite ?? b.LaunchSite);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -784,7 +785,7 @@ public sealed class World
             }
         }
 
-        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind);
+        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite);
         _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
@@ -858,7 +859,7 @@ public sealed class World
             }
         }
 
-        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind);
+        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite);
         _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
@@ -1335,7 +1336,8 @@ public sealed class World
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
             Crew: primaryCrew, Kind: parent.Kind,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
-            DeployStates: KeepForParts(parent.DeployStates, primaryParts));
+            DeployStates: KeepForParts(parent.DeployStates, primaryParts),
+            LaunchSite: parent.LaunchSite);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1412,7 +1414,7 @@ public sealed class World
             var emptyParts = Array.Empty<CraftAssemblyPart>();
             var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
             _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
-                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails);
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite);
             return 0;
         }
 
@@ -1433,7 +1435,7 @@ public sealed class World
             var emptyParts = Array.Empty<CraftAssemblyPart>();
             var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
             _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
-                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails);
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite);
             return 0;
         }
 
@@ -1854,7 +1856,8 @@ public sealed class World
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
             Crew: primaryCrew, Kind: parent.Kind,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
-            DeployStates: KeepForParts(parent.DeployStates, primaryParts));
+            DeployStates: KeepForParts(parent.DeployStates, primaryParts),
+            LaunchSite: parent.LaunchSite);
 
         // Create debris vessels.
         var debrisCount = 0;
