@@ -446,8 +446,8 @@ public static class MuTextureTableReader
 
     private static bool TrySkipRenderer(MuBinaryReader r)
     {
-        // docs/02 §8.8.1: size = 10+4N (N≥1) or 16 (N==0), including tag word already consumed.
-        // That implies a 6-byte header after the tag, then N×uint32 or a 6-byte constant tail.
+        // docs/02 §8.8.1: size = 10+4N (N≥1) or 12 (N==0), including tag word already consumed.
+        // That implies a 6-byte header after the tag, then N×uint32 or a 2-byte tail.
         if (r.Remaining < 6) return false;
         _ = r.ReadByte();
         _ = r.ReadByte();
@@ -462,8 +462,8 @@ public static class MuTextureTableReader
         }
         else
         {
-            if (r.Remaining < 6) return false;
-            r.Skip(6);
+            if (r.Remaining < 2) return false;
+            r.Skip(2);
         }
 
         return true;
@@ -566,8 +566,8 @@ public static class MuTextureTableReader
         }
 
         _ = r.ReadString(); // default clip name
-        if (r.Remaining < 5) return false;
-        _ = r.ReadUInt32();
+        // Trailer is one byte (docs/02 §8.10); the former uint32 was the next chunk tag word.
+        if (r.Remaining < 1) return false;
         _ = r.ReadByte();
         return true;
     }

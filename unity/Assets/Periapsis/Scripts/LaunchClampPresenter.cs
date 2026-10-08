@@ -10,17 +10,22 @@ namespace Periapsis.UnityIntegration
     /// <summary>
     /// Plan 078 Block C: a launch clamp's tower and release animation, on its rendered clone.
     /// <para>
-    /// Roles ([H], derived from the module's key names and the owner's visual reference, not measured
-    /// against the install): <c>trf_anchor_name</c> (obj_ground) is the grey ground anchor box;
-    /// <c>trf_towerStretch_name</c> (obj_girder) is the lattice truss, whose mesh hangs from its origin along
-    /// its local -Y; the arm and hose are the clip's targets (<c>anim_decouple_name</c>).
+    /// Roles ([P], derived from the module's key names, the owner's visual reference and the corrected object
+    /// tree, plan 079; the geometry below is in the part frame): <c>trf_anchor_name</c> (obj_ground) is the grey
+    /// ground anchor box, spanning y -3.75 to -1.59; <c>trf_towerStretch_name</c> (obj_girder) is the lattice
+    /// truss, whose mesh hangs 2.54 m from its origin at y 0.66 along its local -Y; the cap
+    /// (obj_girdercap_mesh) spans y 0.66 to 1.25 under the head; the head <c>base</c> is at (0, 1.348, -1.116);
+    /// the arm <c>clamp</c> runs horizontally along +Z to a pad at the node (0, 1.354, 0.807), where it meets
+    /// the hull; the tower column (anchor, truss, cap) stands at x 0, z about -0.95. The arm and hose are the
+    /// clip's targets (<c>anim_decouple_name</c>).
     /// </para>
     /// <para>
-    /// Unfold rule, applied once when the clone first has a body to measure against (docs/21 §3.6):
-    /// head H is the part's <c>node_attach</c> point in world space (where the arm pad meets the hull);
-    /// ground G is the first surface below H along radial down, ignoring this vessel's own colliders;
-    /// the anchor is set upright with its box top just above G; the truss hangs from H down to G at the
-    /// length that reaches G. "Up" is radial from the body centre, never world Y.
+    /// Unfold rule, applied every frame while attached (docs/21 §3.6, plan 079): head H is the truss
+    /// transform's own origin in world space, where the model puts it under the cap; the presenter never sets
+    /// the truss position. Ground G is the first surface below H along radial down, ignoring this vessel's own
+    /// colliders. The anchor is set upright with its box top just above G. The truss is turned about its own
+    /// origin so its local up is radial up, and scaled along its length so its mesh reaches G. "Up" is radial
+    /// from the body centre, never world Y (docs/23 §1.2a).
     /// </para>
     /// <para>
     /// A released clamp (a ground fixture) plays the release clip from 0 to 1 once; attached clamps keep the
@@ -49,7 +54,6 @@ namespace Periapsis.UnityIntegration
         // ── State ─────────────────────────────────────────────────────────────────
 
         private LaunchClampEntry _entry;
-        private Vector3 _nodeLocal;
         private Transform _anchor;
         private Transform _truss;
         private ModelClip _clip;
@@ -75,7 +79,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Attach to a fresh clone. Returns null when the anchor, truss or release clip cannot be resolved.
         /// </summary>
-        public static LaunchClampPresenter Attach(GameObject clone, LaunchClampEntry entry, Vector3 nodeLocal, ModelExtract model)
+        public static LaunchClampPresenter Attach(GameObject clone, LaunchClampEntry entry, ModelExtract model)
         {
             if (clone == null || model == null || entry.AnchorName == null || entry.TowerStretchName == null
                 || entry.DecoupleAnimationName == null)
@@ -103,7 +107,6 @@ namespace Periapsis.UnityIntegration
 
             var presenter = clone.AddComponent<LaunchClampPresenter>();
             presenter._entry = entry;
-            presenter._nodeLocal = nodeLocal;
             presenter._anchor = anchor;
             presenter._truss = truss;
             presenter._clip = clip;
@@ -129,28 +132,16 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// The head offset of a part: its <c>node_attach</c> point, in the part frame. Zero when it has none.
-        /// </summary>
-        public static Vector3 AttachNodeLocal(PartDefinition def)
-        {
-            if (def == null) return Vector3.zero;
-            foreach (var n in def.GetAttachmentNodes())
-            {
-                if (n.Key == "node_attach")
-                    return new Vector3((float)n.PosX, (float)n.PosY, (float)n.PosZ);
-            }
-            return Vector3.zero;
-        }
-
-        /// <summary>
-        /// Once per presenter: unfold the clamp against the ground under its head. Needs the body transform
-        /// (radial up comes from the body centre). Release: a ground fixture plays the clip once from 0 to 1.
+        /// Every frame while attached: unfold the clamp against the ground under its head. Needs the body
+        /// transform (radial up comes from the body centre). Release: a ground fixture plays the clip once from
+        /// 0 to 1.
         /// </summary>
         public void Apply(Transform bodyTransform, bool isFixture, float deltaSeconds)
         {
             // Every frame while attached, not once: the first frames can come before the vessel root has its
             // final pose, and a pose set in world space then turns with the root (the tower stood upside down
-            // above the craft, 2026-10-08). A released fixture keeps its last pose.
+            // above the craft, 2026-10-08). A released fixture is not unfolded: it is a fresh clone on its own
+            // vessel, and that vessel is not yet placed where the clamp stood (known-bugs, plan 079 review).
             if (!_released && !isFixture && bodyTransform != null)
                 Unfold(bodyTransform);
 
@@ -172,7 +163,8 @@ namespace Periapsis.UnityIntegration
             if (up.sqrMagnitude < 1e-6f)
                 return;
 
-            var head = transform.TransformPoint(_nodeLocal);
+            // H is where the model puts the truss; the presenter never moves the truss origin.
+            var head = _truss.position;
             if (!TryFindGround(head, up, out var ground))
             {
                 Debug.LogWarning($"[LaunchClamp] '{name}': no ground under head {head}");
@@ -186,11 +178,11 @@ namespace Periapsis.UnityIntegration
             var targetTop = ground + up * ClampAnchorProtrusionMetres;
             _anchor.position += targetTop - topWorld;
 
-            // Truss: origin at the head, local Y on radial up, so the mesh hangs from the head down to ground.
+            // Truss: turned about its own origin (which does not move it), local Y on radial up, and scaled so
+            // the mesh hangs from the head down to ground.
             var length = Vector3.Distance(head, ground);
             var scale = System.Math.Max(ClampMinTowerScale, length / TowerMeshLengthMetres);
             _truss.rotation = Quaternion.FromToRotation(_truss.up, up) * _truss.rotation;
-            _truss.position = head;
             var ls = _truss.localScale;
             _truss.localScale = new Vector3(ls.x, (float)scale, ls.z);
 

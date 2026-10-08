@@ -603,7 +603,7 @@ namespace Periapsis.UnityIntegration
                     {
                         var clampTemplate = registry.LoadPart(partName);
                         if (clampTemplate?.Model == null
-                            || LaunchClampPresenter.Attach(clone, clampEntry, LaunchClampPresenter.AttachNodeLocal(partDef), clampTemplate.Model) == null)
+                            || LaunchClampPresenter.Attach(clone, clampEntry, clampTemplate.Model) == null)
                             Debug.LogWarning($"[LaunchClamp] '{partName}': no clamp presenter (model or clip or transforms missing)");
                     }
 

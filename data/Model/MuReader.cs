@@ -415,8 +415,8 @@ public static class MuReader
     }
 
     /// <summary>
-    /// Tag 8 renderer (docs/02 §8.8.1). Size = 10 + 4N when N≥1; size = 16 when N==0 (incl. tag word).
-    /// That implies a 6-byte header after the tag word, then N×uint32 or a 6-byte constant tail.
+    /// Tag 8 renderer (docs/02 §8.8.1). Size = 10 + 4N when N≥1; size = 12 when N==0 (incl. tag word).
+    /// That implies a 6-byte header after the tag word, then N×uint32 or a 2-byte tail.
     /// </summary>
     private static bool TryReadRenderer(MuBinaryReader r, out string? error)
     {
@@ -446,13 +446,14 @@ public static class MuReader
         }
         else
         {
-            // N==0: additional 6 constant bytes (total chunk 16).
-            if (r.Remaining < 6)
+            // N==0: a 2-byte tail, total chunk 12 (docs/02 §8.8.1). The earlier "6 constant bytes" reading
+            // swallowed the next chunk tag word.
+            if (r.Remaining < 2)
             {
-                error = "tag 8 N=0 missing 6-byte constant tail";
+                error = "tag 8 N=0 missing 2-byte tail";
                 return false;
             }
-            r.Skip(6);
+            r.Skip(2);
         }
 
         return true;
@@ -666,12 +667,12 @@ public static class MuReader
         }
 
         _ = r.ReadString(); // default clip name (may be empty)
-        if (r.Remaining < 5)
+        // Trailer is one byte (docs/02 §8.10); the former uint32 was the next chunk tag word.
+        if (r.Remaining < 1)
         {
             error = "tag 2 trailer truncated";
             return false;
         }
-        _ = r.ReadUInt32();
         _ = r.ReadByte();
         return true;
     }

@@ -723,6 +723,34 @@ validation this table is otherwise built from only ever samples `N=1` because th
 the older validation loop never needed to look past a single renderer chunk in isolation to notice the
 `N=0` files were wrong — the mis-sizing only surfaced as "the whole rest of the file fails to parse."
 
+**Implementation note:** this project's own loader (`MuMeshExtractor`) carried the retracted 16-byte size until plan 079, which gave 11 files the wrong object tree and let the naked-header fallback of §8.9 recover a swallowed marker 157 times in 146 files; with both corrections in (§8.10 has the other), the fallback fires 0 times in 702 files.
+
+**Correction: there is no `N == 0` renderer. It is the version-0 layout, read with the newer one [P, strong]
+(plan 079 review).** Every renderer the layout above reads as `N == 0` is in a format-version-0 file: 35
+renderers in all 6 version-0 files. None of the 2,811 renderers in versions 1–5 reads as `N == 0`. Version 0
+has its own layout:
+
+```
+[8]  (format version 0)
+  uint32  count                   1 in 35 of 35
+  count x uint32  material index
+```
+
+That is 12 bytes for count 1, the same total as the `N == 0` row above. The two readings disagree only on
+which bytes are the index. Read with the newer layout, the first byte of `count` is taken for a flag, a zero
+byte for `N`, and the index for padding. The "2-byte tail" is the last two bytes of the index.
+
+- **Falsification test run:** the index lands inside its file's material table in 34 of 35. The exception is
+  `decouplerRadialHDM`, whose material table does not parse (§8.9 residual), so the table is empty.
+- **Not padding:** the index varies inside a file. `launchClamp1` uses 0 for the head, arm and anchor, and 1
+  (`truss`, shader index 8, alpha cutoff) for the two truss meshes. `ladderTelescopic` uses 0 (`Ladder`) and 1
+  (`Bay`) in 16 and 8 renderers, splitting along the ladder and bay meshes.
+- **Seen on screen:** under the old reading those objects fell back to material 0, so the clamp truss drew
+  opaque; with the index it draws cut out.
+
+This is `[P]`, not `[C]`, because count is 1 everywhere: a count of 2 has never been seen, so the counted form
+is inferred from the field, not observed.
+
 ### 8.10 Tag 2 — animation **[C]**
 
 ```
@@ -795,6 +823,8 @@ emissive heat animation, deployables, and by extension gear, panels and docking 
   unknown bytes — is wrong in a parser. Both string fields here can be empty.
 - **The trailer after the clips is easy to miss.** Its presence shows up as parse-end gaps of 6, 12, 15, 18…
   bytes; the odd values are the giveaway that a string is involved, since everything else is 4-aligned.
+
+**Implementation note:** this project's own loader (`MuMeshExtractor`) carried the retracted 5-byte trailer until plan 079, which together with the §8.8.1 size gave 11 files the wrong object tree (157 fallback recoveries in 146 files); after the fix it is 0 of 702.
 
 ### 8.11 Tag 32 — per-vertex `int32` array **[C]**
 

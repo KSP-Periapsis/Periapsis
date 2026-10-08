@@ -256,6 +256,14 @@ intent and not licence.
       `analysis-tools/savecrewcensus.py`.
 - [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). Current bar **701/702**;
       sole residual `decouplerRadialHDM.mu` (`02` §8.9). Done for 702/702 when that residual closes.
+      **Object tree matches rule P in 702/702** (2026-10-08, plan 079). `MuMeshExtractor` carried the retracted
+      tag-8 `N == 0` (16 → 12 bytes, `02` §8.8.1) and tag-2 trailer (5 → 1 byte, §8.10) sizes. Each swallowed
+      a tag-1 close marker in 11 files, nesting later siblings under the wrong parent; 9 of them visibly
+      (launch clamp, telescopic and radial ladders, Terrier, Poodle, Spider, Puff, large SAS, radial HDM
+      decoupler). Naked-header fallback recoveries **157 in 146 files → 0 in 702**, now exposed as
+      `ModelExtract.RecoveredObjectHeaders` and pinned by `MuObjectTreeTests`. The "`N == 0`" renderer is the
+      **version-0 layout** (`uint32 count` + indices, `02` §8.8.1 `[P]`). With it read, 34 of 35 v0 renderers
+      bind their own material (the HDM's table is empty), and the clamp truss draws cut out.
 
 ### 2.3 Remaining formats
 

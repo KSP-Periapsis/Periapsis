@@ -312,6 +312,7 @@ public class OldFormatMaterialCorpusTests
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int renderers = 0, indices = 0, outOfRange = 0, withoutMesh = 0, submeshMismatch = 0;
+        var outOfRangeFiles = new HashSet<string>();
         foreach (var f in files)
         {
             ModelExtract extract;
@@ -333,7 +334,11 @@ public class OldFormatMaterialCorpusTests
                 foreach (var i in node.MaterialIndices)
                 {
                     indices++;
-                    if (i < 0 || i >= extract.Materials.Count) outOfRange++;
+                    if (i < 0 || i >= extract.Materials.Count)
+                    {
+                        outOfRange++;
+                        outOfRangeFiles.Add(Path.GetFileName(Path.GetDirectoryName(f)!));
+                    }
                 }
             }
         }
@@ -341,7 +346,10 @@ public class OldFormatMaterialCorpusTests
                        $"{withoutMesh} without a mesh, {submeshMismatch} with index count != visual submesh count");
         Assert.True(submeshMismatch <= 2, $"{submeshMismatch} index/submesh mismatches (2 known)");
         Assert.True(renderers > 0);
-        Assert.Equal(0, outOfRange);
+        // Plan 079: version-0 renderers now carry their index (docs/02 §8.8.1). The one out of range is
+        // decouplerRadialHDM's, whose material table does not parse (§8.9 residual), so the table is empty.
+        Assert.True(outOfRange <= 1, $"{outOfRange} out-of-range indices in {string.Join(", ", outOfRangeFiles)}");
+        Assert.All(outOfRangeFiles, d => Assert.Equal("decouplerRadialHDM", d));
 
         var gameData = Path.Combine(root, "GameData");
         foreach (var dir in new[] { "parachuteMk25", "parachuteMk16-XL", "parachuteMk2-R", "parachuteMk12-R" })

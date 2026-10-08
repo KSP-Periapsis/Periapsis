@@ -34,9 +34,10 @@ public static class MuMeshExtractor
         float[]? rootScale = null;
         float[]? rootRotation = null;
         ObjectNode? rootObject = null;
+        var diag = new ExtractDiagnostics();
 
         // Root object
-        if (!TryReadObjectNode(r, version, meshes, animations, depth: 0, out rootObject, out var err))
+        if (!TryReadObjectNode(r, version, meshes, animations, diag, depth: 0, out rootObject, out var err))
             throw new InvalidDataException(err ?? "root object failed");
 
         // Extract root scale and rotation from the root object for backward compatibility
@@ -51,7 +52,8 @@ public static class MuMeshExtractor
             // §8.9: recognise naked (un-prefixed) valid object headers at the file level too.
             if (LooksLikeObjectHeader(r))
             {
-                if (!TryReadObjectNode(r, version, meshes, animations, depth: 1, out var siblingObject, out err))
+                diag.RecoveredObjectHeaders++;
+                if (!TryReadObjectNode(r, version, meshes, animations, diag, depth: 1, out var siblingObject, out err))
                     throw new InvalidDataException(err ?? "object failed");
                 // Note: sibling objects at file level are not added to rootObject.Children
                 // They are separate top-level objects (rare in practice)
@@ -64,7 +66,7 @@ public static class MuMeshExtractor
             if (tag == 0)
             {
                 r.ReadUInt32();
-                if (!TryReadObjectNode(r, version, meshes, animations, depth: 1, out var tag0Object, out err))
+                if (!TryReadObjectNode(r, version, meshes, animations, diag, depth: 1, out var tag0Object, out err))
                     throw new InvalidDataException(err ?? "tag-0 object failed");
                 // Note: tag-0 objects at file level are not added to rootObject.Children
                 continue;
@@ -90,7 +92,17 @@ public static class MuMeshExtractor
             break;
         }
 
-        return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject, animations);
+        return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject, animations,
+            recoveredObjectHeaders: diag.RecoveredObjectHeaders);
+    }
+
+    /// <summary>
+    /// Per-extract mutable diagnostics. One instance is created per <see cref="Extract"/> call and passed down
+    /// the recursion, so concurrent extracts share nothing.
+    /// </summary>
+    private sealed class ExtractDiagnostics
+    {
+        public int RecoveredObjectHeaders;
     }
 
     /// <summary>
@@ -146,6 +158,7 @@ public static class MuMeshExtractor
         uint version,
         List<MeshData> allMeshes,
         List<ModelAnimation> allAnimations,
+        ExtractDiagnostics diag,
         int depth,
         out ObjectNode? node,
         out string? error,
@@ -180,7 +193,8 @@ public static class MuMeshExtractor
                 // §8.9: recognise naked (un-prefixed) valid object headers as well as tag-0 children.
                 if (LooksLikeObjectHeader(r))
                 {
-                    if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error, currentPath))
+                    diag.RecoveredObjectHeaders++;
+                    if (!TryReadObjectNode(r, version, allMeshes, allAnimations, diag, depth + 1, out var childNode, out error, currentPath))
                         return false;
                     if (childNode != null)
                         children.Add(childNode);
@@ -203,7 +217,7 @@ public static class MuMeshExtractor
                 if (!IsKnownObjectChunkTag(tag))
                     break;
 
-                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error, currentPath))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, diag, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error, currentPath))
                     return false;
             }
 
@@ -239,6 +253,7 @@ public static class MuMeshExtractor
         List<MeshData> allMeshes,
         List<MeshData> objectMeshes,
         List<ModelAnimation> allAnimations,
+        ExtractDiagnostics diag,
         ref uint lastVc,
         ref bool haveMesh,
         int depth,
@@ -253,7 +268,7 @@ public static class MuMeshExtractor
         {
             case 0:
                 r.ReadUInt32();
-                if (!TryReadObjectNode(r, version, allMeshes, allAnimations, depth + 1, out var childNode, out error, ownerPath))
+                if (!TryReadObjectNode(r, version, allMeshes, allAnimations, diag, depth + 1, out var childNode, out error, ownerPath))
                     return false;
                 if (childNode != null)
                     children.Add(childNode);
@@ -269,7 +284,7 @@ public static class MuMeshExtractor
                 return true;
             case 8:
                 r.ReadUInt32();
-                return TryReadRenderer(r, out rendererMaterials, out error);
+                return TryReadRenderer(r, version, out rendererMaterials, out error);
             case 23:
                 r.ReadUInt32();
                 r.Skip(40 - 4);
@@ -662,11 +677,34 @@ public static class MuMeshExtractor
     /// <summary>
     /// Tag 8 renderer (docs/02 §8.8.1): the object's material-table indices, one per submesh.
     /// Plan 055: read rather than skipped, so each renderer binds its own materials.
+    /// Versions 1–5: six header bytes (flags, N, padding), then N material indices; 10 + 4N bytes.
+    /// Version 0: a uint32 count, then that many uint32 indices; 12 bytes for the count of 1 every v0 renderer
+    /// carries. Read with the newer layout, a v0 renderer looks like N == 0 with a 2-byte tail, and its index is
+    /// skipped as padding, so every object fell back to material 0 (plan 079 review: the clamp truss drew with the
+    /// opaque clamp material instead of its cutout one).
     /// </summary>
-    private static bool TryReadRenderer(MuBinaryReader r, out int[]? materialIndices, out string? error)
+    private static bool TryReadRenderer(MuBinaryReader r, uint version, out int[]? materialIndices, out string? error)
     {
         error = null;
         materialIndices = null;
+        if (version == 0)
+        {
+            if (r.Remaining < 4)
+            {
+                error = "v0 renderer truncated";
+                return false;
+            }
+            var count = r.ReadUInt32();
+            if (count > 64 || r.Remaining < (long)count * 4)
+            {
+                error = $"v0 renderer count {count} implausible or truncated";
+                return false;
+            }
+            materialIndices = new int[count];
+            for (var i = 0; i < count; i++)
+                materialIndices[i] = unchecked((int)r.ReadUInt32());
+            return true;
+        }
         if (r.Remaining < 6)
         {
             error = "renderer truncated";
@@ -683,7 +721,15 @@ public static class MuMeshExtractor
                 materialIndices[i] = unchecked((int)r.ReadUInt32());
         }
         else
-            r.Skip(6);
+        {
+            // N == 0: a 2-byte tail, chunk size 12 (docs/02 §8.8.1). The word after it is the next chunk tag.
+            if (r.Remaining < 2)
+            {
+                error = "renderer N=0 tail truncated";
+                return false;
+            }
+            r.Skip(2);
+        }
         return true;
     }
 
@@ -738,7 +784,9 @@ public static class MuMeshExtractor
         }
 
         var defaultClipName = r.ReadString();
-        r.Skip(5); // trailer (docs/02 §8.10 correction)
+        // Trailer is a single byte (docs/02 §8.10). It was read as a uint32 plus a byte until plan 079, which
+        // swallowed the next chunk tag (a tag-0 child marker or a tag-1 close marker, §8.9.1).
+        r.Skip(1);
         animation = new ModelAnimation(clips, defaultClipName ?? "", ownerPath);
         return true;
     }

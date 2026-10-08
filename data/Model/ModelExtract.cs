@@ -315,7 +315,8 @@ public sealed class ModelExtract
         float[]? rootScale = null,
         float[]? rootRotation = null,
         ObjectNode? rootObject = null,
-        IReadOnlyList<ModelAnimation>? animations = null)
+        IReadOnlyList<ModelAnimation>? animations = null,
+        int recoveredObjectHeaders = 0)
     {
         ModelName = modelName;
         Version = version;
@@ -326,6 +327,7 @@ public sealed class ModelExtract
         RootRotation = rootRotation;
         RootObject = rootObject;
         Animations = animations ?? Array.Empty<ModelAnimation>();
+        RecoveredObjectHeaders = recoveredObjectHeaders;
     }
 
     public string? ModelName { get; }
@@ -357,6 +359,17 @@ public sealed class ModelExtract
     /// Decoded tag-2 animation clips (plan 054). Empty when the file has no animations.
     /// </summary>
     public IReadOnlyList<ModelAnimation> Animations { get; }
+
+    /// <summary>
+    /// Diagnostic: how many times the loader's tolerant "naked object header" fallback fired during this extract
+    /// (docs/02 §8.9 point 2). Every object in a well-formed file is introduced by a tag-0 marker, so a non-zero
+    /// value means a chunk upstream of the recovered header was mis-sized and swallowed that marker. The same
+    /// mis-sizing can swallow a tag-1 close marker (§8.9.1) instead, which this count cannot see but which leaves
+    /// later siblings under the wrong parent. Zero is the expected value for every well-formed file; zero on all
+    /// 702 stock <c>.mu</c> files is the plan 079 acceptance check. Always zero for extracts not built from a
+    /// <c>.mu</c> object stream.
+    /// </summary>
+    public int RecoveredObjectHeaders { get; }
 
     public int TotalVertices => Meshes.Sum(m => m.VertexCount);
     public int TotalIndices => Meshes.Sum(m => m.IndexCount);

@@ -14,12 +14,52 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Launch clamp head and arm load on the wrong side of the hull — [measured 2026-10-08, plan 078; plan 079]
+### Released launch clamps stand 5.4 m too high and mirrored across the craft — [verified 2026-10-08, plan 079 review]
 
-The clamp's `base` sub-tree (head, arm, hose) renders on the far side of the hull from its truss, with the arm
-pointing up. The release clip does not fix it, and the editor attach rule is correct, so the model loader is
-the suspect. Release animation, fixture hiding in the UI, and a two-height stretch check are still unverified.
-Plan 079.
+When the clamp stage fires, each clamp becomes a `GroundFixture` vessel, but the fixture is drawn somewhere
+other than where the clamp stood. Measured on stock `Kerbal X`, released at zero throttle so the craft and the
+floating origin did not move. The clone's world position was compared just before and just after the split:
+
+- **Vertical:** every fixture moves **+5.41 m** along radial up. Truss top 4.44 m above the pad attached,
+  9.85 m after.
+- **Horizontal:** the fixtures are **mirrored across the craft's X axis**. The shift is −4.07 m for the clamp
+  at body x = +2.03 and +2.03 m for the two at x = −1.02, i.e. exactly −2x. This is the root-frame X mirror of
+  `docs/23` §1.2.
+
+Rotation is unchanged. The cause is in the split/fixture placement or the fixture's render pose (sim
+`World.DecouplerSplit` → `MarkClampFixtures`, then `PartVesselRenderer` posing the new vessel root), not the
+model: the loader only changes geometry inside the clone.
+
+The fixture is also not unfolded. It is a fresh clone, and `LaunchClampPresenter.Apply` unfolds only while
+attached. That is deliberate until the placement is fixed: tried during the 079 review, the fixture's ground
+probe hit the departing craft, since it ignores only its own vessel's colliders. The probe must ignore every
+vessel once fixtures are unfolded. Harness: `DescribeClamps`; the release-at-zero-throttle comparison is in
+plan 079's Outcome.
+
+### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
+
+`radialDecoupler1-2` (`decouplerRadialHDM/model.mu`) renders only its rod assembly, in the magenta
+missing-shader colour, before and after plan 079 (captures `unity/Temp/captures/079/sheets/radialDecoupler1-2.png`).
+The plate `base` is missing. Its mesh follows the 28 unexplained bytes after `base`'s transform (`02` §8.9),
+so it is likely not extracted. Six of these are on stock `Kerbal X`. `OBS-2026-10-08` describes what it should
+look like.
+
+### Skinned meshes get the whole material array — [verified 2026-10-08, plan 079 review]
+
+The launch clamp's `hose` is a tag-9 skinned mesh with no tag-8 renderer, so `MaterialIndices` is null and
+`PartLoader.SelectRendererMaterials` gives it every material in the file (`launchclamp, truss`). Unity draws its
+single submesh once per extra material, so the hose is drawn a second time with the truss's cutout texture.
+Whether tag 9 carries its own material index is not decoded (`02` §8.12). Check the other tag-9 models before
+choosing a fallback such as "material 0 only".
+
+### Relaunching several craft in one play session leaves later craft as placeholder cubes — [observed 2026-10-08, plan 079 review]
+
+In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`), `unity/clamp-test.craft`
+(`Launch`), and `ComSat Lx`. The last two came up with every part as a `PartPlaceholder_N` cube and no part
+presenters. The engine was not recognised either: `Craft diag ... thrust=0.0N`. `PartRegistry.LoadPart` loaded
+each of those parts fine when called directly, and no "Failed to load part" warning was logged. A fresh play
+mode launched both craft normally. Not investigated; suspect `PartVesselRenderer`'s registry reference across
+the in-flight relaunch. A harness-only path, or reachable from the UI's revert/relaunch, is unknown.
 
 ### The sun disc disappears when the camera zooms close to the craft — [reported 2026-10-08, owner]
 
@@ -629,6 +669,27 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Launch clamp head and arm loaded on the wrong side of the hull — [fixed 2026-10-08, plan 079]
+
+**Cause:** the model loader, not a frame conversion. `MuMeshExtractor` read tag-8 `N == 0` renderers as
+16 bytes and the tag-2 trailer as 5 bytes. `02` §8.8.1 and §8.10 had corrected these to 12 and 1. The extra
+bytes swallowed tag-1 close markers. In the clamp, `base` (the head) was never closed, so the arm, hose,
+anchor and tower became its children and took its 90° turn and −1.116 m offset.
+
+**Scope:** 11 of 702 models had a wrong tree, 9 visibly. Among them, the Poodle's and the Puff's thrust
+transforms pointed sideways.
+
+**Fix:** both sizes corrected in all three readers. `LaunchClampPresenter` now hangs the truss from its own
+origin, not the attach node.
+
+**Results:**
+- Live on stock `Kerbal X`: head on top of a vertical truss, arm pad 7 cm from the attach node, arm
+  horizontal toward the hull.
+- Stretch at two heights: 4.44 m (×1.747) and 5.47 m (×2.154).
+- The release clip swings the arm down and away.
+- Switching to a fixture is refused.
+- Still open: fixture placement (above).
 
 ### Engines and RCS used no propellant; the thrust limiter did not limit the burn — [fixed 2026-10-07, plan 077]
 

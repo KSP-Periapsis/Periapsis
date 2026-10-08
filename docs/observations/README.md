@@ -13,6 +13,7 @@ Do not put decompiled analysis here. Do not commit game binaries or redistribute
 |---|---|---|---|
 | [OBS-2026-10-03](OBS-2026-10-03-launch-site-terrain-heights.md) | 2026-10-03 | Terrain altitude around the launch-site decals — **⚠ reconstruction-sourced, [P] ceiling (§0)** | `14` §7.14.6.2 |
 | [OBS-2026-10-07](OBS-2026-10-07-ec-charge-order.md) | 2026-10-07 | Charging fills the soonest-dropped stage's batteries first | plan 076 Block B (design: reversed for charging) |
+| [OBS-2026-10-08](OBS-2026-10-08-radial-decoupler-hierarchy.md) | 2026-10-08 | Large radial decoupler: `anchor` and `base` are siblings (Reading B) — **⚠ reconstruction-sourced, [P] ceiling (§0)** | plan 079; `02` §8.9 |
 
 When a record is complete, add a row here and link the file. Update the cited spec with the observation
 path and confidence label.

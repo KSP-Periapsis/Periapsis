@@ -234,15 +234,48 @@ transforms resolve in its model:
 |---|---|---|
 | `anim_decouple_name` | `launchclamp` | clip name |
 | `trf_animationRoot_name` | `launchclamp` | depth 1, the model root's child |
-| `trf_anchor_name` | `obj_ground` | depth 3, under `base` |
-| `trf_towerPivot_name` | `obj_girdercap` | depth 4, child of `obj_ground` |
-| `trf_towerStretch_name` | `obj_girder` | depth 5, child of `obj_girdercap` |
+| `trf_anchor_name` | `obj_ground` | depth 2, child of `launchclamp` |
+| `trf_towerPivot_name` | `obj_girdercap` | depth 2, child of `launchclamp` |
+| `trf_towerStretch_name` | `obj_girder` | depth 3, child of `obj_girdercap` |
+
+> **Correction (2026-10-08, plan 079).** These rows first read "depth 3, under `base`", "depth 4, child of
+> `obj_ground`" and "depth 5". That tree came from a loader that read tag-8 `N == 0` renderers as 16 bytes
+> (`02` §8.8.1 says 12). The extra word was each object's tag-1 close marker, so `base` was never closed and
+> everything after it nested beneath it. The clip itself contradicts the old tree: its curves target `clamp`
+> and `hosebonemid` as **direct** children of its owner `launchclamp` (2 of 2). The census counted transforms by
+> name, so presence is unaffected; only the depth column changes.
+
+The corrected tree under `launchclamp`, in file order:
+
+- `base`, a leaf;
+- `clamp` (with child `hosebone`);
+- `hose`;
+- `hosebonebase`;
+- `hosebonemid`;
+- `obj_ground` (with child `obj_ground_mesh`);
+- `obj_girdercap` (with children `obj_girder` → `obj_girder_mesh`, and `obj_girdercap_mesh`).
 
 The keys are read by `data/Parts/LaunchClampData.cs`. A denominator of 1 means that "every clamp has these" is
 not evidence of a rule. A modded clamp may name different transforms, which is why the names are data and not
-constants. **Roles are [H]:** from the names, `obj_ground` sits on the ground, `obj_girdercap` is where the
-tower turns or stretches from, and `obj_girder` is the piece scaled to reach the ground. Plan 078 Block C
-measures this on the rendered model.
+constants.
+
+**Roles [P]** (plan 079): measured on the rendered model with the corrected tree, against the owner's visual
+reference. The geometry, in the part frame:
+
+- **Head** `base` at (0, 1.348, −1.116).
+- **Arm** `clamp` runs horizontally along +Z from z ≈ −0.69 to a pad at z ≈ 0.88, at the `node_attach` point
+  (0, 1.354, 0.807). The pad meets the hull there.
+- **Tower column** at x 0, z −0.95, all vertical:
+  - `obj_girdercap_mesh` is the 0.6 m cap from y 0.66 to 1.25, under the head;
+  - `obj_girder` is the truss, whose mesh hangs 2.54 m along its local −Y from its origin at y 0.66;
+  - `obj_ground` is the anchor box, from y −3.75 to −1.59.
+
+The presenter keeps the truss origin where the model puts it. It turns the truss onto radial up and scales it
+to reach the ground; that was measured live at 4.44 m (×1.747) and 5.47 m (×2.154) above the pad.
+
+**Node direction.** `node_attach` points away from the hull for this part. In stock craft it points outward
+from the parent in 23 of 23 unambiguous placements, of 33. Radial decouplers and struts point inward (27/29,
+13/13, 8/8, 70/103).
 
 ## 4. Which clip key the stored model matches **[C for the counts]**
 
