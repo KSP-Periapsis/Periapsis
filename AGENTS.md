@@ -69,6 +69,11 @@ first for layout, build, and test commands; this file is rules and workflow, not
   implementation, stop before commit → review diff → commit only on explicit instruction. Check its
   "When to Skip Stages" table for trivial fixes. Standing override baked into that doc already: Stage
   5c is squash-merge into `main`, not `--no-ff`.
+  **Approval means an explicit go-ahead to implement** ("go", "implement it", "approved"). The owner
+  answering the plan's open questions or decisions is *not* approval: fold the answers into the plan,
+  report what changed, and stop again. When a reply could mean "don't implement yet", read it that way
+  and ask; do not pick the reading that lets work continue. (2026-10-08: "5: correct, dont implement"
+  was read as being about one decision, and plan 078 was delegated without approval.)
 
 ## Build & test
 

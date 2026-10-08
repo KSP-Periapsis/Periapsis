@@ -88,6 +88,16 @@ What we did about it, and what we did not:
   screen. Symmetric craft cannot show it. A deliberately asymmetric craft (one heavy side tank, one side
   RCS block) is the test.
 
+### 1.2a World +Y is not "up" in the flight scene **[C]**
+
+The display co-rotates with the focused body and its origin is the camera, so local up at a craft is
+**radial**: `(vesselRoot.position − bodyTransform.position).normalized`. It is not `Vector3.up`. Measured
+2026-10-08 on the pad: the home body's centre sat at `(−159780, 1015, 578408)` in display units, giving up =
+`(0.27, 0.00, −0.96)`, exactly the upright craft's nose. An agent that took world Y as up concluded that
+every part was "lying flat at Y = 0" and that the craft was rendered on its side. It was standing upright.
+Anything that needs up, down or the ground below a point (tower stretch, ground probes, "is it upright")
+must derive up from the body centre.
+
 ### 1.3 A model's own axes are not the part's axes **[P]**
 
 The tracking pivot on `solarPanels2` is the transform `sunPivot` (`21` §6.1). It turns about its local Y.

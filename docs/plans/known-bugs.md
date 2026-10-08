@@ -14,6 +14,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Launch clamp head and arm load on the wrong side of the hull — [measured 2026-10-08, plan 078; plan 079]
+
+The clamp's `base` sub-tree (head, arm, hose) renders on the far side of the hull from its truss, with the arm
+pointing up. The release clip does not fix it, and the editor attach rule is correct, so the model loader is
+the suspect. Release animation, fixture hiding in the UI, and a two-height stretch check are still unverified.
+Plan 079.
+
 ### The sun disc disappears when the camera zooms close to the craft — [reported 2026-10-08, owner]
 
 In flight, zooming the camera in on the vessel makes the drawn sun vanish; it is back when zoomed out. Not

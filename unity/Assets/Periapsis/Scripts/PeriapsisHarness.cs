@@ -3302,19 +3302,477 @@ namespace Periapsis.UnityIntegration
         {
             var host = Object.FindObjectOfType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
-            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
-            if (map == null) return "no deploy presenters";
             var sb = new StringBuilder();
+            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
             var seen = new HashSet<string>();
-            foreach (var kv in map)
+            if (map != null)
             {
-                var pn = kv.Value.PartName ?? "";
-                if (pn.IndexOf(partNameContains ?? "", System.StringComparison.OrdinalIgnoreCase) < 0 || !seen.Add(pn))
-                    continue;
-                sb.AppendLine(pn + " clip=" + kv.Value.ClipName);
-                DumpTransform(kv.Value.transform, 0, sb);
+                foreach (var kv in map)
+                {
+                    var pn = kv.Value.PartName ?? "";
+                    if (pn.IndexOf(partNameContains ?? "", System.StringComparison.OrdinalIgnoreCase) < 0 || !seen.Add(pn))
+                        continue;
+                    sb.AppendLine(pn + " clip=" + kv.Value.ClipName);
+                    DumpTransform(kv.Value.transform, 0, sb);
+                }
+            }
+            // Plan 078 Block C: parts without a deploy presenter (launch clamps) match by clone name.
+            var root = host.GetComponent<PartVesselRenderer>()?.GetVesselRootTransform(vesselIndex);
+            if (root != null)
+            {
+                for (var i = 0; i < root.childCount; i++)
+                {
+                    var c = root.GetChild(i);
+                    if (c.name.IndexOf(partNameContains ?? "", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    sb.AppendLine(c.name + " (no deploy presenter)");
+                    DumpTransform(c, 0, sb);
+                }
             }
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block C: the transform of a vessel part, by deploy presenter first, then by clone name
+        /// for parts without one (launch clamps have no deploy animation spec of their own).
+        /// </summary>
+        private static Transform FindPartTransform(DemoFreePlayHost host, int vesselIndex, Sim.World.WorldVessel entry, string match)
+        {
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var map = renderer != null ? renderer.DeployPresentersOf(vesselIndex) : null;
+            if (map != null)
+            {
+                foreach (var kv in map.OrderBy(k => k.Key))
+                    if (Matches(kv.Value, PartIdAt(entry, kv.Key), match)) return kv.Value.transform;
+            }
+            var root = renderer != null ? renderer.GetVesselRootTransform(vesselIndex) : null;
+            if (root == null) return null;
+            for (var i = 0; i < root.childCount; i++)
+            {
+                var c = root.GetChild(i);
+                if (c.name.IndexOf(match ?? "", System.StringComparison.OrdinalIgnoreCase) >= 0) return c;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Plan 078 Block C: sample a part's clip (e.g. the launch clamp's <c>launchclamp</c>) at fractions
+        /// 0, 0.5 and 1 with <see cref="Periapsis.Sim.Presentation.ClipPose"/>, the sampler the deploy presenter
+        /// uses, applying each pose to the clone's targeted transforms. Saves an isolated iso capture per
+        /// fraction (Temp/captures/&lt;tag&gt;-0.png, -05.png, -1.png) and returns the target paths, curve counts
+        /// and the local poses of the named transforms. Rest poses are restored at the end.
+        /// </summary>
+        public static string ProbeClipPose(string match, string clipName, string tag, int vesselIndex = 0)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var entry = host.Session.World.Vessels[vesselIndex];
+            var part = FindPartTransform(host, vesselIndex, entry, match);
+            if (part == null) return "no clone for " + match;
+
+            var partName = part.name.Replace("(Clone)", "").Trim();
+            if (!PartRegistry.Instance.TryGetTemplate(partName, out var template) || template == null || template.Model == null)
+                return "no template model for " + partName;
+            Periapsis.Data.Model.AnimationClip clip = null;
+            foreach (var anim in template.Model.Animations)
+            {
+                clip = anim.FindClip(clipName);
+                if (clip != null) break;
+            }
+            if (clip == null) return "clip " + clipName + " not found";
+
+            var sb = new StringBuilder();
+            var curves = 0;
+            var curvesTransform = 0;
+            var paths = new List<string>();
+            foreach (var curve in clip.Curves)
+            {
+                curves++;
+                if (curve.Kind != Periapsis.Data.Model.AnimationCurveKind.Transform || curve.Keys.Count == 0) continue;
+                curvesTransform++;
+                if (!paths.Contains(curve.TargetPath)) paths.Add(curve.TargetPath);
+            }
+            sb.AppendLine("clip " + clipName + " duration=" + clip.Duration + " curves=" + curves
+                + " transformCurves=" + curvesTransform + " targetPaths=" + paths.Count);
+
+            // Rest poses from the clone, captured before anything is applied.
+            var targets = new Dictionary<string, Transform>(System.StringComparer.Ordinal);
+            var rest = new Dictionary<string, Periapsis.Sim.Presentation.ClipTransformPose>(System.StringComparer.Ordinal);
+            foreach (var path in paths)
+            {
+                var leaf = path.Contains("/") ? path.Substring(path.LastIndexOf('/') + 1) : path;
+                var t = DeployAnimationPresenter.FindDeep(part, leaf);
+                if (t == null) { sb.AppendLine("  target " + path + " NOT FOUND"); continue; }
+                targets[path] = t;
+                rest[path] = new Periapsis.Sim.Presentation.ClipTransformPose(
+                    new Periapsis.Sim.Math.Vec3(t.localPosition.x, t.localPosition.y, t.localPosition.z),
+                    new Periapsis.Sim.Math.Quat(t.localRotation.x, t.localRotation.y, t.localRotation.z, t.localRotation.w),
+                    new Periapsis.Sim.Math.Vec3(t.localScale.x, t.localScale.y, t.localScale.z));
+                sb.AppendLine("  target " + path + " -> " + PathUnder(t, part));
+            }
+
+            var named = new[] { "launchclamp", "base", "obj_ground", "obj_girdercap", "obj_girder" };
+            var fractions = new[] { (0.0, "0"), (0.5, "05"), (1.0, "1") };
+            foreach (var f in fractions)
+            {
+                var sampled = Periapsis.Sim.Presentation.ClipPose.SampleAll(clip, f.Item1 * clip.Duration, rest, out _);
+                foreach (var kv in targets)
+                {
+                    if (!sampled.TryGetValue(kv.Key, out var pose)) continue;
+                    kv.Value.localPosition = new Vector3((float)pose.Position.X, (float)pose.Position.Y, (float)pose.Position.Z);
+                    kv.Value.localRotation = new Quaternion((float)pose.Rotation.X, (float)pose.Rotation.Y, (float)pose.Rotation.Z, (float)pose.Rotation.W);
+                    kv.Value.localScale = new Vector3((float)pose.Scale.X, (float)pose.Scale.Y, (float)pose.Scale.Z);
+                }
+                sb.AppendLine("fraction " + f.Item1 + " (clipTime " + (f.Item1 * clip.Duration).ToString("F3") + ")");
+                foreach (var n in named)
+                {
+                    var t = DeployAnimationPresenter.FindDeep(part, n);
+                    if (t == null) { sb.AppendLine("  " + n + " absent"); continue; }
+                    sb.AppendLine("  " + n + " localPos=" + t.localPosition.ToString("F3") + " localEuler=" + t.localRotation.eulerAngles.ToString("F1")
+                        + " localScale=" + t.localScale.ToString("F3") + " worldPos=" + t.position.ToString("F3"));
+                }
+                sb.AppendLine("  saved " + SaveIsolatedIso(part, tag + "-" + f.Item2 + ".png"));
+            }
+
+            // Restore rest poses so the clone is left as it was spawned.
+            foreach (var kv in targets)
+            {
+                if (!rest.TryGetValue(kv.Key, out var r)) continue;
+                kv.Value.localPosition = new Vector3((float)r.Position.X, (float)r.Position.Y, (float)r.Position.Z);
+                kv.Value.localRotation = new Quaternion((float)r.Rotation.X, (float)r.Rotation.Y, (float)r.Rotation.Z, (float)r.Rotation.W);
+                kv.Value.localScale = new Vector3((float)r.Scale.X, (float)r.Scale.Y, (float)r.Scale.Z);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block D: for each part whose name contains <paramref name="filter"/> and that has a
+        /// <c>node_attach</c>, list the node's position and direction in the part frame, the part's mesh
+        /// centroid in that frame, and the sign the editor's surface heuristic would take (dot of centroid
+        /// with the node direction: positive → the mesh lies along the node, so the node points out).
+        /// </summary>
+        public static string DescribeAttachNodes(string filter)
+        {
+            // The static Instance is lost on play-mode recompiles; the component itself is still in the scene.
+            var registry = PartRegistry.Instance != null ? PartRegistry.Instance : Object.FindObjectOfType<PartRegistry>();
+            if (registry == null) return "no registry";
+            var field = typeof(PartRegistry).GetField("_availableParts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (field == null) return "no _availableParts field";
+            var names = field.GetValue(registry) as List<string>;
+            if (names == null) { registry.ScanAvailableParts(); names = field.GetValue(registry) as List<string>; }
+            // The part index is empty in flight (no GameData index): an exact part name is loaded directly.
+            if (names == null || names.Count == 0)
+                names = string.IsNullOrEmpty(filter) ? new List<string>() : new List<string> { filter };
+            var sb = new StringBuilder();
+            foreach (var name in names)
+            {
+                if (name.IndexOf(filter ?? "", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var inst = registry.LoadPart(name);
+                sb.AppendLine("  load " + name + " -> " + (inst == null ? "null" : (inst.GameObject == null ? "no GameObject" : (inst.Config == null ? "no Config" : "ok"))));
+                if (inst == null || inst.GameObject == null || inst.Config == null) continue;
+                Periapsis.Data.Parts.PartDefinition def = null;
+                foreach (var node in inst.Config.Nodes)
+                {
+                    if (node.Name == Periapsis.Data.Parts.PartDefinition.NodeName
+                        && Periapsis.Data.Parts.PartDefinition.TryParse(node, out var parsed))
+                    { def = parsed; break; }
+                }
+                if (def == null) continue;
+                var attach = new List<Periapsis.Data.Parts.AttachmentNode>();
+                foreach (var n in def.GetAttachmentNodes())
+                    if (n.Key == "node_attach") attach.Add(n);
+                if (attach.Count == 0) continue;
+
+                var root = inst.GameObject.transform;
+                var renderers = root.GetComponentsInChildren<Renderer>();
+                var sum = Vector3.zero;
+                var count = 0;
+                foreach (var r in renderers)
+                {
+                    sum += root.InverseTransformPoint(r.bounds.center);
+                    count++;
+                }
+                var centroid = count > 0 ? sum / count : Vector3.zero;
+                sb.AppendLine(name + " (" + def.Title + ") centroid=" + centroid.ToString("F3") + " renderers=" + count);
+                foreach (var n in attach)
+                {
+                    var dir = new Vector3((float)n.DirX, (float)n.DirY, (float)n.DirZ);
+                    var pos = new Vector3((float)n.PosX, (float)n.PosY, (float)n.PosZ);
+                    var dot = Vector3.Dot(centroid.normalized, dir.normalized);
+                    sb.AppendLine("  node_attach pos=" + pos.ToString("F3") + " dir=" + dir.ToString("F3")
+                        + " dot(centroid,dir)=" + dot.ToString("F3")
+                        + " -> heuristic " + (dot > 0 ? "+normal (node out)" : "-normal (node in)"));
+                }
+            }
+            return sb.Length == 0 ? "no matching parts with node_attach" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block D: the same readout as <see cref="DescribeAttachNodes"/>, but over the VAB part
+        /// catalogue (the census's source), which holds every part. Use it in the VAB.
+        /// </summary>
+        public static string DescribeAttachNodesCatalogue(string filter)
+        {
+            var registry = PartRegistry.Instance != null ? PartRegistry.Instance : Object.FindObjectOfType<PartRegistry>();
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (registry == null || catalogueUI == null || catalogueUI.Catalogue == null) return "need a part registry and catalogue (VAB)";
+            var sb = new StringBuilder();
+            foreach (var def in catalogueUI.Catalogue.Parts)
+            {
+                if (def.Name.IndexOf(filter ?? "", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var attach = new List<Periapsis.Data.Parts.AttachmentNode>();
+                foreach (var n in def.GetAttachmentNodes())
+                    if (n.Key == "node_attach") attach.Add(n);
+                if (attach.Count == 0) continue;
+                var inst = registry.LoadPart(def.Name);
+                if (inst == null || inst.GameObject == null) { sb.AppendLine(def.Name + ": no model"); continue; }
+                var root = inst.GameObject.transform;
+                var renderers = root.GetComponentsInChildren<Renderer>();
+                var sum = Vector3.zero;
+                foreach (var r in renderers) sum += root.InverseTransformPoint(r.bounds.center);
+                var centroid = renderers.Length > 0 ? sum / renderers.Length : Vector3.zero;
+                sb.AppendLine(def.Name + " (" + def.Title + ") centroid=" + centroid.ToString("F3") + " renderers=" + renderers.Length);
+                foreach (var n in attach)
+                {
+                    var dir = new Vector3((float)n.DirX, (float)n.DirY, (float)n.DirZ);
+                    var pos = new Vector3((float)n.PosX, (float)n.PosY, (float)n.PosZ);
+                    var dot = Vector3.Dot(centroid.normalized, dir.normalized);
+                    sb.AppendLine("  node_attach pos=" + pos.ToString("F3") + " dir=" + dir.ToString("F3")
+                        + " dot(centroid,dir)=" + dot.ToString("F3")
+                        + " -> heuristic " + (dot > 0 ? "+normal (node out)" : "-normal (node in)"));
+                }
+            }
+            return sb.Length == 0 ? "no matching catalogue parts with node_attach" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block C: every rendered launch clamp of the primary vessel: head H, ground G, the height of H
+        /// above G along radial up, truss scale, and the anchor position. Up is radial from the body centre.
+        /// </summary>
+        public static string DescribeClamps()
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var bodies = host.GetComponent<BodyRenderer>();
+            if (renderer == null || bodies == null || !bodies.TryGetBodyTransform(host.Session.PadBodyId, out var body))
+                return "no renderer or body transform";
+            var sb = new StringBuilder();
+            // Every vessel: the primary craft's clamps and any released fixtures (each has its own root).
+            for (var v = 0; v < host.Session.World.Vessels.Count; v++)
+            {
+                var root = renderer.GetVesselRootTransform(v);
+                if (root == null) continue;
+                var up = (root.position - body.position).normalized;
+                sb.AppendLine("vessel " + v + " (" + host.Session.World.Vessels[v].Kind + ") radial up=" + up.ToString("F3"));
+                for (var c = 0; c < root.childCount; c++)
+                {
+                    var clamp = root.GetChild(c).GetComponent<LaunchClampPresenter>();
+                    if (clamp == null) continue;
+                    var head = clamp.HeadWorld;
+                    var ground = clamp.GroundWorld;
+                    sb.AppendLine("  " + root.GetChild(c).name + " unfolded=" + clamp.HasUnfolded + " released=" + clamp.ReleasePlayed
+                        + " head=" + head.ToString("F3") + " ground=" + ground.ToString("F3")
+                        + " headAboveGround=" + Vector3.Dot(head - ground, up).ToString("F3") + " m"
+                        + " trussScale=" + clamp.TrussScale.ToString("F3")
+                        + " anchor=" + clamp.Anchor.position.ToString("F3"));
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block C: side view of the first launch clamp on <paramref name="vesselIndex"/> with the craft
+        /// in frame. A camera stands beside the clamp, outward from the craft and level with its radial up,
+        /// looking at the clamp's middle. Saves Temp/captures/&lt;tag&gt;.png and returns the path and the framing.
+        /// </summary>
+        public static string CaptureClampSide(string tag, int vesselIndex = 0, float distanceMetres = 6f)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var bodies = host.GetComponent<BodyRenderer>();
+            var root = renderer != null ? renderer.GetVesselRootTransform(vesselIndex) : null;
+            if (root == null || bodies == null || !bodies.TryGetBodyTransform(host.Session.PadBodyId, out var body))
+                return "no vessel root or body";
+            LaunchClampPresenter clamp = null;
+            for (var c = 0; c < root.childCount && clamp == null; c++)
+                clamp = root.GetChild(c).GetComponent<LaunchClampPresenter>();
+            if (clamp == null) return "no clamp presenter on vessel " + vesselIndex;
+
+            var up = (root.position - body.position).normalized;
+            var clampT = clamp.transform;
+            var outward = Vector3.ProjectOnPlane(clampT.position - root.position, up).normalized;
+            if (outward.sqrMagnitude < 1e-6f) outward = Vector3.ProjectOnPlane(root.right, up).normalized;
+            var side = Vector3.Cross(up, outward).normalized;
+            var mid = (clamp.HeadWorld + clamp.GroundWorld) * 0.5f + up * 0.6f;
+            var camPos = mid + outward * distanceMetres + side * 1.5f;
+
+            var go = new GameObject("HarnessClampSideCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            var main = Camera.main;
+            if (main != null) cam.CopyFrom(main);
+            cam.fieldOfView = 40f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 5000f;
+            cam.transform.position = camPos;
+            cam.transform.LookAt(mid, up);
+            const int w = 1024, h = 768;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path + " camDist=" + distanceMetres + " camPos=" + camPos.ToString("F2") + " target=" + mid.ToString("F2");
+        }
+
+        /// <summary>
+        /// Plan 078 Block C diagnostic: the inputs of the renderer's clamp join for one part name (definition found,
+        /// clamp data parsed, template model present) and whether its clone carries a presenter.
+        /// </summary>
+        public static string DiagClampAttach(string partName)
+        {
+            var registry = PartRegistry.Instance != null ? PartRegistry.Instance : Object.FindObjectOfType<PartRegistry>();
+            if (registry == null) return "no registry";
+            var inst = registry.LoadPart(partName);
+            if (inst == null || inst.Config == null) return "no template config for " + partName;
+            Periapsis.Data.Parts.PartDefinition def = null;
+            foreach (var node in inst.Config.Nodes)
+            {
+                if (node.Name == Periapsis.Data.Parts.PartDefinition.NodeName
+                    && Periapsis.Data.Parts.PartDefinition.TryParse(node, out var parsed))
+                { def = parsed; break; }
+            }
+            var sb = new StringBuilder();
+            sb.AppendLine(partName + ": definition=" + (def != null) + " clampData="
+                + (def != null && Periapsis.Data.Parts.LaunchClampData.TryParse(def, out var e)) + " templateModel=" + (inst.Model != null));
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var renderer = host != null ? host.GetComponent<PartVesselRenderer>() : null;
+            var root = renderer != null ? renderer.GetVesselRootTransform(0) : null;
+            if (root != null)
+            {
+                for (var c = 0; c < root.childCount; c++)
+                {
+                    if (!root.GetChild(c).name.StartsWith(partName)) continue;
+                    var p = root.GetChild(c).GetComponent<LaunchClampPresenter>();
+                    sb.AppendLine(root.GetChild(c).name + " presenter=" + (p != null));
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 078 Block C scenario: launch <paramref name="craftPath"/> on the pad, read the clamp unfold, hold
+        /// full throttle for <paramref name="holdSeconds"/> and measure displacement, stage the clamps, step, and
+        /// count the fixtures left behind with their positions and the craft's position after the release.
+        /// </summary>
+        public static string LaunchClampTest(string craftPath, double holdSeconds = 10, double throttle = 1.0)
+        {
+            var sb = new StringBuilder();
+            if (!Launch(craftPath, "pad")) return "launch failed";
+            StepSim(20, 0.02);
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no flight session after launch";
+            sb.AppendLine("== unfold ==");
+            sb.AppendLine(DescribeClamps());
+
+            var fixturesBefore = host.Session.World.Vessels.Count;
+            sb.AppendLine("== hold throttle " + throttle.ToString("F2") + " for " + holdSeconds + " s ==");
+            MarkPosition();
+            HoldThrottle(throttle);
+            StepSim((int)(holdSeconds / 0.02), 0.02);
+            sb.AppendLine("displacement after hold: " + DistanceFromMark());
+            sb.AppendLine(DescribeResourceSummary());
+            HoldThrottle(0);
+            StepSim(10, 0.02);
+
+            sb.AppendLine("== release ==");
+            MarkPosition();
+            // The first press fires the stage above the clamps (it cut nothing here); press until a piece splits.
+            for (var press = 0; press < 3; press++)
+            {
+                RequestStage();
+                StepSim(5, 0.02);
+                if (host.Session.World.Vessels.Count > 1) break;
+            }
+            var fixtures = 0;
+            for (var i = 0; i < host.Session.World.Vessels.Count; i++)
+            {
+                if (host.Session.World.Vessels[i].Kind != Periapsis.Sim.World.VesselKind.GroundFixture) continue;
+                fixtures++;
+                sb.AppendLine("fixture vessel " + i + " body=" + host.Session.World.Vessels[i].Vessel.DominantBodyId);
+            }
+            sb.AppendLine("fixtures after release: " + fixtures + " (vessel count before stage " + fixturesBefore + ", now " + host.Session.World.Vessels.Count + ")");
+            HoldThrottle(throttle);
+            StepSim((int)(10.0 / 0.02), 0.02);
+            sb.AppendLine("craft displacement 10 s after release: " + DistanceFromMark());
+            HoldThrottle(0);
+            sb.AppendLine("== clamps after release ==");
+            sb.AppendLine(DescribeClamps());
+            return sb.ToString();
+        }
+
+        private static string PathUnder(Transform t, Transform root)
+        {
+            var path = t.name;
+            for (var p = t.parent; p != null && p != root; p = p.parent) path = p.name + "/" + path;
+            return path;
+        }
+
+        /// <summary>Plan 078 Block C: isolated iso capture of one part's renderers, saved to Temp/captures.</summary>
+        private static string SaveIsolatedIso(Transform part, string fileName)
+        {
+            var renderers = part.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return "no renderers";
+            var b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+            const int isolateLayer = 31;
+            var layers = new List<(GameObject Go, int Layer)>();
+            foreach (var r in renderers) { layers.Add((r.gameObject, r.gameObject.layer)); r.gameObject.layer = isolateLayer; }
+            var go = new GameObject("HarnessClipCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = 40f;
+            var radius = Mathf.Max(b.extents.magnitude, 0.3f);
+            var dir = Quaternion.Euler(25f, 35f, 0f) * Vector3.back;
+            cam.transform.position = b.center - dir * radius * 3.0f;
+            cam.transform.LookAt(b.center, Vector3.up);
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 2000f;
+            var rt = new RenderTexture(1024, 768, 24);
+            cam.targetTexture = rt;
+            cam.cullingMask = 1 << isolateLayer;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.55f, 0.6f, 0.65f);
+            cam.Render();
+            foreach (var (lgo, layer) in layers) lgo.layer = layer;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(1024, 768, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1024, 768), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, fileName);
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path;
         }
 
         private static void DumpTransform(Transform t, int depth, StringBuilder sb)
@@ -3337,12 +3795,8 @@ namespace Periapsis.UnityIntegration
         {
             var host = Object.FindObjectOfType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
-            var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
-            if (map == null) return "no deploy presenters";
             var entry = host.Session.World.Vessels[vesselIndex];
-            DeployAnimationPresenter target = null;
-            foreach (var kv in map.OrderBy(k => k.Key))
-                if (Matches(kv.Value, PartIdAt(entry, kv.Key), match)) { target = kv.Value; break; }
+            var target = FindPartTransform(host, vesselIndex, entry, match);
             if (target == null) return "no match";
 
             var renderers = target.GetComponentsInChildren<Renderer>();
@@ -3353,7 +3807,7 @@ namespace Periapsis.UnityIntegration
             // Look from outside the vessel: start from the outward (vessel root -> part) bearing,
             // then add the requested azimuth and elevation. Other parts are hidden while rendering.
             var up = Vector3.up;
-            var vesselRoot = target.transform.parent != null ? target.transform.parent : target.transform;
+            var vesselRoot = target.parent != null ? target.parent : target;
             var outward = Vector3.ProjectOnPlane(b.center - vesselRoot.position, up);
             if (outward.sqrMagnitude < 1e-4f) outward = Vector3.forward;
             var inward = Quaternion.AngleAxis(azimuthDeg, up) * (-outward.normalized);
@@ -3554,6 +4008,66 @@ namespace Periapsis.UnityIntegration
             Object.Destroy(sheet);
             registry.ReleaseCloneImmediate(clone);
             return path;
+        }
+
+        /// <summary>
+        /// Plan 078 Block A census: for every catalogue part with a <c>LaunchClamp</c> module, list each
+        /// module key's value and, for each named transform, whether a transform of that name exists in the
+        /// part's template model (with its path under the model root and its depth). Read-only: it loads the
+        /// templates but spawns no clones. Works in the VAB, where the part registry and catalogue exist.
+        /// </summary>
+        public static string LaunchClampCensus()
+        {
+            var registry = PartRegistry.Instance;
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (registry == null || catalogueUI == null || catalogueUI.Catalogue == null) return "need a part registry and catalogue (VAB)";
+            var byName = Periapsis.Data.Parts.LaunchClampData.BuildByPartName(catalogueUI.Catalogue.Parts);
+            var sb = new StringBuilder();
+            sb.AppendLine("# Launch clamp census (plan 078 Block A)");
+            var count = 0;
+            foreach (var def in catalogueUI.Catalogue.Parts)
+            {
+                if (!byName.TryGetValue(def.JoinKey, out var e)) continue;
+                count++;
+                sb.AppendLine("## " + def.Name + "  (" + (def.Title ?? "") + ")");
+                sb.AppendLine("  anim_decouple_name = " + (e.DecoupleAnimationName ?? "(absent)"));
+                var template = registry.LoadPart(def.Name);
+                var root = template != null && template.GameObject != null ? template.GameObject.transform : null;
+                var transforms = root != null ? root.GetComponentsInChildren<Transform>(true) : new Transform[0];
+                AppendTrfLine(sb, transforms, root, "trf_towerPivot_name", e.TowerPivotName);
+                AppendTrfLine(sb, transforms, root, "trf_towerStretch_name", e.TowerStretchName);
+                AppendTrfLine(sb, transforms, root, "trf_anchor_name", e.AnchorName);
+                AppendTrfLine(sb, transforms, root, "trf_animationRoot_name", e.AnimationRootName);
+            }
+            sb.AppendLine(count + " parts with LaunchClamp");
+            return sb.ToString();
+        }
+
+        private static void AppendTrfLine(StringBuilder sb, Transform[] transforms, Transform root, string key, string value)
+        {
+            if (value == null)
+            {
+                sb.AppendLine("  " + key + " = (absent)");
+                return;
+            }
+            Transform found = null;
+            var matches = 0;
+            foreach (var t in transforms)
+            {
+                if (t.name != value) continue;
+                matches++;
+                if (found == null) found = t;
+            }
+            if (found == null)
+            {
+                sb.AppendLine("  " + key + " = " + value + "  -> NOT in model");
+                return;
+            }
+            var depth = 0;
+            for (var p = found.parent; p != null; p = p.parent) depth++;
+            var parentName = found.parent != null ? found.parent.name : "(none)";
+            sb.AppendLine("  " + key + " = " + value + "  -> found, depth " + depth + ", parent " + parentName
+                + ", path " + PathOf(found, root) + (matches > 1 ? ", " + matches + " matches" : ""));
         }
 
         private static string PathOf(Transform t, Transform root)

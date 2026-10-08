@@ -11,4 +11,11 @@ public enum VesselKind
 
     /// <summary>Planted flag (plan 071b).</summary>
     Flag,
+
+    /// <summary>
+    /// A launch clamp released from the craft (plan 078 Block B). Frozen at its body-fixed pose: never
+    /// propagated, stepped, collided with or saved, and not a target or a vessel the player can take
+    /// control of. Removed once the active vessel is far away, and never saved.
+    /// </summary>
+    GroundFixture,
 }

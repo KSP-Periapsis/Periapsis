@@ -365,6 +365,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Part names that are decouplers or clamps (plan 045 Phase B).</summary>
     private readonly HashSet<string>? _decouplerPartNames;
 
+    /// <summary>Plan 078: part names of the launch clamps only (decouplers do not hold the craft).</summary>
+    private readonly HashSet<string>? _launchClampPartNames;
+
     /// <summary>Precomputed EC pool snapshot for the primary vessel (plan 076). Rebuilt on structure changes.</summary>
     private EcPoolSnapshot? _ecSnapshot;
 
@@ -526,7 +529,8 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.PartDefinition>? partCatalogueByName = null,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null,
-        string? rcsResolutionFailure = null)
+        string? rcsResolutionFailure = null,
+        HashSet<string>? launchClampPartNames = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -567,6 +571,7 @@ public sealed partial class DemoFreePlaySession
         _sasModulesByPartName = sasModulesByPartName;
         _activeRadiatorsByPartName = activeRadiatorsByPartName;
         _decouplerPartNames = decouplerPartNames;
+        _launchClampPartNames = launchClampPartNames;
         _partCatalogueByName = partCatalogueByName;
         _resourceDensities = resourceDensities;
         _rcsResolutionFailure = rcsResolutionFailure;
@@ -2058,6 +2063,7 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.SasModuleEntry>? sasModulesByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.ActiveRadiatorEcEntry>? activeRadiatorsByPartName = null;
         HashSet<string>? decouplerPartNames = null;
+        HashSet<string>? launchClampPartNames = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2154,6 +2160,11 @@ public sealed partial class DemoFreePlaySession
                     decouplerNames.Add(def.JoinKey);
             }
             decouplerPartNames = decouplerNames.Count > 0 ? decouplerNames : null;
+
+            // Plan 078: the launch clamp subset of the above, by its own module (decouplers do not count).
+            var clampNames = new HashSet<string>(
+                Data.Parts.LaunchClampData.BuildByPartName(catalogue.Parts).Keys, StringComparer.Ordinal);
+            launchClampPartNames = clampNames.Count > 0 ? clampNames : null;
         }
 
         // Physics.cfg: prefer the caller's (the Unity host knows its own content root), falling back
@@ -2272,7 +2283,8 @@ public sealed partial class DemoFreePlaySession
             partCatalogueByName: externalPartCatalogue?.ByName,
             resourceDensities: externalResourceDensities,
             parachuteDataByPartName: parachuteDataByPartName,
-            rcsResolutionFailure: rcsResolutionFailure);
+            rcsResolutionFailure: rcsResolutionFailure,
+            launchClampPartNames: launchClampPartNames);
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -2443,7 +2455,11 @@ public sealed partial class DemoFreePlaySession
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
                 currentStage: maxIstg);
-        world.AddVessel(spawn.Vessel, spawn.Inventory, partNames, sit: null, assemblyParts: assemblyParts);
+        // Plan 078, decision 3: a pad craft is held by its clamps, so their mass is not the craft mass.
+        var craftInventory = spawnOnPad && externalPartCatalogue is not null
+            ? WithoutLaunchClampMass(spawn.Inventory, assemblyParts, externalPartCatalogue)
+            : spawn.Inventory;
+        world.AddVessel(spawn.Vessel, craftInventory, partNames, sit: null, assemblyParts: assemblyParts);
         // Gear and legs launch as the craft saved them, else legs retracted and gear extended.
         var savedDeploy = CraftDeployStates.ForLaunch(craft, assemblyParts, externalPartCatalogue.ByName);
         if (savedDeploy.Count > 0)
@@ -2527,6 +2543,9 @@ public sealed partial class DemoFreePlaySession
         // committed, which is the mechanical reason the surface hold won every argument and a
         // roof-landed craft was teleported to the terrain on the following frame.
         ConsumePendingFacilityContacts();
+
+        // Plan 078: fixtures the active vessel has got far from are dropped.
+        RemoveDistantClampFixtures();
 
         // Plan 076 Block E: initialise per-vessel EC tracking on first Step.
         InitialiseEcCatchUp();
@@ -2950,6 +2969,7 @@ public sealed partial class DemoFreePlaySession
         var torque = result.Torque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
             && result.RcsResourceName is { } resource
+            && !IsClampHeld
             && World.Vessels[PrimaryVesselIndex].Inventory is { } inventory)
         {
             var requestedUnits = ResourceUnitsFor(
@@ -3111,7 +3131,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public bool SpawnDockingTarget(double offsetMetres = DockingTargetOffsetMetres)
     {
-        if (World.Vessels.Count > 1)
+        if (HasTargetableVessel())
         {
             CycleTarget();
             return TargetVesselIndex is not null;
@@ -3318,7 +3338,7 @@ public sealed partial class DemoFreePlaySession
         for (var step = 1; step < World.Vessels.Count; step++)
         {
             var i = (start + step) % World.Vessels.Count;
-            if (i != PrimaryVesselIndex)
+            if (i != PrimaryVesselIndex && World.Vessels[i].Kind != VesselKind.GroundFixture)
             {
                 TargetVesselIndex = i;
                 return;
@@ -3851,6 +3871,7 @@ public sealed partial class DemoFreePlaySession
         // Element list and drivable classification once per step (plans 039c, 068).
         UpdateGroundedAndWheeledClassification();
         CapturePreStep();
+        CaptureClampHeldAttitude();
 
         if (World.Vessels.Count <= PrimaryVesselIndex)
         {
@@ -3904,6 +3925,9 @@ public sealed partial class DemoFreePlaySession
                 aeroProfile: null,
                 flowMode: ResourceFlowMode.AllVessel,
                 thrustDirectionOverride: null);
+            // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
+            if (IsClampHeld)
+                inventory = inventoryBefore;
             AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
             // Inventory first: the surface hold can remove parts (plan 062) and replace the
             // vessel's inventory, which a write-back after it would undo.
@@ -4072,6 +4096,9 @@ public sealed partial class DemoFreePlaySession
                 holdAttitude: _holdAttitude,
                 isGroundedAndWheeled: _isDrivable,
                 thrusterGroups: thrusterGroups);
+            // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
+            if (IsClampHeld)
+                inventory = inventoryBefore;
 
             // The dynamics attitude is authoritative from here on. Mirror it into the kinematic
             // controls so the navball, camera, and every other _controls.Attitude reader agree with
@@ -4101,6 +4128,9 @@ public sealed partial class DemoFreePlaySession
                 flowMode: ResourceFlowMode.AllVessel,
                 thrustDirectionOverride: _controls.Forward,
                 thrusterGroups: thrusterGroups);
+            // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
+            if (IsClampHeld)
+                inventory = inventoryBefore;
         }
 
         // Plan 046: record which engines really burned this step (live groups only).
@@ -4880,6 +4910,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private bool ApplySurfaceHold(double? previousUniversalTime)
     {
+        if (!IsClampHeld)
+            _clampHeldAttitudeBodyFixed = null;
         if (IsCrashed)
         {
             _standingOnPadDeck = false;
@@ -4894,6 +4926,14 @@ public sealed partial class DemoFreePlaySession
 
         if (!TryPrimaryPhys(out var phys, out var body))
             return false;
+
+        // Plan 078, decision 2: a craft held by launch clamps is pinned at any throttle, ahead of the wheel path
+        // and the throttle branch below. Its engines still run, and their thrust moves nothing.
+        if (IsClampHeld && TryContactRadius(phys, body, out var clampSurface, out var clampIsPad))
+        {
+            HoldClampedPose(phys, body, clampSurface + GroundClearance(phys, clampIsPad), IsOnPadDeck(phys), previousUniversalTime);
+            return true;
+        }
 
         // Plan 068: a vessel with wheels or legs is supported by its suspension while any element
         // can reach the ground, on terrain and on the pad deck alike.
@@ -6116,7 +6156,8 @@ public sealed partial class DemoFreePlaySession
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
             engineThrustFractions: EngineThrustFractions(entry),
-            driveDemandFraction: DriveDemandFraction());
+            driveDemandFraction: DriveDemandFraction(),
+            drawSuspended: IsClampHeld);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -6192,7 +6233,8 @@ public sealed partial class DemoFreePlaySession
 
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
-            World, vesselPosition, sunBodyId, entry.DeployStates);
+            World, vesselPosition, sunBodyId, entry.DeployStates,
+            drawSuspended: IsClampHeld);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -6321,6 +6363,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return;
+        if (World.Vessels[vesselIndex].Kind == VesselKind.GroundFixture)
+            return;
         if (toUt <= fromUt)
             return;
 
@@ -6373,7 +6417,8 @@ public sealed partial class DemoFreePlaySession
                 World, vesselPos, sunBodyId, entry.DeployStates,
                 wheelDemandFraction: 0.0,
                 shadowFactorOverride: shadow ? 0.0 : 1.0,
-                distanceScaleOverride: distScale);
+                distanceScaleOverride: distScale,
+                drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld);
 
             currentInventory = result.Inventory;
             currentUt = subUt;
@@ -6425,6 +6470,8 @@ public sealed partial class DemoFreePlaySession
         for (var i = 0; i < World.Vessels.Count; i++)
         {
             var entry = World.Vessels[i];
+            if (entry.Kind == VesselKind.GroundFixture)
+                continue;
             var lastUt = entry.LastEcAdvanceUt;
             if (lastUt is null)
             {

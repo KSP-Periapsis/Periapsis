@@ -111,6 +111,15 @@ public sealed class World
         _vessels[index] = entry with { Inventory = inventory };
     }
 
+    /// <summary>Set the kind of the vessel at <paramref name="index"/> (plan 078: released clamps become fixtures).</summary>
+    public void SetKind(int index, VesselKind kind)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { Kind = kind };
+    }
+
     /// <summary>Store the live body-frame attitude on a vessel (used at dock merge).</summary>
     public void SetAttitude(int index, Quat attitude)
     {
@@ -329,6 +338,14 @@ public sealed class World
                 continue;
 
             var entry = _vessels[i];
+            // Plan 078: a released launch clamp is a fixture. It stays at its body-fixed pose (carried
+            // round by the body's rotation) and is never propagated on its orbit.
+            if (entry.Kind == VesselKind.GroundFixture)
+            {
+                if (entry.LandedBodyFixed is Vec3 fixedPoint && TryLandedRails(entry.Vessel, fixedPoint, targetUt) is { } pinned)
+                    _vessels[i] = entry with { Vessel = pinned };
+                continue;
+            }
             // Physics-integrated vessels can sit ahead of the shared world clock.
             // Propagate throws if timeEnd < vessel UT; skip rather than abort the step
             // (which left the Unity host without a CaptureFrame and a blank planet).
@@ -373,6 +390,10 @@ public sealed class World
             return null;
         var position = Frames.BodyFixedFrame.ToInertial(bodyFixed, rec.RotationAngleAt(universalTime));
         var velocity = Frames.BodyFixedFrame.SurfaceVelocity(position, rec.RotationPeriod);
+        // Plan 078: a point at rest on a body that does not turn has no angular momentum, so there is no
+        // orbit to elementise. Keep the vessel's record where it is (null) instead of throwing.
+        if (Vec3.Cross(position, velocity).Magnitude < 1e-9)
+            return null;
         var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, velocity),
             epoch: universalTime, bodyRefId: vessel.DominantBodyId);
         return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
@@ -540,7 +561,12 @@ public sealed class World
         };
 
         foreach (var entry in _vessels)
+        {
+            // Plan 078: released launch clamps are scenery for this flight only, never saved.
+            if (entry.Kind == VesselKind.GroundFixture)
+                continue;
             children.Add(BuildVesselNode(entry));
+        }
 
         return new ConfigNode("FLIGHTSTATE", children);
     }

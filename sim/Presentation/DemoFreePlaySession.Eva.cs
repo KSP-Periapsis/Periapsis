@@ -68,6 +68,8 @@ public sealed partial class DemoFreePlaySession
             return "no such vessel";
         if (World.Vessels[index].Kind == VesselKind.Flag)
             return "a flag cannot be controlled";
+        if (World.Vessels[index].Kind == VesselKind.GroundFixture)
+            return "a released clamp cannot be controlled";
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var target = PositionOf(index, body);
@@ -112,6 +114,8 @@ public sealed partial class DemoFreePlaySession
         ResetPrimaryCaches();
         IsLanded = incomingHeld && PrimaryKind == VesselKind.Craft;
         _evaOnGround = incomingHeld && PrimaryKind == VesselKind.Eva;
+        // Plan 078, decision 1: released clamps are left behind when the player changes vessel.
+        RemoveAllClampFixtures();
         return null;
     }
 

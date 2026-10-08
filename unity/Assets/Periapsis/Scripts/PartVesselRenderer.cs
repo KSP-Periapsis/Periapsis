@@ -598,6 +598,15 @@ namespace Periapsis.UnityIntegration
                             deployMap[p] = presenter;
                     }
 
+                    // Plan 078 Block C: launch clamp tower and release, from the clamp module data.
+                    if (partDef != null && Periapsis.Data.Parts.LaunchClampData.TryParse(partDef, out var clampEntry))
+                    {
+                        var clampTemplate = registry.LoadPart(partName);
+                        if (clampTemplate?.Model == null
+                            || LaunchClampPresenter.Attach(clone, clampEntry, LaunchClampPresenter.AttachNodeLocal(partDef), clampTemplate.Model) == null)
+                            Debug.LogWarning($"[LaunchClamp] '{partName}': no clamp presenter (model or clip or transforms missing)");
+                    }
+
                     // Block 8: exhaust effect + CoT weight (same thrust transform, reused — not
                     // re-derived — for the centre-of-thrust debug marker).
                     if (partDef != null && HasEngineModule(partDef))
@@ -928,6 +937,19 @@ namespace Periapsis.UnityIntegration
                         pickBox.center = pb.center;
                         pickBox.size = pb.size;
                     }
+                }
+
+                // Plan 078 Block C: launch clamp tower and release. Radial up comes from the body transform.
+                var clamp = child.GetComponent<LaunchClampPresenter>();
+                if (clamp != null)
+                {
+                    Transform clampBody = null;
+                    var bodies = _host != null ? _host.GetComponent<BodyRenderer>() : null;
+                    if (bodies != null && _host.Session != null)
+                        bodies.TryGetBodyTransform(_host.Session.PadBodyId, out clampBody);
+                    var fixture = _host != null && _host.Session != null && i < _host.Session.World.Vessels.Count
+                        && _host.Session.World.Vessels[i].Kind == Periapsis.Sim.World.VesselKind.GroundFixture;
+                    clamp.Apply(clampBody, fixture, Time.deltaTime);
                 }
 
                 if (partDefs != null && partDefs.TryGetValue(p, out var wheelDef))
@@ -1613,6 +1635,11 @@ namespace Periapsis.UnityIntegration
             // metres.  Override the root scale to Factor so that child positions are
             // correctly converted from metres to display units.  ApplyVisual uses
             // meshMetres * Factor which would over-scale when meshMetres > 1.
+            // Plan 078 Block C: a released clamp (ground fixture) is not shown in the map view.
+            var clampFixtureMap = t.Find("MapIcon");
+            if (clampFixtureMap != null && world.Vessels[vesselIndex].Kind == Periapsis.Sim.World.VesselKind.GroundFixture)
+                clampFixtureMap.gameObject.SetActive(false);
+
             if (isNonPlaceholder && t.gameObject.activeSelf)
             {
                 var mapIcon = t.Find("MapIcon");

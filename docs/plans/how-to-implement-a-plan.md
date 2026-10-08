@@ -192,7 +192,11 @@ Reference the plan explicitly: *"Read `docs/plans/NNN-<name>.md` for full archit
 
 ## Stage 3 — Delegate Implementation
 
-Once the user approves the plan(s), hand off to a lesser model. This can be done via sub-agents, background agents, or sequential tool calls depending on complexity.
+Once the user approves the plan(s), hand off to a lesser model. Approval is an explicit go-ahead to
+implement. Answers to the plan's open questions are not approval: update the plan with them, report, and
+stop again. If a reply could mean "not yet", treat it as "not yet" and ask.
+
+ This can be done via sub-agents, background agents, or sequential tool calls depending on complexity.
 
 ### Handoff Instructions
 

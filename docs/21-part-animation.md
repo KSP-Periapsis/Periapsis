@@ -224,6 +224,26 @@ trusting the model's stored transforms.**
 
 ---
 
+### 3.6 Launch clamps — module keys and named transforms **[C for presence; [H] for roles]**
+
+Census 2026-10-08 (plan 078, `PeriapsisHarness.LaunchClampCensus`, the part catalogue plus each part's loaded
+template model): **1 of 1** part carrying a `LaunchClamp` module names all five keys, and **5 of 5** named
+transforms resolve in its model:
+
+| Key | Value (loader must byte-match) | In the model |
+|---|---|---|
+| `anim_decouple_name` | `launchclamp` | clip name |
+| `trf_animationRoot_name` | `launchclamp` | depth 1, the model root's child |
+| `trf_anchor_name` | `obj_ground` | depth 3, under `base` |
+| `trf_towerPivot_name` | `obj_girdercap` | depth 4, child of `obj_ground` |
+| `trf_towerStretch_name` | `obj_girder` | depth 5, child of `obj_girdercap` |
+
+The keys are read by `data/Parts/LaunchClampData.cs`. A denominator of 1 means that "every clamp has these" is
+not evidence of a rule. A modded clamp may name different transforms, which is why the names are data and not
+constants. **Roles are [H]:** from the names, `obj_ground` sits on the ground, `obj_girdercap` is where the
+tower turns or stretches from, and `obj_girder` is the piece scaled to reach the ground. Plan 078 Block C
+measures this on the rendered model.
+
 ## 4. Which clip key the stored model matches **[C for the counts]**
 
 For each clip, every transform curve whose target name is unique in its file was compared with the stored local

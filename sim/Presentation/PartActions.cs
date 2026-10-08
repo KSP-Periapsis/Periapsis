@@ -527,6 +527,9 @@ public sealed partial class DemoFreePlaySession
         if (pieces == 0)
             return "nothing separated";
 
+        // Plan 078, decision 1: a piece made of launch clamps alone is a ground fixture from this moment.
+        MarkClampFixtures(World.Vessels.Count - pieces);
+
         // Rebuild flight state from the new (re-anchored) vessel
         if (vesselIndex == PrimaryVesselIndex && _flight is { Mode: FlightMode.Physics } fs)
         {

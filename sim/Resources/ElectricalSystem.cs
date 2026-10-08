@@ -442,6 +442,10 @@ public static class ElectricalSystem
     /// Rover drive command magnitude this step, 0..1 (owner, 2026-10-07; scaling [H]). Wheel motors draw
     /// their rate × this, so a rover standing still draws nothing for its motors.
     /// </param>
+    /// <param name="drawSuspended">
+    /// Plan 078 (owner, 2026-10-08): while the craft is held by launch clamps the ground supplies everything,
+    /// so every draw (command modules, wheels, drive motors) is zero. Generation still runs.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -457,7 +461,8 @@ public static class ElectricalSystem
         double? shadowFactorOverride = null,
         double? distanceScaleOverride = null,
         IReadOnlyDictionary<string, double>? engineThrustFractions = null,
-        double driveDemandFraction = 0.0)
+        double driveDemandFraction = 0.0,
+        bool drawSuspended = false)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -532,10 +537,10 @@ public static class ElectricalSystem
         }
 
         // d. Compute constant draw (command modules).
-        var constantDraw = snapshot.ConstantDrawRate;
+        var constantDraw = drawSuspended ? 0.0 : snapshot.ConstantDrawRate;
 
         // e. Variable draw: reaction wheels in proportion to use.
-        var demand = System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);
+        var demand = drawSuspended ? 0.0 : System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);
         double variableDraw = 0;
         if (demand > 0)
         {
@@ -543,7 +548,7 @@ public static class ElectricalSystem
             for (var c = 0; c < consumers.Count; c++)
                 variableDraw += consumers[c].MaxRate * demand;
         }
-        var drive = System.Math.Clamp(driveDemandFraction, 0.0, 1.0);
+        var drive = drawSuspended ? 0.0 : System.Math.Clamp(driveDemandFraction, 0.0, 1.0);
         if (drive > 0)
         {
             var motors = snapshot.DriveMotors;

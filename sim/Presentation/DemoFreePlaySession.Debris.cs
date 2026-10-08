@@ -4,6 +4,7 @@ using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -182,6 +183,8 @@ public sealed partial class DemoFreePlaySession
             if (i == PrimaryVesselIndex || (skip?.Contains(i) ?? false))
                 continue;
             var entry = World.Vessels[i];
+            if (entry.Kind == VesselKind.GroundFixture)
+                continue;
             if (entry.LandedBodyFixed is not null)
                 continue;
             var vessel = entry.Vessel;
@@ -253,7 +256,8 @@ public sealed partial class DemoFreePlaySession
         var changed = false;
         for (var i = 0; i < World.Vessels.Count; i++)
         {
-            if (i == PrimaryVesselIndex || World.Vessels[i].LandedBodyFixed is null)
+            if (i == PrimaryVesselIndex || World.Vessels[i].LandedBodyFixed is null
+                || World.Vessels[i].Kind == VesselKind.GroundFixture)
                 continue;
             var entry = World.Vessels[i];
             if (entry.Vessel.DominantBodyId != primary.DominantBodyId)

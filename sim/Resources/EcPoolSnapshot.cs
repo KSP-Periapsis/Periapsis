@@ -212,8 +212,8 @@ public sealed class EcPoolSnapshot
         {
             if (part.PartName is null || !generatorDataByPartName.TryGetValue(part.PartName, out var gen))
                 continue;
-            if (gen.IsGroundFixture)
-                continue; // launch clamps don't fly
+            // Plan 078: a launch clamp (IsGroundFixture) generates while it is still a part of this craft.
+            // Once released it is a separate fixture vessel, not in this part list, so it stops here.
             constantGeneration += gen.EcRatePerSecond;
         }
 
