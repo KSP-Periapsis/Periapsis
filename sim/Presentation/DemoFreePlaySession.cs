@@ -6129,18 +6129,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void RebuildContactElements(IReadOnlyList<CraftAssemblyPart> assemblyParts)
     {
-        // Plan 105: any wheel or leg part, deployed or not, puts the craft on the contact path; its hull carries it
-        // when no element is deployed.
-        if (_wheelsByPartName is null || !assemblyParts.Any(p => p.PartName is not null && _wheelsByPartName.ContainsKey(p.PartName)))
-        {
-            _contactElements = null;
-            _contactStates = null;
-            _hullPoints = null;
-            _hullStates = null;
-            _hullBuiltFrom = null;
-            return;
-        }
-
+        // Plan 105/106: every craft with part extents has a hull, and a hull puts it on the contact path: it carries
+        // the craft alone when no element is deployed, or when the craft has no wheel or leg part at all (zero elements).
         RefreshHullPoints(assemblyParts);
 
         if (_wheelParts is not { Count: > 0 } wheelParts)
