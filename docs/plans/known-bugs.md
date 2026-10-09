@@ -20,15 +20,6 @@ Stock `.craft` files name the ship with a localisation key (`ship = #autoLOC_501
 vessel takes it verbatim: `DescribeVessels` and the staging readout show `#autoLOC_501252`. Needs the install's
 localisation table (or the file name as a fallback).
 
-### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
-
-At clamp release (zero throttle) the parts of the rocket move up to 0.08 m: the pod one way, the booster
-engines the other, so a small attitude change, not a placement error. Not investigated.
-
-*Plan 095 (2026-10-09):* it keeps growing. Stock `Kerbal X`, zero throttle, after release + 3 s the nose had moved
-0.183 m sideways (radial -0.001 m), a few seconds later 0.214 m. Read with `PeriapsisHarness.MarkPartPositions` before
-`ReleaseReport`, then `PartJumpReport`.
-
 ### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
 
 `radialDecoupler1-2` (`decouplerRadialHDM/model.mu`) renders only its rod assembly, in the magenta

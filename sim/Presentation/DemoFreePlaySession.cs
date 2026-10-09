@@ -6461,6 +6461,11 @@ public sealed partial class DemoFreePlaySession
             _attitude = att with { Orientation = (spin * att.Orientation).Normalized };
             _flight = _flight?.WithAttitude(_attitude);
         }
+
+        // The stability hold is inertial; a landed craft co-rotates with the body, so the hold has to turn with it
+        // or it falls behind at the body's spin rate and the wheels lean the craft toward the stale target.
+        if (_holdAttitude is { } hold)
+            _holdAttitude = (spin * hold).Normalized;
     }
 
     /// <summary>

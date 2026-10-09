@@ -125,6 +125,10 @@ Three fixture facts, each of which has silently invalidated a test:
   dry in a fraction of a second and the craft never leaves the pad. Stock densities (0.005 t/unit =
   5 kg/unit) are 1,000x heavier. This presents as a physics bug and is a fixture bug.
 
+- **Landed attitude needs a spinning body.** `TestCraftHelper.TestBodiesText`'s body has no rotation period, so
+  `CarryAttitude` (the landed co-rotation) never runs and a landed-attitude test passes on broken code (plan 096).
+  Give such a test its own body with `rotPeriod` set.
+
 `tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` documents the first two at their point of use;
 read it before writing a new flight fixture.
 

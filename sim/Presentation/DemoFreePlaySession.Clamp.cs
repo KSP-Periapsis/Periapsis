@@ -99,6 +99,9 @@ public sealed partial class DemoFreePlaySession
         {
             _attitude = new AttitudeState(orientation, Vec3.Zero);
             _flight = _flight?.WithAttitude(_attitude);
+            // The hold is inertial and the pinned craft co-rotates with the ground: the hold at release is the
+            // craft's own attitude, not the one it had when it was last seated.
+            _holdAttitude = orientation;
         }
     }
 
