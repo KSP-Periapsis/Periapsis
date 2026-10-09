@@ -436,15 +436,15 @@ namespace Periapsis.UnityIntegration
                 dragCubes: dragCubes,
                 suppressProbeFallback: isSpaceCenter,
                 surfaceSpawnBodyFixed: runwaySpawn,
-                surfaceSpawnNoseBodyFixed: runwayNose);
+                surfaceSpawnNoseBodyFixed: runwayNose,
+                // Plan 062 and 097: part titles and the craft's vessel name are localization keys in stock
+                // content; the dictionary must be there for the first spawn, so it goes in here.
+                localization: LoadPartLocalization(contentService.Roots.InstallRoot));
 
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
-
-            // Plan 062: part titles in the impact message are localization keys in stock content.
-            Session.Localization = LoadPartLocalization(contentService.Roots.InstallRoot);
 
             // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
             var dragCubeLabelReport = Session.DragCubeLabelReport;

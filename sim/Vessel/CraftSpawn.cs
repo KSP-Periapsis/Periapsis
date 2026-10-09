@@ -61,7 +61,8 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        double meanAnomalyRadians = 0)
+        double meanAnomalyRadians = 0,
+        string? vesselName = null)
     {
         if (body.EquatorialRadius is not double R || R <= 0)
             throw new ArgumentException(
@@ -80,7 +81,8 @@ public static class CraftSpawn
             useAssemblyCom,
             resourceDensities,
             currentStage,
-            meanAnomalyRadians);
+            meanAnomalyRadians,
+            vesselName);
     }
 
     /// <summary>Circular orbit at absolute radius from body centre.</summary>
@@ -94,7 +96,8 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        double meanAnomalyRadians = 0)
+        double meanAnomalyRadians = 0,
+        string? vesselName = null)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -132,7 +135,7 @@ public static class CraftSpawn
             Epoch: universalTime,
             BodyRefId: body.Id);
 
-        var vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
+        var vessel = new RailsVessel(body.Id, elements, universalTime, name: vesselName ?? craft.Ship);
         return new CraftSpawnResult(
             vessel, inventory, dryMass, craft.Parts.Count, assembly, com, built.Warnings);
     }
@@ -148,12 +151,13 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        double meanAnomalyRadians = 0)
+        double meanAnomalyRadians = 0,
+        string? vesselName = null)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToCircularOrbit(
             craft, partCatalogue.ByName, body, altitudeAboveSurface, universalTime,
-            allowMissingParts, useAssemblyCom, resourceDensities, currentStage, meanAnomalyRadians);
+            allowMissingParts, useAssemblyCom, resourceDensities, currentStage, meanAnomalyRadians, vesselName);
     }
 
     /// <summary>
@@ -206,7 +210,8 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null)
+        Vec3? bodyFixedPosition = null,
+        string? vesselName = null)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -261,7 +266,7 @@ public static class CraftSpawn
             var correctedPadPos = aftClearance != 0.0
                 ? padPos.Normalized * (padPos.Magnitude + aftClearance)
                 : padPos;
-            vessel = CircularBookkeepingAt(body, correctedPadPos, universalTime, craft.Ship);
+            vessel = CircularBookkeepingAt(body, correctedPadPos, universalTime, vesselName ?? craft.Ship);
         }
         else
         {
@@ -275,7 +280,7 @@ public static class CraftSpawn
                 MeanAnomaly: 0,
                 Epoch: universalTime,
                 BodyRefId: body.Id);
-            vessel = new RailsVessel(body.Id, elements, universalTime, name: craft.Ship);
+            vessel = new RailsVessel(body.Id, elements, universalTime, name: vesselName ?? craft.Ship);
         }
 
         return new CraftSpawnResult(
@@ -293,13 +298,14 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null)
+        Vec3? bodyFixedPosition = null,
+        string? vesselName = null)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToSurface(
             craft, partCatalogue.ByName, body, universalTime, padClearanceMetres,
             allowMissingParts, useAssemblyCom, resourceDensities, currentStage,
-            bodyFixedPosition);
+            bodyFixedPosition, vesselName);
     }
 
     /// <summary>

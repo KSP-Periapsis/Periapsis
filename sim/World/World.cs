@@ -101,6 +101,18 @@ public sealed class World
         _vessels[index] = entry with { Vessel = vessel };
     }
 
+    /// <summary>
+    /// Give the vessel at <paramref name="index"/> another name (plan 097). Orbit, inventory and metadata are
+    /// retained.
+    /// </summary>
+    public void RenameVessel(int index, string? name)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var v = _vessels[index].Vessel;
+        ReplaceVessel(index, new RailsVessel(v.DominantBodyId, v.Elements, v.UniversalTime, name));
+    }
+
     /// <summary>Replace the inventory at <paramref name="index"/> (vessel / metadata retained).</summary>
     public void ReplaceInventory(int index, ResourceInventory inventory)
     {

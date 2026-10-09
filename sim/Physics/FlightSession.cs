@@ -187,6 +187,22 @@ public sealed class FlightSession
             LastThrustApplicationPointBodyFrame,
             LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
 
+    /// <summary>
+    /// This session under another vessel name (plan 097: a resumed save's key becomes the display name);
+    /// everything else, including the rails vessel's own name, is carried over.
+    /// </summary>
+    public FlightSession WithName(string? name) =>
+        new(Mode,
+            Rails is null ? null : new RailsVessel(Rails.DominantBodyId, Rails.Elements, Rails.UniversalTime, name),
+            ActivePhysics, Policy, ConsecutiveCoastSteps, name, Attitude,
+            LastGimbalPitchRadians, LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame, LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame, LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
+
     public double UniversalTime => Mode == FlightMode.Rails
         ? Rails!.UniversalTime
         : ActivePhysics!.Value.UniversalTime;

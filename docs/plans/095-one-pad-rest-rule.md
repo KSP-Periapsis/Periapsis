@@ -145,7 +145,9 @@ Corpus test: `Kerbal X` pad rest clearance 7.858 m against `AftClearance` 7.850 
   rested 0.37 m above the deck (`aboveDeck` 4.18 against box clearance 3.81). It now calls `PieceClearance`.
 - `RigidClearanceBelowCom` (the contact path's "a rigid part touches the ground" test) also used spheres; it now uses
   boxes with wheels, legs and clamps excluded. This is the cause named in the known-bugs "rigid-part graze on every
-  frame" entry; that entry is not re-measured here (it needs the owner's rover craft), so it stays open with a note.
+  frame" entry; re-measured during plan 097:
+  the owner's `rover.craft` (save `test`) drove 176.7 m over 5,332 frames with 0 grazes (before: 11,694 of 11,694
+  frames). Closed.
 
 **Found, not fixed:** after release the craft tilts slowly. The nose moved 0.183 m sideways after release and
 3 s, and 0.214 m a few seconds later, with radial moves of -0.001 m. See known-bugs "Release leaves a few centimetres

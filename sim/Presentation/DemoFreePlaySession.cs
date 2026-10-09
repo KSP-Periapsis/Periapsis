@@ -280,7 +280,85 @@ public sealed partial class DemoFreePlaySession
     /// Localization used to turn part titles (<c>#autoLOC_…</c> keys in stock content) into display
     /// names for the impact message (plan 062 §E). Null falls back to the literal title or part name.
     /// </summary>
-    public Data.Localization.LocalizationDictionary? Localization { get; set; }
+    public Data.Localization.LocalizationDictionary? Localization
+    {
+        get => _localization;
+        set
+        {
+            _localization = value;
+            RenameKeyNamedVessels();
+        }
+    }
+
+    private Data.Localization.LocalizationDictionary? _localization;
+
+    private const string DebrisSuffix = "-debris";
+
+    /// <summary>
+    /// Plan 097: the display name for a vessel made from a craft. A craft's <c>ship</c> header is a
+    /// localisation key in stock content; this returns the dictionary's value for it. A key the dictionary lacks
+    /// (or no dictionary) falls back to the craft file's name without extension, and only if that is unknown too
+    /// does the key stay. A name that is not a key is returned unchanged.
+    /// </summary>
+    public static string ResolveVesselName(
+        string? name,
+        Data.Localization.LocalizationDictionary? localization,
+        string? craftFilePath)
+    {
+        if (string.IsNullOrEmpty(name) || name![0] != '#'
+            || !Data.Localization.LocalizationDictionary.IsAutoLocReference(name))
+            return name ?? "";
+
+        if (localization is not null && localization.KeyExists(PartNameResolver.DefaultLanguage, name))
+        {
+            var resolved = localization.Resolve(PartNameResolver.DefaultLanguage, name);
+            if (!string.IsNullOrWhiteSpace(resolved))
+                return resolved;
+        }
+
+        if (!string.IsNullOrEmpty(craftFilePath))
+        {
+            var stem = System.IO.Path.GetFileNameWithoutExtension(craftFilePath);
+            if (!string.IsNullOrWhiteSpace(stem))
+                return stem;
+        }
+
+        return name;
+    }
+
+    /// <summary>The session's vessel name for <paramref name="craft"/> loaded from <paramref name="craftPath"/>.</summary>
+    private string? VesselNameFor(CraftDocument craft, string? craftPath) =>
+        string.IsNullOrEmpty(craft.Ship) ? craft.Ship : ResolveVesselName(craft.Ship, _localization, craftPath);
+
+    /// <summary>
+    /// Plan 097: a vessel still named by its key (a save written before the name was resolved, or a dictionary that
+    /// arrived late) takes the resolved name, keeping a trailing <c>-debris</c>. The craft file is not known here.
+    /// </summary>
+    private void RenameKeyNamedVessels()
+    {
+        if (_localization is null || World is null)
+            return;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var current = World.Vessels[i].Vessel.Name;
+            var renamed = RenameKeyName(current, _localization);
+            if (renamed is null)
+                continue;
+            World.RenameVessel(i, renamed);
+            if (i == PrimaryVesselIndex && _flight is not null)
+                _flight = _flight.WithName(renamed);
+        }
+    }
+
+    private static string? RenameKeyName(string? name, Data.Localization.LocalizationDictionary dictionary)
+    {
+        if (string.IsNullOrEmpty(name))
+            return null;
+        var suffix = name!.EndsWith(DebrisSuffix, StringComparison.Ordinal) ? DebrisSuffix : "";
+        var stem = suffix.Length > 0 ? name.Substring(0, name.Length - suffix.Length) : name;
+        var resolved = ResolveVesselName(stem, dictionary, craftFilePath: null);
+        return string.Equals(resolved, stem, StringComparison.Ordinal) ? null : resolved + suffix;
+    }
 
     // Plan 048: occlusion is a function of the vessel's part list; cached against that list.
     private IReadOnlyList<CraftAssemblyPart>? _dragOcclusionParts;
@@ -1218,6 +1296,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public void ApplyLoadedVesselState()
     {
+        // Plan 097: a save written before vessel names were resolved holds the key; rename before the flight
+        // state below copies the primary vessel's name.
+        RenameKeyNamedVessels();
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
         var vessel = World.Vessels[PrimaryVesselIndex];
@@ -2166,7 +2247,8 @@ public sealed partial class DemoFreePlaySession
         Data.Parts.DragCubeSet? dragCubes = null,
         bool suppressProbeFallback = false,
         Vec3? surfaceSpawnBodyFixed = null,
-        Vec3? surfaceSpawnNoseBodyFixed = null)
+        Vec3? surfaceSpawnNoseBodyFixed = null,
+        Data.Localization.LocalizationDictionary? localization = null)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -2358,7 +2440,7 @@ public sealed partial class DemoFreePlaySession
         TryAddCraftFromFile(
             world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
-            ref thruster, ref aftClearance, ref craftSource);
+            ref thruster, ref aftClearance, ref craftSource, localization);
 
         // Probe fallback when no craft files available (skipped for Space Center entry).
         if (!suppressProbeFallback && world.Vessels.Count == 0)
@@ -2446,6 +2528,9 @@ public sealed partial class DemoFreePlaySession
             rcsResolutionFailure: rcsResolutionFailure,
             launchClampPartNames: launchClampPartNames);
 
+        // Plan 097: the dictionary the first spawn above already named the vessel with.
+        session._localization = localization;
+
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
         session.InitializeActivatedEnginesAtSpawn();
@@ -2522,7 +2607,7 @@ public sealed partial class DemoFreePlaySession
                 World, body, spawnPosition, spawnOnPad: true,
                 altitudeAboveSurface: 0,
                 absoluteCraftPath, catalogue, resourceDensities,
-                ref thruster, ref aft, ref source))
+                ref thruster, ref aft, ref source, _localization))
             return false;
 
         _thruster = thruster;
@@ -2593,7 +2678,8 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, double>? resourceDensities,
         ref SimpleThruster thruster,
         ref double aftClearance,
-        ref string? craftSource)
+        ref string? craftSource,
+        Data.Localization.LocalizationDictionary? localization = null)
     {
         if (string.IsNullOrEmpty(externalCraftPath) || !File.Exists(externalCraftPath))
             return false;
@@ -2616,6 +2702,9 @@ public sealed partial class DemoFreePlaySession
                 maxIstg = stage;
         }
 
+        var vesselName = string.IsNullOrEmpty(craft.Ship)
+            ? craft.Ship
+            : ResolveVesselName(craft.Ship, localization, externalCraftPath);
         var spawn = spawnOnPad
             ? CraftSpawn.ToSurface(
                 craft,
@@ -2626,7 +2715,8 @@ public sealed partial class DemoFreePlaySession
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
                 currentStage: maxIstg,
-                bodyFixedPosition: padPosition)
+                bodyFixedPosition: padPosition,
+                vesselName: vesselName)
             : CraftSpawn.ToCircularOrbit(
                 craft,
                 externalPartCatalogue,
@@ -2636,7 +2726,8 @@ public sealed partial class DemoFreePlaySession
                 allowMissingParts: true,
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
-                currentStage: maxIstg);
+                currentStage: maxIstg,
+                vesselName: vesselName);
         // Plan 078, decision 3: a pad craft is held by its clamps, so their mass is not the craft mass.
         var craftInventory = spawnOnPad && externalPartCatalogue is not null
             ? WithoutLaunchClampMass(spawn.Inventory, assemblyParts, externalPartCatalogue)
@@ -3487,7 +3578,8 @@ public sealed partial class DemoFreePlaySession
         var primary = CraftSpawn.ToCircularOrbit(
             craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
-            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
+            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0,
+            vesselName: VesselNameFor(craft, absoluteCraftPath));
 
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
@@ -3580,12 +3672,14 @@ public sealed partial class DemoFreePlaySession
         var primary = CraftSpawn.ToCircularOrbit(
             craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
-            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0);
+            resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0,
+            vesselName: VesselNameFor(craft, absoluteCraftPath));
         var target = CraftSpawn.ToCircularOrbit(
             craft, catalogue, body, altitudeMetres, ut,
             allowMissingParts: true, useAssemblyCom: true,
             resourceDensities: resourceDensities, currentStage: maxIstg,
-            meanAnomalyRadians: meanAnomalyOffset);
+            meanAnomalyRadians: meanAnomalyOffset,
+            vesselName: VesselNameFor(craft, absoluteCraftPath));
 
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);

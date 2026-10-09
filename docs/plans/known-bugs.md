@@ -14,12 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Stock craft vessel names show as `#autoLOC_…` keys — [seen 2026-10-09, plan 094 review]
-
-Stock `.craft` files name the ship with a localisation key (`ship = #autoLOC_501252` for the Two-Stage Lander), and the
-vessel takes it verbatim: `DescribeVessels` and the staging readout show `#autoLOC_501252`. Needs the install's
-localisation table (or the file name as a fallback).
-
 ### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
 
 `radialDecoupler1-2` (`decouplerRadialHDM/model.mu`) renders only its rod assembly, in the magenta
@@ -67,20 +61,6 @@ The first data-test run of the 077 review reported 1 failure of 675; the next fi
 the review's changes, all passed and the failing test's name was not captured. The new 077 settings tests use
 unique temp files, so they are unlikely causes. If it recurs, capture the test name
 (`dotnet test --logger "console;verbosity=normal"`) before re-running.
-
-### Rigid-part graze recorded as an impact on every frame for an SPH rover — [verified 2026-10-03, plan 069]
-
-Driving the owner's `rover.craft` (fuel-tank body on four `roverWheel1`) the contact path's rigid-touch
-check fires on every frame (11,694 of 11,694 frames of a 2,400 m drive), each recorded as a
-`LastImpact` that breaks nothing (peak 0.73 m/s while riding the runway slab, 0.01-0.05 m/s on terrain).
-The fuel tank's bounding sphere reaches below the wheels' contact plane, and the rigid clearance is taken
-against the terrain contact radius, not the slab the wheels ride. Harmless so far (nothing approaches a
-part's tolerance) but it runs the impact cascade every step and makes `LastImpact` useless as a
-"did it hit something" signal; `DriveRunwayReport` counts these separately as grazes. The Prospector
-Rover records none.
-
-*Plan 095 (2026-10-09):* `RigidClearanceBelowCom` now uses part boxes (wheels, legs and clamps excluded) instead of the
-bounding spheres this entry blames. Re-measure with the owner's rover before closing.
 
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
