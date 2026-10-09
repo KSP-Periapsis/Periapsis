@@ -2925,11 +2925,11 @@ dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> collider
 
 ## 8. Not yet decoded
 
-0. **`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn** (§7.7's
-   correction, §7.13). That decision recorded elevation as unavailable from the shipped data; per-body
-   elevation maps are now specified and corpus-validated. This document does not re-take the decision — it may
-   well still be the right one for other reasons — but it must not continue to cite a finding that no longer
-   holds. Settling this is a presentation-layer design decision, not data analysis.
+0. ~~**`10-presentation-layer.md` §1.3 / ADR-013 rests on a premise this document has withdrawn**~~ **Closed
+   (plan 109, 2026-10-10):** ADR-013 in `07-architecture-decisions.md` was corrected in place to say stored per-body
+   elevation data exists (§7.13–§7.15), and the implementation consumes those maps (plan 006). Nothing here still
+   cites the withdrawn premise. Original text: that decision recorded elevation as unavailable from the shipped
+   data; per-body elevation maps are now specified and corpus-validated.
 1. ~~Compiled `CelestialBody`/PQS component data.~~ **Closed for identification.** `GameObject`'s own layout
    (§7.5) and the corpus-wide `scriptId`-recurrence technique (§7.6) together locate every stock body's
    `CelestialBody` and PQS instances by structural evidence alone. **PQS's own terrain-texture data is also

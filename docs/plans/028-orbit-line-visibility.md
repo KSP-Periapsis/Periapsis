@@ -52,6 +52,8 @@ orbit). The two-parameter overload `SetPositions(Vector3[], int)` passes the exa
 ## Done when
 
 - [x] Root cause identified and documented
-- [ ] Orbit line visible on both near and far sides of a body in map view (needs Unity verification)
-- [ ] Far side still correctly occluded (line behind body is hidden) (needs Unity verification)
-- [ ] No regression on ghost line rendering (needs Unity verification)
+- [x] Orbit line visible on both near and far sides of a body in map view (verified live, plan 109: `Kerbal X` in a 100 km
+  circular orbit, map view, capture `unity/Temp/captures/capture-028-map.png`)
+- [x] Far side still correctly occluded (line behind body is hidden) (same capture: the arc behind the globe is not drawn)
+- [x] No regression on ghost line rendering (plan 109: a +400 m/s prograde node draws its ghost orbit,
+  `capture-028-ghost.png`)

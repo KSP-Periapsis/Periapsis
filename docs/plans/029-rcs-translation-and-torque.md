@@ -193,16 +193,16 @@ exists yet, a small colored sphere or line that fades over 0.2–0.5 seconds is 
 
 ## Done when
 
-- [ ] `RcsEntry` has `ThrusterTransformName`, `ModelPath`, and `Directions` fields
-- [ ] `RcsThruster` has a `Direction` field
-- [ ] `ResolveDirections` loads `.mu` models and extracts transform directions
-- [ ] Translation fires only directionally-appropriate thrusters
-- [ ] Off-CoM translation produces measurable torque (testable)
+- [x] `RcsEntry` has `ThrusterTransformName`, `ModelPath`, and `Directions` fields (`data/Parts/RcsData.cs`, checked plan 109)
+- [x] `RcsThruster` has a `Direction` field (`sim/Physics/FlightControls.cs`)
+- [x] `ResolveDirections` loads `.mu` models and extracts transform directions (`RcsData.ResolveDirections`)
+- [x] Translation fires only directionally-appropriate thrusters (`RcsTranslationTests.Directional_plus_X/minus_X_command_fires_only_...`)
+- [x] Off-CoM translation produces measurable torque (testable) (`RcsTranslationTests.Off_CoM_thruster_produces_coupled_torque`)
 - [ ] Rotation thrusters produce measurable residual translation (testable)
-- [ ] `FiringThrusters` per-thruster duty cycle exposed in result types
+- [x] `FiringThrusters` per-thruster duty cycle exposed in result types (`FlightControls` result `FiringThrusters` / `RcsFiringThrusters`)
 - [ ] Smoke puffs visible at firing thruster positions in the live scene
 - [ ] Flight test: translation feels correct, no unexpected spin
 - [ ] Flight test: rotation doesn't drift the craft off course
 - [ ] Flight test: smoke puffs confirm correct thruster selection
-- [ ] Existing RCS tests updated or replaced
-- [ ] `dotnet test` passes
+- [x] Existing RCS tests updated or replaced (`RcsTranslationTests`, `RcsThrusterBuildTests`)
+- [x] `dotnet test` passes (Sim 1812/1812, plan 109)

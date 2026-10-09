@@ -14,18 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Relaunching several craft in one play session leaves later craft as placeholder cubes — [observed 2026-10-08, plan 079 review]
-
-In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`), `unity/clamp-test.craft`
-(`Launch`), and `ComSat Lx`. The last two came up with every part as a `PartPlaceholder_N` cube and no part
-presenters. The engine was not recognised either: `Craft diag ... thrust=0.0N`. `PartRegistry.LoadPart` loaded
-each of those parts fine when called directly, and no "Failed to load part" warning was logged. A fresh play
-mode launched both craft normally. *2026-10-09 (plan 089 review):* two launches in one play session (`Kerbal X`, then
-`ComSat Lx`) both came up with real parts (0 placeholders, 18 clones). Not reproduced with two; needs the full five. *2026-10-09 (plan 098):* the full five in one play
-session (`Kerbal X` ×3, `unity/clamp-test.craft`, `ComSat Lx`) all came up with real parts, 0 placeholders. Not
-reproduced; close if it does not recur. Not investigated; suspect `PartVesselRenderer`'s registry reference across
-the in-flight relaunch. A harness-only path, or reachable from the UI's revert/relaunch, is unknown.
-
 ### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
 Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off
@@ -248,16 +236,6 @@ the aero-frame correction, so shortening `AttitudeHoldTimeConstantSeconds` was d
 authority is unchanged. Re-open only if the drift becomes player-visible again — note the plan's
 header still says "Status: DONE".
 
-### Surface-mode slope grip does not hold — [reported], undiagnosed
-
-`docs/plans/007-surface-character-and-gravity.md:272`. `SurfaceCharacter` cancels the tangential
-component of `_fallVelocity` against the collision normal within `grippedSlopeLimitDegrees` (45°),
-but confirmed-in-Editor testing still shows creep on shallow inclines. **Root cause never found.**
-Candidates listed: `OnControllerColliderHit` reporting a normal from a different collision than the
-grip check assumes; the two-`Move()`-call split reintroducing a small uncancelled slide; or the
-per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
-the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
-
 ### Smaller code-level wrongness — [reported]
 
 | Location | Issue |
@@ -280,15 +258,12 @@ Editor did attach a chute to a pod top. Needs the exact steps: fresh load versus
 whether the ghost snaps at all. The per-click `[Periapsis.Move]` traces in `PlacementController`
 stay until this is diagnosed; the per-frame snap logs were removed.
 
-### Plan acceptance boxes left unchecked — [reported]
+### Plan acceptance boxes left unchecked — [reported; narrowed by plan 109]
 
-051 corrected the stale status lines (see the plans' own headers). Three items are not status-line
-edits and need someone to check the behaviour first:
+`docs/plans/029-rcs-translation-and-torque.md` still has four live-only boxes unticked: rotation thrusters leave a
+measurable residual translation (no test found), smoke puffs at the firing thrusters, and the two flight-feel checks.
+Plan 028 and `docs/14` §8 item 0 were closed by plan 109.
 
-- `docs/plans/029-rcs-translation-and-torque.md` — marked COMPLETE with acceptance boxes unchecked.
-- `docs/plans/028-orbit-line-visibility.md` — marked FIXED with 3 of 4 acceptance boxes unchecked.
-- `docs/14-planetary-scene-data.md` §8 item 0 — still states a withdrawn premise;
-  `docs/07-architecture-decisions.md:234` carries the correction.
 ### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
 
 In the 051 Editor test the hub's buildings streamed in slowly again. The facility prewarm (037) should
