@@ -72,14 +72,24 @@ public readonly record struct AttachmentNode(
         return true;
     }
 
-    /// <summary>All attachment nodes from a PART definition's pairs (document order; invalid lines skipped).</summary>
+    /// <summary>
+    /// All attachment nodes from a PART definition's pairs (document order; invalid lines skipped), with positions
+    /// in metres: config position × <see cref="PartDefinition.NodeScale"/> (plan 093). Directions are unscaled.
+    /// </summary>
     public static IReadOnlyList<AttachmentNode> ParseAll(PartDefinition part)
     {
         Guard.ThrowIfNull(part);
-        return ParseAll(part.SourceNode);
+        var raw = ParseAll(part.SourceNode);
+        var k = part.NodeScale;
+        if (Math.Abs(k - 1.0) < 1e-12)
+            return raw;
+        var list = new List<AttachmentNode>(raw.Count);
+        foreach (var n in raw)
+            list.Add(n with { PosX = n.PosX * k, PosY = n.PosY * k, PosZ = n.PosZ * k });
+        return list;
     }
 
-    /// <summary>All attachment nodes from a config node pairs (document order).</summary>
+    /// <summary>All attachment nodes from a config node pairs (document order), positions raw as written in the config (not metres; see <see cref="ParseAll(PartDefinition)"/>).</summary>
     public static IReadOnlyList<AttachmentNode> ParseAll(ConfigNode partNode)
     {
         Guard.ThrowIfNull(partNode);

@@ -918,6 +918,9 @@ denominators, so both are `[P]`, not `[C]`.
    the key; of the 4 in the clean cohort, **4 of 4** fit within 1% reading it as `1.25` and
    **0 of 4** reading it as `1`. Aggregate scores agree in direction (277 vs 271 of 309
    single-variant parts).
+   The same key also fixes the units of attach-node positions (x `scale` x `rescaleFactor`, [C]) and,
+   as the **model rule [P]**, the drawn model's size (x `rescaleFactor`, not `scale`): see `01` §7.1
+   "Units of a node position".
 2. **The cube frame excludes the model root object's own rotation and scale [P].** Only parts
    whose `.mu` root carries a non-identity transform can distinguish this; there are 2 in the
    clean cohort, and **2 of 2** fit only when the root transform is treated as identity, **0 of

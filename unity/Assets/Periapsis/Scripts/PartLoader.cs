@@ -263,6 +263,17 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Part '{partName}' root scale: {scale}");
             }
 
+            // Plan 093: the drawn model is scaled by the part's rescaleFactor (absent -> 1.25), not by its
+            // scale key (docs/01 §7.1 "Units of a node position", model rule [P]). Applied to this one root, so
+            // every child of the model (thrust transforms, gimbal pivots, colliders, deploy and FX anchors)
+            // scales with it, and flight and editor clones both come from here. A part with no resolvable
+            // definition is left at 1.
+            if (partDef != null && System.Math.Abs(partDef.ModelScale - 1.0) > 1e-9)
+            {
+                go.transform.localScale = go.transform.localScale * (float)partDef.ModelScale;
+                Debug.Log($"[Periapsis] Part '{partName}' model scale x{partDef.ModelScale:F3}");
+            }
+
             // Apply root rotation from .mu transform (aligns mesh with part coordinate system)
             // Check for part-specific rotation override first
             if (RotationOverrides.TryGetValue(partName, out var overrideRotation))

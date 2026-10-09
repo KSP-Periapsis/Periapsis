@@ -28,6 +28,48 @@ public sealed class PartDefinition
         Category = category;
         AttachRules = attachRules ?? new bool[5];
         SourceNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
+        ScaleKey = ReadFactor(sourceNode, "scale", 1.0);
+        RescaleFactor = ReadFactor(sourceNode, "rescaleFactor", AbsentRescaleFactor);
+    }
+
+    /// <summary>The value of an absent <c>rescaleFactor</c> key (docs/01 §7.1 "Units of a node position", docs/09 rule 1).</summary>
+    public const double AbsentRescaleFactor = 1.25;
+
+    /// <summary>
+    /// Config key <c>scale</c> (absent or unparseable → 1). It multiplies attach-node positions but is not
+    /// applied to the drawn model (the mesh is already authored in <c>scale</c> units). Plan 093; node rule
+    /// <b>[C]</b>, 1,028 of 1,037 craft <c>attN</c> values (docs/01 §7.1 "Units of a node position").
+    /// </summary>
+    public double ScaleKey { get; }
+
+    /// <summary>
+    /// Config key <c>rescaleFactor</c> (absent or unparseable → <see cref="AbsentRescaleFactor"/>, 1.25).
+    /// Plan 093; node rule <b>[C]</b> (census above), model rule <b>[P]</b> (see <see cref="ModelScale"/>).
+    /// </summary>
+    public double RescaleFactor { get; }
+
+    /// <summary>
+    /// Factor from a config attach-node position to metres: <see cref="ScaleKey"/> × <see cref="RescaleFactor"/>.
+    /// Directions are never scaled. <b>[C]</b> — 1,028 of 1,037 resolved <c>attN</c> values in the install's
+    /// craft; the 9 misses are variant-moved <c>bottom</c> nodes (docs/01 §7.1 "Units of a node position").
+    /// </summary>
+    public double NodeScale => ScaleKey * RescaleFactor;
+
+    /// <summary>
+    /// Factor applied to the drawn model: <see cref="RescaleFactor"/> only, not <see cref="ScaleKey"/>.
+    /// <b>[P]</b> — one part measured live (the mesh top of a <c>scale = 0.1</c> engine sits at config node ×
+    /// <c>scale</c>, and × 1.25 gives the saved node and the 1.25 m diameter) plus the drag-cube rule (docs/09 rule 1).
+    /// </summary>
+    public double ModelScale => RescaleFactor;
+
+    private static double ReadFactor(ConfigNode node, string key, double absent)
+    {
+        var vals = node.GetValues(key);
+        if (vals.Count > 0
+            && double.TryParse(vals[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+            && !double.IsNaN(v) && !double.IsInfinity(v))
+            return v;
+        return absent;
     }
 
     /// <summary>Required stock key <c>name</c> (part type id, not craft instance id).</summary>
@@ -53,7 +95,8 @@ public sealed class PartDefinition
 
     /// <summary>
     /// Attachment points from <c>node_stack_*</c> / <c>node_attach</c> pairs (docs/01 §7.1).
-    /// Invalid or non-node keys are ignored.
+    /// Invalid or non-node keys are ignored. Positions are in <b>metres</b>: the config position × <see cref="NodeScale"/>
+    /// (plan 093); directions and size class are unchanged.
     /// </summary>
     public IReadOnlyList<AttachmentNode> GetAttachmentNodes() => AttachmentNode.ParseAll(this);
 

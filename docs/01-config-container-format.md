@@ -427,6 +427,35 @@ Some parts also carry a parallel `NODE` node (381 occurrences) which appears to 
 expression of the same concept. Whether the two forms are equivalent, or one supersedes the other, is
 unresolved.
 
+#### Units of a node position **[C]** (plan 093)
+
+A node position in the config is **not** in metres for every part. A part's position in metres is
+
+    position_m = position_config x scale x rescaleFactor        (scale absent -> 1, rescaleFactor absent -> 1.25)
+
+and the direction is unscaled. Evidence: every `attN = <node>,<id>|<y>|...` line of every `.craft` under the install's
+`Ships/` records the node position a part was actually joined at; `analysis-tools/nodescalecensus.py` compares that
+number with the part config's node y (tolerance 1e-3 m + 1e-4 relative). Output in
+`analysis-tools/nodescalecensus-output.txt`. Denominator: 1,184 `attN` lines, of which 1,037 resolve to a config node and
+147 do not (craft whose part names, mostly `M2X.*` / `M3X.*` expansion parts, have no config in the install).
+
+| Key group (joints) | raw | x rescaleFactor (absent 1.25) | x scale x rescaleFactor (absent 1) | **x scale (absent 1) x rescaleFactor (absent 1.25)** |
+|---|---|---|---|---|
+| no `scale`, `rescaleFactor` present (701) | 692 | 692 | 692 | **692** |
+| `scale` present, no `rescaleFactor` (170, all `scale = 0.1`) | 0 | 0 | 0 | **170** |
+| both present (166) | 156 | 160 | 166 | **166** |
+| **Total (1,037)** | 848 | 852 | 858 | **1,028** |
+
+The 9 misses are all `bottom` nodes of parts carrying `ModulePartVariants` (`liquidEngine3.v2` -0.83 saved as -0.818 or
+-0.8, `liquidEngine2-2.v2` -1.5 saved as -2.677): the variant moves the node, a separate mechanism not covered here.
+`nodescalecensus.py` is the whole-corpus run; it reports the other hypotheses and the 9 misses with that flag.
+The 9 misses all sit in the first row (692 of 701). Only the 170 `scale = 0.1`, no-`rescaleFactor` joints separate the
+last column from the others, and they fix the "absent -> 1.25" reading for nodes, which agrees with docs/09's drag-cube rule.
+
+**Model rule [P].** The drawn model is scaled by `rescaleFactor` (absent -> 1.25) and **not** by `scale`. One part
+measured live: the LV-T45 mesh's top is at 0.720 m = 7.21461 x 0.1, so its mesh is already in `scale` units, and
+x 1.25 gives both the saved top node 0.9018 and the 1.25 m diameter. One part plus the drag-cube rule (docs/09), so `[P]`.
+
 ### 7.2 `fx_*`
 
 Legacy inline effect bindings, superseded by but coexisting with the `EFFECTS` node:

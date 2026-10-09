@@ -19,12 +19,16 @@ public class AftClearanceGeometryTests
 {
     // A three-part stack shaped like the real failing craft: the lowest part's origin is its top
     // node and it reaches 1.63 m below that.
+    // Plan 093: node positions are metres = config x scale x rescaleFactor (absent = 1.25). These fixtures state
+    // metres, so each part says rescaleFactor = 1; without it ClearanceMatchesTheGeometryToTheMillimetre read
+    // 2.566 instead of 2.159 (old 2.159 -> new 2.566, the 1.63 m bottom node becoming 2.04 m).
     private const string PartsText = """
         PART
         {
             name = test.pod
             title = Test Pod
             mass = 0.8
+            rescaleFactor = 1
             node_stack_top = 0.0, 0.5, 0.0, 0.0, 1.0, 0.0
             node_stack_bottom = 0.0, -0.405, 0.0, 0.0, -1.0, 0.0
         }
@@ -33,6 +37,7 @@ public class AftClearanceGeometryTests
             name = test.tank
             title = Test Tank
             mass = 0.125
+            rescaleFactor = 1
             node_stack_top = 0.0, 0.555, 0.0, 0.0, 1.0, 0.0
             node_stack_bottom = 0.0, -0.555, 0.0, 0.0, -1.0, 0.0
         }
@@ -41,6 +46,7 @@ public class AftClearanceGeometryTests
             name = test.engine
             title = Test Engine
             mass = 1.5
+            rescaleFactor = 1
             node_stack_top = 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
             node_stack_bottom = 0.0, -1.63, 0.0, 0.0, -1.0, 0.0
         }

@@ -4688,6 +4688,141 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 093: how big each distinct part of a vessel is drawn, and whether stack joints leave a gap.
+        /// <c>DescribePartSizes(vesselIndex = 0)</c> returns text, one line per distinct part name, then one per
+        /// stack joint:
+        /// <code>
+        /// part liquidEngine2 x2 scale=0.1 rescale=- nodeScale=0.125 modelScale=1.250 width x=1.250 z=1.250 stackY=[-0.372..0.902] nodes top=0.902 bottom=-0.718 (metres)
+        /// joint fuelTank(node_stack_bottom) -> liquidEngine2(node_stack_top) gap=0.000 m
+        /// </code>
+        /// Width is the x/z extent of the enabled renderers' vertices in the clone's part frame (clone-local space
+        /// times the clone root's local scale, so the model scale is included and the vessel's display scale is not).
+        /// A joint's gap is measured along the nodes: how far the parent's mesh reaches past its node toward the
+        /// child plus how far the child's mesh reaches past its node toward the parent, negated; positive is air
+        /// between the meshes, negative is overlap.
+        /// </summary>
+        public static string DescribePartSizes(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var children = renderer != null ? renderer.GetVesselChildren(vesselIndex) : null;
+            if (children == null) return "no part clones on vessel " + vesselIndex;
+            var entry = host.Session.World.Vessels[vesselIndex];
+            var parts = entry.AssemblyParts;
+            if (parts == null) return "vessel " + vesselIndex + " has no assembly parts";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+
+            var verts = new Dictionary<string, List<Vector3>>();
+            var defs = new Dictionary<string, Periapsis.Data.Parts.PartDefinition>();
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            for (var i = 0; i < parts.Count && i < children.Count; i++)
+            {
+                var name = parts[i].PartName;
+                if (children[i] == null) continue;
+                if (counts.ContainsKey(name)) { counts[name]++; continue; }
+                counts[name] = 1;
+                order.Add(name);
+                var root = children[i].transform;
+                var list = new List<Vector3>();
+                foreach (var mf in root.GetComponentsInChildren<MeshFilter>())
+                {
+                    var mr = mf.GetComponent<MeshRenderer>();
+                    if (mr == null || !mr.enabled || mf.sharedMesh == null) continue;
+                    foreach (var v in mf.sharedMesh.vertices)
+                        list.Add(Vector3.Scale(root.InverseTransformPoint(mf.transform.TransformPoint(v)), root.localScale));
+                }
+                verts[name] = list;
+                if (PartRegistry.Instance != null && PartRegistry.Instance.TryGetTemplate(name, out var template)
+                    && template != null && template.Config != null)
+                {
+                    foreach (var node in template.Config.Nodes)
+                    {
+                        if (node.Name == Periapsis.Data.Parts.PartDefinition.NodeName
+                            && Periapsis.Data.Parts.PartDefinition.TryParse(node, out var parsed))
+                        { defs[name] = parsed; break; }
+                    }
+                }
+            }
+
+            string F(double d) => d.ToString("F3", ci);
+            string KeyOrDash(Periapsis.Data.Parts.PartDefinition d, string k)
+            {
+                var vals = d.SourceNode.GetValues(k);
+                return vals.Count > 0 ? vals[0] : "-";
+            }
+            string NodeY(Periapsis.Data.Parts.PartDefinition d, string k)
+            {
+                if (d == null) return "-";
+                foreach (var n in d.GetAttachmentNodes())
+                    if (n.Key == k) return F(n.PosY);
+                return "-";
+            }
+
+            var sb = new StringBuilder();
+            foreach (var name in order)
+            {
+                var vs = verts[name];
+                defs.TryGetValue(name, out var def);
+                var keys = def == null
+                    ? "no definition"
+                    : "scale=" + KeyOrDash(def, "scale") + " rescale=" + KeyOrDash(def, "rescaleFactor")
+                        + " nodeScale=" + F(def.NodeScale) + " modelScale=" + F(def.ModelScale);
+                if (vs.Count == 0) { sb.AppendLine("part " + name + " x" + counts[name] + " " + keys + " no mesh"); continue; }
+                Vector3 mn = vs[0], mx = vs[0];
+                foreach (var v in vs) { mn = Vector3.Min(mn, v); mx = Vector3.Max(mx, v); }
+                sb.AppendLine("part " + name + " x" + counts[name] + " " + keys
+                    + " width x=" + F(mx.x - mn.x) + " z=" + F(mx.z - mn.z)
+                    + " stackY=[" + F(mn.y) + ".." + F(mx.y) + "]"
+                    + " nodes top=" + NodeY(def, "node_stack_top") + " bottom=" + NodeY(def, "node_stack_bottom") + " (metres)");
+            }
+
+            var indexById = new Dictionary<string, int>();
+            for (var i = 0; i < parts.Count; i++) indexById[parts[i].PartInstanceId] = i;
+            Periapsis.Data.Parts.AttachmentNode? NodeOf(string partName, string key)
+            {
+                if (!defs.TryGetValue(partName, out var d)) return null;
+                foreach (var n in d.GetAttachmentNodes()) if (n.Key == key) return n;
+                return null;
+            }
+            // How far the part's mesh reaches past a node, along the node's direction (part frame).
+            float Reach(string partName, Periapsis.Data.Parts.AttachmentNode node)
+            {
+                var dir = new Vector3((float)node.DirX, (float)node.DirY, (float)node.DirZ).normalized;
+                var at = new Vector3((float)node.PosX, (float)node.PosY, (float)node.PosZ);
+                var best = float.MinValue;
+                foreach (var v in verts[partName]) best = Mathf.Max(best, Vector3.Dot(v - at, dir));
+                return best;
+            }
+            foreach (var child in parts)
+            {
+                if (string.IsNullOrEmpty(child.ParentInstanceId) || !indexById.TryGetValue(child.ParentInstanceId, out var pi)) continue;
+                var parent = parts[pi];
+                if (child.AttachLinks == null || parent.AttachLinks == null) continue;
+                foreach (var cl in child.AttachLinks)
+                {
+                    if (cl.IsSurface || cl.OtherInstanceId != parent.PartInstanceId) continue;
+                    string parentKey = null;
+                    foreach (var pl in parent.AttachLinks)
+                        if (!pl.IsSurface && pl.OtherInstanceId == child.PartInstanceId) { parentKey = pl.NodeKey; break; }
+                    var cn = NodeOf(child.PartName, cl.NodeKey);
+                    var pn = parentKey != null ? NodeOf(parent.PartName, parentKey) : null;
+                    if (cn == null || pn == null || !verts.ContainsKey(child.PartName) || !verts.ContainsKey(parent.PartName)
+                        || verts[child.PartName].Count == 0 || verts[parent.PartName].Count == 0)
+                    {
+                        sb.AppendLine("joint " + parent.PartName + " -> " + child.PartName + " not measurable (node or mesh missing)");
+                        continue;
+                    }
+                    var gap = -(Reach(parent.PartName, pn.Value) + Reach(child.PartName, cn.Value));
+                    sb.AppendLine("joint " + parent.PartName + "(" + parentKey + ") -> " + child.PartName + "(" + cl.NodeKey + ") gap="
+                        + F(gap) + " m");
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 078 Block D: the same readout as <see cref="DescribeAttachNodes"/>, but over the VAB part
         /// catalogue (the census's source), which holds every part. Use it in the VAB.
         /// </summary>

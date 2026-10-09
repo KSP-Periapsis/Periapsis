@@ -119,6 +119,15 @@ namespace Periapsis.UnityIntegration
                 (float)node.Position.X + fwd.x * offset,
                 (float)node.Position.Y + fwd.y * offset,
                 (float)node.Position.Z + fwd.z * offset);
+            // Node positions are metres (plan 093) but this indicator is a child of the part root, which is
+            // drawn at ModelScale: divide by the root's local scale so the disc lands on the node in
+            // metres and keeps its size, instead of being scaled a second time.
+            var rootScale = transform.localScale;
+            var inv = new Vector3(
+                Mathf.Abs(rootScale.x) > 1e-6f ? 1f / rootScale.x : 1f,
+                Mathf.Abs(rootScale.y) > 1e-6f ? 1f / rootScale.y : 1f,
+                Mathf.Abs(rootScale.z) > 1e-6f ? 1f / rootScale.z : 1f);
+            pos = Vector3.Scale(pos, inv);
             childGo.transform.localPosition = pos;
 
             // Orient so disc normal aligns with node direction.
@@ -127,7 +136,7 @@ namespace Periapsis.UnityIntegration
             // Scale to desired radius — use uniform scale so spheres stay round.
             var sc = node.SizeClass.HasValue ? Mathf.Max(System.Math.Abs(node.SizeClass.Value), 1f) : 1f;
             var r = nodeRadius * sc * 2f;
-            childGo.transform.localScale = Vector3.one * r;
+            childGo.transform.localScale = Vector3.Scale(Vector3.one * r, inv);
         }
 
         private static GameObject CreateNodeIndicator(string nodeName)

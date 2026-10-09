@@ -26,6 +26,10 @@ re-measures its sphere clearance when its parts change, or pieces inherit the pr
 display residual (`PartVesselRenderer`) before choosing, because it compensates `AftClearance` on screen. Readout:
 `PeriapsisHarness.DescribeVesselRest`.
 
+*Plan 093 (2026-10-09):* `AftClearance` read raw config nodes, so an LV-T45 reached 5.74 m below its origin instead of
+0.72 m. With nodes in metres Kerbal X's `AftClearance` is 7.85 m (sphere clearance 10.09 clamped, 8.69 released), and
+the dropped booster pair moves 1.01 m down instead of 4.57 m. The one-rest-rule fix is still open.
+
 ### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
 
 At clamp release (zero throttle) the parts of the rocket move up to 0.08 m: the pod one way, the booster
@@ -113,14 +117,6 @@ The first data-test run of the 077 review reported 1 failure of 675; the next fi
 the review's changes, all passed and the failing test's name was not captured. The new 077 settings tests use
 unique temp files, so they are unlikely causes. If it recurs, capture the test name
 (`dotnet test --logger "console;verbosity=normal"`) before re-running.
-
-### Old parts with `scale = 0.1` mate off-node in the editor — [measured 2026-10-06, found reviewing plan 075]
-
-`liquidEngine` (LV-T30, old model) declares `scale = 0.1` and `node_stack_top = 0, 7.21, 0`. Nothing applies
-the scale to attach nodes (`PartDefinition.GetAttachmentNodes` returns raw values), so `Draft.Attach` under a
-FL-T400 put the engine origin 8.1 m below the tank (preview world y 22.5 vs tank 30.6). The `_v2` part is fine.
-Check whether the placement controller's hover path hits the same thing, and how the flight assembly treats
-`scale` before fixing.
 
 ### Plan 076 deferred — electric charge items not built — [recorded 2026-10-07, plan 076]
 
@@ -608,6 +604,11 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Parts without `rescaleFactor` drew at 80% size and mated off their nodes in the editor — [fixed 2026-10-09, plan 093]
+
+Attach nodes are config × `scale` × `rescaleFactor` (absent 1.25), 1,028/1,037 stock craft joints; models are drawn at
+`rescaleFactor`. LV-T30/T45, RAPIER, RV-105, Mk16 chute and the rest are full size and mate on their nodes.
 
 ### Jet engines had no spool-up; multi-mode engines used their first mode only — [fixed 2026-10-09, plan 092]
 

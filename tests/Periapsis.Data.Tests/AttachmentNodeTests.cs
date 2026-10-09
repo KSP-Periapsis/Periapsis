@@ -7,11 +7,14 @@ public class AttachmentNodeTests
     [Fact]
     public void Seven_field_node_stack_top()
     {
+        // Plan 093: positions are now metres (config x scale x rescaleFactor, absent rescaleFactor = 1.25), so this
+        // raw-parse fixture states rescaleFactor = 1; without it PosY reads 1.25 instead of 1 (old 1 -> new 1.25).
         var part = PartDefinition.Parse("""
             PART
             {
             	name = testPod
             	mass = 1
+            	rescaleFactor = 1
             	node_stack_top = 0, 1, 0, 0, 1, 0, 1
             }
             """);

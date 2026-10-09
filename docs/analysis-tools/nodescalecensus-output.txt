@@ -1,0 +1,58 @@
+0. scope: 753 .cfg files, 516 distinct PART names (dots normalised to underscores)
+1. scope: 59 .craft files, 1184 attN lines, 1037 scored, 147 skipped
+
+2. joints in agreement, by key group (tolerance 1e-3 m + 1e-4 relative)
+   key group                          joints                               raw           x rescale (absent 1.25)      x scale x rescale (absent 1)   x scale x rescale (absent 1.25)
+   no scale, rescaleFactor               701                               692                               692                               692                               692
+      key values: {(None, '1'): 515, (None, '1.0'): 186}
+   scale, no rescaleFactor               170                                 0                                 0                                 0                               170
+      key values: {('0.1', None): 170}
+   scale, rescaleFactor                  166                               156                               160                               166                               166
+      key values: {('1', '1'): 122, ('1.0', '1'): 34, ('0.1', '1'): 6, ('1', '0.5'): 4}
+   TOTAL                                1037                               848                               852                               858                              1028
+
+3. misses under the rule (x scale x rescale, absent 1.25): 9
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.81781 scale=None rescale=1.0 ModulePartVariants=True (Stratolauncher.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.81781 scale=None rescale=1.0 ModulePartVariants=True (AeroEquus.craft)
+   liquidEngine2-2_v2 bottom config_y=-1.5 saved_y=-2.67668009 scale=None rescale=1 ModulePartVariants=True (Ariane 5.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.81781 scale=None rescale=1.0 ModulePartVariants=True (Kerbal 1-5.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.81781 scale=None rescale=1.0 ModulePartVariants=True (Kerbal 1.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.8 scale=None rescale=1.0 ModulePartVariants=True (PT Series Munsplorer.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.81781 scale=None rescale=1.0 ModulePartVariants=True (PT Series Munsplorer.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.8 scale=None rescale=1.0 ModulePartVariants=True (Science Jr.craft)
+   liquidEngine3_v2 bottom config_y=-0.83 saved_y=-0.8 scale=None rescale=1.0 ModulePartVariants=True (Z-MAP Satellite Launch Kit.craft)
+   of which part has ModulePartVariants: 9 of 9; node is "bottom": 9 of 9
+
+4. skipped joints
+   147  part name does not resolve
+   craft part names that do not resolve: 51 distinct, 147 joints
+      14  M2X.ChineShort
+      6  M2X.UST
+      6  M3X.UST
+      5  M3X.IonEngine
+      4  M2X.RadialMountA
+      4  M2X.Precooler
+      4  M2X.Shockcone
+      4  M2X.Ramjet
+      4  M2X.ChineLong
+      4  M2X.ChineCap
+      4  M3X.InlineCockpit
+      4  M3X.nosecap
+      4  mk3.OMSystem
+      4  M3X.LongSegment
+      4  M3X.AttachSegment
+      4  M3X.StructuralTube
+      4  M3X.SubsonicIntake
+      4  M3X.AligningDockingPort
+      4  M3Xdecoupler
+      3  M2X.Shortbicoupler
+      3  M2X.AtomicJet
+      2  M2X.InverterFuselage
+      2  M2X.ViperCockpit
+      2  M2X.circularintake
+      2  M2X.Servicebay
+      2  M2X.RavenCockpit
+      2  M2X.RootChineAdapter
+      2  M3X.Precooler
+      2  M3XDroneCore
+      2  M3X.InlineDockingPort
