@@ -4602,6 +4602,55 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Diagnostic (harness, plan 087): one line per vessel - index, kind, whether it is held landed,
+    /// the CoM radius above the pad deck and above the terrain contact radius under it, and the
+    /// horizontal distance from the pad centre.
+    /// </summary>
+    public string DescribeVesselRest()
+    {
+        var sb = new System.Text.StringBuilder();
+        var deck = PadBodyFixedPosition.Magnitude;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var entry = World.Vessels[i];
+            var body = FindBody(World, entry.Vessel.DominantBodyId);
+            var position = entry.Vessel.RelativeState(body.Mu).Position;
+            var kind = i == PrimaryVesselIndex ? "primary" : "piece";
+            sb.Append('[').Append(i).Append("] ").Append(kind)
+                .Append(" landed=").Append(entry.LandedBodyFixed.HasValue ? "yes" : "no");
+            if (position.SqrMagnitude == 0 || body.EquatorialRadius is not double R || R <= 0)
+            {
+                sb.AppendLine(" no position");
+                continue;
+            }
+            var radius = position.Magnitude;
+            var bodyFixed = BodyFixedFrame.FromInertial(position, body.RotationAngleAt(entry.Vessel.UniversalTime));
+            var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+            var terrain = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+            // The vessel's own reach below its CoM (collision spheres, plan 065): resting on a surface means
+            // aboveDeck or aboveTerrain equals this. The primary also reports the pad rest's AftClearance.
+            var up = position.Normalized;
+            var clearance = i == PrimaryVesselIndex
+                ? LowestPointBelowComMetres(up)
+                : PieceClearance(entry.AssemblyParts, entry.Attitude ?? Quat.Identity, position);
+            sb.Append(" aboveDeck=").Append((radius - deck).ToString("F2"))
+                .Append(" aboveTerrain=").Append((radius - terrain).ToString("F2"))
+                .Append(" clearance=").Append(clearance.ToString("F2"));
+            if (i == PrimaryVesselIndex)
+                sb.Append(" aftClearance=").Append(AftClearance.ToString("F2"));
+            if (PadBodyFixedPosition.SqrMagnitude > 0 && body.Id == PadBodyId)
+            {
+                var padFixed = PadBodyFixedPosition;
+                var angle = System.Math.Acos(System.Math.Clamp(
+                    Vec3.Dot(padFixed.Normalized, bodyFixed.Normalized), -1.0, 1.0));
+                sb.Append(" padDistance=").Append((padFixed.Magnitude * angle).ToString("F2"));
+            }
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Collect feed tank indices for the activated engines (plan 061 §B).
     /// Used by BurnEstimate to compute feed-section capacity.
     /// </summary>
@@ -5901,9 +5950,16 @@ public sealed partial class DemoFreePlaySession
     /// pad structure, so "below the deck, over the pad" can only mean "should be on the deck".
     /// </para>
     /// </summary>
-    private bool IsInPadFootprint(PhysicsState phys)
+    private bool IsInPadFootprint(PhysicsState phys) =>
+        IsInPadFootprint(phys.Position, phys.UniversalTime, phys.DominantBodyId);
+
+    /// <summary>
+    /// <see cref="IsInPadFootprint(PhysicsState)"/> for a bare inertial position (body-centred) at a
+    /// universal time on a body: the primary's test, shared with debris (plan 087).
+    /// </summary>
+    private bool IsInPadFootprint(Vec3 positionInertial, double universalTime, int dominantBodyId)
     {
-        if (phys.DominantBodyId != PadBodyId || phys.Position.SqrMagnitude == 0)
+        if (dominantBodyId != PadBodyId || positionInertial.SqrMagnitude == 0)
             return false;
         var padRest = PadRestBodyFixedPosition;
         if (padRest.SqrMagnitude == 0)
@@ -5911,7 +5967,7 @@ public sealed partial class DemoFreePlaySession
 
         var body = FindBody(World, PadBodyId);
         var bodyFixed = BodyFixedFrame.FromInertial(
-            phys.Position, body.RotationAngleAt(phys.UniversalTime));
+            positionInertial, body.RotationAngleAt(universalTime));
         if (bodyFixed.SqrMagnitude == 0)
             return false;
 
@@ -7382,7 +7438,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>
     /// Put vessel <paramref name="index"/> down on the surface below it and hold it there: the
-    /// higher of the terrain under it and <paramref name="impactContactRadius"/>, the surface the
+    /// higher of the surface under it (terrain, or the pad deck over the pad: plan 087) and <paramref name="impactContactRadius"/>, the surface the
     /// primary hit (a roof or the pad deck, which the terrain query does not know about). Its CoM
     /// rests above that surface by the piece's own clearance, measured from its own parts and
     /// attitude (plan 065) - the same rule the primary rests by.
@@ -7395,7 +7451,8 @@ public sealed partial class DemoFreePlaySession
             return;
         var bodyFixed = BodyFixedFrame.FromInertial(position, body.RotationAngleAt(vessel.UniversalTime));
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
-        var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        var contact = SurfaceRadiusUnder(position, body, vessel.UniversalTime)
+            ?? SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
         if (impactContactRadius > contact)
             contact = impactContactRadius;
         var entry = World.Vessels[index];

@@ -2169,15 +2169,23 @@ namespace Periapsis.UnityIntegration
         /// <summary>The thruster groups the physics flies, with their feed tanks (diagnostic).</summary>
         public static string DescribeEngineFeed()
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             return "unlimited=" + host.Session.UnlimitedPropellant + " rcs=" + host.Session.RcsEnabled + " | " + host.Session.DescribeEngineFeed();
+        }
+
+        /// <summary>Plan 087: per vessel, landed or not, CoM height above the pad deck and the terrain, distance from the pad.</summary>
+        public static string DescribeVesselRest()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            return host.Session.DescribeVesselRest();
         }
 
         /// <summary>Switch RCS on or off and report the thrusters, how many fired last step, and monopropellant.</summary>
         public static string Rcs(bool? on = null)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             if (on.HasValue) s.RcsEnabled = on.Value;
@@ -2259,7 +2267,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Turn the session's unlimited-propellant developer toggle on or off.</summary>
         public static string SetUnlimitedPropellant(bool on)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             host.Session.UnlimitedPropellant = on;
             return "unlimited propellant " + (on ? "on" : "off");
@@ -2758,7 +2766,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DescribePartInfo(int vesselIndex, string partInstanceId)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null)
                 return "no session";
             var info = host.Session.GetPartInfo(vesselIndex, partInstanceId);
@@ -2833,7 +2841,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string CompareTankTotals(int vesselIndex)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var entry = host.Session.World.Vessels[vesselIndex];
             if (entry.AssemblyParts == null || entry.Inventory == null) return "no parts/inventory";
@@ -2871,7 +2879,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DockLonePortAt(string hostPortId, double gapMetres = 0.3)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             if (!s.TryPrimaryPhys(out var phys, out var body)) return "no physics";
@@ -2941,7 +2949,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 072b: execute an action on a part. Returns null on success, error string on failure.</summary>
         public static string ExecutePartAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var result = host.Session.ExecuteAction(vesselIndex, partInstanceId, actionId, value);
             return result ?? "ok";
@@ -2950,7 +2958,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 072b: list available actions for a part.</summary>
         public static string DescribePartActions(int vesselIndex, string partInstanceId)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var actions = host.Session.GetAvailableActions(vesselIndex, partInstanceId);
             var sb = new StringBuilder();
@@ -2965,7 +2973,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 072b: read the thrust limit for an engine part.</summary>
         public static double GetPartThrustLimit(int vesselIndex, string partInstanceId)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return 1.0;
             return host.Session.GetThrustLimit(vesselIndex, partInstanceId);
         }
@@ -2976,7 +2984,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string ListParts(int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             if (vesselIndex < 0 || vesselIndex >= s.World.Vessels.Count) return "no vessel " + vesselIndex;
@@ -3013,7 +3021,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string MeasureThrust(double throttle = 1.0, int steps = 25, double dt = 0.02)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             SetControls(throttle, 0);
@@ -3029,7 +3037,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string MeasureChargeRate(double seconds = 2.0, double dt = 0.02)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             double Ec() => s.EcState.Ec;
@@ -3049,7 +3057,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DescribeEc()
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             var inv = s.PrimaryInventory;
@@ -3120,7 +3128,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string EcSunSweep(double hoursPerStep = 1.0, int count = 8, double warpRate = 100.0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             var before = s.EcState.Ec;
@@ -3159,7 +3167,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string IonBurnReport(double seconds = 10.0, double dt = 0.02)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
 
@@ -3266,7 +3274,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string SetChargeFraction(double fraction)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             s.SetPooledEc(s.EcState.MaxEc * fraction);
@@ -3595,7 +3603,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 077: the session's resource summary, for comparison with DescribeEc and the inventory.</summary>
         public static string DescribeResourceSummary()
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session.BuildResourceSummary();
             var sb = new StringBuilder();
@@ -3610,7 +3618,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 077: add a manoeuvre node a quarter period ahead with this prograde dv.</summary>
         public static string AddManoeuvreNode(double prograde)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             return host.Session.TryAddManoeuvreNode(prograde, 0, 0, out var reason)
                 ? "added, nodes=" + host.Session.ManoeuvrePlan.Count
@@ -3623,7 +3631,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string PlanTransferDirect(int targetBodyId)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             if (!host.Session.TryPlanHohmannTo(targetBodyId, out var reason, out var wait, out var dv))
                 return "failed: " + reason;
@@ -3634,7 +3642,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 077: eligible transfer targets (id list) for the primary vessel.</summary>
         public static string ListTransferTargets()
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var sb = new StringBuilder();
             foreach (var b in host.Session.GetEligibleHohmannTargets()) sb.Append(b.Id).Append(' ');
@@ -3712,7 +3720,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DescribeDeploy(int vesselIndex = 0, string match = null)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var renderer = host.GetComponent<PartVesselRenderer>();
             var map = renderer != null ? renderer.DeployPresentersOf(vesselIndex) : null;
@@ -3751,7 +3759,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string SetDeployOverride(string match, double fraction, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
             if (map == null) return "no deploy presenters";
@@ -3772,7 +3780,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DeployAll(bool deploy, string match = null, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
             var entry = s.World.Vessels[vesselIndex];
@@ -3820,7 +3828,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DumpPartHierarchy(string partNameContains, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var sb = new StringBuilder();
             var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
@@ -3883,7 +3891,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string ProbeClipPose(string match, string clipName, string tag, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var entry = host.Session.World.Vessels[vesselIndex];
             var part = FindPartTransform(host, vesselIndex, entry, match);
@@ -4070,7 +4078,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string DescribeClamps()
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var renderer = host.GetComponent<PartVesselRenderer>();
             var bodies = host.GetComponent<BodyRenderer>();
@@ -4107,7 +4115,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string CaptureClampSide(string tag, int vesselIndex = 0, float distanceMetres = 6f)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var renderer = host.GetComponent<PartVesselRenderer>();
             var bodies = host.GetComponent<BodyRenderer>();
@@ -4178,7 +4186,7 @@ namespace Periapsis.UnityIntegration
             var sb = new StringBuilder();
             sb.AppendLine(partName + ": definition=" + (def != null) + " clampData="
                 + (def != null && Periapsis.Data.Parts.LaunchClampData.TryParse(def, out var e)) + " templateModel=" + (inst.Model != null));
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var renderer = host != null ? host.GetComponent<PartVesselRenderer>() : null;
             var root = renderer != null ? renderer.GetVesselRootTransform(0) : null;
             if (root != null)
@@ -4203,7 +4211,7 @@ namespace Periapsis.UnityIntegration
             var sb = new StringBuilder();
             if (!Launch(craftPath, "pad")) return "launch failed";
             StepSim(20, 0.02);
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no flight session after launch";
             sb.AppendLine("== unfold ==");
             sb.AppendLine(DescribeClamps());
@@ -4315,7 +4323,7 @@ namespace Periapsis.UnityIntegration
         public static string CapturePart(string match, string tag, float azimuthDeg = 0f, float elevationDeg = 20f,
             float distanceScale = 2.2f, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var entry = host.Session.World.Vessels[vesselIndex];
             var target = FindPartTransform(host, vesselIndex, entry, match);
@@ -4648,7 +4656,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string SetTrialPivot(string match, string pivotName, int vesselIndex = 0)
         {
-            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var map = host.GetComponent<PartVesselRenderer>()?.DeployPresentersOf(vesselIndex);
             if (map == null) return "no deploy presenters";

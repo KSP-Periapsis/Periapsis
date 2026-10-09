@@ -14,15 +14,23 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Boosters dropped on the pad snap about 9 m down — [verified 2026-10-08, plan 080 review]
+### A rocket on the pad rests by AftClearance, its pieces by their spheres — [measured 2026-10-09, plan 087 review]
 
-Stock `Kerbal X` on the pad, clamps released, then the stage that drops the first booster pair: within a
-second both boosters moved 9.4 m down (radial) and 6.7-8.5 m outward on screen (`PartJumpReport`), every part of
-each by the same vector. The outward part matches the decoupler push. The drop is a snap: debris touchdown
-(`StepDebrisInBubble` → `LandDebris` → `HoldPieceOnSurface`) uses the terrain contact radius, not the pad deck,
-and a piece that starts within its clearance of that radius is placed on it at once. Probably as old as plan
-067; not A/B'd. Related: the rocket on its clamps hangs 7.1 m above where it rests on its engines, so after a
-zero-throttle release it falls 7.1 m (8.1 m/s, nothing broke).
+Stock `Kerbal X` on the pad: the primary is held at `PadRestBodyFixedPosition` = deck + `AftClearance` (11.45 m),
+set once at spawn from part origins and aft extents, clamps included. Its own collision-sphere clearance
+(`LowestPointBelowComMetres`) is 10.09 m while clamped, 8.69 m after the clamps release and 9.12 m after the first
+booster pair drops. The rocket therefore stands about 2.3 m higher than its geometry needs, and never settles after a
+zero-throttle release. A piece split from it rests on the deck by its own spheres (plan 087), so a booster dropped on
+the pad still moves 4.57 m down on screen (`PartJumpReport`). The fix is one rest rule for both. Either the primary
+re-measures its sphere clearance when its parts change, or pieces inherit the primary's offset. Check plan 080's
+display residual (`PartVesselRenderer`) before choosing, because it compensates `AftClearance` on screen. Readout:
+`PeriapsisHarness.DescribeVesselRest`.
+
+### The two boosters of a pair are pushed apart unevenly — [measured 2026-10-09, plan 087 review]
+
+On the pad, the first booster pair of `Kerbal X` ended 6.63 m and 10.60 m from the pad centre, both from 2.03 m
+(horizontal moves 4.7 m and 8.6 m in 3 s). The decoupler push should be symmetric. Not investigated. The far one
+lands off the 10 m deck footprint, on the terrain.
 
 ### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
 
@@ -629,6 +637,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Boosters dropped on the pad fell through the deck, about 9 m — [fixed 2026-10-09, plan 087]
+
+Debris touchdown and the surface hold read the terrain only. They now read the pad deck inside its 10 m footprint, as
+the primary does. Live on `Kerbal X`, a booster inside the footprint rests on the deck (CoM above the deck = its own
+clearance, 4.18 m) instead of 9.43 m lower. The remaining 4.57 m on-screen drop is the rest-rule mismatch in Open.
 
 ### Same-stage tanks drained one after another, not evenly — [fixed 2026-10-09, plan 086]
 

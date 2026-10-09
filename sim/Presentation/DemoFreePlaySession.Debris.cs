@@ -311,14 +311,28 @@ public sealed partial class DemoFreePlaySession
         LastDebrisLoss = (UniversalTime, message);
     }
 
-    /// <summary>Terrain contact radius under an inertial position, or null when the body has no radius.</summary>
+    /// <summary>
+    /// Radius of the surface under an inertial position (plan 087): the terrain contact radius, raised
+    /// to the pad deck radius (<see cref="PadBodyFixedPosition"/>'s magnitude, the plane the primary's
+    /// aft end rests on, not <see cref="PadRestBodyFixedPosition"/> which includes the primary's own
+    /// clearance) when the position is on the pad body inside the deck footprint. The deck is in the
+    /// world whether or not the primary spawned on it, so this needs only a resolved pad position.
+    /// Null when the body has no radius.
+    /// </summary>
     private double? SurfaceRadiusUnder(Vec3 positionInertial, BodyRecord body, double universalTime)
     {
         if (body.EquatorialRadius is not double R || R <= 0 || positionInertial.SqrMagnitude == 0)
             return null;
         var bodyFixed = BodyFixedFrame.FromInertial(positionInertial, body.RotationAngleAt(universalTime));
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
-        return SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        var terrain = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        if (IsInPadFootprint(positionInertial, universalTime, body.Id))
+        {
+            var deck = PadBodyFixedPosition.Magnitude;
+            if (deck > terrain)
+                return deck;
+        }
+        return terrain;
     }
 
     /// <summary>How far a piece reaches below its CoM along local up (plan 065's rule for a non-primary).</summary>
