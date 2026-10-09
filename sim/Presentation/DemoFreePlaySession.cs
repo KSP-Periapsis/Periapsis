@@ -1676,9 +1676,20 @@ public sealed partial class DemoFreePlaySession
         // Stage info: remaining blocks and current-stage fuel fraction.
         var blockCount = FlightStagingOverview.RemainingStageBlockCount(PrimaryInventory);
         double fuelFraction = 0;
-        if (_thruster is not null && _thruster.PropellantMix.Count > 0 && PrimaryInventory is not null)
+        var snapshotFeedTanks = GetActivatedFeedTankIndices();
+        if (snapshotFeedTanks is not null && _thruster is not null && _thruster.PropellantMix.Count > 0
+            && PrimaryInventory is not null)
         {
-            // Compute fuel fraction across all propellants in the mix
+            // Plan 085: the tank group the running engines drop next, same rule as the stage-stack rows.
+            var mixNames = new List<string>(_thruster.PropellantMix.Count);
+            foreach (var entry in _thruster.PropellantMix)
+                mixNames.Add(entry.Name);
+            fuelFraction = FlightStagingOverview.NextDropGroupFuelFraction(
+                PrimaryInventory, snapshotFeedTanks, mixNames);
+        }
+        else if (_thruster is not null && _thruster.PropellantMix.Count > 0 && PrimaryInventory is not null)
+        {
+            // Fallback (no activated engines / no assembly): fuel fraction across all propellants in the mix
             double totalAmount = 0, totalMax = 0;
             foreach (var entry in _thruster.PropellantMix)
             {

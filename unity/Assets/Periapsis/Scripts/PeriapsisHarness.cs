@@ -2578,6 +2578,37 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 085: what the flight HUD draws for the stage stack. Builds the same snapshot the HUD reads
+        /// (<c>Session.BuildFlightHudSnapshot</c>) and lists each row's stage, engine / activated / burning
+        /// counts, <c>FuelFraction</c> (next-drop tank group, the bar beside the row), <c>FeedFuelFraction</c>
+        /// (whole feed set, the dry icon), next-to-fire flag and Δv, plus the snapshot's
+        /// <c>CurrentStageFuelFraction</c>.
+        /// </summary>
+        public static string DescribeStageStack()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var maybeSnapshot = host.Session.BuildFlightHudSnapshot();
+            if (maybeSnapshot == null) return "no snapshot";
+            var snapshot = maybeSnapshot.Value;
+            var sb = new StringBuilder();
+            sb.AppendLine("CurrentStageFuelFraction=" + snapshot.CurrentStageFuelFraction.ToString("F3")
+                + " rows=" + snapshot.StageStack.Count);
+            foreach (var row in snapshot.StageStack)
+            {
+                sb.AppendLine("  stage " + row.Stage
+                    + " engines=" + row.EngineCount
+                    + " activated=" + row.ActivatedEngineCount
+                    + " burning=" + row.BurningEngineCount
+                    + " fuel=" + row.FuelFraction.ToString("F3")
+                    + " feedFuel=" + row.FeedFuelFraction.ToString("F3")
+                    + " next=" + row.IsNextStageToFire
+                    + " dv=" + row.DeltaVMetresPerSecond.ToString("F0"));
+            }
+            return sb.ToString();
+        }
+
         /// <summary>"stage:amount/max" per tank stage (highest first), summed over tanks of one resource.</summary>
         private static string FuelByStage(Sim.Resources.ResourceInventory inv, string resource)
         {

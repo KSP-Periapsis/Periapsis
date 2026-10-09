@@ -543,7 +543,8 @@ namespace Periapsis.UnityIntegration
             var y = target * StageTileBuilder.RowHeight + (StageTileBuilder.RowHeight - 3f) / 2f;
             _fuelBarRect.anchoredPosition = new Vector2(x, y);
 
-            // The bar describes the row it sits beside: that stage's feed-section fuel.
+            // The bar describes the row it sits beside: the fuel in the tank group that row's engines drop
+            // next (plan 085), so it reads zero exactly when it is time to stage.
             var fraction = Mathf.Clamp01((float)rows[target].FuelFraction);
             StageTileBuilder.SetHorizontalFill(_fuelBarImage, fraction);
             if (_fuelBarLabel != null)

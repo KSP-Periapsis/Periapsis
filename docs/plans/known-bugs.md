@@ -76,13 +76,13 @@ the camera, or a separate shadow-casting light, or culling layers), never the pl
 the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
 graphics quality.
 
-### The HUD stage fuel bar sums every tank, not the current stage's — [verified 2026-10-07, plan 077]
+### Same-stage tanks drain one after another, not evenly — [measured 2026-10-09, plan 085 review]
 
-The current-stage fuel bar (`DemoFreePlaySession.BuildFlightHudSnapshot`, the stage stack rows'
-`FuelFraction`) sums the active engines' propellants over **every** tank on the vessel, not just the tanks
-that drop with the current stage. The Resources tool (plan 077 Block C) must not copy this — it uses the
-"highest remaining tank `Stage`" rule (decision 6) for its "this stage" totals. Not fixed here because it
-touches the snapshot build and the stage tile display; needs its own pass.
+Within an engine's feed set, tanks of equal `Stage` drain in list order (plan 084 orders only by stage). On `Kerbal X`
+the core drains one side's outer booster before the other's, so one side goes light first, and on that side the
+next pair starts draining while the opposite outer booster still holds fuel. That gives a lateral CoM shift, and it
+staggers burnout across a symmetric pair. The fix is to drain equal-stage tanks in proportion to their contents.
+That changes ordinary stacks too, so it needs its own plan with a torque check.
 
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
@@ -637,6 +637,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### The HUD stage fuel bar summed every tank, not the current stage's — [fixed 2026-10-09, plan 085]
+
+The bar beside the lit row now reads the tank group that drops next (highest istg in the engines' feed set). It
+falls to 0 when that group is dry and jumps to the next group's level after staging. Live on `Kerbal X`: 0.271 at
+10 s against stage-6 LF 0.270.
 
 ### Fuel lines did nothing; asparagus boosters burned out together — [fixed 2026-10-09, plan 084]
 

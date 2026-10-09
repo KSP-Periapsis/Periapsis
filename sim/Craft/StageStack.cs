@@ -75,8 +75,19 @@ public readonly record struct StageStackRow
     /// <summary>Count of parachutes in this stage.</summary>
     public int ParachuteCount { get; init; }
 
-    /// <summary>Fuel fraction of this stage's feed section(s), 0 to 1. Zero when no fuel or no inventory.</summary>
+    /// <summary>
+    /// Fuel fraction of the tank group this stage's engines will drop next (plan 085): the feed tanks
+    /// with the highest tank stage, so it reaches 0 exactly when it is time to stage. 0 to 1. Zero when
+    /// no fuel or no inventory. See <see cref="FeedFuelFraction"/> for the whole feed set.
+    /// </summary>
     public double FuelFraction { get; init; }
+
+    /// <summary>
+    /// Fuel fraction over the whole feed set of this stage's engines (every tank they can draw from,
+    /// all tank stages), 0 to 1. Zero means the engines have nothing left to burn; the dry engine icon
+    /// reads this. Zero when no fuel or no inventory.
+    /// </summary>
+    public double FeedFuelFraction { get; init; }
 
     /// <summary>
     /// Vacuum Δv this stage can deliver (m/s). From <see cref="FlightStageAnalysis"/> in flight,
@@ -183,10 +194,10 @@ public static class StageStack
             if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0)
                 continue;
 
-            double fuelFraction = ComputeFuelFraction(counts.EnginePartIds, parts, inventory, partCatalogue, decouplerPartNames);
+            var (dropFraction, feedFraction) = ComputeFuelFractions(counts.EnginePartIds, parts, inventory, partCatalogue, decouplerPartNames);
 
-            // Build icon groups (plan 052 §A)
-            var iconGroups = BuildIconGroups(counts, activatedPartIds, burningPartIds, fuelFraction, parachuteStates);
+            // Build icon groups (plan 052 §A). Dry means the whole feed set is empty (plan 085).
+            var iconGroups = BuildIconGroups(counts, activatedPartIds, burningPartIds, feedFraction, parachuteStates);
 
             rows.Add(new StageStackRow
             {
@@ -196,7 +207,8 @@ public static class StageStack
                 BurningEngineCount = counts.BurningEngineCount,
                 DecouplerCount = counts.DecouplerCount,
                 ParachuteCount = counts.ParachuteCount,
-                FuelFraction = fuelFraction,
+                FuelFraction = dropFraction,
+                FeedFuelFraction = feedFraction,
                 IsNextStageToFire = stage == nextStageToFire,
                 IconGroups = iconGroups,
             });
@@ -300,7 +312,11 @@ public static class StageStack
         return PartStagingEligibility.IsEngine(part);
     }
 
-    private static double ComputeFuelFraction(
+    /// <summary>
+    /// Fuel fractions for one stage's engines: <c>Drop</c> covers only the tank group that drops next
+    /// (<see cref="FlightStagingOverview.NextDropGroupFuelFraction"/>), <c>Feed</c> the whole feed set.
+    /// </summary>
+    private static (double Drop, double Feed) ComputeFuelFractions(
         HashSet<string> enginePartIds,
         IReadOnlyList<CraftAssemblyPart> parts,
         ResourceInventory? inventory,
@@ -308,12 +324,12 @@ public static class StageStack
         HashSet<string>? decouplerPartNames)
     {
         if (enginePartIds.Count == 0 || inventory is null)
-            return 0;
+            return (0, 0);
 
         // Build thruster groups for this stage's engines (they share a feed section)
         var groups = ActiveEngines.BuildThrusterGroups(parts, enginePartIds, partCatalogue, decouplerPartNames, inventory);
         if (groups.Count == 0)
-            return 0;
+            return (0, 0);
 
         // Collect all tank indices from all groups
         var feedTanks = new HashSet<int>();
@@ -336,7 +352,9 @@ public static class StageStack
             max += t.MaxAmount;
         }
 
-        return max > 0 ? amount / max : 0;
+        var feed = max > 0 ? amount / max : 0;
+        var drop = FlightStagingOverview.NextDropGroupFuelFraction(inventory, feedTanks, mixNames);
+        return (drop, feed);
     }
 
     private sealed class StagePartCounts

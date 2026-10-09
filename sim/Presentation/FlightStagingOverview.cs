@@ -68,4 +68,56 @@ public static class FlightStagingOverview
 
         return sumAmount / sumMaxAmount;
     }
+
+    /// <summary>
+    /// Fuel fraction of the tank group that drops next (plan 085, plan 077 decision 6). Among
+    /// <paramref name="feedTankIndices"/>, the tanks that hold one of <paramref name="propellantNames"/>
+    /// with capacity above zero (NoFlow tanks excluded) are grouped by tank <c>Stage</c>; the group
+    /// with the highest stage is the one the drain empties first (plan 084), so the returned value is
+    /// that group's amount over its capacity. An empty top group reads 0 and does not skip ahead: it
+    /// is the staging cue. Returns 0 when no tank qualifies.
+    /// </summary>
+    public static double NextDropGroupFuelFraction(
+        ResourceInventory? inventory,
+        IEnumerable<int>? feedTankIndices,
+        IReadOnlyCollection<string>? propellantNames)
+    {
+        if (inventory is null || feedTankIndices is null || propellantNames is null || propellantNames.Count == 0)
+            return 0;
+
+        bool IsCandidate(int i)
+        {
+            if (i < 0 || i >= inventory.Tanks.Count)
+                return false;
+            var t = inventory.Tanks[i];
+            if (t.FlowMode == ResourceFlowMode.NoFlow || t.MaxAmount <= 0)
+                return false;
+            foreach (var name in propellantNames)
+                if (string.Equals(t.Definition.Name, name, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        var topStage = int.MinValue;
+        var any = false;
+        foreach (var i in feedTankIndices)
+        {
+            if (!IsCandidate(i))
+                continue;
+            any = true;
+            topStage = System.Math.Max(topStage, inventory.Tanks[i].Stage);
+        }
+        if (!any)
+            return 0;
+
+        double amount = 0, max = 0;
+        foreach (var i in feedTankIndices)
+        {
+            if (!IsCandidate(i) || inventory.Tanks[i].Stage != topStage)
+                continue;
+            amount += inventory.Tanks[i].Amount;
+            max += inventory.Tanks[i].MaxAmount;
+        }
+        return max > 0 ? amount / max : 0;
+    }
 }

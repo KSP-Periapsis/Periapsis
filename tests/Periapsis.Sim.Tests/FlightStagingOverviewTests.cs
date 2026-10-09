@@ -324,4 +324,92 @@ public class FlightStagingOverviewTests
         Assert.Equal(1.0, fractionCorrect, precision: 9);
         Assert.Equal(0, fractionWrong, precision: 9);
     }
+
+    // ---- Plan 085: next-drop-group fraction ---------------------------------------------------
+
+    private static readonly ResourceDefinition DropLf = ResourceDefinition.Create("LiquidFuel", 5.0);
+    private static readonly ResourceDefinition DropOx = ResourceDefinition.Create("Oxidizer", 5.0);
+    private static readonly string[] LfOnly = { "LiquidFuel" };
+
+    [Fact]
+    public void NextDropGroup_covers_only_the_top_stage_of_the_feed_set()
+    {
+        var inv = new ResourceInventory(10, new[]
+        {
+            ResourceTank.Create(DropLf, 50, 100, stage: 6),
+            ResourceTank.Create(DropLf, 100, 100, stage: 3),
+        });
+
+        var f = FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 0, 1 }, LfOnly);
+
+        Assert.Equal(0.5, f, precision: 9);
+    }
+
+    [Fact]
+    public void NextDropGroup_empty_top_group_reads_zero_and_does_not_skip_ahead()
+    {
+        var inv = new ResourceInventory(10, new[]
+        {
+            ResourceTank.Create(DropLf, 0, 100, stage: 6),
+            ResourceTank.Create(DropLf, 100, 100, stage: 3),
+        });
+
+        var f = FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 0, 1 }, LfOnly);
+
+        Assert.True(System.Math.Abs(f) < 1e-12, $"expected 0, got {f}");
+    }
+
+    [Fact]
+    public void NextDropGroup_single_stage_equals_the_whole_sum()
+    {
+        var inv = new ResourceInventory(10, new[]
+        {
+            ResourceTank.Create(DropLf, 30, 100, stage: 2),
+            ResourceTank.Create(DropLf, 70, 100, stage: 2),
+        });
+
+        var f = FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 0, 1 }, LfOnly);
+
+        Assert.Equal(0.5, f, precision: 9);
+    }
+
+    [Fact]
+    public void NextDropGroup_other_resource_at_a_higher_stage_does_not_pick_the_group()
+    {
+        var inv = new ResourceInventory(10, new[]
+        {
+            ResourceTank.Create(DropOx, 100, 100, stage: 9),
+            ResourceTank.Create(DropLf, 25, 100, stage: 4),
+        });
+
+        var f = FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 0, 1 }, LfOnly);
+
+        Assert.Equal(0.25, f, precision: 9);
+    }
+
+    [Fact]
+    public void NextDropGroup_ignores_tanks_outside_the_feed_set_and_noflow_tanks()
+    {
+        var inv = new ResourceInventory(10, new[]
+        {
+            ResourceTank.Create(DropLf, 100, 100, stage: 8),                                 // not in feed set
+            ResourceTank.Create(DropLf, 100, 100, stage: 7, flowMode: ResourceFlowMode.NoFlow),
+            ResourceTank.Create(DropLf, 40, 100, stage: 5),
+        });
+
+        var f = FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 1, 2 }, LfOnly);
+
+        Assert.Equal(0.4, f, precision: 9);
+    }
+
+    [Fact]
+    public void NextDropGroup_no_candidates_or_null_inputs_return_zero()
+    {
+        var inv = new ResourceInventory(10, new[] { ResourceTank.Create(DropLf, 50, 100, stage: 1) });
+
+        Assert.True(System.Math.Abs(FlightStagingOverview.NextDropGroupFuelFraction(null, new[] { 0 }, LfOnly)) < 1e-12);
+        Assert.True(System.Math.Abs(FlightStagingOverview.NextDropGroupFuelFraction(inv, null, LfOnly)) < 1e-12);
+        Assert.True(System.Math.Abs(FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 0 }, new string[0])) < 1e-12);
+        Assert.True(System.Math.Abs(FlightStagingOverview.NextDropGroupFuelFraction(inv, new[] { 5 }, LfOnly)) < 1e-12);
+    }
 }
