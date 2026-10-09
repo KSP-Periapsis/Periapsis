@@ -22,14 +22,6 @@ The plate `base` is missing. Its mesh follows the 28 unexplained bytes after `ba
 so it is likely not extracted. Six of these are on stock `Kerbal X`. `OBS-2026-10-08` describes what it should
 look like.
 
-### Skinned meshes get the whole material array — [verified 2026-10-08, plan 079 review]
-
-The launch clamp's `hose` is a tag-9 skinned mesh with no tag-8 renderer, so `MaterialIndices` is null and
-`PartLoader.SelectRendererMaterials` gives it every material in the file (`launchclamp, truss`). Unity draws its
-single submesh once per extra material, so the hose is drawn a second time with the truss's cutout texture.
-Whether tag 9 carries its own material index is not decoded (`02` §8.12). Check the other tag-9 models before
-choosing a fallback such as "material 0 only".
-
 ### Relaunching several craft in one play session leaves later craft as placeholder cubes — [observed 2026-10-08, plan 079 review]
 
 In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`), `unity/clamp-test.craft`

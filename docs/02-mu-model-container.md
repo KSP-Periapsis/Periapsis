@@ -888,7 +888,8 @@ Note this reassigns a guess from earlier drafts: **tag 2 is the animation carrie
 
 ```
 [9]
-  uint32 × 2                      1, 1 throughout
+  uint32  materialCount           1 in all 29 objects **[P]** (layout for > 1 unobserved)
+  materialCount × uint32          material-table indices, as tag 8's list (§8.8.1)
   float × 6                       bounds — centre and extents
   uint32
   byte
@@ -902,6 +903,8 @@ Note this reassigns a guess from earlier drafts: **tag 2 is the animation carrie
         boneCount × 64 bytes      bind-pose 4×4 matrices
   [19]  per submesh: [indexCount][indices]
 ```
+
+**Material indices (plan 102) [P].** The first word is a count and the next `count` words are indices into the file's material table; every one of the 29 skinned objects in 12 files has count 1 and an index below the file's material count. Distribution of the index: 0 in 19, 1 in 9, 2 in 1. The pairings agree with the object names wherever a name can judge it: a tail fin's `FLAG` uses its `Flag` material (not the wing's), a heat shield's `Shield` its inflatable material (not the fairing), a jet engine's `body` material 0 (the file's only one), `MiniDrill`'s `obj_base` the probe's diffuse (0 and 1 are particle materials), the grappling arms' `flagTransform` 0 and `sleeves` 1, and the launch clamp's `hose` `launchclamp` (not `truss`). Tag 9 has no tag 8, so these are the object's only material binding. **Correction:** earlier drafts read the two words as `1, 1 throughout`. That was a sample: both words happened to be 1 in the chunks first examined, and the second word was never measured across the corpus. Skipping it left the loader to draw the single submesh once per material in the file (the clamp hose with `launchclamp` and again with `truss`). The 29 of 29 in-range check is `SkinnedMaterials102Tests`.
 
 **27 of 27 chunks parse exactly.**
 

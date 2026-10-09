@@ -390,11 +390,29 @@ namespace Periapsis.UnityIntegration
         /// one-submesh renderer draw with material 0 (the chute canopies drew the casing).
         /// Falls back to the whole array only when the object has no renderer indices.
         /// </summary>
-        private static Material[] SelectRendererMaterials(ObjectNode node, Material[] materials)
+        private static Material[] SelectRendererMaterials(ObjectNode node, IReadOnlyList<MeshData> visualMeshes, Material[] materials)
         {
-            var indices = node.MaterialIndices;
+            IReadOnlyList<int> indices = node.MaterialIndices;
             if (indices == null || indices.Count == 0)
+            {
+                // Plan 102: a tag-9 skinned mesh carries its own material indices (docs/02 section 8.12).
+                for (var mi = 0; mi < visualMeshes.Count; mi++)
+                {
+                    var own = visualMeshes[mi].MaterialIndices;
+                    if (visualMeshes[mi].IsSkinned && own != null && own.Length > 0)
+                    {
+                        indices = own;
+                        break;
+                    }
+                }
+            }
+
+            if (indices == null || indices.Count == 0)
+            {
+                if (_wholeArrayLogged.Add(node.Name))
+                    Debug.Log($"[Periapsis] '{node.Name}' has no material indices (tag 8 or tag 9); using the whole material array");
                 return materials;
+            }
 
             var picked = new Material[indices.Count];
             for (var i = 0; i < indices.Count; i++)
@@ -406,6 +424,9 @@ namespace Periapsis.UnityIntegration
             }
             return picked;
         }
+
+        /// <summary>Object names already logged for the whole-material-array fallback (plan 102).</summary>
+        private static readonly HashSet<string> _wholeArrayLogged = new HashSet<string>();
 
         /// <summary>
         /// Build Unity hierarchy from ObjectNode tree, applying per-object transforms.
@@ -564,7 +585,7 @@ namespace Periapsis.UnityIntegration
                         {
                             if (materials != null && materials.Length > 0)
                             {
-                                meshRenderer.materials = SelectRendererMaterials(node, materials);
+                                meshRenderer.materials = SelectRendererMaterials(node, visualMeshes, materials);
                             }
                             else
                             {

@@ -367,7 +367,7 @@ public static class MuMeshExtractor
         }
     }
 
-    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, bool isSkinned, out MeshData? mesh, out string? error)
+    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, bool isSkinned, out MeshData? mesh, out string? error, int[]? materialIndices = null)
     {
         error = null;
         mesh = null;
@@ -479,7 +479,7 @@ public static class MuMeshExtractor
             submeshes.Add(new SubmeshData(indices));
         }
 
-        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, isCollision: isCollision, isSkinned: isSkinned);
+        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, materialIndices: materialIndices, isCollision: isCollision, isSkinned: isSkinned);
         return true;
     }
 
@@ -502,7 +502,18 @@ public static class MuMeshExtractor
         vertexCount = 0;
         try
         {
-            r.Skip(8 + 24);
+            // Plan 102 (docs/02 §8.12): a material count, then that many material-table indices (as tag 8's
+            // list), then the 24-byte bounds. It was skipped as "1, 1 throughout" until plan 102.
+            var materialCount = r.ReadUInt32();
+            if (materialCount > 64 || r.Remaining < (long)materialCount * 4)
+            {
+                error = $"tag 9 material count {materialCount} implausible or truncated";
+                return false;
+            }
+            var materialIndices = new int[materialCount];
+            for (var i = 0; i < materialCount; i++)
+                materialIndices[i] = unchecked((int)r.ReadUInt32());
+            r.Skip(24);
             _ = r.ReadUInt32();
             _ = r.ReadByte();
             var boneCount = r.ReadUInt32();
@@ -510,7 +521,7 @@ public static class MuMeshExtractor
                 _ = r.ReadString();
 
             // After bone names: same mesh stream as tag 7 (starts with 13)
-            if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: true, out var mesh, out error) || mesh is null)
+            if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: true, out var mesh, out error, materialIndices) || mesh is null)
                 return false;
             // Skinned mesh may have already consumed bone weight sub-tag 20 inside payload
             meshes.Add(mesh);
