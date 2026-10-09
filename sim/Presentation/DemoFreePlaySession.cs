@@ -737,6 +737,24 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Put a craft that has just been spawned on the pad at <see cref="PadRestBodyFixedPosition"/> (plan 095). The
+    /// spawn builds its first pose from <see cref="AftClearance"/>, before the seeded attitude is in place and the
+    /// pad rest clearance (a lowest-box measurement at that attitude) can be read, so the pad paths call this once
+    /// the attitude is set. The clearance is measured again here, never taken from an earlier read.
+    /// </summary>
+    private void RepinSpawnToPadRest()
+    {
+        _padRestClearanceParts = null;
+        if (_flight?.ActivePhysics is not { } phys || World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        var body = FindBody(World, PadBodyId);
+        var rest = CraftSpawn.SurfacePhysicsState(
+            body, UniversalTime, phys.Mass, bodyFixedPosition: PadRestBodyFixedPosition);
+        _flight = FlightSession.FromPhysics(rest, _flight.Policy, _flight.Name).WithAttitude(_attitude ?? _flight.Attitude);
+        CommitFlightToWorld();
+    }
+
+    /// <summary>
     /// Same aft-clearance offset (metres) <see cref="Vessel.CraftSpawn.ToSurface"/> already adds to
     /// <see cref="PadBodyFixedPosition"/>'s magnitude at spawn (Block 6:
     /// <c>CraftAssembly.AftClearance</c>) — captured once here, at the same place
@@ -759,10 +777,48 @@ public sealed partial class DemoFreePlaySession
     /// aft clearance. Read this rather than re-deriving it.
     /// </para>
     /// </summary>
-    public Vec3 PadRestBodyFixedPosition =>
-        AftClearance != 0.0
-            ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance)
-            : PadBodyFixedPosition;
+    public Vec3 PadRestBodyFixedPosition
+    {
+        get
+        {
+            var clearance = PadRestClearanceMetres;
+            return clearance != 0.0
+                ? PadBodyFixedPosition.Normalized * (PadBodyFixedPosition.Magnitude + clearance)
+                : PadBodyFixedPosition;
+        }
+    }
+
+    /// <summary>
+    /// How far the primary reaches below its centre of mass when it stands on the pad (plan 095): the lowest part
+    /// box along the pad's up at the craft's current attitude, launch clamps left out (their tower stretches to
+    /// the ground, so they cannot lift the craft). Cached against the primary's part list, so a split or a
+    /// destroyed part measures again. Falls back to <see cref="AftClearance"/> when the session has no part
+    /// extents or the primary has no parts.
+    /// </summary>
+    public double PadRestClearanceMetres
+    {
+        get
+        {
+            if (World.Vessels.Count <= PrimaryVesselIndex
+                || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts
+                || _partExtentsByPartName is null
+                || PadBodyFixedPosition.SqrMagnitude == 0)
+                return AftClearance;
+            if (ReferenceEquals(_padRestClearanceParts, parts) && _padRestClearanceMetres is double cached)
+                return cached;
+            // The attitude is inertial, so up must be too: the pad's body-fixed direction turned to this UT.
+            var clearance = VesselCollisionShape.BoxClearanceBelowCentre(
+                parts, _partExtentsByPartName, EffectiveAttitude, CurrentPadInertialPosition.Normalized,
+                _launchClampPartNames)
+                ?? AftClearance;
+            _padRestClearanceParts = parts;
+            _padRestClearanceMetres = clearance;
+            return clearance;
+        }
+    }
+
+    private IReadOnlyList<CraftAssemblyPart>? _padRestClearanceParts;
+    private double? _padRestClearanceMetres;
 
     /// <summary>
     /// Pad location in the body-centred inertial frame at the current UT
@@ -2399,6 +2455,11 @@ public sealed partial class DemoFreePlaySession
 
         session._attitude = seededAttitudeState;
 
+        // Plan 095: the spawn above used AftClearance; the pad rest clearance is a box measurement at the
+        // seeded attitude, so the session moves the craft to it now that it can read it.
+        if (spawnOnPad && onPadDeck)
+            session.RepinSpawnToPadRest();
+
         // Plan 076: build EC pool snapshot and panel tracking state from the primary vessel.
         session.RebuildEcSnapshot();
 
@@ -2476,13 +2537,11 @@ public sealed partial class DemoFreePlaySession
         // Plan 046 Phase A: initialize activated engines (fallback or empty set)
         InitializeActivatedEnginesAtSpawn();
 
-        // Same aft-clearance correction Create() applies (plan 088): the pad rests at its own deck radius
-        // (which already includes AftClearance); a runway spawn is the runway point plus this craft's
-        // AftClearance (the runway constants add RunwaySpawnClearanceMetres on top), or the sphere
-        // clearance below when the wheels turn the craft off assembly +Y.
-        var restPosition = onPadDeck
-            ? PadRestBodyFixedPosition
-            : (aft != 0.0 ? spawnPosition.Normalized * (spawnPosition.Magnitude + aft) : spawnPosition);
+        // Same aft-clearance correction Create() applies (plan 088): a runway spawn is the runway point plus
+        // this craft's AftClearance (the runway constants add RunwaySpawnClearanceMetres on top), or the sphere
+        // clearance below when the wheels turn the craft off assembly +Y. The pad starts there too and is
+        // moved to its box rest radius by RepinSpawnToPadRest once the attitude is seeded (plan 095).
+        var restPosition = aft != 0.0 ? spawnPosition.Normalized * (spawnPosition.Magnitude + aft) : spawnPosition;
         var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
         var phys = CraftSpawn.SurfacePhysicsState(
             body, UniversalTime, mass, bodyFixedPosition: restPosition);
@@ -2509,6 +2568,9 @@ public sealed partial class DemoFreePlaySession
         _attitude = seededAttitudeState;
         _controls = new FlightControls(0, seededAttitude);
         Frozen = false;
+        // Plan 095: the pad rest clearance is a box measurement at the seeded attitude, so it can only be read now.
+        if (onPadDeck)
+            RepinSpawnToPadRest();
 
         // Plan 076: rebuild EC snapshot after respawn.
         RebuildEcSnapshot();
@@ -4962,6 +5024,57 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Diagnostic (harness, plan 095): for each part of vessel <paramref name="vesselIndex"/>, how high above the pad
+    /// deck plane its origin, its collision sphere's lowest point and its drag-cube box's lowest point sit, along the
+    /// vessel's local up. Tab-separated: id, name, origin, sphere bottom, box bottom (metres). Header line first.
+    /// </summary>
+    public string DescribePartRestHeights(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "no vessel " + vesselIndex;
+        var entry = World.Vessels[vesselIndex];
+        var parts = entry.AssemblyParts;
+        if (parts is not { Count: > 0 } || _partExtentsByPartName is null)
+            return "no parts or extents";
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        var position = entry.Vessel.RelativeState(body.Mu).Position;
+        if (vesselIndex == PrimaryVesselIndex && TryPrimaryPhys(out var live, out _))
+            position = live.Position;
+        if (position.SqrMagnitude == 0)
+            return "no position";
+        var up = position.Normalized;
+        var attitude = vesselIndex == PrimaryVesselIndex ? EffectiveAttitude : entry.Attitude ?? Quat.Identity;
+        var comAboveDeck = position.Magnitude - PadBodyFixedPosition.Magnitude;
+        var com = CraftAssembly.ComputeCom(parts);
+        Vec3 ToUp(Vec3 assemblyOffset) => attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyOffset));
+        var sb = new System.Text.StringBuilder();
+        sb.Append("comAboveDeck=").Append(comAboveDeck.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).AppendLine();
+        foreach (var p in parts)
+        {
+            var origin = comAboveDeck + Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
+            double? sphere = null;
+            double? box = null;
+            if (p.PartName is { } name && _partExtentsByPartName.TryGetValue(name, out var cube))
+            {
+                var extent = new Vec3(cube.Extent.X, cube.Extent.Y, cube.Extent.Z);
+                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+                sphere = comAboveDeck + Vec3.Dot(ToUp(p.LocalPose.Position + centreLocal - com), up) - extent.Magnitude * 0.5;
+                var rot = p.LocalPose.Rotation;
+                var centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(centreLocal) - com), up);
+                var reach = System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitX)), up)) * extent.X * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitY)), up)) * extent.Y * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitZ)), up)) * extent.Z * 0.5;
+                box = comAboveDeck + centre - reach;
+            }
+            sb.Append(p.PartInstanceId).Append('\t').Append(p.PartName).Append('\t')
+                .Append(origin.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Append('\t')
+                .Append(sphere?.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "-").Append('\t')
+                .Append(box?.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "-").AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Collect feed tank indices for the activated engines (plan 061 §B).
     /// Used by BurnEstimate to compute feed-section capacity.
     /// </summary>
@@ -5595,14 +5708,20 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// How far the primary vessel reaches below its centre of mass along local up (plan 065): the
-    /// lowest collision sphere, rotated by <see cref="EffectiveAttitude"/> exactly as the impact
-    /// cascade rotates it. With no part data it falls back to <see cref="AftClearance"/>, and to 0
-    /// when that is 0 too - the pre-065 origin-at-contact behaviour.
+    /// How far the primary vessel reaches below its centre of mass along local up (plan 065, boxes since
+    /// plan 095): the lowest part box, rotated by <see cref="EffectiveAttitude"/> exactly as the impact
+    /// cascade rotates its spheres. Launch clamps are left out. With no part extents it falls back to the
+    /// collision-sphere clearance, then to <see cref="AftClearance"/>, and to 0 when that is 0 too - the
+    /// pre-065 origin-at-contact behaviour.
     /// </summary>
-    public double LowestPointBelowComMetres(Vec3 localUp) =>
-        VesselCollisionShape.ClearanceBelowCentre(GetVesselCollisionSpheres(), EffectiveAttitude, localUp)
-        ?? System.Math.Max(0.0, AftClearance);
+    public double LowestPointBelowComMetres(Vec3 localUp)
+    {
+        var parts = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
+        return VesselCollisionShape.BoxClearanceBelowCentre(
+                   parts, _partExtentsByPartName, EffectiveAttitude, localUp, _launchClampPartNames)
+               ?? VesselCollisionShape.ClearanceBelowCentre(GetVesselCollisionSpheres(), EffectiveAttitude, localUp)
+               ?? System.Math.Max(0.0, AftClearance);
+    }
 
     /// <summary>
     /// The clearance the surface hold adds to the surface radius (plan 065). 0 on the pad deck, whose
@@ -5638,12 +5757,10 @@ public sealed partial class DemoFreePlaySession
         if (padNow.SqrMagnitude == 0)
             return;
         CarryAttitude(body, thetaNow, previousUniversalTime);
-        // Block 12 (Bug B): mirror CraftSpawn.ToSurface's bodyFixedPosition-branch correction (its
-        // own comment: "push the tracked radius out by AftClearance, along the same direction") —
-        // otherwise re-pinning to the pad silently undoes Block 6's CoM-anchored spawn placement
-        // every time the vessel is judged resting. Zero AftClearance (no craft / no mass data)
-        // reproduces the exact pre-Block-12 expression.
-        var onPad = padNow.Normalized * (PadBodyFixedPosition.Magnitude + AftClearance);
+        // Re-pinning to the raw pad point would undo the CoM-anchored spawn placement every time the vessel is
+        // judged resting, so pin to the pad rest radius (plan 095: the deck plus the lowest part box), along the
+        // pad's direction at this UT.
+        var onPad = padNow.Normalized * PadRestBodyFixedPosition.Magnitude;
         var resting = phys with
         {
             Position = onPad,
@@ -6260,12 +6377,27 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// How far the vessel's rigid parts (everything except wheels and legs) reach below the CoM
-    /// along <paramref name="up"/>; null with no collision data.
+    /// How far the vessel's rigid parts (everything except wheels, legs and launch clamps) reach below the CoM
+    /// along <paramref name="up"/>: their part boxes since plan 095 (a bounding sphere reaches far below a wide
+    /// part, so a rover's tank body "touched" the ground every step). Falls back to the rigid spheres without
+    /// part extents; null with no collision data.
     /// </summary>
     private double? RigidClearanceBelowCom(Quat attitude, Vec3 up)
     {
-        return VesselCollisionShape.ClearanceBelowCentre(RigidCollisionSpheres(), attitude, up);
+        var parts = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        if (_launchClampPartNames is not null)
+            excluded.UnionWith(_launchClampPartNames);
+        if (_wheelParts is not null)
+        {
+            foreach (var wheel in _wheelParts)
+            {
+                if (wheel.PartName is not null)
+                    excluded.Add(wheel.PartName);
+            }
+        }
+        return VesselCollisionShape.BoxClearanceBelowCentre(parts, _partExtentsByPartName, attitude, up, excluded)
+            ?? VesselCollisionShape.ClearanceBelowCentre(RigidCollisionSpheres(), attitude, up);
     }
 
     private void WriteContactResult(PhysicsState resolved, AttitudeState attitude)
@@ -8279,12 +8411,8 @@ public sealed partial class DemoFreePlaySession
         if (impactContactRadius > contact)
             contact = impactContactRadius;
         var entry = World.Vessels[index];
-        if (entry.AssemblyParts is { Count: > 0 } parts)
-        {
-            var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
-            contact += VesselCollisionShape.ClearanceBelowCentre(
-                spheres, entry.Attitude ?? Quat.Identity, position.Normalized) ?? 0.0;
-        }
+        // Plan 095: the piece rests on its part boxes, as everything does (PieceClearance).
+        contact += PieceClearance(entry.AssemblyParts, entry.Attitude ?? Quat.Identity, position);
         World.SetLandedBodyFixed(index, bodyFixed.Normalized * contact);
         _unpacked.Remove(index);
     }

@@ -20,26 +20,14 @@ Stock `.craft` files name the ship with a localisation key (`ship = #autoLOC_501
 vessel takes it verbatim: `DescribeVessels` and the staging readout show `#autoLOC_501252`. Needs the install's
 localisation table (or the file name as a fallback).
 
-### A rocket on the pad rests by AftClearance, its pieces by their spheres — [measured 2026-10-09, plan 087 review]
-
-Stock `Kerbal X` on the pad: the primary is held at `PadRestBodyFixedPosition` = deck + `AftClearance` (11.45 m),
-set once at spawn from part origins and aft extents, clamps included. Its own collision-sphere clearance
-(`LowestPointBelowComMetres`) is 10.09 m while clamped, 8.69 m after the clamps release and 9.12 m after the first
-booster pair drops. The rocket therefore stands about 2.3 m higher than its geometry needs, and never settles after a
-zero-throttle release. A piece split from it rests on the deck by its own spheres (plan 087), so a booster dropped on
-the pad still moves 4.57 m down on screen (`PartJumpReport`). The fix is one rest rule for both. Either the primary
-re-measures its sphere clearance when its parts change, or pieces inherit the primary's offset. Check plan 080's
-display residual (`PartVesselRenderer`) before choosing, because it compensates `AftClearance` on screen. Readout:
-`PeriapsisHarness.DescribeVesselRest`.
-
-*Plan 093 (2026-10-09):* `AftClearance` read raw config nodes, so an LV-T45 reached 5.74 m below its origin instead of
-0.72 m. With nodes in metres Kerbal X's `AftClearance` is 7.85 m (sphere clearance 10.09 clamped, 8.69 released), and
-the dropped booster pair moves 1.01 m down instead of 4.57 m. The one-rest-rule fix is still open.
-
 ### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
 
 At clamp release (zero throttle) the parts of the rocket move up to 0.08 m: the pod one way, the booster
 engines the other, so a small attitude change, not a placement error. Not investigated.
+
+*Plan 095 (2026-10-09):* it keeps growing. Stock `Kerbal X`, zero throttle, after release + 3 s the nose had moved
+0.183 m sideways (radial -0.001 m), a few seconds later 0.214 m. Read with `PeriapsisHarness.MarkPartPositions` before
+`ReleaseReport`, then `PartJumpReport`.
 
 ### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
 
@@ -99,6 +87,9 @@ against the terrain contact radius, not the slab the wheels ride. Harmless so fa
 part's tolerance) but it runs the impact cascade every step and makes `LastImpact` useless as a
 "did it hit something" signal; `DriveRunwayReport` counts these separately as grazes. The Prospector
 Rover records none.
+
+*Plan 095 (2026-10-09):* `RigidClearanceBelowCom` now uses part boxes (wheels, legs and clamps excluded) instead of the
+bounding spheres this entry blames. Re-measure with the owner's rover before closing.
 
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 

@@ -1626,8 +1626,7 @@ namespace Periapsis.UnityIntegration
             var sb = new StringBuilder();
             for (var v = 0; v < host.Session.World.Vessels.Count; v++)
                 sb.AppendLine("vessel " + v + " " + host.Session.World.Vessels[v].Kind
-                    + " parts=" + (host.Session.World.Vessels[v].AssemblyParts?.Count ?? 0)
-                    + " residual=" + renderer.GetGroundResidualMetres(v).ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " m");
+                    + " parts=" + (host.Session.World.Vessels[v].AssemblyParts?.Count ?? 0));
             for (var i = 0; i < rows.Count && i < maxLines; i++)
                 sb.AppendLine(rows[i].Line);
             sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "max jump {0:F3} m over {1} parts ({2} not found)", max, rows.Count, missing));
@@ -2738,6 +2737,84 @@ namespace Periapsis.UnityIntegration
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             return host.Session.DescribeVesselRest();
+        }
+
+        /// <summary>
+        /// Plan 095: per part of one vessel, height above the pad deck plane (metres, along local up) of its origin,
+        /// its collision sphere's bottom, its drag-cube box's bottom (sim), and its rendered mesh's bottom (the sim
+        /// origin plus the drawn mesh's reach below the drawn origin, so the renderer's root shift does not enter).
+        /// Lowest box first, then the minimum of each column.
+        /// </summary>
+        public static string RestHeights(int vesselIndex = 0, int maxLines = 10)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var text = host.Session.DescribePartRestHeights(vesselIndex);
+            var lines = text.Split(new[] { '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length < 2) return text;
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var siteGo = GameObject.Find("KSC_Site");
+            var bodies = host.GetComponent<BodyRenderer>();
+            if (renderer == null || siteGo == null || bodies == null || !bodies.TryGetBodyTransform(host.Session.PadBodyId, out var body))
+                return "no renderer, site or body transform";
+            var up = (siteGo.transform.position - body.position).normalized;
+            var clones = new Dictionary<string, GameObject>();
+            if (host.LastFrame != null)
+            {
+                foreach (var vessel in host.LastFrame.Vessels)
+                {
+                    if (vessel.Index != vesselIndex || vessel.Parts == null) continue;
+                    var children = renderer.GetVesselChildren(vessel.Index);
+                    if (children == null) continue;
+                    for (var p = 0; p < vessel.Parts.Count && p < children.Count; p++)
+                        if (!string.IsNullOrEmpty(vessel.Parts[p].PartInstanceId) && children[p] != null)
+                            clones[vessel.Parts[p].PartInstanceId] = children[p];
+                }
+            }
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var rows = new List<(double Box, string Line)>();
+            double minOrigin = double.MaxValue, minSphere = double.MaxValue, minBox = double.MaxValue, minMesh = double.MaxValue;
+            for (var i = 1; i < lines.Length; i++)
+            {
+                var f = lines[i].TrimEnd('\r').Split('\t');
+                if (f.Length < 5) continue;
+                var origin = double.Parse(f[2], ci);
+                var sphere = f[3] == "-" ? double.NaN : double.Parse(f[3], ci);
+                var box = f[4] == "-" ? double.NaN : double.Parse(f[4], ci);
+                var mesh = double.NaN;
+                if (clones.TryGetValue(f[0], out var clone))
+                {
+                    var lowest = float.MaxValue;
+                    foreach (var mr in clone.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        if (!mr.enabled) continue;
+                        var mf = mr.GetComponent<MeshFilter>();
+                        if (mf == null || mf.sharedMesh == null) continue;
+                        var verts = mf.sharedMesh.vertices;
+                        var m = mr.transform.localToWorldMatrix;
+                        for (var v = 0; v < verts.Length; v++)
+                        {
+                            var d = Vector3.Dot(m.MultiplyPoint3x4(verts[v]), up);
+                            if (d < lowest) lowest = d;
+                        }
+                    }
+                    if (lowest < float.MaxValue)
+                        mesh = origin + (lowest - Vector3.Dot(clone.transform.position, up));
+                }
+                minOrigin = System.Math.Min(minOrigin, origin);
+                if (!double.IsNaN(sphere)) minSphere = System.Math.Min(minSphere, sphere);
+                if (!double.IsNaN(box)) minBox = System.Math.Min(minBox, box);
+                if (!double.IsNaN(mesh)) minMesh = System.Math.Min(minMesh, mesh);
+                rows.Add((double.IsNaN(box) ? origin : box, string.Format(ci, "  {0,-22} origin {1,7:F3}  sphere {2,7:F3}  box {3,7:F3}  mesh {4,7:F3}",
+                    f[1], origin, sphere, box, mesh)));
+            }
+            rows.Sort((a, b) => a.Box.CompareTo(b.Box));
+            var sb = new StringBuilder();
+            sb.AppendLine("vessel " + vesselIndex + " " + lines[0].TrimEnd('\r'));
+            for (var i = 0; i < rows.Count && i < maxLines; i++) sb.AppendLine(rows[i].Line);
+            System.Func<double, string> col = x => x == double.MaxValue ? "-" : x.ToString("F3", ci);
+            sb.AppendLine("lowest above deck: origin " + col(minOrigin) + "  sphere " + col(minSphere) + "  box " + col(minBox) + "  mesh " + col(minMesh));
+            return sb.ToString();
         }
 
         /// <summary>Switch RCS on or off and report the thrusters, how many fired last step, and monopropellant.</summary>
@@ -5157,6 +5234,46 @@ namespace Periapsis.UnityIntegration
             SetControls(0, 0);
             sb.AppendLine("== clamps after release ==");
             sb.AppendLine(DescribeClamps());
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 095: release the launch clamps of a craft standing on the pad at zero throttle, step
+        /// <paramref name="seconds"/>, and report how far the primary's centre of mass moved radially (body-fixed
+        /// radius, metres), then <see cref="PartJumpReport"/> and <see cref="RestHeights"/>. Needs a clamped craft on
+        /// the pad (<see cref="Launch"/> first). Nothing that rests on the deck should move.
+        /// </summary>
+        public static string ReleaseReport(double seconds = 3.0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no flight session";
+            if (!TryGround(out _, out var before)) return "no ground state";
+            var sb = new StringBuilder();
+            var vesselsBefore = host.Session.World.Vessels.Count;
+            sb.AppendLine("CoM " + before.HeightAboveContact.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+                + " m above contact before release, " + vesselsBefore + " vessels");
+            MarkPartPositions();
+            SetControls(0, 0);
+            var radiusBefore = before.ComBodyFixed.Magnitude;
+            // The first press fires the stage above the clamps (it may cut nothing); press until a piece splits.
+            for (var press = 0; press < 3; press++)
+            {
+                RequestStage();
+                StepSim(5, 0.02);
+                if (host.Session.World.Vessels.Count > vesselsBefore) break;
+            }
+            if (host.Session.World.Vessels.Count <= vesselsBefore)
+                sb.AppendLine("no piece split off: no clamps released (is this a clamped craft on the pad?)");
+            StepSim((int)System.Math.Ceiling(seconds / 0.02), 0.02);
+            if (!TryGround(out _, out var after)) return sb.Append("no ground state after release").ToString();
+            var move = after.ComBodyFixed.Magnitude - radiusBefore;
+            sb.AppendLine("primary radial CoM move over release + " + seconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + " s: " + move.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " m ("
+                + host.Session.World.Vessels.Count + " vessels now)");
+            sb.AppendLine("== part jumps ==");
+            sb.AppendLine(PartJumpReport(6));
+            sb.AppendLine("== rest heights ==");
+            sb.AppendLine(RestHeights(0, 6));
             return sb.ToString();
         }
 

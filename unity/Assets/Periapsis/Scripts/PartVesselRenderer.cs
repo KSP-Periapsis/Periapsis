@@ -163,12 +163,6 @@ namespace Periapsis.UnityIntegration
             return _vesselChildren.TryGetValue(vesselIndex, out var children) ? children : null;
         }
 
-        /// <summary>Harness accessor (plan 080): the Block 13 ground residual applied to a vessel's root, in metres.</summary>
-        public double GetGroundResidualMetres(int vesselIndex)
-        {
-            return _groundResidualsMetres.TryGetValue(vesselIndex, out var r) ? r : 0.0;
-        }
-
         // ------------------------------------------------------------------
         // Block 8: debug markers (centre of mass / centre of thrust)
         // ------------------------------------------------------------------
@@ -211,41 +205,6 @@ namespace Periapsis.UnityIntegration
         /// Defaults to hidden — a debug overlay should not be on by default.
         /// </summary>
         private bool _debugMarkersVisible;
-
-        // ------------------------------------------------------------------
-        // Block 13: pad-clipping residual (root-position correction only)
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// Vessel index → Block 13 residual (raw metres, vessel-body +Z/nose axis), the gap between
-        /// the sim's part-origin approximation of the aft-most point
-        /// (<c>-RenderVesselSnapshot.AftClearanceMetres</c>) and the REAL lowest rendered mesh point
-        /// among this vessel's children (root-relative), measured once per part-layout change in
-        /// <see cref="RebuildChildren"/> via the same real-<c>mesh.bounds</c> technique the
-        /// pre-Block-12 <c>ComputeGroundOffset</c>/<c>AccumulateLowestZ</c> used.
-        ///
-        /// <para><b>This corrects ROOT's own position in <see cref="PoseRoot"/>, never a child's</b>
-        /// — unlike the removed Block-12 mechanism, which shifted every child's local Z while root
-        /// (the actual rotation pivot) stayed put, decoupling rotation from true CoM (Block 12's Bug
-        /// A). Shifting root instead moves the whole rigid mesh — true CoM included — together as
-        /// one unit, so "root = true CoM, rotation pivots there" still holds exactly.</para>
-        ///
-        /// <para><b>The residual follows the parts, not the vessel (plan 080).</b> It is a display-only
-        /// correction that makes the craft as spawned sit on the pad; re-measuring it whenever the part
-        /// layout changes made every split jump (the rocket dropped 2 m, a released clamp rose 5 m). A
-        /// rebuilt vessel therefore inherits the residual its parts were last drawn with
-        /// (<see cref="_partGroundResidualsMetres"/>); only a vessel none of whose parts were drawn
-        /// before is measured. Staging and docking do not move the drawn craft.</para>
-        /// </summary>
-        private readonly Dictionary<int, double> _groundResidualsMetres = new Dictionary<int, double>();
-
-        /// <summary>
-        /// Part instance id to the ground residual (metres) that part was last drawn with. See
-        /// <see cref="_groundResidualsMetres"/>. Pruned in <see cref="RemoveStaleVessels"/> for parts no
-        /// longer drawn by any vessel; lives and dies with this renderer (cleared on scene teardown).
-        /// </summary>
-        private readonly Dictionary<string, double> _partGroundResidualsMetres =
-            new Dictionary<string, double>(System.StringComparer.Ordinal);
 
         void Awake()
         {
@@ -509,7 +468,6 @@ namespace Periapsis.UnityIntegration
             _cotMarkers.Remove(i);
             _vesselEngines.Remove(i);
             _cotAvailable.Remove(i);
-            _groundResidualsMetres.Remove(i);
         }
 
         // ------------------------------------------------------------------
@@ -708,66 +666,6 @@ namespace Periapsis.UnityIntegration
                     var partDef = GetPartDefinitionForName(partName, registry);
                     if (partDef != null)
                         partDefs[p] = partDef;
-                }
-            }
-
-            // Block 12 (Bug A): the render-time "ground offset" this block used to compute here
-            // (lifting every part's local Z so the mesh's lowest point sat at the root) was correct
-            // only while root was an arbitrary placement point unrelated to the craft's own mass
-            // distribution. Since Block 6, root IS the true centre of mass (CraftSpawn.ToSurface's
-            // AftClearance correction places the tracked point there), so this per-frame shift
-            // would drag the true CoM away from root by a fixed, non-CoM-aware amount — exactly
-            // undoing the point of the CoM-anchored rotation this plan exists to deliver. Removed;
-            // see PartVesselRenderer's git history (and docs/plans/020-vessel-attitude-dynamics-
-            // task.md, Block 12) for ComputeGroundOffset/_verticalOffsets, which this change makes
-            // entirely dead code (nothing else in this file reads a part's rendered ground offset).
-
-            // Block 13: measure the REAL lowest rendered local Z (root-relative), using the same
-            // actual-mesh-bounds technique the deleted ComputeGroundOffset/AccumulateLowestZ used —
-            // but treat it as a pure MEASUREMENT here, never applied to a child's position. Compare
-            // against the sim's own part-origin placement assumption (the aft-most part sits at
-            // local Z == -AftClearanceMetres, verified in Block 12's report) to get the residual
-            // this vessel's ROOT position needs correcting by in PoseRoot, so a real mesh
-            // overhang (e.g. an engine bell extending below its part origin) no longer clips into
-            // the pad. Zero (no residual, no root shift) when real mesh bounds happen to match
-            // part origins exactly — the already-verified Block 12 baseline.
-            // Plan 080: inherit instead when any of this vessel's parts was already drawn (a split or
-            // merge of a vessel that was on screen). The root part (render part 0) comes first, so its
-            // residual wins; else the first part that has one.
-            double? inherited = null;
-            if (hasParts && vessel.Parts != null)
-            {
-                for (var p = 0; p < vessel.Parts.Count; p++)
-                {
-                    var pid = vessel.Parts[p].PartInstanceId;
-                    if (pid != null && _partGroundResidualsMetres.TryGetValue(pid, out var known))
-                    {
-                        inherited = known;
-                        break;
-                    }
-                }
-            }
-
-            double residual;
-            if (inherited.HasValue)
-            {
-                residual = inherited.Value;
-            }
-            else
-            {
-                var realLowestZ = hasParts ? MeasureLowestRenderedZ(oldChildren, vessel.Parts) : null;
-                residual = realLowestZ.HasValue
-                    ? realLowestZ.Value - (-vessel.AftClearanceMetres)
-                    : 0.0;
-            }
-            _groundResidualsMetres[i] = residual;
-            if (hasParts && vessel.Parts != null)
-            {
-                for (var p = 0; p < vessel.Parts.Count; p++)
-                {
-                    var pid = vessel.Parts[p].PartInstanceId;
-                    if (pid != null)
-                        _partGroundResidualsMetres[pid] = residual;
                 }
             }
 
@@ -1389,102 +1287,6 @@ namespace Periapsis.UnityIntegration
         }
 
         // ------------------------------------------------------------------
-        // Block 13: real-mesh-bounds ground measurement (measurement only — see
-        // _groundResidualsMetres' doc comment for why this is never applied to a child).
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// The REAL lowest rendered local Z (vessel-root-relative) among <paramref name="children"/>,
-        /// measured from actual mesh bounds — the same technique the pre-Block-12
-        /// <c>ComputeGroundOffset</c> used, but returned as a bare measurement (null when nothing was
-        /// measurable) rather than a value meant to be applied to anything directly.
-        /// </summary>
-        private static float? MeasureLowestRenderedZ(
-            List<GameObject> children, IReadOnlyList<RenderPartSnapshot> parts)
-        {
-            if (children == null || parts == null)
-                return null;
-
-            var count = children.Count < parts.Count ? children.Count : parts.Count;
-            var lowest = float.MaxValue;
-
-            for (var p = 0; p < count; p++)
-            {
-                var child = children[p];
-                if (child == null) continue;
-
-                var pos = parts[p].VesselBodyLocalPosition;
-                var partPosition = new Vector3((float)pos.X, (float)pos.Y, (float)pos.Z);
-                var partRotation = ToUnityPartRotation(parts[p].VesselBodyLocalRotation);
-
-                // The clone root's own position/rotation are rewritten every frame by
-                // ReposeChildren, so only its scale belongs in the chain; the part pose
-                // from the sim replaces the rest. Composing local TRS by hand (rather
-                // than reading world-space Renderer.bounds) keeps the measurement clear
-                // of the 1e-6 display scale on the vessel root.
-                var toRoot = Matrix4x4.TRS(partPosition, partRotation, Vector3.one)
-                    * Matrix4x4.Scale(child.transform.localScale);
-
-                var partLowest = float.MaxValue;
-                AccumulateLowestZ(child.transform, toRoot, ref partLowest);
-
-                // No mesh (placeholder cube aside, an unloadable part): the part origin is
-                // the only honest sample.
-                if (partLowest == float.MaxValue)
-                    partLowest = partPosition.z;
-
-                if (partLowest < lowest)
-                    lowest = partLowest;
-            }
-
-            return lowest == float.MaxValue ? (float?)null : lowest;
-        }
-
-        /// <summary>
-        /// Walk the clone hierarchy accumulating the minimum Z of every enabled renderer's
-        /// mesh bounds, expressed in vessel-root space. Inactive sub-objects are skipped,
-        /// which is what keeps a hidden engine shroud / fairing out of the measurement —
-        /// <see cref="ApplyShroudVisibility"/> has already run by this point. Only visual
-        /// meshes carry a <see cref="MeshRenderer"/> (colliders get a MeshCollider), so
-        /// collision hulls do not contribute either.
-        /// </summary>
-        private static void AccumulateLowestZ(Transform node, Matrix4x4 nodeToRoot, ref float lowestZ)
-        {
-            var meshRenderer = node.GetComponent<MeshRenderer>();
-            if (meshRenderer != null && meshRenderer.enabled)
-            {
-                var filter = node.GetComponent<MeshFilter>();
-                var mesh = filter != null ? filter.sharedMesh : null;
-                if (mesh != null)
-                {
-                    var bounds = mesh.bounds;
-                    var c = bounds.center;
-                    var e = bounds.extents;
-                    for (var k = 0; k < 8; k++)
-                    {
-                        var corner = new Vector3(
-                            c.x + ((k & 1) == 0 ? -e.x : e.x),
-                            c.y + ((k & 2) == 0 ? -e.y : e.y),
-                            c.z + ((k & 4) == 0 ? -e.z : e.z));
-                        var z = nodeToRoot.MultiplyPoint3x4(corner).z;
-                        if (z < lowestZ)
-                            lowestZ = z;
-                    }
-                }
-            }
-
-            for (var i = 0; i < node.childCount; i++)
-            {
-                var child = node.GetChild(i);
-                if (!child.gameObject.activeSelf)
-                    continue;
-                var childToRoot = nodeToRoot * Matrix4x4.TRS(
-                    child.localPosition, child.localRotation, child.localScale);
-                AccumulateLowestZ(child, childToRoot, ref lowestZ);
-            }
-        }
-
-        // ------------------------------------------------------------------
         // Shared helpers
         // ------------------------------------------------------------------
 
@@ -1604,24 +1406,6 @@ namespace Periapsis.UnityIntegration
             {
                 DestroyVesselRoot(idx);
             }
-
-            // Plan 080: forget the per-part residual of parts no vessel in this frame draws any more.
-            if (stale.Count > 0 && _partGroundResidualsMetres.Count > 0)
-            {
-                var alive = new HashSet<string>(System.StringComparer.Ordinal);
-                for (var v = 0; v < frame.Vessels.Count; v++)
-                {
-                    var vesselParts = frame.Vessels[v].Parts;
-                    if (vesselParts == null) continue;
-                    for (var p = 0; p < vesselParts.Count; p++)
-                        if (vesselParts[p].PartInstanceId != null) alive.Add(vesselParts[p].PartInstanceId);
-                }
-                var gone = new List<string>();
-                foreach (var key in _partGroundResidualsMetres.Keys)
-                    if (!alive.Contains(key)) gone.Add(key);
-                for (var g = 0; g < gone.Count; g++)
-                    _partGroundResidualsMetres.Remove(gone[g]);
-            }
         }
 
         // ------------------------------------------------------------------
@@ -1678,27 +1462,7 @@ namespace Periapsis.UnityIntegration
                 DisplayScale.SimDirToDisplay(vessel.CameraLocalForward, vesselTheta),
                 DisplayScale.SimDirToDisplay(vessel.CameraLocalUp, vesselTheta));
 
-            // Block 13: apply the ground residual to ROOT's own position (never a child's — see
-            // _groundResidualsMetres' doc comment), now that both localPosition and localRotation
-            // are set so the rotation gives the correct radially-outward axis to translate along.
-            //
-            // `residualMetres` (== realLowestZ - (-AftClearanceMetres), computed once per layout
-            // change in RebuildChildren) is NEGATIVE exactly when the real mesh's lowest point sits
-            // BELOW the sim's assumed aft origin (an engine bell hanging past its part origin, the
-            // pad-clipping case this block exists to fix) — that case needs a POSITIVE shift along
-            // root's local +Z (nose / radially outward, the same axis ToUnityPartRotation's doc
-            // comment establishes PoseRoot's rotation aims outward, and the axis CameraLocalForward
-            // already is), not a shift in the residual's own sign. The needed shift is therefore
-            // `-residualMetres` along local +Z — equivalently `+residualMetres` along local −Z
-            // (Vector3.back), which is what is applied below. Getting this backwards (adding
-            // residualMetres along +Z directly) would push an already-embedded craft further into
-            // the pad instead of lifting it clear.
-            if (_groundResidualsMetres.TryGetValue(vesselIndex, out var residualMetres)
-                && residualMetres != 0.0)
-            {
-                var aftAxis = t.localRotation * Vector3.back;
-                t.localPosition += aftAxis * (float)(residualMetres * WorldScale.Factor);
-            }
+            // The root is drawn at the sim centre of mass, which already rests the craft on its part boxes (plan 095).
 
             var cam = GetComponent<SolarSystemCamera>();
             var cameraDistance = cam != null ? cam.distance : float.MaxValue;

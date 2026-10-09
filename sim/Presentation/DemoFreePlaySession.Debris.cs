@@ -356,13 +356,20 @@ public sealed partial class DemoFreePlaySession
         return terrain;
     }
 
-    /// <summary>How far a piece reaches below its CoM along local up (plan 065's rule for a non-primary).</summary>
+    /// <summary>
+    /// How far a piece reaches below its CoM along local up (plan 065's rule for a non-primary, on part boxes since
+    /// plan 095, launch clamps left out). Falls back to the collision spheres when there are no part extents.
+    /// </summary>
     private double PieceClearance(IReadOnlyList<CraftAssemblyPart>? parts, Quat attitude, Vec3 positionInertial)
     {
         if (parts is not { Count: > 0 } || positionInertial.SqrMagnitude == 0)
             return 0.0;
+        var up = positionInertial.Normalized;
+        if (VesselCollisionShape.BoxClearanceBelowCentre(
+                parts, _partExtentsByPartName, attitude, up, _launchClampPartNames) is { } box)
+            return box;
         var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
-        return VesselCollisionShape.ClearanceBelowCentre(spheres, attitude, positionInertial.Normalized) ?? 0.0;
+        return VesselCollisionShape.ClearanceBelowCentre(spheres, attitude, up) ?? 0.0;
     }
 
     private Aero.VesselDragOcclusion? DebrisOcclusion(int index, IReadOnlyList<CraftAssemblyPart> parts)

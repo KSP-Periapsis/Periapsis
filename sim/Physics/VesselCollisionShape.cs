@@ -181,4 +181,62 @@ public static class VesselCollisionShape
         }
         return clearance;
     }
+
+    /// <summary>
+    /// How far the lowest part box reaches below the centre of mass along <paramref name="up"/> at
+    /// <paramref name="attitude"/> (plan 095): the one rule everything rests on. A part's box is its
+    /// <c>DragCube</c> box, centred at the part position plus the cube centre turned by the part's rotation, with
+    /// its three sides along the part's own axes. The box reaches <c>sum |axis . up| * extent / 2</c> below its
+    /// centre. Every vector goes assembly frame -> body frame -> <paramref name="attitude"/>, as
+    /// <see cref="LowestPointAlong"/> does. A part with no cube counts as a point at its origin. Floored at 0 like
+    /// <see cref="ClearanceBelowCentre"/>.
+    /// </summary>
+    /// <param name="parts">The craft's parts, assembly frame. The centre of mass is taken over all of them.</param>
+    /// <param name="partExtentsByPartName"><c>DragCube</c> per part name.</param>
+    /// <param name="attitude">Carries the vessel body frame into the frame <paramref name="up"/> is in.</param>
+    /// <param name="up">Local up, unit length.</param>
+    /// <param name="excludedPartNames">
+    /// Part names that do not count (launch clamps: their tower stretches to the ground, so they cannot lift
+    /// the craft). They still count towards the centre of mass.
+    /// </param>
+    /// <returns>Null when no counted part has a cube, so the caller can pick its own fallback.</returns>
+    public static double? BoxClearanceBelowCentre(
+        IReadOnlyList<CraftAssemblyPart>? parts,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
+        Quat attitude,
+        Vec3 up,
+        ISet<string>? excludedPartNames = null)
+    {
+        if (parts is null || parts.Count == 0 || partExtentsByPartName is null || partExtentsByPartName.Count == 0)
+            return null;
+
+        var com = CraftAssembly.ComputeCom(parts);
+        Vec3 ToUp(Vec3 assemblyOffset) => attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyOffset));
+
+        var anyCube = false;
+        var clearance = 0.0;
+        foreach (var p in parts)
+        {
+            if (excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName))
+                continue;
+
+            var centre = Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
+            var reach = 0.0;
+            if (p.PartName is { } name && partExtentsByPartName.TryGetValue(name, out var cube))
+            {
+                anyCube = true;
+                var rot = p.LocalPose.Rotation;
+                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+                centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(centreLocal) - com), up);
+                reach = System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitX)), up)) * cube.Extent.X * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitY)), up)) * cube.Extent.Y * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitZ)), up)) * cube.Extent.Z * 0.5;
+            }
+
+            var below = reach - centre;
+            if (below > clearance)
+                clearance = below;
+        }
+        return anyCube ? clearance : null;
+    }
 }
