@@ -941,7 +941,7 @@ public sealed partial class DemoFreePlaySession
             _spawnedOnPad = value;
             if (!value)
             {
-                _standingOnPadDeck = false;
+                ClearPadDeckLatch("spawned-on-pad cleared");
                 _restingSurfaceRadiusMetres = 0;
             }
         }
@@ -966,6 +966,25 @@ public sealed partial class DemoFreePlaySession
     /// </para>
     /// </summary>
     private bool _standingOnPadDeck;
+
+    /// <summary>Diagnostic (plan 099): why and at what UT the pad-deck latch was last cleared.</summary>
+    public string? PadLatchClearReason { get; private set; }
+
+    private void ClearPadDeckLatch(string reason)
+    {
+        if (_standingOnPadDeck)
+            NotePadLatchCleared(reason);
+        _standingOnPadDeck = false;
+    }
+
+    private void NotePadLatchCleared(string reason) =>
+        PadLatchClearReason = reason + " at UT " + UniversalTime.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Plan 099: a facility surface this close (m) to the pad deck's radius is the deck itself (the pad
+    /// receiver box's top face), not a roof, so touching it does not unlatch a craft standing on the deck.
+    /// </summary>
+    private const double PadDeckFacilityToleranceMetres = 0.5;
 
     /// <summary>
     /// Body-fixed radius of the raised surface the vessel is currently resting on, or 0 for none
@@ -1330,7 +1349,7 @@ public sealed partial class DemoFreePlaySession
         // A resumed flight starts its engines at the target, so a quickload mid-flight does not cut them (plan 092).
         ResetEngineSpool(vessel.Throttle ?? 0);
         SpawnedOnPad = onPad;
-        _standingOnPadDeck = false;
+        ClearPadDeckLatch("loaded vessel state applied");
         IsLanded = false;
 
         RecomputeThrusterFromActivated();
@@ -2774,7 +2793,7 @@ public sealed partial class DemoFreePlaySession
         // Same contract as IsLanded above: the craft has been put somewhere else, so it is no
         // longer standing on anything until the surface hold decides again. (RepinPrimaryToPad
         // re-latches after this call — it knows the new position IS the pad.)
-        _standingOnPadDeck = false;
+        ClearPadDeckLatch("primary physics replaced");
         _restingSurfaceRadiusMetres = 0;
         _groundClearanceMetres = null;
         // Contacts and support measured against the old pose must not be applied to the new one.
@@ -3619,7 +3638,7 @@ public sealed partial class DemoFreePlaySession
         CraftSource = absoluteCraftPath;
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
-        _standingOnPadDeck = false;
+        ClearPadDeckLatch("orbital spawn");
         _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
@@ -3716,7 +3735,7 @@ public sealed partial class DemoFreePlaySession
         CraftSource = absoluteCraftPath;
         AftClearance = assembly.AftClearance;
         SpawnedOnPad = false;
-        _standingOnPadDeck = false;
+        ClearPadDeckLatch("orbital docking-pair spawn");
         _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
@@ -5509,6 +5528,23 @@ public sealed partial class DemoFreePlaySession
         var utBefore = _flight?.ActivePhysics?.UniversalTime;
         if (_flight?.ActivePhysics is { } parked)
         {
+            // Plan 099: carry the parked state with the body. Re-stamping to the world UT keeps the inertial
+            // position, which leaves the craft behind the rotating ground (174.7 m/s at the equator, 69 km
+            // after 400 s at 50x). Go to body-fixed at the state's own angle, back to inertial at the new one.
+            var holdBody = FindBody(World, parked.DominantBodyId);
+            if (holdBody.RotationPeriod is > 0 && System.Math.Abs(World.UniversalTime - parked.UniversalTime) > 0)
+            {
+                var thetaOld = holdBody.RotationAngleAt(parked.UniversalTime);
+                var thetaNew = holdBody.RotationAngleAt(World.UniversalTime);
+                var posFixed = BodyFixedFrame.FromInertial(parked.Position, thetaOld);
+                var velFixed = BodyFixedFrame.FromInertial(parked.Velocity, thetaOld);
+                parked = parked with
+                {
+                    Position = BodyFixedFrame.ToInertial(posFixed, thetaNew),
+                    Velocity = BodyFixedFrame.ToInertial(velFixed, thetaNew),
+                };
+            }
+
             _flight = FlightSession.FromPhysics(
                 parked with { UniversalTime = World.UniversalTime },
                 _flight.Policy,
@@ -5574,7 +5610,7 @@ public sealed partial class DemoFreePlaySession
             _clampHeldAttitudeBodyFixed = null;
         if (IsCrashed)
         {
-            _standingOnPadDeck = false;
+            ClearPadDeckLatch("crash (surface hold)");
             // The resting surface is kept: a wreck on a roof stays on the roof (plan 062). It is 0
             // for a terrain crash anyway, and the crash paths decide it when they set IsCrashed.
             if (TryPrimaryPhys(out var crashed, out var crashedBody) &&
@@ -5632,7 +5668,7 @@ public sealed partial class DemoFreePlaySession
             {
                 IsLanded = false;
                 // Airborne: whatever it comes down on has to be decided again at touchdown.
-                _standingOnPadDeck = false;
+                ClearPadDeckLatch("lift-off");
                 _restingSurfaceRadiusMetres = 0;
                 _groundClearanceMetres = null;
             }
@@ -5678,6 +5714,7 @@ public sealed partial class DemoFreePlaySession
             // being integrated), so it is where geometry gets to decide what it landed on: the
             // deck if it came down over the pad, the dirt otherwise.
             _standingOnPadDeck = SpawnedOnPad && IsInPadFootprint(phys);
+            if (!_standingOnPadDeck) NotePadLatchCleared("touchdown off the deck");
             if (_standingOnPadDeck)
                 PinToPad(phys, body, previousUniversalTime);
             else
@@ -5687,7 +5724,7 @@ public sealed partial class DemoFreePlaySession
         {
             IsCrashed = true;
             IsLanded = false;
-            _standingOnPadDeck = false;
+            ClearPadDeckLatch("crash (surface contact)");
             _restingSurfaceRadiusMetres = 0;
             PinToRadius(phys, body, contact, previousUniversalTime);
         }
@@ -6275,6 +6312,7 @@ public sealed partial class DemoFreePlaySession
             {
                 IsLanded = true;
                 _standingOnPadDeck = SpawnedOnPad && IsInPadFootprint(resolved);
+                if (!_standingOnPadDeck) NotePadLatchCleared("landing off the deck");
             }
         }
         else
@@ -6284,7 +6322,7 @@ public sealed partial class DemoFreePlaySession
             if (IsLanded && _contactUnloadedSeconds >= ContactLandedDwellSeconds)
             {
                 IsLanded = false;
-                _standingOnPadDeck = false;
+                ClearPadDeckLatch("left the ground");
                 _groundClearanceMetres = null;
             }
         }
@@ -8131,7 +8169,7 @@ public sealed partial class DemoFreePlaySession
         {
             IsCrashed = true;
             IsLanded = false;
-            _standingOnPadDeck = false;
+            ClearPadDeckLatch("crash (facility contact)");
             // A wreck on a roof stays on the roof; the crashed hold pins to the resting surface.
             // 0 (a wall or no up-facing contact) leaves it to the terrain, as before plan 062.
             _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
@@ -8150,14 +8188,21 @@ public sealed partial class DemoFreePlaySession
         if (anyTouchdown)
         {
             IsLanded = true;
-            _standingOnPadDeck = false;
-            // The support query is cast from the pre-correction pose, which on the touchdown frame
-            // already overlaps the surface it landed on, so it cannot see it and reports nothing.
-            // Without this the surface hold would take a roof landing as a terrain landing and drop
-            // the craft through the building on the same step. Later frames, pushed clear, are owned
-            // by the support query again.
-            if (touchdownSurfaceRadius > _restingSurfaceRadiusMetres)
-                _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
+            // Plan 099: the pad receiver box's top face is the deck plane the craft is already latched on.
+            // Touching it is not a roof landing: keep the latch and do not record a facility surface.
+            var onDeckFace = SpawnedOnPad && _standingOnPadDeck && IsInPadFootprint(correctedInertial)
+                && System.Math.Abs(touchdownSurfaceRadius - PadBodyFixedPosition.Magnitude) <= PadDeckFacilityToleranceMetres;
+            if (!onDeckFace)
+            {
+                ClearPadDeckLatch("facility touchdown");
+                // The support query is cast from the pre-correction pose, which on the touchdown frame
+                // already overlaps the surface it landed on, so it cannot see it and reports nothing.
+                // Without this the surface hold would take a roof landing as a terrain landing and drop
+                // the craft through the building on the same step. Later frames, pushed clear, are owned
+                // by the support query again.
+                if (touchdownSurfaceRadius > _restingSurfaceRadiusMetres)
+                    _restingSurfaceRadiusMetres = touchdownSurfaceRadius;
+            }
         }
     }
 
@@ -8444,7 +8489,7 @@ public sealed partial class DemoFreePlaySession
         {
             IsCrashed = true;
             IsLanded = false;
-            _standingOnPadDeck = false;
+            ClearPadDeckLatch("crash (impact result)");
             _restingSurfaceRadiusMetres = 0;
             // restRadius is the CoM rest radius (surface + clearance, plan 065); without one, the
             // surface under the craft plus its clearance.

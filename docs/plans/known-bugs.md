@@ -42,14 +42,6 @@ session (`Kerbal X` ×3, `unity/clamp-test.craft`, `ComSat Lx`) all came up with
 reproduced; close if it does not recur. Not investigated; suspect `PartVesselRenderer`'s registry reference across
 the in-flight relaunch. A harness-only path, or reachable from the UI's revert/relaunch, is unknown.
 
-### A landed craft warped with the camera close is left behind by the planet — [verified 2026-10-09, plan 098]
-
-Stock `ComSat Lx` on the pad (clamped). `PeriapsisHarness.SunProbe(15)` (camera orbit distance 15 m) and a few live
-frames, then `StepWarp(2800, 50)`: the craft ends 488,748 m from the pad on sea-level terrain, 46.8° of arc, which is
-the body's rotation over 2,800 s, and tips over there. The same warps with the camera at its default distance keep it
-on the pad (24 × 1000 s, pad distance ≤ 0.01 m). Not yet diagnosed; suspect the close camera's facility probe
-reporting a support surface that clears the pad latch.
-
 ### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
 Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off
@@ -353,6 +345,9 @@ reported part impact speeds of 79–242 m/s, from rest. The same craft with its 
 spheres plus a single wheel, and the impact speeds are solver output, not real motion. Repro: launch that craft
 on the pad and call `PeriapsisHarness.DescribeImpact()`. Not caused by the deploy-state change, which only
 exposed it.
+
+*Plan 099 (2026-10-09):* the facility probe placed collision spheres rotated by the body's rotation angle (fixed
+there). The repro craft is gone from the saves; re-test with a similar craft before investigating further.
 
 ### Gear spotlight flare quads render as opaque planes — [verified, plan 074 live check]
 

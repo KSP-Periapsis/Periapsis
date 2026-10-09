@@ -48,7 +48,7 @@ namespace Periapsis.UnityIntegration
         private int _frameCounter;
         private bool _loggedReady;
 
-        // Last-clear pose: the vessel position (body-fixed sim metres) and attitude (sim Quat) at
+        // Last-clear pose: the vessel position and attitude (both body-fixed, sim metres / Quat) at
         // which every collision sphere last swept clear. Advanced only when all spheres are clear.
         // Body-fixed, not Unity world: the craft root is pinned at the floating origin, so its
         // transform.position never moves and a sweep between two root positions is always empty.
@@ -102,12 +102,15 @@ namespace Periapsis.UnityIntegration
             if (!session.TryPrimaryPhys(out var phys, out var body))
                 return;
 
-            if (!TryBeginColliderFrame(session, body.RotationAngleAt(session.UniversalTime)))
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            if (!TryBeginColliderFrame(session, theta))
                 return;
 
-            var attitude = session.EffectiveAttitude;
-            var currentBodyFixed = BodyFixedFrame.FromInertial(
-                phys.Position, body.RotationAngleAt(session.UniversalTime));
+            // Plan 099: sphere offsets are rotated in the body-fixed frame (as QueryContactSurfaces does) and mapped
+            // with BodyFixedDirectionToWorld. The inertial attitude swung every offset about the spin axis by theta
+            // in surface view, and skipped the parent transform in inertial view; a jump in theta read as a sweep.
+            var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+            var currentBodyFixed = BodyFixedFrame.FromInertial(phys.Position, theta);
             var referencePos = BodyFixedToWorld(currentBodyFixed);
 
             // Seed last-clear pose on first frame.
@@ -142,11 +145,11 @@ namespace Periapsis.UnityIntegration
                 // does. Rotating it raw put an SPH plane's fuselage spheres (along assembly Z) under the runway slab, and
                 // the push-back flipped the plane onto its back in the live loop (plan 089).
                 var sphereCentreBodyFixed = attitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
-                var sphereCentreUnity = SimToUnity(sphereCentreBodyFixed);
+                var sphereCentreUnity = BodyFixedDirectionToWorld(sphereCentreBodyFixed);
                 var currentCentre = referencePos + sphereCentreUnity;
 
                 var lastClearCentreBodyFixed = lastClearAtt.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
-                var lastClearCentreUnity = SimToUnity(lastClearCentreBodyFixed);
+                var lastClearCentreUnity = BodyFixedDirectionToWorld(lastClearCentreBodyFixed);
                 var clearCentre = lastClearPos + lastClearCentreUnity;
 
                 var radius = (float)sphere.RadiusMetres + skinWidthMetres;
@@ -167,6 +170,7 @@ namespace Periapsis.UnityIntegration
 
                     allClear = false;
                     LastSweepHit = $"{hit.collider.name} (part {sphere.PartInstanceId})";
+                    LastSweepHitRecord = $"UT {session.UniversalTime:F1}: {hit.collider.name} (part {sphere.PartInstanceId}) sweep {sweepDistance:F3} m, pushBack {Vector3.Dot(clearCentre + sweepDir * hit.distance - currentCentre, hit.normal):F3} m, normal {hit.normal}";
 
                     var sphereCentreAtImpact = clearCentre + sweepDir * hit.distance;
                     var hitNormal = hit.normal;
@@ -217,6 +221,9 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>The facility collider the last sweep struck, or null when it swept clear (plan 069 diagnostic).</summary>
         public string LastSweepHit { get; private set; }
+
+        /// <summary>Plan 099 diagnostic: the last swept hit of the session, kept until the next one (not reset per frame).</summary>
+        public string LastSweepHitRecord { get; private set; }
 
         /// <summary>Wall time of the last per-element surface raycasts, ms (plan 069 performance row).</summary>
         public double LastContactRaycastMilliseconds { get; private set; }
@@ -296,7 +303,7 @@ namespace Periapsis.UnityIntegration
         private void QuerySupportSurface(
             DemoFreePlaySession session,
             IReadOnlyList<CollisionSphere> spheres,
-            Quat attitude,
+            Quat attitude, // body-fixed (plan 099)
             Vector3 referencePos,
             bool logThisFrame)
         {
@@ -326,7 +333,7 @@ namespace Periapsis.UnityIntegration
             foreach (var sphere in spheres)
             {
                 var centreBodyFixed = attitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
-                var centreUnity = SimToUnity(centreBodyFixed);
+                var centreUnity = BodyFixedDirectionToWorld(centreBodyFixed);
                 var worldCentre = referencePos + centreUnity;
                 var proj = Vector3.Dot(worldCentre, localUpUnity);
                 if (proj < lowestProjection)

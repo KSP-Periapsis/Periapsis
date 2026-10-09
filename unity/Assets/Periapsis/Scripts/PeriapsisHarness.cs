@@ -1685,6 +1685,40 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 099: <see cref="StepWarp"/> with a trace line every <paramref name="every"/> steps (and on any change of
+        /// landed / pad-deck / flight mode): UT, distance from the pad, landed, resting on the pad, flight mode, the
+        /// recorded facility surface radius and the contact decision. Finds the step a landed craft stops co-rotating.
+        /// </summary>
+        public static string WarpTrace(double simSeconds, double warpRate, int every = 100, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            var session = host.Session;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var step = dt * warpRate;
+            var steps = System.Math.Max(1, (int)System.Math.Round(simSeconds / step));
+            var sb = new StringBuilder();
+            sb.AppendLine("pad latch last cleared: " + (session.PadLatchClearReason ?? "never"));
+            var sweepProbe = host.GetComponent<VesselCollisionProbe>() ?? Object.FindFirstObjectByType<VesselCollisionProbe>();
+            sb.AppendLine("last facility sweep hit: " + (sweepProbe != null ? sweepProbe.LastSweepHitRecord ?? "none" : "no probe"));
+            string last = null;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (i > 0)
+                    session.Step(step, warpRate);
+                var state = $"landed={Yes(session.IsLanded)} onPad={Yes(session.IsRestingOnPad)} mode={session.FlightMode} " +
+                            $"facility={session.RestingFacilitySurfaceRadiusMetres.ToString("F1", ci)} [{session.LastContactDecision}]";
+                if (i % every != 0 && i != steps && state == last)
+                    continue;
+                last = state;
+                var pad = session.PrimaryDistanceToPadMetres;
+                sb.AppendLine($"UT {session.UniversalTime.ToString("F1", ci)} pad {(pad.HasValue ? pad.Value.ToString("F2", ci) : "-")} m {state}");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Time the contact solver over <paramref name="steps"/> session steps (plan 068 performance
         /// row): mean, max and 95th-percentile milliseconds per step, and the element count.
         /// </summary>
