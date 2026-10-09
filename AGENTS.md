@@ -242,6 +242,26 @@ Two traps:
 
 It catches compilation only. Layout, rendering and runtime behaviour still need a human.
 
+### A clean console is not a compile check
+
+**Zero errors in the Unity console does not mean the scripts compiled.** In plan 082, `PeriapsisHarness.cs` did not
+compile at all. The console showed no errors, and the Editor kept running the previous assembly. A delegated
+implementer reported "compile check passed" on exactly that.
+
+After any change under `unity/Assets/`, and **always** when reviewing a subagent's claim:
+
+1. **Positive check.** From `Unity_RunCommand`, call something the change added (a new harness method, a new
+   field). `CS0117 ... does not contain a definition` means the Editor is on the stale assembly, whatever the
+   console says.
+2. **Get the real errors from the offline compile above.** A stale assembly or a quiet console is not an
+   answer.
+3. **Grep the changed files for broken string literals:** a line that starts with `"` or `'`. Sonnet
+   implementers wrote raw newlines inside string literals twice in one session (plans 081 and 082), once in tests
+   and once in the harness. `dotnet test` catches the test case; only the steps above catch it under
+   `unity/Assets/`.
+
+When delegating Unity-side work, put step 1 in the task's acceptance list.
+
 ### Measuring frame cost
 
 The obvious tools do not work:
