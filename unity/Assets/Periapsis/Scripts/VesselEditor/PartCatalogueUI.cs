@@ -386,7 +386,7 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning($"[Periapsis] PartCatalogueUI: {errors.Count} parse errors while loading catalogue");
             }
 
-            _allParts = new List<PartDefinition>(catalogue.Parts);
+            _allParts = new List<PartDefinition>(catalogue.ListedParts);
 
             // Diagnostic limiter — cap to MaxParts so we can test whether a single part
             // or total volume causes memory spikes. Set MaxParts = 0 for unlimited.

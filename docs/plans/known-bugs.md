@@ -112,15 +112,6 @@ the review's changes, all passed and the failing test's name was not captured. T
 unique temp files, so they are unlikely causes. If it recurs, capture the test name
 (`dotnet test --logger "console;verbosity=normal"`) before re-running.
 
-### Most stock VAB craft do not load into the editor — [measured 2026-10-06, found reviewing plan 075]
-
-`PeriapsisHarness.EditorLoadCraft` over all 27 stock `Ships/VAB` craft: 1 of 27 loads (Viewmatic Survey
-Satellite). The rest fail in `EditorAssemblyDraftCraftLoader` with either "Missing part" (11 craft: parts the
-editor catalogue leaves out, e.g. `RCSBlock`, `liquidEngine1-2`, `microEngine`) or "unresolved parent attachment"
-for nearly every non-root part (15 craft, e.g. Kerbal X variants, Munsplorer, Orbiter One). Pass 3 assumes a
-parent always precedes its child in file order; stock files apparently do not guarantee that. Flight launch of
-the same files works (different path). Not caused by 075 (its pass 6 runs after these failures).
-
 ### Old parts with `scale = 0.1` mate off-node in the editor — [measured 2026-10-06, found reviewing plan 075]
 
 `liquidEngine` (LV-T30, old model) declares `scale = 0.1` and `node_stack_top = 0, 7.21, 0`. Nothing applies
@@ -128,14 +119,6 @@ the scale to attach nodes (`PartDefinition.GetAttachmentNodes` returns raw value
 FL-T400 put the engine origin 8.1 m below the tank (preview world y 22.5 vs tank 30.6). The `_v2` part is fine.
 Check whether the placement controller's hover path hits the same thing, and how the flight assembly treats
 `scale` before fixing.
-
-### A large liquid engine is not found in the part catalogue — [measured 2026-10-04, found reviewing plan 072a]
-
-On the stock `GDLV3` craft, `GetPartInfo` for `engineLargeSkipper` falls back to the raw part name and has no
-engine section, while its boosters (`solidBooster1-1`) resolve with title and thrust. Both use the same
-`_partCatalogueByName.TryGetValue(PartName)` lookup that `ActiveEngines` uses for thrust, so the core stage of
-this craft may produce no thrust when staged. Next step: harness-check thrust after staging GDLV3, and look at
-`PartCatalogue.FromDirectory` load errors for this part. Gameplay impact if confirmed.
 
 ### Plan 076 deferred — electric charge items not built — [recorded 2026-10-07, plan 076]
 
@@ -662,6 +645,13 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Most stock craft did not load into the editor; old engines gave no thrust — [fixed 2026-10-09, plan 081]
+
+Stock `attN`/`srfN` ids carry a geometry tail the editor loader kept, and the catalogue skipped `zDeprecated`, which
+old stock craft still name (`RCSBlock`, `liquidEngine1-2`, `engineLargeSkipper`, …). Parents now come from `link`
+in parent-first order, and deprecated parts resolve but are never listed. 12 → 43 of 59 stock craft load. The other
+16 name M2X/M3X parts that are not in the install. `Kerbal X` launch TWR 0.72 → 2.09; `GDLV3`'s Skipper 650 kN.
 
 ### Released launch clamps stand 5.4 m too high and mirrored across the craft — [fixed 2026-10-08, plan 080]
 

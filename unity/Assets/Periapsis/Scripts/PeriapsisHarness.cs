@@ -2101,6 +2101,19 @@ namespace Periapsis.UnityIntegration
                 if (System.IO.File.Exists(candidate))
                     return System.IO.Path.GetFullPath(candidate);
             }
+
+            // Plan 081: a bare stock craft name ("Kerbal X") from the install's own Ships folders.
+            var install = svc != null && svc.Roots != null ? svc.Roots.InstallRoot : null;
+            if (!string.IsNullOrEmpty(install))
+            {
+                var file = craftPath.EndsWith(".craft", System.StringComparison.OrdinalIgnoreCase) ? craftPath : craftPath + ".craft";
+                foreach (var sub in new[] { "VAB", "SPH" })
+                {
+                    var candidate = System.IO.Path.Combine(install, "Ships", sub, file);
+                    if (System.IO.File.Exists(candidate))
+                        return candidate;
+                }
+            }
             return null;
         }
 
@@ -4355,6 +4368,47 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 081: the editor draft's stage assignment per entry (stage, part, whether the catalogue resolves it),
+        /// and the stage analysis re-run here from the editor's own catalogue and the install's densities, so a
+        /// readout that disagrees with it points at the UI rather than the analysis.
+        /// </summary>
+        public static string EditorDescribeStages()
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (controller == null || catalogueUI == null || catalogueUI.Catalogue == null) return "no editor";
+            var draft = controller.Draft;
+            var cat = catalogueUI.Catalogue;
+            var sb = new StringBuilder();
+            sb.AppendLine("stages=" + draft.StageCount + " entries=" + draft.Entries.Count
+                + " registryPath='" + (PartRegistry.Instance != null ? PartRegistry.Instance.GameDataPath : "(no registry)") + "'");
+            var byStage = new SortedDictionary<int, List<string>>();
+            foreach (var e in draft.Entries)
+            {
+                var key = e.Stage ?? -1;
+                if (!byStage.TryGetValue(key, out var list)) byStage[key] = list = new List<string>();
+                list.Add(e.PartName + (cat.TryGet(e.PartName, out _) ? "" : "(?)"));
+            }
+            foreach (var kv in byStage)
+                sb.AppendLine("  stage " + kv.Key + ": " + string.Join(", ", kv.Value));
+            var gameData = PartRegistry.Instance != null ? PartRegistry.Instance.GameDataPath : null;
+            var densities = string.IsNullOrEmpty(gameData) ? null
+                : Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+            var dec = new HashSet<string>(System.StringComparer.Ordinal);
+            var par = new HashSet<string>(System.StringComparer.Ordinal);
+            foreach (var def in cat.Parts)
+            {
+                if (Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(def)) dec.Add(def.Name);
+                if (Periapsis.Sim.Presentation.PartStagingEligibility.IsParachute(def)) par.Add(def.Name);
+            }
+            sb.AppendLine("densities=" + (densities?.Count ?? 0));
+            foreach (var row in Periapsis.Sim.Craft.EditorStageAnalysis.Analyse(draft, cat.ByName, densities, 3.5316e12, 600000, dec, par))
+                sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "  analysis S{0}: dV={1:F1} TWR={2:F3}", row.Stage, row.DeltaVMetresPerSecond, row.ThrustToWeightRatio));
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 075: write the current editor draft to <paramref name="path"/> through the same
         /// writer Save and Launch use. Returns the path, or an error.
         /// </summary>
@@ -4398,6 +4452,66 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 081: load every <c>Ships/VAB</c> and <c>Ships/SPH</c> craft of the configured install
+        /// through the editor's own loader and catalogue, without touching the draft being edited.
+        /// Returns "N of M loaded", one line per failure with its first problem, and the warning total.
+        /// </summary>
+        public static string EditorLoadStockCensus()
+        {
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue (open the editor first)";
+            var content = ContentRootService.Instance != null ? ContentRootService.Instance : Object.FindFirstObjectByType<ContentRootService>();
+            if (content != null) content.EnsureInitialized();
+            var install = content?.Roots?.InstallRoot;
+            if (string.IsNullOrEmpty(install)) return "no configured install";
+            var loaded = 0;
+            var total = 0;
+            var warnings = 0;
+            var failures = new System.Text.StringBuilder();
+            foreach (var sub in new[] { "VAB", "SPH" })
+            {
+                var dir = System.IO.Path.Combine(install, "Ships", sub);
+                if (!System.IO.Directory.Exists(dir)) continue;
+                foreach (var f in System.IO.Directory.GetFiles(dir, "*.craft"))
+                {
+                    total++;
+                    var label = sub + "/" + System.IO.Path.GetFileName(f);
+                    var parsed = Periapsis.Data.Config.ConfigParser.ParseFile(f);
+                    if (!parsed.Success || parsed.File == null)
+                    {
+                        failures.Append(label).Append(": parse failed\n");
+                        continue;
+                    }
+                    var result = Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.Load(
+                        Periapsis.Data.Craft.CraftDocument.Parse(parsed.File), catalogueUI.Catalogue);
+                    if (result is Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Success ok)
+                    {
+                        loaded++;
+                        warnings += ok.Warnings.Count;
+                    }
+                    else
+                    {
+                        var problems = (result as Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Failure)?.Problems;
+                        failures.Append(label).Append(": ").Append(problems != null && problems.Count > 0 ? problems[0] : "load failed").Append('\n');
+                    }
+                }
+            }
+            return loaded + " of " + total + " loaded, " + warnings + " warnings\n" + failures;
+        }
+
+        /// <summary>
+        /// Plan 081: open the assembly building ("VAB") or the spaceplane hangar ("SPH") scene, the same
+        /// scene load the space centre's building click performs (it hands no other state over).
+        /// Returns before the scene exists; the caller polls.
+        /// </summary>
+        public static string OpenEditor(string facility = "VAB")
+        {
+            var sph = string.Equals(facility, "SPH", System.StringComparison.OrdinalIgnoreCase);
+            SceneManager.LoadScene(sph ? "VesselEditorSPH" : "VesselEditorVAB");
+            return "loading " + (sph ? "VesselEditorSPH" : "VesselEditorVAB");
+        }
+
+        /// <summary>
         /// Plan 075: replace the editor draft with a small staged test craft that has one of every
         /// launch-setting kind: pod → tank → engine (engine on stage 0), plus a 2-way symmetric pair
         /// each of landing legs and deployable solar panels on the tank. Returns the entry list.
@@ -4405,7 +4519,7 @@ namespace Periapsis.UnityIntegration
         /// controller, so the scenario does not depend on mouse input.
         /// </summary>
         public static string EditorBuildTestCraft(
-            string pod = "mk1pod.v2", string tank = "fuelTank", string engine = "liquidEngine",
+            string pod = "mk1pod_v2", string tank = "fuelTank", string engine = "liquidEngine",
             string leg = "landingLeg1", string panel = "solarPanels4")
         {
             var controller = Object.FindObjectOfType<VesselEditorController>();
@@ -4414,7 +4528,7 @@ namespace Periapsis.UnityIntegration
             if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
             var cat = catalogueUI.Catalogue;
             foreach (var n in new[] { pod, tank, engine, leg, panel })
-                if (!cat.ByName.ContainsKey(n))
+                if (!cat.TryGet(n, out _))
                 {
                     var stem = n.Length > 5 ? n.Substring(0, 5) : n;
                     return "part not in catalogue: " + n + " (similar: " + string.Join(", ",
@@ -4425,7 +4539,7 @@ namespace Periapsis.UnityIntegration
             {
                 // GetAttachmentNodes applies the part's scale (old parts declare nodes at scale 0.1),
                 // the same nodes the placement controller mates.
-                foreach (var a in cat.ByName[part].GetAttachmentNodes())
+                foreach (var a in (cat.TryGet(part, out var nodeDef) ? nodeDef! : throw new System.ArgumentException(part)).GetAttachmentNodes())
                     if (a.Key == key) return a;
                 throw new System.InvalidOperationException(part + " has no " + key);
             }

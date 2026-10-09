@@ -632,4 +632,67 @@ PART
         Assert.Contains("type = VAB", vabText, StringComparison.Ordinal);
         Assert.Contains("type = SPH", sphText, StringComparison.Ordinal);
     }
+
+    // ---- Plan 081: stock-style craft files ----
+
+    private static string PartBlock(string id, string name, double y, string[] attN, string[] links, string attm = "0", string[]? srfN = null)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("PART");
+        sb.AppendLine("{");
+        sb.AppendLine($"    part = {name}_{id}");
+        sb.AppendLine($"    pos = 0,{y},0");
+        sb.AppendLine("    rot = 0,0,0,1");
+        sb.AppendLine($"    attm = {attm}");
+        foreach (var a in attN)
+            sb.AppendLine($"    attN = {a}");
+        foreach (var f in srfN ?? Array.Empty<string>())
+            sb.AppendLine($"    srfN = {f}");
+        foreach (var l in links)
+            sb.AppendLine($"    link = {l}");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static CraftDocument StockCraft(params string[] partBlocks) =>
+        CraftDocument.Parse("ship = Stock" + Environment.NewLine + string.Concat(partBlocks));
+
+    [Fact]
+    public void Load_stock_style_attN_with_geometry_tails_and_children_listed_before_parent()
+    {
+        var catalogue = BuildTestCatalogue();
+        // Root pod, then the engine (child of the decoupler) listed BEFORE its parent.
+        var doc = StockCraft(
+            PartBlock("100", "podPart", 3, new[] { "bottom,decouplerPart_200_0|-1|0" }, new[] { "decouplerPart_200" }),
+            PartBlock("300", "enginePart", 1, new[] { "top,decouplerPart_200_0|-1|0" }, Array.Empty<string>()),
+            PartBlock("200", "decouplerPart", 2,
+                new[] { "top,podPart_100_0|1|0", "bottom,enginePart_300_0|-1|0" }, new[] { "enginePart_300_0|-1|0" }));
+
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        var ok = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(3, ok.Draft.Entries.Count);
+        var engine = ok.Draft.Entries.Single(e => e.PartName == "enginePart");
+        var decoupler = ok.Draft.Entries.Single(e => e.PartName == "decouplerPart");
+        Assert.Equal(decoupler.EntryId, engine.ParentEntryId);
+    }
+
+    [Fact]
+    public void Load_occupied_parent_node_falls_back_to_surface_with_warning()
+    {
+        var catalogue = BuildTestCatalogue();
+        // Two stack children both claim the root's bottom node: the second cannot take it.
+        var doc = StockCraft(
+            PartBlock("100", "structuralPart", 3,
+                new[] { "bottom,structuralPart_200", "bottom,structuralPart_300" },
+                new[] { "structuralPart_200", "structuralPart_300" }),
+            PartBlock("200", "structuralPart", 2, new[] { "top,structuralPart_100" }, Array.Empty<string>()),
+            PartBlock("300", "structuralPart", 1, new[] { "top,structuralPart_100" }, Array.Empty<string>()));
+
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
+
+        var ok = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(3, ok.Draft.Entries.Count);
+        Assert.NotEmpty(ok.Warnings);
+    }
 }

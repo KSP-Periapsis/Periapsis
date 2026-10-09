@@ -96,7 +96,7 @@ public class PartCatalogueTests
     }
 
     [Fact]
-    public void FromDirectory_skips_zDeprecated_folder()
+    public void FromDirectory_deprecated_part_resolves_but_is_not_listed()
     {
         var root = Path.Combine(Path.GetTempPath(), "periapsis-cat-" + Guid.NewGuid().ToString("N"));
         try
@@ -105,24 +105,45 @@ public class PartCatalogueTests
             var dead = Path.Combine(root, "zDeprecated", "Parts");
             Directory.CreateDirectory(live);
             Directory.CreateDirectory(dead);
-            File.WriteAllText(Path.Combine(live, "live.cfg"), """
-                PART
-                {
-                	name = liveTank
-                }
-                """);
-            File.WriteAllText(Path.Combine(dead, "dead.cfg"), """
-                PART
-                {
-                	name = deadTank
-                }
-                """);
+            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = liveTank\n}\n");
+            File.WriteAllText(Path.Combine(dead, "dead.cfg"), "PART\n{\n\tname = deadTank\n}\n");
 
             var (cat, errors) = PartCatalogue.FromDirectory(root);
             Assert.Empty(errors);
+            Assert.Equal(2, cat.Parts.Count);
+            Assert.True(cat.TryGet("deadTank", out var dt) && dt is not null);
+            Assert.True(cat.IsDeprecated("deadTank"));
+            Assert.False(cat.IsDeprecated("liveTank"));
+            Assert.Single(cat.ListedParts);
+            Assert.Equal("liveTank", cat.ListedParts[0].Name);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void FromDirectory_current_part_wins_shared_name_even_when_deprecated_path_sorts_first()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "periapsis-cat-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var live = Path.Combine(root, "zLive");
+            var dead = Path.Combine(root, "Deprecated", "zDeprecated");
+            Directory.CreateDirectory(live);
+            Directory.CreateDirectory(dead);
+            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = sharedTank\n\ttitle = Current\n}\n");
+            File.WriteAllText(Path.Combine(dead, "dead.cfg"), "PART\n{\n\tname = sharedTank\n\ttitle = Old\n}\n");
+
+            var (cat, errors) = PartCatalogue.FromDirectory(root);
+            Assert.Empty(errors);
+            Assert.True(cat.TryGet("sharedTank", out var def) && def is not null);
+            Assert.Equal("Current", def!.Title);
+            Assert.False(cat.IsDeprecated("sharedTank"));
             Assert.Single(cat.Parts);
-            Assert.Equal("liveTank", cat.Parts[0].Name);
-            Assert.False(cat.ByName.ContainsKey("deadTank"));
+            Assert.Single(cat.ListedParts);
         }
         finally
         {

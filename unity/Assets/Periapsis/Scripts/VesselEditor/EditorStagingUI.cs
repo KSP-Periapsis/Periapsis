@@ -100,6 +100,14 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private readonly HashSet<string> _autoStagedIds = new HashSet<string>();
 
+        /// <summary>
+        /// The draft <see cref="_autoStagedIds"/> belongs to. When the controller swaps in another draft (a
+        /// craft loaded from file), every part already in it counts as staged by the file: auto-staging is for
+        /// parts the player places afterwards. Without this, a loaded stock craft's unstaged heat shield got a
+        /// new first stage that cut the pod off the rocket, and every stage read 0 m/s (plan 081 review).
+        /// </summary>
+        private EditorAssemblyDraft _autoStagedDraft;
+
         private string _lastSignature;
 
         void Start()
@@ -113,13 +121,9 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            // Load resource densities for Δv/TWR analysis (plan 052 Block 6).
-            var registry = PartRegistry.Instance;
-            if (registry != null && !string.IsNullOrEmpty(registry.GameDataPath))
-            {
-                _densityMap = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(
-                    registry.GameDataPath);
-            }
+            // Resource densities for Δv/TWR analysis (plan 052 Block 6) load lazily in
+            // RefreshStageAnalysis: the GameData path may not be set yet here (plan 081 review).
+            EnsureDensityMap();
 
             BuildUi();
             RebuildRows(force: true);
@@ -281,6 +285,13 @@ namespace Periapsis.UnityIntegration
                 return;
 
             var draft = _controller.Draft;
+            if (!ReferenceEquals(draft, _autoStagedDraft))
+            {
+                _autoStagedDraft = draft;
+                _autoStagedIds.Clear();
+                foreach (var e in draft.Entries)
+                    _autoStagedIds.Add(e.EntryId);
+            }
             var preSignature = ComputeSignature(draft);
             if (!force && preSignature == _lastSignature)
                 return;
@@ -495,10 +506,28 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Load the resource densities once the GameData path is known. Start order across the editor's
+        /// MonoBehaviours is undefined, and <see cref="PartCatalogueUI"/> may set the path after this
+        /// component's Start; without densities every stage read 0 m/s (plan 081 review).
+        /// </summary>
+        private void EnsureDensityMap()
+        {
+            if (_densityMap != null)
+                return;
+            var registry = PartRegistry.Instance;
+            if (registry != null && !string.IsNullOrEmpty(registry.GameDataPath))
+            {
+                _densityMap = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(
+                    registry.GameDataPath);
+            }
+        }
+
         private void RefreshStageAnalysis(EditorAssemblyDraft draft)
         {
             _stageAnalysis.Clear();
             _totalDeltaV = null;
+            EnsureDensityMap();
             var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
             if (catalogue == null || draft.StageCount == 0)
                 return;

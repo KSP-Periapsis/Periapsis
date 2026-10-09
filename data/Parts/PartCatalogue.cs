@@ -12,12 +12,36 @@ namespace Periapsis.Data.Parts;
 /// rows (e.g. <c>fuelTank_long</c>, <c>fuelTankSmall</c>) whose second copy
 /// never snapped, because placement uses that definition's nodes against the
 /// current mesh.
+/// <para>
+/// Plan 081: stock craft files still name parts that exist only under
+/// <c>zDeprecated</c>, so <see cref="FromDirectory"/> reads those trees <b>last</b>
+/// (a current part always wins a shared name) and keeps their definitions
+/// resolvable through <see cref="TryGet"/>, <see cref="ByName"/> and
+/// <see cref="Parts"/>. They are never listed: <see cref="ListedParts"/> leaves them
+/// out, so the editor picker shows no duplicate rows. Deprecated parts appear only
+/// by loading a craft that names them.
+/// </para>
 /// </summary>
 public sealed class PartCatalogue
 {
     public PartCatalogue(IReadOnlyList<PartDefinition> parts)
+        : this(parts, null)
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="deprecatedParts"/> are the definitions (by reference) that came from a
+    /// <c>zDeprecated</c> tree; they resolve like any other but are excluded from <see cref="ListedParts"/>.
+    /// </summary>
+    public PartCatalogue(IReadOnlyList<PartDefinition> parts, IReadOnlyCollection<PartDefinition>? deprecatedParts)
     {
         Guard.ThrowIfNull(parts);
+        var deprecatedSet = new HashSet<PartDefinition>();
+        if (deprecatedParts is not null)
+            foreach (var d in deprecatedParts)
+                deprecatedSet.Add(d);
+        var listed = new List<PartDefinition>();
+        var deprecatedKeys = new HashSet<string>(StringComparer.Ordinal);
         var map = new Dictionary<string, PartDefinition>(StringComparer.Ordinal);
         var unique = new List<PartDefinition>();
         foreach (var p in parts)
@@ -27,12 +51,28 @@ public sealed class PartCatalogue
             // same key. CraftDocument.GetPartName also normalizes.
             var key = p.Name.Replace('.', '_');
             if (map.TryAdd(key, p))
+            {
                 unique.Add(p);
+                if (deprecatedSet.Contains(p))
+                    deprecatedKeys.Add(key);
+                else
+                    listed.Add(p);
+            }
         }
 
         Parts = unique;
+        ListedParts = listed;
         ByName = map;
+        _deprecatedKeys = deprecatedKeys;
     }
+
+    private readonly HashSet<string> _deprecatedKeys;
+
+    /// <summary><see cref="Parts"/> minus definitions read from a <c>zDeprecated</c> tree; the editor picker lists these.</summary>
+    public IReadOnlyList<PartDefinition> ListedParts { get; }
+
+    /// <summary>True when the definition <see cref="TryGet"/> resolves for <paramref name="name"/> came from a <c>zDeprecated</c> tree.</summary>
+    public bool IsDeprecated(string name) => _deprecatedKeys.Contains(name.Replace('.', '_'));
 
     public IReadOnlyList<PartDefinition> Parts { get; }
     public IReadOnlyDictionary<string, PartDefinition> ByName { get; }
@@ -68,17 +108,19 @@ public sealed class PartCatalogue
     {
         Guard.ThrowIfNull(directory);
         var parts = new List<PartDefinition>();
+        var deprecated = new List<PartDefinition>();
         var errors = new List<PartCatalogueFileError>();
 
         if (!Directory.Exists(directory))
             return (new PartCatalogue(parts), errors);
 
-        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", searchOption)
-                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        // Current trees first, deprecated trees after, so a shared name resolves to the current part.
+        var ordered = Directory.EnumerateFiles(directory, "*.cfg", searchOption)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var path in ordered.Where(p => !IsDeprecatedCfgPath(p)).Concat(ordered.Where(IsDeprecatedCfgPath)))
         {
-            if (IsDeprecatedCfgPath(path))
-                continue;
-
+            var isDeprecated = IsDeprecatedCfgPath(path);
             try
             {
                 var result = ConfigParser.ParseFile(path);
@@ -91,7 +133,11 @@ public sealed class PartCatalogue
                     continue;
                 }
 
+                var before = parts.Count;
                 Collect(result.File.Nodes, parts);
+                if (isDeprecated)
+                    for (var i = before; i < parts.Count; i++)
+                        deprecated.Add(parts[i]);
             }
             catch (Exception ex)
             {
@@ -99,13 +145,13 @@ public sealed class PartCatalogue
             }
         }
 
-        return (new PartCatalogue(parts), errors);
+        return (new PartCatalogue(parts, deprecated), errors);
     }
 
     /// <summary>
     /// True when <paramref name="path"/> walks through a <c>zDeprecated</c> directory.
-    /// Those trees keep superseded part configs for old craft files; they must not
-    /// appear as placeable catalogue rows.
+    /// Those trees keep superseded part configs for old craft files; they resolve for
+    /// craft loading but must not appear as placeable catalogue rows.
     /// </summary>
     private static bool IsDeprecatedCfgPath(string path)
     {

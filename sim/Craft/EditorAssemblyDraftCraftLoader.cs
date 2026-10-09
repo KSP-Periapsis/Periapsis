@@ -21,8 +21,14 @@ public static class EditorAssemblyDraftCraftLoader
     /// </summary>
     public abstract record LoadResult
     {
-        /// <summary>Successful load: the draft is fully populated and ready for editing.</summary>
-        public sealed record Success(EditorAssemblyDraft Draft) : LoadResult;
+        /// <summary>Successful load: the draft is fully populated and ready for editing. <c>Warnings</c> lists attachments placed through the surface path instead of the named node (plan 081).</summary>
+        public sealed record Success(EditorAssemblyDraft Draft, IReadOnlyList<string> Warnings) : LoadResult
+        {
+            /// <summary>A load with no warnings.</summary>
+            public Success(EditorAssemblyDraft draft) : this(draft, Array.Empty<string>())
+            {
+            }
+        }
 
         /// <summary>Load failed: an ordered list of problems (missing parts, unresolved links).</summary>
         public sealed record Failure(IReadOnlyList<string> Problems) : LoadResult;
@@ -75,6 +81,7 @@ public static class EditorAssemblyDraftCraftLoader
         var entryIdByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
         var entryIdByPartIndex = new Dictionary<int, string>();
         var unresolvedProblems = new List<string>();
+        var warnings = new List<string>();
 
         // Pass 2: Place the root (first PART in file order).
         var rootPart = craft.Parts[0];
@@ -85,27 +92,86 @@ public static class EditorAssemblyDraftCraftLoader
         entryIdByPartValue[rootPart.PartValue] = rootEntryId;
         entryIdByPartIndex[0] = rootEntryId;
 
-        // Pass 3: Attach remaining parts in file order.
-        // Each part's parent is already visited (file-order guarantee), so we can resolve it.
+        // Pass 3: Attach the rest breadth-first over the parent map (plan 081). The parent of a
+        // part is the part whose `link` lists it, as CraftAssembly.Build reads it, so file order
+        // does not matter; a file with no `link` at all falls back to attN/srfN.
+        var indexByPartValue = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < craft.Parts.Count; i++)
+            indexByPartValue.TryAdd(craft.Parts[i].PartValue, i);
+
+        var parentIndexByChild = BuildParentMap(craft, indexByPartValue);
+        var childrenByParent = new Dictionary<int, List<int>>();
+        foreach (var kv in parentIndexByChild)
+        {
+            if (kv.Key == 0)
+                continue;
+            if (!childrenByParent.TryGetValue(kv.Value, out var list))
+                childrenByParent[kv.Value] = list = new List<int>();
+            list.Add(kv.Key);
+        }
+        foreach (var list in childrenByParent.Values)
+            list.Sort();
+
+        var order = new List<int>();
+        var queue = new Queue<int>();
+        queue.Enqueue(0);
+        var reached = new HashSet<int> { 0 };
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!childrenByParent.TryGetValue(current, out var kids))
+                continue;
+            foreach (var kid in kids)
+            {
+                if (!reached.Add(kid))
+                    continue;
+                order.Add(kid);
+                queue.Enqueue(kid);
+            }
+        }
+
+        // A file whose first part is not the top of its `link` tree (a root that is some part's child)
+        // leaves parts unreached. Reach them through any attach reference, in either direction, from a
+        // part already placed, and say so (plan 081).
+        if (reached.Count < craft.Parts.Count)
+        {
+            var neighbours = BuildNeighbours(craft, indexByPartValue, parentIndexByChild);
+            var frontier = new Queue<int>(reached.OrderBy(x => x));
+            while (frontier.Count > 0)
+            {
+                var current = frontier.Dequeue();
+                if (!neighbours.TryGetValue(current, out var adjacent))
+                    continue;
+                foreach (var next in adjacent.OrderBy(x => x))
+                {
+                    if (!reached.Add(next))
+                        continue;
+                    parentIndexByChild[next] = current;
+                    order.Add(next);
+                    frontier.Enqueue(next);
+                    warnings.Add($"Part '{craft.Parts[next].PartValue}': reached through '{craft.Parts[current].PartValue}' against the file's link direction.");
+                }
+            }
+        }
+
         for (var i = 1; i < craft.Parts.Count; i++)
+        {
+            if (!reached.Contains(i))
+                unresolvedProblems.Add($"Part '{craft.Parts[i].PartValue}': unresolved parent attachment.");
+        }
+
+        foreach (var i in order)
         {
             var part = craft.Parts[i];
             var partName = partNameByIndex[i];
             var partPose = ReadPose(part);
             var partMass = GetPartMass(catalogue, partName);
 
-            // Determine parent and parent node key via attN/srfN/attm.
-            var (parentEntryId, parentNodeKey) = ResolveParent(part, craft, entryIdByPartValue);
-            if (parentEntryId is null || parentNodeKey is null)
+            var parentPart = craft.Parts[parentIndexByChild[i]];
+            if (!entryIdByPartValue.TryGetValue(parentPart.PartValue, out var parentEntryId)
+                || !draft.TryGetEntry(parentEntryId, out var parentEntry))
             {
                 unresolvedProblems.Add($"Part '{part.PartValue}': unresolved parent attachment.");
-                continue;
-            }
-
-            // Look up parent entry and its part definition.
-            if (!draft.TryGetEntry(parentEntryId, out var parentEntry))
-            {
-                unresolvedProblems.Add($"Part '{part.PartValue}': parent entry '{parentEntryId}' not found in draft.");
                 continue;
             }
 
@@ -115,74 +181,70 @@ public static class EditorAssemblyDraftCraftLoader
                 continue;
             }
 
-            // Get parent's attach nodes and find the matching parent node by key.
-            var parentAttachNodes = AttachmentNode.ParseAll(parentDef);
-            AttachmentNode parentNodeValue = default;
-            var foundParentNode = false;
-            foreach (var n in parentAttachNodes)
-            {
-                if (string.Equals(n.Key, parentNodeKey, StringComparison.Ordinal))
-                {
-                    parentNodeValue = n;
-                    foundParentNode = true;
-                    break;
-                }
-            }
-
-            // Plan 057: a surface attachment needs no node_attach on the parent (a pod accepts
-            // radial parts on its collider). Synthesise the same placeholder surface node the
-            // editor mates against; the saved pose, not this node, places the part.
-            if (!foundParentNode && AttachmentNode.IsSurfaceKey(parentNodeKey))
-            {
-                parentNodeValue = new AttachmentNode(parentNodeKey, 0, 0, 0, 0, 1, 0, null);
-                foundParentNode = true;
-            }
-
-            if (!foundParentNode)
-            {
-                unresolvedProblems.Add($"Part '{part.PartValue}': parent node '{parentNodeKey}' not found on parent '{parentEntry.PartName}'.");
-                continue;
-            }
-
-            // Get child's attach nodes for node inference.
             if (!catalogue.TryGet(partName, out var childDef) || childDef is null)
             {
                 unresolvedProblems.Add($"Part '{part.PartValue}': part definition not found in catalogue.");
                 continue;
             }
 
+            var parentAttachNodes = AttachmentNode.ParseAll(parentDef);
             var childAttachNodes = AttachmentNode.ParseAll(childDef);
 
-            // For surface attachments, the child node is always node_attach — don't
-            // infer it from proximity, because node_stack_bottom might be closer to
-            // the parent's mate point and would incorrectly claim the stack node.
-            AttachmentNode childNode;
-            if (AttachmentNode.IsSurfaceKey(parentNodeKey))
+            // What the two files' attach links say about this parent/child pair.
+            var (parentLinkKey, childLinkKey, surface) = ReadPairLinks(part, parentPart);
+
+            AttachmentNode parentNode = default;
+            var haveParentNode = false;
+            string? fallbackReason = null;
+
+            if (!surface)
             {
-                var found = false;
-                childNode = default;
-                foreach (var n in childAttachNodes)
+                // Files written before 051 name the parent's node in the child's attN and carry no
+                // back-pointer on the parent; that value is the fallback.
+                var key = parentLinkKey ?? childLinkKey;
+                if (key is null)
                 {
-                    if (AttachmentNode.IsSurfaceKey(n.Key))
-                    {
-                        childNode = n;
-                        found = true;
-                        break;
-                    }
+                    fallbackReason = "no attach node named by the file";
                 }
-                if (!found)
+                else if (!TryFindNode(parentAttachNodes, key, out parentNode))
                 {
-                    unresolvedProblems.Add($"Part '{part.PartValue}': surface attachment requires node_attach on child part.");
-                    continue;
+                    fallbackReason = $"node '{key}' is not on parent '{parentEntry.PartName}'";
                 }
-            }
-            else if (!InferChildNode(parentEntry, parentNodeValue, partPose, childAttachNodes, out childNode))
-            {
-                unresolvedProblems.Add($"Part '{part.PartValue}': no suitable attach node found on child part.");
-                continue;
+                else if (draft.IsNodeOccupied(parentEntryId, parentNode.Key))
+                {
+                    fallbackReason = $"node '{key}' on parent '{parentEntry.PartName}' is already occupied";
+                }
+                else
+                {
+                    haveParentNode = true;
+                }
             }
 
-            var entryId = draft.AttachAt(parentEntryId, parentNodeValue, partName, childNode, partPose, partMass);
+            if (!haveParentNode)
+            {
+                // Surface attachment (or the no-throw fallback): no node_attach is needed on the
+                // parent; synthesise the same placeholder surface node the editor mates against.
+                // The saved pose, not this node, places the part.
+                parentNode = new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+                if (fallbackReason is not null)
+                    warnings.Add($"Part '{part.PartValue}': {fallbackReason}; attached as a surface mount.");
+            }
+
+            AttachmentNode childNode;
+            if (haveParentNode)
+            {
+                if (childLinkKey is null || !TryFindNode(childAttachNodes, childLinkKey, out childNode))
+                    InferChildNode(parentEntry, parentNode, partPose, childAttachNodes, out childNode);
+            }
+            else if (!TryFindNode(childAttachNodes, "node_attach", out childNode))
+            {
+                // Mounted on a surface but the child has no node_attach (an old-format part): keep
+                // the part rather than fail; the nearest node stands in.
+                warnings.Add($"Part '{part.PartValue}': part '{partName}' has no node_attach; nearest node used.");
+                InferChildNode(parentEntry, parentNode, partPose, childAttachNodes, out childNode);
+            }
+
+            var entryId = draft.AttachAt(parentEntryId, parentNode, partName, childNode, partPose, partMass);
             entryIdByPartValue[part.PartValue] = entryId;
             entryIdByPartIndex[i] = entryId;
         }
@@ -199,7 +261,7 @@ public static class EditorAssemblyDraftCraftLoader
         // Pass 6: Read per-part launch settings (plan 075) — deploy state, resource fills, thrust limit.
         ReadLaunchSettings(craft, draft, entryIdByPartIndex, catalogue);
 
-        return new LoadResult.Success(draft);
+        return new LoadResult.Success(draft, warnings);
     }
 
     private static Pose ReadPose(CraftPart part)
@@ -226,83 +288,155 @@ public static class EditorAssemblyDraftCraftLoader
         return null;
     }
 
-    private static (string? ParentEntryId, string? ParentNodeKey) ResolveParent(
-        CraftPart part,
-        CraftDocument craft,
-        Dictionary<string, string> entryIdByPartValue)
-    {
-        var srfN = part.GetFirst("srfN");
-        var attmRaw = part.GetFirst("attm");
-        var attm = int.TryParse(attmRaw, out var a) ? a : 0;
-
-        if (attm == 1 && srfN is not null)
-        {
-            // Surface attachment: srfN is always "srfAttach,<parentPartValue>"
-            return Lookup(ParseAttachmentPartValue(srfN), "node_attach", entryIdByPartValue);
-        }
-
-        // Node attachment. attN is "<own node>,<other part>" and a part lists one per occupied
-        // stack node: its parent's and its children's. The parent is the one already placed
-        // (file order puts parents first). The parent's node is read from the parent's own attN
-        // entry that points back at this part (the stock convention); a file written before 051
-        // named the parent's node in the child's attN and has no back-pointer, so that value is
-        // the fallback.
-        foreach (var raw in part.GetValues("attN"))
-        {
-            var (nodeName, otherValue) = ParseAttachmentPair(raw);
-            if (otherValue is null || !entryIdByPartValue.ContainsKey(otherValue))
-                continue;
-
-            var parentNodeName = FindBackPointerNode(craft, otherValue, part.PartValue) ?? nodeName;
-            return Lookup(otherValue, NormalizeStackKey(parentNodeName), entryIdByPartValue);
-        }
-
-        if (srfN is not null)
-            return Lookup(ParseAttachmentPartValue(srfN), "node_attach", entryIdByPartValue);
-
-        return (null, null);
-    }
-
-    private static (string? ParentEntryId, string? ParentNodeKey) Lookup(
-        string? parentPartValue,
-        string? parentNodeKey,
-        Dictionary<string, string> entryIdByPartValue)
-    {
-        if (parentPartValue is null || !entryIdByPartValue.TryGetValue(parentPartValue, out var entryId))
-            return (null, null);
-        return (entryId, parentNodeKey);
-    }
-
     /// <summary>
-    /// The node name in <paramref name="parentPartValue"/>'s <c>attN</c> list whose other part is
-    /// <paramref name="childPartValue"/>, or null when the parent has no such entry.
+    /// Child part index to parent part index. The parent is the part whose <c>link</c> lists the
+    /// child (exact ids, order-independent). A file with no <c>link</c> values at all falls back to
+    /// reading <c>attm</c>/<c>srfN</c>/<c>attN</c> against parts earlier in the file.
     /// </summary>
-    private static string? FindBackPointerNode(CraftDocument craft, string parentPartValue, string childPartValue)
+    private static Dictionary<int, int> BuildParentMap(CraftDocument craft, Dictionary<string, int> indexByPartValue)
     {
-        foreach (var candidate in craft.Parts)
+        var parentByChild = new Dictionary<int, int>();
+        var anyLink = false;
+        for (var i = 0; i < craft.Parts.Count; i++)
         {
-            if (!string.Equals(candidate.PartValue, parentPartValue, StringComparison.Ordinal))
-                continue;
-            foreach (var raw in candidate.GetValues("attN"))
+            foreach (var link in craft.Parts[i].Links)
             {
-                var (nodeName, otherValue) = ParseAttachmentPair(raw);
-                if (string.Equals(otherValue, childPartValue, StringComparison.Ordinal))
-                    return nodeName;
+                anyLink = true;
+                if (indexByPartValue.TryGetValue(CraftAssembly.OtherInstanceId(link.Trim()), out var child)
+                    && child != i && !parentByChild.ContainsKey(child))
+                    parentByChild[child] = i;
             }
-            return null;
         }
-        return null;
+
+        if (anyLink)
+            return parentByChild;
+
+        for (var i = 1; i < craft.Parts.Count; i++)
+        {
+            var part = craft.Parts[i];
+            var srfN = part.GetFirst("srfN");
+            var attm = int.TryParse(part.GetFirst("attm"), out var a) ? a : 0;
+            int parent;
+            if (attm == 1 && srfN is not null && TryEarlier(ParseAttachmentPartValue(srfN), i, indexByPartValue, out parent))
+            {
+                parentByChild[i] = parent;
+                continue;
+            }
+
+            var found = false;
+            foreach (var raw in part.GetValues("attN"))
+            {
+                var (_, other) = ParseAttachmentPair(raw);
+                if (TryEarlier(other, i, indexByPartValue, out parent))
+                {
+                    parentByChild[i] = parent;
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found && srfN is not null && TryEarlier(ParseAttachmentPartValue(srfN), i, indexByPartValue, out parent))
+                parentByChild[i] = parent;
+        }
+
+        return parentByChild;
+    }
+
+    private static Dictionary<int, HashSet<int>> BuildNeighbours(
+        CraftDocument craft, Dictionary<string, int> indexByPartValue, Dictionary<int, int> parentIndexByChild)
+    {
+        var map = new Dictionary<int, HashSet<int>>();
+        void Add(int a, int b)
+        {
+            if (a == b)
+                return;
+            if (!map.TryGetValue(a, out var sa))
+                map[a] = sa = new HashSet<int>();
+            sa.Add(b);
+            if (!map.TryGetValue(b, out var sb))
+                map[b] = sb = new HashSet<int>();
+            sb.Add(a);
+        }
+
+        foreach (var kv in parentIndexByChild)
+            Add(kv.Key, kv.Value);
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            var part = craft.Parts[i];
+            foreach (var raw in part.GetValues("attN").Concat(part.GetValues("srfN")))
+            {
+                var (_, other) = ParseAttachmentPair(raw);
+                if (other is not null && indexByPartValue.TryGetValue(CraftAssembly.OtherInstanceId(other), out var j))
+                    Add(i, j);
+            }
+        }
+
+        return map;
+    }
+
+    private static bool TryEarlier(string? rawOther, int index, Dictionary<string, int> indexByPartValue, out int parentIndex)
+    {
+        parentIndex = -1;
+        if (rawOther is null)
+            return false;
+        return indexByPartValue.TryGetValue(CraftAssembly.OtherInstanceId(rawOther), out parentIndex) && parentIndex < index;
     }
 
     /// <summary>
-    /// Stock files name stack nodes without the <c>node_stack_</c> prefix (<c>bottom</c>); part
-    /// definitions key them with it. Older Periapsis files already carry the prefix.
+    /// What the two parts' attach links say about this pair: the parent's node (its entry pointing at
+    /// the child), the child's node (its stack entry pointing at the parent), and whether the child
+    /// mounts on the parent's surface (<c>attm = 1</c>, or only an <c>srfN</c> to the parent).
     /// </summary>
-    private static string? NormalizeStackKey(string? nodeName)
+    private static (string? ParentNodeKey, string? ChildNodeKey, bool Surface) ReadPairLinks(CraftPart child, CraftPart parent)
     {
-        if (string.IsNullOrEmpty(nodeName) || AttachmentNode.IsAttachmentKey(nodeName))
-            return nodeName;
-        return "node_stack_" + nodeName;
+        string? parentKey = null;
+        var parentLinks = CraftAssembly.ReadAttachLinks(parent);
+        if (parentLinks is not null)
+        {
+            foreach (var l in parentLinks)
+            {
+                if (!l.IsSurface && string.Equals(l.OtherInstanceId, child.PartValue, StringComparison.Ordinal))
+                {
+                    parentKey = l.NodeKey;
+                    break;
+                }
+            }
+        }
+
+        string? childKey = null;
+        var hasSurfaceLink = false;
+        var childLinks = CraftAssembly.ReadAttachLinks(child);
+        if (childLinks is not null)
+        {
+            foreach (var l in childLinks)
+            {
+                if (!string.Equals(l.OtherInstanceId, parent.PartValue, StringComparison.Ordinal))
+                    continue;
+                if (l.IsSurface)
+                    hasSurfaceLink = true;
+                else if (childKey is null)
+                    childKey = l.NodeKey;
+            }
+        }
+
+        var attm = int.TryParse(child.GetFirst("attm"), out var a) ? a : 0;
+        var surface = (attm == 1 && hasSurfaceLink) || (childKey is null && parentKey is null && hasSurfaceLink);
+        return (parentKey, childKey, surface);
+    }
+
+    private static bool TryFindNode(IReadOnlyList<AttachmentNode> nodes, string key, out AttachmentNode node)
+    {
+        foreach (var n in nodes)
+        {
+            if (string.Equals(n.Key, key, StringComparison.Ordinal))
+            {
+                node = n;
+                return true;
+            }
+        }
+
+        node = default;
+        return false;
     }
 
     private static (string? NodeKey, string? PartValue) ParseAttachmentPair(string raw)
@@ -375,6 +509,10 @@ public static class EditorAssemblyDraftCraftLoader
         EditorAssemblyDraft draft,
         Dictionary<int, string> entryIdByPartIndex)
     {
+        var indexByPartValue = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < craft.Parts.Count; i++)
+            indexByPartValue.TryAdd(craft.Parts[i].PartValue, i);
+
         // Build fully-connected reference sets: each part lists every OTHER member
         // of its group (not itself).
         var symmetryMembers = new Dictionary<int, HashSet<int>>(craft.Parts.Count);
@@ -387,15 +525,9 @@ public static class EditorAssemblyDraftCraftLoader
             var symValues = part.GetValues("sym");
             foreach (var symPartValue in symValues)
             {
-                // Find the index of the part with this PartValue.
-                for (var j = 0; j < craft.Parts.Count; j++)
-                {
-                    if (string.Equals(craft.Parts[j].PartValue, symPartValue, StringComparison.Ordinal))
-                    {
-                        symmetryMembers[i].Add(j);
-                        break;
-                    }
-                }
+                // Find the part with this id (stock values may carry a geometry tail).
+                if (indexByPartValue.TryGetValue(CraftAssembly.OtherInstanceId(symPartValue.Trim()), out var j))
+                    symmetryMembers[i].Add(j);
             }
         }
 
