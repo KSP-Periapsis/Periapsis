@@ -1,6 +1,7 @@
 # hull-ground-contact.md — Hull ground contact (belly landings)
 
-**Status:** STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+**Status:** PARTLY DONE by plan 105 (2026-10-10): craft with any wheel or leg part have hull contact. Still open: craft
+with neither, and lifting plan 072c's loaded-gear refusal. Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-hull-ground-contact.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 

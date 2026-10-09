@@ -659,6 +659,12 @@ public sealed partial class DemoFreePlaySession
             var newVessel = World.Vessels[vesselIndex].Vessel;
             var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
             var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
+            // Plan 105: a landed craft stands still on the ground. The re-anchored record can carry a stale
+            // orbital velocity (a clamp release on a non-rotating body read 2,426 m/s), which the old landed hold
+            // overwrote at once, but the ground-contact path integrates from it, so a craft with any wheel or leg
+            // part left the pad as a satellite.
+            if (IsLanded && newPhys.Position.SqrMagnitude > 0)
+                newPhys = newPhys with { Velocity = Periapsis.Sim.Frames.BodyFixedFrame.SurfaceVelocity(newPhys.Position, body.RotationPeriod) };
             _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
                 .WithAttitude(fs.Attitude ?? _attitude);
         }

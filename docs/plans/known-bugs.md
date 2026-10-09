@@ -324,20 +324,6 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
   consumed and stays (GameObject trees included) in the static store for the session; there is no
   release hook if the hub is never entered. Minor memory, no functional effect.
 
-### Craft resting on its hull plus one wheel explodes on the pad (100–240 m/s impacts) — [verified 2026-10-06]
-
-The owner's `sandbox-23/Ships/VAB/test.craft` (pod, tank, four panels, `miniLandingLeg`, `landingLeg1-2`,
-`landingLeg1`, a side-mounted `SmallGearBay`) launched on the pad with its legs retracted. These are the new
-launch defaults: legs retracted, gear extended. It tips over (161°) and is destroyed by UT 1.6–2.8 s with
-reported part impact speeds of 79–242 m/s, from rest. The same craft with its legs saved deployed also tips
-(98°, the legs are mounted at odd angles) but survives. So the trigger is ground contact carried by the hull
-spheres plus a single wheel, and the impact speeds are solver output, not real motion. Repro: launch that craft
-on the pad and call `PeriapsisHarness.DescribeImpact()`. Not caused by the deploy-state change, which only
-exposed it.
-
-*Plan 099 (2026-10-09):* the facility probe placed collision spheres rotated by the body's rotation angle (fixed
-there). The repro craft is gone from the saves; re-test with a similar craft before investigating further.
-
 ### Landing-leg visual compression exceeds the strut's stroke — [verified, plan 074 live check]
 
 On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 m suspension, but the deploy

@@ -5490,6 +5490,8 @@ public sealed partial class DemoFreePlaySession
             _wheelStates = null;
             _contactElements = null;
             _contactStates = null;
+            _hullPoints = null;
+            _hullStates = null;
             return;
         }
 
@@ -5968,6 +5970,31 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Per-element contact state, carried between steps (friction anchors), parallel to <see cref="_contactElements"/>.</summary>
     private ContactElementState[]? _contactStates;
 
+    /// <summary>
+    /// Plan 105: the craft hull points (extreme box corners of every part that is not a wheel, leg or launch clamp),
+    /// vessel body frame relative to the CoM. Null when the craft has no wheel or leg part, or no part extents.
+    /// </summary>
+    private Vec3[]? _hullPoints;
+
+    /// <summary>Per-hull-point contact state (friction anchors), parallel to <see cref="_hullPoints"/>.</summary>
+    private ContactElementState[]? _hullStates;
+
+    /// <summary>The assembly the hull points were built from (reference and count), so they are rebuilt when parts change.</summary>
+    private IReadOnlyList<CraftAssemblyPart>? _hullBuiltFrom;
+    private int _hullBuiltCount = -1;
+
+    /// <summary>
+    /// Plan 105: a hull point hitting the ground faster than this (m/s) runs the plan 062 impact cascade. Below it
+    /// the hull rests, slides or settles without breaking anything.
+    /// </summary>
+    public const double HullImpactCheckSpeedMetresPerSecond = 1.0;
+
+    /// <summary>Number of hull points of the active vessel (plan 105); 0 without a hull.</summary>
+    public int HullPointCount => _hullPoints?.Length ?? 0;
+
+    /// <summary>Hull points carrying load at the end of the last contact step (plan 105).</summary>
+    public int HullPointsInContact => _contactSummary.HullContactCount;
+
     /// <summary>Summary of the last contact step.</summary>
     private ContactSummary _contactSummary;
 
@@ -5987,7 +6014,13 @@ public sealed partial class DemoFreePlaySession
     private bool _holdingOnRails;
 
     /// <summary>The active vessel has at least one wheel or leg element (plan 068 §E).</summary>
-    public bool IsGroundContactVessel => _contactElements is { Length: > 0 };
+    public bool IsGroundContactVessel => HasContactPath;
+
+    /// <summary>
+    /// The contact path applies (plan 105): the craft has a wheel or leg element, or it has a wheel or leg part
+    /// (deployed or not) and a hull that carries it alone.
+    /// </summary>
+    private bool HasContactPath => _contactElements is { } e && (e.Length > 0 || _hullPoints is { Length: > 0 });
 
     /// <summary>
     /// A ground-contact vessel with a loaded Motorized or steerable element. Only this
@@ -6069,6 +6102,7 @@ public sealed partial class DemoFreePlaySession
     private void ResetContactState()
     {
         _contactStates = _contactElements is { } e ? new ContactElementState[e.Length] : null;
+        _hullStates = _hullPoints is { } h ? new ContactElementState[h.Length] : null;
         _contactLoadedSeconds = 0;
         _contactUnloadedSeconds = 0;
         _contactSettled = null;
@@ -6095,10 +6129,28 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void RebuildContactElements(IReadOnlyList<CraftAssemblyPart> assemblyParts)
     {
-        if (_wheelParts is not { Count: > 0 } wheelParts || _wheelsByPartName is null)
+        // Plan 105: any wheel or leg part, deployed or not, puts the craft on the contact path; its hull carries it
+        // when no element is deployed.
+        if (_wheelsByPartName is null || !assemblyParts.Any(p => p.PartName is not null && _wheelsByPartName.ContainsKey(p.PartName)))
         {
             _contactElements = null;
             _contactStates = null;
+            _hullPoints = null;
+            _hullStates = null;
+            _hullBuiltFrom = null;
+            return;
+        }
+
+        RefreshHullPoints(assemblyParts);
+
+        if (_wheelParts is not { Count: > 0 } wheelParts)
+        {
+            if (_contactElements is not { Length: 0 })
+            {
+                _contactElements = Array.Empty<ContactElement>();
+                _contactStates = Array.Empty<ContactElementState>();
+            }
+            _contactAxisFallbacks = 0;
             return;
         }
 
@@ -6161,6 +6213,37 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 105: (re)build the hull points when the assembly changed. The hull is every part that is not a wheel,
+    /// leg or launch clamp (by name, deployed or not: a retracted leg is not part of the hull either), as the
+    /// extreme corners of the part boxes (<see cref="VesselCollisionShape.SupportPoints"/>), vessel body frame
+    /// relative to the CoM. Without part extents there is no box to build, so no hull.
+    /// </summary>
+    private void RefreshHullPoints(IReadOnlyList<CraftAssemblyPart> assemblyParts)
+    {
+        if (ReferenceEquals(_hullBuiltFrom, assemblyParts) && _hullBuiltCount == assemblyParts.Count && _hullStates is not null)
+            return;
+        _hullBuiltFrom = assemblyParts;
+        _hullBuiltCount = assemblyParts.Count;
+
+        Vec3[]? points = null;
+        if (_partExtentsByPartName is { Count: > 0 })
+        {
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            if (_launchClampPartNames is not null)
+                excluded.UnionWith(_launchClampPartNames);
+            foreach (var part in assemblyParts)
+                if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
+                    excluded.Add(part.PartName);
+            var list = VesselCollisionShape.SupportPoints(assemblyParts, _partExtentsByPartName, excluded);
+            if (list.Count > 0)
+                points = list.ToArray();
+        }
+
+        _hullPoints = points;
+        _hullStates = points is null ? null : new ContactElementState[points.Length];
+    }
+
+    /// <summary>
     /// The plan 068 ground path: re-run the step from its pre-step state through
     /// <see cref="GroundContactDynamics"/>, carrying every non-contact acceleration and torque the
     /// ordinary integrator produced. Returns false when this vessel is not handled here (no
@@ -6170,7 +6253,7 @@ public sealed partial class DemoFreePlaySession
     private bool TryApplyGroundContact(PhysicsState phys, BodyRecord body, double? previousUniversalTime, out bool landedOrCrashed)
     {
         landedOrCrashed = false;
-        if (_contactElements is not { Length: > 0 } elements || _contactStates is not { } states)
+        if (!HasContactPath || _contactElements is not { } elements || _contactStates is not { } states)
             return Decide(false, "no elements");
         var thetaNow = body.RotationAngleAt(phys.UniversalTime);
 
@@ -6219,6 +6302,9 @@ public sealed partial class DemoFreePlaySession
         var reach = 0.0;
         foreach (var e in elements)
             reach = System.Math.Max(reach, e.AnchorVesselFrame.Magnitude + e.TravelMetres + e.RadiusMetres);
+        if (_hullPoints is { } hullForReach)
+            foreach (var hp in hullForReach)
+                reach = System.Math.Max(reach, hp.Magnitude);
         if (!TryContactRadius(pre.Phys, body, out var surfaceUnder))
             return Decide(false, "no contact radius");
         if (preBodyFixed.Magnitude - surfaceUnder > reach + 1.0)
@@ -6265,7 +6351,8 @@ public sealed partial class DemoFreePlaySession
         var baseProbe = ContactProbe(body);
         var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe);
         var (next, summary) = GroundContactDynamics.Step(
-            state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes);
+            state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
+            _hullPoints, _hullStates);
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
@@ -6279,13 +6366,15 @@ public sealed partial class DemoFreePlaySession
         var resolved = phys with { Position = position, Velocity = velocity };
         WriteContactResult(resolved, new AttitudeState(attitude, next.AngularVelocity));
 
-        // Rigid parts touching (anything that is not a wheel or leg), or a hard bottom-out: the
-        // plan 062 cascade decides what breaks, measured with the velocity the craft arrived with.
+        // A hull point hitting the ground faster than HullImpactCheckSpeedMetresPerSecond (plan 105; this replaced
+        // the old check that the rigid parts were below the surface, which read the solver push-out as an impact),
+        // or a hard bottom-out: the plan 062 cascade decides what breaks, measured with the velocity the craft
+        // arrived with.
         if (TryContactRadius(resolved, body, out var surfaceNow))
         {
             var up = position.Normalized;
             var rigidClearance = RigidClearanceBelowCom(attitude, up);
-            var rigidTouch = rigidClearance is double rc && position.Magnitude < surfaceNow + rc;
+            var rigidTouch = summary.PeakHullClosingSpeed > HullImpactCheckSpeedMetresPerSecond;
             var hardBottom = summary.AnyBottomedOut && summary.PeakBottomOutClosingSpeed > BottomOutImpactToleranceMetresPerSecond;
             if ((rigidTouch || hardBottom) && HasPartDataForImpact())
             {
@@ -6303,7 +6392,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Touchdown and lift-off with a dwell on both transitions (plan 068 §E).
-        if (summary.LoadedContactCount > 0)
+        if (summary.LoadedContactCount + summary.HullContactCount > 0)
         {
             _contactLoadedSeconds += dt;
             _contactUnloadedSeconds = 0;

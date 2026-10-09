@@ -144,10 +144,15 @@ public readonly record struct ContactElementState(
 /// <param name="LoadedContactCount">Elements carrying load at the end of the step.</param>
 /// <param name="AnyBottomedOut">An element reached full travel during any substep.</param>
 /// <param name="PeakBottomOutClosingSpeed">Largest closing speed (m/s) at which an element hit the stop.</param>
+/// <param name="HullContactCount">Hull points carrying load at the end of the step (plan 105).</param>
+/// <param name="PeakHullClosingSpeed">Largest closing speed (m/s) of any penetrating hull point in any substep
+/// (plan 105); the session's trigger for the impact check.</param>
 public readonly record struct ContactSummary(
     int LoadedContactCount,
     bool AnyBottomedOut,
-    double PeakBottomOutClosingSpeed);
+    double PeakBottomOutClosingSpeed,
+    int HullContactCount = 0,
+    double PeakHullClosingSpeed = 0);
 
 /// <summary>
 /// Rigid-body state for the contact solver. Position, velocity and the probe share one
@@ -226,6 +231,21 @@ public static class GroundContactDynamics
     /// </summary>
     public const double MaxOmegaDt = 1.0;
 
+    /// <summary>Plan 105: a hull point's downward cast starts this far (m) above the point, so a point already
+    /// below the ground still finds it.</summary>
+    public const double HullCastLiftMetres = 0.5;
+
+    /// <summary>Plan 105: slack (m) on whether a hull point can reach the ground this step; also the extra
+    /// reach of its cast.</summary>
+    public const double HullReachMarginMetres = 0.5;
+
+    /// <summary>Plan 105: hull contact stiffness as a fraction of the stability limit for its mass share.
+    /// Below 1 so several hull points and the lever arms of a rotating craft stay inside the limit.</summary>
+    public const double HullStiffnessFraction = 0.25;
+
+    /// <summary>[H] Plan 105: hull-on-ground friction coefficient (planted path, as a leg).</summary>
+    public const double HullFrictionCoefficient = 0.5;
+
     /// <summary>Advance by <paramref name="deltaTime"/>, in equal substeps no longer than <see cref="SubstepSeconds"/>.</summary>
     /// <param name="gravityGroundFrame">Every non-contact acceleration (gravity, thrust, aero), ground frame.</param>
     /// <param name="elementStates">Per-element state, read (anchors) and replaced. Same length as <paramref name="elements"/>.</param>
@@ -233,6 +253,11 @@ public static class GroundContactDynamics
     /// <param name="elementProbes">Optional per-element probe that replaces <paramref name="probe"/> for that
     /// element (plan 069: the site collider under it, composed with the shared probe by the caller). Null
     /// entries use the shared probe.</param>
+    /// <param name="hullPointsVesselFrame">Plan 105: the craft's hull points, vessel frame, relative to the CoM
+    /// (<see cref="VesselCollisionShape.SupportPoints"/>). Each is a push-only contact against the shared probe's
+    /// ground; null or empty for none.</param>
+    /// <param name="hullStates">Per-hull-point state (friction anchor), read and replaced. Same length as
+    /// <paramref name="hullPointsVesselFrame"/>; required when that is non-empty.</param>
     public static (GroundContactState State, ContactSummary Summary) Step(
         GroundContactState state,
         double massKg,
@@ -244,7 +269,9 @@ public static class GroundContactDynamics
         DriveCommand command,
         double deltaTime,
         Vec3 externalTorqueVesselFrame = default,
-        IReadOnlyList<IGroundProbe?>? elementProbes = null)
+        IReadOnlyList<IGroundProbe?>? elementProbes = null,
+        IReadOnlyList<Vec3>? hullPointsVesselFrame = null,
+        ContactElementState[]? hullStates = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -255,8 +282,11 @@ public static class GroundContactDynamics
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia));
         if (elementStates.Length != elements.Count)
             throw new ArgumentException("One state per element.", nameof(elementStates));
+        var hullCount = hullPointsVesselFrame?.Count ?? 0;
+        if (hullCount > 0 && (hullStates is null || hullStates.Length != hullCount))
+            throw new ArgumentException("One state per hull point.", nameof(hullStates));
         if (deltaTime <= 0)
-            return (state, Summarise(elementStates, false, 0));
+            return (state, Summarise(elementStates, false, 0, hullStates, hullCount, 0));
 
         var substeps = (int)System.Math.Ceiling(deltaTime / SubstepSeconds - 1e-9);
         var dt = deltaTime / substeps;
@@ -287,6 +317,11 @@ public static class GroundContactDynamics
             var elementProbe = elementProbes is { } ep && i < ep.Count && ep[i] is { } own ? own : probe;
             planes[i] = elementProbe.TryCast(anchor, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
         }
+
+        // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
+        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, probe, deltaTime) : null;
+        var hullPenetration = hullCount > 0 ? new double[hullCount] : null;
+        var peakHullClosing = 0.0;
 
         for (var s = 0; s < substeps; s++)
         {
@@ -349,6 +384,11 @@ public static class GroundContactDynamics
                     true, compression, e.TravelMetres, normalForce, vTangent.Magnitude, n, bottomed, hasAnchor, anchorPoint);
             }
 
+            if (hullPlanes is not null)
+                peakHullClosing = System.Math.Max(peakHullClosing, HullContacts(
+                    state, massKg, momentOfInertia, dt, hullPointsVesselFrame!, hullStates!, hullPlanes, hullPenetration!,
+                    omegaGround, ref force, ref torqueGround));
+
             var velocity = state.Velocity + force / massKg * dt;
             var position = state.Position + velocity * dt;
             var torqueVessel = state.Attitude.Inverse.Rotate(torqueGround) + externalTorqueVesselFrame;
@@ -357,7 +397,183 @@ public static class GroundContactDynamics
             state = new GroundContactState(position, velocity, attitude.Orientation, attitude.AngularVelocity);
         }
 
-        return (state, Summarise(elementStates, anyBottom, peakClosing));
+        return (state, Summarise(elementStates, anyBottom, peakClosing, hullStates, hullCount, peakHullClosing));
+    }
+
+    /// <summary>A hull point's cached ground plane: a point on it and its unit normal, ground frame.</summary>
+    private readonly record struct HullPlane(bool Valid, Vec3 Point, Vec3 Normal);
+
+    /// <summary>
+    /// Plan 105: cast one plane per hull point that could reach the ground this outer step. All vectors are in
+    /// the ground frame; <c>down</c> is radial (the ground frame is body-fixed and body-centred). A single cast
+    /// from the CoM along down gives a local plane that gates the points (a point whose height above it exceeds
+    /// what it can travel this step plus <see cref="HullReachMarginMetres"/> is skipped); each remaining point
+    /// casts from <see cref="HullCastLiftMetres"/> above itself along down. [P] The gating plane is the ground
+    /// under the CoM extended over the craft.
+    /// </summary>
+    private static HullPlane[] CastHullPlanes(
+        in GroundContactState state, IReadOnlyList<Vec3> hullPoints, IGroundProbe probe, double deltaTime)
+    {
+        var planes = new HullPlane[hullPoints.Count];
+        var down = state.Position.SqrMagnitude > 1e-12 ? -state.Position.Normalized : -Vec3.UnitY;
+        var up = -down;
+        var omega = state.Attitude.Rotate(state.AngularVelocity);
+
+        var radius = 0.0;
+        foreach (var hp in hullPoints)
+            radius = System.Math.Max(radius, hp.Magnitude);
+        var travel = (state.Velocity.Magnitude + omega.Magnitude * radius) * deltaTime;
+        // Twice the hull radius: on a slope the surface can be nearer along its normal than along down.
+        // The CoM itself may start underground (a spawn or teleport): when the plain cast finds nothing, one more
+        // is made from HullDeepProbeLiftMetres above it.
+        if (!CastFromAbove(probe, state.Position, up, down, 0.0, 2.0 * (radius + travel) + HullReachMarginMetres,
+                HullDeepProbeLiftMetres, out var centreHit))
+            return planes;
+
+        for (var i = 0; i < hullPoints.Count; i++)
+        {
+            var r = state.Attitude.Rotate(hullPoints[i]);
+            var point = state.Position + r;
+            var travelled = (state.Velocity + Vec3.Cross(omega, r)).Magnitude * deltaTime;
+            var height = Vec3.Dot(point - centreHit.Point, centreHit.Normal);
+            if (height > travelled + HullReachMarginMetres)
+                continue;
+
+            // Cast from at least the point's own depth below the gating plane plus the lift, so a point that
+            // starts underground still finds the surface above it instead of a bogus plane at its own origin.
+            var lift = System.Math.Max(HullCastLiftMetres, HullCastLiftMetres - height);
+            if (CastFromAbove(probe, point, up, down, lift, travelled + HullReachMarginMetres, 0.0, out var hit))
+                planes[i] = new HullPlane(true, hit.Point, hit.Normal);
+        }
+        return planes;
+    }
+
+    /// <summary>Most times the cast origin's lift is doubled while the origin is still underground.</summary>
+    private const int MaxHullLiftDoublings = 8;
+
+    /// <summary>Plan 105: lift (m) of the one retry cast made when the CoM's own cast finds nothing.</summary>
+    public const double HullDeepProbeLiftMetres = 8.0;
+
+    /// <summary>
+    /// Cast along <paramref name="down"/> from <paramref name="lift"/> above <paramref name="point"/> (ground
+    /// frame, <paramref name="up"/> = -down), reaching <paramref name="below"/> past the point. A probe reports an
+    /// origin that is already underground as a hit at distance 0 on the origin itself, which is no plane; when
+    /// that happens the lift is doubled (a point that started 2 m under the ground needs a 4 m lift from the
+    /// 0.5 m start: 0.5, 1, 2, 4) until the origin clears the surface or <see cref="MaxHullLiftDoublings"/> is
+    /// spent. A spawn or teleport below the ground therefore still finds the real surface above it. A zero
+    /// <paramref name="lift"/> starts at <see cref="HullCastLiftMetres"/> once the origin is found underground.
+    /// A probe also finds nothing when the origin is underground by more than its reach, so with
+    /// <paramref name="retryLift"/> above 0 a failed first cast is repeated once from that lift.
+    /// </summary>
+    private static bool CastFromAbove(
+        IGroundProbe probe, Vec3 point, Vec3 up, Vec3 down, double lift, double below, double retryLift, out GroundHit hit)
+    {
+        hit = default;
+        var current = lift;
+        var retried = retryLift <= 0;
+        for (var attempt = 0; attempt <= MaxHullLiftDoublings; attempt++)
+        {
+            if (!probe.TryCast(point + up * current, down, current + below, out hit))
+            {
+                if (retried)
+                    return false;
+                retried = true;
+                current = retryLift;
+                continue;
+            }
+            if (hit.Distance > 1e-9)
+                return true;
+            current = current > 0 ? current * 2.0 : HullCastLiftMetres;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 105: one substep of hull contact. Adds the contact forces to <paramref name="force"/> (ground frame)
+    /// and their moments about the CoM to <paramref name="torqueGround"/> (ground frame), replaces
+    /// <paramref name="hullStates"/>, and returns the largest closing speed (m/s) among the penetrating points.
+    /// Penetration is the depth below the cached plane measured along its normal. A point's force is push-only:
+    /// a spring on the penetration plus critical damping, both capped by the stability limits for the mass share
+    /// (the craft's mass over the number of points currently penetrating), and by
+    /// <see cref="MaxDepenetrationSpeed"/>; friction is the planted (leg) rule at
+    /// <see cref="HullFrictionCoefficient"/>.
+    /// </summary>
+    private static double HullContacts(
+        in GroundContactState state, double massKg, double momentOfInertia, double dt, IReadOnlyList<Vec3> hullPoints,
+        ContactElementState[] hullStates, HullPlane[] planes, double[] penetration, Vec3 omegaGround,
+        ref Vec3 force, ref Vec3 torqueGround)
+    {
+        var penetrating = 0;
+        for (var i = 0; i < planes.Length; i++)
+        {
+            penetration[i] = 0;
+            if (!planes[i].Valid)
+                continue;
+            var point = state.Position + state.Attitude.Rotate(hullPoints[i]);
+            var pen = -Vec3.Dot(point - planes[i].Point, planes[i].Normal);
+            if (pen > 0)
+            {
+                penetration[i] = pen;
+                penetrating++;
+            }
+        }
+
+        var share = massKg / System.Math.Max(1, penetrating);
+        var peakClosing = 0.0;
+        for (var i = 0; i < planes.Length; i++)
+        {
+            var previous = hullStates[i];
+            var pen = penetration[i];
+            if (pen <= 0)
+            {
+                hullStates[i] = new ContactElementState(false, 0, 0, 0, 0, Vec3.Zero, false, false, Vec3.Zero);
+                continue;
+            }
+
+            var n = planes[i].Normal;
+            var r = state.Attitude.Rotate(hullPoints[i]);
+            var point = state.Position + r;
+            var vPoint = state.Velocity + Vec3.Cross(omegaGround, r);
+            var closing = -Vec3.Dot(vPoint, n);
+            if (closing > 0)
+                peakClosing = System.Math.Max(peakClosing, closing);
+
+            // Effective mass at the point: the mass share in series with the rotational inertia seen through the
+            // lever arm (|r|^2 / I bounds |r x d|^2 / I for any direction d). A contact at the end of a long
+            // lever on a craft with a small moment of inertia is lighter than its mass share, and the
+            // explicit damper and spring limits must be taken against that.
+            var eff = 1.0 / (1.0 / share + r.SqrMagnitude / momentOfInertia);
+            var k = MaxStiffness(eff, dt) * HullStiffnessFraction;
+            var c = System.Math.Min(2.0 * System.Math.Sqrt(k * eff), MaxDamping(eff, dt));
+            var normalForce = k * pen + c * closing;
+            // Never push out faster than MaxDepenetrationSpeed beyond cancelling the closing speed.
+            var cap = eff * (closing + MaxDepenetrationSpeed) / dt;
+            normalForce = System.Math.Clamp(normalForce, 0.0, System.Math.Max(0.0, cap));
+
+            // Friction at the ground point under the hull point (projection along the normal).
+            var ground = point + n * pen;
+            var vTangent = vPoint - n * Vec3.Dot(vPoint, n);
+            var hasAnchor = false;
+            var anchorPoint = Vec3.Zero;
+            var friction = Vec3.Zero;
+            if (normalForce > 0)
+            {
+                var limit = HullFrictionCoefficient * normalForce;
+                var kStick = System.Math.Min(normalForce / StickLengthMetres, MaxStiffness(eff, dt));
+                var cStick = System.Math.Min(2.0 * System.Math.Sqrt(kStick * eff), MaxDamping(eff, dt));
+                var anchor = previous.HasAnchor ? previous.AnchorGroundFrame : ground;
+                var offset = ground - anchor;
+                offset -= n * Vec3.Dot(offset, n);
+                (friction, hasAnchor, anchorPoint) = Saturate(
+                    -offset * kStick - vTangent * cStick, limit, ground, anchor, kStick);
+            }
+
+            var total = n * normalForce + friction;
+            force += total;
+            torqueGround += Vec3.Cross(r, total);
+            hullStates[i] = new ContactElementState(true, pen, 0, normalForce, vTangent.Magnitude, n, false, hasAnchor, anchorPoint);
+        }
+        return peakClosing;
     }
 
     /// <summary>Stiffness at which a mass share oscillates at <see cref="MaxOmegaDt"/> per substep.</summary>
@@ -494,13 +710,19 @@ public static class GroundContactDynamics
         return (forward, Vec3.Cross(n, forward).Normalized);
     }
 
-    private static ContactSummary Summarise(ContactElementState[] states, bool anyBottom, double peakClosing)
+    private static ContactSummary Summarise(
+        ContactElementState[] states, bool anyBottom, double peakClosing,
+        ContactElementState[]? hullStates = null, int hullCount = 0, double peakHullClosing = 0)
     {
         var loaded = 0;
         foreach (var s in states)
             if (s.InContact && s.LoadNewtons > 0)
                 loaded++;
-        return new ContactSummary(loaded, anyBottom, peakClosing);
+        var hullLoaded = 0;
+        for (var i = 0; i < hullCount; i++)
+            if (hullStates![i].InContact && hullStates[i].LoadNewtons > 0)
+                hullLoaded++;
+        return new ContactSummary(loaded, anyBottom, peakClosing, hullLoaded, peakHullClosing);
     }
 }
 

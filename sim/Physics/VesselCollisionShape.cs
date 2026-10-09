@@ -239,4 +239,98 @@ public static class VesselCollisionShape
         }
         return anyCube ? clearance : null;
     }
+
+    /// <summary>Spacing (m) under which two support points count as one.</summary>
+    public const double SupportPointMergeMetres = 0.001;
+
+    /// <summary>
+    /// The craft's extreme box corners (plan 105): the hull the ground contact rests on. Every counted part's box
+    /// is built by the plan 095 rule (<see cref="BoxClearanceBelowCentre"/>): the <c>DragCube</c> box centred at the
+    /// part position plus the cube centre turned by the part's rotation, sides along the part's own axes. Its 8
+    /// corners are the box centre plus <c>rot * (+-ex/2, +-ey/2, +-ez/2)</c>. For each of the 26 directions with
+    /// components in {-1, 0, 1} (faces, edges, corners; not all zero), the corner of all parts with the largest dot
+    /// product is kept, so the result has at most 26 points, de-duplicated within
+    /// <see cref="SupportPointMergeMetres"/>.
+    /// </summary>
+    /// <param name="parts">The craft's parts, assembly frame. The centre of mass is taken over all of them.</param>
+    /// <param name="partExtentsByPartName"><c>DragCube</c> per part name.</param>
+    /// <param name="excludedPartNames">Parts that do not count (wheels, legs, launch clamps). They still count
+    /// towards the centre of mass.</param>
+    /// <returns>Points in the <b>vessel body frame</b>, relative to the centre of mass (assembly offsets go through
+    /// <see cref="CraftAssembly.AssemblyToBodyPosition"/>, as everywhere else in this class). The directions are
+    /// taken in that same body frame. Empty when no counted part has a cube and no counted part exists.</returns>
+    public static IReadOnlyList<Vec3> SupportPoints(
+        IReadOnlyList<CraftAssemblyPart>? parts,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
+        ISet<string>? excludedPartNames = null)
+    {
+        if (parts is null || parts.Count == 0)
+            return Array.Empty<Vec3>();
+
+        var com = CraftAssembly.ComputeCom(parts);
+
+        // Body-frame corners of every counted part. A part with no cube counts as a point at its origin,
+        // as in BoxClearanceBelowCentre.
+        var corners = new List<Vec3>();
+        foreach (var p in parts)
+        {
+            if (excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName))
+                continue;
+
+            if (p.PartName is { } name && partExtentsByPartName is not null
+                && partExtentsByPartName.TryGetValue(name, out var cube))
+            {
+                var rot = p.LocalPose.Rotation;
+                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+                var half = new Vec3(cube.Extent.X * 0.5, cube.Extent.Y * 0.5, cube.Extent.Z * 0.5);
+                for (var sx = -1; sx <= 1; sx += 2)
+                    for (var sy = -1; sy <= 1; sy += 2)
+                        for (var sz = -1; sz <= 1; sz += 2)
+                        {
+                            var local = centreLocal + new Vec3(sx * half.X, sy * half.Y, sz * half.Z);
+                            corners.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position + rot.Rotate(local) - com));
+                        }
+            }
+            else
+            {
+                corners.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position - com));
+            }
+        }
+
+        var result = new List<Vec3>();
+        if (corners.Count == 0)
+            return result;
+
+        for (var dx = -1; dx <= 1; dx++)
+            for (var dy = -1; dy <= 1; dy++)
+                for (var dz = -1; dz <= 1; dz++)
+                {
+                    if (dx == 0 && dy == 0 && dz == 0)
+                        continue;
+                    // Normalising does not change which corner wins, so the raw cube direction is used.
+                    var dir = new Vec3(dx, dy, dz);
+                    var best = corners[0];
+                    var bestDot = Vec3.Dot(best, dir);
+                    for (var i = 1; i < corners.Count; i++)
+                    {
+                        var d = Vec3.Dot(corners[i], dir);
+                        if (d > bestDot)
+                        {
+                            bestDot = d;
+                            best = corners[i];
+                        }
+                    }
+
+                    var duplicate = false;
+                    foreach (var existing in result)
+                        if ((existing - best).Magnitude < SupportPointMergeMetres)
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    if (!duplicate)
+                        result.Add(best);
+                }
+        return result;
+    }
 }

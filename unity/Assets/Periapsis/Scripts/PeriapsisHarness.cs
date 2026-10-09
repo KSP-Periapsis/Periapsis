@@ -648,6 +648,8 @@ namespace Periapsis.UnityIntegration
                           $"axis-fallbacks={session.ContactAxisFallbackCount}");
             sb.AppendLine($"CoM {g.HeightAboveContact:F3} m above contact radius; tilt {g.TiltDeg:F2} deg " +
                           $"(roll {g.RollDeg:F2}, pitch {g.PitchDeg:F2}); heading {g.HeadingDeg:F1}; ground speed {g.GroundSpeed:F3} m/s");
+            sb.AppendLine($"hull points {session.HullPointCount}, in contact {session.HullPointsInContact}, " +
+                          $"peak hull closing speed (last step) {summary.PeakHullClosingSpeed:F2} m/s");
 
             var totalLoad = 0.0;
             foreach (var c in contacts)
@@ -6146,7 +6148,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static string EditorBuildTestCraft(
             string pod = "mk1pod_v2", string tank = "fuelTank", string engine = "liquidEngine",
-            string leg = "landingLeg1", string panel = "solarPanels4")
+            string leg = "landingLeg1", string panel = "solarPanels4", string sideGear = null)
         {
             var controller = Object.FindObjectOfType<VesselEditorController>();
             if (controller == null) return "no VesselEditorController";
@@ -6193,6 +6195,9 @@ namespace Periapsis.UnityIntegration
             var panA = Radial(panel, 90, 0.65, 0.4);
             var panB = Radial(panel, 270, 0.65, 0.4);
             draft.FormGroup(new[] { panA, panB });
+            // Plan 105: one gear on one side only (the hull-plus-one-wheel case); no symmetry group.
+            if (!string.IsNullOrEmpty(sideGear) && cat.TryGet(sideGear, out _))
+                Radial(sideGear, 45, 0.65, -0.3);
 
             controller.ReplaceDraft(draft);
             return EditorDescribeDraftSettings();

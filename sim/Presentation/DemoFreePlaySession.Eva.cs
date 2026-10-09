@@ -139,6 +139,9 @@ public sealed partial class DemoFreePlaySession
     {
         ResetContactState();
         _contactElements = null;
+        _hullPoints = null;
+        _hullStates = null;
+        _hullBuiltFrom = null;
         _dragOcclusionParts = null;
         _dragOcclusion = null;
         _thermalReadouts = Array.Empty<PartThermalReadout>();
