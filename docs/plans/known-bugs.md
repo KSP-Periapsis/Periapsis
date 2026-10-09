@@ -91,6 +91,12 @@ succession (49 → 42 → 30 tanks). Afterwards the primary vessel had no EC poo
 which looks like a booster, not the command pod. A single press decoupled cleanly and kept the pod as primary.
 Seen twice through `PressStage`; not reproduced deliberately.
 
+*Plan 083 (2026-10-09):* measured on stock `Kerbal X`. Presses are not lost or merged: two presses one frame apart
+fired stage 7 and then stage 6, the pod stayed on vessel 0, and its EC stayed. Before 083 the stage press deleted every
+tank whose `istg` was above the new counter, attached or not. That is the only mechanism found that empties tanks on a
+vessel that keeps their part, and 083 removed it. The 49 → 42 → 30 counts do not match Kerbal X's stage groups, so the
+report itself is still unexplained. Close this entry if it does not recur.
+
 ### "Orbit pair" spawns one craft and sets no target — [verified 2026-10-07, found reviewing plan 077]
 
 `DemoFreePlayHost.SpawnOrbitalDockingPair` is documented as "two copies of dock.craft … second already
@@ -631,6 +637,13 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Staging deleted the fuel of dropped pieces and of mis-staged attached tanks — [fixed 2026-10-09, plan 083]
+
+`Staging.ActivateStage` jettisoned tanks by stage number before the decoupler split ran. Every dropped booster
+arrived with `tanks=0`, and fuel vanished from the game. The stage press now drops only unowned tanks by number;
+owned tanks leave with their part. Live on `Kerbal X`: LF/Ox summed over all vessels is unchanged across four
+presses, and each booster carries its 6 tanks.
 
 ### The stock ion probe did not spawn; ion engines had no EC path — [fixed 2026-10-09, plan 082]
 

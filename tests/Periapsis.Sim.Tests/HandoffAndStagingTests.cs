@@ -155,6 +155,51 @@ public class HandoffAndStagingTests
     }
 
     [Fact]
+    public void ActivateStage_owner_aware_keeps_owned_tanks_and_drops_unowned_ones()
+    {
+        var def = new ResourceDefinition("LiquidFuel", 0.005);
+        var inv = new ResourceInventory(
+            dryMassKg: 5.5,
+            tanks: new[]
+            {
+                ResourceTank.Create(def, 30, 30, stage: 1, ownerPartInstanceId: "tank_2"),
+                ResourceTank.Create(def, 40, 40, stage: 1),
+                ResourceTank.Create(def, 50, 50, stage: 0, ownerPartInstanceId: "tank_3"),
+            },
+            currentStage: 1);
+
+        var after = Staging.ActivateStage(inv, droppedDryMass: 0, onlyUnownedTanks: true);
+
+        Assert.Equal(0, after.CurrentStage);
+        Assert.Equal(2, after.Tanks.Count);
+        Assert.Contains(after.Tanks, t => t.OwnerPartInstanceId == "tank_2" && System.Math.Abs(t.Amount - 30) < 1e-9);
+        Assert.Contains(after.Tanks, t => t.OwnerPartInstanceId == "tank_3" && System.Math.Abs(t.Amount - 50) < 1e-9);
+        Assert.DoesNotContain(after.Tanks, t => t.OwnerPartInstanceId is null);
+    }
+
+    [Fact]
+    public void ActivateStage_default_form_still_drops_owned_tanks_above_the_new_stage()
+    {
+        var def = new ResourceDefinition("LiquidFuel", 0.005);
+        var inv = new ResourceInventory(
+            dryMassKg: 5.5,
+            tanks: new[] { ResourceTank.Create(def, 30, 30, stage: 1, ownerPartInstanceId: "tank_2") },
+            currentStage: 1);
+
+        var after = Staging.ActivateStage(inv);
+
+        Assert.Empty(after.Tanks);
+    }
+
+    [Fact]
+    public void ActivateStage_owner_aware_at_zero_is_noop()
+    {
+        var inv = new ResourceInventory(10, Array.Empty<ResourceTank>(), currentStage: 0);
+        var after = Staging.ActivateStage(inv, droppedDryMass: 0, onlyUnownedTanks: true);
+        Assert.Same(inv, after);
+    }
+
+    [Fact]
     public void ActivateStage_at_zero_is_noop()
     {
         var inv = new ResourceInventory(10, Array.Empty<ResourceTank>(), currentStage: 0);

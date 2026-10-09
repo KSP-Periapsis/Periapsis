@@ -2422,6 +2422,124 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 083: the primary's stage layout — every part with its stage (istg), parent and the tanks it owns
+        /// (resource, tank stage, amount) — plus tanks with no owner, and the inventory's current stage.
+        /// </summary>
+        public static string DescribeStageLayout(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var world = host.Session.World;
+            if (vesselIndex < 0 || vesselIndex >= world.Vessels.Count) return "no vessel " + vesselIndex;
+            var wv = world.Vessels[vesselIndex];
+            var sb = new StringBuilder();
+            var inv = wv.Inventory;
+            sb.AppendLine("vessel " + vesselIndex + " '" + wv.Vessel.Name + "' currentStage=" + (inv != null ? inv.CurrentStage.ToString() : "-")
+                + " tanks=" + (inv != null ? inv.Tanks.Count : 0) + " parts=" + (wv.AssemblyParts?.Count ?? 0));
+            var byOwner = new Dictionary<string, List<string>>(System.StringComparer.Ordinal);
+            var unowned = new List<string>();
+            if (inv != null)
+            {
+                foreach (var t in inv.Tanks)
+                {
+                    var label = t.Definition.Name + "@" + t.Stage + " " + t.Amount.ToString("F0") + "/" + t.MaxAmount.ToString("F0");
+                    if (t.OwnerPartInstanceId == null) { unowned.Add(label); continue; }
+                    if (!byOwner.TryGetValue(t.OwnerPartInstanceId, out var list)) byOwner[t.OwnerPartInstanceId] = list = new List<string>();
+                    list.Add(label);
+                }
+            }
+            if (wv.AssemblyParts != null)
+            {
+                foreach (var p in wv.AssemblyParts)
+                {
+                    byOwner.TryGetValue(p.PartInstanceId, out var tanks);
+                    sb.AppendLine("  " + p.PartInstanceId + " " + p.PartName + " stage=" + (p.Stage.HasValue ? p.Stage.Value.ToString() : "-")
+                        + " parent=" + (p.ParentInstanceId ?? "(root)") + (tanks != null ? " tanks[" + string.Join(", ", tanks) + "]" : ""));
+                    byOwner.Remove(p.PartInstanceId);
+                }
+            }
+            foreach (var kv in byOwner) sb.AppendLine("  tanks of absent part " + kv.Key + ": " + string.Join(", ", kv.Value));
+            if (unowned.Count > 0) sb.AppendLine("  unowned tanks: " + string.Join(", ", unowned));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 083: press stage <paramref name="presses"/> times on the already launched craft at zero throttle,
+        /// stepping the sim <paramref name="stepsBetween"/> times after each press, and report the conservation
+        /// line after each one: the stage counter, the vessel count, per vessel its parts, tanks and kind, the
+        /// LiquidFuel and Oxidizer summed over every vessel, and whether vessel 0 still holds the part that was
+        /// its root when the report started (the command part on a stock craft). Launch first with
+        /// <see cref="LaunchStock"/> and wait for the session; this method does not launch. The summed
+        /// propellant must not change at a press, since staging may move fuel to a dropped piece but never delete it.
+        /// </summary>
+        public static string StageSequenceReport(int presses, int stepsBetween = 10)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+            var world = session.World;
+
+            HoldThrottle(0);
+            SetControls(0, 0);
+
+            string rootId = null;
+            if (world.Vessels.Count > 0 && world.Vessels[0].AssemblyParts != null)
+            {
+                foreach (var p in world.Vessels[0].AssemblyParts)
+                {
+                    if (p.ParentInstanceId == null) { rootId = p.PartInstanceId; break; }
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine("root of vessel 0 at start: " + (rootId ?? "(none)"));
+            sb.AppendLine(StageSequenceLine("start", session, rootId));
+            for (var i = 1; i <= presses; i++)
+            {
+                RequestStage();
+                StepSim(stepsBetween, 0.02);
+                sb.AppendLine(StageSequenceLine("press " + i, session, rootId));
+            }
+            return sb.ToString();
+        }
+
+        private static string StageSequenceLine(string label, Sim.Presentation.DemoFreePlaySession session, string rootId)
+        {
+            var world = session.World;
+            double lf = 0, ox = 0;
+            var perVessel = new List<string>();
+            for (var v = 0; v < world.Vessels.Count; v++)
+            {
+                var wv = world.Vessels[v];
+                var tankCount = 0;
+                if (wv.Inventory != null)
+                {
+                    tankCount = wv.Inventory.Tanks.Count;
+                    foreach (var t in wv.Inventory.Tanks)
+                    {
+                        if (t.Definition.Name == "LiquidFuel") lf += t.Amount;
+                        else if (t.Definition.Name == "Oxidizer") ox += t.Amount;
+                    }
+                }
+                perVessel.Add("[" + v + "] parts=" + (wv.AssemblyParts?.Count ?? 0) + " tanks=" + tankCount + " kind=" + wv.Kind);
+            }
+
+            var rootOnPrimary = false;
+            if (rootId != null && world.Vessels.Count > 0 && world.Vessels[0].AssemblyParts != null)
+            {
+                foreach (var p in world.Vessels[0].AssemblyParts)
+                {
+                    if (p.PartInstanceId == rootId) { rootOnPrimary = true; break; }
+                }
+            }
+
+            return label + ": counter=" + session.CurrentStage + " vessels=" + world.Vessels.Count
+                + " " + string.Join(" ", perVessel)
+                + " | LF=" + lf.ToString("F3") + " Ox=" + ox.ToString("F3")
+                + " | vessel0 holds root=" + rootOnPrimary;
+        }
+
+        /// <summary>
         /// Plan 072a: pick a part at the given screen point. Returns a description of the hit,
         /// or "no hit" when nothing is under the cursor.
         /// </summary>

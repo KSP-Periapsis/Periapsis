@@ -15,6 +15,19 @@ public static class Staging
     /// When already at stage 0, returns inventory unchanged.
     /// </summary>
     public static ResourceInventory ActivateStage(ResourceInventory inventory, double droppedDryMass = 0)
+        => ActivateStage(inventory, droppedDryMass, onlyUnownedTanks: false);
+
+    /// <summary>
+    /// Plan 083: the stage step with an option for craft built from an assembly. With
+    /// <paramref name="onlyUnownedTanks"/> false this is the original rule (every tank above the new stage goes).
+    /// With it true, only tanks that have no <see cref="ResourceTank.OwnerPartInstanceId"/> are jettisoned by stage
+    /// number; a tank that belongs to a part stays in the inventory and leaves only when a decoupler split hands
+    /// that part, and its tanks, to a separate vessel. Stage number is not attachment: a booster's tanks used to be
+    /// deleted here before the split could give them to the dropped piece, and a tank still bolted to the rocket
+    /// was emptied whenever its stage number disagreed with the decouplers. Probe-fallback and toy inventories have
+    /// no owners, so for them stage number remains the only information and still decides.
+    /// </summary>
+    public static ResourceInventory ActivateStage(ResourceInventory inventory, double droppedDryMass, bool onlyUnownedTanks)
     {
         Guard.ThrowIfNull(inventory);
         if (inventory.CurrentStage <= 0)
@@ -24,7 +37,8 @@ public static class Staging
         var remove = new List<int>();
         for (var i = 0; i < inventory.Tanks.Count; i++)
         {
-            if (inventory.Tanks[i].Stage > newStage)
+            var tank = inventory.Tanks[i];
+            if (tank.Stage > newStage && (!onlyUnownedTanks || tank.OwnerPartInstanceId is null))
                 remove.Add(i);
         }
 

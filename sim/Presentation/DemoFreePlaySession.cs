@@ -2599,8 +2599,12 @@ public sealed partial class DemoFreePlaySession
                 }
             }
 
+            // Plan 083: lower the counter, but jettison by stage number only tanks that belong to no part.
+            // A tank owned by a part leaves with that part, through the decoupler split below; deleting it
+            // here by stage number emptied every dropped booster and any attached mis-staged tank.
             if (PrimaryInventory is ResourceInventory staged)
-                World.ReplaceInventory(PrimaryVesselIndex, Staging.ActivateStage(staged));
+                World.ReplaceInventory(PrimaryVesselIndex,
+                    Staging.ActivateStage(staged, droppedDryMass: 0, onlyUnownedTanks: true));
 
             // Decoupler split (plan 045 Phase B): cut the tree at every decoupler in the fired
             // stage in ONE split, the same path "decouple here" uses for a single part.
