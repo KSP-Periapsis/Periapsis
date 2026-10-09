@@ -87,6 +87,7 @@ public sealed partial class DemoFreePlaySession
 
         World.MoveToFront(index, out var remap);
         RemapVesselIndices(remap);
+        _separating.Clear();
         var outgoing = remap(PrimaryVesselIndex);
         _unpacked.Remove(PrimaryVesselIndex);
         if (outgoingLanded)

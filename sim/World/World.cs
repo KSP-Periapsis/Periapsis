@@ -1111,8 +1111,8 @@ public sealed class World
 
         // Update primary vessel (root component)
         var (primaryIndices, primaryState, primaryParts) = newVessels[0];
-        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
-        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, UniversalTime, vessel.Name);
+        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, vessel.UniversalTime, vessel.Name);
         var primaryNames = primaryIndices.Select(i => parts[i].PartName).ToList();
 
         // Split inventory by tank owner (Phase C)
@@ -1370,9 +1370,9 @@ public sealed class World
         for (var i = 1; i < newVessels.Count; i++)
         {
             var (indices, state, compParts) = newVessels[i];
-            var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+            var el = TwoBody.ElementsFromState(mu, state, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
             var name = (vessel.Name ?? "Vessel") + "-debris";
-            var rails = new RailsVessel(vessel.DominantBodyId, el, UniversalTime, name);
+            var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, name);
             var names = indices.Select(idx => parts[idx].PartName).ToList();
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
@@ -1603,8 +1603,8 @@ public sealed class World
 
         // Update primary vessel.
         var (primaryIndices, primaryState, primaryParts) = newVessels[0];
-        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
-        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, UniversalTime, vessel.Name);
+        var primaryEl = TwoBody.ElementsFromState(mu, primaryState, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+        var primaryRails = new RailsVessel(vessel.DominantBodyId, primaryEl, vessel.UniversalTime, vessel.Name);
         var primaryNames = primaryIndices.Select(i => survivingParts[i].PartName).ToList();
 
         // Split inventory: tanks owned by destroyed parts are dropped.
@@ -1890,9 +1890,9 @@ public sealed class World
         for (var i = 1; i < newVessels.Count; i++)
         {
             var (indices, state, compParts) = newVessels[i];
-            var el = TwoBody.ElementsFromState(mu, state, epoch: UniversalTime, bodyRefId: vessel.DominantBodyId);
+            var el = TwoBody.ElementsFromState(mu, state, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
             var name = (vessel.Name ?? "Vessel") + "-debris";
-            var rails = new RailsVessel(vessel.DominantBodyId, el, UniversalTime, name);
+            var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, name);
             var names = indices.Select(idx => survivingParts[idx].PartName).ToList();
 
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,

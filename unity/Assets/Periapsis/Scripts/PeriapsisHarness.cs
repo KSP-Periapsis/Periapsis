@@ -2782,6 +2782,101 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 090: press stage once on the launched craft at zero throttle, then step synchronously at
+        /// <paramref name="dt"/> for <paramref name="seconds"/> and log, right after the stage step and every
+        /// 0.25 s, each non-primary, non-fixture vessel: index, first part, distance from the primary's CoM,
+        /// horizontal distance from the pad centre, height above the pad deck, speed relative to the primary
+        /// and whether it is still exempt from colliding with the primary. Ends with the pad-centre distance
+        /// difference of every pair of pieces that start with the same part. Launch first; does not launch.
+        /// </summary>
+        public static string SeparationReport(double seconds, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+
+            HoldThrottle(0);
+            SetControls(0, 0);
+            var sb = new StringBuilder();
+            RequestStage();
+            StepSim(1, dt);
+            var lastPadDistance = new Dictionary<int, double>();
+            sb.AppendLine(SeparationLines("t=0.00", session, lastPadDistance));
+
+            var steps = Mathf.Max(1, (int)System.Math.Round(seconds / dt));
+            var logEvery = Mathf.Max(1, (int)System.Math.Round(0.25 / dt));
+            for (var i = 1; i <= steps; i++)
+            {
+                StepSim(1, dt);
+                if (i % logEvery == 0 || i == steps)
+                    sb.AppendLine(SeparationLines("t=" + (i * dt + dt).ToString("F2"), session, lastPadDistance));
+            }
+
+            var world = session.World;
+            var byName = new Dictionary<string, List<int>>(System.StringComparer.Ordinal);
+            foreach (var kv in lastPadDistance)
+            {
+                var name = FirstPartName(world.Vessels[kv.Key]);
+                if (!byName.TryGetValue(name, out var list))
+                    byName[name] = list = new List<int>();
+                list.Add(kv.Key);
+            }
+            foreach (var kv in byName)
+            {
+                for (var a = 0; a < kv.Value.Count; a++)
+                {
+                    for (var b = a + 1; b < kv.Value.Count; b++)
+                    {
+                        sb.AppendLine("pair " + kv.Key + " [" + kv.Value[a] + "] vs [" + kv.Value[b] + "]: padDistance differs by "
+                            + System.Math.Abs(lastPadDistance[kv.Value[a]] - lastPadDistance[kv.Value[b]]).ToString("F2") + " m");
+                    }
+                }
+            }
+
+            var report = sb.ToString();
+            Debug.Log("[Periapsis.Harness] SeparationReport\n" + report);
+            return report;
+        }
+
+        private static string FirstPartName(Sim.World.WorldVessel entry) =>
+            entry.AssemblyParts != null && entry.AssemblyParts.Count > 0 ? entry.AssemblyParts[0].PartName : "(none)";
+
+        private static string SeparationLines(string label, Sim.Presentation.DemoFreePlaySession session,
+            Dictionary<int, double> padDistances)
+        {
+            var world = session.World;
+            var sb = new StringBuilder();
+            sb.Append(label).Append(" separating=").Append(session.SeparatingPieceCount).AppendLine();
+            if (world.Vessels.Count == 0 || !session.TryPrimaryPhys(out _, out var body))
+                return sb.ToString();
+            var core = world.Vessels[0].Vessel.RelativeState(body.Mu);
+            var deck = session.PadBodyFixedPosition.Magnitude;
+            padDistances.Clear();
+            for (var i = 1; i < world.Vessels.Count; i++)
+            {
+                var entry = world.Vessels[i];
+                if (entry.Kind == Sim.World.VesselKind.GroundFixture)
+                    continue;
+                var state = entry.Vessel.RelativeState(body.Mu);
+                var bodyFixed = Sim.Frames.BodyFixedFrame.FromInertial(
+                    state.Position, body.RotationAngleAt(entry.Vessel.UniversalTime));
+                var padFixed = session.PadBodyFixedPosition;
+                var angle = System.Math.Acos(System.Math.Clamp(
+                    Sim.Math.Vec3.Dot(padFixed.Normalized, bodyFixed.Normalized), -1.0, 1.0));
+                var padDistance = padFixed.Magnitude * angle;
+                padDistances[i] = padDistance;
+                sb.Append("  [").Append(i).Append("] ").Append(FirstPartName(entry))
+                    .Append(" dCoM=").Append((state.Position - core.Position).Magnitude.ToString("F2"))
+                    .Append(" padDistance=").Append(padDistance.ToString("F2"))
+                    .Append(" aboveDeck=").Append((state.Position.Magnitude - deck).ToString("F2"))
+                    .Append(" relSpeed=").Append((state.Velocity - core.Velocity).Magnitude.ToString("F2"))
+                    .Append(" separating=").Append(session.IsSeparating(i))
+                    .AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 084: the primary's fuel lines (source part -> target part, and whether both are still aboard),
         /// each thruster group's engine count and the distinct stages of the tanks in its feed set, and the
         /// LiquidFuel remaining per tank stage.

@@ -2445,6 +2445,7 @@ public sealed partial class DemoFreePlaySession
             return false;
 
         _unpacked.Clear();
+        _separating.Clear();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -3242,6 +3243,94 @@ public sealed partial class DemoFreePlaySession
     private int? _pendingAutoCaptureIndex;
 
     /// <summary>
+    /// Plan 090: pieces that have just left the primary and are exempt from the bounding-sphere collision
+    /// with it, keyed by the piece's first part instance id (vessel indices shift, ids do not).
+    /// </summary>
+    private readonly HashSet<string> _separating = new(StringComparer.Ordinal);
+
+    /// <summary>First part id of the primary the <see cref="_separating"/> pieces left; a different primary voids the set.</summary>
+    private string? _separatingFrom;
+
+    /// <summary>How many pieces are currently exempt from colliding with the primary they left (plan 090).</summary>
+    public int SeparatingPieceCount => _separating.Count;
+
+    /// <summary>True when vessel <paramref name="vesselIndex"/> is a freshly separated piece still exempt from colliding with the primary.</summary>
+    public bool IsSeparating(int vesselIndex)
+    {
+        var id = FirstPartId(vesselIndex);
+        return id is not null && _separating.Contains(id);
+    }
+
+    private string? FirstPartId(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return null;
+        var parts = World.Vessels[vesselIndex].AssemblyParts;
+        return parts is { Count: > 0 } ? parts[0].PartInstanceId : null;
+    }
+
+    /// <summary>Record the pieces <c>World.DecouplerSplit</c> just appended from index <paramref name="firstNew"/>; ground fixtures are not recorded.</summary>
+    private void RecordSeparatingPieces(int firstNew)
+    {
+        var from = FirstPartId(PrimaryVesselIndex);
+        if (from is null)
+            return;
+        if (_separatingFrom != from)
+            _separating.Clear();
+        _separatingFrom = from;
+        for (var i = firstNew; i < World.Vessels.Count; i++)
+        {
+            if (World.Vessels[i].Kind == VesselKind.GroundFixture)
+                continue;
+            var id = FirstPartId(i);
+            if (id is not null)
+                _separating.Add(id);
+        }
+    }
+
+    /// <summary>
+    /// Forget the set when the primary is no longer the vessel the pieces left, and drop ids that match
+    /// no vessel any more (crashed, destroyed), so the set cannot grow without bound.
+    /// </summary>
+    private void PruneSeparating()
+    {
+        if (_separating.Count == 0)
+            return;
+        if (FirstPartId(PrimaryVesselIndex) != _separatingFrom)
+        {
+            _separating.Clear();
+            return;
+        }
+
+        var live = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var id = FirstPartId(i);
+            if (id is not null)
+                live.Add(id);
+        }
+        _separating.RemoveWhere(id => !live.Contains(id));
+    }
+
+    /// <summary>
+    /// True while vessel <paramref name="vesselIndex"/> is a separating piece whose bounding sphere still
+    /// overlaps the primary's: it is skipped by the collision. The first step the spheres no longer overlap
+    /// the exemption ends and the piece collides normally from then on.
+    /// </summary>
+    private bool IsExemptFromPrimaryCollision(int vesselIndex, double distance, double minDistance)
+    {
+        if (_separating.Count == 0)
+            return false;
+        var id = FirstPartId(vesselIndex);
+        if (id is null || !_separating.Contains(id))
+            return false;
+        if (distance < minDistance)
+            return true;
+        _separating.Remove(id);
+        return false;
+    }
+
+    /// <summary>
     /// Index of the targeted other vessel, or null. Always a non-primary slot when set.
     /// </summary>
     public int? TargetVesselIndex { get; private set; }
@@ -3316,6 +3405,7 @@ public sealed partial class DemoFreePlaySession
 
         var ut = UniversalTime;
         _unpacked.Clear();
+        _separating.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
             craft, catalogue, body, altitudeMetres, ut,
@@ -3399,6 +3489,7 @@ public sealed partial class DemoFreePlaySession
         var meanAnomalyOffset = separationMetres / orbitRadius;
         var ut = UniversalTime;
         _unpacked.Clear();
+        _separating.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
             craft, catalogue, body, altitudeMetres, ut,
@@ -3514,6 +3605,7 @@ public sealed partial class DemoFreePlaySession
 
         TargetVesselIndex = null;
         _unpacked.Clear();
+        _separating.Clear();
         LastDockFailureReason = null;
         SyncPhysicsAfterDock();
         return true;
@@ -4385,6 +4477,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         ApplyDockingMagnet(body, deltaTime);
+        PruneSeparating();
         ResolveUnpackedCollisions(body);
         ResolveHeldPieceCollisions(body);
         foreach (var index in skip)
@@ -4455,20 +4548,40 @@ public sealed partial class DemoFreePlaySession
             World.Vessels[PrimaryVesselIndex].AssemblyParts);
         var changedPrimary = false;
 
+        // Plan 090: every piece is resolved against the primary as it stood at the start of the pass,
+        // and the primary's corrections are summed and applied once. Resolving through a primary the
+        // previous piece had already moved made two mirror-image pieces get different results.
+        var snapshot = primary;
+        var primaryPosition = Vec3.Zero;
+        var primaryVelocity = Vec3.Zero;
         foreach (var index in new List<int>(_unpacked.Keys))
         {
             var other = _unpacked[index];
             var otherRadius = VesselActivationRanges.CollisionRadius(World.Vessels[index].AssemblyParts);
-            var before = primary.Position;
-            VesselActivationRanges.ResolveSphereCollision(
-                ref primary, ref other, primaryRadius, otherRadius);
-            if ((primary.Position - before).SqrMagnitude > 0)
-                changedPrimary = true;
-            _unpacked[index] = other;
+            if (IsExemptFromPrimaryCollision(index, (other.Position - snapshot.Position).Magnitude,
+                    primaryRadius + otherRadius))
+                continue;
+            if (!VesselActivationRanges.TryComputeSphereCollision(
+                    snapshot, other, primaryRadius, otherRadius,
+                    out var positionA, out var velocityA, out var positionB, out var velocityB))
+                continue;
+            primaryPosition += positionA;
+            primaryVelocity += velocityA;
+            _unpacked[index] = other with
+            {
+                Position = other.Position + positionB,
+                Velocity = other.Velocity + velocityB,
+            };
+            changedPrimary = true;
         }
 
         if (changedPrimary)
         {
+            primary = primary with
+            {
+                Position = primary.Position + primaryPosition,
+                Velocity = primary.Velocity + primaryVelocity,
+            };
             _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
                 .WithAttitude(_flight.Attitude ?? _attitude);
         }

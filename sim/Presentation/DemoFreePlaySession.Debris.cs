@@ -254,6 +254,11 @@ public sealed partial class DemoFreePlaySession
             return;
         var primaryRadius = VesselActivationRanges.CollisionRadius(World.Vessels[PrimaryVesselIndex].AssemblyParts);
         var changed = false;
+        // Plan 090: resolve every held piece against the primary at the start of the pass, then apply
+        // the summed corrections once, so the result does not depend on the order of the vessels.
+        var snapshot = primary;
+        var primaryPosition = Vec3.Zero;
+        var primaryVelocity = Vec3.Zero;
         for (var i = 0; i < World.Vessels.Count; i++)
         {
             if (i == PrimaryVesselIndex || World.Vessels[i].LandedBodyFixed is null
@@ -265,15 +270,31 @@ public sealed partial class DemoFreePlaySession
             var pos = entry.Vessel.RelativeState(body.Mu).Position;
             var otherRadius = VesselActivationRanges.CollisionRadius(entry.AssemblyParts);
             if ((pos - primary.Position).Magnitude >= primaryRadius + otherRadius)
+            {
+                // Out of reach: a separating piece resting clear of the primary is a normal piece from now on.
+                IsExemptFromPrimaryCollision(i, double.MaxValue, 0.0);
+                continue;
+            }
+            if (IsExemptFromPrimaryCollision(i, (pos - primary.Position).Magnitude, primaryRadius + otherRadius))
                 continue;
             var held = new PhysicsState(body.Id, pos, BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
                 primary.UniversalTime, HeldPieceCollisionMassKg);
-            VesselActivationRanges.ResolveSphereCollision(ref primary, ref held, primaryRadius, otherRadius);
+            if (!VesselActivationRanges.TryComputeSphereCollision(
+                    snapshot, held, primaryRadius, otherRadius,
+                    out var positionA, out var velocityA, out _, out _))
+                continue;
+            primaryPosition += positionA;
+            primaryVelocity += velocityA;
             changed = true;
         }
 
         if (changed)
         {
+            primary = primary with
+            {
+                Position = primary.Position + primaryPosition,
+                Velocity = primary.Velocity + primaryVelocity,
+            };
             _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
                 .WithAttitude(_flight.Attitude ?? _attitude);
         }

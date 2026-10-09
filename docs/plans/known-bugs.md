@@ -26,12 +26,6 @@ re-measures its sphere clearance when its parts change, or pieces inherit the pr
 display residual (`PartVesselRenderer`) before choosing, because it compensates `AftClearance` on screen. Readout:
 `PeriapsisHarness.DescribeVesselRest`.
 
-### The two boosters of a pair are pushed apart unevenly — [measured 2026-10-09, plan 087 review]
-
-On the pad, the first booster pair of `Kerbal X` ended 6.63 m and 10.60 m from the pad centre, both from 2.03 m
-(horizontal moves 4.7 m and 8.6 m in 3 s). The decoupler push should be symmetric. Not investigated. The far one
-lands off the 10 m deck footprint, on the terrain.
-
 ### Release leaves a few centimetres of tilt — [measured 2026-10-08, plan 080 review]
 
 At clamp release (zero throttle) the parts of the rocket move up to 0.08 m: the pod one way, the booster
@@ -614,6 +608,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### The two boosters of a pair were pushed apart unevenly — [fixed 2026-10-09, plan 090]
+
+Bounding-sphere push-out teleported just-split pieces, resolved one by one against a primary the previous piece had
+moved; pieces broken on landing were stamped with the world clock and slid ~3.4 m. Live, `Kerbal X`'s first pair now
+lands as mirror images (every piece pair 0.00 m apart in pad distance).
 
 ### SPH planes thrust along their roof, not their nose — [fixed 2026-10-09, plan 089]
 
