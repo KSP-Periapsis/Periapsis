@@ -900,13 +900,16 @@ public sealed partial class DemoFreePlaySession
         && PartStagingEligibility.IsDeployableRadiator(def);
 
     /// <summary>
-    /// True when this leg/gear part is a ground-contact element carrying load right now (plan 072c).
-    /// Retracting it would leave the craft to the legacy surface hold, which stands it nose-up (a
-    /// plane on the runway ended 7.8 m up on its tail), so loaded gear refuses to retract.
+    /// True when this leg/gear part is a ground-contact element carrying load right now (plan 072c) and the craft has no
+    /// hull to fall back on. Plan 072c refused to retract loaded gear because the craft was then left to the legacy
+    /// surface hold, which stands it nose-up (a plane on the runway ended 7.8 m up on its tail). Since plans 105/106 the
+    /// hull holds the craft, so retracting loaded gear is a belly landing; only a craft without hull points still refuses.
     /// </summary>
     private bool GearCarriesLoad(int vesselIndex, string partInstanceId)
     {
         if (vesselIndex != PrimaryVesselIndex || _wheelParts is not { } wheels || _contactStates is not { } states)
+            return false;
+        if (HullPointCount > 0)
             return false;
         for (var i = 0; i < wheels.Count && i < states.Length; i++)
         {

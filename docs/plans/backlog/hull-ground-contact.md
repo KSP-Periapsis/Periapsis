@@ -1,7 +1,7 @@
 # hull-ground-contact.md — Hull ground contact (belly landings)
 
-**Status:** DONE by plans 105 and 106 (2026-10-10): every craft has hull contact. Still open: lifting plan 072c's
-loaded-gear refusal so belly landing can be chosen. Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+**Status:** DONE by plans 105, 106 and 108 (2026-10-10): every craft has hull contact, and loaded gear can be retracted
+(belly landing). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-hull-ground-contact.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 
