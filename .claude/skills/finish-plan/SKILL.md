@@ -36,8 +36,8 @@ In `docs/plans/NNN-<slug>.md`:
 
 In `docs/plans/NNN-<slug>-task.md`, tick boxes that are actually done. Do not tick unverified items.
 
-In `docs/plans/known-bugs.md`, make sure anything found but deferred on this branch has an entry. Move
-entries this branch fixed into **Resolved**, with the plan number.
+In `docs/plans/known-bugs.md`, make sure anything found but deferred on this branch has an entry. Delete
+the entries this branch fixed, and name each on the plan's `**Fixes:**` line (the plan doc is the record).
 
 Keep these edits short. Do not restructure the docs.
 

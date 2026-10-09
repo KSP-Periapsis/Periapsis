@@ -649,7 +649,7 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       `FullScreenMode` values and all 71 catalog key names were verified; note it blocks
       `System.Reflection`, so use direct type references instead. Verified state: harness 0 errors (1
       pre-existing warning), Unity `scriptCompilationFailed=False`, 1496 sim tests green, 0 failures
-      (`CoastingHoldTests` fixed per known-bugs.md Resolved section).
+      (`CoastingHoldTests` fixed).
 - [x] Scene-graph construction from loaded `.mu` hierarchies, including multi-part assembly. `PartLoader`/
       `MeshConverter`/`PartInstance` build real mesh+material GameObjects; `PartVesselRenderer` renders
       vessels with `_vesselChildren`, `RebuildChildren`, `ReposeChildren`, and `CreatePartPlaceholder` (plan 015).

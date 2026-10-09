@@ -64,6 +64,8 @@ first for layout, build, and test commands; this file is rules and workflow, not
 - `docs/plans/known-bugs.md` — running list of deferred bugs and performance issues collected
   during implementation. Check before investigating a symptom that may already be diagnosed;
   add to it when deferring a known issue rather than fixing it in the current branch.
+  It holds open entries only: a plan that fixes one deletes it and names it on the plan's `**Fixes:**`
+  line. When a symptom looks familiar, search `docs/plans/` — the fixing plan's Problem/Outcome has it.
 - `docs/plans/how-to-implement-a-plan.md` — **follow this for any non-trivial change** (>1 file, or
   any new file): branch → investigate → write plan+task doc, stop for approval → delegate
   implementation, stop before commit → review diff → commit only on explicit instruction. Check its
