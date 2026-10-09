@@ -40,7 +40,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, DeployState>? deployStates = null,
         double? lastEcAdvanceUt = null,
         IReadOnlyDictionary<string, bool>? engineModes = null,
-        IReadOnlyDictionary<string, bool>? engineAutoSwitch = null)
+        IReadOnlyDictionary<string, bool>? engineAutoSwitch = null,
+        IReadOnlyDictionary<string, string>? dockedNames = null)
     {
         Name = name;
         Sit = sit;
@@ -66,6 +67,7 @@ public sealed class FlightVesselSnapshot
         LastEcAdvanceUt = lastEcAdvanceUt;
         EngineModes = engineModes;
         EngineAutoSwitch = engineAutoSwitch;
+        DockedNames = dockedNames;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -137,6 +139,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Explicit per-part auto-switch choices, or null (plan 092).</summary>
     public IReadOnlyDictionary<string, bool>? EngineAutoSwitch { get; }
+
+    /// <summary>Docking-port part id to the name of the vessel that port arrived with, or null (plan 094).</summary>
+    public IReadOnlyDictionary<string, string>? DockedNames { get; }
 
     /// <summary>UT at which EC was last advanced for this vessel (plan 076 Block E), or null if not stored.</summary>
     public double? LastEcAdvanceUt { get; }

@@ -14,6 +14,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Stock craft vessel names show as `#autoLOC_…` keys — [seen 2026-10-09, plan 094 review]
+
+Stock `.craft` files name the ship with a localisation key (`ship = #autoLOC_501252` for the Two-Stage Lander), and the
+vessel takes it verbatim: `DescribeVessels` and the staging readout show `#autoLOC_501252`. Needs the install's
+localisation table (or the file name as a fallback).
+
 ### A rocket on the pad rests by AftClearance, its pieces by their spheres — [measured 2026-10-09, plan 087 review]
 
 Stock `Kerbal X` on the pad: the primary is held at `PadRestBodyFixedPosition` = deck + `AftClearance` (11.45 m),
@@ -103,14 +109,6 @@ tank whose `istg` was above the new counter, attached or not. That is the only m
 vessel that keeps their part, and 083 removed it. The 49 → 42 → 30 counts do not match Kerbal X's stage groups, so the
 report itself is still unexplained. Close this entry if it does not recur.
 
-### "Orbit pair" spawns one craft and sets no target — [verified 2026-10-07, found reviewing plan 077]
-
-`DemoFreePlayHost.SpawnOrbitalDockingPair` is documented as "two copies of dock.craft … second already
-targeted", but it calls `TrySpawnSingleCraftOrbital` and, with no `dock.craft` in the active game, falls back
-to the selected craft. Live: after "orbit pair" the Docking tool read "no target" until "place target" was
-pressed, then "vessel 1, 30 m". Not changed by plan 077 (the tool calls the same method the old HUD button
-did); the doc comment or the fixture needs to be made true.
-
 ### One unexplained `Periapsis.Data.Tests` failure — [reported 2026-10-07, plan 077 review]
 
 The first data-test run of the 077 review reported 1 failure of 675; the next five runs, before and after
@@ -128,11 +126,6 @@ branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unp
 (ticked in 076 but never enforced); fuel cells, drills/ISRU, lab and
 probe hibernation toggles; the per-step EC benchmark (the step still allocates, because the inventory is
 immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
-
-### An undocked piece is named "-debris" — [verified 2026-10-05, plan 072b]
-
-"Undock here" reuses `World.DecouplerSplit`, which names every split-off piece `<name>-debris`. A real
-undock should keep the other vessel's own name; the dock merge does not keep it today.
 
 ### Crew and EVA: deferred limits — [design gaps, plan 071]
 
@@ -604,6 +597,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### "Orbit pair" spawned one craft; undocked pieces were named "-debris" — [fixed 2026-10-09, plan 094]
+
+The Docking tool's "orbit pair" spawns two port-facing craft with the second targeted; docking records which vessel
+each port arrived with and undocking restores those names. Also fixed: the stale stability-assist hold that flipped
+the pair, `DecouplerSplit` on re-rooted trees, and tank ownership after a dock (plan 094 Outcome).
 
 ### Parts without `rescaleFactor` drew at 80% size and mated off their nodes in the editor — [fixed 2026-10-09, plan 093]
 

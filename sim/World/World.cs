@@ -505,7 +505,8 @@ public sealed class World
                 DeployStates: snap.DeployStates,
                 LastEcAdvanceUt: snap.LastEcAdvanceUt,
                 EngineModes: snap.EngineModes,
-                EngineAutoSwitch: snap.EngineAutoSwitch));
+                EngineAutoSwitch: snap.EngineAutoSwitch,
+                DockedNames: snap.DockedNames));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -645,16 +646,43 @@ public sealed class World
         var attA = a.Attitude ?? Quat.Identity;
         var attB = b.Attitude ?? Quat.Identity;
 
-        var merged = MergeInventories(a.Inventory, b.Inventory);
         var partNames = MergePartNames(a.PartNames, b.PartNames);
         var asmParts = DockingMagnet.MergeTargetIntoHost(
             a.AssemblyParts, attA, stateA.Position,
-            b.AssemblyParts, attB, stateB.Position);
+            b.AssemblyParts, attB, stateB.Position,
+            out var joinedHostPort, out var joinedTargetPort);
+
+        // Plan 094: the merge renames a target part whose id the host already uses ("#dock"). Everything the
+        // target keeps per part id must follow the rename, or its tanks name host parts as their owners and a
+        // later undock or split hands both craft's propellant to the host's piece.
+        var renamed = TargetIdRenames(a.AssemblyParts, b.AssemblyParts, asmParts);
+        var bInventory = renamed is null ? b.Inventory : RenameTankOwners(b.Inventory, renamed);
+        var bCrew = RenameKeys(b.Crew, renamed);
+        var bThrustLimits = RenameKeys(b.ThrustLimits, renamed);
+        var bDeployStates = RenameKeys(b.DeployStates, renamed);
+        var bEngineModes = RenameKeys(b.EngineModes, renamed);
+        var bEngineAutoSwitch = RenameKeys(b.EngineAutoSwitch, renamed);
+        var merged = MergeInventories(a.Inventory, bInventory);
+
+        // Plan 094: remember which vessel each joined port arrived with, so undocking can name the pieces.
+        // An existing record wins (a vessel docked twice keeps its first name for that port).
+        var dockedNames = MergeById(a.DockedNames, RenameKeys(b.DockedNames, renamed));
+        if (joinedHostPort is not null && joinedTargetPort is not null)
+        {
+            var withNames = dockedNames is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(dockedNames, StringComparer.Ordinal);
+            if (!withNames.ContainsKey(joinedHostPort))
+                withNames[joinedHostPort] = a.Vessel.Name ?? "Vessel";
+            if (!withNames.ContainsKey(joinedTargetPort))
+                withNames[joinedTargetPort] = b.Vessel.Name ?? "Vessel";
+            dockedNames = withNames;
+        }
         var railsA = ShiftRailsToCombinedCom(a.Vessel, a.AssemblyParts, asmParts, attA, mu);
 
         // Merge crew: the union of both vessels' crew (plan 071a)
         Dictionary<string, IReadOnlyList<string>>? mergedCrew = null;
-        if (a.Crew is not null || b.Crew is not null)
+        if (a.Crew is not null || bCrew is not null)
         {
             mergedCrew = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             if (a.Crew is not null)
@@ -662,19 +690,20 @@ public sealed class World
                 foreach (var (partId, crewNames) in a.Crew)
                     mergedCrew[partId] = crewNames;
             }
-            if (b.Crew is not null)
+            if (bCrew is not null)
             {
-                foreach (var (partId, crewNames) in b.Crew)
+                foreach (var (partId, crewNames) in bCrew)
                     mergedCrew[partId] = crewNames;
             }
         }
 
         var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind,
-            ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, b.ThrustLimits), asmParts),
-            DeployStates: KeepForParts(MergeById(a.DeployStates, b.DeployStates), asmParts),
-            EngineModes: KeepForParts(MergeById(a.EngineModes, b.EngineModes), asmParts),
-            EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, b.EngineAutoSwitch), asmParts),
-            LaunchSite: a.LaunchSite ?? b.LaunchSite);
+            ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, bThrustLimits), asmParts),
+            DeployStates: KeepForParts(MergeById(a.DeployStates, bDeployStates), asmParts),
+            EngineModes: KeepForParts(MergeById(a.EngineModes, bEngineModes), asmParts),
+            EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, bEngineAutoSwitch), asmParts),
+            LaunchSite: a.LaunchSite ?? b.LaunchSite,
+            DockedNames: KeepForParts(dockedNames, asmParts));
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -740,6 +769,52 @@ public sealed class World
         double fractionMass = 0.5,
         double separationDistance = 10.0) =>
         SplitVessel(vesselIndex, fractionMass, separationDistance, nameSuffix: "-debris");
+
+    /// <summary>
+    /// Old id to new id for every target part the dock merge renamed (plan 094). The merged list is the host's
+    /// parts followed by the target's, in the target's order, so the n-th target part is the (host count + n)-th
+    /// merged part. Null when nothing was renamed or the merge did not append the target.
+    /// </summary>
+    private static Dictionary<string, string>? TargetIdRenames(
+        IReadOnlyList<CraftAssemblyPart>? host, IReadOnlyList<CraftAssemblyPart>? target,
+        IReadOnlyList<CraftAssemblyPart>? merged)
+    {
+        if (host is not { Count: > 0 } || target is not { Count: > 0 } || merged is null
+            || merged.Count != host.Count + target.Count)
+            return null;
+        Dictionary<string, string>? map = null;
+        for (var i = 0; i < target.Count; i++)
+        {
+            var newId = merged[host.Count + i].PartInstanceId;
+            if (!string.Equals(newId, target[i].PartInstanceId, StringComparison.Ordinal))
+                (map ??= new Dictionary<string, string>(StringComparer.Ordinal))[target[i].PartInstanceId] = newId;
+        }
+        return map;
+    }
+
+    private static IReadOnlyDictionary<string, T>? RenameKeys<T>(
+        IReadOnlyDictionary<string, T>? map, IReadOnlyDictionary<string, string>? renamed)
+    {
+        if (map is null || renamed is null)
+            return map;
+        var result = new Dictionary<string, T>(map.Count, StringComparer.Ordinal);
+        foreach (var (k, v) in map)
+            result[renamed.TryGetValue(k, out var nk) ? nk : k] = v;
+        return result;
+    }
+
+    private static ResourceInventory? RenameTankOwners(
+        ResourceInventory? inventory, IReadOnlyDictionary<string, string> renamed)
+    {
+        if (inventory is null)
+            return null;
+        var tanks = new List<ResourceTank>(inventory.Tanks.Count);
+        foreach (var t in inventory.Tanks)
+            tanks.Add(t.OwnerPartInstanceId is { } o && renamed.TryGetValue(o, out var n)
+                ? t with { OwnerPartInstanceId = n }
+                : t);
+        return inventory.WithTanks(tanks);
+    }
 
     /// <summary>The entries of a per-part map whose part is in <paramref name="parts"/>; null when none.</summary>
     private static IReadOnlyDictionary<string, T>? KeepForParts<T>(
@@ -944,12 +1019,18 @@ public sealed class World
     /// dry mass is the sum of its parts' catalogue values (plan 062). When absent, the old
     /// part-count share remains as the fallback.
     /// </param>
+    /// <param name="pieceNameByCutPartId">
+    /// Plan 094: pass non-null (possibly empty) when the cut is an undock. A split-off piece that holds a cut
+    /// part named here takes that name instead of <c>&lt;name&gt;-debris</c>, and the docked-name records of
+    /// every cut part and its parent are dropped from both pieces. Null: an ordinary decoupler cut.
+    /// </param>
     public int DecouplerSplit(
         int vesselIndex,
         IEnumerable<string> decouplerInstanceIds,
         double separationDistance = 0.0,
         IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null,
-        IReadOnlyDictionary<string, double>? dryMassByPartId = null)
+        IReadOnlyDictionary<string, double>? dryMassByPartId = null,
+        IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -1005,6 +1086,33 @@ public sealed class World
         if (!edgesCut)
             return 0;
 
+        // Plan 094: the ports whose docked-name records an undock consumes.
+        HashSet<string>? undockedPortIds = null;
+        if (pieceNameByCutPartId is not null)
+        {
+            undockedPortIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var decId in decouplerSet)
+            {
+                if (!idToIndex.TryGetValue(decId, out var di))
+                    continue;
+                undockedPortIds.Add(decId);
+                if (!string.IsNullOrEmpty(parts[di].ParentInstanceId))
+                    undockedPortIds.Add(parts[di].ParentInstanceId!);
+            }
+        }
+
+        IReadOnlyDictionary<string, string>? DockedNamesFor(IReadOnlyList<CraftAssemblyPart> piece)
+        {
+            var kept = KeepForParts(parent.DockedNames, piece);
+            if (kept is null || undockedPortIds is null)
+                return kept;
+            var trimmed = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (k, v) in kept)
+                if (!undockedPortIds.Contains(k))
+                    trimmed[k] = v;
+            return trimmed.Count > 0 ? trimmed : null;
+        }
+
         // Find connected components via BFS
         var visited = new bool[parts.Count];
         var components = new List<List<int>>();
@@ -1038,13 +1146,26 @@ public sealed class World
         Bfs(rootIndex, rootComponent);
         components.Add(rootComponent);
 
-        // Then any remaining components
+        // Then any remaining components. The list is not guaranteed parent-before-child (a docked
+        // target's tree is re-rooted at its port, plan 094), so start each at its top: walk up the
+        // parent links, stopping at a cut edge, before searching down.
+        var cutIdx = new HashSet<int>();
+        foreach (var decId in decouplerSet)
+            if (idToIndex.TryGetValue(decId, out var ci))
+                cutIdx.Add(ci);
         for (var i = 0; i < parts.Count; i++)
         {
             if (!visited[i])
             {
+                var top = i;
+                var guard = parts.Count;
+                while (guard-- > 0 && !cutIdx.Contains(top)
+                    && !string.IsNullOrEmpty(parts[top].ParentInstanceId)
+                    && idToIndex.TryGetValue(parts[top].ParentInstanceId!, out var up)
+                    && !visited[up])
+                    top = up;
                 var component = new List<int>();
-                Bfs(i, component);
+                Bfs(top, component);
                 components.Add(component);
             }
         }
@@ -1393,7 +1514,8 @@ public sealed class World
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
-            LaunchSite: parent.LaunchSite);
+            LaunchSite: parent.LaunchSite,
+            DockedNames: DockedNamesFor(primaryParts));
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1402,6 +1524,18 @@ public sealed class World
             var (indices, state, compParts) = newVessels[i];
             var el = TwoBody.ElementsFromState(mu, state, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
             var name = (vessel.Name ?? "Vessel") + "-debris";
+            if (pieceNameByCutPartId is not null)
+            {
+                foreach (var cp in compParts)
+                {
+                    if (pieceNameByCutPartId.TryGetValue(cp.PartInstanceId, out var recorded)
+                        && !string.IsNullOrWhiteSpace(recorded))
+                    {
+                        name = recorded;
+                        break;
+                    }
+                }
+            }
             var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, name);
             var names = indices.Select(idx => parts[idx].PartName).ToList();
 
@@ -1412,7 +1546,8 @@ public sealed class World
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
-                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts)));
+                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
+                DockedNames: DockedNamesFor(compParts)));
             debrisCount++;
         }
 
@@ -1917,7 +2052,8 @@ public sealed class World
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
-            LaunchSite: parent.LaunchSite);
+            LaunchSite: parent.LaunchSite,
+            DockedNames: KeepForParts(parent.DockedNames, primaryParts));
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -1936,7 +2072,8 @@ public sealed class World
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
-                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts)));
+                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
+                DockedNames: KeepForParts(parent.DockedNames, compParts)));
             debrisCount++;
         }
 
@@ -2082,6 +2219,10 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_ENGINE_MODES", FormatPartBools(entry.EngineModes)));
         if (entry.EngineAutoSwitch is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_ENGINE_AUTO_SWITCH", FormatPartBools(entry.EngineAutoSwitch)));
+
+        // Plan 094: which vessel each docked port arrived with (escaped portId=name pairs)
+        if (entry.DockedNames is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_DOCKED_NAMES", DockedNamesCodec.Format(entry.DockedNames)));
 
         // Serialize deploy states (plan 072c)
         if (entry.DeployStates is { Count: > 0 })
@@ -2473,7 +2614,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, Craft.DeployState>? DeployStates = null,
     double? LastEcAdvanceUt = null,
     IReadOnlyDictionary<string, bool>? EngineModes = null,
-    IReadOnlyDictionary<string, bool>? EngineAutoSwitch = null);
+    IReadOnlyDictionary<string, bool>? EngineAutoSwitch = null,
+    IReadOnlyDictionary<string, string>? DockedNames = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

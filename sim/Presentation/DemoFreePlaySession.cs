@@ -3456,6 +3456,9 @@ public sealed partial class DemoFreePlaySession
             .WithAttitude(seededState);
         _attitude = seededState;
         _controls = new FlightControls(0, seeded);
+        // Plan 094: the hold stability assist kept belongs to the previous flight (a pad launch's
+        // attitude); left in place it turned the new craft ~180 degrees within 10 s. Back to hold-current.
+        StabilityHoldMode = StabilityHoldMode.Current;
         // Plan 046 Phase A: use activated-engine thruster instead of first-engine-in-order
         _thruster = null;
         InitializeActivatedEnginesAtSpawn();
@@ -3528,8 +3531,9 @@ public sealed partial class DemoFreePlaySession
         var rel0 = primary.Vessel.RelativeState(body.Mu);
         var rel1 = target.Vessel.RelativeState(body.Mu);
         var toTarget = rel1.Position - rel0.Position;
-        var att0 = FlightControls.LookRotation(toTarget, rel0.Position);
-        var att1 = FlightControls.LookRotation(toTarget * -1.0, rel1.Position);
+        // Plan 094: turn each craft so its docking port, not its nose, faces the other one.
+        var att0 = PortFacingAttitude(assembly.Parts, toTarget, rel0.Position);
+        var att1 = PortFacingAttitude(assembly.Parts, toTarget * -1.0, rel1.Position);
 
         World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
             assemblyParts: assembly.Parts, attitude: att0);
@@ -3547,6 +3551,9 @@ public sealed partial class DemoFreePlaySession
             .WithAttitude(seededState);
         _attitude = seededState;
         _controls = new FlightControls(0, seeded);
+        // Plan 094: the hold stability assist kept belongs to the previous flight (a pad launch's
+        // attitude); left in place it turned the new craft ~180 degrees within 10 s. Back to hold-current.
+        StabilityHoldMode = StabilityHoldMode.Current;
         // Plan 046 Phase A: use activated-engine thruster instead of first-engine-in-order
         _thruster = null;
         InitializeActivatedEnginesAtSpawn();
@@ -3563,6 +3570,35 @@ public sealed partial class DemoFreePlaySession
         LastDockFailureReason = null;
         SetViewMode(FlightViewMode.Docking);
         return true;
+    }
+
+    /// <summary>
+    /// Body attitude that points the craft's first docking port along <paramref name="direction"/> (world frame),
+    /// rolled so body +Y is as close as possible to <paramref name="up"/>. The port's outward axis in the body
+    /// frame is the one <see cref="DockingMagnet.PortsOn"/> reports, the same one the dock merge tests for
+    /// facing (each port's axis must be within 60 degrees of the line to the other: <c>MinForwardDot</c>).
+    /// A craft with no docking port falls back to pointing the nose (body +Z) along the direction.
+    /// </summary>
+    internal static Quat PortFacingAttitude(IReadOnlyList<CraftAssemblyPart>? parts, Vec3 direction, Vec3 up)
+    {
+        var ports = DockingMagnet.PortsOn(parts);
+        if (ports.Count == 0)
+            return FlightControls.LookRotation(direction, up);
+        var dir = direction.Normalized;
+        if (dir.SqrMagnitude < 1e-18)
+            return Quat.Identity;
+
+        var q0 = DockingMagnet.RotationFromTo(ports[0].BodyOut, dir);
+        // Roll about the port axis so the craft's top sits toward "up" (radial).
+        var upFlat = up - dir * Vec3.Dot(up, dir);
+        var topFlat = q0.Rotate(Vec3.UnitY);
+        topFlat -= dir * Vec3.Dot(topFlat, dir);
+        if (upFlat.SqrMagnitude < 1e-18 || topFlat.SqrMagnitude < 1e-18)
+            return q0;
+        var angle = System.Math.Atan2(
+            Vec3.Dot(Vec3.Cross(topFlat.Normalized, upFlat.Normalized), dir),
+            Vec3.Dot(topFlat.Normalized, upFlat.Normalized));
+        return (Quat.FromAxisAngle(dir, angle) * q0).Normalized;
     }
 
     /// <summary>Cycle the target among non-primary vessels. No-op when none exist.</summary>

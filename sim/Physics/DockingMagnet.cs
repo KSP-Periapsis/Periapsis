@@ -138,8 +138,27 @@ public static class DockingMagnet
         Vec3 hostWorldCom,
         IReadOnlyList<CraftAssemblyPart>? target,
         Quat targetAttitude,
-        Vec3 targetWorldCom)
+        Vec3 targetWorldCom) =>
+        MergeTargetIntoHost(host, hostAttitude, hostWorldCom, target, targetAttitude, targetWorldCom,
+            out _, out _);
+
+    /// <summary>
+    /// Same merge, also reporting the two ports it joined (plan 094): <paramref name="hostPortId"/> is the host's
+    /// port part id, <paramref name="targetPortId"/> the id the target's port has in the merged list (after any
+    /// <c>#dock</c> rename). Both are null when no facing pair was snapped.
+    /// </summary>
+    public static IReadOnlyList<CraftAssemblyPart>? MergeTargetIntoHost(
+        IReadOnlyList<CraftAssemblyPart>? host,
+        Quat hostAttitude,
+        Vec3 hostWorldCom,
+        IReadOnlyList<CraftAssemblyPart>? target,
+        Quat targetAttitude,
+        Vec3 targetWorldCom,
+        out string? hostPortId,
+        out string? targetPortId)
     {
+        hostPortId = null;
+        targetPortId = null;
         if (host is null || host.Count == 0)
             return target;
         if (target is null || target.Count == 0)
@@ -209,11 +228,13 @@ public static class DockingMagnet
             var newId = newIdByOld[part.PartInstanceId];
             parentByNewId[newId] = part.ParentInstanceId is { } pid && newIdByOld.TryGetValue(pid, out var np) ? np : null;
         }
-        if (snap && portA.PartInstanceId is { } hostPortId
+        if (snap && portA.PartInstanceId is { } joinedHostPort
             && portB.PartInstanceId is { } targetPortOld
             && newIdByOld.TryGetValue(targetPortOld, out var cur))
         {
-            string? carry = hostPortId;
+            hostPortId = joinedHostPort;
+            targetPortId = cur;
+            string? carry = joinedHostPort;
             var guard = target.Count + 1;
             while (cur is not null && guard-- > 0)
             {

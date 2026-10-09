@@ -3526,6 +3526,124 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 094: press the Docking tool's "orbit pair" button (through the host method it calls): two
+        /// copies of the docking craft 40 m apart, the second targeted. Returns <see cref="DescribeVessels"/>.
+        /// </summary>
+        public static string SpawnDockingPair()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            host.SpawnOrbitalDockingPair();
+            return DescribeVessels();
+        }
+
+        /// <summary>
+        /// Plan 094: every vessel with its index, name, kind, part count, distance from the primary (vessel 0),
+        /// and a marker on the one the session has targeted.
+        /// </summary>
+        public static string DescribeVessels()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var sb = new StringBuilder();
+            sb.AppendLine("vessels=" + s.World.Vessels.Count + " target=" +
+                (s.TargetVesselIndex.HasValue ? s.TargetVesselIndex.Value.ToString() : "none"));
+            for (var i = 0; i < s.World.Vessels.Count; i++)
+            {
+                var v = s.World.Vessels[i];
+                var dist = i == Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex
+                    ? "primary"
+                    : DistanceToVessel(i).ToString("F1") + " m";
+                var mark = s.TargetVesselIndex == i ? "  <- TARGET" : "";
+                sb.AppendLine("  [" + i + "] '" + v.Vessel.Name + "' kind=" + v.Kind +
+                    " parts=" + (v.AssemblyParts != null ? v.AssemblyParts.Count : 0) +
+                    " dist=" + dist + mark);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 094: step the session at 0.02 s for up to <paramref name="seconds"/> and dock with the target the
+        /// moment it is inside the dock gate (<c>TryDockWithTarget</c>; a collision auto-capture also counts).
+        /// Prints distance and relative speed every 2 s, then the result and <see cref="DescribeVessels"/>.
+        /// </summary>
+        public static string DockReport(double seconds)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var sb = new StringBuilder();
+            const double dt = 0.02;
+            var steps = (int)System.Math.Round(seconds / dt);
+            var startVessels = s.World.Vessels.Count;
+            var result = "no dock within " + seconds.ToString("F0") + " s";
+            for (var i = 0; i <= steps; i++)
+            {
+                var t = i * dt;
+                if (i % 100 == 0 && s.BuildFlightHudSnapshot() is { } hud)
+                {
+                    sb.AppendLine("t=" + t.ToString("F1") + " s  distance=" +
+                        (hud.TargetDistanceMetres.HasValue ? hud.TargetDistanceMetres.Value.ToString("F2") : "-") +
+                        " m  relSpeed=" +
+                        (hud.TargetRelativeSpeedMetresPerSecond.HasValue ? hud.TargetRelativeSpeedMetresPerSecond.Value.ToString("F2") : "-") +
+                        " m/s  canDock=" + hud.CanDock);
+                }
+                if (s.World.Vessels.Count < startVessels)
+                {
+                    result = "docked (auto-capture) at t=" + t.ToString("F1") + " s";
+                    break;
+                }
+                if (s.TargetVesselIndex.HasValue && s.BuildFlightHudSnapshot() is { CanDock: true })
+                {
+                    result = s.TryDockWithTarget()
+                        ? "docked at t=" + t.ToString("F1") + " s"
+                        : "dock failed at t=" + t.ToString("F1") + " s: " + s.LastDockFailureReason;
+                    break;
+                }
+                if (i < steps)
+                    s.Step(dt);
+            }
+            sb.AppendLine(result);
+            sb.Append(DescribeVessels());
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 094: "undock here" on a port of the controlled vessel, through the session's part action (the
+        /// path the part window takes). <paramref name="partNameOrId"/> is a part instance id, or a part name
+        /// fragment (the first docking port whose joint is docked wins when several match). Returns the result
+        /// and <see cref="DescribeVessels"/>.
+        /// </summary>
+        public static string UndockAt(string partNameOrId)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var parts = s.World.Vessels[Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts;
+            if (parts == null) return "no parts";
+            string id = null;
+            foreach (var p in parts)
+            {
+                if (p.PartInstanceId == partNameOrId) { id = p.PartInstanceId; break; }
+            }
+            if (id == null)
+            {
+                foreach (var p in parts)
+                {
+                    if (p.PartName.IndexOf(partNameOrId, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (s.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, p.PartInstanceId,
+                            Sim.Presentation.DemoFreePlaySession.ActionUndockHere) == null)
+                        return "undocked at " + p.PartInstanceId + System.Environment.NewLine + DescribeVessels();
+                }
+                return "no docked port matching '" + partNameOrId + "'";
+            }
+            var err = s.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, id,
+                Sim.Presentation.DemoFreePlaySession.ActionUndockHere);
+            return (err ?? "undocked at " + id) + System.Environment.NewLine + DescribeVessels();
+        }
+
+        /// <summary>
         /// Plan 072b: dock a lone copy of a port onto the controlled vessel's port
         /// <paramref name="hostPortId"/>, facing it <paramref name="gapMetres"/> out, through the
         /// session's own dock (target + TryDockWithTarget). Sets up a live "undock here" check.

@@ -130,7 +130,8 @@ public static class FlightSave
             FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"),
             thrustLimits, deployStates, lastEcAdvanceUt,
             ExtractPartBools(vessel, "PERIAPSIS_ENGINE_MODES"),
-            ExtractPartBools(vessel, "PERIAPSIS_ENGINE_AUTO_SWITCH"));
+            ExtractPartBools(vessel, "PERIAPSIS_ENGINE_AUTO_SWITCH"),
+            DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_DOCKED_NAMES")));
         return true;
     }
 

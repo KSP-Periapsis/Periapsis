@@ -607,7 +607,9 @@ public sealed partial class DemoFreePlaySession
     /// decouplers together (plan 072b Block B1: staging and "decouple here" share this path).
     /// Returns null on success.
     /// </summary>
-    internal string? SplitAtParts(int vesselIndex, IReadOnlyCollection<string> cutPartIds, bool withEjection)
+    /// <param name="pieceNameByCutPartId">Plan 094: non-null for an undock; see <see cref="World.World.DecouplerSplit"/>.</param>
+    internal string? SplitAtParts(int vesselIndex, IReadOnlyCollection<string> cutPartIds, bool withEjection,
+        IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return "invalid vessel";
@@ -640,7 +642,8 @@ public sealed partial class DemoFreePlaySession
         World.SetAttitude(vesselIndex, EffectiveAttitude);
         var pieces = World.DecouplerSplit(vesselIndex, cutPartIds,
             ejectionImpulseByDecouplerId: ejection,
-            dryMassByPartId: stagingDryMass);
+            dryMassByPartId: stagingDryMass,
+            pieceNameByCutPartId: pieceNameByCutPartId);
         if (pieces == 0)
             return "nothing separated";
 
@@ -696,7 +699,11 @@ public sealed partial class DemoFreePlaySession
         if (cutId is null)
             return "not docked";
 
-        return SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false);
+        // Plan 094: the piece that leaves holds the cut part, and takes the name its port arrived with.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (entry.DockedNames is { } docked && docked.TryGetValue(cutId, out var recorded))
+            names[cutId] = recorded;
+        return SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false, pieceNameByCutPartId: names);
     }
 
     /// <summary>The part whose parent edge is the docked joint at this port, or null when undocked.</summary>

@@ -2064,16 +2064,28 @@ namespace Periapsis.UnityIntegration
                 : WorldState.LastLaunchSite;
 
         /// <summary>
-        /// Developer fixture (F5 / HUD): two copies of dock.craft in a 100 km circular orbit,
-        /// 40 m apart, second already targeted, RCS on.
+        /// Wipes the current vessels and puts two copies of the docking craft (dock.craft, else the selected
+        /// craft) in a 100 km circular orbit, 40 m apart and closing slowly, with the second already
+        /// targeted and RCS on. Then switches to flight mode. Called by the Docking tool's "orbit pair"
+        /// button and the settings menu entry.
         /// </summary>
-        public void SpawnOrbitalDockingPair()
+        public void SpawnOrbitalDockingPair() => SpawnOrbital(pair: true);
+
+        /// <summary>
+        /// Wipes the current vessels and puts one copy of the docking craft (dock.craft, else the selected
+        /// craft) in a 100 km circular orbit, untargeted, RCS on. Then switches to flight mode. Plan 034's
+        /// single-craft fixture; nothing binds it to a key or button at present (F5 is quicksave).
+        /// </summary>
+        public void SpawnSingleOrbital() => SpawnOrbital(pair: false);
+
+        private void SpawnOrbital(bool pair)
         {
             if (Session == null)
                 return;
+            var label = pair ? "Docking pair" : "Single orbital craft";
             if (_partCatalogue == null)
             {
-                Debug.LogWarning("[Periapsis] Docking pair: no part catalogue");
+                Debug.LogWarning("[Periapsis] " + label + ": no part catalogue");
                 return;
             }
 
@@ -2081,14 +2093,17 @@ namespace Periapsis.UnityIntegration
             if (string.IsNullOrEmpty(path))
             {
                 Debug.LogWarning(
-                    "[Periapsis] Docking pair: dock.craft not found in the active game's Ships/VAB " +
+                    "[Periapsis] " + label + ": dock.craft not found in the active game's Ships/VAB " +
                     "(and no SelectedCraftPath)");
                 return;
             }
 
-            if (!Session.TrySpawnSingleCraftOrbital(path, _partCatalogue, _resourceDensities))
+            var spawned = pair
+                ? Session.TrySpawnOrbitalDockingPair(path, _partCatalogue, _resourceDensities)
+                : Session.TrySpawnSingleCraftOrbital(path, _partCatalogue, _resourceDensities);
+            if (!spawned)
             {
-                Debug.LogWarning("[Periapsis] Docking pair: spawn failed for " + path);
+                Debug.LogWarning("[Periapsis] " + label + ": spawn failed for " + path);
                 return;
             }
 
@@ -2101,7 +2116,7 @@ namespace Periapsis.UnityIntegration
             if (solarCam != null)
                 solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
 
-            Debug.Log("[Periapsis] Docking pair at 100 km, 40 m apart from " + path);
+            Debug.Log("[Periapsis] " + label + " at 100 km from " + path);
         }
 
         private static string ResolveDockingPairCraftPath()
