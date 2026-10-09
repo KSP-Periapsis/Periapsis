@@ -62,6 +62,42 @@ public static class DragCubeBlend
     public const string PackedLabel = "PACKED", SemiDeployedLabel = "SEMIDEPLOYED", DeployedLabel = "DEPLOYED";
 
     /// <summary>
+    /// Deployable cube labels (plan 111; byte-matched data literals from <c>PartDatabase.cfg</c>): gear and
+    /// landing legs use <c>Retracted</c>/<c>Deployed</c>; antennas, radiators and panels use
+    /// <c>RETRACTED</c>/<c>EXTENDED_A</c> (or <c>EXTENDED_B</c> when there is no A).
+    /// </summary>
+    public const string GearRetractedLabel = "Retracted", GearDeployedLabel = "Deployed",
+        ExtendableRetractedLabel = "RETRACTED", ExtendedALabel = "EXTENDED_A", ExtendedBLabel = "EXTENDED_B";
+
+    /// <summary>
+    /// The cube a deployable part flies with when it is <paramref name="fractionTowardExtended"/> of the way
+    /// to extended (plan 111): the retracted cube at 0, the extended one at 1, a linear blend between
+    /// (<c>[H]</c>: the data gives the end states, not the path). The fraction is clamped to [0, 1].
+    /// Null when the part's labels are neither family, so the caller keeps the ordinary label choice.
+    /// </summary>
+    public static DragCube? ForDeployFraction(PartDragCubes cubes, double fractionTowardExtended)
+    {
+        Guard.ThrowIfNull(cubes);
+        var map = cubes.ByLabel;
+        DragCube? retracted, extended;
+        if (map.TryGetValue(GearRetractedLabel, out retracted) && map.TryGetValue(GearDeployedLabel, out extended))
+        {
+            // gear family
+        }
+        else if (map.TryGetValue(ExtendableRetractedLabel, out retracted)
+                 && (map.TryGetValue(ExtendedALabel, out extended) || map.TryGetValue(ExtendedBLabel, out extended)))
+        {
+            // antenna / radiator / panel family
+        }
+        else
+        {
+            return null;
+        }
+
+        return Blend(retracted, extended, System.Math.Clamp(fractionTowardExtended, 0.0, 1.0));
+    }
+
+    /// <summary>
     /// The cube a chute flies with in <paramref name="state"/> (plan 050): packed while stowed, armed
     /// or cut; semi-deployed and deployed when settled; a linear blend across each opening
     /// transition (<c>[H]</c>: the data gives the end states, not the path). Null when the part

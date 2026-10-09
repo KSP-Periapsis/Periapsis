@@ -4524,8 +4524,10 @@ public sealed partial class DemoFreePlaySession
 
             // Parachute cubes follow each chute's state (plan 050). A per-step copy: the cached
             // record is rebuilt only when the part list changes, and must not keep a stale override.
-            var stepOcclusion = _dragOcclusion is not null && chuteCubeOverrides is not null
-                ? _dragOcclusion with { CubeOverrides = chuteCubeOverrides }
+            // Deployables (gear, legs, antennas, radiators, panels) follow their deploy state (plan 111).
+            var stepCubeOverrides = DeployCubeOverrides(PrimaryVesselIndex, assemblyParts, chuteCubeOverrides);
+            var stepOcclusion = _dragOcclusion is not null && stepCubeOverrides is not null
+                ? _dragOcclusion with { CubeOverrides = stepCubeOverrides }
                 : _dragOcclusion;
 
             // Resolve the stability hold target. Three cases:
@@ -8357,6 +8359,70 @@ public sealed partial class DemoFreePlaySession
             World.SetParachuteStates(vesselIndex, next);
 
         return overrides;
+    }
+
+    /// <summary>
+    /// One vessel's cached deploy-state drag cubes (plan 111): valid while the part list and the deploy-state
+    /// dictionary are the same references and nothing was moving when it was built.
+    /// </summary>
+    private readonly Dictionary<int, (IReadOnlyList<CraftAssemblyPart> Parts,
+        IReadOnlyDictionary<string, Craft.DeployState>? States,
+        Dictionary<string, Data.Parts.DragCube>? Cubes, bool Settled)> _deployCubeCache = new();
+
+    /// <summary>
+    /// The drag cube every deployable part of vessel <paramref name="vesselIndex"/> flies with (plan 111), keyed
+    /// by part instance id, merged with <paramref name="chuteOverrides"/> (a chute's own override wins). Each
+    /// part's fraction toward extended comes from its stored deploy state, else the launch default
+    /// (<see cref="DeployStateOf"/>). Null when nothing resolves. Cached per part list and state dictionary, so
+    /// a step with nothing moving allocates nothing when the vessel has no chutes.
+    /// </summary>
+    private IReadOnlyDictionary<string, Data.Parts.DragCube>? DeployCubeOverrides(
+        int vesselIndex,
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? chuteOverrides)
+    {
+        Dictionary<string, Data.Parts.DragCube>? deploy = null;
+        if (_dragCubesByPartName is not null && World.Vessels.Count > vesselIndex)
+        {
+            var states = World.Vessels[vesselIndex].DeployStates;
+            if (_deployCubeCache.TryGetValue(vesselIndex, out var cached)
+                && ReferenceEquals(cached.Parts, assemblyParts)
+                && ReferenceEquals(cached.States, states)
+                && cached.Settled)
+            {
+                deploy = cached.Cubes;
+            }
+            else
+            {
+                var settled = true;
+                foreach (var part in assemblyParts)
+                {
+                    if (part.PartName is null || !_dragCubesByPartName.TryGetValue(part.PartName, out var cubes))
+                        continue;
+                    Craft.DeployState state;
+                    if (states is not null && states.TryGetValue(part.PartInstanceId, out var stored))
+                        state = stored;
+                    else if (IsLegName(part.PartName))
+                        state = Craft.CraftDeployStates.LaunchDefault(_wheelsByPartName![part.PartName]);
+                    else
+                        state = new Craft.DeployState(Craft.DeployPhase.Retracted, 0.0);
+                    if (state.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting)
+                        settled = false;
+                    if (Aero.DragCubeBlend.ForDeployFraction(cubes, state.FractionTowardExtended) is { } cube)
+                        (deploy ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
+                }
+                _deployCubeCache[vesselIndex] = (assemblyParts, states, deploy, settled);
+            }
+        }
+
+        if (deploy is null)
+            return chuteOverrides;
+        if (chuteOverrides is null or { Count: 0 })
+            return deploy;
+        var merged = new Dictionary<string, Data.Parts.DragCube>(deploy, StringComparer.Ordinal);
+        foreach (var (id, cube) in chuteOverrides)
+            merged[id] = cube;
+        return merged;
     }
 
     // ── Plan 072c: deploy state stepping ──

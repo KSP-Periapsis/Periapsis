@@ -1744,6 +1744,28 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 111: the primary's last aero readout from the render frame's force snapshot: drag and lift (N), surface
+        /// speed (m/s) and drag / speed² (N·s²/m², which is proportional to the drag area at a fixed density).
+        /// </summary>
+        public static string DescribeAero()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null || host.LastFrame == null) return "no session / no frame";
+            Periapsis.Sim.Presentation.VesselForceSnapshot? found = null;
+            foreach (var v in host.LastFrame.Vessels)
+                if (v.Index == Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex)
+                    found = v.ForceSnapshot;
+            if (!found.HasValue) return "no force snapshot";
+            var f = found.Value;
+            var hud = host.Session.BuildFlightHudSnapshot();
+            var speed = hud.HasValue ? hud.Value.SurfaceSpeedMetresPerSecond : double.NaN;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Format(ci, "drag {0:F1} N, lift {1:F1} N, surface speed {2:F2} m/s, drag/v^2 {3:F4}, alt {4:F0} m",
+                f.DragMagnitudeNewtons, f.LiftMagnitudeNewtons, speed, f.DragMagnitudeNewtons / (speed * speed),
+                hud.HasValue ? hud.Value.RadarAltitudeMetres : double.NaN);
+        }
+
+        /// <summary>
         /// Plan 107: drop the primary from <paramref name="heightMetres"/> above the ground beside the pad, stage once
         /// (the chute), then step at <paramref name="dt"/> until landed or <paramref name="maxSeconds"/>, reporting
         /// radar altitude, surface speed and the chute's deploy state every <paramref name="everySeconds"/>, plus the

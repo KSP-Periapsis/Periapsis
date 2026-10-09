@@ -72,8 +72,8 @@ public sealed partial class DemoFreePlaySession
         {
             bodyParts = ToBodyFrameAboutCom(parts!, CraftAssembly.ComputeCom(parts!));
             occlusion = DebrisOcclusion(index, parts!);
-            if (occlusion is not null && chuteCubes is not null)
-                occlusion = occlusion with { CubeOverrides = chuteCubes };
+            if (occlusion is not null && DeployCubeOverrides(index, parts!, chuteCubes) is { } cubeOverrides)
+                occlusion = occlusion with { CubeOverrides = cubeOverrides };
         }
 
         var mass = phys.Mass > 0 ? phys.Mass : 1.0;
