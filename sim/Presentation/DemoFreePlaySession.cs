@@ -2647,6 +2647,10 @@ public sealed partial class DemoFreePlaySession
         if (_burningEnginePartIds.Count > 0)
             _burningEnginePartIds = new HashSet<string>(StringComparer.Ordinal);
 
+        // Plan 091: the jet and intake readouts describe the last powered step only; a rails or frozen step has none.
+        ResetJetReadouts();
+        _currentStepSeconds = deltaTime;
+
         // Space Center hub: scene is completely frozen — no body propagation, no vessel state changes.
         if (Frozen)
             return;
@@ -3093,7 +3097,7 @@ public sealed partial class DemoFreePlaySession
             RcsEnabled,
             stabilityAssist: StabilityAssistEnabled,
             holdAttitude: _holdAttitude,
-            isGroundedAndWheeled: _isDrivable);
+            isGroundedAndWheeled: _isRover);
 
         var torque = result.Torque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
@@ -4163,6 +4167,12 @@ public sealed partial class DemoFreePlaySession
 
         var assemblyParts = entry.AssemblyParts ?? System.Array.Empty<CraftAssemblyPart>();
 
+        // Plan 091: the intakes gather air first, so the engines of this step draw what was gathered. Only physics
+        // steps get here (landed or flying); rails, warp and frozen steps return earlier and gather nothing.
+        inventory = StepIntakes(assemblyParts, inventory, phys, body, atmosphere);
+        inventoryBefore = inventory;
+        var stepStartMassKg = inventory.TotalMassKg;
+
         // Plan 046 Phase B: compute thruster groups for per-section fuel feed.
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null;
         if (_thruster is not null && _partCatalogueByName is not null && assemblyParts.Count > 0)
@@ -4178,6 +4188,7 @@ public sealed partial class DemoFreePlaySession
                 thrusterGroups = WithStepEcCost(thrusterGroups, deltaTime);
             }
         }
+        RecordJetReadouts(thrusterGroups, inventory);
 
         // Plan 050: chutes advance on every physics step, whichever attitude path runs below —
         // including landed steps, which is where the auto-cut fires.
@@ -4315,7 +4326,7 @@ public sealed partial class DemoFreePlaySession
                 stabilityAssist: StabilityAssistEnabled,
                 gimbalMounts: gimbalMounts,
                 holdAttitude: _holdAttitude,
-                isGroundedAndWheeled: _isDrivable,
+                isGroundedAndWheeled: _isRover,
                 thrusterGroups: thrusterGroups,
                 controlFrame: ControlFrame);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
@@ -4354,6 +4365,9 @@ public sealed partial class DemoFreePlaySession
             if (IsClampHeld)
                 inventory = inventoryBefore;
         }
+
+        // Plan 091: the thrust the step applied (scaled), from the acceleration it integrated at the start mass.
+        AppliedThrustNewtons = (_flight?.LastThrustAccelerationWorldFrame.Magnitude ?? 0) * stepStartMassKg;
 
         // Plan 046: record which engines really burned this step (live groups only).
         var burning = new HashSet<string>(StringComparer.Ordinal);
@@ -5174,6 +5188,7 @@ public sealed partial class DemoFreePlaySession
         if (parts is null || parts.Count == 0)
         {
             _isDrivable = false;
+            _isRover = false;
             _wheelParts = null;
             _wheelStates = null;
             _contactElements = null;
@@ -5188,6 +5203,7 @@ public sealed partial class DemoFreePlaySession
         RebuildContactElements(parts);
 
         var drivable = false;
+        var rover = false;
         if (!IsCrashed && _contactElements is { } elements && _contactStates is { } states && states.Length == elements.Length)
         {
             for (var i = 0; i < elements.Length; i++)
@@ -5196,12 +5212,17 @@ public sealed partial class DemoFreePlaySession
                 if (steerable && states[i].InContact && states[i].LoadNewtons > 0)
                 {
                     drivable = true;
-                    break;
+                    if (elements[i].Kind == Data.Parts.WheelKind.Motorized)
+                    {
+                        rover = true;
+                        break;
+                    }
                 }
             }
         }
 
         _isDrivable = drivable;
+        _isRover = rover;
     }
 
     private void HoldOnSurface(double deltaTime)
@@ -5656,6 +5677,16 @@ public sealed partial class DemoFreePlaySession
     public bool IsDrivable => _isDrivable;
 
     private bool _isDrivable;
+
+    /// <summary>
+    /// True only while a loaded wheel element is Motorized (a rover). The control law takes this, not
+    /// <see cref="_isDrivable"/>: on a rover pitch and yaw mean wheel throttle and steering (plan 039c), but a plane on
+    /// free, steerable gear keeps attitude control while its nose gear still steers from yaw (plan 091 review).
+    /// </summary>
+    private bool _isRover;
+
+    /// <summary>True while a loaded Motorized wheel is in contact: pitch and yaw then drive the wheels, not attitude.</summary>
+    public bool IsRover => _isRover;
 
     /// <summary>Per-element contact readout for the overlay and harness; empty when there are no elements.</summary>
     public IReadOnlyList<ContactReadout> ContactReadouts
@@ -6395,6 +6426,197 @@ public sealed partial class DemoFreePlaySession
     }
 
     private IReadOnlyList<CraftAssemblyPart>? _ecSnapshotParts;
+
+    // ── Intake air and jet readouts (plan 091) ───────────────────────────────────────────────────────────
+
+    private IReadOnlyDictionary<string, IntakeSpec>? _intakeSpecsByPartName;
+    private List<IntakeEntry> _intakeEntries = new();
+    private IReadOnlyList<CraftAssemblyPart>? _intakePartsSnapshot;
+    private int _intakeTankCountSnapshot = -1;
+    private AirState _lastAir;
+
+    /// <summary>Length of the step in progress (seconds), for the intake production.</summary>
+    private double _currentStepSeconds;
+
+    /// <summary>
+    /// The thrust (N) the last powered step applied, after the jet curves (plan 091). Zero on a step that was not a
+    /// powered physics step. <see cref="ThrustForceNewtons"/> stays the nominal full-throttle figure.
+    /// </summary>
+    public double AppliedThrustNewtons { get; private set; }
+
+    /// <summary>Total intake air gathered per second at the last powered step, before tank capacity (units/s).</summary>
+    public double LastIntakeProductionUnitsPerSecond { get; private set; }
+
+    /// <summary>Air the burning jets draw per second at the last powered step (units/s); 0 without throttle or jets.</summary>
+    public double LastJetAirDemandUnitsPerSecond { get; private set; }
+
+    /// <summary>The jet thrust scale terms at the last powered step; <see cref="JetReadout.IsJet"/> is false without a jet.</summary>
+    public JetReadout LastJet { get; private set; }
+
+    /// <summary>The air the vessel moved through at the last powered step (density, airspeed, Mach).</summary>
+    public AirState LastAir => _lastAir;
+
+    /// <summary>One intake part of the primary vessel at the last powered step (plan 091 harness readout).</summary>
+    public readonly record struct IntakeReadout(
+        string PartInstanceId, string PartName, double Area, double IntakeSpeed,
+        double UnitsPerSecond, double TankAmount, double TankCapacity);
+
+    /// <summary>
+    /// The primary vessel's intakes with the air each gathers per second in the air of the last powered step, and
+    /// the amount and capacity of its own tank. Empty when the vessel has none.
+    /// </summary>
+    public IReadOnlyList<IntakeReadout> IntakeReadouts()
+    {
+        var rows = new List<IntakeReadout>();
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return rows;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.Inventory is not ResourceInventory inv || entry.AssemblyParts is not { } parts)
+            return rows;
+        var entries = IntakeEntriesFor(parts, inv);
+        var n = 0;
+        foreach (var part in parts)
+        {
+            if (_intakeSpecsByPartName is null || part.PartName is null || !_intakeSpecsByPartName.ContainsKey(part.PartName))
+                continue;
+            if (n >= entries.Count)
+                break;
+            var e = entries[n];
+            if (inv.Tanks[e.TankIndex].OwnerPartInstanceId != part.PartInstanceId)
+                continue;
+            n++;
+            var tank = inv.Tanks[e.TankIndex];
+            rows.Add(new IntakeReadout(
+                part.PartInstanceId, part.PartName, e.Area, e.IntakeSpeed,
+                IntakeAir.UnitsPerSecond(e, _lastAir), tank.Amount, tank.MaxAmount));
+        }
+        return rows;
+    }
+
+    private void ResetJetReadouts()
+    {
+        AppliedThrustNewtons = 0;
+        LastIntakeProductionUnitsPerSecond = 0;
+        LastJetAirDemandUnitsPerSecond = 0;
+        LastJet = default;
+        _lastAir = default;
+    }
+
+    /// <summary>
+    /// Gather air into the intake tanks for this step (plan 091 <c>[H]</c>). In unlimited-propellant mode the intake
+    /// tanks are simply kept full, so a harness can isolate thrust from supply; that is written to the world at once
+    /// because that mode never writes the step's inventory back.
+    /// </summary>
+    private ResourceInventory StepIntakes(
+        IReadOnlyList<CraftAssemblyPart> assemblyParts, ResourceInventory inventory, PhysicsState phys,
+        BodyRecord body, Periapsis.Sim.Aero.AtmosphereSource? atmosphere)
+    {
+        _lastAir = JetThrust.AirAt(phys.Position, phys.Velocity, atmosphere, body.RotationPeriod);
+
+        if (UnlimitedPropellant)
+        {
+            var filled = IntakeAir.Fill(inventory);
+            if (!ReferenceEquals(filled, inventory))
+                World.ReplaceInventory(PrimaryVesselIndex, filled);
+            return filled;
+        }
+
+        var intakes = IntakeEntriesFor(assemblyParts, inventory);
+        LastIntakeProductionUnitsPerSecond = IntakeAir.TotalUnitsPerSecond(intakes, _lastAir);
+        return IntakeAir.Produce(inventory, intakes, _lastAir, _currentStepSeconds);
+    }
+
+    /// <summary>The primary's intakes with their own tank indices, rebuilt only when the part or tank list changes.</summary>
+    private List<IntakeEntry> IntakeEntriesFor(IReadOnlyList<CraftAssemblyPart> assemblyParts, ResourceInventory inventory)
+    {
+        if (ReferenceEquals(assemblyParts, _intakePartsSnapshot) && inventory.Tanks.Count == _intakeTankCountSnapshot)
+            return _intakeEntries;
+
+        _intakeSpecsByPartName ??= BuildIntakeSpecs();
+        var entries = new List<IntakeEntry>();
+        if (_intakeSpecsByPartName.Count > 0)
+        {
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null || !_intakeSpecsByPartName.TryGetValue(part.PartName, out var spec))
+                    continue;
+                for (var i = 0; i < inventory.Tanks.Count; i++)
+                {
+                    var t = inventory.Tanks[i];
+                    if (t.OwnerPartInstanceId == part.PartInstanceId && t.Definition.Name == spec.ResourceName)
+                    {
+                        entries.Add(new IntakeEntry(i, spec.Area, spec.IntakeSpeed, spec.MachCurve));
+                        break;
+                    }
+                }
+            }
+        }
+
+        _intakeEntries = entries;
+        _intakePartsSnapshot = assemblyParts;
+        _intakeTankCountSnapshot = inventory.Tanks.Count;
+        return entries;
+    }
+
+    private IReadOnlyDictionary<string, IntakeSpec> BuildIntakeSpecs()
+    {
+        var map = new Dictionary<string, IntakeSpec>(StringComparer.Ordinal);
+        if (_partCatalogueByName is null)
+            return map;
+        foreach (var (name, def) in _partCatalogueByName)
+        {
+            if (IntakeSpec.TryParse(def, out var spec) && spec is not null)
+                map[name] = spec;
+        }
+        return map;
+    }
+
+    /// <summary>Jet scale terms and the live jets' air demand for this step (plan 091).</summary>
+    private void RecordJetReadouts(IReadOnlyList<ActiveEngines.ThrusterGroup>? groups, ResourceInventory inventory)
+    {
+        var jets = new List<SimpleThruster>();
+        HashSet<SimpleThruster>? liveJets = null;
+        if (groups is not null)
+        {
+            // Every jet group reports its scale (so vacuum shows why thrust is zero); only live ones draw air.
+            foreach (var g in groups)
+            {
+                if (g.Thruster.JetTerms is not null)
+                    jets.Add(g.Thruster);
+            }
+            liveJets = new HashSet<SimpleThruster>(
+                ActiveEngines.LiveGroups(groups, inventory).Select(g => g.Thruster));
+        }
+        else if (_thruster?.JetTerms is not null)
+        {
+            jets.Add(_thruster);
+        }
+        if (jets.Count == 0)
+            return;
+
+        var conditions = new JetConditions(_lastAir.Mach, _lastAir.DensityRatio);
+        var terms = new List<JetEngineTerm>();
+        var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        var airKgPerUnit = _resourceDensities is not null
+            && _resourceDensities.TryGetValue(IntakeAir.ResourceName, out var d) && d > 0 ? d : 0;
+        var demand = 0.0;
+        foreach (var jet in jets)
+        {
+            terms.AddRange(jet.JetTerms!);
+            var scale = JetThrust.Scale(jet.JetTerms, conditions);
+            if (liveJets is not null && !liveJets.Contains(jet))
+                continue;
+            foreach (var e in jet.PropellantMix)
+            {
+                if (e.Name == IntakeAir.ResourceName && airKgPerUnit > 0)
+                    demand += jet.PropellantMassFlowKgPerSec * throttle * scale * e.MassFraction / airKgPerUnit;
+            }
+        }
+
+        var (vel, atm, scaleAll) = JetThrust.Breakdown(terms, conditions);
+        LastJet = new JetReadout(true, _lastAir.Mach, _lastAir.DensityRatio, vel, atm, scaleAll);
+        LastJetAirDemandUnitsPerSecond = demand;
+    }
 
     /// <summary>
     /// Plan 082: stamp each group that burns electric charge with what this step's burn costs, so it is live only

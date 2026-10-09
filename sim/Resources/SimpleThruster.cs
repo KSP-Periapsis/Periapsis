@@ -130,6 +130,56 @@ public sealed class SimpleThruster
     /// </summary>
     public double ElectricChargePerKg { get; init; }
 
+    /// <summary>
+    /// Fraction of <see cref="PropellantMassFlowKgPerSec"/> that carries the Isp (plan 091 <c>[P]</c>): the mass flow
+    /// of the propellants not marked <c>ignoreForIsp</c> over the whole mix flow. 1 for every rocket. For a jet, thrust
+    /// is <c>Isp · g0 ·</c> this share of the flow; the rest is intake air drawn on top of it.
+    /// </summary>
+    public double IspMassFlowFraction { get; init; } = 1.0;
+
+    /// <summary>
+    /// Names of the propellants marked <c>ignoreForIsp</c> (plan 091); null for a rocket. Only used to derive
+    /// <see cref="IspPropellantMix"/>.
+    /// </summary>
+    public IReadOnlyCollection<string>? IgnoredForIspNames { get; init; }
+
+    /// <summary>
+    /// The mix without the <c>ignoreForIsp</c> propellants, renormalised: what a Δv or burn-time estimate should
+    /// drain, since intake air is gathered rather than carried. The same list as <see cref="PropellantMix"/> when
+    /// nothing is ignored (every rocket), so rocket estimates are unchanged.
+    /// </summary>
+    public IReadOnlyList<PropellantMixEntry> IspPropellantMix
+    {
+        get
+        {
+            if (IgnoredForIspNames is not { Count: > 0 } ignored)
+                return PropellantMix;
+            var kept = new List<PropellantMixEntry>(PropellantMix.Count);
+            var sum = 0.0;
+            foreach (var e in PropellantMix)
+            {
+                if (ignored.Contains(e.Name))
+                    continue;
+                kept.Add(e);
+                sum += e.MassFraction;
+            }
+            if (kept.Count == 0 || sum <= 0)
+                return PropellantMix;
+            for (var i = 0; i < kept.Count; i++)
+                kept[i] = new PropellantMixEntry(kept[i].Name, kept[i].MassFraction / sum);
+            return kept;
+        }
+    }
+
+    /// <summary>Mass flow of the propellants that carry the Isp (kg/s at full throttle): <c>F / (Isp · g0)</c>.</summary>
+    public double IspPropellantMassFlowKgPerSec => PropellantMassFlowKgPerSec * IspMassFlowFraction;
+
+    /// <summary>
+    /// Per-engine jet terms (plan 091 <c>[H]</c>); null for a rocket. When set, the delivered thrust and flow are the
+    /// full-throttle figures times <see cref="JetThrust.Scale"/>.
+    /// </summary>
+    public IReadOnlyList<JetEngineTerm>? JetTerms { get; init; }
+
     /// <summary>When set, thrust along this direction (normalized). When null, use prograde at fire time (unless <see cref="AimRadialOut"/>).</summary>
     public Vec3? FixedInertialDirection { get; }
 
@@ -159,10 +209,10 @@ public sealed class SimpleThruster
     /// <c>F = Isp(p) · g0 · ṁ</c>. Mass flow is fixed; thrust varies with pressure.
     /// </summary>
     public double ThrustForceNewtonsAtPressure(double pressureAtm)
-        => IspAtPressure(pressureAtm) * StandardGravity * PropellantMassFlowKgPerSec;
+        => IspAtPressure(pressureAtm) * StandardGravity * PropellantMassFlowKgPerSec * IspMassFlowFraction;
 
     /// <summary>Thrust force (N) at vacuum (p=0). Backward-compatible.</summary>
-    public double ThrustForceNewtons => SpecificImpulseSeconds * StandardGravity * PropellantMassFlowKgPerSec;
+    public double ThrustForceNewtons => SpecificImpulseSeconds * StandardGravity * PropellantMassFlowKgPerSec * IspMassFlowFraction;
 
     /// <summary>
     /// Thrust unit vector. When <paramref name="directionOverride"/> is set, that direction

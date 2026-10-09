@@ -98,6 +98,13 @@ public static class DemoEngineModule
         return true;
     }
 
+    /// <summary>A <c>True</c>/<c>true</c> key; false when absent or anything else.</summary>
+    private static bool ReadBool(ConfigNode node, string key)
+    {
+        var vals = node.GetValues(key);
+        return vals.Count > 0 && string.Equals(vals[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool TryGetDouble(ConfigNode node, string key, out double value)
     {
         value = 0;
@@ -217,10 +224,15 @@ public static class DemoEngineModule
                     continue;
                 var ratio = 0.0;
                 TryGetDouble(subNode, "ratio", out ratio);
-                propellants.Add(new PropellantEntry(pName.Trim(), ratio));
+                propellants.Add(new PropellantEntry(pName.Trim(), ratio, ReadBool(subNode, "ignoreForIsp")));
             }
 
-            spec = new StockEngineSpec(maxThrust, vacIsp, seaLevelIsp, tvtn, propellants, engineType.Trim());
+            spec = new StockEngineSpec(
+                maxThrust, vacIsp, seaLevelIsp, tvtn, propellants, engineType.Trim(),
+                ModuleCurves.TryRead(child, "velCurve"),
+                ModuleCurves.TryRead(child, "atmCurve"),
+                ReadBool(child, "useVelCurve"),
+                ReadBool(child, "useAtmCurve"));
             return true;
         }
 
@@ -271,13 +283,17 @@ public static class DemoEngineModule
             if (mdot <= 0)
                 continue;
 
+            // ignoreForIsp (plan 091): mdot above is the Isp-carrying share; the ignored propellants ride on top.
+            var ispShare = IspFlowFraction(spec.Propellants, resourceDensities);
             var mix = BuildPropellantMix(spec.Propellants, resourceDensities);
             thruster = new SimpleThruster(
-                mix, spec.VacuumIspSeconds, mdot,
+                mix, spec.VacuumIspSeconds, ispShare < 1.0 ? mdot / ispShare : mdot,
                 vacuumIspSeconds: spec.VacuumIspSeconds,
                 seaLevelIspSeconds: spec.SeaLevelIspSeconds)
             {
                 ElectricChargePerKg = ElectricChargePerKg(spec.Propellants, resourceDensities),
+                IspMassFlowFraction = ispShare,
+                IgnoredForIspNames = IgnoredPropellantNames(spec.Propellants),
             };
             return true;
         }
@@ -321,6 +337,39 @@ public static class DemoEngineModule
             mix.Add(new PropellantMixEntry(p.Name, p.Ratio * density / totalMassRate));
         }
         return mix;
+    }
+
+    /// <summary>
+    /// The share of an engine's mix mass flow that carries the Isp (plan 091 <c>[P]</c>): the mass rate
+    /// <c>Σ ratio · density</c> of the propellants not marked <c>ignoreForIsp</c> over that of the whole mix. The engine
+    /// equation <c>ṁ = F / (Isp · g0)</c> gives the flow of that share; each ignored propellant is drawn on top at its
+    /// volume ratio. Exactly 1.0 when nothing is ignored (every rocket) or when densities are unavailable.
+    /// </summary>
+    public static double IspFlowFraction(
+        IReadOnlyList<PropellantEntry> propellants,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (propellants is null || resourceDensities is null || resourceDensities.Count == 0
+            || !propellants.Any(p => p.IgnoreForIsp))
+            return 1.0;
+
+        double all = 0, kept = 0;
+        foreach (var p in propellants)
+        {
+            var massRate = p.Ratio * (resourceDensities.TryGetValue(p.Name, out var d) && d > 0 ? d : 0);
+            all += massRate;
+            if (!p.IgnoreForIsp)
+                kept += massRate;
+        }
+        return all > 0 && kept > 0 ? kept / all : 1.0;
+    }
+
+    /// <summary>Names of the propellants marked <c>ignoreForIsp</c>; null when there are none (plan 091).</summary>
+    public static IReadOnlyCollection<string>? IgnoredPropellantNames(IReadOnlyList<PropellantEntry> propellants)
+    {
+        if (propellants is null || !propellants.Any(p => p.IgnoreForIsp))
+            return null;
+        return propellants.Where(p => p.IgnoreForIsp).Select(p => p.Name).ToArray();
     }
 
     /// <summary>
@@ -391,9 +440,14 @@ public static class DemoEngineModule
     {
         string? best = null;
         var bestRatio = -1.0;
+        // An ignoreForIsp propellant (intake air) is not the fuel the engine is rated on: prefer the others (plan 091).
+        var anyKept = propellants.Any(p => !p.IgnoreForIsp
+            && !string.Equals(p.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal));
         foreach (var p in propellants)
         {
             if (string.Equals(p.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                continue;
+            if (anyKept && p.IgnoreForIsp)
                 continue;
             if (p.Ratio > bestRatio)
             {

@@ -163,9 +163,11 @@ public static class StageWalk
                     foreach (var g in groups)
                     {
                         feedTanks.UnionWith(g.FeedTankIndices);
-                        var mdot = g.Thruster.PropellantMassFlowKgPerSec;
+                        // Isp-carrying flow and mix only (plan 091): intake air is gathered, not carried, so it neither
+                        // limits the burn nor counts as burned mass. Identical to the full flow and mix for a rocket.
+                        var mdot = g.Thruster.IspPropellantMassFlowKgPerSec;
                         totalMassFlow += mdot;
-                        foreach (var entry in g.Thruster.PropellantMix)
+                        foreach (var entry in g.Thruster.IspPropellantMix)
                         {
                             var contribution = mdot * entry.MassFraction;
                             if (combinedMix.TryGetValue(entry.Name, out var existing))
@@ -233,7 +235,7 @@ public static class StageWalk
                     foreach (var g in groups)
                     {
                         thrustN += g.Thruster.ThrustForceNewtons;
-                        totalIspFlow += g.Thruster.VacuumIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
+                        totalIspFlow += g.Thruster.VacuumIspSeconds * g.Thruster.IspPropellantMassFlowKgPerSec;
                     }
 
                     double m1 = m0 - fuelMass;

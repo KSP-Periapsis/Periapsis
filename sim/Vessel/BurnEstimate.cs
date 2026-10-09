@@ -52,7 +52,7 @@ public static class BurnEstimate
         if (deltaVMagnitude < 1e-12)
             return new BurnEstimateResult(0, 0, false);
 
-        var mdot = thruster.PropellantMassFlowKgPerSec;
+        var mdot = thruster.IspPropellantMassFlowKgPerSec; // fuel flow only for a jet (plan 091)
         var m0 = inventory.TotalMassKg;
         if (mdot <= 0 || m0 <= 0)
             return new BurnEstimateResult(0, 0, false);
@@ -71,11 +71,11 @@ public static class BurnEstimate
             if (feedTankIndices.Count == 0)
                 burnTime = 0;
             else
-                burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot, feedTankIndices);
+                burnTime = inventory.MixBurnTimeAvailable(thruster.IspPropellantMix, mdot, feedTankIndices);
         }
         else
         {
-            burnTime = inventory.MixBurnTimeAvailable(thruster.PropellantMix, mdot);
+            burnTime = inventory.MixBurnTimeAvailable(thruster.IspPropellantMix, mdot);
         }
 
         var mProp = burnTime * mdot;

@@ -1026,6 +1026,27 @@ are fixed data literals a stock-compatible flow layer must recognise.
 Save-level `resourceTransferAllowedRadius = 250` (metres) appears consistently in career
 persistents **[C in sampled saves]** — cross-vessel transfer range.
 
+#### Intake air and jet thrust (plan 091)
+
+Measured from the part files (`analysis-tools/intakecensus.py`, 2026-10-09, 489 live parts): `ModuleResourceIntake` is on
+12 parts, with `resourceName = IntakeAir`, `area` 0.001 to 0.03, `intakeSpeed` 5 to 75, `checkForOxygen = true` on 12 of
+12 and a `machCurve` on 11 of 12; 7 of 7 engine modules that burn `IntakeAir` carry `ignoreForIsp = True` on it,
+`useVelCurve = True`, `useAtmCurve = True`, a `velCurve` (x from 0 to 2.1 .. 6) and an `atmCurve` (x from 0 to 1) **[C]**.
+What follows is how Periapsis turns those keys into numbers; the corpus gives the keys, not the formula.
+
+| Rule | Label |
+|---|---|
+| `IntakeAir` is `ALL_VESSEL`: an engine group may draw it from any intake tank aboard, not only from its own feed section. Every other resource keeps the section rule. | **[P]** (the flow mode is `[C]`; its use for a jet is the plain reading) |
+| `ignoreForIsp`: `ṁ = F / (Isp · g0)` is the flow of the propellants **without** the key; each ignored propellant is drawn on top at its volume ratio. The turbofan (ratio 8, equal densities) burns fuel at `F/(Isp·g0)` and 8 air units per fuel unit, nine times the flow of the old whole-mix reading. Δv and burn-time estimates count the fuel only (air is gathered, not carried). | **[P]** |
+| Jet thrust and flow are scaled by `velCurve(Mach) · atmCurve(ρ/ρ₀)`, each factor only when its `use…Curve` flag is set. Mach is the surface-relative airspeed over `√(1.4 · 287 · T)` (340 m/s without a temperature); ρ₀ is the body's sea-level density; curve inputs clamp to the key range; zero density gives zero thrust for a jet with an `atmCurve`. That the x axes are Mach and density ratio fits the key ranges. | **[H]** |
+| Each intake gathers `K · area · ρ · (airspeed + intakeSpeed) · machCurve(Mach)` units of `IntakeAir` per second into its own tank, capped at its capacity, with `K = 120` (`sim/Resources/IntakeAir.cs`): the smallest round value that lets the stock plane (2 shock-cone intakes, 2 turbofans: demand 10.6 units/s) hold full thrust standing still at sea level (supply 11.0). Orientation and angle of attack are ignored. Gathering runs on every physics step (landed or flying) and never on rails or warp steps. | **[H]** |
+| Every atmosphere is treated as breathable. `checkForOxygen` is `[C]` on the intakes, but no body data this repository reads carries an oxygen flag. | **[H]** |
+| Unlimited-propellant mode keeps the intake tanks full, so a harness can test thrust apart from supply. | design choice |
+
+Production is gathered at the start of the step and drawn during it, so a step longer than the tanks' capacity over the
+demand (about 0.4 s for the stock plane) would starve; the session's steps are far shorter. Spool-up
+(`engineAccelerationSpeed`) is not modelled. See `docs/plans/091-air-intakes.md`.
+
 #### Mass coupling
 
 \[

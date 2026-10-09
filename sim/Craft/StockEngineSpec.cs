@@ -1,15 +1,27 @@
 using System.Globalization;
 using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Curves;
 
 namespace Periapsis.Sim.Craft;
 
-/// <summary>One propellant entry from a PROPELLANT sub-node (name + ratio pair).</summary>
-public readonly record struct PropellantEntry(string Name, double Ratio);
+/// <summary>
+/// One propellant entry from a PROPELLANT sub-node (name + ratio pair).
+/// <paramref name="IgnoreForIsp"/> is the <c>ignoreForIsp</c> key (plan 091): <c>True</c> on the
+/// <c>IntakeAir</c> propellant of 7 of 7 air-breathing engine modules in the install, absent elsewhere.
+/// The key is <c>[C]</c>; what it means for fuel flow is <c>[P]</c> (plan 091).
+/// </summary>
+public readonly record struct PropellantEntry(string Name, double Ratio, bool IgnoreForIsp = false);
 
 /// <summary>
 /// Parsed stock engine specification from a ModuleEngines / ModuleEnginesFX block.
 /// All values are data literals from the PART cfg (docs/18 §3–§5).
+/// <para>
+/// Plan 091 adds the jet keys, present on 7 of 7 air-breathing modules: <see cref="VelCurve"/> and
+/// <see cref="AtmCurve"/> (null when the node is absent) and the <c>useVelCurve</c> / <c>useAtmCurve</c>
+/// flags (<c>false</c> when absent). Key names and values are <c>[C]</c>; their x axes (Mach number, density
+/// ratio) and how thrust uses them are <c>[H]</c>.
+/// </para>
 /// </summary>
 public sealed record StockEngineSpec(
     double MaxThrustKiloNewtons,
@@ -17,7 +29,11 @@ public sealed record StockEngineSpec(
     double SeaLevelIspSeconds,
     string? ThrustVectorTransformName,
     IReadOnlyList<PropellantEntry> Propellants,
-    string EngineType)
+    string EngineType,
+    HermiteCurve? VelCurve = null,
+    HermiteCurve? AtmCurve = null,
+    bool UseVelCurve = false,
+    bool UseAtmCurve = false)
 {
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;

@@ -44,6 +44,11 @@ public static class ActiveEngines
 
         var totalThrustN = 0.0;
         var totalMassFlow = 0.0;
+        // Σ F/(Isp·g0): the flow of the Isp-carrying propellants. Equals totalMassFlow for a rocket (plan 091).
+        var totalIspFlow = 0.0;
+        var jetTerms = new List<JetEngineTerm>();
+        var anyJet = false;
+        IReadOnlyCollection<string>? bestIgnored = null;
         IReadOnlyList<PropellantMixEntry>? bestMix = null;
         var bestMixThrust = 0.0;
         // ṁ-weighted Isp sums: fixed-flow engines combine as Σ(Isp·ṁ)/Σṁ at any pressure.
@@ -75,20 +80,35 @@ public static class ActiveEngines
                     continue;
 
                 // ṁ = F / (Isp · g₀) with F already limited, so fuel flow scales with the limit.
-                var mdot = thrustN / (stockSpec.VacuumIspSeconds * SimpleThruster.StandardGravity);
-                if (mdot <= 0)
+                var ispMdot = thrustN / (stockSpec.VacuumIspSeconds * SimpleThruster.StandardGravity);
+                if (ispMdot <= 0)
                     continue;
+
+                // ignoreForIsp (plan 091 [P]): ispMdot is the flow of the non-ignored propellants; each ignored one
+                // (intake air) is drawn on top at its volume ratio, so the mix flow is larger. 1.0 for a rocket.
+                var ispShare = DemoEngineModule.IspFlowFraction(stockSpec.Propellants, resourceDensities);
+                var mdot = ispShare < 1.0 ? ispMdot / ispShare : ispMdot;
 
                 totalThrustN += thrustN;
                 totalMassFlow += mdot;
-                vacIspFlowSum += stockSpec.VacuumIspSeconds * mdot;
-                slIspFlowSum += stockSpec.SeaLevelIspSeconds * mdot;
+                totalIspFlow += ispMdot;
+                vacIspFlowSum += stockSpec.VacuumIspSeconds * ispMdot;
+                slIspFlowSum += stockSpec.SeaLevelIspSeconds * ispMdot;
                 ecFlowSum += mdot * DemoEngineModule.ElectricChargePerKg(stockSpec.Propellants, resourceDensities);
+
+                var isJet = (stockSpec.UseVelCurve && stockSpec.VelCurve is not null)
+                            || (stockSpec.UseAtmCurve && stockSpec.AtmCurve is not null);
+                anyJet |= isJet;
+                jetTerms.Add(new JetEngineTerm(
+                    thrustN,
+                    stockSpec.UseVelCurve ? stockSpec.VelCurve : null,
+                    stockSpec.UseAtmCurve ? stockSpec.AtmCurve : null));
 
                 if (thrustN > bestMixThrust)
                 {
                     bestMixThrust = thrustN;
                     bestMix = DemoEngineModule.BuildPropellantMix(stockSpec.Propellants, resourceDensities);
+                    bestIgnored = DemoEngineModule.IgnoredPropellantNames(stockSpec.Propellants);
                 }
 
                 if (thrustN > bestPropellantThrust)
@@ -107,6 +127,8 @@ public static class ActiveEngines
 
                 totalThrustN += thrustN;
                 totalMassFlow += limitedMdot;
+                totalIspFlow += limitedMdot;
+                jetTerms.Add(new JetEngineTerm(thrustN, null, null));
                 vacIspFlowSum += demoSpec.IspSeconds * limitedMdot;
                 slIspFlowSum += demoSpec.IspSeconds * limitedMdot;
 
@@ -121,16 +143,20 @@ public static class ActiveEngines
         if (totalThrustN <= 0 || totalMassFlow <= 0)
             return null;
 
+        // For a rocket totalIspFlow == totalMassFlow bit for bit, so every figure below is what it was before plan 091.
         if (bestMix is not null && bestMix.Count > 0)
         {
             return new SimpleThruster(
                 bestMix,
-                specificImpulseSeconds: totalThrustN / (totalMassFlow * SimpleThruster.StandardGravity),
+                specificImpulseSeconds: totalThrustN / (totalIspFlow * SimpleThruster.StandardGravity),
                 propellantMassFlowKgPerSec: totalMassFlow,
-                vacuumIspSeconds: vacIspFlowSum / totalMassFlow,
-                seaLevelIspSeconds: slIspFlowSum / totalMassFlow)
+                vacuumIspSeconds: vacIspFlowSum / totalIspFlow,
+                seaLevelIspSeconds: slIspFlowSum / totalIspFlow)
             {
                 ElectricChargePerKg = ecFlowSum / totalMassFlow,
+                IspMassFlowFraction = totalIspFlow / totalMassFlow,
+                IgnoredForIspNames = bestIgnored,
+                JetTerms = anyJet ? jetTerms : null,
             };
         }
 
@@ -140,6 +166,7 @@ public static class ActiveEngines
             propellantMassFlowKgPerSec: totalMassFlow)
         {
             ElectricChargePerKg = ecFlowSum / totalMassFlow,
+            JetTerms = anyJet ? jetTerms : null,
         };
     }
 
@@ -447,6 +474,17 @@ public static class ActiveEngines
                 }
             }
 
+            // IntakeAir is ALL_VESSEL (docs/09 section 1.6, plan 091): a jet draws it from any intake tank aboard, not only
+            // from the tanks of its own feed section. Every other resource keeps the section rule above.
+            if (inventory is not null && thruster.PropellantMix.Any(e => e.Name == IntakeAir.ResourceName))
+            {
+                for (var i = 0; i < inventory.Tanks.Count; i++)
+                {
+                    if (inventory.Tanks[i].Definition.Name == IntakeAir.ResourceName)
+                        feedTanks.Add(i);
+                }
+            }
+
             // Fallback only when the inventory carries NO ownership at all (old saves, synthetic
             // vessels): whole vessel. A section that simply owns no tanks must stay dry — falling
             // back per section let an engine hung under a decoupler drink the other stage's fuel.
@@ -549,7 +587,7 @@ public static class ActiveEngines
                 foreach (var g in groups)
                 {
                     feed.UnionWith(g.FeedTankIndices);
-                    foreach (var entry in g.Thruster.PropellantMix)
+                    foreach (var entry in g.Thruster.IspPropellantMix)
                         mixNames.Add(entry.Name);
                 }
                 double amount = 0, max = 0;

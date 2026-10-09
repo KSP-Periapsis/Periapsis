@@ -79,12 +79,18 @@ the camera, or a separate shadow-casting light, or culling layers), never the pl
 the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
 graphics quality.
 
-### Jet engines starve within seconds: intake air is never produced — [measured 2026-10-09, plan 089 review]
+### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
-`Aeris 4A` at full throttle on the runway: 13 m/s² for 3.5 s, then no thrust at 44.6 m/s. `DescribeEngineFeed`: mix
-`IntakeAir:0.89 + LiquidFuel:0.11`; `DescribeResourceSummary`: `IntakeAir` 0.00/4.00. The engines burn the few units
-stored in the intake parts and starve. Nothing models an intake producing air from the airstream. Unlimited
-propellant does not revive them. Blocks every jet plane. Planned as 091.
+Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off
+for a light plane, and above ~10 km it pitched up past the hold to 75° and stalled into a nose-high descent. Thrust and
+air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
+"Lifting-surface lift scale" below, plan 049), not the engines.
+
+### Jet engines: no spool-up, and multi-mode engines use their first mode only — [design gap, plan 091]
+
+`engineAccelerationSpeed` / `engineDecelerationSpeed` are present on 7/7 air-breathing modules and not modelled: jet
+thrust follows the throttle instantly. `TryParseStockEngine` reads only the first engine module of a part, so the
+RAPIER (air-breathing, then closed cycle) and the afterburning turbojet (dry, then wet) never switch modes.
 
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
@@ -608,6 +614,11 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Jet engines starved within seconds: intake air was never produced — [fixed 2026-10-09, plan 091]
+
+Intakes gather `K · area · ρ · (airspeed + intakeSpeed) · machCurve(Mach)` units/s `[H]` (K = 120), jets burn fuel at
+their own Isp (`ignoreForIsp`) and follow `velCurve`/`atmCurve`. Live: `Aeris 4A` takes off and climbs to 10 km.
 
 ### The two boosters of a pair were pushed apart unevenly — [fixed 2026-10-09, plan 090]
 

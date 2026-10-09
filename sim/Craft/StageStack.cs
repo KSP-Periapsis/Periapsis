@@ -337,7 +337,7 @@ public static class StageStack
         foreach (var g in groups)
         {
             feedTanks.UnionWith(g.FeedTankIndices);
-            foreach (var entry in g.Thruster.PropellantMix)
+            foreach (var entry in g.Thruster.IspPropellantMix)
                 mixNames.Add(entry.Name);
         }
 

@@ -197,7 +197,7 @@ public static class FlightStageAnalysis
                         var thruster = ActiveEngines.BuildThruster(
                             parts, engIds, partCatalogue, resourceDensities);
                         if (thruster is not null)
-                            totalMdot = thruster.PropellantMassFlowKgPerSec;
+                            totalMdot = thruster.IspPropellantMassFlowKgPerSec; // fuel flow only for a jet (plan 091)
                     }
                     if (totalMdot > 0)
                         burnTime = massBurned / totalMdot;

@@ -1804,6 +1804,139 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
+        /// <summary>
+        /// Plan 091: every intake of the primary vessel (area, intakeSpeed, air gathered per second in the air of the
+        /// last powered step, its own tank amount and capacity), then the totals against the burning jets' air demand
+        /// and the current jet thrust scale (velCurve, atmCurve, Mach, density ratio).
+        /// </summary>
+        public static string DescribeIntakes()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            var sb = new StringBuilder();
+            var rows = session.IntakeReadouts();
+            double production = 0, amount = 0, capacity = 0;
+            foreach (var r in rows)
+            {
+                sb.AppendLine(
+                    $"{r.PartName} [{r.PartInstanceId}] area {r.Area:F4} intakeSpeed {r.IntakeSpeed:F1} " +
+                    $"gathers {r.UnitsPerSecond:F2} units/s, tank {r.TankAmount:F2}/{r.TankCapacity:F2}");
+                production += r.UnitsPerSecond;
+                amount += r.TankAmount;
+                capacity += r.TankCapacity;
+            }
+            if (rows.Count == 0)
+                sb.AppendLine("no intakes aboard");
+
+            var air = session.LastAir;
+            var jet = session.LastJet;
+            var demand = session.LastJetAirDemandUnitsPerSecond;
+            sb.AppendLine(
+                $"totals: production {production:F2} units/s, jet air demand {demand:F2} units/s " +
+                $"(ratio {(demand > 1e-9 ? production / demand : double.NaN):F2}), tanks {amount:F2}/{capacity:F2}");
+            sb.AppendLine(
+                $"air: density {air.Density:F4} kg/m3 (rho/rho0 {air.DensityRatio:F3}), airspeed {air.Airspeed:F1} m/s, Mach {air.Mach:F2}");
+            sb.AppendLine(jet.IsJet
+                ? $"jet scale {jet.Scale:F3} = velCurve {jet.VelFactor:F3} x atmCurve {jet.AtmFactor:F3} " +
+                  $"(Mach {jet.Mach:F2}, rho/rho0 {jet.DensityRatio:F3}); applied thrust {session.AppliedThrustNewtons / 1000.0:F1} kN"
+                : "no jet engines active");
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] DescribeIntakes\n" + result);
+            return result;
+        }
+
+        /// <summary>
+        /// Plan 091: hold full throttle with stability assist on (it nulls uncommanded rates and re-seats the hold while
+        /// commanding) and fly toward <paramref name="pitchDegrees"/> on the control-frame navball pitch, stepping
+        /// synchronously in 0.02 s steps for <paramref name="seconds"/>. The pitch command is 0.02 per degree of pitch
+        /// error, clamped to [-0.5, 0.5] (positive input is nose down), and is zero while on the ground until airspeed
+        /// exceeds 70 m/s. Every 2 s logs time, sea-level altitude, radar height,
+        /// airspeed, Mach, navball pitch, applied thrust, jet scale, intake air supply and demand, LiquidFuel left, and
+        /// the landed and crashed flags. Stops early on a crash. Ends with the maximum altitude and the altitude at which
+        /// applied thrust first fell below half its sea-level value. Assumes one craft per play session, on the ground
+        /// at the start.
+        /// </summary>
+        public static string ClimbReport(double seconds, double pitchDegrees)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !(session.BuildFlightHudSnapshot() is { } first))
+                return "no session / no flight snapshot";
+
+            const double dt = 0.02;
+            const double groundPitchSpeed = 70.0;
+            const double gainPerDegree = 0.02;
+            const double maxPitchCommand = 0.5;
+            var sb = new StringBuilder();
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(2.0 / dt));
+            var assistBefore = session.StabilityAssistEnabled;
+            session.StabilityAssistEnabled = true;
+
+            var maxAltitude = double.NegativeInfinity;
+            var seaLevelThrustN = double.NaN;
+            var fadeAltitude = double.NaN;
+            var stopped = "";
+            for (var i = 0; i <= steps; i++)
+            {
+                if (!(session.BuildFlightHudSnapshot() is { } hud))
+                {
+                    stopped = "lost the flight snapshot";
+                    break;
+                }
+
+                var altitude = hud.SeaLevelAltitudeMetres;
+                maxAltitude = System.Math.Max(maxAltitude, altitude);
+                var thrustN = session.AppliedThrustNewtons;
+                if (double.IsNaN(seaLevelThrustN) && thrustN > 0)
+                    seaLevelThrustN = thrustN;
+                if (double.IsNaN(fadeAltitude) && !double.IsNaN(seaLevelThrustN) && thrustN < 0.5 * seaLevelThrustN)
+                    fadeAltitude = altitude;
+
+                if (i % every == 0 || i == steps)
+                {
+                    var fuel = session.PrimaryInventory?.PropellantMass("LiquidFuel") ?? double.NaN;
+                    sb.AppendLine(
+                        $"t={i * dt:F1}s alt {altitude:F0} m radar {hud.RadarAltitudeMetres:F0} m " +
+                        $"airspeed {session.LastAir.Airspeed:F1} m/s Mach {session.LastAir.Mach:F2} pitch {hud.PitchDegrees:F1} " +
+                        $"thrust {thrustN / 1000.0:F1} kN scale {session.LastJet.Scale:F3} " +
+                        $"air supply {session.LastIntakeProductionUnitsPerSecond:F2} demand {session.LastJetAirDemandUnitsPerSecond:F2} units/s " +
+                        $"LiquidFuel {fuel:F1} landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)}");
+                }
+
+                if (session.IsCrashed)
+                {
+                    stopped = "crashed";
+                    break;
+                }
+                if (i == steps)
+                    break;
+
+                var pitchInput = 0.0;
+                if (!session.IsLanded || session.LastAir.Airspeed > groundPitchSpeed)
+                    pitchInput = System.Math.Max(-maxPitchCommand, System.Math.Min(maxPitchCommand, -gainPerDegree * (pitchDegrees - hud.PitchDegrees)));
+                session.SetControls(WithRates(session.CurrentControls, 1.0, pitchInput, 0.0, 0.0));
+                session.Step(dt);
+            }
+
+            session.StabilityAssistEnabled = assistBefore;
+            session.SetControls(WithRates(session.CurrentControls, session.CurrentControls.Throttle, 0.0, 0.0, 0.0));
+            if (stopped.Length > 0)
+                sb.AppendLine("stopped early: " + stopped);
+            sb.AppendLine($"max altitude {maxAltitude:F0} m");
+            sb.AppendLine(double.IsNaN(fadeAltitude)
+                ? $"thrust never fell below 50% of its first value ({seaLevelThrustN / 1000.0:F1} kN)"
+                : $"thrust first fell below 50% of its first value ({seaLevelThrustN / 1000.0:F1} kN) at {fadeAltitude:F0} m");
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] ClimbReport\n" + result);
+            return result;
+        }
+
         /// <summary>Copy of the session's current controls with the given throttle and rotation rates (SettleReport's pattern).</summary>
         private static Sim.Physics.FlightControls WithRates(
             Sim.Physics.FlightControls c0, double throttle, double pitch, double yaw, double roll) =>

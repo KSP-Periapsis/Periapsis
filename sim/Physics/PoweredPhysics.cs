@@ -307,8 +307,11 @@ public static class PoweredPhysics
                 throttle, thrustDirectionOverride, rotationPeriodSeconds, thrusterGroups);
         }
 
+        // Jet thrust scale (plan 091 [H]); exactly 1.0 for a rocket. Flow follows thrust, so it scales too.
+        var jetScale = JetScaleOf(thruster, state.Position, state.Velocity, atmosphere, rotationPeriodSeconds);
+
         // Mix-aware burn time (whichever propellant in the mix runs out first).
-        var burnTimeAvailable = inventory.MixBurnTimeAvailable(thruster.PropellantMix, throttle > 0 ? thruster.PropellantMassFlowKgPerSec * throttle : thruster.PropellantMassFlowKgPerSec, flowMode);
+        var burnTimeAvailable = inventory.MixBurnTimeAvailable(thruster.PropellantMix, throttle > 0 ? thruster.PropellantMassFlowKgPerSec * throttle * jetScale : thruster.PropellantMassFlowKgPerSec * jetScale, flowMode);
         if (burnTimeAvailable <= 0)
         {
             var mass = inventory.TotalMassKg;
@@ -317,12 +320,12 @@ public static class PoweredPhysics
             return (coast, inventory, aEmpty);
         }
 
-        var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
+        var mDot = thruster.PropellantMassFlowKgPerSec * throttle * jetScale;
         var tFire = System.Math.Min(deltaTime, burnTimeAvailable);
 
         // Pressure-dependent thrust
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
-        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle * jetScale;
 
         var mass0 = inventory.TotalMassKg;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
@@ -365,6 +368,57 @@ public static class PoweredPhysics
         return sample.Pressure.HasValue ? sample.Pressure.Value / PaPerAtm : 0;
     }
 
+    /// <summary>
+    /// The jet thrust (and flow) scale of one thruster at the vessel's state (plan 091 <c>[H]</c>); exactly 1.0 for a
+    /// thruster with no jet engines, without sampling the atmosphere.
+    /// </summary>
+    private static double JetScaleOf(
+        SimpleThruster thruster, Vec3 position, Vec3 velocity, AtmosphereSource? atmosphere, double? rotationPeriodSeconds)
+    {
+        if (thruster.JetTerms is null)
+            return 1.0;
+        return JetThrust.Scale(thruster.JetTerms, JetThrust.ConditionsAt(position, velocity, atmosphere, rotationPeriodSeconds));
+    }
+
+    /// <summary>Per-group jet scales, or null when no group holds a jet engine (every rocket vessel).</summary>
+    private static Dictionary<ActiveEngines.ThrusterGroup, double>? GroupJetScales(
+        IReadOnlyList<ActiveEngines.ThrusterGroup> groups,
+        Vec3 position, Vec3 velocity, AtmosphereSource? atmosphere, double? rotationPeriodSeconds)
+    {
+        Dictionary<ActiveEngines.ThrusterGroup, double>? scales = null;
+        JetConditions? conditions = null;
+        foreach (var g in groups)
+        {
+            if (g.Thruster.JetTerms is null)
+                continue;
+            conditions ??= JetThrust.ConditionsAt(position, velocity, atmosphere, rotationPeriodSeconds);
+            scales ??= new Dictionary<ActiveEngines.ThrusterGroup, double>();
+            scales[g] = JetThrust.Scale(g.Thruster.JetTerms, conditions.Value);
+        }
+        return scales;
+    }
+
+    private static double GroupScale(Dictionary<ActiveEngines.ThrusterGroup, double>? scales, ActiveEngines.ThrusterGroup group) =>
+        scales is not null && scales.TryGetValue(group, out var s) ? s : 1.0;
+
+    /// <summary>
+    /// Thrust at the pressure and throttle. Without jet groups it is the combined thruster's figure, unchanged; with
+    /// them it is the sum of each group's own thrust times its jet scale, so the thrust and the drained flow
+    /// (<see cref="GroupScale"/> on each group's flow) are scaled by the same factor.
+    /// </summary>
+    private static double GroupsThrustN(
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? groups,
+        Dictionary<ActiveEngines.ThrusterGroup, double>? scales,
+        SimpleThruster combined, double pressureAtm, double throttle)
+    {
+        if (groups is null || scales is null)
+            return combined.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+        var sum = 0.0;
+        foreach (var g in groups)
+            sum += g.Thruster.ThrustForceNewtonsAtPressure(pressureAtm) * GroupScale(scales, g);
+        return sum * throttle;
+    }
+
     /// <summary>Sum of the groups' thrust and mass flow as one thruster (plan 046).</summary>
     private static SimpleThruster CombineGroups(IReadOnlyList<ActiveEngines.ThrusterGroup> groups)
     {
@@ -380,8 +434,9 @@ public static class PoweredPhysics
         double vacFlow = 0, slFlow = 0;
         foreach (var g in groups)
         {
-            vacFlow += g.Thruster.VacuumIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
-            slFlow += g.Thruster.SeaLevelIspSeconds * g.Thruster.PropellantMassFlowKgPerSec;
+            // The Isp-carrying share of the flow (plan 091); the whole flow for a rocket, so unchanged there.
+            vacFlow += g.Thruster.VacuumIspSeconds * g.Thruster.IspPropellantMassFlowKgPerSec;
+            slFlow += g.Thruster.SeaLevelIspSeconds * g.Thruster.IspPropellantMassFlowKgPerSec;
         }
         return new SimpleThruster(groups[0].Thruster.PropellantMix,
             thrust / (mdot * SimpleThruster.StandardGravity), mdot,
@@ -409,11 +464,14 @@ public static class PoweredPhysics
         double? rotationPeriodSeconds,
         IReadOnlyList<ActiveEngines.ThrusterGroup> thrusterGroups)
     {
+        // Jet thrust scales per group (plan 091 [H]); null when no group is a jet, so rockets take the old path.
+        var jetScales = GroupJetScales(thrusterGroups, state.Position, state.Velocity, atmosphere, rotationPeriodSeconds);
+
         // t_fire = the minimum over the (all live, see caller) groups using mix-aware burn time.
         var tFire = deltaTime;
         foreach (var group in thrusterGroups)
         {
-            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
             if (groupMdot > 0)
             {
                 var groupTFire = inventory.MixBurnTimeAvailable(
@@ -433,7 +491,7 @@ public static class PoweredPhysics
 
         // Pressure-dependent thrust
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
-        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+        var thrustN = GroupsThrustN(thrusterGroups, jetScales, thruster, pressureAtm, throttle);
 
         var mass0 = inventory.TotalMassKg;
         var direction = thruster.ThrustDirection(state.RelativeState, thrustDirectionOverride);
@@ -447,7 +505,7 @@ public static class PoweredPhysics
         var inv = inventory;
         foreach (var group in thrusterGroups)
         {
-            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
             var groupMassBurned = groupMdot * tFire;
             if (groupMassBurned > 0)
                 inv = inv.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
@@ -526,7 +584,14 @@ public static class PoweredPhysics
             return (coast, inventory, aEmpty, newAttitude, thrustAcc, aeroAcc, coastAero);
         }
 
-        var mDot = thruster.PropellantMassFlowKgPerSec * throttle;
+        // Jet thrust scale (plan 091 [H]): per group when groups drive the step, else the one thruster. 1.0 for rockets.
+        var jetScales = thrusterGroups is not null
+            ? GroupJetScales(thrusterGroups, state.Position, state.Velocity, atmosphere, rotationPeriodSeconds)
+            : null;
+        var singleScale = thrusterGroups is null
+            ? JetScaleOf(thruster, state.Position, state.Velocity, atmosphere, rotationPeriodSeconds)
+            : 1.0;
+        var mDot = thruster.PropellantMassFlowKgPerSec * throttle * singleScale;
         double tFire;
         if (thrusterGroups is not null)
         {
@@ -534,7 +599,7 @@ public static class PoweredPhysics
             tFire = deltaTime;
             foreach (var group in thrusterGroups)
             {
-                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
                 if (groupMdot > 0)
                 {
                     var groupTFire = inventory.MixBurnTimeAvailable(
@@ -552,7 +617,7 @@ public static class PoweredPhysics
 
         // Pressure-dependent thrust
         var pressureAtm = SamplePressureAtm(state.Position, atmosphere);
-        var thrustN = thruster.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+        var thrustN = GroupsThrustN(thrusterGroups, jetScales, thruster, pressureAtm, throttle) * singleScale;
 
         var mass0 = inventory.TotalMassKg;
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
@@ -578,7 +643,7 @@ public static class PoweredPhysics
             invAfter = inventory;
             foreach (var group in thrusterGroups)
             {
-                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle;
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
                 var groupMassBurned = groupMdot * tFire;
                 if (groupMassBurned > 0)
                     invAfter = invAfter.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
