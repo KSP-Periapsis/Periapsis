@@ -266,6 +266,8 @@ public enum MaterialFamily
     Transparent,
     Additive,
     Unlit,
+    /// <summary>Depth-only: writes depth, no colour (an occlusion mask).</summary>
+    DepthMask,
 }
 
 /// <summary>Neutral material DTO.</summary>

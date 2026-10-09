@@ -338,13 +338,6 @@ exposed it.
 *Plan 099 (2026-10-09):* the facility probe placed collision spheres rotated by the body's rotation angle (fixed
 there). The repro craft is gone from the saves; re-test with a similar craft before investigating further.
 
-### Gear spotlight flare quads render as opaque planes — [verified, plan 074 live check]
-
-`GearMedium` and `SmallGearBay` carry a `Flare` child of `Lamp` whose material (`Flare`) loads with the
-standard opaque shader, so a large brown/black quad shows beside the gear whether the light is on or not
-(visible in plan 074's `part-gearM-*` / `part-bay-1` captures). Not an animation defect; the lights are
-`ModuleLight` (out of 074's scope). Needs an asset dump and an owner decision on how flare materials load.
-
 ### Landing-leg visual compression exceeds the strut's stroke — [verified, plan 074 live check]
 
 On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 m suspension, but the deploy

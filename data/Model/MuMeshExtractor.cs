@@ -1048,6 +1048,10 @@ public static class MuMeshExtractor
     private static MaterialFamily FamilyFromShaderName(string? shader)
     {
         if (shader == null) return MaterialFamily.Opaque;
+        // Shader names are data literals the loader must match (plan 104).
+        if (shader == "DepthMask") return MaterialFamily.DepthMask;
+        if (shader.Contains("Translucent Additive", StringComparison.Ordinal)) return MaterialFamily.Additive;
+        if (shader.Contains("Particles/Alpha Blended", StringComparison.Ordinal)) return MaterialFamily.Transparent;
         if (shader.Contains("Cutoff", StringComparison.Ordinal)) return MaterialFamily.Cutout;
         if (shader.Contains("Particles/Additive", StringComparison.Ordinal)) return MaterialFamily.Additive;
         if (shader.Contains("Transparent", StringComparison.Ordinal)

@@ -30,6 +30,14 @@ namespace Periapsis.UnityIntegration
                 var data = materials[i];
                 var mat = CreateMaterialForFamily(data);
 
+                if (data.Family == MaterialFamily.DepthMask)
+                {
+                    // Plan 104: depth-only mask, no textures and no Standard setup.
+                    mat.name = data.Name ?? $"Material_{i}";
+                    result[i] = mat;
+                    continue;
+                }
+
                 BindTextures(mat, data, textures, ref fallbackUsed);
                 ApplyFamilyMode(mat, data);
                 ApplyNormalMap(mat, data, textures);
@@ -61,6 +69,9 @@ namespace Periapsis.UnityIntegration
                 case MaterialFamily.Additive:
                     // Legacy Shaders/Particles/Additive honours _TintColor and blends additively.
                     return new Material(Shader.Find("Legacy Shaders/Particles/Additive"));
+                case MaterialFamily.DepthMask:
+                    // Plan 104: writes depth only, so the mask hides what is behind it without drawing itself.
+                    return new Material(Shader.Find("Periapsis/DepthMask"));
                 default:
                     return new Material(Shader.Find("Standard"));
             }
