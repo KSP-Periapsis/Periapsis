@@ -24,7 +24,9 @@ public readonly record struct PartEngineInfo(
     bool IsActive,
     bool IsFlamedOut,
     /// <summary>EC per second at full thrust for an engine that burns electric charge (plan 082); 0 otherwise.</summary>
-    double ElectricChargePerSecondAtFullThrust = 0);
+    double ElectricChargePerSecondAtFullThrust = 0,
+    /// <summary>The <c>engineID</c> of the running mode on a two-mode engine (plan 092); null on a single-mode engine.</summary>
+    string? ModeEngineId = null);
 
 /// <summary>
 /// Read-only snapshot of one part's state, built on demand for an open window (plan 072).

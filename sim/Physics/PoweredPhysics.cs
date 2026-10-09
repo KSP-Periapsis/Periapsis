@@ -398,6 +398,28 @@ public static class PoweredPhysics
         return scales;
     }
 
+    /// <summary>
+    /// The throttle a group burns at (plan 092): its spooled <see cref="ActiveEngines.ThrusterGroup.EffectiveThrottle"/>
+    /// when the session set one, else the vessel throttle. The same double either way when they agree, so a group
+    /// without spool keys flies exactly as before.
+    /// </summary>
+    private static double GroupThrottle(ActiveEngines.ThrusterGroup group, double throttle) =>
+        group.EffectiveThrottle ?? throttle;
+
+    /// <summary>
+    /// Whether any group's effective throttle differs from the vessel throttle. The exact comparison is deliberate:
+    /// it selects the code path (the unchanged combined-thruster sum when nothing spools), it is not a computed result.
+    /// </summary>
+    private static bool HasDistinctGroupThrottles(IReadOnlyList<ActiveEngines.ThrusterGroup> groups, double throttle)
+    {
+        foreach (var g in groups)
+        {
+            if (g.EffectiveThrottle is { } e && e != throttle)
+                return true;
+        }
+        return false;
+    }
+
     private static double GroupScale(Dictionary<ActiveEngines.ThrusterGroup, double>? scales, ActiveEngines.ThrusterGroup group) =>
         scales is not null && scales.TryGetValue(group, out var s) ? s : 1.0;
 
@@ -411,7 +433,17 @@ public static class PoweredPhysics
         Dictionary<ActiveEngines.ThrusterGroup, double>? scales,
         SimpleThruster combined, double pressureAtm, double throttle)
     {
-        if (groups is null || scales is null)
+        if (groups is null)
+            return combined.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
+        if (HasDistinctGroupThrottles(groups, throttle))
+        {
+            // Plan 092: groups spool at their own pace, so each group's thrust takes its own throttle.
+            var spooled = 0.0;
+            foreach (var g in groups)
+                spooled += g.Thruster.ThrustForceNewtonsAtPressure(pressureAtm) * GroupScale(scales, g) * GroupThrottle(g, throttle);
+            return spooled;
+        }
+        if (scales is null)
             return combined.ThrustForceNewtonsAtPressure(pressureAtm) * throttle;
         var sum = 0.0;
         foreach (var g in groups)
@@ -471,7 +503,7 @@ public static class PoweredPhysics
         var tFire = deltaTime;
         foreach (var group in thrusterGroups)
         {
-            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupThrottle(group, throttle) * GroupScale(jetScales, group);
             if (groupMdot > 0)
             {
                 var groupTFire = inventory.MixBurnTimeAvailable(
@@ -505,7 +537,7 @@ public static class PoweredPhysics
         var inv = inventory;
         foreach (var group in thrusterGroups)
         {
-            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
+            var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupThrottle(group, throttle) * GroupScale(jetScales, group);
             var groupMassBurned = groupMdot * tFire;
             if (groupMassBurned > 0)
                 inv = inv.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
@@ -599,7 +631,7 @@ public static class PoweredPhysics
             tFire = deltaTime;
             foreach (var group in thrusterGroups)
             {
-                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupThrottle(group, throttle) * GroupScale(jetScales, group);
                 if (groupMdot > 0)
                 {
                     var groupTFire = inventory.MixBurnTimeAvailable(
@@ -643,7 +675,7 @@ public static class PoweredPhysics
             invAfter = inventory;
             foreach (var group in thrusterGroups)
             {
-                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * throttle * GroupScale(jetScales, group);
+                var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupThrottle(group, throttle) * GroupScale(jetScales, group);
                 var groupMassBurned = groupMdot * tFire;
                 if (groupMassBurned > 0)
                     invAfter = invAfter.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);

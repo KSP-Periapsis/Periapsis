@@ -40,6 +40,12 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Set thrust limit (the slider is UI-side; the command takes a double 0..1 via <c>value</c>).</summary>
     public const string ActionThrustLimit = "ThrustLimit";
 
+    /// <summary>Switch a multi-mode engine between its two modes (plan 092). Label: <c>Mode: &lt;engineID&gt;</c>.</summary>
+    public const string ActionToggleEngineMode = "ToggleEngineMode";
+
+    /// <summary>Toggle a multi-mode engine's automatic mode switching (plan 092).</summary>
+    public const string ActionToggleEngineAutoSwitch = "ToggleEngineAutoSwitch";
+
     /// <summary>Arm the parachute for deployment.</summary>
     public const string ActionParachuteDeploy = "ParachuteDeploy";
 
@@ -174,6 +180,28 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Engine mode (plan 092): only on a part with a MultiModeEngine module and two engine modules.
+        if (isEngine && _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var modeDef)
+            && EngineModes.TryReadMultiMode(modeDef, out var modeSpec) && modeSpec is not null
+            && EngineModes.ListModes(modeDef) is { Count: 2 } modeSpecs)
+        {
+            var secondary = ActiveEngines.IsSecondary(entry.EngineModes, partInstanceId);
+            actions.Add(new PartAction(
+                ActionToggleEngineMode,
+                $"Mode: {modeSpecs[secondary ? 1 : 0].EngineId ?? (secondary ? "secondary" : "primary")}",
+                isControlled,
+                isControlled ? null : "not controlled"));
+            if (modeSpec.AutoSwitchAvailable)
+            {
+                var auto = EngineModes.IsAutoSwitchOn(modeSpec, entry.EngineAutoSwitch, partInstanceId);
+                actions.Add(new PartAction(
+                    ActionToggleEngineAutoSwitch,
+                    $"Auto-switch: {(auto ? "on" : "off")}",
+                    isControlled,
+                    isControlled ? null : "not controlled"));
+            }
+        }
+
         // ParachuteDeploy / ParachuteCut
         if (isParachute)
         {
@@ -268,6 +296,12 @@ public sealed partial class DemoFreePlaySession
                 return "invalid thrust limit";
             return SetThrustLimit(vesselIndex, partInstanceId, System.Math.Clamp(value, 0.0, 1.0));
         }
+
+        // Engine mode and auto-switch (plan 092)
+        if (string.Equals(actionId, ActionToggleEngineMode, StringComparison.Ordinal))
+            return ToggleEngineMode(vesselIndex, partInstanceId);
+        if (string.Equals(actionId, ActionToggleEngineAutoSwitch, StringComparison.Ordinal))
+            return ToggleEngineAutoSwitch(vesselIndex, partInstanceId);
 
         // GoEva: the crew member must be in this part.
         if (actionId.StartsWith(ActionGoEvaPrefix, StringComparison.Ordinal))
@@ -454,6 +488,89 @@ public sealed partial class DemoFreePlaySession
 
         return null;
     }
+
+    // ── Engine mode helpers (plan 092) ───────────────────────────────────────────────────
+
+    private bool TryGetMultiMode(WorldVessel entry, string partInstanceId, out MultiModeSpec? mode)
+    {
+        mode = null;
+        if (_partCatalogueByName is null || entry.AssemblyParts is null)
+            return false;
+        foreach (var p in entry.AssemblyParts)
+        {
+            if (!string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                continue;
+            return p.PartName is not null && _partCatalogueByName.TryGetValue(p.PartName, out var def)
+                   && EngineModes.ListModes(def).Count == 2 && EngineModes.TryReadMultiMode(def, out mode);
+        }
+        return false;
+    }
+
+    /// <summary>Switch one multi-mode engine to its other mode. Throttle is kept (carryOverThrottle). Null on success.</summary>
+    private string? ToggleEngineMode(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (!TryGetMultiMode(entry, partInstanceId, out _))
+            return "not a multi-mode engine";
+        return SetEngineMode(vesselIndex, partInstanceId, !ActiveEngines.IsSecondary(entry.EngineModes, partInstanceId));
+    }
+
+    /// <summary>
+    /// Set a multi-mode engine's mode (true = secondary) and rebuild thrust like a thrust-limit change does.
+    /// The map stays sparse: only secondary entries are stored. Null on success.
+    /// </summary>
+    private string? SetEngineMode(int vesselIndex, string partInstanceId, bool secondary)
+    {
+        var entry = World.Vessels[vesselIndex];
+        var dict = new Dictionary<string, bool>(
+            entry.EngineModes ?? new Dictionary<string, bool>(StringComparer.Ordinal), StringComparer.Ordinal);
+        if (secondary)
+            dict[partInstanceId] = true;
+        else
+            dict.Remove(partInstanceId);
+        World.SetEngineModes(vesselIndex, dict.Count > 0 ? dict : null);
+        if (vesselIndex == PrimaryVesselIndex)
+            RecomputeThrusterFromActivated();
+        return null;
+    }
+
+    private string? ToggleEngineAutoSwitch(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (!TryGetMultiMode(entry, partInstanceId, out var mode) || mode is null)
+            return "not a multi-mode engine";
+        if (!mode.AutoSwitchAvailable)
+            return "auto-switch not available";
+        var now = EngineModes.IsAutoSwitchOn(mode, entry.EngineAutoSwitch, partInstanceId);
+        var dict = new Dictionary<string, bool>(
+            entry.EngineAutoSwitch ?? new Dictionary<string, bool>(StringComparer.Ordinal), StringComparer.Ordinal);
+        dict[partInstanceId] = !now;
+        World.SetEngineAutoSwitch(vesselIndex, dict);
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a multi-mode engine's auto-switch is on (plan 092); null when the part is not a two-mode engine or
+    /// does not offer auto-switch.
+    /// </summary>
+    public bool? EngineAutoSwitchState(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return null;
+        var entry = World.Vessels[vesselIndex];
+        if (!TryGetMultiMode(entry, partInstanceId, out var mode) || mode is null || !mode.AutoSwitchAvailable)
+            return null;
+        return EngineModes.IsAutoSwitchOn(mode, entry.EngineAutoSwitch, partInstanceId);
+    }
+
+    /// <summary>Whether an engine part runs its secondary mode (plan 092).</summary>
+    public bool IsEngineSecondaryMode(int vesselIndex, string partInstanceId) =>
+        vesselIndex >= 0 && vesselIndex < World.Vessels.Count
+        && ActiveEngines.IsSecondary(World.Vessels[vesselIndex].EngineModes, partInstanceId);
 
     /// <summary>
     /// Get the thrust limit for an engine part. Returns 1.0 when no limit is set.

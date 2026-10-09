@@ -159,6 +159,27 @@ public sealed class World
         _vessels[index] = entry with { ThrustLimits = limits };
     }
 
+    /// <summary>
+    /// Set which multi-mode engines run their secondary mode (plan 092): part instance id to true, sparse
+    /// (only secondary entries). Null clears all, returning every engine to its primary mode.
+    /// </summary>
+    public void SetEngineModes(int index, IReadOnlyDictionary<string, bool>? modes)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { EngineModes = modes };
+    }
+
+    /// <summary>Set explicit per-part auto-switch choices (plan 092). Null clears them (parts use their default).</summary>
+    public void SetEngineAutoSwitch(int index, IReadOnlyDictionary<string, bool>? autoSwitch)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { EngineAutoSwitch = autoSwitch };
+    }
+
     /// <summary>Set per-part deploy states on a vessel (plan 072c). Null clears all states.</summary>
     public void SetDeployStates(int index, IReadOnlyDictionary<string, Craft.DeployState>? states)
     {
@@ -482,7 +503,9 @@ public sealed class World
                 LaunchSite: snap.LaunchSite,
                 ThrustLimits: snap.ThrustLimits,
                 DeployStates: snap.DeployStates,
-                LastEcAdvanceUt: snap.LastEcAdvanceUt));
+                LastEcAdvanceUt: snap.LastEcAdvanceUt,
+                EngineModes: snap.EngineModes,
+                EngineAutoSwitch: snap.EngineAutoSwitch));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -649,6 +672,8 @@ public sealed class World
         var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind,
             ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, b.ThrustLimits), asmParts),
             DeployStates: KeepForParts(MergeById(a.DeployStates, b.DeployStates), asmParts),
+            EngineModes: KeepForParts(MergeById(a.EngineModes, b.EngineModes), asmParts),
+            EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, b.EngineAutoSwitch), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
@@ -730,6 +755,9 @@ public sealed class World
         }
         return kept;
     }
+
+    private static string FormatPartBools(IReadOnlyDictionary<string, bool> map) =>
+        string.Join(",", map.Select(kv => $"{kv.Key}={(kv.Value ? "true" : "false")}"));
 
     /// <summary>Union of two per-part maps. A wins a clash: a clashing B part is renamed on dock, so
     /// its entry no longer names it and simply drops out.</summary>
@@ -1363,6 +1391,8 @@ public sealed class World
             Crew: primaryCrew, Kind: parent.Kind,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
+            EngineModes: KeepForParts(parent.EngineModes, primaryParts),
+            EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LaunchSite: parent.LaunchSite);
 
         // Create debris vessels
@@ -1380,7 +1410,9 @@ public sealed class World
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
-                DeployStates: KeepForParts(parent.DeployStates, compParts)));
+                DeployStates: KeepForParts(parent.DeployStates, compParts),
+                EngineModes: KeepForParts(parent.EngineModes, compParts),
+                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts)));
             debrisCount++;
         }
 
@@ -1883,6 +1915,8 @@ public sealed class World
             Crew: primaryCrew, Kind: parent.Kind,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
+            EngineModes: KeepForParts(parent.EngineModes, primaryParts),
+            EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LaunchSite: parent.LaunchSite);
 
         // Create debris vessels.
@@ -1900,7 +1934,9 @@ public sealed class World
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
-                DeployStates: KeepForParts(parent.DeployStates, compParts)));
+                DeployStates: KeepForParts(parent.DeployStates, compParts),
+                EngineModes: KeepForParts(parent.EngineModes, compParts),
+                EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts)));
             debrisCount++;
         }
 
@@ -2040,6 +2076,12 @@ public sealed class World
                 limitParts.Add($"{partId}={ConfigWriter.FormatFloat(limit)}");
             kids.Add(new ConfigPair("PERIAPSIS_THRUST_LIMITS", string.Join(",", limitParts)));
         }
+
+        // Serialize engine modes and auto-switch choices (plan 092). Format: partId=true,partId2=false
+        if (entry.EngineModes is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_ENGINE_MODES", FormatPartBools(entry.EngineModes)));
+        if (entry.EngineAutoSwitch is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_ENGINE_AUTO_SWITCH", FormatPartBools(entry.EngineAutoSwitch)));
 
         // Serialize deploy states (plan 072c)
         if (entry.DeployStates is { Count: > 0 })
@@ -2429,7 +2471,9 @@ public readonly record struct WorldVessel(
     string? LaunchSite = null,
     IReadOnlyDictionary<string, double>? ThrustLimits = null,
     IReadOnlyDictionary<string, Craft.DeployState>? DeployStates = null,
-    double? LastEcAdvanceUt = null);
+    double? LastEcAdvanceUt = null,
+    IReadOnlyDictionary<string, bool>? EngineModes = null,
+    IReadOnlyDictionary<string, bool>? EngineAutoSwitch = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

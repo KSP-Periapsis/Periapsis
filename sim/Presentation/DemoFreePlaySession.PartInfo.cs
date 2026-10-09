@@ -68,7 +68,7 @@ public sealed partial class DemoFreePlaySession
         var crew = BuildPartCrew(entry.Crew, partInstanceId);
 
         // Engine info.
-        var engine = BuildEngineInfo(part, entry.ActivatedPartIds, vesselIndex == PrimaryVesselIndex);
+        var engine = BuildEngineInfo(part, entry.ActivatedPartIds, vesselIndex == PrimaryVesselIndex, entry.EngineModes);
 
         // Parachute phase.
         ParachutePhase? chutePhase = null;
@@ -132,7 +132,8 @@ public sealed partial class DemoFreePlaySession
     private PartEngineInfo? BuildEngineInfo(
         CraftAssemblyPart part,
         HashSet<string>? activatedPartIds,
-        bool isControlledVessel)
+        bool isControlledVessel,
+        IReadOnlyDictionary<string, bool>? engineModes = null)
     {
         if (_partCatalogueByName is null)
             return null;
@@ -143,7 +144,7 @@ public sealed partial class DemoFreePlaySession
         bool isActive = false;
 
         // Stock engine.
-        if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+        if (DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null)
         {
             maxThrustN = stockSpec.MaxThrustNewtons;
             isActive = activatedPartIds is not null && activatedPartIds.Contains(part.PartInstanceId);
@@ -178,7 +179,7 @@ public sealed partial class DemoFreePlaySession
                     {
                         // Shares follow the limited thrust (plan 072b), as the thruster sums them.
                         var pLimit = GetThrustLimit(PrimaryVesselIndex, p.PartInstanceId);
-                        if (DemoEngineModule.TryParseStockEngine(pDef, out var ss) && ss is not null)
+                        if (DemoEngineModule.TryParseStockEngine(pDef, ActiveEngines.IsSecondary(engineModes, p.PartInstanceId), out var ss) && ss is not null)
                             totalMaxThrust += ss.MaxThrustNewtons * pLimit;
                         else if (DemoEngineModule.TryFindOnPart(pDef, out var ds) && ds.IspSeconds > 0)
                             totalMaxThrust += ds.MassFlowKgPerSec * ds.IspSeconds * SimpleThruster.StandardGravity * pLimit;
@@ -190,10 +191,15 @@ public sealed partial class DemoFreePlaySession
                     * (maxThrustN * GetThrustLimit(PrimaryVesselIndex, part.PartInstanceId) / totalMaxThrust);
         }
 
+        // A spooled engine delivers its output fraction of its own maximum (plan 092).
+        if (isActive && isControlledVessel && EngineOutputFraction(part.PartInstanceId) is { } output)
+            currentThrustN = maxThrustN * output;
+
         var isFlamedOut = isActive && isControlledVessel && IsStarved();
 
         var ecRate = DemoEngineModule.ElectricChargeRateAtFullThrust(def, _resourceDensities);
-        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate);
+        var modeId = stockSpec is not null && EngineModes.IsMultiMode(def) ? stockSpec.EngineId : null;
+        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate, modeId);
     }
 
     private bool IsStarved()

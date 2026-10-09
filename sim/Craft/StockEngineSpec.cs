@@ -22,6 +22,12 @@ public readonly record struct PropellantEntry(string Name, double Ratio, bool Ig
 /// flags (<c>false</c> when absent). Key names and values are <c>[C]</c>; their x axes (Mach number, density
 /// ratio) and how thrust uses them are <c>[H]</c>.
 /// </para>
+/// <para>
+/// Plan 092 adds <see cref="EngineId"/> (<c>engineID</c>, null when absent), <see cref="AccelerationRate"/> and
+/// <see cref="DecelerationRate"/> (<c>engineAccelerationSpeed</c> / <c>engineDecelerationSpeed</c>, null when
+/// absent). Key names and values are <c>[C]</c> (18 / 7 of 60 engine modules); what the rates mean is <c>[H]</c>,
+/// see the spool rules in docs/09.
+/// </para>
 /// </summary>
 public sealed record StockEngineSpec(
     double MaxThrustKiloNewtons,
@@ -33,7 +39,10 @@ public sealed record StockEngineSpec(
     HermiteCurve? VelCurve = null,
     HermiteCurve? AtmCurve = null,
     bool UseVelCurve = false,
-    bool UseAtmCurve = false)
+    bool UseAtmCurve = false,
+    string? EngineId = null,
+    double? AccelerationRate = null,
+    double? DecelerationRate = null)
 {
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;

@@ -38,7 +38,9 @@ public sealed class FlightVesselSnapshot
         string? launchSite = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
         IReadOnlyDictionary<string, DeployState>? deployStates = null,
-        double? lastEcAdvanceUt = null)
+        double? lastEcAdvanceUt = null,
+        IReadOnlyDictionary<string, bool>? engineModes = null,
+        IReadOnlyDictionary<string, bool>? engineAutoSwitch = null)
     {
         Name = name;
         Sit = sit;
@@ -62,6 +64,8 @@ public sealed class FlightVesselSnapshot
         ThrustLimits = thrustLimits;
         DeployStates = deployStates;
         LastEcAdvanceUt = lastEcAdvanceUt;
+        EngineModes = engineModes;
+        EngineAutoSwitch = engineAutoSwitch;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -127,6 +131,12 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Per-part deploy states, or null if not stored (plan 072c).</summary>
     public IReadOnlyDictionary<string, DeployState>? DeployStates { get; }
+
+    /// <summary>Engines running their secondary mode, by part instance id (sparse), or null (plan 092).</summary>
+    public IReadOnlyDictionary<string, bool>? EngineModes { get; }
+
+    /// <summary>Explicit per-part auto-switch choices, or null (plan 092).</summary>
+    public IReadOnlyDictionary<string, bool>? EngineAutoSwitch { get; }
 
     /// <summary>UT at which EC was last advanced for this vessel (plan 076 Block E), or null if not stored.</summary>
     public double? LastEcAdvanceUt { get; }

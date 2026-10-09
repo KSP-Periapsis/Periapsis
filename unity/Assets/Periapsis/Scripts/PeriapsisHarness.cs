@@ -1905,6 +1905,7 @@ namespace Periapsis.UnityIntegration
                         $"airspeed {session.LastAir.Airspeed:F1} m/s Mach {session.LastAir.Mach:F2} pitch {hud.PitchDegrees:F1} " +
                         $"thrust {thrustN / 1000.0:F1} kN scale {session.LastJet.Scale:F3} " +
                         $"air supply {session.LastIntakeProductionUnitsPerSecond:F2} demand {session.LastJetAirDemandUnitsPerSecond:F2} units/s " +
+                        $"modes {EngineModeSummary(session)} " +
                         $"LiquidFuel {fuel:F1} landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)}");
                 }
 
@@ -1934,6 +1935,196 @@ namespace Periapsis.UnityIntegration
 
             var result = sb.ToString();
             Debug.Log("[Periapsis.Harness] ClimbReport\n" + result);
+            return result;
+        }
+
+        /// <summary>
+        /// Plan 092: the running mode of every two-mode engine of the primary as <c>partInstanceId=engineID</c>, joined
+        /// by commas; <c>-</c> when no engine has two modes.
+        /// </summary>
+        private static string EngineModeSummary(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            var parts = new List<string>();
+            foreach (var e in session.EngineReadouts())
+            {
+                if (e.ModeEngineId != null)
+                    parts.Add(e.PartInstanceId + "=" + e.ModeEngineId);
+            }
+            return parts.Count == 0 ? "-" : string.Join(",", parts);
+        }
+
+        /// <summary>
+        /// Plan 092: one line per engine of the primary vessel: part name and id, running mode (<c>engineID</c>, or
+        /// <c>-</c> for a one-mode engine), auto-switch (on, off, or <c>-</c> when not offered), whether activated, the
+        /// target (throttle times thrust limit), the output fraction (marked <c>spooled</c> when the engine has spool
+        /// keys), current thrust in kN and the jet scale at the air of the last powered step.
+        /// </summary>
+        public static string DescribeEngines()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            var sb = new StringBuilder();
+            var rows = session.EngineReadouts();
+            foreach (var e in rows)
+            {
+                var auto = e.AutoSwitch.HasValue ? (e.AutoSwitch.Value ? "on" : "off") : "-";
+                sb.AppendLine(
+                    $"{e.PartName} [{e.PartInstanceId}] mode {e.ModeEngineId ?? "-"} auto-switch {auto} " +
+                    $"activated={Yes(e.Activated)} target {e.Target:F3} output {e.Output:F3}{(e.Spooled ? " spooled" : "")} " +
+                    $"thrust {e.ThrustNewtons / 1000.0:F1} kN jet scale {e.JetScale:F3}");
+            }
+            if (rows.Count == 0)
+                sb.AppendLine("no engines aboard");
+            sb.AppendLine($"throttle {session.CurrentControls.Throttle:F2}, applied thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] DescribeEngines\n" + result);
+            return result;
+        }
+
+        /// <summary>
+        /// Plan 092: put every engine of the primary whose part name or instance id equals <paramref name="partNameOrId"/>
+        /// (case-insensitive) into its secondary (<paramref name="secondary"/> true) or primary mode, through the same
+        /// part action the window uses. Auto-switch is left as it is, so with it on the mode may change back on the next
+        /// powered step: turn it off with <see cref="SetEngineAutoSwitch"/> first. Returns one line per engine.
+        /// </summary>
+        public static string SetEngineMode(string partNameOrId, bool secondary)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            var sb = new StringBuilder();
+            var matched = 0;
+            foreach (var e in session.EngineReadouts())
+            {
+                if (e.ModeEngineId == null || !MatchesPart(e.PartName, e.PartInstanceId, partNameOrId))
+                    continue;
+                matched++;
+                var running = session.IsEngineSecondaryMode(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, e.PartInstanceId);
+                var result = "unchanged";
+                if (running != secondary)
+                    result = session.ExecuteAction(
+                        Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, e.PartInstanceId,
+                        Periapsis.Sim.Presentation.DemoFreePlaySession.ActionToggleEngineMode) ?? "ok";
+                var now = session.IsEngineSecondaryMode(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, e.PartInstanceId);
+                sb.AppendLine($"{e.PartName} [{e.PartInstanceId}] secondary={Yes(now)} ({result})");
+            }
+            if (matched == 0)
+                sb.AppendLine($"no two-mode engine matches '{partNameOrId}'");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 092: set auto-switch on or off for every two-mode engine of the primary whose part name or instance id
+        /// equals <paramref name="partNameOrId"/> (case-insensitive), through the part action the window uses. An engine
+        /// that does not offer auto-switch is reported and left alone. Returns one line per engine.
+        /// </summary>
+        public static string SetEngineAutoSwitch(string partNameOrId, bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            const int p = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var sb = new StringBuilder();
+            var matched = 0;
+            foreach (var e in session.EngineReadouts())
+            {
+                if (e.ModeEngineId == null || !MatchesPart(e.PartName, e.PartInstanceId, partNameOrId))
+                    continue;
+                matched++;
+                if (session.EngineAutoSwitchState(p, e.PartInstanceId) is not { } now)
+                {
+                    sb.AppendLine($"{e.PartName} [{e.PartInstanceId}] does not offer auto-switch");
+                    continue;
+                }
+                var result = "unchanged";
+                if (now != on)
+                    result = session.ExecuteAction(
+                        p, e.PartInstanceId, Periapsis.Sim.Presentation.DemoFreePlaySession.ActionToggleEngineAutoSwitch) ?? "ok";
+                sb.AppendLine($"{e.PartName} [{e.PartInstanceId}] auto-switch {(session.EngineAutoSwitchState(p, e.PartInstanceId) == true ? "on" : "off")} ({result})");
+            }
+            if (matched == 0)
+                sb.AppendLine($"no two-mode engine matches '{partNameOrId}'");
+            return sb.ToString();
+        }
+
+        private static bool MatchesPart(string partName, string partInstanceId, string query) =>
+            string.Equals(partName, query, System.StringComparison.OrdinalIgnoreCase)
+            || string.Equals(partInstanceId, query, System.StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Plan 092: spool-up and spool-down. Holds <paramref name="throttleFrom"/> until the mean output fraction of
+        /// the engines has stopped moving (changes under 1e-4 over a second, at most 120 s), then steps the session at
+        /// 0.02 s with <paramref name="throttleTo"/> for <paramref name="seconds"/>, printing the time since the change,
+        /// the mean output fraction of the engines and the applied thrust every 0.5 s. The throttle stays at
+        /// <paramref name="throttleTo"/> afterwards. The engines must already be activated.
+        /// </summary>
+        public static string SpoolReport(double seconds, double throttleFrom, double throttleTo)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+
+            const double dt = 0.02;
+            double MeanOutput()
+            {
+                double sum = 0;
+                var n = 0;
+                foreach (var e in session.EngineReadouts())
+                {
+                    if (!e.Activated)
+                        continue;
+                    sum += e.Output;
+                    n++;
+                }
+                return n == 0 ? 0.0 : sum / n;
+            }
+
+            var sb = new StringBuilder();
+            session.SetControls(WithRates(session.CurrentControls, throttleFrom, 0.0, 0.0, 0.0));
+            var settleSteps = (int)System.Math.Round(120.0 / dt);
+            var window = (int)System.Math.Round(1.0 / dt);
+            var previous = MeanOutput();
+            for (var i = 0; i < settleSteps; i++)
+            {
+                session.Step(dt);
+                if ((i + 1) % window == 0)
+                {
+                    var now = MeanOutput();
+                    var steady = System.Math.Abs(now - previous) < 1e-4;
+                    previous = now;
+                    if (steady)
+                        break;
+                }
+            }
+            sb.AppendLine($"settled at throttle {throttleFrom:F2}: output {MeanOutput():F4}, thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+
+            session.SetControls(WithRates(session.CurrentControls, throttleTo, 0.0, 0.0, 0.0));
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(0.5 / dt));
+            sb.AppendLine($"t=0.00s throttle {throttleTo:F2} output {MeanOutput():F4} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+            for (var i = 1; i <= steps; i++)
+            {
+                session.Step(dt);
+                if (i % every == 0 || i == steps)
+                    sb.AppendLine($"t={i * dt:F2}s output {MeanOutput():F4} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+                if (session.IsCrashed)
+                {
+                    sb.AppendLine("stopped early: crashed");
+                    break;
+                }
+            }
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] SpoolReport\n" + result);
             return result;
         }
 

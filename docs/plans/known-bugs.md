@@ -86,12 +86,6 @@ for a light plane, and above ~10 km it pitched up past the hold to 75° and stal
 air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
 "Lifting-surface lift scale" below, plan 049), not the engines.
 
-### Jet engines: no spool-up, and multi-mode engines use their first mode only — [design gap, plan 091]
-
-`engineAccelerationSpeed` / `engineDecelerationSpeed` are present on 7/7 air-breathing modules and not modelled: jet
-thrust follows the throttle instantly. `TryParseStockEngine` reads only the first engine module of a part, so the
-RAPIER (air-breathing, then closed cycle) and the afterburning turbojet (dry, then wet) never switch modes.
-
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
 A stage press queued before the session was ready, then a second press, gave two decouples in quick
@@ -614,6 +608,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Jet engines had no spool-up; multi-mode engines used their first mode only — [fixed 2026-10-09, plan 092]
+
+Engines with `engineAccelerationSpeed`/`engineDecelerationSpeed` now follow the throttle as a first-order lag ([H]), and
+two-mode engines (`MultiModeEngine`: afterburning turbojet, RAPIER) switch by hand and automatically. Live: Ravenspear
+spool and afterburner, RAPIER closed cycle in vacuum (plan 092 Outcome).
 
 ### Jet engines starved within seconds: intake air was never produced — [fixed 2026-10-09, plan 091]
 

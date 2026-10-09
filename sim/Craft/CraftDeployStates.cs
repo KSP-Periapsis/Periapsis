@@ -240,4 +240,40 @@ public static class CraftDeployStates
 
         return result;
     }
+
+    /// <summary>
+    /// Read the saved <c>MultiModeEngine</c> state of each part (plan 092): <paramref name="modes"/> holds only the
+    /// parts with <c>runningPrimary = False</c> (value true = running the secondary mode, sparse like thrust limits),
+    /// <paramref name="autoSwitch"/> every explicit <c>autoSwitch</c> value. Keys are <c>[C]</c> (19 of 19 saved
+    /// modules carry both); keyed by part instance id (PartValue).
+    /// </summary>
+    public static void ReadEngineModes(
+        CraftDocument craft,
+        out IReadOnlyDictionary<string, bool> modes,
+        out IReadOnlyDictionary<string, bool> autoSwitch)
+    {
+        var m = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var a = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var part in craft.Parts)
+        {
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || names[0].Trim() != "MultiModeEngine")
+                    continue;
+
+                var rp = node.GetValues("runningPrimary");
+                if (rp.Count > 0 && string.Equals(rp[0].Trim(), "false", StringComparison.OrdinalIgnoreCase))
+                    m[part.PartValue] = true;
+                var au = node.GetValues("autoSwitch");
+                if (au.Count > 0)
+                    a[part.PartValue] = string.Equals(au[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+                break;
+            }
+        }
+        modes = m;
+        autoSwitch = a;
+    }
 }

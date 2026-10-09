@@ -128,7 +128,9 @@ public static class FlightSave
             parachuteStates, partTemperatures, manoeuvreData.Nodes, manoeuvreData.SelectedIndex, activatedPartIds, throttle,
             partCrew, kind, FirstPair(vessel, "PERIAPSIS_FLAG_PLANTER"),
             FirstPair(vessel, "PERIAPSIS_LAUNCH_SITE"),
-            thrustLimits, deployStates, lastEcAdvanceUt);
+            thrustLimits, deployStates, lastEcAdvanceUt,
+            ExtractPartBools(vessel, "PERIAPSIS_ENGINE_MODES"),
+            ExtractPartBools(vessel, "PERIAPSIS_ENGINE_AUTO_SWITCH"));
         return true;
     }
 
@@ -549,6 +551,29 @@ public static class FlightSave
                     System.Globalization.CultureInfo.InvariantCulture, out var limit))
                 continue;
             result[partId] = System.Math.Clamp(limit, 0.0, 1.0);
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract a per-part boolean map from <paramref name="key"/> (plan 092 engine modes and auto-switch).
+    /// Format: <c>partId1=true,partId2=false</c>.</summary>
+    private static IReadOnlyDictionary<string, bool>? ExtractPartBools(ConfigNode vessel, string key)
+    {
+        var raw = FirstPair(vessel, key);
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var result = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var entry in raw.Split(','))
+        {
+            var kv = entry.Split('=', 2);
+            if (kv.Length != 2)
+                continue;
+            var partId = kv[0].Trim();
+            if (string.IsNullOrWhiteSpace(partId))
+                continue;
+            result[partId] = string.Equals(kv[1].Trim(), "true", StringComparison.OrdinalIgnoreCase);
         }
 
         return result.Count > 0 ? result : null;

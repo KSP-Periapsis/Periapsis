@@ -28,12 +28,14 @@ public static class ActiveEngines
     /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0..1) by part instance id (plan 072b). Default 1.0 when absent.</param>
+    /// <param name="engineModes">Per-part running-secondary flags by part instance id (plan 092); absent = primary mode.</param>
     public static SimpleThruster? BuildThruster(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        IReadOnlyDictionary<string, double>? thrustLimits = null)
+        IReadOnlyDictionary<string, double>? thrustLimits = null,
+        IReadOnlyDictionary<string, bool>? engineModes = null)
     {
         if (parts is null || parts.Count == 0)
             return null;
@@ -69,8 +71,8 @@ public static class ActiveEngines
             var limit = thrustLimits is not null && thrustLimits.TryGetValue(part.PartInstanceId, out var l)
                 ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
 
-            // Try stock engine first, then demo.engine
-            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+            // Try stock engine first, then demo.engine. The mode is the part's current one (plan 092).
+            if (DemoEngineModule.TryParseStockEngine(def, IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null)
             {
                 if (stockSpec.VacuumIspSeconds <= 0)
                     continue;
@@ -186,11 +188,13 @@ public static class ActiveEngines
     /// <param name="activatedPartIds">Set of activated part instance ids.</param>
     /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0..1) by part instance id. Default 1.0 when absent.</param>
+    /// <param name="engineModes">Per-part running-secondary flags by part instance id (plan 092); absent = primary mode.</param>
     public static Vec3 ThrustAxisBody(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
-        IReadOnlyDictionary<string, double>? thrustLimits = null)
+        IReadOnlyDictionary<string, double>? thrustLimits = null,
+        IReadOnlyDictionary<string, bool>? engineModes = null)
     {
         if (parts is null || activatedPartIds is null || partCatalogue is null)
             return Vec3.UnitZ;
@@ -208,7 +212,7 @@ public static class ActiveEngines
                 ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
 
             double thrustN;
-            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+            if (DemoEngineModule.TryParseStockEngine(def, IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null)
             {
                 if (stockSpec.VacuumIspSeconds <= 0)
                     continue;
@@ -335,6 +339,10 @@ public static class ActiveEngines
         return ids;
     }
 
+    /// <summary>Whether the part instance runs its secondary mode (plan 092). Sparse map: absent = primary.</summary>
+    internal static bool IsSecondary(IReadOnlyDictionary<string, bool>? engineModes, string partInstanceId) =>
+        engineModes is not null && engineModes.TryGetValue(partInstanceId, out var secondary) && secondary;
+
     private static string? FindHighestRatioPropellant(IReadOnlyList<PropellantEntry> propellants)
     {
         if (propellants is null || propellants.Count == 0)
@@ -369,6 +377,13 @@ public static class ActiveEngines
         /// of thrust for the scraps of charge it had (a probe on RTGs ran at 50% duty on 17% of the power).
         /// </summary>
         public double EcRequiredForStep { get; init; }
+
+        /// <summary>
+        /// The throttle this group burns at this step (plan 092): the thrust-weighted mean of its engines' spooled
+        /// output fractions. Null means "the vessel throttle", so a group without spool keys, or any session that
+        /// does not spool, flies exactly as before. Set by the session each step.
+        /// </summary>
+        public double? EffectiveThrottle { get; init; }
     }
 
     /// <summary>
@@ -386,6 +401,7 @@ public static class ActiveEngines
     /// <param name="inventory">Resource inventory (to map tank OwnerPartInstanceId → tank index).</param>
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
+    /// <param name="engineModes">Per-part running-secondary flags by part instance id (plan 092); absent = primary mode.</param>
     public static IReadOnlyList<ThrusterGroup> BuildThrusterGroups(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
@@ -393,7 +409,8 @@ public static class ActiveEngines
         HashSet<string>? decouplerPartNames,
         ResourceInventory? inventory,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
-        IReadOnlyDictionary<string, double>? thrustLimits = null)
+        IReadOnlyDictionary<string, double>? thrustLimits = null,
+        IReadOnlyDictionary<string, bool>? engineModes = null)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();
@@ -432,7 +449,7 @@ public static class ActiveEngines
             // Check if this part is actually an engine
             if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
                 continue;
-            var isEngine = (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
+            var isEngine = (DemoEngineModule.TryParseStockEngine(def, IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
                         || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);
             if (!isEngine)
                 continue;
@@ -459,7 +476,7 @@ public static class ActiveEngines
             foreach (var idx in engineIndices)
                 sectionActivated.Add(parts[idx].PartInstanceId);
 
-            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits);
+            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits, engineModes);
             if (thruster is null)
                 continue;
 

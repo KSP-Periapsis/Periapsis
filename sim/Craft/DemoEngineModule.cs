@@ -157,14 +157,32 @@ public static class DemoEngineModule
     }
 
     /// <summary>
-    /// Parse a stock ModuleEngines / ModuleEnginesFX block from a part definition.
+    /// Parse a stock ModuleEngines / ModuleEnginesFX block from a part definition: the first engine module
+    /// in file order, which is the primary mode of a multi-mode part (plan 092; see <see cref="EngineModes"/>).
     /// Returns false when no active engine module is found.
     /// </summary>
-    public static bool TryParseStockEngine(PartDefinition definition, out StockEngineSpec? spec)
+    public static bool TryParseStockEngine(PartDefinition definition, out StockEngineSpec? spec) =>
+        TryParseStockEngine(definition, runningSecondary: false, out spec);
+
+    /// <summary>
+    /// Plan 092: parse the engine module of the selected mode. A part without <c>MultiModeEngine</c> has one
+    /// mode, so <paramref name="runningSecondary"/> is ignored and the result equals the two-argument overload.
+    /// With <c>MultiModeEngine</c> the primary or secondary mode is chosen by <c>engineID</c>.
+    /// </summary>
+    public static bool TryParseStockEngine(PartDefinition definition, bool runningSecondary, out StockEngineSpec? spec)
     {
         Guard.ThrowIfNull(definition);
-        spec = null;
+        return EngineModes.TryPick(definition, runningSecondary, out spec);
+    }
 
+    /// <summary>
+    /// Every stock engine module of a part in file order (plan 092), or only the first when
+    /// <paramref name="firstOnly"/> (the cheap path for parts without modes). Parsing is the same either way.
+    /// </summary>
+    internal static IReadOnlyList<StockEngineSpec> ParseAllStockEngines(PartDefinition definition, bool firstOnly = false)
+    {
+        Guard.ThrowIfNull(definition);
+        var result = new List<StockEngineSpec>();
         foreach (var child in definition.SourceNode.Nodes)
         {
             if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
@@ -227,16 +245,19 @@ public static class DemoEngineModule
                 propellants.Add(new PropellantEntry(pName.Trim(), ratio, ReadBool(subNode, "ignoreForIsp")));
             }
 
-            spec = new StockEngineSpec(
+            result.Add(new StockEngineSpec(
                 maxThrust, vacIsp, seaLevelIsp, tvtn, propellants, engineType.Trim(),
                 ModuleCurves.TryRead(child, "velCurve"),
                 ModuleCurves.TryRead(child, "atmCurve"),
                 ReadBool(child, "useVelCurve"),
-                ReadBool(child, "useAtmCurve"));
-            return true;
+                ReadBool(child, "useAtmCurve"),
+                FirstOrNull(child, "engineID")?.Trim(),
+                TryGetDouble(child, "engineAccelerationSpeed", out var accel) ? accel : null,
+                TryGetDouble(child, "engineDecelerationSpeed", out var decel) ? decel : null));
+            if (firstOnly)
+                break;
         }
-
-        return false;
+        return result;
     }
 
     /// <summary>

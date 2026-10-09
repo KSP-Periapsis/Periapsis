@@ -1044,8 +1044,21 @@ What follows is how Periapsis turns those keys into numbers; the corpus gives th
 | Unlimited-propellant mode keeps the intake tanks full, so a harness can test thrust apart from supply. | design choice |
 
 Production is gathered at the start of the step and drawn during it, so a step longer than the tanks' capacity over the
-demand (about 0.4 s for the stock plane) would starve; the session's steps are far shorter. Spool-up
-(`engineAccelerationSpeed`) is not modelled. See `docs/plans/091-air-intakes.md`.
+demand (about 0.4 s for the stock plane) would starve; the session's steps are far shorter. See
+`docs/plans/091-air-intakes.md`.
+
+#### Engine modes and spool (plan 092)
+
+Census: `docs/analysis-tools/enginemodecensus.py` and its committed output.
+
+| Rule | Label |
+|---|---|
+| A part's engine modes are its engine modules. With a `MultiModeEngine` module (2 parts in the install), the module whose `engineID` equals `primaryEngineID` is the primary mode, the one equal to `secondaryEngineID` the secondary (2/2 match). Without it a part has one mode, its first engine module | **[C]** keys and match; file-order fallback on a mismatch is a design choice |
+| A saved `MultiModeEngine` carries `runningPrimary` (`True` 19/19) and `autoSwitch` (`True` 4, `False` 15). Periapsis reads both at launch and saves both in flight saves | **[C]** keys |
+| Auto-switch is available unless the module says `autoSwitchAvailable = False` (the key appears only with that value, 1/2 parts) | **[H]** |
+| Auto-switch: on a powered step, an active two-mode engine with auto-switch on goes to the secondary when the primary mode's jet scale (`velCurve · atmCurve`, above) falls below 0.05 or its mix is starved, and back when the primary's scale rises above 0.15. A primary without jet curves never auto-switches. The thresholds are invented | **[H]** |
+| `engineAccelerationSpeed` / `engineDecelerationSpeed` (18 / 7 engine modules: the 7 air-breathing modules carry both, 11 solid boosters only the first) are the rates of a first-order lag: each engine's output fraction approaches its target (throttle × thrust limit, 0 when unfed) by `1 − exp(−rate · dt)` per step, the first rate rising, the second falling. A missing key is instant in that direction. The output fraction replaces the throttle for that engine's thrust and flow | keys **[C]**; the lag reading **[H]** (a linear ramp would fit the keys as well) |
+| Spool state is not saved. A loaded flight starts each engine at its target; on rails it snaps to the target | design choice |
 
 #### Mass coupling
 

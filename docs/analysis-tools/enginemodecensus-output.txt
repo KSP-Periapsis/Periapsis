@@ -1,0 +1,49 @@
+PART nodes in GameData: 565
+
+==========================================================================================
+1. MultiModeEngine
+==========================================================================================
+parts with MultiModeEngine: 2
+  turboJet                 engine modules 2  engineIDs ['Dry', 'Wet']  primary=Dry secondary=Wet  ids agree: True
+      carryOverThrottle = True
+      autoSwitchAvailable = False
+      display names are localisation keys: True
+  RAPIER                   engine modules 2  engineIDs ['AirBreathing', 'ClosedCycle']  primary=AirBreathing secondary=ClosedCycle  ids agree: True
+      display names are localisation keys: True
+engineIDs match primary/secondary exactly: 2/2
+MultiModeEngine keys (count of parts): {'autoSwitchAvailable': 1, 'carryOverThrottle': 1, 'name': 2, 'primaryEngineID': 2, 'primaryEngineModeDisplayName': 2, 'secondaryEngineID': 2, 'secondaryEngineModeDisplayName': 2}
+
+==========================================================================================
+2. engineAccelerationSpeed / engineDecelerationSpeed
+==========================================================================================
+part                     engineID       engineType         accel     decel
+Clydesdale               -              -                   10.0         -
+JetEngine                Cruise         -                   0.12       0.5
+MassiveBooster           S1SRB          -                    8.0         -
+Mite                     -              -                   10.0         -
+Pollux                   -              -                   10.0         -
+RAPIER                   AirBreathing   -                    0.2      0.35
+Shrimp                   -              -                   10.0         -
+Thoroughbred             -              -                   10.0         -
+miniJetEngine            Cruise         -                   0.12       0.5
+solidBooster             -              -                   10.0         -
+solidBooster1-1          -              -                    8.0         -
+solidBooster_sm          -              -                   10.0         -
+solidBooster_sm_v2       -              -                   10.0         -
+solidBooster_v2          -              -                   10.0         -
+turboFanEngine           -              -                    0.2       0.4
+turboFanSize2            Cruise         -                   0.06      0.25
+turboJet                 Dry            -                    0.5       0.5
+turboJet                 Wet            -                    0.8       0.8
+engine modules: 60 ; with engineAccelerationSpeed: 18 ; with engineDecelerationSpeed: 7
+
+==========================================================================================
+3. saved MultiModeEngine state (.craft, .sfs)
+==========================================================================================
+saved MultiModeEngine modules: 19
+  autoSwitch             False x15, True x4
+  isEnabled              True x19
+  name                   MultiModeEngine x19
+  runningPrimary         True x19
+  stagingEnabled         True x19
+child nodes: {'EVENTS': 19, 'ACTIONS': 19, 'UPGRADESAPPLIED': 19}

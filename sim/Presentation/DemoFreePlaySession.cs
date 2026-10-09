@@ -948,7 +948,7 @@ public sealed partial class DemoFreePlaySession
                     var primary = World.Vessels[PrimaryVesselIndex];
                     if (primary.AssemblyParts is { Count: > 0 } parts && primary.ActivatedPartIds is { } activated)
                         _thrustAxisBody = ActiveEngines.ThrustAxisBody(
-                            parts, activated, _partCatalogueByName, primary.ThrustLimits);
+                            parts, activated, _partCatalogueByName, primary.ThrustLimits, primary.EngineModes);
                 }
             }
             return _thrustAxisBody;
@@ -998,7 +998,7 @@ public sealed partial class DemoFreePlaySession
                 {
                     var groups = Craft.ActiveEngines.BuildThrusterGroups(
                         asmParts, activated, _partCatalogueByName, _decouplerPartNames, inv, _resourceDensities,
-                        entry.ThrustLimits);
+                        entry.ThrustLimits, entry.EngineModes);
                     if (groups.Count > 0)
                     {
                         // Starved only if ALL groups have no drainable fuel (mix-aware)
@@ -1190,6 +1190,8 @@ public sealed partial class DemoFreePlaySession
         }
         _attitude = attitudeState;
         _controls = new FlightControls(vessel.Throttle ?? 0, attitude);
+        // A resumed flight starts its engines at the target, so a quickload mid-flight does not cut them (plan 092).
+        ResetEngineSpool(vessel.Throttle ?? 0);
         SpawnedOnPad = onPad;
         _standingOnPadDeck = false;
         IsLanded = false;
@@ -2586,6 +2588,12 @@ public sealed partial class DemoFreePlaySession
         var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
         if (craftThrustLimits.Count > 0)
             world.SetThrustLimits(world.Vessels.Count - 1, craftThrustLimits);
+        // Engine modes and auto-switch from the craft file (plan 092)
+        CraftDeployStates.ReadEngineModes(craft, out var craftEngineModes, out var craftAutoSwitch);
+        if (craftEngineModes.Count > 0)
+            world.SetEngineModes(world.Vessels.Count - 1, craftEngineModes);
+        if (craftAutoSwitch.Count > 0)
+            world.SetEngineAutoSwitch(world.Vessels.Count - 1, craftAutoSwitch);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -2765,6 +2773,8 @@ public sealed partial class DemoFreePlaySession
         {
             // Plan 070 §F: on rails temperatures relax toward ambient and nothing is destroyed.
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
+            // Nothing burns on rails, so the engines are at their target when physics resumes (plan 092).
+            ResetEngineSpool(_controls.Throttle);
             if (IsLanded)
             {
                 HoldOnSurface(deltaTime);
@@ -2794,6 +2804,7 @@ public sealed partial class DemoFreePlaySession
             // Coasting on rails: no translational physics, but the player can still steer. Rotation
             // used to come from the kinematic integrator on this path; now that attitude dynamics
             // owns it, it has to be advanced here too or an unthrottled craft would be frozen.
+            ResetEngineSpool(_controls.Throttle);
             AdvanceAttitudeOnly(deltaTime);
             AdvanceRailsCheckingContact(deltaTime);
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
@@ -3430,6 +3441,12 @@ public sealed partial class DemoFreePlaySession
         var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
         if (craftThrustLimits.Count > 0)
             World.SetThrustLimits(PrimaryVesselIndex, craftThrustLimits);
+        // Engine modes and auto-switch from the craft file (plan 092)
+        CraftDeployStates.ReadEngineModes(craft, out var craftEngineModes, out var craftAutoSwitch);
+        if (craftEngineModes.Count > 0)
+            World.SetEngineModes(PrimaryVesselIndex, craftEngineModes);
+        if (craftAutoSwitch.Count > 0)
+            World.SetEngineAutoSwitch(PrimaryVesselIndex, craftAutoSwitch);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -4173,6 +4190,10 @@ public sealed partial class DemoFreePlaySession
         inventoryBefore = inventory;
         var stepStartMassKg = inventory.TotalMassKg;
 
+        // Plan 092: a multi-mode engine with auto-switch picks its mode from this step's air before thrust is built.
+        if (StepEngineAutoSwitch(entry, inventory))
+            entry = World.Vessels[PrimaryVesselIndex];
+
         // Plan 046 Phase B: compute thruster groups for per-section fuel feed.
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null;
         if (_thruster is not null && _partCatalogueByName is not null && assemblyParts.Count > 0)
@@ -4184,8 +4205,21 @@ public sealed partial class DemoFreePlaySession
                 // review: without it the readout and TWR were limited but the burn was not).
                 thrusterGroups = ActiveEngines.BuildThrusterGroups(
                     assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
-                    entry.ThrustLimits);
+                    entry.ThrustLimits, entry.EngineModes);
+                // Plan 092: spooled engines burn at their own output fraction; the rest at the vessel throttle.
+                thrusterGroups = StampEngineSpool(thrusterGroups, assemblyParts, entry, inventory, deltaTime);
                 thrusterGroups = WithStepEcCost(thrusterGroups, deltaTime);
+            }
+        }
+        // The throttle the physics gates on: a spooling engine keeps burning after the throttle is cut, so the gate
+        // is the larger of the vessel throttle and any group's effective throttle (plan 092). Equal when nothing spools.
+        var gateThrottle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        if (thrusterGroups is not null)
+        {
+            foreach (var g in thrusterGroups)
+            {
+                if (g.EffectiveThrottle is { } eff && eff > gateThrottle)
+                    gateThrottle = System.Math.Min(eff, 1.0);
             }
         }
         RecordJetReadouts(thrusterGroups, inventory);
@@ -4303,7 +4337,7 @@ public sealed partial class DemoFreePlaySession
                 World.BodyPositions,
                 inventory,
                 _thruster,
-                _controls.Throttle,
+                gateThrottle,
                 bodyVelocitiesInertial: World.BodyVelocities,
                 tryRailsHandoffWhenCoasting: tryHandoff,
                 atmosphere: atmosphere,
@@ -4353,7 +4387,7 @@ public sealed partial class DemoFreePlaySession
                 World.BodyPositions,
                 inventory,
                 _thruster,
-                _controls.Throttle,
+                gateThrottle,
                 bodyVelocitiesInertial: World.BodyVelocities,
                 tryRailsHandoffWhenCoasting: tryHandoff,
                 atmosphere: atmosphere,
@@ -4371,7 +4405,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 046: record which engines really burned this step (live groups only).
         var burning = new HashSet<string>(StringComparer.Ordinal);
-        if (IsThrusting && _controls.Throttle > 0)
+        if (IsThrusting && gateThrottle > 0)
         {
             if (thrusterGroups is not null)
             {
@@ -4737,7 +4771,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities,
-            primary.ThrustLimits);
+            primary.ThrustLimits, primary.EngineModes);
     }
 
     /// <summary>
@@ -4822,7 +4856,7 @@ public sealed partial class DemoFreePlaySession
         if (primary.AssemblyParts is not { Count: > 0 } asm || primary.ActivatedPartIds is not { Count: > 0 } act || primary.Inventory is not { } inv)
             return "no activated engines";
         var groups = ActiveEngines.BuildThrusterGroups(asm, act, _partCatalogueByName, _decouplerPartNames, inv,
-            _resourceDensities, primary.ThrustLimits);
+            _resourceDensities, primary.ThrustLimits, primary.EngineModes);
         var sb = new System.Text.StringBuilder();
         sb.Append("groups=").Append(groups.Count).Append(" activated=").Append(act.Count)
             .Append(" tanksWithOwner=").Append(inv.Tanks.Count(t => t.OwnerPartInstanceId is not null))
@@ -4909,7 +4943,7 @@ public sealed partial class DemoFreePlaySession
 
         var groups = ActiveEngines.BuildThrusterGroups(
             asmParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
-            primary.ThrustLimits);
+            primary.ThrustLimits, primary.EngineModes);
         if (groups.Count == 0)
             return null;
 
@@ -4927,6 +4961,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     internal void InitializeActivatedEnginesAtSpawn()
     {
+        ResetEngineSpool(0);
         if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
             return;
 
@@ -6493,6 +6528,60 @@ public sealed partial class DemoFreePlaySession
         return rows;
     }
 
+    /// <summary>
+    /// One engine of the primary vessel for the harness (plan 092). <paramref name="ModeEngineId"/> is the running
+    /// mode's <c>engineID</c> on a two-mode engine, else null; <paramref name="AutoSwitch"/> is null unless the engine
+    /// has two modes and offers auto-switch. <paramref name="Target"/> is throttle times thrust limit while the engine
+    /// is activated; <paramref name="Output"/> the spooled output fraction (equal to the target for an engine without
+    /// spool keys); <paramref name="ThrustNewtons"/> and <paramref name="JetScale"/> use the air of the last powered step.
+    /// </summary>
+    public readonly record struct EngineReadout(
+        string PartInstanceId, string PartName, string? ModeEngineId, bool? AutoSwitch, bool Activated,
+        double Target, double Output, bool Spooled, double ThrustNewtons, double JetScale);
+
+    /// <summary>Every engine part of the primary vessel with its mode, spool and thrust (plan 092 harness readout).</summary>
+    public IReadOnlyList<EngineReadout> EngineReadouts()
+    {
+        var rows = new List<EngineReadout>();
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return rows;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { } parts)
+            return rows;
+        var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        var conditions = new JetConditions(_lastAir.Mach, _lastAir.DensityRatio);
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def))
+                continue;
+            var secondary = ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId);
+            if (!DemoEngineModule.TryParseStockEngine(def, secondary, out var spec) || spec is null
+                || spec.VacuumIspSeconds <= 0)
+                continue;
+
+            var multi = EngineModes.IsMultiMode(def);
+            bool? auto = null;
+            if (multi && EngineModes.TryReadMultiMode(def, out var mm) && mm is not null && mm.AutoSwitchAvailable)
+                auto = EngineModes.IsAutoSwitchOn(mm, entry.EngineAutoSwitch, part.PartInstanceId);
+
+            var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
+                ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+            var activated = entry.ActivatedPartIds?.Contains(part.PartInstanceId) ?? false;
+            var target = activated ? throttle * limit : 0.0;
+            var spooled = EngineOutputFraction(part.PartInstanceId);
+            var output = spooled ?? target;
+            var isJet = (spec.UseVelCurve && spec.VelCurve is not null) || (spec.UseAtmCurve && spec.AtmCurve is not null);
+            var scale = isJet
+                ? JetThrust.EngineScale(new JetEngineTerm(1.0,
+                    spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null), conditions)
+                : 1.0;
+            rows.Add(new EngineReadout(
+                part.PartInstanceId, part.PartName, multi ? spec.EngineId : null, auto, activated,
+                target, output, spooled.HasValue, spec.MaxThrustNewtons * output * scale, scale));
+        }
+        return rows;
+    }
+
     private void ResetJetReadouts()
     {
         AppliedThrustNewtons = 0;
@@ -6572,9 +6661,181 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Jet scale terms and the live jets' air demand for this step (plan 091).</summary>
+    // -- Engine spool (plan 092) --------------------------------------------------------
+
+    /// <summary>Output fraction (of the engine's unlimited maximum) of each spooling engine, by part instance id.</summary>
+    private readonly Dictionary<string, double> _engineSpool = new(StringComparer.Ordinal);
+    private bool _engineSpoolSeeded;
+    private double _engineSpoolSeedThrottle;
+
+    /// <summary>
+    /// Forget the spool state; the next powered step starts every engine at its target for
+    /// <paramref name="throttle"/> (spawn, load, relaunch, and any step on rails, where nothing burns).
+    /// </summary>
+    private void ResetEngineSpool(double throttle)
+    {
+        _engineSpool.Clear();
+        _engineSpoolSeeded = false;
+        _engineSpoolSeedThrottle = System.Math.Clamp(throttle, 0.0, 1.0);
+    }
+
+    /// <summary>
+    /// The spooled output fraction of an engine (0..1 of its unlimited maximum), or null when the engine has no
+    /// spool keys or is not burning. Presentation and the harness read it (plan 092).
+    /// </summary>
+    public double? EngineOutputFraction(string partInstanceId) =>
+        _engineSpool.TryGetValue(partInstanceId, out var f) ? f : null;
+
+    /// <summary>
+    /// Advance every spooling engine one step and stamp each affected group with its effective throttle
+    /// (plan 092). An engine target is the throttle times its thrust limit, 0 while its group is not live. An engine
+    /// with neither <c>engineAccelerationSpeed</c> nor <c>engineDecelerationSpeed</c> is instant, and a group with
+    /// no spooling engine is returned unstamped, so a rocket vessel gets back the very list it passed in. The group
+    /// effective throttle is the mean of its engines' fractions weighted by their limited thrust.
+    /// </summary>
+    private IReadOnlyList<ActiveEngines.ThrusterGroup> StampEngineSpool(
+        IReadOnlyList<ActiveEngines.ThrusterGroup> groups,
+        IReadOnlyList<CraftAssemblyPart> assemblyParts,
+        Periapsis.Sim.World.WorldVessel entry,
+        ResourceInventory inventory,
+        double deltaTime)
+    {
+        if (_partCatalogueByName is null)
+            return groups;
+
+        var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        var seeding = !_engineSpoolSeeded;
+        List<ActiveEngines.ThrusterGroup>? stamped = null;
+        HashSet<string>? seen = null;
+        for (var gi = 0; gi < groups.Count; gi++)
+        {
+            var g = groups[gi];
+            var live = ActiveEngines.IsGroupLive(g, inventory);
+            double weightSum = 0, weighted = 0;
+            var anySpool = false;
+            foreach (var idx in g.EnginePartIndices)
+            {
+                var part = assemblyParts[idx];
+                if (part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                    || !DemoEngineModule.TryParseStockEngine(
+                        def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
+                    || spec is null
+                    || (spec.AccelerationRate is null && spec.DecelerationRate is null))
+                    continue;
+
+                var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
+                    ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+                var target = live ? throttle * limit : 0.0;
+                double current;
+                if (_engineSpool.TryGetValue(part.PartInstanceId, out var known))
+                    current = known;
+                else if (seeding)
+                    current = live ? _engineSpoolSeedThrottle * limit : 0.0;   // resumed flight: already at target
+                else
+                    current = 0.0;                                             // newly activated: starts cold
+                var next = EngineSpool.Next(current, target, spec.AccelerationRate, spec.DecelerationRate, deltaTime);
+                _engineSpool[part.PartInstanceId] = next;
+                (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
+                anySpool = true;
+
+                var weight = spec.MaxThrustNewtons * limit;
+                weightSum += weight;
+                weighted += weight * (limit > 0 ? next / limit : 0.0);
+            }
+            if (!anySpool)
+            {
+                stamped?.Add(g);
+                continue;
+            }
+            if (stamped is null)
+            {
+                stamped = new List<ActiveEngines.ThrusterGroup>(groups.Count);
+                for (var k = 0; k < gi; k++)
+                    stamped.Add(groups[k]);
+            }
+            var effective = weightSum > 0 ? System.Math.Clamp(weighted / weightSum, 0.0, 1.0) : 0.0;
+            stamped.Add(new ActiveEngines.ThrusterGroup(g.Thruster, g.FeedTankIndices, g.EnginePartIndices)
+            {
+                EcRequiredForStep = g.EcRequiredForStep,
+                EffectiveThrottle = effective,
+            });
+        }
+        _engineSpoolSeeded = true;
+
+        // Engines that left the groups (decoupled, deactivated) forget their state.
+        if (_engineSpool.Count > 0)
+        {
+            List<string>? gone = null;
+            foreach (var id in _engineSpool.Keys)
+            {
+                if (seen is null || !seen.Contains(id))
+                    (gone ??= new List<string>()).Add(id);
+            }
+            if (gone is not null)
+                foreach (var id in gone)
+                    _engineSpool.Remove(id);
+        }
+
+        // A group with no spooling engine, in a vessel where another group spools, keeps a null EffectiveThrottle,
+        // which the physics reads as exactly the vessel throttle.
+        return stamped ?? groups;
+    }
+
+    /// <summary>
+    /// Plan 092 <c>[H]</c>: for each activated multi-mode engine of the primary with auto-switch on, apply
+    /// <see cref="EngineModes.WantSecondary"/> to the primary mode's jet scale at the current air. Writes the
+    /// new modes to the world and rebuilds the thruster. Returns true when any part changed mode.
+    /// </summary>
+    private bool StepEngineAutoSwitch(Periapsis.Sim.World.WorldVessel entry, ResourceInventory inventory)
+    {
+        if (_partCatalogueByName is null || entry.AssemblyParts is not { Count: > 0 } parts
+            || entry.ActivatedPartIds is not { Count: > 0 } activated)
+            return false;
+
+        var conditions = new JetConditions(_lastAir.Mach, _lastAir.DensityRatio);
+        Dictionary<string, bool>? next = null;
+        foreach (var part in parts)
+        {
+            if (!activated.Contains(part.PartInstanceId) || part.PartName is null
+                || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                || !EngineModes.TryReadMultiMode(def, out var mm) || mm is null
+                || !EngineModes.IsAutoSwitchOn(mm, entry.EngineAutoSwitch, part.PartInstanceId)
+                || EngineModes.ListModes(def) is not { Count: 2 } modes)
+                continue;
+
+            var primary = modes[0];
+            double? scale = null;
+            if ((primary.UseVelCurve && primary.VelCurve is not null) || (primary.UseAtmCurve && primary.AtmCurve is not null))
+                scale = JetThrust.EngineScale(new JetEngineTerm(1.0,
+                    primary.UseVelCurve ? primary.VelCurve : null, primary.UseAtmCurve ? primary.AtmCurve : null), conditions);
+
+            var running = ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId);
+            var want = EngineModes.WantSecondary(
+                running, scale,
+                inventory.HasDrainablePropellant(DemoEngineModule.BuildPropellantMix(primary.Propellants, _resourceDensities)),
+                inventory.HasDrainablePropellant(DemoEngineModule.BuildPropellantMix(modes[1].Propellants, _resourceDensities)));
+            if (want == running)
+                continue;
+            next ??= entry.EngineModes is null
+                ? new Dictionary<string, bool>(StringComparer.Ordinal)
+                : new Dictionary<string, bool>(entry.EngineModes, StringComparer.Ordinal);
+            if (want)
+                next[part.PartInstanceId] = true;
+            else
+                next.Remove(part.PartInstanceId);
+        }
+
+        if (next is null)
+            return false;
+        World.SetEngineModes(PrimaryVesselIndex, next.Count > 0 ? next : null);
+        RecomputeThrusterFromActivated();
+        return true;
+    }
+
     private void RecordJetReadouts(IReadOnlyList<ActiveEngines.ThrusterGroup>? groups, ResourceInventory inventory)
     {
         var jets = new List<SimpleThruster>();
+        Dictionary<SimpleThruster, double>? jetThrottle = null;
         HashSet<SimpleThruster>? liveJets = null;
         if (groups is not null)
         {
@@ -6582,7 +6843,11 @@ public sealed partial class DemoFreePlaySession
             foreach (var g in groups)
             {
                 if (g.Thruster.JetTerms is not null)
+                {
                     jets.Add(g.Thruster);
+                    if (g.EffectiveThrottle is { } groupThrottle)
+                        (jetThrottle ??= new Dictionary<SimpleThruster, double>())[g.Thruster] = groupThrottle;
+                }
             }
             liveJets = new HashSet<SimpleThruster>(
                 ActiveEngines.LiveGroups(groups, inventory).Select(g => g.Thruster));
@@ -6609,7 +6874,9 @@ public sealed partial class DemoFreePlaySession
             foreach (var e in jet.PropellantMix)
             {
                 if (e.Name == IntakeAir.ResourceName && airKgPerUnit > 0)
-                    demand += jet.PropellantMassFlowKgPerSec * throttle * scale * e.MassFraction / airKgPerUnit;
+                    demand += jet.PropellantMassFlowKgPerSec
+                        * (jetThrottle is not null && jetThrottle.TryGetValue(jet, out var jt) ? jt : throttle)
+                        * scale * e.MassFraction / airKgPerUnit;
             }
         }
 
@@ -6645,7 +6912,9 @@ public sealed partial class DemoFreePlaySession
             }
             stamped.Add(new ActiveEngines.ThrusterGroup(g.Thruster, g.FeedTankIndices, g.EnginePartIndices)
             {
-                EcRequiredForStep = g.Thruster.ElectricChargePerKg * g.Thruster.PropellantMassFlowKgPerSec * throttle * deltaTime,
+                EcRequiredForStep = g.Thruster.ElectricChargePerKg * g.Thruster.PropellantMassFlowKgPerSec
+                    * (g.EffectiveThrottle ?? throttle) * deltaTime,
+                EffectiveThrottle = g.EffectiveThrottle,
             });
         }
         return stamped ?? groups;
@@ -6668,7 +6937,10 @@ public sealed partial class DemoFreePlaySession
         foreach (var id in _burningEnginePartIds)
         {
             var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(id, out var l) ? l : 1.0;
-            _engineThrustFractions[id] = throttle * System.Math.Clamp(limit, 0.0, 1.0);
+            // A spooled engine reports what it is actually delivering (plan 092); the rest follow the throttle.
+            _engineThrustFractions[id] = _engineSpool.TryGetValue(id, out var output)
+                ? output
+                : throttle * System.Math.Clamp(limit, 0.0, 1.0);
         }
         return _engineThrustFractions;
     }

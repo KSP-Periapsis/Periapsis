@@ -1,0 +1,161 @@
+using System.Collections.Concurrent;
+
+using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// The <c>MultiModeEngine</c> module of a part (plan 092): the <c>engineID</c> of its primary and secondary mode
+/// and whether the part offers automatic switching. Keys are <c>[C]</c> (2 of 2 parts in the install:
+/// <c>primaryEngineID</c>, <c>secondaryEngineID</c>, the two display-name keys, optional <c>carryOverThrottle</c>
+/// and <c>autoSwitchAvailable</c>).
+/// </summary>
+/// <param name="PrimaryEngineId">The mode a part starts in.</param>
+/// <param name="SecondaryEngineId">The other mode.</param>
+/// <param name="AutoSwitchAvailable"><c>[H]</c> true unless <c>autoSwitchAvailable = False</c>: the key only ever
+/// appears as <c>False</c> (1 of 2 parts), which reads as "available unless said otherwise".</param>
+public sealed record MultiModeSpec(string? PrimaryEngineId, string? SecondaryEngineId, bool AutoSwitchAvailable);
+
+/// <summary>
+/// Engine modes of a part (plan 092). A part's modes are its engine modules in file order. Without a
+/// <c>MultiModeEngine</c> module a part has exactly one mode, so every existing caller behaves as before. With it,
+/// the module whose <c>engineID</c> equals <c>primaryEngineID</c> is the primary mode and the one equal to
+/// <c>secondaryEngineID</c> the secondary; a missing ID match falls back to file order (reported once per part
+/// through <see cref="FileOrderFallback"/>). The ID-to-module match is <c>[C]</c> on 2 of 2 parts.
+/// </summary>
+public static class EngineModes
+{
+    public const string ModuleName = "MultiModeEngine";
+
+    /// <summary>
+    /// Auto-switch thresholds (plan 092 <c>[H]</c>, invented, kept together so one observation changes both): a part
+    /// running its primary mode moves to the secondary when the primary's jet thrust scale falls below
+    /// <see cref="AutoSwitchToSecondaryBelow"/>, and moves back when it rises above <see cref="AutoSwitchToPrimaryAbove"/>.
+    /// The gap is hysteresis, so the mode cannot flap at the boundary.
+    /// </summary>
+    public const double AutoSwitchToSecondaryBelow = 0.05;
+
+    /// <inheritdoc cref="AutoSwitchToSecondaryBelow"/>
+    public const double AutoSwitchToPrimaryAbove = 0.15;
+
+    /// <summary>
+    /// The auto-switch rule (plan 092 <c>[H]</c>): whether the part should run its secondary mode next step.
+    /// A primary mode without jet terms (<paramref name="primaryScale"/> null) never switches. A mode the vessel
+    /// cannot feed is never chosen (when neither can be fed the current mode stays).
+    /// </summary>
+    /// <param name="runningSecondary">The current mode.</param>
+    /// <param name="primaryScale">The primary mode's jet thrust scale now, or null when it has no jet terms.</param>
+    /// <param name="primaryFed">The primary mode's propellant mix is drainable.</param>
+    /// <param name="secondaryFed">The secondary mode's propellant mix is drainable (only gates leaving the primary).</param>
+    public static bool WantSecondary(bool runningSecondary, double? primaryScale, bool primaryFed, bool secondaryFed)
+    {
+        if (primaryScale is not { } scale)
+            return runningSecondary;
+        if (!runningSecondary)
+        {
+            var primaryFailing = scale < AutoSwitchToSecondaryBelow || !primaryFed;
+            return primaryFailing && secondaryFed;
+        }
+        var primaryRecovered = scale > AutoSwitchToPrimaryAbove && primaryFed;
+        return !primaryRecovered;
+    }
+
+    /// <summary>Raised once per part name when a multi-mode part's engine IDs do not match its engine modules.</summary>
+    public static event Action<string>? FileOrderFallback;
+
+    private static readonly ConcurrentDictionary<string, byte> Reported = new(StringComparer.Ordinal);
+
+    /// <summary>Read the part's <c>MultiModeEngine</c> module; false when it has none.</summary>
+    public static bool TryReadMultiMode(PartDefinition definition, out MultiModeSpec? spec)
+    {
+        Guard.ThrowIfNull(definition);
+        spec = null;
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = child.GetValues("name");
+            if (names.Count == 0 || names[0].Trim() != ModuleName)
+                continue;
+            var unavailable = child.GetValues("autoSwitchAvailable") is { Count: > 0 } av
+                              && string.Equals(av[0].Trim(), "false", StringComparison.OrdinalIgnoreCase);
+            spec = new MultiModeSpec(
+                Trimmed(child, "primaryEngineID"), Trimmed(child, "secondaryEngineID"), !unavailable);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The part's engine specs in mode order: primary first, secondary second (two entries). A part without
+    /// <c>MultiModeEngine</c> lists its first engine module only; one without engine modules lists none.
+    /// </summary>
+    public static IReadOnlyList<StockEngineSpec> ListModes(PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        if (!TryReadMultiMode(definition, out var mm) || mm is null)
+            return DemoEngineModule.ParseAllStockEngines(definition, firstOnly: true);
+
+        var engines = DemoEngineModule.ParseAllStockEngines(definition);
+        if (engines.Count == 0)
+            return engines;
+
+        var primary = FindById(engines, mm.PrimaryEngineId);
+        var secondary = FindById(engines, mm.SecondaryEngineId);
+        if (primary is null || secondary is null || ReferenceEquals(primary, secondary))
+        {
+            // [H] fall back to file order: first module is primary, second (if any) secondary.
+            if (Reported.TryAdd(definition.Name, 0))
+                FileOrderFallback?.Invoke(definition.Name);
+            return engines.Count > 2 ? new[] { engines[0], engines[1] } : engines;
+        }
+        return new[] { primary, secondary };
+    }
+
+    /// <summary>
+    /// Whether a part's auto-switch is on (plan 092 <c>[H]</c>): never when the part says
+    /// <c>autoSwitchAvailable = False</c>, else the explicit choice for the part instance, else on.
+    /// </summary>
+    public static bool IsAutoSwitchOn(MultiModeSpec mode, IReadOnlyDictionary<string, bool>? explicitChoices, string partInstanceId)
+    {
+        if (!mode.AutoSwitchAvailable)
+            return false;
+        return explicitChoices is null || !explicitChoices.TryGetValue(partInstanceId, out var on) || on;
+    }
+
+    /// <summary>Whether the part offers two modes (a <c>MultiModeEngine</c> module with two engine modules).</summary>
+    public static bool IsMultiMode(PartDefinition definition) => ListModes(definition).Count >= 2;
+
+    /// <summary>
+    /// The engine spec of the selected mode. <paramref name="runningSecondary"/> is ignored for a part with one mode.
+    /// False when the part has no engine module.
+    /// </summary>
+    public static bool TryPick(PartDefinition definition, bool runningSecondary, out StockEngineSpec? spec)
+    {
+        var modes = ListModes(definition);
+        if (modes.Count == 0)
+        {
+            spec = null;
+            return false;
+        }
+        spec = runningSecondary && modes.Count >= 2 ? modes[1] : modes[0];
+        return true;
+    }
+
+    private static StockEngineSpec? FindById(IReadOnlyList<StockEngineSpec> engines, string? id)
+    {
+        if (id is null)
+            return null;
+        foreach (var e in engines)
+            if (string.Equals(e.EngineId, id, StringComparison.Ordinal))
+                return e;
+        return null;
+    }
+
+    private static string? Trimmed(ConfigNode node, string key)
+    {
+        var v = node.GetValues(key);
+        return v.Count > 0 && v[0].Trim().Length > 0 ? v[0].Trim() : null;
+    }
+}
