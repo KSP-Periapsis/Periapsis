@@ -149,6 +149,10 @@ the stacked pod and chute against each other. Also check that the chute's cube i
 (not mid-blend) at the reading. Rebuild the instrument on the real flight step, then chase the
 original 5.2 m/s.
 
+*Plan 107 (2026-10-10):* re-measured in flight with `PeriapsisHarness.ChuteDescentReport`: **6.70 m/s at 10 m**,
+6.72 m/s at 100 m. The flight-vs-test gap above is gone (6.70 against 6.52, the rest is density and pod/chute
+occlusion). What remains is the gap to 5.2 m/s.
+
 **Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Ranked candidates:
 1. **Face/axis mapping (`docs/09` Q5a) — lead.** Sampled exactly as flight samples it (body-frame
    parts, identity orientation), the pod + deployed Mk16 at terminal speed gives **8,771 N along the

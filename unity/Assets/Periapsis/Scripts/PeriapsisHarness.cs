@@ -1744,6 +1744,49 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 107: drop the primary from <paramref name="heightMetres"/> above the ground beside the pad, stage once
+        /// (the chute), then step at <paramref name="dt"/> until landed or <paramref name="maxSeconds"/>, reporting
+        /// radar altitude, surface speed and the chute's deploy state every <paramref name="everySeconds"/>, plus the
+        /// surface speed when passing 100 m and 10 m radar altitude and at touchdown.
+        /// </summary>
+        public static string ChuteDescentReport(float heightMetres = 2500f, double maxSeconds = 600, double everySeconds = 10, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            if (!DropTest(heightMetres, 0f, 200f)) return "drop failed";
+            SetControls(0, 0);
+            RequestStage();
+            var sb = new StringBuilder();
+            var steps = (int)(maxSeconds / dt);
+            var every = System.Math.Max(1, (int)System.Math.Round(everySeconds / dt));
+            var passed100 = false;
+            var passed10 = false;
+            var lastSpeed = 0.0;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (i > 0)
+                {
+                    if (session.BuildFlightHudSnapshot() is { } before) lastSpeed = before.SurfaceSpeedMetresPerSecond;
+                    session.Step(dt);
+                }
+                if (!(session.BuildFlightHudSnapshot() is { } hud)) return sb.Append("no hud").ToString();
+                var alt = hud.RadarAltitudeMetres;
+                if (!passed100 && alt < 100) { passed100 = true; sb.AppendLine(string.Format(ci, "  at 100 m: {0:F2} m/s", hud.SurfaceSpeedMetresPerSecond)); }
+                if (!passed10 && alt < 10) { passed10 = true; sb.AppendLine(string.Format(ci, "  at 10 m: {0:F2} m/s", hud.SurfaceSpeedMetresPerSecond)); }
+                if (i % every == 0)
+                    sb.AppendLine(string.Format(ci, "t={0,6:F1} alt {1,8:F1} m  speed {2,7:F2} m/s  landed={3}", i * dt, alt, hud.SurfaceSpeedMetresPerSecond, Yes(session.IsLanded)));
+                if (session.IsLanded || session.IsCrashed)
+                {
+                    sb.AppendLine(string.Format(ci, "landed declared t={0:F1} (after the contact dwell, so the speed then is ~0: {1:F2} m/s; read the 10 m line for touchdown speed), crashed={2}", i * dt, lastSpeed, Yes(session.IsCrashed)));
+                    break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 099: <see cref="StepWarp"/> with a trace line every <paramref name="every"/> steps (and on any change of
         /// landed / pad-deck / flight mode): UT, distance from the pad, landed, resting on the pad, flight mode, the
         /// recorded facility surface radius and the contact decision. Finds the step a landed craft stops co-rotating.
