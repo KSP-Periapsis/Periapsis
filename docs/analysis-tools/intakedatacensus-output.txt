@@ -1,0 +1,267 @@
+
+====================================================================================================
+0. SCOPE AND PARSE HEALTH
+====================================================================================================
+.cfg      files   755   nodes    12271   pairs     76805   comment lines   930 (of which contain '=': 394)
+.craft    files   220   nodes   216461   pairs    576086   comment lines     0 (of which contain '=': 0)
+.sfs      files    75   nodes   521233   pairs   1867018   comment lines    12 (of which contain '=': 4)
+.loadmeta files   234   nodes        0   pairs     12163   comment lines     0 (of which contain '=': 0)
+.cfg files under GameData/: 753 ; outside it: ['PartDatabase.cfg', 'Physics.cfg']
+PARSE ANOMALIES (bar = 0): 0
+documented tolerances hit (01 10.3 closed list): 3
+   by kind: {'orphan bare token': 1, 'empty key': 1, 'surplus brace at EOF': 1}
+   files: ['GameData/Squad/Parts/Engine/liquidEngineMainsail_v2/liquidEngineMainsail_v2.cfg', 'GameData/SquadExpansion/Serenity/Parts/Robotics/RotorEngine_02.cfg', 'saves/training/J_Asteroid2.sfs']
+files that are not valid UTF-8 (decoded with replacement): 14
+   offsets: [164, 206, 233, 239, 258, 259, 287]
+   by top-level folder: {'GameData/SquadExpansion': 7, 'Ships/VAB': 7}
+anomalies inside the game-written PartDatabase.cfg cache (excluded from the bar): 1
+
+====================================================================================================
+1. PART POPULATION (.cfg files; top-level PART nodes)
+====================================================================================================
+PART nodes: 565 total, 489 live, 76 under a zDeprecated directory
+patch-style top-level nodes (@ + ! % -): none
+PART names declared more than once: 49 (each as: {('deprecated', 'live'): 43, ('live', 'live'): 6})
+distinct PART names: 516 ; with '_' in the name: 112
+
+====================================================================================================
+2. EVERY ModuleResourceIntake (all PART nodes in .cfg)
+====================================================================================================
+MODULE names containing 'ntake' (case-insensitive): {'ModuleResourceIntake': 12}
+parts carrying ModuleResourceIntake: 12 (live 12, deprecated 0)
+modules per part: {1: 12}
+by GameData top folder: {'Squad': 10, 'SquadExpansion': 2}
+by Squad subfolder: {'Parts': 10, '-': 2}
+
+part                       folder        area    speed resource   oxy    transf   RESOURCE IntakeAir amt/max     other MODULEs
+CircularIntake             Squad        0.006       15 IntakeAir  true   Intake   ('2', '2')                     ModuleAnimateHeat,ModuleCargoPart
+IntakeRadialLong           Squad        0.001       10 IntakeAir  true   Intake   ('0.5', '0.5')                 ModuleCargoPart
+MK1IntakeFuselage          Squad       0.0061       12 IntakeAir  true   Intake   ('2', '2')                     ModuleAnimateHeat,ModuleCargoPart
+RotorEngine_02             SquadExpansion    0.005       75 IntakeAir  true   Intake   ('3', '3')                     ModuleDynamicNodes,ModuleRoboticServoRotor,ModuleAlternator,ModuleCargoPart
+RotorEngine_03             SquadExpansion     0.02       75 IntakeAir  true   Intake   ('3', '3')                     ModuleDynamicNodes,ModuleRoboticServoRotor,ModuleAlternator
+airScoop                   Squad       0.0031       15 IntakeAir  true   Intake   ('2', '2')                     ModuleCargoPart
+miniIntake                 Squad        0.001       15 IntakeAir  true   Intake   ('0.5', '0.5')                 ModuleCargoPart
+nacelleBody                Squad        0.005       40 IntakeAir  true   Intake   ('5', '5')                     ModuleAnimateHeat,ModuleCargoPart
+radialEngineBody           Squad        0.005       30 IntakeAir  true   Intake   ('5', '5')                     ModuleAnimateHeat
+ramAirIntake               Squad       0.0074       10 IntakeAir  true   Intake   ('2', '2')                     ModuleAnimateHeat,ModuleCargoPart
+shockConeIntake            Squad       0.0075        5 IntakeAir  true   Intake   ('2', '2')                     ModuleAnimateHeat,ModuleCargoPart
+turboFanSize2              Squad         0.03       30 IntakeAir  true   Intake   ('3.4', '3.4')                 ModuleEnginesFX,ModuleAnimateHeat,ModuleAnimateGeneric,FXModuleAnimateThrottle,ModuleJettison,FlagDecal,ModuleAlternator,ModuleTestSubject,ModuleSurfaceFX
+
+====================================================================================================
+3. KEY DISTRIBUTIONS OVER THE 12 INTAKE MODULES
+====================================================================================================
+keys repeated within one module: 0
+child nodes of the module: {'machCurve': 11}
+  area                   present 12/12  shapes {'float': 12}
+      values: 0.005 x3, 0.001 x2, 0.0031 x1, 0.006 x1, 0.0061 x1, 0.0074 x1, 0.0075 x1, 0.02 x1, 0.03 x1
+  checkForOxygen         present 12/12  shapes {'bool:true': 12}
+      values: true x12
+  intakeSpeed            present 12/12  shapes {'int': 12}
+      values: 15 x3, 10 x2, 30 x2, 75 x2, 12 x1, 40 x1, 5 x1
+  intakeTransformName    present 12/12  shapes {'string': 12}
+      values: Intake x12
+  name                   present 12/12  shapes {'string': 12}
+      values: ModuleResourceIntake x12
+  occludeNode            present 1/12  shapes {'string': 1}
+      values: top x1
+  resourceName           present 12/12  shapes {'string': 12}
+      values: IntakeAir x12
+
+distinct key orders (module pair sequence): 2
+   x11: name resourceName checkForOxygen area intakeSpeed intakeTransformName
+   x1: name resourceName checkForOxygen area intakeSpeed intakeTransformName occludeNode
+
+area       numeric on 12/12; min 0.001 max 0.03
+intakeSpeed numeric on 12/12; min 5 max 75
+
+====================================================================================================
+4. machCurve MEASUREMENTS
+====================================================================================================
+modules with a machCurve node: 11/12 ; without: shockConeIntake
+machCurve nodes with non-'key' pairs: 0 ; with child nodes: 0
+keyframe arity: {4: 50}
+x strictly ascending: 11/11 curves
+y value at x == 1: {(1.0,): 11}
+y non-increasing for x >= 1: 11/11 curves
+4-field keyframes: 50 ; in-tangent == out-tangent on 50/50
+first/last keyframe with explicit tangents both zero: 22/22
+interior keyframes with explicit tangents: 28 ; tangent explained by: {'lies between the two secants': 17, 'mean of the two secants': 1}
+distinct curves: 3
+   used by 5 part(s): IntakeRadialLong, RotorEngine_02, RotorEngine_03, radialEngineBody, ramAirIntake
+      keys: 0 0.85 0 0 | 1 1 0 0 | 2 0.95 -0.0875156 -0.0875156 | 4 0.5 -0.403429 -0.403429 | 8 0.01 0 0
+      x range 0..8, y range 0.01..1
+   used by 5 part(s): CircularIntake, airScoop, miniIntake, nacelleBody, turboFanSize2
+      keys: 1 1 0 0 | 1.5 0.9 -0.431255 -0.431255 | 2.5 0.45 -0.527536 -0.527536 | 3.5 0.1 0 0
+      x range 1..3.5, y range 0.1..1
+   used by 1 part(s): MK1IntakeFuselage
+      keys: 0 0.9 0 0 | 1 1 0 0 | 1.5 0.95 -0.160895 -0.160895 | 3 0.6 -0.403429 -0.403429 | 5 0.01 0 0
+      x range 0..5, y range 0.01..1
+
+====================================================================================================
+5. DEDICATED vs ENGINE-INTEGRATED INTAKE PARTS
+====================================================================================================
+{'dedicated intake': 11, 'engine-integrated': 1, '(of which also a rotor module)': 2}
+intake parts that also declare an attach node named in occludeNode: 1/12
+
+====================================================================================================
+6. THE IntakeAir RESOURCE: definition and every reference by node role
+====================================================================================================
+RESOURCE_DEFINITION nodes named IntakeAir: 1
+   in GameData/Squad/Resources/ResourcesGeneric.cfg
+      name = IntakeAir
+      displayName = <localization reference>
+      abbreviation = <localization reference>
+      density = 0.005
+      unitCost = 0
+      hsp = 10
+      flowMode = ALL_VESSEL
+      transfer = PUMP
+      isTweakable = false
+      isVisible = false
+      node RESOURCE_DRAIN_DEFINITION: isDrainable=false; showDrainFX=false
+   name = IntakeAir inside PART/MODULE/PROPELLANT  (live): 7 node(s) on 6 distinct part(s)
+   name = IntakeAir inside PART/MODULE/RESOURCE  (live): 2 node(s) on 2 distinct part(s)
+   name = IntakeAir inside PART/RESOURCE  (live): 12 node(s) on 12 distinct part(s)
+   MODULE/RESOURCE on part RotorEngine_02, module ModuleRoboticServoRotor: name=IntakeAir; rate=0.5 ; module also has child nodes ['RESOURCE']
+   MODULE/RESOURCE on part RotorEngine_03, module ModuleRoboticServoRotor: name=IntakeAir; rate=0.6 ; module also has child nodes ['RESOURCE']
+intake parts' own IntakeAir RESOURCE: 12 of 12 parts; (amount,maxAmount) distribution: {('2', '2'): 5, ('0.5', '0.5'): 2, ('3.4', '3.4'): 1, ('5', '5'): 2, ('3', '3'): 2}
+amount == maxAmount on every one: True
+
+====================================================================================================
+7. MODULES WHOSE PROPELLANT LIST NAMES IntakeAir (the consumers)
+====================================================================================================
+consumer modules: 7 (live 7)
+module names: {'ModuleEnginesFX': 7}
+  EngineType     {'Turbine': 7}
+  engineType     {None: 7}
+  useVelCurve    {'True': 7}
+  useAtmCurve    {'True': 7}
+  atmChangeFlow  {'True': 7}
+  throttleLocked {None: 7}
+  PROPELLANT keys on the IntakeAir node: {'name': 7, 'ignoreForIsp': 7, 'ratio': 7}
+  ignoreForIsp on the IntakeAir node: {'True': 7}
+  ratio values: [6.0, 8.0, 12.0, 22.0, 40.0, 127.0, 227.0]
+  modules with a atmosphereCurve node: 7/7
+  modules with a velCurve node: 7/7
+  modules with a atmCurve node: 7/7
+  consumers whose own part also carries ModuleResourceIntake: 1/7
+  every propellant named by those modules: {'IntakeAir': 7, 'LiquidFuel': 7}
+  consumer parts (names): JetEngine, RAPIER, miniJetEngine, turboFanEngine, turboFanSize2, turboJet
+
+  part             engineID        maxThrust   ratio atmosphereCurve (x:y)      velCurve x range       atmCurve x range      
+  JetEngine        Cruise                120     127 0:10500                    0..2.5 (5 keys)        0..1 (4 keys)         
+  RAPIER           AirBreathing          105       6 0:3200                     0..6 (8 keys)          0..1 (5 keys)         
+  miniJetEngine    Cruise                 20      22 0:6400                     0..2.4 (6 keys)        0..1 (5 keys)         
+  turboFanEngine   (no engineID)         130       8 0:4000                     0..5.5 (8 keys)        0..1 (5 keys)         
+  turboFanSize2    Cruise                360     227 0:12600                    0..2.1 (5 keys)        0..1 (4 keys)         
+  turboJet         Dry                    85      40 0:9000                     0..2.5 (6 keys)        0..1 (5 keys)         
+  turboJet         Wet                   130      12 0:4000                     0..3.35 (7 keys)       0..1 (4 keys)         
+  occludeNode 'top' on turboFanSize2: part declares node_stack_top: True ; node_attach: True
+
+====================================================================================================
+8. SAVED STATE: PART nodes inside .craft and .sfs
+====================================================================================================
+
+--- .craft ---
+files by top folder: {'GameData/Squad': 52, 'GameData/SquadExpansion': 44, 'Ships': 59, 'saves': 65}
+PART nodes: 9474 ; name resolution against the GameData PART names: {"after mapping '.' to '_'": 1291, 'exact': 7807, 'no PART node of that name in GameData': 376}
+files whose every PART name resolves: 147/220 ; the rest reference 96 distinct unresolved names (first: Engineer7500, EngineerChip, M2X.AtomicJet, M2X.ChineCap, M2X.ChineLong, M2X.ChineShort)
+saved ModuleResourceIntake: 134 total ; on a part that resolves: 95 ; on an unresolved part: 39 (M2X.Jumpjet, M2X.Precooler, M2X.SCRamjet, M2X.Shockcone, M2X.ViperCockpit, M2X.circularintake, M3X.AugmentedRocket, M3X.IntakeSegment)
+closure A: PART instances whose (mapped) name is one of the 12 .cfg intake parts: 78 ; of which carry the saved module: 78/78
+closure B: saved modules on a RESOLVED part that the .cfg does not give an intake module: 0
+files carrying a saved module: 33
+saved-module key sequences: {('name', 'isEnabled', 'intakeEnabled', 'stagingEnabled'): 134}
+child nodes of a saved module: {'EVENTS': 134, 'ACTIONS': 134, 'UPGRADESAPPLIED': 134} ; their own child nodes: {('EVENTS', ()): 134, ('ACTIONS', ('ToggleAction',)): 134, ('UPGRADESAPPLIED', ()): 134}
+    intakeEnabled      True x133, False x1
+    isEnabled          True x134
+    name               ModuleResourceIntake x134
+    stagingEnabled     True x134
+distinct PART nodes carrying the saved module: 99 ; modules per such part: {1: 64, 2: 35}
+   parts with more than one saved module (by part name): {'CircularIntake': 1, 'M2X.ViperCockpit': 2, 'M2X.Jumpjet': 2, 'M2X.circularintake': 2, 'M2X.SCRamjet': 1, 'M2X.Precooler': 2, 'M2X.Shockcone': 4, 'radialEngineBody': 6, 'shockConeIntake': 2, 'M3X.Precooler': 1, 'M3X.IntakeSegment': 2, 'ramAirIntake': 8, 'M3X.SubsonicIntake': 2}
+   in files where EVERY PART name resolves against GameData: 20 files, 61 parts, modules per part {1: 61}
+   in files that also reference a name with no GameData PART: 13 files, 38 parts, modules per part {2: 35, 1: 3}
+those parts' own saved IntakeAir RESOURCE nodes (once per part): 97 ; (amount,maxAmount): {('2', '2'): 38, ('5', '5'): 20, ('0.5', '0.5'): 15, ('3', '3'): 8, ('7.5', '7.5'): 3, ('1.6000000000000001', '1.6000000000000001'): 2}
+   amount == maxAmount on 97/97 ; amount == 0 on 0/97 ; distinct maxAmount values: 12
+ToggleAction keys in a saved module: {'actionGroup': {'None': 134}, 'wasActiveBeforePartWasAdjusted': {'False': 99}}
+PART instances of a part whose engine module burns IntakeAir: 46
+
+--- .sfs ---
+files by top folder: {'saves': 75}
+PART nodes: 16885 ; name resolution against the GameData PART names: {'exact': 13466, "after mapping '.' to '_'": 2260, 'no PART node of that name in GameData': 1159}
+files whose every PART name resolves: 33/75 ; the rest reference 22 distinct unresolved names (first: Engineer7500, EngineerChip, USI.DataCamera, capacitor-rad-0625, command-125-1, nfex-antenna-phased-array-1)
+saved ModuleResourceIntake: 4 total ; on a part that resolves: 4 ; on an unresolved part: 0 ()
+closure A: PART instances whose (mapped) name is one of the 12 .cfg intake parts: 4 ; of which carry the saved module: 4/4
+closure B: saved modules on a RESOLVED part that the .cfg does not give an intake module: 0
+files carrying a saved module: 2
+saved-module key sequences: {('name', 'isEnabled', 'intakeEnabled', 'stagingEnabled'): 4}
+child nodes of a saved module: {'EVENTS': 4, 'ACTIONS': 4, 'UPGRADESAPPLIED': 4} ; their own child nodes: {('EVENTS', ()): 4, ('ACTIONS', ('ToggleAction',)): 4, ('UPGRADESAPPLIED', ()): 4}
+    intakeEnabled      True x4
+    isEnabled          True x4
+    name               ModuleResourceIntake x4
+    stagingEnabled     True x4
+distinct PART nodes carrying the saved module: 4 ; modules per such part: {1: 4}
+   parts with more than one saved module (by part name): none
+   in files where EVERY PART name resolves against GameData: 2 files, 4 parts, modules per part {1: 4}
+   in files that also reference a name with no GameData PART: 0 files, 0 parts, modules per part {}
+those parts' own saved IntakeAir RESOURCE nodes (once per part): 4 ; (amount,maxAmount): {('0', '2'): 4}
+   amount == maxAmount on 0/4 ; amount == 0 on 4/4 ; distinct maxAmount values: 1
+ToggleAction keys in a saved module: {'actionGroup': {'None': 4}}
+PART instances of a part whose engine module burns IntakeAir: 4
+
+====================================================================================================
+9. EVERY OCCURRENCE OF 'ntake' (case-insensitive) IN THE SCANNED FILES, CLASSIFIED
+====================================================================================================
+  animation-clip name (ThermalAnim)                    .cfg      ThermalAnim                             4
+  craft metadata list                                  .loadmeta partModules                            20
+  craft metadata list                                  .loadmeta partNames                              13
+  game-written part cache (not shipped data)           .cfg      url                                     7
+  key inside an intake MODULE                          .cfg      intakeSpeed                            12
+  key inside an intake MODULE                          .cfg      intakeTransformName                    12
+  key inside an intake MODULE                          .cfg      name                                   12
+  key inside an intake MODULE                          .cfg      resourceName                           12
+  key inside an intake MODULE                          .craft    intakeEnabled                         134
+  key inside an intake MODULE                          .craft    name                                  134
+  key inside an intake MODULE                          .sfs      intakeEnabled                           4
+  key inside an intake MODULE                          .sfs      name                                    4
+  localization dictionary entry                        .cfg      #autoLOC_*                             36
+  name = IntakeAir                                     .cfg      PROPELLANT                              7
+  name = IntakeAir                                     .cfg      RESOURCE                               14
+  name = IntakeAir                                     .cfg      RESOURCE_DEFINITION                     1
+  name = IntakeAir                                     .craft    RESOURCE                               97
+  name = IntakeAir                                     .sfs      RESOURCE                                4
+  part / transform name or part-instance reference     .craft    attN                                   41
+  part / transform name or part-instance reference     .craft    link                                   50
+  part / transform name or part-instance reference     .craft    name                                   38
+  part / transform name or part-instance reference     .craft    part                                   50
+  part / transform name or part-instance reference     .craft    srfN                                    6
+  part / transform name or part-instance reference     .craft    sym                                    46
+  part / transform name or part-instance reference     .sfs      name                                    4
+  part / transform name or part-instance reference     .sfs      part                                   16
+  part / transform name or part-instance reference     .sfs      rTrf                                    4
+  part identifier or descriptive text                  .cfg      mesh                                    3
+  part identifier or descriptive text                  .cfg      model                                   3
+  part identifier or descriptive text                  .cfg      name                                    6
+
+categorised pair/node occurrences: 794 ; UNEXPLAINED: 0
+full-line // comments mentioning 'ntake': 0
+
+====================================================================================================
+10. DOES THE MODEL OF EACH INTAKE PART CONTAIN A TRANSFORM NAMED BY intakeTransformName?
+====================================================================================================
+Byte-pattern search (not a container parse): a model-container string is a 7-bit-prefixed ASCII run (02 2), so a
+transform named exactly 'Intake' appears as the bytes 06 'Intake'. 'raw' counts every occurrence of the 6 letters.
+  CircularIntake     GameData/Squad/Parts/Aero/circularIntake/CircularIntake.mu exact=1 raw=11
+  IntakeRadialLong   GameData/Squad/Parts/Aero/intakeRadialLong/IntakeRadial.mu (named file absent; sole .mu in the directory) exact=1 raw=2
+  MK1IntakeFuselage  GameData/Squad/Parts/Structural/mk1Parts/IntakeFuselage.mu exact=1 raw=9
+  RotorEngine_02     GameData/SquadExpansion/Serenity/Parts/Robotics/Assets/RotorEngine_02.mu exact=1 raw=1
+  RotorEngine_03     GameData/SquadExpansion/Serenity/Parts/Robotics/Assets/RotorEngine_03.mu exact=1 raw=1
+  airScoop           GameData/Squad/Parts/Aero/airIntakeRadialXM-G50/RadialIntake.mu exact=1 raw=6
+  miniIntake         GameData/Squad/Parts/Aero/miniIntake/SmallIntake.mu exact=2 raw=7
+  nacelleBody        GameData/Squad/Parts/Structural/mk1Parts/Nacelle1.mu exact=1 raw=1
+  radialEngineBody   GameData/Squad/Parts/Structural/mk1Parts/Nacelle2.mu exact=1 raw=1
+  ramAirIntake       GameData/Squad/Parts/Aero/ramAirIntake/RampIntake.mu exact=1 raw=11
+  shockConeIntake    GameData/Squad/Parts/Aero/circularIntake/ConeIntake.mu exact=1 raw=11
+  turboFanSize2      GameData/Squad/Parts/Engine/jetEngines/turboFanSize2.mu exact=1 raw=1
+intake parts with at least one exactly-named transform in a model file they reference: 12/12
+
+FINAL: parse anomalies 0 ; unexplained 'ntake' occurrences 0 ; documented tolerances 3
