@@ -5704,6 +5704,90 @@ namespace Periapsis.UnityIntegration
             return path;
         }
 
+        /// <summary>
+        /// Plan 098: aim the flight camera through the focused craft at the star (offset sideways by
+        /// <paramref name="yawOffsetDegrees"/> so the craft is not in front of it) and set the zoom. The camera applies
+        /// pitch, yaw and zoom on its next frame, so read the result with <see cref="SunProbeReport"/> in a later call.
+        /// Returns the star's elevation above the horizon in degrees.
+        /// </summary>
+        public static string SunProbe(float orbitMetres, float yawOffsetDegrees = 25f)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var cam = Object.FindObjectOfType<SolarSystemCamera>();
+            if (host?.Session == null || cam == null) return "no session or camera";
+            var bodies = host.GetComponent<BodyRenderer>();
+            var siteGo = GameObject.Find("KSC_Site");
+            if (bodies == null || siteGo == null
+                || !bodies.TryGetBodyTransform(host.Session.PadBodyId, out var body)
+                || !bodies.TryGetStarTransform(out var star))
+                return "no body renderer, KSC_Site, body or star";
+            if (!cam.HasCraftFocus) return "camera has no craft focus";
+            // The renderer names each vessel root "Vessel_<index>" under the host.
+            var rootGo = GameObject.Find("Vessel_" + cam.focusVesselIndex);
+            var root = rootGo != null ? rootGo.transform : null;
+            if (root == null) return "no focused vessel root";
+            var up = (siteGo.transform.position - body.position).normalized;
+            var toStar = (star.position - root.position).normalized;
+            var d = Quaternion.Inverse(Quaternion.FromToRotation(Vector3.up, up)) * toStar;
+            var pitch = -Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg;
+            var yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg + yawOffsetDegrees;
+            cam.pitch = pitch;
+            cam.yaw = yaw;
+            cam.orbitMetres = orbitMetres;
+            var elevation = Mathf.Asin(Mathf.Clamp(Vector3.Dot(toStar, up), -1f, 1f)) * Mathf.Rad2Deg;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "star elevation {0:F1} deg; pitch {1:F1} yaw {2:F1} orbitMetres {3}", elevation, pitch, yaw, orbitMetres);
+        }
+
+        /// <summary>
+        /// Plan 098: after <see cref="SunProbe"/> and a rendered frame, render the flight camera at its own pixel size and
+        /// read the pixel at the star's viewport point. Reports near, far, star distance, viewport point and colour.
+        /// </summary>
+        public static string SunProbeReport()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var camera = Object.FindObjectOfType<SolarSystemCamera>();
+            var bodies = host != null ? host.GetComponent<BodyRenderer>() : null;
+            if (camera == null || camera.UnityCamera == null || bodies == null || !bodies.TryGetStarTransform(out var star))
+                return "no camera, body renderer or star";
+            var cam = camera.UnityCamera;
+            var w = Mathf.Max(cam.pixelWidth, 1);
+            var h = Mathf.Max(cam.pixelHeight, 1);
+            var vp = cam.WorldToViewportPoint(star.position);
+            var dist = Vector3.Distance(cam.transform.position, star.position);
+            var rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
+            var previousTarget = cam.targetTexture;
+            var previousActive = RenderTexture.active;
+            Color pixel = Color.black;
+            var onScreen = vp.z > 0f && vp.x >= 0f && vp.x <= 1f && vp.y >= 0f && vp.y <= 1f;
+            try
+            {
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                if (onScreen)
+                {
+                    var px = Mathf.Clamp(Mathf.RoundToInt(vp.x * (w - 1)), 0, w - 1);
+                    var py = Mathf.Clamp(Mathf.RoundToInt(vp.y * (h - 1)), 0, h - 1);
+                    var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                    tex.ReadPixels(new Rect(px, py, 1, 1), 0, 0);
+                    pixel = tex.GetPixel(0, 0);
+                    Object.DestroyImmediate(tex);
+                }
+            }
+            finally
+            {
+                cam.targetTexture = previousTarget;
+                RenderTexture.active = previousActive;
+                RenderTexture.ReleaseTemporary(rt);
+            }
+            var drawn = onScreen && pixel.r > 0.8f && pixel.g > 0.6f;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "near {0:F3} far {1:F0} starDist {2:F0} viewport ({3:F2}, {4:F2}, z {5:F0}) pixel ({6:F2}, {7:F2}, {8:F2}){9}{10}",
+                cam.nearClipPlane, cam.farClipPlane, dist, vp.x, vp.y, vp.z, pixel.r, pixel.g, pixel.b,
+                onScreen ? "" : " (star off screen)", drawn ? " sun drawn" : "");
+        }
+
         // ── Editor part window (plan 075 Block D) ─────────────────
 
         /// <summary>Plan 075: open the editor part window for a draft entry by id.</summary>

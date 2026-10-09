@@ -116,6 +116,10 @@ namespace Periapsis.UnityIntegration
                  "The focused body's attractor is never culled.")]
         public float spanCullDisplayUnits = 400000f;
 
+        [Tooltip("The star is pulled to at most this many times the camera's near clip (plan 098). " +
+                 "Measured: far/near of about 1.3e6 loses the star, 5e5 keeps it; 1e5 leaves a margin.")]
+        public float starNearClipRatio = 1e5f;
+
         /// <summary>Current LOD tier (debug/inspection — renderers compute independently).</summary>
         public BodyLodTier CurrentLodTier { get; private set; } = BodyLodTier.System;
 
@@ -128,6 +132,21 @@ namespace Periapsis.UnityIntegration
             // Landed objects ride the spinning mesh, not the Kepler anchor.
             bodyTransform = display.Spin != null ? display.Spin : display.GameObject.transform;
             return true;
+        }
+
+        /// <summary>Plan 098: the transform of the body drawn as the star, if one exists.</summary>
+        public bool TryGetStarTransform(out Transform starTransform)
+        {
+            starTransform = null;
+            foreach (var kv in _bodies)
+            {
+                var display = kv.Value;
+                if (display == null || display.GameObject == null) continue;
+                if (kv.Key != 1 && !IsRootBody(kv.Key)) continue;
+                starTransform = display.GameObject.transform;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -850,6 +869,13 @@ namespace Periapsis.UnityIntegration
             {
                 var dist = displayPosition.magnitude;
                 var limit = farClip * 0.85f;
+                // Plan 098: depth precision at the far end is set by far/near. Zoomed in (near 0.75, far 1.32e6)
+                // the star was lost; near 2 kept it. So also keep it within starNearClipRatio x near.
+                var nearClip = _camera != null && _camera.UnityCamera != null
+                    ? _camera.UnityCamera.nearClipPlane
+                    : 0f;
+                if (nearClip > 0f && starNearClipRatio > 0f)
+                    limit = Mathf.Min(limit, nearClip * starNearClipRatio);
                 if (float.IsFinite(dist) && dist > limit && limit > 1f)
                 {
                     skyPull = limit / dist;

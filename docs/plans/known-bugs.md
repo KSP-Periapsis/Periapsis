@@ -37,16 +37,18 @@ In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`)
 presenters. The engine was not recognised either: `Craft diag ... thrust=0.0N`. `PartRegistry.LoadPart` loaded
 each of those parts fine when called directly, and no "Failed to load part" warning was logged. A fresh play
 mode launched both craft normally. *2026-10-09 (plan 089 review):* two launches in one play session (`Kerbal X`, then
-`ComSat Lx`) both came up with real parts (0 placeholders, 18 clones). Not reproduced with two; needs the full five. Not investigated; suspect `PartVesselRenderer`'s registry reference across
+`ComSat Lx`) both came up with real parts (0 placeholders, 18 clones). Not reproduced with two; needs the full five. *2026-10-09 (plan 098):* the full five in one play
+session (`Kerbal X` ×3, `unity/clamp-test.craft`, `ComSat Lx`) all came up with real parts, 0 placeholders. Not
+reproduced; close if it does not recur. Not investigated; suspect `PartVesselRenderer`'s registry reference across
 the in-flight relaunch. A harness-only path, or reachable from the UI's revert/relaunch, is unknown.
 
-### The sun disc disappears when the camera zooms close to the craft — [reported 2026-10-08, owner]
+### A landed craft warped with the camera close is left behind by the planet — [verified 2026-10-09, plan 098]
 
-In flight, zooming the camera in on the vessel makes the drawn sun vanish; it is back when zoomed out. Not
-investigated. First suspects: the close-up camera's far clip (the sun's display position is far beyond it
-when the camera hugs the craft), or `BodyRenderer`'s LOD/visibility culling of the star at close tiers.
-Lighting itself is unaffected (the directional light is aimed from inertial positions, not from the sun's
-mesh).
+Stock `ComSat Lx` on the pad (clamped). `PeriapsisHarness.SunProbe(15)` (camera orbit distance 15 m) and a few live
+frames, then `StepWarp(2800, 50)`: the craft ends 488,748 m from the pad on sea-level terrain, 46.8° of arc, which is
+the body's rotation over 2,800 s, and tips over there. The same warps with the camera at its default distance keep it
+on the pad (24 × 1000 s, pad distance ≤ 0.01 m). Not yet diagnosed; suspect the close camera's facility probe
+reporting a support surface that clears the pad latch.
 
 ### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
