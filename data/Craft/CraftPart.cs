@@ -45,6 +45,27 @@ public sealed class CraftPart
     /// <summary>Parsed <c>rot</c> as four doubles (quaternion) when present and well-formed; else null.</summary>
     public double[]? Rotation => TryParseDoubles(GetFirst("rot"), expectedCount: 4);
 
+    /// <summary>
+    /// The <c>tgt</c> value of this part's <c>PARTDATA</c> child node (docs/01 §12.6.5): the numeric id
+    /// suffix of the part a fuel line points at. Null when there is no such node or key.
+    /// </summary>
+    public string? FuelLineTarget
+    {
+        get
+        {
+            foreach (var node in ChildNodes)
+            {
+                if (!string.Equals(node.Name, "PARTDATA", StringComparison.Ordinal))
+                    continue;
+                var values = node.GetValues("tgt");
+                if (values.Count > 0 && !string.IsNullOrWhiteSpace(values[0]))
+                    return values[0].Trim();
+            }
+
+            return null;
+        }
+    }
+
     public IReadOnlyList<string> GetValues(string key)
     {
         var list = new List<string>();

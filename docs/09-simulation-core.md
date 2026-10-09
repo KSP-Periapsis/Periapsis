@@ -1288,6 +1288,11 @@ joint stiffness, not as a separate physics theory.
    governs re-stage rate]**.
 4. **Cross-feed** and stack priority interact with `fuelCrossFeed` part flags (`01`) — exact
    boolean logic **[H]** pending observation (`01` §9 still lists related open questions).
+   *Implemented (plan 084):* a fuel line (`01` §12.6.5) carries fuel from its parent's decoupler-bounded
+   section into its target's, transitively; an engine burns its own section and every section that feeds into
+   it, and within that set drains the tanks with the higher stage (dropped soonest) first. The flow direction
+   is **[H]**. Still open: `fuelCrossFeed = False` parts, docking-port cross-feed, and any priority rule
+   beyond stage order.
 
 ### 2.10 Manoeuvre / Δv budgeting (functional)
 

@@ -195,7 +195,7 @@ public static class EditorAssemblyDraftCraftWriter
             var nodes = new List<ConfigNode>();
 
             // Per-part launch settings (plan 075): deploy state, resource fills, thrust limit.
-            BuildPartChildNodes(entry, catalogue, nodes, elements);
+            BuildPartChildNodes(entry, catalogue, partIds, nodes, elements);
 
             parts.Add(new CraftPart(partValue, pairs, nodes, elements));
         }
@@ -324,9 +324,27 @@ public static class EditorAssemblyDraftCraftWriter
     private static void BuildPartChildNodes(
         EditorAssemblyDraftEntry entry,
         PartCatalogue catalogue,
+        Dictionary<string, string> partIds,
         List<ConfigNode> nodes,
         List<ConfigElement> elements)
     {
+        // Fuel-line target (plan 084, docs/01 §12.6.5): `tgt` is the numeric id suffix of the target's
+        // written part value. A target no longer in the written craft leaves no PARTDATA at all.
+        if (entry.FuelLineTargetEntryId is not null
+            && partIds.TryGetValue(entry.FuelLineTargetEntryId, out var targetPartValue))
+        {
+            var us = targetPartValue.LastIndexOf('_');
+            if (us >= 0 && us < targetPartValue.Length - 1)
+            {
+                var partData = new ConfigNode("PARTDATA", new ConfigElement[]
+                {
+                    new ConfigPair("tgt", targetPartValue.Substring(us + 1)),
+                });
+                nodes.Add(partData);
+                elements.Add(partData);
+            }
+        }
+
         var settings = entry.LaunchSettings;
         var hasSettings = settings.HasValue && !settings.Value.IsEmpty;
 

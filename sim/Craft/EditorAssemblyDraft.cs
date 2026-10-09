@@ -23,7 +23,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     string? SymmetryGroupId = null,
     Pose? NaturalAssemblyPose = null,
     int? Stage = null,
-    PartLaunchSettings? LaunchSettings = null);
+    PartLaunchSettings? LaunchSettings = null,
+    string? FuelLineTargetEntryId = null);
 
 /// <summary>
 /// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
@@ -873,6 +874,20 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Point the fuel line <paramref name="entryId"/> at <paramref name="targetEntryId"/> (plan 084), or
+    /// clear the target with null. Applies to that one entry only: a line's target is not a symmetry-group
+    /// setting. Throws for an unknown entry id.
+    /// </summary>
+    public void SetFuelLineTarget(string entryId, string? targetEntryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { FuelLineTargetEntryId = targetEntryId };
+    }
+
+    /// <summary>
     /// Every stage slot from <c>StageCount - 1</c> down to 0 (highest fires first, per
     /// docs/01-config-container-format.md §12.6.2.5 — matches the same convention
     /// <c>sim/Resources/Staging.cs</c> already runs at flight time), each with its member
@@ -1159,7 +1174,8 @@ public sealed class EditorAssemblyDraft
             // Carry the parent link: feed-section code (ActiveEngines.BuildFeedSections) walks
             // it, and without it every part became its own section, so engines saw no tanks.
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
-                ParentInstanceId: e.ParentEntryId));
+                ParentInstanceId: e.ParentEntryId,
+                FuelLineTargetInstanceId: e.FuelLineTargetEntryId));
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);

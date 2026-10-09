@@ -275,9 +275,11 @@ public static class ActiveEngines
     }
 
     /// <summary>
-    /// Build thruster groups by feed section (plan 046 Phase B).
-    /// Cuts the part tree at decoupler edges, groups activated engines by their section,
-    /// and returns one <see cref="ThrusterGroup"/> per section that has activated engines.
+    /// Build thruster groups by feed set (plan 046 Phase B, plan 084).
+    /// Cuts the part tree at decoupler edges into sections, then joins them along fuel lines
+    /// (each line carries fuel from its source's section into its target's section, transitively).
+    /// Activated engines are grouped by the set of sections they can reach, and one
+    /// <see cref="ThrusterGroup"/> is returned per distinct set that has activated engines.
     /// Each group knows which tank indices it can drain from.
     /// </summary>
     /// <param name="parts">Assembly parts for the vessel.</param>
@@ -317,8 +319,11 @@ public static class ActiveEngines
         // only the last tank of each part and silently cut the other resource off from the feed.
         var tanksByOwner = TanksByOwner(inventory);
 
-        // Group activated engines by section
-        var enginesBySection = new Dictionary<int, List<int>>();
+        // Fuel lines (plan 084): the sections whose tanks each section's engines can reach.
+        var reach = BuildFeedReach(parts, sections, partToSection);
+
+        // Group activated engines by feed set: engines that reach the same sections share a group.
+        var enginesByFeed = new Dictionary<string, (int[] Sections, List<int> Engines)>(StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -335,20 +340,22 @@ public static class ActiveEngines
             if (!isEngine)
                 continue;
 
-            if (!enginesBySection.TryGetValue(sectionIdx, out var list))
+            var feedSections = reach[sectionIdx];
+            var feedKey = string.Join(",", feedSections);
+            if (!enginesByFeed.TryGetValue(feedKey, out var entry))
             {
-                list = new List<int>();
-                enginesBySection[sectionIdx] = list;
+                entry = (feedSections, new List<int>());
+                enginesByFeed[feedKey] = entry;
             }
-            list.Add(i);
+            entry.Engines.Add(i);
         }
 
-        if (enginesBySection.Count == 0)
+        if (enginesByFeed.Count == 0)
             return Array.Empty<ThrusterGroup>();
 
-        // Build one ThrusterGroup per section
+        // Build one ThrusterGroup per distinct feed set
         var groups = new List<ThrusterGroup>();
-        foreach (var (sectionIdx, engineIndices) in enginesBySection)
+        foreach (var (feedSections, engineIndices) in enginesByFeed.Values)
         {
             // Build the activated set for just this section's engines
             var sectionActivated = new HashSet<string>(StringComparer.Ordinal);
@@ -359,12 +366,15 @@ public static class ActiveEngines
             if (thruster is null)
                 continue;
 
-            // Collect feed tank indices: all tanks whose owner is in this section
+            // Collect feed tank indices: all tanks whose owner is in a section this group reaches
             var feedTanks = new HashSet<int>();
-            foreach (var partIdx in sections[sectionIdx])
+            foreach (var sectionIdx in feedSections)
             {
-                if (tanksByOwner.TryGetValue(parts[partIdx].PartInstanceId, out var owned))
-                    feedTanks.UnionWith(owned);
+                foreach (var partIdx in sections[sectionIdx])
+                {
+                    if (tanksByOwner.TryGetValue(parts[partIdx].PartInstanceId, out var owned))
+                        feedTanks.UnionWith(owned);
+                }
             }
 
             // Fallback only when the inventory carries NO ownership at all (old saves, synthetic
@@ -513,6 +523,62 @@ public static class ActiveEngines
             list.Add(i);
         }
         return map;
+    }
+
+    /// <summary>
+    /// For every feed section, the sorted indices of the sections its engines can draw from: itself plus every
+    /// section from which it is reachable along fuel-line edges (plan 084). A fuel line carries fuel from the
+    /// section of its parent part (the source) into the section of its target part; the edge is directed, so
+    /// an engine on the source side cannot burn the target's tanks. Lines whose target is not aboard, or whose
+    /// ends share a section, add nothing. Chains are followed transitively and cycles terminate.
+    /// </summary>
+    private static int[][] BuildFeedReach(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyList<IReadOnlyList<int>> sections,
+        Dictionary<string, int> partToSection)
+    {
+        // feeders[t] = sections with a fuel line running into section t
+        List<int>[]? feeders = null;
+        foreach (var part in parts)
+        {
+            if (part.FuelLineTargetInstanceId is not { } target || string.IsNullOrEmpty(part.ParentInstanceId))
+                continue;
+            if (!partToSection.TryGetValue(part.ParentInstanceId, out var from)
+                || !partToSection.TryGetValue(target, out var to)
+                || from == to)
+                continue;
+            feeders ??= new List<int>[sections.Count];
+            (feeders[to] ??= new List<int>()).Add(from);
+        }
+
+        var result = new int[sections.Count][];
+        for (var t = 0; t < sections.Count; t++)
+        {
+            if (feeders is null || feeders[t] is null)
+            {
+                result[t] = new[] { t };
+                continue;
+            }
+
+            var seen = new SortedSet<int> { t };
+            var stack = new Stack<int>();
+            stack.Push(t);
+            while (stack.Count > 0)
+            {
+                var cur = stack.Pop();
+                if (feeders[cur] is not { } sources)
+                    continue;
+                foreach (var src in sources)
+                {
+                    if (seen.Add(src))
+                        stack.Push(src);
+                }
+            }
+
+            result[t] = seen.ToArray();
+        }
+
+        return result;
     }
 
     /// <summary>

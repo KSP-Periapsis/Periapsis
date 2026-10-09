@@ -249,7 +249,11 @@ public static class DockingMagnet
                 part.MassKg,
                 part.Stage,
                 part.AftExtentBelowOrigin,
-                ParentInstanceId: parentByNewId[id]));
+                ParentInstanceId: parentByNewId[id],
+                // Keep a fuel line's target through the "#dock" renames (plan 084).
+                FuelLineTargetInstanceId: part.FuelLineTargetInstanceId is { } ft && newIdByOld.TryGetValue(ft, out var nt)
+                    ? nt
+                    : null));
         }
 
         return merged;

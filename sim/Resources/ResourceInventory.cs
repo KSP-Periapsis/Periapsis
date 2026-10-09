@@ -184,7 +184,9 @@ public sealed class ResourceInventory
 
     /// <summary>
     /// Drain resource units restricted to a set of tank indices (plan 046 Phase B).
-    /// Tanks are drained in list order among the allowed set. Per-tank NoFlow is still honoured.
+    /// Among the allowed set, tanks with the higher <see cref="ResourceTank.Stage"/> drain first, then list
+    /// order (plan 084): a stage number is the stage at which the tank is dropped, so the tanks that go
+    /// soonest run dry before the ones that stay. Per-tank NoFlow is still honoured.
     /// </summary>
     public (ResourceInventory Inventory, double DrainedUnits) Drain(
         string resourceName,
@@ -198,12 +200,22 @@ public sealed class ResourceInventory
         var remaining = resourceUnits;
         double totalDrained = 0;
 
-        for (var i = 0; i < list.Length; i++)
+        var order = new List<int>(allowedTankIndices.Count);
+        foreach (var idx in allowedTankIndices)
+        {
+            if (idx >= 0 && idx < list.Length)
+                order.Add(idx);
+        }
+        order.Sort((a, b) =>
+        {
+            var byStage = list[b].Stage.CompareTo(list[a].Stage);
+            return byStage != 0 ? byStage : a.CompareTo(b);
+        });
+
+        foreach (var i in order)
         {
             if (remaining <= 0)
                 break;
-            if (!allowedTankIndices.Contains(i))
-                continue;
             if (!string.Equals(list[i].Definition.Name, resourceName, StringComparison.Ordinal))
                 continue;
             if (list[i].FlowMode == ResourceFlowMode.NoFlow)

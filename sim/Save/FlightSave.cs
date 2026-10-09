@@ -272,6 +272,7 @@ public static class FlightSave
             var massStr = FirstPair(child, "mass");
             var stageStr = FirstPair(child, "stage");
             var parentId = FirstPair(child, "parentInstanceId");
+            var fuelLineTarget = FirstPair(child, "fuelLineTarget");
 
             if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(partName))
                 continue;
@@ -310,7 +311,8 @@ public static class FlightSave
 
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
-                AttachLinks: attachLinks));
+                AttachLinks: attachLinks,
+                FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget));
         }
 
         return parts;

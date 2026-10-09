@@ -1602,6 +1602,30 @@ Keys per `RESOURCE` node:
 A writer must emit `amount` and `maxAmount` per instance `RESOURCE` node. `flowState` is the only other
 key with meaningful per-instance variation.
 
+#### 12.6.5 Fuel lines — `PARTDATA` `tgt` **[C source and target; H flow direction]**
+
+A fuel line is a part named `fuelLine` (the PART's own `partName` key reads `CompoundPart`; its modules are
+`CModuleLinkedMesh` and `CModuleFuelLine`). Where it points is not in its `link`/`attN`/`srfN` values but in a
+`PARTDATA` child node: `PARTDATA { tgt = <number> }`. Measured by a throwaway census through `KspCorpus` over every
+`Ships/VAB` and `Ships/SPH` craft (59 files):
+
+| Fact | Measured | Label |
+|---|---|---|
+| Fuel-line parts | 30 in 13 of 59 files | `[C]` |
+| Each has a `PARTDATA` with a numeric `tgt` | 30 of 30 | `[C]` |
+| `tgt` equals the `_<id>` suffix of exactly one other part's `part` value (tested before `persistentId`, so not a `persistentId` match) | 30 of 30 | `[C]` |
+| The line is the `link` child of the part it is mounted on, and that part is its `srfN` parent | 30 of 30 | `[C]` |
+
+So the two ends are: **source** = the line's parent part, **target** = the part whose id suffix is `tgt`. The
+bytes carry the pair but not which way fuel runs. Source to target (the target's engines may burn the source's
+tanks) is how the part is meant to be used, and is **`[H]`** until observed in play (docs/11).
+
+`PARTDATA` with a `tgt` also appears on struts (`strutConnector`), which move no fuel; a reader takes the
+target only from a part that is a fuel line (a `CModuleFuelLine` module, or the part name when no definition is at
+hand). A writer emits `PARTDATA { tgt = <the target's written numeric id> }` and nothing else for a fuel line
+whose target is on the craft; a line with no target, or one whose target is no longer present, is written
+without the node and is inert.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |

@@ -2540,6 +2540,103 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 084: the primary's fuel lines (source part -> target part, and whether both are still aboard),
+        /// each thruster group's engine count and the distinct stages of the tanks in its feed set, and the
+        /// LiquidFuel remaining per tank stage.
+        /// </summary>
+        public static string FuelLineReport()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var world = host.Session.World;
+            if (world.Vessels.Count == 0) return "no vessel";
+            var wv = world.Vessels[0];
+            var sb = new StringBuilder();
+            var aboard = new HashSet<string>(System.StringComparer.Ordinal);
+            if (wv.AssemblyParts != null)
+            {
+                foreach (var p in wv.AssemblyParts) aboard.Add(p.PartInstanceId);
+            }
+            var lines = 0;
+            var live = 0;
+            if (wv.AssemblyParts != null)
+            {
+                foreach (var p in wv.AssemblyParts)
+                {
+                    if (p.FuelLineTargetInstanceId == null) continue;
+                    lines++;
+                    var sourceAboard = p.ParentInstanceId != null && aboard.Contains(p.ParentInstanceId);
+                    var targetAboard = aboard.Contains(p.FuelLineTargetInstanceId);
+                    if (sourceAboard && targetAboard) live++;
+                    sb.AppendLine("  line " + p.PartInstanceId + ": " + (p.ParentInstanceId ?? "(none)") + " -> "
+                        + p.FuelLineTargetInstanceId + " sourceAboard=" + sourceAboard + " targetAboard=" + targetAboard);
+                }
+            }
+            sb.Insert(0, "fuel lines=" + lines + " live=" + live + System.Environment.NewLine);
+            sb.AppendLine("engine feed: " + host.Session.DescribeEngineFeed().TrimEnd());
+            sb.AppendLine("LiquidFuel by tank stage: " + FuelByStage(wv.Inventory, "LiquidFuel"));
+            return sb.ToString();
+        }
+
+        /// <summary>"stage:amount/max" per tank stage (highest first), summed over tanks of one resource.</summary>
+        private static string FuelByStage(Sim.Resources.ResourceInventory inv, string resource)
+        {
+            if (inv == null) return "(no inventory)";
+            var amount = new SortedDictionary<int, double>();
+            var max = new SortedDictionary<int, double>();
+            foreach (var t in inv.Tanks)
+            {
+                if (t.Definition.Name != resource) continue;
+                amount.TryGetValue(t.Stage, out var a);
+                max.TryGetValue(t.Stage, out var m);
+                amount[t.Stage] = a + t.Amount;
+                max[t.Stage] = m + t.MaxAmount;
+            }
+            var parts = new List<string>();
+            foreach (var stage in amount.Keys.Reverse())
+                parts.Add(stage + ":" + amount[stage].ToString("F1") + "/" + max[stage].ToString("F1"));
+            return parts.Count == 0 ? "(none)" : string.Join(" ", parts);
+        }
+
+        /// <summary>
+        /// Plan 084: burn at full throttle for <paramref name="seconds"/> of sim time on the already launched and
+        /// staged craft, and report LiquidFuel and Oxidizer per tank stage before and after, plus the total
+        /// consumed. Uses <see cref="SetControls"/>: <see cref="HoldThrottle"/> only reaches the live frame loop,
+        /// so a <see cref="StepSim"/> burn that relied on it would burn nothing.
+        /// </summary>
+        public static string BurnReport(double seconds, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var inv0 = host.Session.PrimaryInventory;
+            if (inv0 == null) return "no inventory";
+            var sb = new StringBuilder();
+            sb.AppendLine("before: LF " + FuelByStage(inv0, "LiquidFuel") + " | Ox " + FuelByStage(inv0, "Oxidizer"));
+            var lf0 = TotalOf(inv0, "LiquidFuel");
+            var ox0 = TotalOf(inv0, "Oxidizer");
+
+            SetControls(1, 0);
+            StepSim(Mathf.Max(1, (int)System.Math.Round(seconds / dt)), dt);
+            SetControls(0, 0);
+
+            var inv1 = host.Session.PrimaryInventory;
+            if (inv1 == null) return sb + "no inventory after the burn";
+            sb.AppendLine("after " + seconds.ToString("F1") + " s: LF " + FuelByStage(inv1, "LiquidFuel") + " | Ox " + FuelByStage(inv1, "Oxidizer"));
+            sb.AppendLine("consumed: LF " + (lf0 - TotalOf(inv1, "LiquidFuel")).ToString("F1") + " Ox " + (ox0 - TotalOf(inv1, "Oxidizer")).ToString("F1"));
+            return sb.ToString();
+        }
+
+        private static double TotalOf(Sim.Resources.ResourceInventory inv, string resource)
+        {
+            double total = 0;
+            foreach (var t in inv.Tanks)
+            {
+                if (t.Definition.Name == resource) total += t.Amount;
+            }
+            return total;
+        }
+
+        /// <summary>
         /// Plan 072a: pick a part at the given screen point. Returns a description of the hit,
         /// or "no hit" when nothing is under the cursor.
         /// </summary>
@@ -4013,11 +4110,13 @@ namespace Periapsis.UnityIntegration
             var fixturesBefore = host.Session.World.Vessels.Count;
             sb.AppendLine("== hold throttle " + throttle.ToString("F2") + " for " + holdSeconds + " s ==");
             MarkPosition();
-            HoldThrottle(throttle);
+            // SetControls, not HoldThrottle: HoldThrottle only reaches the live frame loop, so a StepSim burn
+            // with it burns nothing (plan 084).
+            SetControls(throttle, 0);
             StepSim((int)(holdSeconds / 0.02), 0.02);
             sb.AppendLine("displacement after hold: " + DistanceFromMark());
             sb.AppendLine(DescribeResourceSummary());
-            HoldThrottle(0);
+            SetControls(0, 0);
             StepSim(10, 0.02);
 
             sb.AppendLine("== release ==");
@@ -4037,10 +4136,10 @@ namespace Periapsis.UnityIntegration
                 sb.AppendLine("fixture vessel " + i + " body=" + host.Session.World.Vessels[i].Vessel.DominantBodyId);
             }
             sb.AppendLine("fixtures after release: " + fixtures + " (vessel count before stage " + fixturesBefore + ", now " + host.Session.World.Vessels.Count + ")");
-            HoldThrottle(throttle);
+            SetControls(throttle, 0);
             StepSim((int)(10.0 / 0.02), 0.02);
             sb.AppendLine("craft displacement 10 s after release: " + DistanceFromMark());
-            HoldThrottle(0);
+            SetControls(0, 0);
             sb.AppendLine("== clamps after release ==");
             sb.AppendLine(DescribeClamps());
             return sb.ToString();

@@ -638,6 +638,11 @@ each panel's tracked normal instead of body +Y.
 
 ## Resolved
 
+### Fuel lines did nothing; asparagus boosters burned out together — [fixed 2026-10-09, plan 084]
+
+Feed sections were cut at decouplers and never rejoined, and the fuel-line target (`PARTDATA tgt`) was dropped by the
+editor draft. Live on `Kerbal X` after 084, the outer pair empties first and the core stays full.
+
 ### Staging deleted the fuel of dropped pieces and of mis-staged attached tanks — [fixed 2026-10-09, plan 083]
 
 `Staging.ActivateStage` jettisoned tanks by stage number before the decoupler split ran. Every dropped booster

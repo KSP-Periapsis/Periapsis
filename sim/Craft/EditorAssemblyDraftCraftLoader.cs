@@ -261,7 +261,49 @@ public static class EditorAssemblyDraftCraftLoader
         // Pass 6: Read per-part launch settings (plan 075) — deploy state, resource fills, thrust limit.
         ReadLaunchSettings(craft, draft, entryIdByPartIndex, catalogue);
 
+        // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
+        ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);
+
         return new LoadResult.Success(draft, warnings);
+    }
+
+    /// <summary>
+    /// Pass 7: resolve each part's <c>PARTDATA tgt</c> to the draft entry of the part whose part value
+    /// ends in <c>_&lt;tgt&gt;</c>. A target that matches no placed part is left unset (an inert line).
+    /// </summary>
+    private static void ReadFuelLineTargets(
+        CraftDocument craft,
+        EditorAssemblyDraft draft,
+        Dictionary<int, string> entryIdByPartIndex,
+        PartCatalogue catalogue)
+    {
+        Dictionary<string, string>? entryBySuffix = null;
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            var tgt = craft.Parts[i].FuelLineTarget;
+            if (tgt is null || !entryIdByPartIndex.TryGetValue(i, out var entryId))
+                continue;
+            // Struts carry the same PARTDATA key; only fuel lines move fuel.
+            var partName = craft.Parts[i].GetPartName();
+            catalogue.TryGet(partName, out var def);
+            if (!CraftAssembly.IsFuelLine(def, partName))
+                continue;
+
+            if (entryBySuffix is null)
+            {
+                entryBySuffix = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var j = 0; j < craft.Parts.Count; j++)
+                {
+                    var value = craft.Parts[j].PartValue;
+                    var us = value.LastIndexOf('_');
+                    if (us >= 0 && us < value.Length - 1 && entryIdByPartIndex.TryGetValue(j, out var e))
+                        entryBySuffix.TryAdd(value.Substring(us + 1), e);
+                }
+            }
+
+            if (entryBySuffix.TryGetValue(tgt, out var targetEntryId))
+                draft.SetFuelLineTarget(entryId, targetEntryId);
+        }
     }
 
     private static Pose ReadPose(CraftPart part)

@@ -2145,6 +2145,8 @@ public sealed class World
             kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
         if (!string.IsNullOrEmpty(part.ParentInstanceId))
             kids.Add(new ConfigPair("parentInstanceId", part.ParentInstanceId));
+        if (!string.IsNullOrEmpty(part.FuelLineTargetInstanceId))
+            kids.Add(new ConfigPair("fuelLineTarget", part.FuelLineTargetInstanceId));
         // Plan 048: occupied attachment nodes, so drag occlusion survives a save/load.
         if (part.AttachLinks is { } attachLinks)
         {

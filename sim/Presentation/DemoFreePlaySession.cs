@@ -4559,7 +4559,8 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>
     /// Diagnostic (harness): one line per thruster group the physics flies — engines, thrust, mass
-    /// flow, propellant mix and how many feed tanks (with their resources) it can drain.
+    /// flow, propellant mix, how many feed tanks (with their resources) it can drain, and the distinct stages
+    /// of those tanks (plan 084: a booster's tanks show a higher stage than the core's).
     /// </summary>
     public string DescribeEngineFeed()
     {
@@ -4582,7 +4583,9 @@ public sealed partial class DemoFreePlaySession
                 .Append(" thrust=").Append(g.Thruster.ThrustForceNewtons.ToString("F0"))
                 .Append(" mdot=").Append(g.Thruster.PropellantMassFlowKgPerSec.ToString("F2"))
                 .Append(" mix=").Append(mix)
-                .Append(" feedTanks=").Append(g.FeedTankIndices.Count).Append(" (").Append(feed).AppendLine(")");
+                .Append(" feedTanks=").Append(g.FeedTankIndices.Count).Append(" (").Append(feed).Append(")")
+                .Append(" feedStages=").Append(string.Join(",", g.FeedTankIndices.Select(i => inv.Tanks[i].Stage).Distinct().OrderByDescending(x => x)))
+                .AppendLine();
         }
         return sb.ToString();
     }

@@ -14,7 +14,8 @@ public readonly record struct CraftAssemblyPart(
     int? Stage = null,
     double? AftExtentBelowOrigin = null,
     string? ParentInstanceId = null,
-    IReadOnlyList<CraftAttachLink>? AttachLinks = null);
+    IReadOnlyList<CraftAttachLink>? AttachLinks = null,
+    string? FuelLineTargetInstanceId = null);
 
 /// <summary>
 /// One occupied attachment node of a part (plan 048): which of this part's nodes touches which
@@ -137,6 +138,16 @@ public sealed class CraftAssembly
             }
         }
 
+        // A fuel line names its target by the numeric id suffix of the target's part value
+        // (docs/01 §12.6.5), so index parts by that suffix.
+        var instanceBySuffix = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in craft.Parts)
+        {
+            var us = p.PartValue.LastIndexOf('_');
+            if (us >= 0 && us < p.PartValue.Length - 1)
+                instanceBySuffix.TryAdd(p.PartValue.Substring(us + 1), p.PartValue);
+        }
+
         var parts = new List<CraftAssemblyPart>(craft.Parts.Count);
         var unresolved = new List<string>();
         var unresolvedSet = new HashSet<string>(StringComparer.Ordinal);
@@ -169,7 +180,12 @@ public sealed class CraftAssembly
                 ParentInstanceId: parentByChild.TryGetValue(cp.PartValue, out var linkedParent)
                     ? linkedParent
                     : parentByChild.Count > 0 ? null : ReadParentInstanceId(cp),
-                AttachLinks: ReadAttachLinks(cp)));
+                AttachLinks: ReadAttachLinks(cp),
+                FuelLineTargetInstanceId: cp.FuelLineTarget is { } tgt
+                    && IsFuelLine(def, cp.GetPartName())
+                    && instanceBySuffix.TryGetValue(tgt, out var tgtInstance)
+                    ? tgtInstance
+                    : null));
 
             foreach (var link in cp.Links)
             {
@@ -276,6 +292,34 @@ public sealed class CraftAssembly
         }
 
         return lowest < 0 ? -lowest : (double?)null;
+    }
+
+    /// <summary>
+    /// The stock part name of a fuel line, a data literal: the craft writes it as the part value's name
+    /// (<c>fuelLine_&lt;id&gt;</c>).
+    /// </summary>
+    public const string FuelLinePartName = "fuelLine";
+
+    /// <summary>
+    /// True when a part is a fuel line (plan 084): its definition carries the <c>CModuleFuelLine</c> module, or,
+    /// with no definition at hand, it has the stock fuel line's part name. <c>PARTDATA tgt</c> is also written by
+    /// struts, which carry no fuel, so the target is only read from parts this accepts (docs/01 §12.6.5).
+    /// </summary>
+    public static bool IsFuelLine(PartDefinition? definition, string partName)
+    {
+        if (definition is null)
+            return string.Equals(partName, FuelLinePartName, StringComparison.Ordinal);
+
+        foreach (var node in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count > 0 && string.Equals(names[0], "CModuleFuelLine", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>
