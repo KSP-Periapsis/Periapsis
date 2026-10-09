@@ -84,6 +84,17 @@ the camera, or a separate shadow-casting light, or culling layers), never the pl
 the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
 graphics quality.
 
+### SPH planes thrust along their roof, not their nose — [measured 2026-10-09, plan 088 review]
+
+Every thrust path pushes along vessel body +Z (`PoweredPhysics`: `thrustDirectionOverride ?? attitude · +Z`; the
+session passes `att.Orientation.Rotate(UnitZ)`). Body +Z is assembly +Y, which is the stack axis of a VAB rocket but
+the **roof** of an SPH plane. A plane's nose and engines are along assembly +Z (body −Y). Since plan 088 a plane sits
+level on its gear, so at full throttle `Aeris 4A` rose 28 m in 4.5 s at 12 m/s ground speed and crashed at
+40.2 m/s. No aircraft is flyable until this is fixed, so it blocks all plane gameplay. Fix in its own plan: give each
+vessel a control frame from its command part (the "control from here" part's local +Y as forward), and push along
+each active engine's own axis. Gimbal torque, SAS and the navball all read body +Z today. Repro: `LaunchStock("Aeris 4A",
+"runway")`, stage, then `SetControls(1, 0)` and `StepSim` while reading `DescribeContacts`.
+
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
 A stage press queued before the session was ready, then a second press, gave two decouples in quick
@@ -168,13 +179,6 @@ itself works (one batch per step, survivors keep flying between losses); the gap
 part of this stack is a heat shield, and nothing holds it engine-first. Revisit with ablation (070
 Future 1) and once the atmosphere profile above is settled.
 
-### SPH planes launched on the runway spawn tumbled — [measured 2026-10-05, found testing 072c gear]
-
-`LaunchStock("Aeris 4A", "runway")` reads tilt 137–172° and `M2X Stork` 62° on the first readouts, not
-resting on their gear; `PlaceOnSurfaceHere(90, 0.3)` stands the Stork up on 3 loaded gear. Not A/B'd
-against the pre-072 build (that sim DLL no longer loads against the current Unity scripts), so whether it is
-older than 072 is unknown. Compare with the VAB-on-runway entry below.
-
 ### No belly landing: gear can only retract while unloaded — [verified 2026-10-05, plan 072c]
 
 With every contact element retracted, a landed craft falls back to the legacy surface hold, which assumes
@@ -182,17 +186,6 @@ a nose-up rocket: an upright plane retracting its gear on the runway ended 7.8 m
 and stayed there after re-extending ("out of probe range"). 072c therefore refuses to retract gear or legs
 that carry load ("carrying load"; G reports "gear is carrying load"). A real fix is hull contact for a
 landed craft without gear.
-
-### A VAB craft launched on the runway spawns on its side and falls over — [verified 2026-10-03, plan 069]
-
-`LaunchStock("Prospector", "runway")` and `LaunchStock("Lander", "runway")`: on the first readout the
-Prospector Rover is at tilt 136 deg with no wheel loaded (axis (0,0,-1): its suspension points along the
-VAB craft's -Z), then lies inverted (173 deg) and loses one part; the Two-Stage Lander is at 178 deg with
-its CoM 2.3 m under the contact radius. Reproduced on `main` before plan 069 (same tilt, same first
-frames), so it is not a 069 regression. The same lander launched on the **pad** stands upright on its legs,
-and the SPH-built `rover.craft` spawns upright on the runway: the runway spawn seeds the attitude for an
-SPH (horizontal) craft regardless of where it was built. Workaround in the harness:
-`PlaceOnSurfaceHere(heading)` right after launch stands it on its contact elements.
 
 ### Rigid-part graze recorded as an impact on every frame for an SPH rover — [verified 2026-10-03, plan 069]
 
@@ -637,6 +630,13 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Craft launched on the runway spawned tumbled or on their side — [fixed 2026-10-09, plan 088]
+
+The runway seed pointed assembly +Y down the strip. That axis is a VAB craft's nose and an SPH craft's roof. A
+runway spawn now puts the craft's own up (assembly +Y, or its wheels' consensus down when that is more than 30° off)
+radial and its rolling direction along the strip, with the same aft clearance as the pad. Live: `Aeris 4A` 0.71°
+on 3/3 gear, `Prospector Rover` 0.11°, `Two-Stage Lander` 0.00° on 4/4 legs, `M2X Stork` 0.17° on its tail.
 
 ### Boosters dropped on the pad fell through the deck, about 9 m — [fixed 2026-10-09, plan 087]
 

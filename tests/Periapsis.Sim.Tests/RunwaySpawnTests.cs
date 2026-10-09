@@ -88,20 +88,22 @@ public class RunwaySpawnTests
         Assert.NotNull(phys);
 
         var radialOut = phys!.Value.Position.Normalized;
-        var noseWorld = session.EffectiveAttitude.Rotate(Vec3.UnitZ).Normalized;
 
-        // Level: the nose has no radial component to speak of.
-        Assert.True(System.Math.Abs(Vec3.Dot(noseWorld, radialOut)) < 1e-6,
-            $"runway spawn should be level, got radial component {Vec3.Dot(noseWorld, radialOut):E3}");
+        // Plan 088 CORRECTION: this test used to assert body +Z (assembly +Y) along the strip and body +Y
+        // radial. That encoded the bug: assembly +Y is the craft's up in both buildings (a rocket's nose,
+        // a plane's roof), so it stood a plane on its tail and laid a rocket on its side. The craft's own up
+        // (body +Z, this toy craft has no wheels to say otherwise) is now radial-out, and its rolling
+        // direction (body -Y, the plane's nose) runs along the strip.
+        var upWorld = session.EffectiveAttitude.Rotate(Vec3.UnitZ).Normalized;
+        Assert.True(Vec3.Dot(upWorld, radialOut) > 0.999,
+            $"runway spawn should stand the craft on its own up, got dot={Vec3.Dot(upWorld, radialOut):F4}");
 
-        // And pointing along the strip we asked for.
-        Assert.True(Vec3.Dot(noseWorld, nose.Normalized) > 0.999,
-            $"runway spawn should face along the strip, got dot={Vec3.Dot(noseWorld, nose.Normalized):F4}");
-
-        // Wheels-down, not rolled: the craft's own up is radial-out.
-        var up = session.EffectiveAttitude.Rotate(Vec3.UnitY).Normalized;
-        Assert.True(Vec3.Dot(up, radialOut) > 0.999,
-            $"runway spawn should sit upright, got dot={Vec3.Dot(up, radialOut):F4}");
+        // Level and pointing along the strip we asked for: the craft's forward (body -Y).
+        var forwardWorld = session.EffectiveAttitude.Rotate(-Vec3.UnitY).Normalized;
+        Assert.True(System.Math.Abs(Vec3.Dot(forwardWorld, radialOut)) < 1e-6,
+            $"runway spawn should be level, got radial component {Vec3.Dot(forwardWorld, radialOut):E3}");
+        Assert.True(Vec3.Dot(forwardWorld, nose.Normalized) > 0.999,
+            $"runway spawn should face along the strip, got dot={Vec3.Dot(forwardWorld, nose.Normalized):F4}");
     }
 
     [Fact]

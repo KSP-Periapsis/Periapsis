@@ -1968,9 +1968,15 @@ public sealed partial class DemoFreePlaySession
     /// Extra clearance above the runway surface so the craft settles onto it rather than starting
     /// intersecting it. Small — wheels only need to fall a few centimetres.
     /// <para>
+    /// Plan 088: a runway spawn now stands the craft on its own up (assembly +Y, or its wheels' down), so
+    /// the runway path applies <see cref="AftClearance"/> exactly as the pad does (or the collision-sphere
+    /// clearance when the wheels turned the craft off assembly +Y), and this constant is only the
+    /// settling gap on top of that.
+    /// </para>
+    /// <para>
     /// <b>Briefly raised to 3.0 m on 2026-09-24 and reverted the same day.</b> The reasoning was that
-    /// this constant is a craft's whole allowance for its own aft extent, since the runway path applies
-    /// no <see cref="AftClearance"/>. Measured in the editor, that changed nothing: the craft is landed
+    /// this constant is a craft's whole allowance for its own aft extent, since the runway path then applied
+    /// no <see cref="AftClearance"/> (it does now, plan 088). Measured in the editor, that changed nothing: the craft is landed
     /// at spawn, so the surface hold re-pins it every frame and the spawn height is overwritten
     /// immediately. The real cause was <see cref="PinToRadius"/> and the 039c wheeled hold (deleted by plan 068)
     /// placing the craft's <i>root</i> on the contact radius with no aft clearance — see those two.
@@ -2228,7 +2234,6 @@ public sealed partial class DemoFreePlaySession
 
         TryAddCraftFromFile(
             world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
-            surfaceSpawnNoseBodyFixed is null,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
             ref thruster, ref aftClearance, ref craftSource);
 
@@ -2260,7 +2265,9 @@ public sealed partial class DemoFreePlaySession
             // bookkeeping written to World.Vessels) starts at the same AftClearance-corrected pad
             // radius that IsOnPadDeck/PinToPad now compare against and pin to. Zero AftClearance
             // reproduces padPosition exactly (no craft / no resolvable mass data).
-            var radialCorrection = surfaceSpawnNoseBodyFixed is null ? aftClearance : 0.0;
+            // Plan 088: the runway gets the same correction as the pad. A runway spawn now stands the craft
+            // on its own up, so its stack axis is radial there too and AftClearance is a radial distance.
+            var radialCorrection = aftClearance;
             var correctedPadPosition = radialCorrection != 0.0
                 ? spawnPosition.Normalized * (spawnPosition.Magnitude + radialCorrection)
                 : spawnPosition;
@@ -2273,8 +2280,27 @@ public sealed partial class DemoFreePlaySession
         // Identity would point a pad-spawned rocket sideways; and seeding only on the pad path (as
         // the first cut of 021d did) left every orbital spawn without an AttitudeState at all, which
         // silently disabled attitude dynamics for the entire flight.
+        // Plan 088: a runway spawn reaches the wheel catalogue and part extents here (both are locals of
+        // this factory), so it can stand a craft on its wheels' down and clear its lowest point.
+        var runwayCraftDown = surfaceSpawnNoseBodyFixed is not null
+            ? RunwayCraftDownOverride(world, wheelsByPartName)
+            : null;
         var seededAttitude = SeedAttitude(
-            world, flight?.ActivePhysics, spawnOnPad, surfaceSpawnNoseBodyFixed);
+            world, flight?.ActivePhysics, spawnOnPad, surfaceSpawnNoseBodyFixed, runwayCraftDown);
+        if (flight is not null && runwayCraftDown is not null && flight.ActivePhysics is { } seededPhys)
+        {
+            var clearance = RunwaySphereClearance(
+                world, seededAttitude, seededPhys.Position.Normalized, partExtentsByPartName, aftClearance);
+            if (System.Math.Abs(clearance - aftClearance) > 1e-9)
+            {
+                var raised = spawnPosition.Normalized * (spawnPosition.Magnitude + clearance);
+                var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
+                flight = FlightSession.FromPhysics(
+                    CraftSpawn.SurfacePhysicsState(body, universalTime: 0, mass, bodyFixedPosition: raised),
+                    name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
+            }
+        }
+
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
         if (flight is not null)
             flight = flight.WithAttitude(seededAttitudeState);
@@ -2365,7 +2391,7 @@ public sealed partial class DemoFreePlaySession
         string? source = null;
         if (!TryAddCraftFromFile(
                 World, body, spawnPosition, spawnOnPad: true,
-                altitudeAboveSurface: 0, noseRadial: noseBodyFixed is null,
+                altitudeAboveSurface: 0,
                 absoluteCraftPath, catalogue, resourceDensities,
                 ref thruster, ref aft, ref source))
             return false;
@@ -2382,17 +2408,34 @@ public sealed partial class DemoFreePlaySession
         // Plan 046 Phase A: initialize activated engines (fallback or empty set)
         InitializeActivatedEnginesAtSpawn();
 
-        // Same aft-clearance correction Create() applies: zero for a runway/nose-supplied spawn
-        // (the runway constants already include their own clearance — see
-        // DemoFreePlaySession.RunwaySpawnClearanceMetres), the pad's own AftClearance otherwise.
+        // Same aft-clearance correction Create() applies (plan 088): the pad rests at its own deck radius
+        // (which already includes AftClearance); a runway spawn is the runway point plus this craft's
+        // AftClearance (the runway constants add RunwaySpawnClearanceMetres on top), or the sphere
+        // clearance below when the wheels turn the craft off assembly +Y.
         var restPosition = onPadDeck
             ? PadRestBodyFixedPosition
-            : spawnPosition;
+            : (aft != 0.0 ? spawnPosition.Normalized * (spawnPosition.Magnitude + aft) : spawnPosition);
         var mass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
         var phys = CraftSpawn.SurfacePhysicsState(
             body, UniversalTime, mass, bodyFixedPosition: restPosition);
         _flight = FlightSession.FromPhysics(phys, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
-        var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, onPadDeck, noseBodyFixed);
+        // The instance holds the wheel catalogue and the part extents the runway rule needs.
+        var runwayCraftDown = noseBodyFixed is not null
+            ? RunwayCraftDownOverride(World, _wheelsByPartName)
+            : null;
+        var seededAttitude = SeedAttitude(World, _flight.ActivePhysics, onPadDeck, noseBodyFixed, runwayCraftDown);
+        if (runwayCraftDown is not null && _flight.ActivePhysics is { } seededPhys)
+        {
+            var clearance = RunwaySphereClearance(
+                World, seededAttitude, seededPhys.Position.Normalized, _partExtentsByPartName, aft);
+            if (System.Math.Abs(clearance - aft) > 1e-9)
+            {
+                var raised = spawnPosition.Normalized * (spawnPosition.Magnitude + clearance);
+                _flight = FlightSession.FromPhysics(
+                    CraftSpawn.SurfacePhysicsState(body, UniversalTime, mass, bodyFixedPosition: raised),
+                    name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
+            }
+        }
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
         _flight = _flight.WithAttitude(seededAttitudeState);
         _attitude = seededAttitudeState;
@@ -2415,7 +2458,6 @@ public sealed partial class DemoFreePlaySession
         Vec3 padPosition,
         bool spawnOnPad,
         double altitudeAboveSurface,
-        bool noseRadial,
         string? externalCraftPath,
         PartCatalogue? externalPartCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities,
@@ -2454,8 +2496,7 @@ public sealed partial class DemoFreePlaySession
                 useAssemblyCom: true,
                 resourceDensities: resourceDensities,
                 currentStage: maxIstg,
-                bodyFixedPosition: padPosition,
-                noseRadial: noseRadial)
+                bodyFixedPosition: padPosition)
             : CraftSpawn.ToCircularOrbit(
                 craft,
                 externalPartCatalogue,
@@ -4839,16 +4880,27 @@ public sealed partial class DemoFreePlaySession
         // Plan 072c: legs only provide ground contact when their deploy state is Extended.
         // Wheels (non-legs) always provide contact.
         var entry = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex] : default;
-        var deployStates = entry.DeployStates;
+        return SelectWheelParts(parts, _wheelsByPartName, entry.DeployStates);
+    }
 
+    /// <summary>
+    /// The wheel, gear and leg parts that give ground contact, as a static rule so a spawn can use it
+    /// before any session state exists (plan 088). Retracted or transitioning legs and retractable gear
+    /// (plan 072c, <c>ModuleWheelDeployment</c>) give none.
+    /// </summary>
+    private static List<CraftAssemblyPart> SelectWheelParts(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName,
+        IReadOnlyDictionary<string, DeployState>? deployStates)
+    {
         var wheels = new List<CraftAssemblyPart>();
+        if (wheelsByPartName is not { Count: > 0 })
+            return wheels;
         foreach (var part in parts)
         {
-            if (part.PartName is null || !_wheelsByPartName.TryGetValue(part.PartName, out var spec))
+            if (part.PartName is null || !wheelsByPartName.TryGetValue(part.PartName, out var spec))
                 continue;
 
-            // If this is a leg, check deploy state
-            // Plan 072c: legs and retractable gear (ModuleWheelDeployment) both stow.
             if (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable)
             {
                 var deployState = deployStates is not null && deployStates.TryGetValue(part.PartInstanceId, out var d)
@@ -4861,6 +4913,61 @@ public sealed partial class DemoFreePlaySession
         }
 
         return wheels;
+    }
+
+    /// <summary>
+    /// Plan 068 Risk 8 consensus: the normalised mean of every wheel part's part-local down in the body
+    /// frame, or null when they cancel out (or there are none). Shared by the contact elements and the
+    /// runway spawn (plan 088).
+    /// </summary>
+    private static Vec3? WheelConsensusDown(IReadOnlyList<CraftAssemblyPart> wheelParts)
+    {
+        var consensus = Vec3.Zero;
+        foreach (var part in wheelParts)
+            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+        return consensus.SqrMagnitude > 1e-12 ? consensus.Normalized : null;
+    }
+
+    /// <summary>
+    /// Plan 088: a wheel consensus more than this far from body -Z (assembly -Y) turns the runway
+    /// spawn's craft-up off assembly +Y.
+    /// </summary>
+    public const double RunwayWheelOverrideDegrees = 30.0;
+
+    /// <summary>
+    /// Plan 088: the wheel consensus down, only when it is more than <see cref="RunwayWheelOverrideDegrees"/>
+    /// from body -Z; null otherwise, so a craft whose wheels agree with assembly -Y gets exactly the pad
+    /// rule (assembly +Y up).
+    /// </summary>
+    private static Vec3? RunwayCraftDownOverride(
+        SimWorld world, IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName)
+    {
+        if (world.Vessels.Count == 0 || world.Vessels[0].AssemblyParts is not { Count: > 0 } parts)
+            return null;
+        var wheelParts = SelectWheelParts(parts, wheelsByPartName, world.Vessels[0].DeployStates);
+        if (wheelParts.Count == 0 || WheelConsensusDown(wheelParts) is not { } down)
+            return null;
+        var cosLimit = System.Math.Cos(RunwayWheelOverrideDegrees * System.Math.PI / 180.0);
+        return Vec3.Dot(down, -Vec3.UnitZ) < cosLimit ? down : null;
+    }
+
+    /// <summary>
+    /// Plan 088: the radial clearance a runway spawn needs when the wheel override turned the craft off
+    /// assembly +Y. <see cref="AftClearance"/> runs along assembly -Y, which is not radial then, so use the
+    /// plan 065 collision-sphere clearance along <paramref name="up"/> at the seeded attitude, the measure
+    /// the surface hold uses. Falls back to <paramref name="aftClearance"/> with no sphere data.
+    /// </summary>
+    private static double RunwaySphereClearance(
+        SimWorld world,
+        Quat attitude,
+        Vec3 up,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
+        double aftClearance)
+    {
+        if (world.Vessels.Count == 0 || world.Vessels[0].AssemblyParts is not { Count: > 0 } parts)
+            return aftClearance;
+        var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: partExtentsByPartName);
+        return VesselCollisionShape.ClearanceBelowCentre(spheres, attitude, up) ?? aftClearance;
     }
 
     /// <summary>
@@ -5464,10 +5571,7 @@ public sealed partial class DemoFreePlaySession
         var share = mass / wheelParts.Count;
 
         // Risk 8 consensus: the normalised mean of every element's part-local down.
-        var consensus = Vec3.Zero;
-        foreach (var part in wheelParts)
-            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
-        Vec3? consensusDown = consensus.SqrMagnitude > 1e-12 ? consensus.Normalized : null;
+        var consensusDown = WheelConsensusDown(wheelParts);
 
         var elements = new ContactElement[wheelParts.Count];
         var fallbacks = 0;
@@ -6653,7 +6757,8 @@ public sealed partial class DemoFreePlaySession
         SimWorld world,
         PhysicsState? physicsOverride = null,
         bool padSpawn = false,
-        Vec3? noseBodyFixed = null)
+        Vec3? noseBodyFixed = null,
+        Vec3? craftDownBody = null)
     {
         if (world.Vessels.Count == 0)
             return Quat.Identity;
@@ -6674,10 +6779,12 @@ public sealed partial class DemoFreePlaySession
             velocity = rel.Velocity;
         }
 
-        // A runway spawn is the one surface start whose nose is NOT radial-out: a plane or rover
-        // sits level, nose along the strip, with radial-out as its "up" instead of its facing.
-        // Taken before the pad branch because it is still a zero-velocity surface spawn and would
-        // otherwise be stood on its tail like a rocket.
+        // A runway spawn stands the craft level on its own up, nose along the strip (plan 088).
+        // Craft up is assembly +Y (body +Z), the axis a rocket stands on, unless its wheels, gear or
+        // legs point elsewhere (craftDownBody; null when they agree with assembly -Y). Radial-out is
+        // that up, and the craft's rolling direction (body -Y for a plane, whose nose is assembly +Z)
+        // is the strip direction. See SurfaceSpawnAttitude. Taken before the pad branch because it is
+        // still a zero-velocity surface spawn and would otherwise be stood on its tail like a rocket.
         if (noseBodyFixed is { } nose && nose.SqrMagnitude > 0 && position.SqrMagnitude > 0)
         {
             var radialOut = position.Normalized;
@@ -6685,7 +6792,7 @@ public sealed partial class DemoFreePlaySession
             // level however the caller measured the strip's direction.
             var level = nose - radialOut * Vec3.Dot(nose, radialOut);
             if (level.SqrMagnitude > 1e-12)
-                return FlightControls.LookRotation(level, radialOut);
+                return SurfaceSpawnAttitude.Compute(radialOut, level, craftDownBody);
         }
 
         // Pad rest has a real ω×r, but the nose still points radial-out — not along

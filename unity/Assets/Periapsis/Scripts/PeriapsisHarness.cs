@@ -1708,10 +1708,66 @@ namespace Periapsis.UnityIntegration
                    $"mean {mean:F4} ms, p95 {samples[(int)(steps * 0.95)]:F4} ms, max {samples[steps - 1]:F4} ms [{s.LastContactDecision}]";
         }
 
+        /// <summary>
+        /// Plan 088: step the sim at zero throttle for <paramref name="seconds"/> and report, every 0.5 s and
+        /// at the end, tilt, roll, pitch, the CoM height above contact, loaded/total contacts, the landed and
+        /// crashed flags, and the angle between the craft's forward and the runway strip (level, 0 = along it,
+        /// 180 = facing back). Assumes one craft per play session (relaunching several leaves placeholders).
+        /// </summary>
+        public static string SettleReport(double seconds, double dt = 0.02)
+        {
+            if (!TryGround(out var session, out _))
+                return "no session / no primary physics";
+
+            var c0 = session.CurrentControls;
+            session.SetControls(new Sim.Physics.FlightControls(
+                0.0, c0.Attitude, c0.PitchRate, c0.YawRate, c0.RollRate,
+                StageRequested: c0.StageRequested,
+                TranslateRight: c0.TranslateRight, TranslateUp: c0.TranslateUp,
+                TranslateForward: c0.TranslateForward, Brake: c0.Brake));
+
+            var sb = new StringBuilder();
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(0.5 / dt));
+            for (var i = 0; i <= steps; i++)
+            {
+                if (i > 0)
+                    session.Step(dt);
+                if (i % every != 0 && i != steps)
+                    continue;
+                if (!TryGround(out _, out var g))
+                    return sb.Append("lost the primary vessel").ToString();
+                sb.AppendLine(SettleLine(session, g, i * dt));
+            }
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] SettleReport\n" + result);
+            return result;
+        }
+
+        private static string SettleLine(Periapsis.Sim.Presentation.DemoFreePlaySession session, GroundReading g, double t)
+        {
+            var strip = double.NaN;
+            if (session.TryPrimaryPhys(out _, out var body))
+            {
+                var threshold = Periapsis.Sim.Presentation.DemoFreePlaySession.ResolveRunwayBodyFixedPosition(body, session.ElevationSampler);
+                var along = Periapsis.Sim.Presentation.DemoFreePlaySession.ResolveRunwayNoseBodyFixed(threshold);
+                var alongLevel = along - g.RadialUp * Sim.Math.Vec3.Dot(along, g.RadialUp);
+                var fwdLevel = g.ForwardBodyFixed - g.RadialUp * Sim.Math.Vec3.Dot(g.ForwardBodyFixed, g.RadialUp);
+                if (alongLevel.SqrMagnitude > 1e-12 && fwdLevel.SqrMagnitude > 1e-12)
+                    strip = AngleDeg(fwdLevel, alongLevel);
+            }
+
+            return $"t={t:F1}s tilt {g.TiltDeg:F2} roll {g.RollDeg:F2} pitch {g.PitchDeg:F2} " +
+                   $"CoM {g.HeightAboveContact:F3} m above contact, loaded {session.LastContactSummary.LoadedContactCount}/{session.ContactReadouts.Count} " +
+                   $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} forward-vs-strip {strip:F1} deg";
+        }
+
         // ── plan 068 helpers ──
 
         private struct GroundReading
         {
+            public Sim.Math.Vec3 ForwardBodyFixed;
             public Sim.Math.Vec3 ComBodyFixed;
             public Sim.Math.Vec3 RadialUp;
             public double HeightAboveContact;
@@ -1751,6 +1807,7 @@ namespace Periapsis.UnityIntegration
             reading = new GroundReading
             {
                 ComBodyFixed = com,
+                ForwardBodyFixed = fwdT,
                 RadialUp = up,
                 HeightAboveContact = r - contact,
                 TiltDeg = AngleDeg(upW, normal),

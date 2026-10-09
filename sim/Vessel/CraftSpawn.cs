@@ -185,10 +185,10 @@ public static class CraftSpawn
     /// <c>originalMagnitude + aftClearance</c>.
     /// </para>
     /// <para>
-    /// This assumes the craft's nose points along the radial "up" direction at spawn — the
-    /// standard rocket-on-a-pad initial condition already assumed elsewhere in this codebase (e.g.
-    /// the initial-attitude convention in <c>FlightControls</c>'s launch-attitude helper). A craft
-    /// spawned lying on its side would not get a correct correction from this method.
+    /// This assumes the craft's stack axis (assembly +Y) points along the radial "up" direction at
+    /// spawn: the pad's rocket-on-its-tail start, and since plan 088 the runway's too (planes sit on
+    /// their gear with assembly +Y up). A craft spawned with another axis up would not get a correct
+    /// correction from this method; the session adds a sphere-clearance correction for those.
     /// </para>
     /// <para>
     /// When <paramref name="useAssemblyCom"/> is false, this correction does not apply and
@@ -206,8 +206,7 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null,
-        bool noseRadial = true)
+        Vec3? bodyFixedPosition = null)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(partCatalogue);
@@ -245,13 +244,11 @@ public static class CraftSpawn
         // AftClearance, along the same direction, so the aft end still sits at the originally
         // intended clearance point. See the ToSurface doc remarks above for the full rationale
         // and the nose-points-radially-outward assumption this relies on.
-        // noseRadial == false is the lying-down case this method's remarks call out as one it
-        // cannot correct: AftClearance is measured along the craft's own stack axis, so it is the
-        // radial distance from CoM to the aft end only while that axis points radially out. On a
-        // runway the stack axis is horizontal, the aft end is *behind* the CoM rather than below
-        // it, and adding AftClearance to the radius would lift the craft off the strip by its own
-        // length. Skip it and let surface contact settle the craft instead.
-        var aftClearance = useAssemblyCom && assembly is not null && noseRadial
+        // Plan 088: this applies on the runway too. A runway spawn now stands the craft on its own up
+        // (assembly +Y, or its wheels' down), so the stack axis is radial-out there as on the pad and
+        // AftClearance is the radial distance from CoM to the aft end. (A craft whose wheel override turned
+        // it off assembly +Y gets a further sphere-clearance correction from the session, not from here.)
+        var aftClearance = useAssemblyCom && assembly is not null
             ? assembly.AftClearance
             : 0.0;
 
@@ -296,14 +293,13 @@ public static class CraftSpawn
         bool useAssemblyCom = false,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         int currentStage = 0,
-        Vec3? bodyFixedPosition = null,
-        bool noseRadial = true)
+        Vec3? bodyFixedPosition = null)
     {
         Guard.ThrowIfNull(partCatalogue);
         return ToSurface(
             craft, partCatalogue.ByName, body, universalTime, padClearanceMetres,
             allowMissingParts, useAssemblyCom, resourceDensities, currentStage,
-            bodyFixedPosition, noseRadial);
+            bodyFixedPosition);
     }
 
     /// <summary>
