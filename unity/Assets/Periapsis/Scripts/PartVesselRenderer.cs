@@ -79,9 +79,10 @@ namespace Periapsis.UnityIntegration
         /// Block 14: vessel index → gimbal-transform-name → that transform's model-authored rest
         /// <c>localRotation</c>, captured once in <see cref="RebuildChildren"/> right after the
         /// clone is freshly instantiated (before <see cref="ApplyGimbalAnimation"/> has ever touched
-        /// it). Keyed by transform name rather than part index because a single part can carry more
-        /// than one gimbal node ("the twin-nozzle engine has one per nozzle" —
-        /// <c>EnginePartData.GimbalSpec</c>'s own doc comment). Used by
+        /// it). Keyed by part type and transform name (<see cref="RestKey"/>) rather than part index
+        /// because a single part can carry more than one gimbal node ("the twin-nozzle engine has one
+        /// per nozzle" — <c>EnginePartData.GimbalSpec</c>'s own doc comment), and two engine types can
+        /// share a transform name while authoring different rest rotations (plan 100). Used by
         /// <see cref="ApplyGimbalAnimation"/> to COMPOSE the animated deflection onto the rest pose
         /// instead of replacing it outright (the bug this block fixes).
         /// </summary>
@@ -94,7 +95,7 @@ namespace Periapsis.UnityIntegration
         /// compose-onto-rest pattern <see cref="_gimbalRestRotations"/> already uses, and for the
         /// same reason (039e's task doc names this exact trap: replacing rather than composing
         /// produced a 90°-rotated gimbal the first time this pattern was written, plan 024).
-        /// Reusing one rest rotation per part type and transform name (<see cref="WheelRestKey"/>)
+        /// Reusing one rest rotation per part type and transform name (<see cref="RestKey"/>)
         /// rather than per part instance is correct here: every wheel of the same part type shares
         /// the identical authored rest pose in its own local space, regardless of where that
         /// instance is mounted. Different part types do not (plan 074 correction: keying by
@@ -152,6 +153,27 @@ namespace Periapsis.UnityIntegration
             if (_vesselRoots.TryGetValue(vesselIndex, out var go) && go != null)
                 return go.transform;
             return null;
+        }
+
+        /// <summary>
+        /// Harness accessor (plan 100): the authored rest <c>localRotation</c> of the named transform in a
+        /// freshly loaded clone of <paramref name="partName"/> (same load path as the renderer; the clone is
+        /// destroyed before returning). Null when the part or transform cannot be found.
+        /// </summary>
+        public Quaternion? FreshRestLocalRotation(string partName, string transformName, PartRegistry registry)
+        {
+            var clone = TryLoadPartClone(partName, registry);
+            if (clone == null)
+                return null;
+            try
+            {
+                var t = FindChildInHierarchy(clone.transform, transformName);
+                return t != null ? t.localRotation : (Quaternion?)null;
+            }
+            finally
+            {
+                registry.ReleaseCloneImmediate(clone);
+            }
         }
 
         /// <summary>
@@ -615,19 +637,21 @@ namespace Periapsis.UnityIntegration
                         // Block 14: capture each gimbal transform's rest localRotation now, while
                         // the clone is still freshly instantiated and untouched by
                         // ApplyGimbalAnimation. A part can carry more than one gimbal node (e.g. a
-                        // twin-nozzle engine), so key by transform name rather than part index.
+                        // twin-nozzle engine), so key by part type and transform name (plan 100),
+                        // not part index and not transform name alone.
                         if (EnginePartData.TryParseGimbal(partDef, out var gimbalSpecs))
                         {
                             foreach (var gimbalSpec in gimbalSpecs)
                             {
                                 if (string.IsNullOrEmpty(gimbalSpec.GimbalTransformName))
                                     continue;
-                                if (gimbalRestRotations.ContainsKey(gimbalSpec.GimbalTransformName))
+                                var gimbalKey = RestKey(partDef.Name, gimbalSpec.GimbalTransformName);
+                                if (gimbalRestRotations.ContainsKey(gimbalKey))
                                     continue;
 
                                 var gimbalT = FindChildInHierarchy(clone.transform, gimbalSpec.GimbalTransformName);
                                 if (gimbalT != null)
-                                    gimbalRestRotations[gimbalSpec.GimbalTransformName] = gimbalT.localRotation;
+                                    gimbalRestRotations[gimbalKey] = gimbalT.localRotation;
                             }
                         }
                     }
@@ -640,11 +664,11 @@ namespace Periapsis.UnityIntegration
                         CaptureWheelRestPose(clone, partDef.Name, wheelSpec.SteeringTransformName, wheelRestRotations);
                         CaptureWheelRestPose(clone, partDef.Name, wheelSpec.WheelName, wheelRestRotations);
                         if (!string.IsNullOrEmpty(wheelSpec.SuspensionTransformName)
-                            && !wheelRestPositions.ContainsKey(WheelRestKey(partDef.Name, wheelSpec.SuspensionTransformName)))
+                            && !wheelRestPositions.ContainsKey(RestKey(partDef.Name, wheelSpec.SuspensionTransformName)))
                         {
                             var suspensionT = FindChildInHierarchy(clone.transform, wheelSpec.SuspensionTransformName);
                             if (suspensionT != null)
-                                wheelRestPositions[WheelRestKey(partDef.Name, wheelSpec.SuspensionTransformName)] = suspensionT.localPosition;
+                                wheelRestPositions[RestKey(partDef.Name, wheelSpec.SuspensionTransformName)] = suspensionT.localPosition;
                         }
                     }
                 }
@@ -1102,7 +1126,7 @@ namespace Periapsis.UnityIntegration
                 // only if no rest rotation was captured for this transform — should be rare.
                 var restRotation = Quaternion.identity;
                 if (gimbalRestRotations != null
-                    && gimbalRestRotations.TryGetValue(gimbal.GimbalTransformName, out var cachedRest))
+                    && gimbalRestRotations.TryGetValue(RestKey(partDef.Name, gimbal.GimbalTransformName), out var cachedRest))
                 {
                     restRotation = cachedRest;
                 }
@@ -1146,7 +1170,7 @@ namespace Periapsis.UnityIntegration
                 {
                     var restRotation = Quaternion.identity;
                     if (wheelRestRotations != null
-                        && wheelRestRotations.TryGetValue(WheelRestKey(partDef.Name, wheel.SteeringTransformName), out var cachedSteerRest))
+                        && wheelRestRotations.TryGetValue(RestKey(partDef.Name, wheel.SteeringTransformName), out var cachedSteerRest))
                         restRotation = cachedSteerRest;
                     if (deploy != null && deploy.TryGetPosed(steeringTransform, out _, out var posedSteer))
                         restRotation = posedSteer;
@@ -1163,7 +1187,7 @@ namespace Periapsis.UnityIntegration
                 {
                     var restRotation = Quaternion.identity;
                     if (wheelRestRotations != null
-                        && wheelRestRotations.TryGetValue(WheelRestKey(partDef.Name, wheel.WheelName), out var cachedSpinRest))
+                        && wheelRestRotations.TryGetValue(RestKey(partDef.Name, wheel.WheelName), out var cachedSpinRest))
                         restRotation = cachedSpinRest;
                     if (deploy != null && deploy.TryGetPosed(spinTransform, out _, out var posedSpin))
                         restRotation = posedSpin;
@@ -1182,7 +1206,7 @@ namespace Periapsis.UnityIntegration
                 {
                     var restPosition = Vector3.zero;
                     if (wheelRestPositions != null
-                        && wheelRestPositions.TryGetValue(WheelRestKey(partDef.Name, wheel.SuspensionTransformName), out var cachedSuspRest))
+                        && wheelRestPositions.TryGetValue(RestKey(partDef.Name, wheel.SuspensionTransformName), out var cachedSuspRest))
                         restPosition = cachedSuspRest;
                     if (deploy != null && deploy.TryGetPosed(suspensionTransform, out var posedSusp, out _))
                         restPosition = posedSusp;
@@ -1328,21 +1352,21 @@ namespace Periapsis.UnityIntegration
         private static void CaptureWheelRestPose(
             GameObject clone, string partName, string transformName, Dictionary<string, Quaternion> restRotations)
         {
-            if (string.IsNullOrEmpty(transformName) || restRotations.ContainsKey(WheelRestKey(partName, transformName)))
+            if (string.IsNullOrEmpty(transformName) || restRotations.ContainsKey(RestKey(partName, transformName)))
                 return;
 
             var t = FindChildInHierarchy(clone.transform, transformName);
             if (t != null)
-                restRotations[WheelRestKey(partName, transformName)] = t.localRotation;
+                restRotations[RestKey(partName, transformName)] = t.localRotation;
         }
 
         /// <summary>
-        /// Plan 074: wheel rest poses are cached per part TYPE and transform name. Keyed by name
-        /// alone, a vessel mixing wheel types (a gear bay beside medium gear, both with a
-        /// <c>SuspensionPivot</c>) gave every type the first type's rest pose, which put the
-        /// bay's wheel 1.5 m off its strut.
+        /// Plan 074 / 100: rest poses (wheel and gimbal) are cached per part TYPE and transform name.
+        /// Keyed by name alone, a vessel mixing wheel types (a gear bay beside medium gear, both with
+        /// a <c>SuspensionPivot</c>) gave every type the first type's rest pose, which put the
+        /// bay's wheel 1.5 m off its strut; gimbals had the same flaw.
         /// </summary>
-        private static string WheelRestKey(string partName, string transformName) =>
+        private static string RestKey(string partName, string transformName) =>
             partName + "/" + transformName;
 
         private static Transform FindChildRecursiveStatic(Transform parent, string name)

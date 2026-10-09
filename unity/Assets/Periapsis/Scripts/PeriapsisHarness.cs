@@ -1633,6 +1633,63 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 100: per engine part of a vessel with gimbal specs, one line per gimbal transform: part name,
+        /// instance id, transform name, the drawn <c>localRotation</c> (Euler), the rest rotation of a freshly
+        /// loaded clone of that part, and the angle between them. At zero deflection the angle is ~0 for every
+        /// engine; then a summary with the maximum angle and the engine count.
+        /// </summary>
+        public static string GimbalRestReport(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null || host.LastFrame == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            var registry = PartRegistry.Instance != null ? PartRegistry.Instance : Object.FindObjectOfType<PartRegistry>();
+            if (renderer == null || registry == null) return "no renderer or registry";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            var maxAngle = 0f;
+            var engines = 0;
+            foreach (var vessel in host.LastFrame.Vessels)
+            {
+                if (vessel.Index != vesselIndex || vessel.Parts == null) continue;
+                var children = renderer.GetVesselChildren(vessel.Index);
+                if (children == null) continue;
+                for (var p = 0; p < vessel.Parts.Count && p < children.Count; p++)
+                {
+                    var part = vessel.Parts[p];
+                    if (children[p] == null) continue;
+                    var template = registry.LoadPart(part.PartName);
+                    var def = template?.GetPartDefinition();
+                    if (def == null || !Periapsis.Data.Parts.EnginePartData.TryParseGimbal(def, out var specs)) continue;
+                    engines++;
+                    foreach (var spec in specs)
+                    {
+                        if (string.IsNullOrEmpty(spec.GimbalTransformName)) continue;
+                        var drawn = children[p].GetComponentsInChildren<Transform>(true)
+                            .FirstOrDefault(t => t.name == spec.GimbalTransformName);
+                        var rest = renderer.FreshRestLocalRotation(part.PartName, spec.GimbalTransformName, registry);
+                        if (drawn == null || !rest.HasValue)
+                        {
+                            sb.AppendLine(part.PartName + "\t" + part.PartInstanceId + "\t" + spec.GimbalTransformName
+                                + "\t" + (drawn == null ? "no drawn transform" : "no fresh rest"));
+                            continue;
+                        }
+                        var angle = Quaternion.Angle(drawn.localRotation, rest.Value);
+                        if (angle > maxAngle) maxAngle = angle;
+                        var d = drawn.localRotation.eulerAngles;
+                        var r = rest.Value.eulerAngles;
+                        sb.AppendLine(string.Format(ci,
+                            "{0}\t{1}\t{2}\tdrawn ({3:F1},{4:F1},{5:F1})\trest ({6:F1},{7:F1},{8:F1})\tangle {9:F2} deg",
+                            part.PartName, part.PartInstanceId, spec.GimbalTransformName,
+                            d.x, d.y, d.z, r.x, r.y, r.z, angle));
+                    }
+                }
+            }
+            sb.AppendLine(string.Format(ci, "max angle {0:F2} deg over {1} engines", maxAngle, engines));
+            return sb.ToString();
+        }
+
         private static bool TryPartPositions(out Dictionary<string, Vector3> positions, out Dictionary<string, string> names, out string why)
         {
             positions = new Dictionary<string, Vector3>();

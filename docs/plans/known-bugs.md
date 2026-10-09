@@ -356,12 +356,6 @@ standard opaque shader, so a large brown/black quad shows beside the gear whethe
 (visible in plan 074's `part-gearM-*` / `part-bay-1` captures). Not an animation defect; the lights are
 `ModuleLight` (out of 074's scope). Needs an asset dump and an owner decision on how flare materials load.
 
-### Engine gimbal rest rotations are cached per vessel by transform name — [verified, plan 074 review]
-
-Same pattern plan 074 fixed for wheels (`WheelRestKey`): `_gimbalRestRotations` is keyed by
-`GimbalTransformName` alone, so two engine types on one vessel that share a gimbal transform name with
-different authored rest rotations both use the first one captured. Key it by part type + name.
-
 ### Landing-leg visual compression exceeds the strut's stroke — [verified, plan 074 live check]
 
 On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 m suspension, but the deploy
