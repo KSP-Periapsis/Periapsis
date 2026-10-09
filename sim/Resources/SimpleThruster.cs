@@ -124,6 +124,12 @@ public sealed class SimpleThruster
     public double SpecificImpulseSeconds { get; }
     public double PropellantMassFlowKgPerSec { get; }
 
+    /// <summary>
+    /// Electric charge units drawn per kilogram of propellant mass burned (plan 082); 0 for an engine
+    /// that needs none. A thruster that needs charge is not live while the vessel's pool holds none.
+    /// </summary>
+    public double ElectricChargePerKg { get; init; }
+
     /// <summary>When set, thrust along this direction (normalized). When null, use prograde at fire time (unless <see cref="AimRadialOut"/>).</summary>
     public Vec3? FixedInertialDirection { get; }
 

@@ -358,11 +358,12 @@ public static class PoweredPhysics
     /// <summary>Sum of the groups' thrust and mass flow as one thruster (plan 046).</summary>
     private static SimpleThruster CombineGroups(IReadOnlyList<ActiveEngines.ThrusterGroup> groups)
     {
-        double thrust = 0, mdot = 0;
+        double thrust = 0, mdot = 0, ecFlow = 0;
         foreach (var g in groups)
         {
             thrust += g.Thruster.ThrustForceNewtons;
             mdot += g.Thruster.PropellantMassFlowKgPerSec;
+            ecFlow += g.Thruster.PropellantMassFlowKgPerSec * g.Thruster.ElectricChargePerKg;
         }
         // ṁ-weighted Isp endpoints, so Isp(p)·g0·ṁ of the combination equals the groups' sum.
         // The mix is only used for display/availability here; each group drains its own mix.
@@ -374,7 +375,10 @@ public static class PoweredPhysics
         }
         return new SimpleThruster(groups[0].Thruster.PropellantMix,
             thrust / (mdot * SimpleThruster.StandardGravity), mdot,
-            vacuumIspSeconds: vacFlow / mdot, seaLevelIspSeconds: slFlow / mdot);
+            vacuumIspSeconds: vacFlow / mdot, seaLevelIspSeconds: slFlow / mdot)
+        {
+            ElectricChargePerKg = ecFlow / mdot,
+        };
     }
 
     /// <summary>

@@ -49,6 +49,8 @@ public static class ActiveEngines
         double vacIspFlowSum = 0, slIspFlowSum = 0;
         string? bestPropellant = null;
         var bestPropellantThrust = 0.0;
+        // Σ(ṁ · EC per kg): the group's EC per kg is this over Σṁ (plan 082).
+        var ecFlowSum = 0.0;
 
         foreach (var part in parts)
         {
@@ -80,6 +82,7 @@ public static class ActiveEngines
                 totalMassFlow += mdot;
                 vacIspFlowSum += stockSpec.VacuumIspSeconds * mdot;
                 slIspFlowSum += stockSpec.SeaLevelIspSeconds * mdot;
+                ecFlowSum += mdot * DemoEngineModule.ElectricChargePerKg(stockSpec.Propellants, resourceDensities);
 
                 if (thrustN > bestMixThrust)
                 {
@@ -124,13 +127,19 @@ public static class ActiveEngines
                 specificImpulseSeconds: totalThrustN / (totalMassFlow * SimpleThruster.StandardGravity),
                 propellantMassFlowKgPerSec: totalMassFlow,
                 vacuumIspSeconds: vacIspFlowSum / totalMassFlow,
-                seaLevelIspSeconds: slIspFlowSum / totalMassFlow);
+                seaLevelIspSeconds: slIspFlowSum / totalMassFlow)
+            {
+                ElectricChargePerKg = ecFlowSum / totalMassFlow,
+            };
         }
 
         var propellant = bestPropellant ?? DemoEngineModule.DefaultResource;
         return new SimpleThruster(propellant,
             specificImpulseSeconds: totalThrustN / (totalMassFlow * SimpleThruster.StandardGravity),
-            propellantMassFlowKgPerSec: totalMassFlow);
+            propellantMassFlowKgPerSec: totalMassFlow)
+        {
+            ElectricChargePerKg = ecFlowSum / totalMassFlow,
+        };
     }
 
     /// <summary>
@@ -233,18 +242,7 @@ public static class ActiveEngines
     {
         if (propellants is null || propellants.Count == 0)
             return null;
-
-        string? best = null;
-        var bestRatio = -1.0;
-        foreach (var p in propellants)
-        {
-            if (p.Ratio > bestRatio)
-            {
-                bestRatio = p.Ratio;
-                best = p.Name;
-            }
-        }
-        return best;
+        return DemoEngineModule.HighestRatioName(propellants);
     }
 
     /// <summary>
@@ -266,6 +264,14 @@ public static class ActiveEngines
         public SimpleThruster Thruster { get; }
         public HashSet<int> FeedTankIndices { get; }
         public IReadOnlyList<int> EnginePartIndices { get; }
+
+        /// <summary>
+        /// Electric charge this group's burn costs over the current session step (plan 082): EC per kg x mass
+        /// flow x throttle x step length. Set by the session each step; 0 means "any charge will do". The pool is
+        /// billed after the physics step, so a group that may burn with less than a step's cost gets a whole step
+        /// of thrust for the scraps of charge it had (a probe on RTGs ran at 50% duty on 17% of the power).
+        /// </summary>
+        public double EcRequiredForStep { get; init; }
     }
 
     /// <summary>
@@ -389,10 +395,25 @@ public static class ActiveEngines
         var live = new List<ThrusterGroup>(groups.Count);
         foreach (var g in groups)
         {
-            if (inventory.HasDrainablePropellant(g.Thruster.PropellantMix, g.FeedTankIndices))
+            if (IsGroupLive(g, inventory))
                 live.Add(g);
         }
         return live;
+    }
+
+    /// <summary>
+    /// The one liveness check (plan 082): a group is live while every propellant in its mix has
+    /// drainable mass in its feed tanks and, when its thruster needs electric charge, the vessel's pool
+    /// holds some. Thrust, the burning set and the starved readouts all use this, so they agree.
+    /// </summary>
+    public static bool IsGroupLive(ThrusterGroup group, ResourceInventory inventory)
+    {
+        if (!inventory.HasDrainablePropellant(group.Thruster.PropellantMix, group.FeedTankIndices))
+            return false;
+        if (group.Thruster.ElectricChargePerKg <= 0)
+            return true;
+        var pool = inventory.PoolElectricCharge;
+        return pool > ElectricalSystem.Epsilon && pool >= group.EcRequiredForStep - ElectricalSystem.Epsilon;
     }
 
     /// <summary>

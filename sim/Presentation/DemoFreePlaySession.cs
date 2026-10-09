@@ -941,7 +941,7 @@ public sealed partial class DemoFreePlaySession
                         // Starved only if ALL groups have no drainable fuel (mix-aware)
                         foreach (var group in groups)
                         {
-                            if (inv.HasDrainablePropellant(group.Thruster.PropellantMix, group.FeedTankIndices))
+                            if (Craft.ActiveEngines.IsGroupLive(group, inv))
                                 return false;
                         }
                         return true;
@@ -3955,6 +3955,7 @@ public sealed partial class DemoFreePlaySession
                 thrusterGroups = ActiveEngines.BuildThrusterGroups(
                     assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
                     entry.ThrustLimits);
+                thrusterGroups = WithStepEcCost(thrusterGroups, deltaTime);
             }
         }
 
@@ -6007,7 +6008,8 @@ public sealed partial class DemoFreePlaySession
             _alternatorsByPartName,
             _sasModulesByPartName,
             _activeRadiatorsByPartName,
-            WheelMotorEcByPartName);
+            WheelMotorEcByPartName,
+            ElectricEngineRatesByPartName);
 
         // Keep tracking angles of panels still aboard, so a structure change does not snap them back.
         var previousTracking = _panelTracking;
@@ -6029,6 +6031,39 @@ public sealed partial class DemoFreePlaySession
     }
 
     private IReadOnlyList<CraftAssemblyPart>? _ecSnapshotParts;
+
+    /// <summary>
+    /// Plan 082: stamp each group that burns electric charge with what this step's burn costs, so it is live only
+    /// when the pool can pay for the whole step (<see cref="ActiveEngines.ThrusterGroup.EcRequiredForStep"/>).
+    /// Same rate <see cref="ElectricalSystem.StepPool"/> bills afterwards. Groups without EC are returned as they
+    /// are, and a craft with none allocates nothing.
+    /// </summary>
+    private IReadOnlyList<ActiveEngines.ThrusterGroup> WithStepEcCost(
+        IReadOnlyList<ActiveEngines.ThrusterGroup> groups, double deltaTime)
+    {
+        List<ActiveEngines.ThrusterGroup>? stamped = null;
+        var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (g.Thruster.ElectricChargePerKg <= 0)
+            {
+                stamped?.Add(g);
+                continue;
+            }
+            if (stamped is null)
+            {
+                stamped = new List<ActiveEngines.ThrusterGroup>(groups.Count);
+                for (var k = 0; k < i; k++)
+                    stamped.Add(groups[k]);
+            }
+            stamped.Add(new ActiveEngines.ThrusterGroup(g.Thruster, g.FeedTankIndices, g.EnginePartIndices)
+            {
+                EcRequiredForStep = g.Thruster.ElectricChargePerKg * g.Thruster.PropellantMassFlowKgPerSec * throttle * deltaTime,
+            });
+        }
+        return stamped ?? groups;
+    }
 
     /// <summary>Reused per step for <see cref="EngineThrustFractions"/> (no per-step allocation).</summary>
     private readonly Dictionary<string, double> _engineThrustFractions = new(StringComparer.Ordinal);
@@ -6086,6 +6121,14 @@ public sealed partial class DemoFreePlaySession
     private static readonly IReadOnlyDictionary<string, Data.Parts.CommandModuleEntry> EmptyCommandModuleDict =
         new Dictionary<string, Data.Parts.CommandModuleEntry>(StringComparer.Ordinal);
     private IReadOnlyDictionary<string, Data.Parts.WheelMotorEcEntry>? _wheelMotorEcByPartName;
+
+    private IReadOnlyDictionary<string, double>? _electricEngineRatesByPartName;
+
+    /// <summary>EC/s at full thrust per electric engine part name, built once on first use (plan 082).</summary>
+    private IReadOnlyDictionary<string, double>? ElectricEngineRatesByPartName =>
+        _electricEngineRatesByPartName ??= _partCatalogueByName is { Count: > 0 } catalogue
+            ? DemoEngineModule.BuildElectricEngineRates(catalogue, _resourceDensities)
+            : null;
 
     /// <summary>Rover wheel motor EC rates from the part catalogue, built once on first use (plan 076 carried into 077).</summary>
     private IReadOnlyDictionary<string, Data.Parts.WheelMotorEcEntry>? WheelMotorEcByPartName =>
@@ -6456,7 +6499,8 @@ public sealed partial class DemoFreePlaySession
             _alternatorsByPartName,
             _sasModulesByPartName,
             _activeRadiatorsByPartName,
-            WheelMotorEcByPartName);
+            WheelMotorEcByPartName,
+            ElectricEngineRatesByPartName);
     }
 
     /// <summary>

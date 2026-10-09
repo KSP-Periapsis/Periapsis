@@ -72,7 +72,16 @@ on the same 12 (casing `true` ×8, `True` ×4).
 
 ### 3.4 Engines — `PROPELLANT ElectricCharge` `[C]`
 
-1 instance in the corpus: `ionEngine`, module `ModuleEnginesFX`, `ratio = 1.8`.
+1 instance in the corpus: `ionEngine`, module `ModuleEnginesFX`, `ratio = 1.8`, with `XenonGas` `ratio = 0.1`
+(0.1 kg/unit), max thrust 2,000 N, Isp 4,200 s vacuum.
+
+**Ratio rule (plan 082)** `[P]`: `PROPELLANT` ratios are per unit of resource, as for every engine. For a mass flow
+ṁ, resource *i* is drawn at `ṁ · ratio_i / Σ_j(ratio_j · density_j)` units per second. `ElectricCharge` has
+density 0, so it adds nothing to the mass mix, and its draw per kilogram of propellant is
+`ratio_EC / Σ(ratio · density)`: 1.8 / (0.1 · 0.1) = 180 EC/kg for the ion engine. At full thrust
+ṁ = 2000 / (4200 · 9.80665) = 0.04856 kg/s, so 0.486 xenon units/s and 8.74 EC/s; the draw scales with thrust
+fraction (throttle × limiter). `[P]` because the arithmetic follows the config's ratio convention but the
+in-game draw has not been compared against the original. With no charge in the pool the engine does not run.
 
 ### 3.5 Rover wheel motors — `ModuleWheelMotor`, `ModuleWheelMotorSteering` `[C]`
 

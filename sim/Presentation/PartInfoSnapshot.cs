@@ -22,7 +22,9 @@ public readonly record struct PartEngineInfo(
     double MaxThrustNewtons,
     double CurrentThrustNewtons,
     bool IsActive,
-    bool IsFlamedOut);
+    bool IsFlamedOut,
+    /// <summary>EC per second at full thrust for an engine that burns electric charge (plan 082); 0 otherwise.</summary>
+    double ElectricChargePerSecondAtFullThrust = 0);
 
 /// <summary>
 /// Read-only snapshot of one part's state, built on demand for an open window (plan 072).

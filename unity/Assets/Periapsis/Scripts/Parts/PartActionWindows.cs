@@ -385,9 +385,13 @@ namespace Periapsis.UnityIntegration
             string.Format("Temp: {0:F0} K / {1:F0} K", info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0);
 
         private static string EngineText(PartEngineInfo eng) =>
-            string.Format("Engine: {0:F0} / {1:F0} kN{2}{3}",
+            string.Format("Engine: {0:F0} / {1:F0} kN{2}{3}{4}",
                 eng.CurrentThrustNewtons / 1000.0, eng.MaxThrustNewtons / 1000.0,
-                eng.IsActive ? " [active]" : "", eng.IsFlamedOut ? " [flamed out]" : "");
+                eng.IsActive ? " [active]" : "", eng.IsFlamedOut ? " [flamed out]" : "",
+                eng.ElectricChargePerSecondAtFullThrust > 0
+                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        ", {0:0.00} EC/s", eng.ElectricChargePerSecondAtFullThrust)
+                    : "");
 
         private Periapsis.Sim.Craft.DeployState? DeployState(PartInfoSnapshot info)
         {

@@ -96,7 +96,8 @@ public static class ElectricalSystem
         IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
         IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
-        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null)
+        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null,
+        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null)
     {
         return EcPoolSnapshot.Build(
             assemblyParts,
@@ -108,7 +109,8 @@ public static class ElectricalSystem
             alternatorDataByPartName,
             sasModuleDataByPartName,
             activeRadiatorEcDataByPartName,
-            wheelMotorEcDataByPartName);
+            wheelMotorEcDataByPartName,
+            electricEngineRatePerSecByPartName);
     }
 
     // ── Sun direction and geometry ────────────────────────────────────────────
@@ -554,6 +556,18 @@ public static class ElectricalSystem
             var motors = snapshot.DriveMotors;
             for (var c = 0; c < motors.Count; c++)
                 variableDraw += motors[c].MaxRate * drive;
+        }
+
+        // e2. Electric engines (plan 082): rate × the engine's thrust fraction (throttle × limiter), for the
+        // engines burning this step. Not drawn while the craft is clamp-held (the ground supplies it).
+        if (!drawSuspended && engineThrustFractions is not null && engineThrustFractions.Count > 0)
+        {
+            var electric = snapshot.ElectricEngines;
+            for (var k = 0; k < electric.Count; k++)
+            {
+                if (engineThrustFractions.TryGetValue(electric[k].PartInstanceId, out var f))
+                    variableDraw += electric[k].MaxRate * System.Math.Clamp(f, 0.0, 1.0);
+            }
         }
 
         // f. Total generation and draw rates.

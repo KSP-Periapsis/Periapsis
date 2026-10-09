@@ -40,6 +40,16 @@ public readonly record struct EcAlternator(
     double MaxRate);
 
 /// <summary>
+/// Engine that burns electric charge (plan 082): EC per second at full thrust with no limiter,
+/// <c>ṁ_full · ecPerKg</c>, scaled each step by the engine's thrust fraction.
+/// </summary>
+public readonly record struct EcElectricEngine(
+    /// <summary>The engine's part instance id.</summary>
+    string PartInstanceId,
+    /// <summary>EC per second at full thrust.</summary>
+    double MaxRate);
+
+/// <summary>
 /// Variable consumer entry (reaction wheel) in the EC pool snapshot.
 /// </summary>
 public readonly record struct EcVariableConsumer(
@@ -104,6 +114,11 @@ public sealed class EcPoolSnapshot
     public IReadOnlyList<EcAlternator> Alternators { get; private set; } = Array.Empty<EcAlternator>();
 
     /// <summary>
+    /// Engines that draw EC while they burn (plan 082), scaled each step by that engine's thrust fraction.
+    /// </summary>
+    public IReadOnlyList<EcElectricEngine> ElectricEngines { get; private set; } = Array.Empty<EcElectricEngine>();
+
+    /// <summary>
     /// Variable consumer entries (reaction wheels).
     /// </summary>
     public IReadOnlyList<EcVariableConsumer> VariableConsumers { get; }
@@ -144,6 +159,7 @@ public sealed class EcPoolSnapshot
     /// <param name="alternatorDataByPartName">Alternator data by part name (plan 076 Block F).</param>
     /// <param name="sasModuleDataByPartName">SAS module data by part name (plan 076 Block F).</param>
     /// <param name="activeRadiatorEcDataByPartName">Active radiator EC data by part name (plan 076 Block F).</param>
+    /// <param name="electricEngineRatePerSecByPartName">EC/s at full thrust by engine part name (plan 082).</param>
     /// <returns>Precomputed EC pool snapshot.</returns>
     public static EcPoolSnapshot Build(
         IReadOnlyList<CraftAssemblyPart> assemblyParts,
@@ -155,7 +171,8 @@ public sealed class EcPoolSnapshot
         IReadOnlyDictionary<string, AlternatorEntry>? alternatorDataByPartName = null,
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
         IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
-        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null)
+        IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null,
+        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null)
     {
         if (assemblyParts is null)
             throw new ArgumentNullException(nameof(assemblyParts));
@@ -321,6 +338,21 @@ public sealed class EcPoolSnapshot
             variableGenerators,
             variableConsumers);
         snapshot.Alternators = alternators;
+
+        // 5b. Electric engines (plan 082): draw rate × thrust fraction at step time.
+        if (electricEngineRatePerSecByPartName is { Count: > 0 })
+        {
+            var electric = new List<EcElectricEngine>();
+            foreach (var part in assemblyParts)
+            {
+                if (part.PartName is null
+                    || !electricEngineRatePerSecByPartName.TryGetValue(part.PartName, out var rate))
+                    continue;
+                if (rate > 0)
+                    electric.Add(new EcElectricEngine(part.PartInstanceId, rate));
+            }
+            snapshot.ElectricEngines = electric;
+        }
 
         // 6. Rover wheel motors (variable, by drive command).
         if (wheelMotorEcDataByPartName is { Count: > 0 })

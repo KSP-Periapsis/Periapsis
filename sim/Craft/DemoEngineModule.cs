@@ -275,7 +275,10 @@ public static class DemoEngineModule
             thruster = new SimpleThruster(
                 mix, spec.VacuumIspSeconds, mdot,
                 vacuumIspSeconds: spec.VacuumIspSeconds,
-                seaLevelIspSeconds: spec.SeaLevelIspSeconds);
+                seaLevelIspSeconds: spec.SeaLevelIspSeconds)
+            {
+                ElectricChargePerKg = ElectricChargePerKg(spec.Propellants, resourceDensities),
+            };
             return true;
         }
 
@@ -284,7 +287,9 @@ public static class DemoEngineModule
 
     /// <summary>
     /// Convert stock PROPELLANT volume ratios to mass fractions using resource densities.
-    /// When densities are unavailable, falls back to the single highest-ratio propellant.
+    /// Zero-density propellants (electric charge) carry no mass and are left out; the fractions are
+    /// renormalised over the rest (plan 082). When densities are unavailable, or every propellant has
+    /// zero density, falls back to the single highest-ratio propellant.
     /// </summary>
     public static IReadOnlyList<PropellantMixEntry> BuildPropellantMix(
         IReadOnlyList<PropellantEntry> propellants,
@@ -294,51 +299,119 @@ public static class DemoEngineModule
             return new[] { new PropellantMixEntry(DefaultResource, 1.0) };
 
         if (resourceDensities is null || resourceDensities.Count == 0)
-        {
-            string? best = null;
-            var bestRatio = -1.0;
-            foreach (var p in propellants)
-            {
-                if (p.Ratio > bestRatio)
-                {
-                    bestRatio = p.Ratio;
-                    best = p.Name;
-                }
-            }
-            return new[] { new PropellantMixEntry(best ?? DefaultResource, 1.0) };
-        }
+            return new[] { new PropellantMixEntry(HighestRatioName(propellants) ?? DefaultResource, 1.0) };
 
         var totalMassRate = 0.0;
         foreach (var p in propellants)
         {
             var density = resourceDensities.TryGetValue(p.Name, out var d) ? d : 0;
-            totalMassRate += p.Ratio * density;
+            if (density > 0)
+                totalMassRate += p.Ratio * density;
         }
 
         if (totalMassRate <= 0)
-        {
-            string? best = null;
-            var bestRatio = -1.0;
-            foreach (var p in propellants)
-            {
-                if (p.Ratio > bestRatio)
-                {
-                    bestRatio = p.Ratio;
-                    best = p.Name;
-                }
-            }
-            return new[] { new PropellantMixEntry(best ?? DefaultResource, 1.0) };
-        }
+            return new[] { new PropellantMixEntry(HighestRatioName(propellants) ?? DefaultResource, 1.0) };
 
-        var mix = new PropellantMixEntry[propellants.Count];
-        for (var i = 0; i < propellants.Count; i++)
+        var mix = new List<PropellantMixEntry>(propellants.Count);
+        foreach (var p in propellants)
         {
-            var p = propellants[i];
             var density = resourceDensities.TryGetValue(p.Name, out var d) ? d : 0;
-            var massFraction = p.Ratio * density / totalMassRate;
-            mix[i] = new PropellantMixEntry(p.Name, massFraction);
+            if (density <= 0)
+                continue;
+            mix.Add(new PropellantMixEntry(p.Name, p.Ratio * density / totalMassRate));
         }
         return mix;
+    }
+
+    /// <summary>
+    /// Electric charge units drawn per kilogram of propellant mass (plan 082). Propellant ratios are per
+    /// unit of resource, so resource <i>i</i> is drawn at <c>ṁ · ratio_i / Σ(ratio_j · density_j)</c> units
+    /// per second; for electric charge that is <c>ratio_EC / Σ(ratio · density)</c> per kilogram. Zero
+    /// when the engine has no electric-charge propellant or the mass denominator is not positive.
+    /// </summary>
+    public static double ElectricChargePerKg(
+        IReadOnlyList<PropellantEntry> propellants,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (propellants is null || propellants.Count == 0 || resourceDensities is null)
+            return 0;
+
+        double ecRatio = 0, massRate = 0;
+        foreach (var p in propellants)
+        {
+            if (string.Equals(p.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                ecRatio += p.Ratio;
+            var density = resourceDensities.TryGetValue(p.Name, out var d) ? d : 0;
+            massRate += p.Ratio * density;
+        }
+        return ecRatio > 0 && massRate > 0 ? ecRatio / massRate : 0;
+    }
+
+    /// <summary>
+    /// Electric charge per second at full thrust, by part name, for every stock engine that burns
+    /// electric charge (plan 082): <c>ṁ_full · ecPerKg</c> with <c>ṁ_full = F / (Isp_vac · g0)</c>.
+    /// Parts without an electric-charge propellant are absent.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> BuildElectricEngineRates(
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        var rates = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (partCatalogue is null)
+            return rates;
+        foreach (var (name, def) in partCatalogue)
+        {
+            var rate = ElectricChargeRateAtFullThrust(def, resourceDensities);
+            if (rate > 0)
+                rates[name] = rate;
+        }
+        return rates;
+    }
+
+    /// <summary>EC per second at full thrust for one part definition; 0 when it is not an electric engine.</summary>
+    public static double ElectricChargeRateAtFullThrust(
+        PartDefinition definition,
+        IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (!TryParseStockEngine(definition, out var spec) || spec is null)
+            return 0;
+        if (spec.VacuumIspSeconds <= 0 || spec.MaxThrustNewtons <= 0)
+            return 0;
+        var perKg = ElectricChargePerKg(spec.Propellants, resourceDensities);
+        if (perKg <= 0)
+            return 0;
+        return spec.MaxThrustNewtons / (spec.VacuumIspSeconds * SimpleThruster.StandardGravity) * perKg;
+    }
+
+    /// <summary>
+    /// Highest-ratio propellant name, ignoring electric charge when anything else is present (it is
+    /// not a propellant one can carry the mass of).
+    /// </summary>
+    internal static string? HighestRatioName(IReadOnlyList<PropellantEntry> propellants)
+    {
+        string? best = null;
+        var bestRatio = -1.0;
+        foreach (var p in propellants)
+        {
+            if (string.Equals(p.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                continue;
+            if (p.Ratio > bestRatio)
+            {
+                bestRatio = p.Ratio;
+                best = p.Name;
+            }
+        }
+        if (best is not null)
+            return best;
+        foreach (var p in propellants)
+        {
+            if (p.Ratio > bestRatio)
+            {
+                bestRatio = p.Ratio;
+                best = p.Name;
+            }
+        }
+        return best;
     }
 
     private static string? FirstOrNull(ConfigNode node, string key)

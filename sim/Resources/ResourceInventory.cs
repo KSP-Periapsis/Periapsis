@@ -336,6 +336,25 @@ public sealed class ResourceInventory
     }
 
     /// <summary>
+    /// Electric charge held in the pool-only EC tanks (the pool <see cref="ElectricalSystem"/> owns).
+    /// </summary>
+    public double PoolElectricCharge
+    {
+        get
+        {
+            double ec = 0;
+            for (var i = 0; i < Tanks.Count; i++)
+            {
+                var tank = Tanks[i];
+                if (tank.EcFlowMode == EcFlowMode.PoolOnly
+                    && string.Equals(tank.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                    ec += tank.Amount;
+            }
+            return ec;
+        }
+    }
+
+    /// <summary>
     /// Whether every propellant in the mix still has drainable mass (vessel-wide). One empty
     /// propellant starves the engine, so a partly-drained mix is not "drainable".
     /// </summary>

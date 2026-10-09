@@ -2464,7 +2464,7 @@ namespace Periapsis.UnityIntegration
             if (snap.Engine.HasValue)
             {
                 var e = snap.Engine.Value;
-                sb.AppendLine($"  engine: {e.MaxThrustNewtons:F0} N max, {(e.IsActive ? "active" : "inactive")}{(e.IsFlamedOut ? " [flamed out]" : "")}");
+                sb.AppendLine($"  engine: {e.MaxThrustNewtons:F0} N max, {(e.IsActive ? "active" : "inactive")}{(e.IsFlamedOut ? " [flamed out]" : "")}{(e.ElectricChargePerSecondAtFullThrust > 0 ? $", {e.ElectricChargePerSecondAtFullThrust:F2} EC/s at full thrust" : "")}");
             }
             if (snap.ParachutePhase.HasValue)
                 sb.AppendLine($"  parachute: {snap.ParachutePhase.Value}");
@@ -2798,15 +2798,19 @@ namespace Periapsis.UnityIntegration
         /// Plan 076: advance time in <paramref name="count"/> warp chunks of <paramref name="hoursPerStep"/>
         /// hours and print, per chunk, UT, pool, generation, draw, shadow and the body-frame sun direction —
         /// a day/night sweep that also exercises the rails EC path. Leaves the pool half full first so
-        /// neither clamp hides a rate.
+        /// neither clamp hides a rate. Plan 082: each line shows the pool before and after the chunk, and a
+        /// pool pushed back to half after a clamp is marked on that line, so a reset cannot be read as the
+        /// pool halving (the net rate of the following line starts from the reset value, not the old one).
         /// </summary>
         public static string EcSunSweep(double hoursPerStep = 1.0, int count = 8, double warpRate = 100.0)
         {
             var host = Object.FindObjectOfType<DemoFreePlayHost>();
             if (host == null || host.Session == null) return "no session";
             var s = host.Session;
+            var before = s.EcState.Ec;
             s.SetPooledEc(s.EcState.MaxEc * 0.5);
             var sb = new System.Text.StringBuilder();
+            sb.AppendFormat("start: pool {0:F2} -> {1:F2} (reset to 50% of {2:F2})\n", before, s.EcState.Ec, s.EcState.MaxEc);
             for (var i = 0; i < count; i++)
             {
                 var ec0 = s.EcState.Ec;
@@ -2814,13 +2818,111 @@ namespace Periapsis.UnityIntegration
                 StepWarp(hoursPerStep * 3600.0, warpRate);
                 var el = s.UniversalTime - ut0;
                 var sun = s.LastEcSunDirectionBody;
-                sb.AppendFormat("UT={0:F0} ec={1:F2} net={2:F4}/s gen={3:F4}/s draw={4:F4}/s shadow={5} sun=({6:F2},{7:F2},{8:F2}) mode={9} landed={10} crashed={11} frozen={12}\n",
-                    s.UniversalTime, s.EcState.Ec, el > 0 ? (s.EcState.Ec - ec0) / el : 0,
+                // The pool as the chunk left it, before any reset below.
+                var ec1 = s.EcState.Ec;
+                sb.AppendFormat("UT={0:F0} ec={1:F2} -> {2:F2} net={3:F4}/s gen={4:F4}/s draw={5:F4}/s shadow={6} sun=({7:F2},{8:F2},{9:F2}) mode={10} landed={11} crashed={12} frozen={13}",
+                    s.UniversalTime, ec0, ec1, el > 0 ? (ec1 - ec0) / el : 0,
                     s.LastEcGenerationRate, s.LastEcDrawRate, s.LastEcInShadow, sun.X, sun.Y, sun.Z, s.FlightMode,
                     s.IsLanded, s.IsCrashed, s.Frozen);
-                if (s.EcState.Ec <= 0 || s.EcState.Ec >= s.EcState.MaxEc) s.SetPooledEc(s.EcState.MaxEc * 0.5);
+                if (ec1 <= 0 || ec1 >= s.EcState.MaxEc)
+                {
+                    s.SetPooledEc(s.EcState.MaxEc * 0.5);
+                    sb.AppendFormat("  [RESET: pool hit {0}, set to {1:F2}]", ec1 <= 0 ? "empty" : "full", s.EcState.Ec);
+                }
+                sb.Append('\n');
             }
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 082: burn an electric engine at full throttle for <paramref name="seconds"/> and report what it
+        /// cost: xenon used, EC used net of generation (generation and gross draw reported separately), speed gain,
+        /// and mean EC/s and thrust. Then empty the EC pool, step one second and report thrust and the burning
+        /// engines (an engine on a craft with panels may chop on and off at the rate the panels recharge).
+        /// Place the craft first (for the ion probe: <see cref="PlaceInCircularOrbit"/>). Throttle is left at 0.
+        /// </summary>
+        public static string IonBurnReport(double seconds = 10.0, double dt = 0.02)
+        {
+            var host = Object.FindObjectOfType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+
+            // One idle step so the EC snapshot exists, then look for an engine that burns electric charge.
+            SetControls(0, 0);
+            s.Step(dt);
+            var snap = s.EcSnapshot;
+            if (snap == null || snap.ElectricEngines.Count == 0)
+                return "no electric engine on the controlled vessel";
+
+            double Xenon() => TankTotal(s, "XenonGas");
+            double Speed()
+            {
+                if (!s.TryPrimaryPhys(out var ph, out _)) return 0;
+                return ph.Velocity.Magnitude;
+            }
+
+            var sb = new System.Text.StringBuilder();
+            var xe0 = Xenon();
+            var ec0 = s.EcState.Ec;
+            var v0 = Speed();
+            var mass0 = s.PrimaryInventory != null ? s.PrimaryInventory.TotalMassKg : 0;
+            double gen = 0, draw = 0;
+            var burningSteps = 0;
+            var n = Mathf.Max(1, Mathf.RoundToInt((float)(seconds / dt)));
+
+            SetControls(1.0, 0);
+            var ut0 = s.UniversalTime;
+            for (var k = 0; k < n; k++)
+            {
+                s.Step(dt);
+                gen += s.LastEcGenerationRate * dt;
+                draw += s.LastEcDrawRate * dt;
+                if (s.BurningEnginePartIds.Count > 0) burningSteps++;
+            }
+            var el = s.UniversalTime - ut0;
+            var xenonUsed = Xenon() - xe0;
+            var ecNet = ec0 - s.EcState.Ec;
+            var mass1 = s.PrimaryInventory != null ? s.PrimaryInventory.TotalMassKg : 0;
+            var dv = Speed() - v0;
+            sb.AppendFormat("burn {0:F2}s ({1}/{2} steps with a burning engine): xenon used {3:F3} units, EC used (net) {4:F2}, " +
+                            "EC generated {5:F2}, EC drawn (gross) {6:F2}, speed gain {7:F3} m/s, mean EC draw {8:F3}/s (net {9:F3}/s), " +
+                            "mean thrust {10:F1} N (from dv, mass {11:F1} -> {12:F1} kg), nameplate {13:F1} N\n",
+                el, burningSteps, n, -xenonUsed, ecNet, gen, draw, dv, el > 0 ? draw / el : 0, el > 0 ? ecNet / el : 0,
+                el > 0 ? 0.5 * (mass0 + mass1) * dv / el : 0, mass0, mass1, s.ThrustForceNewtons);
+
+            // Flat battery: the engine must stop (and xenon must stop being drawn).
+            s.SetPooledEc(0);
+            var xeFlat = Xenon();
+            var vFlat = Speed();
+            var burning = new System.Collections.Generic.HashSet<string>();
+            double genFlat = 0;
+            var utFlat = s.UniversalTime;
+            var nFlat = Mathf.Max(1, Mathf.RoundToInt((float)(1.0 / dt)));
+            var thrustingSteps = 0;
+            for (var k = 0; k < nFlat; k++)
+            {
+                s.Step(dt);
+                genFlat += s.LastEcGenerationRate * dt;
+                if (s.IsThrusting) thrustingSteps++;
+                foreach (var id in s.BurningEnginePartIds) burning.Add(id);
+            }
+            var elFlat = s.UniversalTime - utFlat;
+            sb.AppendFormat("pool emptied, {0:F2}s: thrusting {1}/{2} steps, burning engines [{3}], xenon used {4:F4} units, " +
+                            "speed gain {5:F4} m/s, EC generated {6:F3} (pool now {7:F3}), starved={8}\n",
+                elFlat, thrustingSteps, nFlat, string.Join(", ", burning), xeFlat - Xenon(), Speed() - vFlat, genFlat,
+                s.EcState.Ec, s.AreEnginesStarved);
+            SetControls(0, 0);
+            return sb.ToString();
+        }
+
+        private static double TankTotal(Sim.Presentation.DemoFreePlaySession s, string resource)
+        {
+            var inv = s.PrimaryInventory;
+            if (inv == null) return 0;
+            double total = 0;
+            foreach (var t in inv.Tanks)
+                if (t.Definition.Name == resource) total += t.Amount;
+            return total;
         }
 
         /// <summary>Plan 076: names of the reference install's stock craft (VAB and SPH), for <see cref="LaunchStock"/>.</summary>

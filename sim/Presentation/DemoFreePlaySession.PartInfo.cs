@@ -192,7 +192,8 @@ public sealed partial class DemoFreePlaySession
 
         var isFlamedOut = isActive && isControlledVessel && IsStarved();
 
-        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut);
+        var ecRate = DemoEngineModule.ElectricChargeRateAtFullThrust(def, _resourceDensities);
+        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate);
     }
 
     private bool IsStarved()
@@ -213,7 +214,7 @@ public sealed partial class DemoFreePlaySession
                 {
                     foreach (var group in groups)
                     {
-                        if (inv.HasDrainablePropellant(group.Thruster.PropellantMix, group.FeedTankIndices))
+                        if (ActiveEngines.IsGroupLive(group, inv))
                             return false;
                     }
                     return true;

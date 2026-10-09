@@ -62,12 +62,6 @@ when the camera hugs the craft), or `BodyRenderer`'s LOD/visibility culling of t
 Lighting itself is unaffected (the directional light is aimed from inertial positions, not from the sun's
 mesh).
 
-### EC readout halves overnight with no draw — [seen 2026-10-08, plan 077 panel-tracking check]
-
-`PeriapsisHarness.EcSunSweep` on the `sandbox-63` rover (Mk1 pod, 50 EC, one tracking panel) reports
-`ec=50.00` by day and `ec=25.00` in shadow with `draw=0.0000/s`, back to 50 at sunrise. Either the
-readout or the pool loses half its charge at night. Not yet investigated.
-
 ### The panel tracking angle is never wrapped — [seen 2026-10-08, plan 077]
 
 `PanelTrackingState` keeps `CurrentAngleRadians` unwrapped (read 630° for an effective −90°). Harmless
@@ -124,20 +118,12 @@ Check whether the placement controller's hover path hits the same thing, and how
 
 Plan 076 closed with these open (task doc has the detail): HUD EC readout; part-window generation/draw lines;
 `DeployAnimationPresenter` rendering the sim's tracking angle (visual and generation can disagree); tracking
-angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ion engines
-on EC (also blocked by the ion-probe spawn crash above); ~~rover motor draw~~ (done 2026-10-08 on the 077
+angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ~~ion engines
+on EC~~ (done 2026-10-09, plan 082); ~~rover motor draw~~ (done 2026-10-08 on the 077
 branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unpowered control-loss rule
 (ticked in 076 but never enforced); fuel cells, drills/ISRU, lab and
 probe hibernation toggles; the per-step EC benchmark (the step still allocates, because the inventory is
 immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
-
-### The stock ion probe craft fails to spawn — [measured 2026-10-07, found reviewing plan 076]
-
-Launching the stock "Ion-Powered Space Probe" throws `ArgumentOutOfRangeException: Mass fraction must be
-positive` in `SimpleThruster..ctor` via `DemoEngineModule.TryCreateStockThruster`: the ion engine's propellant
-mix includes electric charge, whose density is 0, so its mass fraction is 0 and the thruster rejects it. No
-flight session is created. Not caused by plan 076 (neither file is touched on the branch), but it is plan 076
-Block C's "ion engines draw EC through the propellant path" item, and blocks that item's live check.
 
 ### An undocked piece is named "-debris" — [verified 2026-10-05, plan 072b]
 
@@ -645,6 +631,20 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### The stock ion probe did not spawn; ion engines had no EC path — [fixed 2026-10-09, plan 082]
+
+`BuildPropellantMix` gave EC (density 0) a zero mass fraction and `SimpleThruster` threw. Zero-density propellants
+now leave the mass mix. The thruster carries EC per kg (`ratio_EC / Σ ratio·density`, 180 for `ionEngine`), and
+`StepPool` bills burning electric engines. A group burns only when the pool holds the step's cost. Live: 4.856
+xenon and 8.76 EC/s over 10 s at 1998.6 N. On RTG power alone with the battery flat, it fires 8 of 50 steps (17%).
+
+### "EC readout halves overnight" was the sweep's own reset — [settled 2026-10-09, plan 082]
+
+`EcSunSweep` reset the pool to half whenever a chunk ended full, and printed the reset value as the next reading.
+On `Kerbal X` in orbit every chunk is now marked `[RESET: pool hit full, set to 475.00]`, and no charge is lost in
+shadow. Not a sim bug. (That run also showed 3.0 EC/s in shadow: the three attached launch clamps, which generate
+by design. The harness put a clamped craft in orbit.)
 
 ### Most stock craft did not load into the editor; old engines gave no thrust — [fixed 2026-10-09, plan 081]
 
