@@ -20,10 +20,15 @@
 |---|---|---|---|---|
 | **Assembly** | sim (right-handed maths) | assembly +Y = stack/nose | `CraftAssemblyPart.LocalPose` — **every part pose stored in a vessel is in this frame** | `Pose` / `Quat` |
 | **Body** | sim | body +Z = nose | `CraftAssembly.AssemblyToBodyPose(p)` = conjugation by `AssemblyToBodyBasis` (90° about +X) | `Quat` |
+| **Control** | sim | control +Z = the pilot's nose, +Y = top | `ControlFrames.Compute` (plan 089): body rotation `K`, shortest arc from body +Z to the command part's forward `(AssemblyToBodyBasis * LocalPose.Rotation).Rotate(UnitY)`; attitude is `q · K` (`DemoFreePlaySession.ControlAttitude`) | `Quat` |
 | **Model** | as authored in the `.mu` | — | the part's own mesh/transform hierarchy (`sunPivot`, `thrustTransform`, …) | Unity `Transform` |
 | **Inertial / camera-local** | sim | Z-up | vessel attitude × body vectors; `SimPresentationAdapter.CameraLocal*` | `Vec3`, `Float3` |
 | **Unity display (world)** | **left-handed**, Y-up | — | `DisplayScale.SimDirToDisplay` = `(x, z, y)` after the surface co-rotation | `Vector3` |
 | **Vessel root local** | Unity | — | children of `Vessel_N` under `SimHost` | `Vector3` |
+
+The control frame is body for every rocket with an upright pod (`K` is identity) and a +90 degree turn about body X for an
+SPH cockpit, where the nose is body -Y and the roof body +Z. Pilot input, the control law, stability holds and the
+navball use it; thrust (from the engines' own +Y) and rendering stay in the body frame.
 
 Three relations between these are not obvious, and each one has caused a bug.
 

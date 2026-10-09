@@ -59,7 +59,8 @@ In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`)
 (`Launch`), and `ComSat Lx`. The last two came up with every part as a `PartPlaceholder_N` cube and no part
 presenters. The engine was not recognised either: `Craft diag ... thrust=0.0N`. `PartRegistry.LoadPart` loaded
 each of those parts fine when called directly, and no "Failed to load part" warning was logged. A fresh play
-mode launched both craft normally. Not investigated; suspect `PartVesselRenderer`'s registry reference across
+mode launched both craft normally. *2026-10-09 (plan 089 review):* two launches in one play session (`Kerbal X`, then
+`ComSat Lx`) both came up with real parts (0 placeholders, 18 clones). Not reproduced with two; needs the full five. Not investigated; suspect `PartVesselRenderer`'s registry reference across
 the in-flight relaunch. A harness-only path, or reachable from the UI's revert/relaunch, is unknown.
 
 ### The sun disc disappears when the camera zooms close to the craft — [reported 2026-10-08, owner]
@@ -84,16 +85,12 @@ the camera, or a separate shadow-casting light, or culling layers), never the pl
 the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
 graphics quality.
 
-### SPH planes thrust along their roof, not their nose — [measured 2026-10-09, plan 088 review]
+### Jet engines starve within seconds: intake air is never produced — [measured 2026-10-09, plan 089 review]
 
-Every thrust path pushes along vessel body +Z (`PoweredPhysics`: `thrustDirectionOverride ?? attitude · +Z`; the
-session passes `att.Orientation.Rotate(UnitZ)`). Body +Z is assembly +Y, which is the stack axis of a VAB rocket but
-the **roof** of an SPH plane. A plane's nose and engines are along assembly +Z (body −Y). Since plan 088 a plane sits
-level on its gear, so at full throttle `Aeris 4A` rose 28 m in 4.5 s at 12 m/s ground speed and crashed at
-40.2 m/s. No aircraft is flyable until this is fixed, so it blocks all plane gameplay. Fix in its own plan: give each
-vessel a control frame from its command part (the "control from here" part's local +Y as forward), and push along
-each active engine's own axis. Gimbal torque, SAS and the navball all read body +Z today. Repro: `LaunchStock("Aeris 4A",
-"runway")`, stage, then `SetControls(1, 0)` and `StepSim` while reading `DescribeContacts`.
+`Aeris 4A` at full throttle on the runway: 13 m/s² for 3.5 s, then no thrust at 44.6 m/s. `DescribeEngineFeed`: mix
+`IntakeAir:0.89 + LiquidFuel:0.11`; `DescribeResourceSummary`: `IntakeAir` 0.00/4.00. The engines burn the few units
+stored in the intake parts and starve. Nothing models an intake producing air from the airstream. Unlimited
+propellant does not revive them. Blocks every jet plane. Planned as 091.
 
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
@@ -146,19 +143,6 @@ immutable); live checks of unfocused catch-up, EC save/load and empty-probe cont
 
 "Undock here" reuses `World.DecouplerSplit`, which names every split-off piece `<name>-debris`. A real
 undock should keep the other vessel's own name; the dock merge does not keep it today.
-
-### Facility sweep places collision spheres in the wrong frame — [verified in code 2026-10-04, found fixing EVA boarding]
-
-`VesselCollisionSphere.CentreBodyMetres` is CoM-relative in the **assembly** frame (stack axis +Y), despite
-its name: `VesselCollisionShape.LowestPointAlong`, the impact cascade (`DemoFreePlaySession.cs`, the
-`AssemblyToBodyPosition(s.CentreBodyMetres)` call) and debris (`DemoFreePlaySession.Debris.cs`) convert it
-with `CraftAssembly.AssemblyToBodyPosition` before applying the attitude. `VesselCollisionProbe.MeasureAndReport`
-(Unity facility sweep) and `QuerySupportSurface` rotate it directly (`attitude.Rotate(sphere.CentreBodyMetres)`),
-so for any part away from the CoM the swept sphere is in the wrong place: a stack's upper and lower parts are
-swept beside the CoM instead of above and below it. EVA going outside and boarding had the same mistake and were
-fixed (`EvaSessionTests.GoEva_FromAPodAboveTheCom_ExitsBesideThePod_AndCanBoardBack`). Not fixed here because it
-changes every facility contact; needs its own plan with the facility drop/drive acceptance re-run. Renaming the
-field to say "assembly" would stop it recurring.
 
 ### Crew and EVA: deferred limits — [design gaps, plan 071]
 
@@ -630,6 +614,25 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### SPH planes thrust along their roof, not their nose — [fixed 2026-10-09, plan 089]
+
+Thrust now follows the active engines' own +Y (`ActiveEngines.ThrustAxisBody`), and pitch/yaw/roll, SAS holds and the
+navball use a control frame from the command part (`ControlFrames`). Live: `Aeris 4A` accelerates at 13 m/s² along the
+strip on 3/3 gear; navball heading 90.0, pitch 0.4.
+
+### SPH planes flipped onto their backs a few seconds after a runway launch — [fixed 2026-10-09, plan 089]
+
+Present on `main` after 088: level at spawn, tilt 179° 16 s later in the live loop (088's synchronous `SettleReport`
+never showed it). The host stepped the sim through the long scene-load frames before the site's colliders existed; the
+plane settled on the terrain under the runway, then was pushed out of the slab when its collider appeared. Site launches
+now wait for `FacilityCollisionReady` (capped at 20 s).
+
+### Facility sweep placed collision spheres in the wrong frame — [fixed 2026-10-09, plan 089]
+
+`VesselCollisionProbe` now converts `CentreBodyMetres` (assembly frame) with `CraftAssembly.AssemblyToBodyPosition`
+before the attitude, at all three sites. Re-run: rover drive on the runway (45.3 m straight, 4/4 wheels) and a 10 m drop
+onto the VAB roof (rests 0.24 m clear, nothing broken). The field is still misnamed.
 
 ### Craft launched on the runway spawned tumbled or on their side — [fixed 2026-10-09, plan 088]
 

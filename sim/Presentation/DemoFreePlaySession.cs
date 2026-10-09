@@ -233,6 +233,11 @@ public sealed partial class DemoFreePlaySession
     private FlightSession? _flight;
     private SimpleThruster? _thruster;
 
+    // Body-frame thrust axis of the primary vessel's active engines (plan 089), cached against the thruster
+    // object it was computed for: a rebuilt thruster is a new object, so a reference change is the rebuild signal.
+    private Vec3 _thrustAxisBody = Vec3.UnitZ;
+    private SimpleThruster? _thrustAxisFor;
+
     // ── Flight stage analysis cache (plan 061 §B) ──
     private FlightStageAnalysis.FlightAnalysisResult _flightAnalysisCache;
     private int _cacheStage = -1;
@@ -891,6 +896,64 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Configured vacuum thrust (N) at throttle 1. Independent of current throttle. Zero when no engine is activated.</summary>
     public double ThrustForceNewtons => _thruster?.ThrustForceNewtons ?? 0;
+
+    private Quat _controlFrame = Quat.Identity;
+    private IReadOnlyList<CraftAssemblyPart>? _controlFrameParts;
+
+    /// <summary>
+    /// The primary vessel's control frame <c>K</c> (plan 089): the body-frame rotation from body +Z to the control
+    /// part's forward (<see cref="ControlFrames.Compute"/>). Identity for a rocket with an upright pod; +90 degrees
+    /// about body X for an SPH cockpit (control +Z maps to body -Y, control +Y to body +Z). Recomputed whenever the
+    /// vessel's part list is replaced (staging, docking, undocking), so each vessel carries its own.
+    /// </summary>
+    public Quat ControlFrame
+    {
+        get
+        {
+            var parts = World.Vessels.Count > PrimaryVesselIndex
+                ? World.Vessels[PrimaryVesselIndex].AssemblyParts
+                : null;
+            if (!ReferenceEquals(parts, _controlFrameParts))
+            {
+                _controlFrameParts = parts;
+                _controlFrame = ControlFrames.Compute(parts, _partCatalogueByName);
+            }
+            return _controlFrame;
+        }
+    }
+
+    /// <summary>
+    /// Where the pilot points, in the same frame as <see cref="EffectiveAttitude"/>: the body attitude turned by
+    /// <see cref="ControlFrame"/>. Control +Z is the nose, +Y the top, +X the right wing. The navball, the HUD and the
+    /// stability hold read this; the vessel's rendering keeps the body attitude.
+    /// </summary>
+    public Quat ControlAttitude => (EffectiveAttitude * ControlFrame).Normalized;
+
+    /// <summary>
+    /// The primary vessel's thrust axis in the body frame (plan 089): where its active engines push, from their own
+    /// part +Y (<see cref="ActiveEngines.ThrustAxisBody"/>). Body +Z for a rocket stack, body -Y for an SPH plane;
+    /// body +Z when no engine is active. Recomputed whenever the thruster is rebuilt.
+    /// </summary>
+    public Vec3 ThrustAxisBody
+    {
+        get
+        {
+            if (!ReferenceEquals(_thrustAxisFor, _thruster))
+            {
+                _thrustAxisFor = _thruster;
+                _thrustAxisBody = Vec3.UnitZ;
+                if (_thruster is not null && _partCatalogueByName is not null
+                    && World.Vessels.Count > PrimaryVesselIndex)
+                {
+                    var primary = World.Vessels[PrimaryVesselIndex];
+                    if (primary.AssemblyParts is { Count: > 0 } parts && primary.ActivatedPartIds is { } activated)
+                        _thrustAxisBody = ActiveEngines.ThrustAxisBody(
+                            parts, activated, _partCatalogueByName, primary.ThrustLimits);
+                }
+            }
+            return _thrustAxisBody;
+        }
+    }
 
     /// <summary>
     /// Full-throttle thrust (N) at ambient pressure for radius <paramref name="radius"/> from the
@@ -1583,7 +1646,9 @@ public sealed partial class DemoFreePlaySession
         // orientation (ExternalSpin mutates _attitude without writing back to _controls), and when
         // attitude dynamics is unavailable EffectiveAttitude already falls back to _controls itself.
         // The navball must show where the craft actually points.
-        var attitude = EffectiveAttitude;
+        // ControlAttitude (plan 089): the navball shows where the pilot's nose points, which for an SPH plane is
+        // body -Y, not body +Z.
+        var attitude = ControlAttitude;
         var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective,
             body.RotationPeriod);
         if (TryTargetWorldDirection() is { } targetDir)
@@ -2622,7 +2687,7 @@ public sealed partial class DemoFreePlaySession
         // Don't integrate body rates by the warped sim Δt either — at 1000× a held key would spin
         // the craft through many turns per frame.
         if (!railsOnly && !AttitudeDynamicsAvailable())
-            _controls = FlightControls.Integrate(_controls, deltaTime);
+            _controls = FlightControls.Integrate(_controls, deltaTime, ControlFrame);
 
         if (_controls.StageRequested)
         {
@@ -2878,17 +2943,23 @@ public sealed partial class DemoFreePlaySession
             return;
         }
 
+        // The directional resolver points the NOSE, so it runs on the control attitude and returns a control-frame
+        // target; the hold the session keeps is body frame (target * K^-1). the control-law wrapper converts it back exactly
+        // once, in ControlFrames.ControlTorqueInFrame. Hold-current bookkeeping below is body frame throughout.
+        var k = ControlFrame;
+        var controlOrientation = (currentOrientation * k).Normalized;
         Quat? resolvedHold = null;
         if (TryGetPrimaryRelativeState(out var relState, out var resolverBody) &&
-            RelativeStateToNavRef(relState, currentOrientation, resolverBody) is { } frame)
+            RelativeStateToNavRef(relState, controlOrientation, resolverBody) is { } frame)
         {
             var orbitalBasisDefined = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
             var progradeDefined = NavReference.ProgradeDefined(
                 relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
-            resolvedHold = StabilityHold.TryResolve(
-                _holdMode, frame, orbitalBasisDefined, progradeDefined, currentOrientation,
+            var controlTarget = StabilityHold.TryResolve(
+                _holdMode, frame, orbitalBasisDefined, progradeDefined, controlOrientation,
                 TryTargetWorldDirection(),
                 manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState));
+            resolvedHold = controlTarget is { } target ? (target * k.Inverse).Normalized : null;
         }
 
         if (resolvedHold is null)
@@ -3011,7 +3082,8 @@ public sealed partial class DemoFreePlaySession
             : Data.Parts.ReactionWheelData.SumForParts(
                 _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
 
-        var result = FlightControls.ControlTorque(
+        var result = ControlFrames.ControlTorqueInFrame(
+            ControlFrame,
             _controls,
             attitude,
             momentOfInertia,
@@ -3509,7 +3581,7 @@ public sealed partial class DemoFreePlaySession
         distanceMetres = delta.Magnitude;
         relSpeedMetresPerSecond = (other.Velocity - self.Velocity).Magnitude;
         if (delta.SqrMagnitude > 1e-18)
-            directionBodyFrame = EffectiveAttitude.Inverse.Rotate(delta.Normalized);
+            directionBodyFrame = ControlAttitude.Inverse.Rotate(delta.Normalized);
         return true;
     }
 
@@ -4136,7 +4208,7 @@ public sealed partial class DemoFreePlaySession
                 flowMode: ResourceFlowMode.AllVessel,
                 // Thrust follows the DYNAMICS attitude, not the kinematic one — otherwise the
                 // vessel visibly rotates one way and accelerates another.
-                thrustDirectionOverride: att.Orientation.Rotate(Vec3.UnitZ),
+                thrustDirectionOverride: att.Orientation.Rotate(ThrustAxisBody),
                 attitude: attitude,
                 bodyFrameParts: aeroBodyParts,
                 dragCubesByPartName: _dragCubesByPartName,
@@ -4152,7 +4224,8 @@ public sealed partial class DemoFreePlaySession
                 gimbalMounts: gimbalMounts,
                 holdAttitude: _holdAttitude,
                 isGroundedAndWheeled: _isDrivable,
-                thrusterGroups: thrusterGroups);
+                thrusterGroups: thrusterGroups,
+                controlFrame: ControlFrame);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
             if (IsClampHeld)
                 inventory = inventoryBefore;
@@ -4183,7 +4256,7 @@ public sealed partial class DemoFreePlaySession
                 atmosphere: atmosphere,
                 aeroProfile: aeroProfile,
                 flowMode: ResourceFlowMode.AllVessel,
-                thrustDirectionOverride: _controls.Forward,
+                thrustDirectionOverride: _controls.Attitude.Rotate(ThrustAxisBody),
                 thrusterGroups: thrusterGroups);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
             if (IsClampHeld)

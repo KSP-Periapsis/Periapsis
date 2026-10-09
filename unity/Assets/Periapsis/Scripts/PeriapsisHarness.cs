@@ -1763,6 +1763,183 @@ namespace Periapsis.UnityIntegration
                    $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} forward-vs-strip {strip:F1} deg";
         }
 
+        // ── plan 089: thrust axis, control frame, takeoff and axis-response measurements ──
+
+        /// <summary>A world direction as "(up, east, north)" components at the vessel, from the navball frame.</summary>
+        private static string UpEastNorth(Sim.Math.Vec3 v, Periapsis.Sim.Presentation.NavReferenceFrame nav) =>
+            $"(up {Sim.Math.Vec3.Dot(v, nav.Up):F3}, east {Sim.Math.Vec3.Dot(v, nav.Right):F3}, north {Sim.Math.Vec3.Dot(v, nav.Forward):F3})";
+
+        private static string BodyVec(Sim.Math.Vec3 v) => $"({v.X:F3}, {v.Y:F3}, {v.Z:F3})";
+
+        /// <summary>
+        /// Plan 089: the vessel's frames in one line each. The control frame K (as the images of control +Z, +Y
+        /// and +X in the body frame), the thrust axis in body terms and in world terms (up/east/north at the
+        /// vessel), the control forward and up in world terms, and the navball heading, pitch and roll. A rocket
+        /// reads K = identity and thrust up; an SPH plane on the runway reads thrust along its nose, pitch ~0.
+        /// </summary>
+        public static string FlightAxesReport()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !(session.BuildFlightHudSnapshot() is { } hud))
+                return "no session / no flight snapshot";
+
+            var k = session.ControlFrame;
+            var attitude = session.EffectiveAttitude;
+            var controlAttitude = session.ControlAttitude;
+            var thrustBody = session.ThrustAxisBody;
+            var thrustWorld = attitude.Rotate(thrustBody);
+            var nav = hud.NavReference;
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"K maps control +Z (nose) -> body {BodyVec(k.Rotate(Sim.Math.Vec3.UnitZ))}, " +
+                          $"+Y (top) -> body {BodyVec(k.Rotate(Sim.Math.Vec3.UnitY))}, +X (right) -> body {BodyVec(k.Rotate(Sim.Math.Vec3.UnitX))}");
+            sb.AppendLine($"thrust axis body {BodyVec(thrustBody)}, world {UpEastNorth(thrustWorld, nav)}");
+            sb.AppendLine($"control forward world {UpEastNorth(controlAttitude.Rotate(Sim.Math.Vec3.UnitZ), nav)}, " +
+                          $"control up world {UpEastNorth(controlAttitude.Rotate(Sim.Math.Vec3.UnitY), nav)}");
+            sb.AppendLine($"navball heading {hud.HeadingDegrees:F1} pitch {hud.PitchDegrees:F1} roll {hud.RollDegrees:F1}");
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] FlightAxesReport\n" + result);
+            return result;
+        }
+
+        /// <summary>Copy of the session's current controls with the given throttle and rotation rates (SettleReport's pattern).</summary>
+        private static Sim.Physics.FlightControls WithRates(
+            Sim.Physics.FlightControls c0, double throttle, double pitch, double yaw, double roll) =>
+            new Sim.Physics.FlightControls(
+                throttle, c0.Attitude, pitch, yaw, roll,
+                StageRequested: c0.StageRequested,
+                TranslateRight: c0.TranslateRight, TranslateUp: c0.TranslateUp,
+                TranslateForward: c0.TranslateForward, Brake: c0.Brake);
+
+        /// <summary>
+        /// Plan 089: step the sim synchronously for <paramref name="seconds"/> at <paramref name="throttle"/>, and
+        /// once ground speed exceeds <paramref name="pitchAfterSpeed"/> apply <paramref name="pitchInput"/> as the
+        /// pitch rate command. Every 0.5 s logs time, ground speed, height above the runway (CoM above contact),
+        /// vertical speed, navball pitch and heading, loaded gear contacts and the crashed flag. Assumes one craft
+        /// per play session, on the ground at the start.
+        /// </summary>
+        public static string TakeoffReport(double seconds, double throttle, double pitchAfterSpeed, double pitchInput)
+        {
+            if (!TryGround(out var session, out _))
+                return "no session / no primary physics";
+
+            const double dt = 0.02;
+            var sb = new StringBuilder();
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(0.5 / dt));
+            var pitchOn = false;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (!TryGround(out _, out var g))
+                    return sb.Append("lost the primary vessel").ToString();
+                if (g.GroundSpeed > pitchAfterSpeed)
+                    pitchOn = true;
+
+                if (i % every == 0 || i == steps)
+                {
+                    var hud = session.BuildFlightHudSnapshot();
+                    var verticalSpeed = session.TryPrimaryPhys(out var phys, out _)
+                        ? Sim.Math.Vec3.Dot(phys.Velocity, phys.Position.Normalized)
+                        : double.NaN;
+                    sb.AppendLine(
+                        $"t={i * dt:F1}s ground {g.GroundSpeed:F1} m/s height {g.HeightAboveContact:F2} m vspeed {verticalSpeed:F2} m/s " +
+                        $"navball pitch {(hud.HasValue ? hud.Value.PitchDegrees : double.NaN):F1} heading {(hud.HasValue ? hud.Value.HeadingDegrees : double.NaN):F1} " +
+                        $"gear {session.LastContactSummary.LoadedContactCount}/{session.ContactReadouts.Count} " +
+                        $"crashed={Yes(session.IsCrashed)}");
+                }
+
+                if (i == steps)
+                    break;
+                session.SetControls(WithRates(session.CurrentControls, throttle, pitchOn ? pitchInput : 0.0, 0.0, 0.0));
+                session.Step(dt);
+            }
+
+            // Leave the craft with no commanded rotation.
+            session.SetControls(WithRates(session.CurrentControls, session.CurrentControls.Throttle, 0.0, 0.0, 0.0));
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] TakeoffReport\n" + result);
+            return result;
+        }
+
+        private static double _attPitch = double.NaN;
+        private static double _attYaw = double.NaN;
+        private static double _attRoll = double.NaN;
+
+        /// <summary>
+        /// Plan 089: hold pitch, yaw and roll rate commands (each -1..1 times the host's rate) in the live loop,
+        /// overriding the keyboard until released with <see cref="ReleaseAttitudeInputs"/>. For the synchronous
+        /// <see cref="AxisResponseReport"/> this is not needed.
+        /// </summary>
+        public static string SetAttitudeInputs(double pitch, double yaw, double roll)
+        {
+            _attPitch = pitch;
+            _attYaw = yaw;
+            _attRoll = roll;
+            return $"attitude inputs held: pitch {pitch}, yaw {yaw}, roll {roll}";
+        }
+
+        /// <summary>Hand pitch, yaw and roll back to the keyboard.</summary>
+        public static string ReleaseAttitudeInputs()
+        {
+            _attPitch = _attYaw = _attRoll = double.NaN;
+            return "attitude inputs released";
+        }
+
+        /// <summary>Called by the host after it reads yaw and roll from the keyboard; pitch rides on the pitch argument.</summary>
+        internal static void ApplyAttitudeOverrides(ref double pitch, ref double yaw, ref double roll)
+        {
+            if (!double.IsNaN(_attPitch)) pitch = _attPitch;
+            if (!double.IsNaN(_attYaw)) yaw = _attYaw;
+            if (!double.IsNaN(_attRoll)) roll = _attRoll;
+        }
+
+        /// <summary>
+        /// Plan 089: step the sim synchronously for <paramref name="seconds"/> with the given pitch, yaw and roll
+        /// rate commands (throttle unchanged), then report the change in navball heading, pitch and roll, the
+        /// body-frame angular velocity, and the same angular velocity in the control frame (control X = pitch
+        /// axis, Y = yaw axis, Z = roll axis). A plane's yaw input should move heading and leave roll alone.
+        /// The rate commands are cleared afterwards.
+        /// </summary>
+        public static string AxisResponseReport(double pitch, double yaw, double roll, double seconds)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !(session.BuildFlightHudSnapshot() is { } before))
+                return "no session / no flight snapshot";
+
+            const double dt = 0.02;
+            var throttle = session.CurrentControls.Throttle;
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            for (var i = 0; i < steps; i++)
+            {
+                session.SetControls(WithRates(session.CurrentControls, throttle, pitch, yaw, roll));
+                session.Step(dt);
+            }
+
+            var omega = session.AngularVelocity;
+            var omegaControl = session.ControlFrame.Inverse.Rotate(omega);
+            session.SetControls(WithRates(session.CurrentControls, throttle, 0.0, 0.0, 0.0));
+            if (!(session.BuildFlightHudSnapshot() is { } after))
+                return "lost the flight snapshot";
+
+            var dHeading = after.HeadingDegrees - before.HeadingDegrees;
+            if (dHeading > 180.0) dHeading -= 360.0;
+            if (dHeading < -180.0) dHeading += 360.0;
+            var dRoll = after.RollDegrees - before.RollDegrees;
+            if (dRoll > 180.0) dRoll -= 360.0;
+            if (dRoll < -180.0) dRoll += 360.0;
+
+            var result =
+                $"inputs pitch {pitch} yaw {yaw} roll {roll} for {seconds:F1} s (attitude dynamics active={Yes(session.AttitudeDynamicsActive)})\n" +
+                $"navball change: heading {dHeading:F2} deg, pitch {after.PitchDegrees - before.PitchDegrees:F2} deg, roll {dRoll:F2} deg " +
+                $"(now heading {after.HeadingDegrees:F1} pitch {after.PitchDegrees:F1} roll {after.RollDegrees:F1})\n" +
+                $"angular velocity body {BodyVec(omega)} rad/s, control frame (pitch, yaw, roll) {BodyVec(omegaControl)} rad/s\n";
+            Debug.Log("[Periapsis.Harness] AxisResponseReport\n" + result);
+            return result;
+        }
+
         // ── plan 068 helpers ──
 
         private struct GroundReading

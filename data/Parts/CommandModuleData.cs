@@ -36,6 +36,25 @@ public static class CommandModuleData
         return dict;
     }
 
+    /// <summary>
+    /// Whether <paramref name="part"/> carries a <c>ModuleCommand</c> module at all (plan 089): any pod, cockpit or
+    /// probe core, crewed or not. Unlike <see cref="BuildByPartName"/> this ignores the EC draw, which only some
+    /// command parts have.
+    /// </summary>
+    public static bool HasCommandModule(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count > 0 && string.Equals(names[0], ModuleName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     internal static bool TryReadPart(
         PartDefinition part,
         out CommandModuleEntry entry)

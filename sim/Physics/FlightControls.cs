@@ -850,7 +850,12 @@ public readonly record struct FlightControls(
     /// <see cref="ControlTorque"/> instead of this method to turn <see cref="PitchRate"/>/
     /// <see cref="YawRate"/>/<see cref="RollRate"/> into a torque contribution.
     /// </remarks>
-    public static FlightControls Integrate(FlightControls controls, double deltaTime)
+    /// <param name="controlFrame">
+    /// Body-frame rotation <c>K</c> of the vessel's control frame (plan 089). The commanded pitch/yaw/roll are
+    /// rates about the control axes, so the rate vector is rotated by <c>K</c> into the body frame before it is
+    /// applied. Null is identity (the rate vector is already body frame, as before).
+    /// </param>
+    public static FlightControls Integrate(FlightControls controls, double deltaTime, Quat? controlFrame = null)
     {
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
@@ -858,6 +863,8 @@ public readonly record struct FlightControls(
             return controls;
 
         var omega = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+        if (controlFrame is { } k)
+            omega = k.Rotate(omega);
         var angle = omega.Magnitude * deltaTime;
         if (angle == 0)
             return controls;

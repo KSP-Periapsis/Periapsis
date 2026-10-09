@@ -117,6 +117,10 @@ public static class PoweredPhysics
     /// un-gimballed-engine direction — callers that want to bypass attitude entirely for thrust
     /// aiming (e.g. tests) can still do so.
     /// </param>
+    /// <param name="gimbalAxes">
+    /// Body-frame rotation whose X and Y images are the gimbal pitch and yaw axes (plan 089). Null means identity:
+    /// pitch about body +X, yaw about body +Y.
+    /// </param>
     public static (PhysicsState State, ResourceInventory Inventory, Vec3 ExtraAcceleration, AttitudeState Attitude, Vec3 ThrustAcceleration, Vec3 AeroAcceleration, Aero.VesselAeroResult AeroBreakdown)
         StepWithAttitude(
             PhysicsState state,
@@ -141,7 +145,8 @@ public static class PoweredPhysics
             double gimbalPitchRadians = 0.0,
             double gimbalYawRadians = 0.0,
             Vec3 extraWorldAcceleration = default,
-            IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null)
+            IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null,
+            Quat? gimbalAxes = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -158,25 +163,30 @@ public static class PoweredPhysics
 
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
 
-        // Apply gimbal deflection to the thrust direction. Pitch deflection rotates around body +X,
-        // yaw deflection rotates around body +Y. Both are applied in body frame, then transformed
+        // Apply gimbal deflection to the thrust direction. Pitch deflection rotates around the pitch axis,
+        // yaw deflection around the yaw axis: body +X and +Y turned by gimbalAxes (plan 089; identity by
+        // default, which is the fixed body X/Y of before). Both are applied in body frame, then transformed
         // to the world frame via the current attitude.
         if (gimbalPitchRadians != 0 || gimbalYawRadians != 0)
         {
+            var axes = gimbalAxes ?? Quat.Identity;
+            var pitchAxis = axes.Rotate(Vec3.UnitX);
+            var yawAxis = axes.Rotate(Vec3.UnitY);
+
             // Convert world-frame direction to body frame for deflection
             var bodyDirection = attitude.Orientation.Inverse.Rotate(direction);
 
-            // Apply pitch deflection (rotate around body +X axis)
+            // Apply pitch deflection (rotate around the pitch axis)
             if (gimbalPitchRadians != 0)
             {
-                var pitchQuat = Quat.FromAxisAngle(Vec3.UnitX, gimbalPitchRadians);
+                var pitchQuat = Quat.FromAxisAngle(pitchAxis, gimbalPitchRadians);
                 bodyDirection = pitchQuat.Rotate(bodyDirection);
             }
 
-            // Apply yaw deflection (rotate around body +Y axis)
+            // Apply yaw deflection (rotate around the yaw axis)
             if (gimbalYawRadians != 0)
             {
-                var yawQuat = Quat.FromAxisAngle(Vec3.UnitY, gimbalYawRadians);
+                var yawQuat = Quat.FromAxisAngle(yawAxis, gimbalYawRadians);
                 bodyDirection = yawQuat.Rotate(bodyDirection);
             }
 

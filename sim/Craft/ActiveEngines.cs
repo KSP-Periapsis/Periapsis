@@ -1,4 +1,5 @@
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Resources;
 
 namespace Periapsis.Sim.Craft;
@@ -140,6 +141,75 @@ public static class ActiveEngines
         {
             ElectricChargePerKg = ecFlowSum / totalMassFlow,
         };
+    }
+
+    /// <summary>
+    /// The vessel's thrust axis in the BODY frame (plan 089): the normalised sum, over the activated engines, of each
+    /// engine's limited thrust times its own +Y in body terms (<c>(AssemblyToBodyBasis * LocalPose.Rotation).Rotate(UnitY)</c>,
+    /// doc 23 section 2 rule 2). An engine pushes along its part +Y whatever the vessel's nose is, so a VAB stack
+    /// (identity rotations) gives body +Z exactly and an SPH plane (engine +Y turned onto assembly +Z) gives body -Y.
+    /// Returns body +Z when no engine counts or the weighted sum cancels (opposed engines).
+    /// </summary>
+    /// <remarks>
+    /// Uses the same engine selection and thrust-limit rules as <see cref="BuildThruster"/>, so the axis weights each
+    /// engine by the thrust the combined thruster actually credits it. Off-axis engines are averaged; per-engine torque
+    /// from thrust offset is not modelled (plan 089, out of scope).
+    /// </remarks>
+    /// <param name="parts">Assembly parts for the vessel.</param>
+    /// <param name="activatedPartIds">Set of activated part instance ids.</param>
+    /// <param name="partCatalogue">Part definitions keyed by part name (join key).</param>
+    /// <param name="thrustLimits">Per-engine thrust limits (0..1) by part instance id. Default 1.0 when absent.</param>
+    public static Vec3 ThrustAxisBody(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        IReadOnlyDictionary<string, double>? thrustLimits = null)
+    {
+        if (parts is null || activatedPartIds is null || partCatalogue is null)
+            return Vec3.UnitZ;
+
+        var weighted = Vec3.Zero;
+        var totalThrustN = 0.0;
+        foreach (var part in parts)
+        {
+            if (!activatedPartIds.Contains(part.PartInstanceId))
+                continue;
+            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+                continue;
+
+            var limit = thrustLimits is not null && thrustLimits.TryGetValue(part.PartInstanceId, out var l)
+                ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+
+            double thrustN;
+            if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null)
+            {
+                if (stockSpec.VacuumIspSeconds <= 0)
+                    continue;
+                thrustN = stockSpec.MaxThrustNewtons * limit;
+            }
+            else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec))
+            {
+                if (demoSpec.IspSeconds <= 0 || demoSpec.MassFlowKgPerSec <= 0)
+                    continue;
+                thrustN = demoSpec.IspSeconds * SimpleThruster.StandardGravity * demoSpec.MassFlowKgPerSec * limit;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (thrustN <= 0)
+                continue;
+
+            var axis = (CraftAssembly.AssemblyToBodyBasis * part.LocalPose.Rotation).Rotate(Vec3.UnitY);
+            weighted += axis * thrustN;
+            totalThrustN += thrustN;
+        }
+
+        // Relative epsilon: opposed engines cancel to rounding noise, which scales with the thrust summed.
+        if (totalThrustN <= 0 || weighted.Magnitude < totalThrustN * 1e-9)
+            return Vec3.UnitZ;
+        return weighted.Normalized;
     }
 
     /// <summary>

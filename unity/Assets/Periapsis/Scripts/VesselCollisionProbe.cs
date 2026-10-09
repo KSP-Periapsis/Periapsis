@@ -138,11 +138,14 @@ namespace Periapsis.UnityIntegration
 
             foreach (var sphere in spheres)
             {
-                var sphereCentreBodyFixed = attitude.Rotate(sphere.CentreBodyMetres);
+                // CentreBodyMetres is ASSEMBLY frame despite its name: convert before the attitude, as every sim reader
+                // does. Rotating it raw put an SPH plane's fuselage spheres (along assembly Z) under the runway slab, and
+                // the push-back flipped the plane onto its back in the live loop (plan 089).
+                var sphereCentreBodyFixed = attitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
                 var sphereCentreUnity = SimToUnity(sphereCentreBodyFixed);
                 var currentCentre = referencePos + sphereCentreUnity;
 
-                var lastClearCentreBodyFixed = lastClearAtt.Rotate(sphere.CentreBodyMetres);
+                var lastClearCentreBodyFixed = lastClearAtt.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
                 var lastClearCentreUnity = SimToUnity(lastClearCentreBodyFixed);
                 var clearCentre = lastClearPos + lastClearCentreUnity;
 
@@ -322,7 +325,7 @@ namespace Periapsis.UnityIntegration
 
             foreach (var sphere in spheres)
             {
-                var centreBodyFixed = attitude.Rotate(sphere.CentreBodyMetres);
+                var centreBodyFixed = attitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
                 var centreUnity = SimToUnity(centreBodyFixed);
                 var worldCentre = referencePos + centreUnity;
                 var proj = Vector3.Dot(worldCentre, localUpUnity);

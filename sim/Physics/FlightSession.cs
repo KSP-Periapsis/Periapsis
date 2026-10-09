@@ -554,6 +554,12 @@ public sealed class FlightSession
     /// exactly and yields mass-independent rotation — see
     /// <see cref="FlightControls.ControlTorque(FlightControls, AttitudeState, double, Data.Parts.ReactionWheelData.TorquePerAxis, IReadOnlyList{FlightControls.RcsThruster}?, bool, double)"/>'s
     /// remarks.</para>
+    ///
+    /// <para><b>Control frame (plan 089).</b> <paramref name="controlFrame"/> is the body-frame rotation <c>K</c> of
+    /// the vessel's control part (<see cref="ControlFrames"/>). The control law and RCS translation run in that frame
+    /// through <c>ControlFrames.ControlTorqueInFrame</c>,
+    /// and the gimbal angles it returns are applied about <c>K·X</c>/<c>K·Y</c> by
+    /// <see cref="PoweredPhysics.StepWithAttitude"/>. Null is identity: today's body-frame behaviour.</para>
     /// </remarks>
     public (FlightSession Session, ResourceInventory Inventory) AdvancePowered(
         double deltaTime,
@@ -586,7 +592,8 @@ public sealed class FlightSession
         Quat? holdAttitude = null,
         bool isGroundedAndWheeled = false,
         IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null,
-        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
+        Quat? controlFrame = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodies);
@@ -634,6 +641,7 @@ public sealed class FlightSession
                 nameof(aeroProfile));
 
         var firing = throttle > 0;
+        var k = controlFrame ?? Quat.Identity;
         var session = this;
         if (session.Mode == FlightMode.Rails)
         {
@@ -696,14 +704,15 @@ public sealed class FlightSession
                 if (controls is { } c)
                 {
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
-                    var translation = FlightControls.TranslationForce(
-                        c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
+                    var translation = ControlFrames.TranslationForceInFrame(
+                        k, c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
                     lastRcsTranslationFiringThrusters = translation.FiringThrusters;
                     if (useRealCapacity)
                     {
                         // Recomputed per sub-step: the rate error shrinks as the vessel spins up, so
                         // a torque computed once for the whole frame would overshoot the commanded rate.
-                        var result = FlightControls.ControlTorque(
+                        var result = ControlFrames.ControlTorqueInFrame(
+                            k,
                             c,
                             currentAttitude,
                             momentOfInertia!.Value,
@@ -756,7 +765,7 @@ public sealed class FlightSession
                     }
                     else
                     {
-                        controlTorque = FlightControls.ControlTorque(c, currentAttitude, controlGain, isGroundedAndWheeled);
+                        controlTorque = ControlFrames.ControlTorqueInFrame(k, c, currentAttitude, controlGain, isGroundedAndWheeled);
                         if (phys.Mass > 0)
                             rcsTranslationAccel = translation.WorldForce / phys.Mass;
                     }
@@ -770,7 +779,8 @@ public sealed class FlightSession
                     dragOcclusion: dragOcclusion,
                     gimbalPitchRadians: gimbalPitch, gimbalYawRadians: gimbalYaw,
                     extraWorldAcceleration: rcsTranslationAccel,
-                    thrusterGroups: thrusterGroups);
+                    thrusterGroups: thrusterGroups,
+                    gimbalAxes: k);
 
                 // Capture the separated control torque components (body frame)
                 lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;

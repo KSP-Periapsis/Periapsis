@@ -842,6 +842,11 @@ namespace Periapsis.UnityIntegration
 
         private float _flightAutosaveTimer;
 
+        // Plan 089: real seconds spent holding a site launch until the site's colliders exist, and the
+        // cap after which the sim steps anyway (a site that never reports ready must not freeze the game).
+        private float _siteCollisionWaitSeconds;
+        private const float MaxSiteCollisionWaitSeconds = 20f;
+
         /// <summary>
         /// Write the current flight to the persistent save point of the active game (or create
         /// a "Sandbox" game when there is none), so Resume returns to it. Flight only, and only
@@ -1121,10 +1126,21 @@ namespace Periapsis.UnityIntegration
                 HandleWarpKeys();
                 ApplyFlightInput(solarCam);
 
+                // Plan 089: a craft launched at a site is held at its spawn point until the site's
+                // collision is built. The space centre builds its colliders over several frames after
+                // the scene loads, and those frames are long. A plane stepped through them fell onto
+                // the bare terrain under the runway, then found itself 0.3 m inside the runway slab
+                // when its collider appeared, and the push-out threw it over onto its back.
+                var waitingForSite = !Session.FacilityCollisionReady && Session.SpawnedOnPad
+                    && _siteCollisionWaitSeconds < MaxSiteCollisionWaitSeconds;
+                if (waitingForSite)
+                    _siteCollisionWaitSeconds += Time.unscaledDeltaTime;
+
                 // deltaTime is already frame-rate independent. Advance sim by real elapsed time.
                 try
                 {
-                    Session.Step(Time.deltaTime * timeScale, timeScale);
+                    if (!waitingForSite)
+                        Session.Step(Time.deltaTime * timeScale, timeScale);
                 }
                 catch (System.ArgumentOutOfRangeException ex)
                 {
@@ -1451,6 +1467,7 @@ namespace Periapsis.UnityIntegration
             var stageRequested = keyboard[InputBindings.Flight.Stage].wasPressedThisFrame;
             PeriapsisHarness.ApplyInputOverrides(ref pitch, ref stageRequested);
             PeriapsisHarness.ApplyThrottleOverride(ref throttle);
+            PeriapsisHarness.ApplyAttitudeOverrides(ref pitch, ref yaw, ref roll);
 
             Session.SetControls(new FlightControls(
                 throttle,
