@@ -66,6 +66,9 @@ first for layout, build, and test commands; this file is rules and workflow, not
   add to it when deferring a known issue rather than fixing it in the current branch.
   It holds open entries only: a plan that fixes one deletes it and names it on the plan's `**Fixes:**`
   line. When a symptom looks familiar, search `docs/plans/` — the fixing plan's Problem/Outcome has it.
+- `docs/plans/backlog/` — features and design gaps as plan stubs (goal + diagnosis so far), indexed in its
+  `README.md`. A stub picked up gets the next plan number and a full plan. A known-bugs entry that turns out
+  to be a missing feature moves here.
 - `docs/plans/how-to-implement-a-plan.md` — **follow this for any non-trivial change** (>1 file, or
   any new file): branch → investigate → write plan+task doc, stop for approval → delegate
   implementation, stop before commit → review diff → commit only on explicit instruction. Check its

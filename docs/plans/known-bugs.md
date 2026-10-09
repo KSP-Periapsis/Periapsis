@@ -75,20 +75,6 @@ when the camera hugs the craft), or `BodyRenderer`'s LOD/visibility culling of t
 Lighting itself is unaffected (the directional light is aimed from inertial positions, not from the sun's
 mesh).
 
-### The panel tracking angle is never wrapped — [seen 2026-10-08, plan 077]
-
-`PanelTrackingState` keeps `CurrentAngleRadians` unwrapped (read 630° for an effective −90°). Harmless
-now (the renderer uses the facing direction, not the angle), but it grows without bound.
-
-### UPCOMING FEATURE: shadows on the ground (and craft on craft) — [requested 2026-10-08, owner]
-
-Nothing casts a shadow yet. The sun light has shadows switched off on purpose (`BodyRenderer`:
-planet-scale meshes self-shadowed as crawling cascade acne on 7 km facets). Ground shadows need their own
-plan: shadows only for craft and close-range terrain and facility meshes (shadow distance in metres around
-the camera, or a separate shadow-casting light, or culling layers), never the planet-scale meshes; check
-the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
-graphics quality.
-
 ### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
 Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off
@@ -96,63 +82,12 @@ for a light plane, and above ~10 km it pitched up past the hold to 75° and stal
 air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
 "Lifting-surface lift scale" below, plan 049), not the engines.
 
-### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
-
-A stage press queued before the session was ready, then a second press, gave two decouples in quick
-succession (49 → 42 → 30 tanks). Afterwards the primary vessel had no EC pool and only LiquidFuel/Oxidizer,
-which looks like a booster, not the command pod. A single press decoupled cleanly and kept the pod as primary.
-Seen twice through `PressStage`; not reproduced deliberately.
-
-*Plan 083 (2026-10-09):* measured on stock `Kerbal X`. Presses are not lost or merged: two presses one frame apart
-fired stage 7 and then stage 6, the pod stayed on vessel 0, and its EC stayed. Before 083 the stage press deleted every
-tank whose `istg` was above the new counter, attached or not. That is the only mechanism found that empties tanks on a
-vessel that keeps their part, and 083 removed it. The 49 → 42 → 30 counts do not match Kerbal X's stage groups, so the
-report itself is still unexplained. Close this entry if it does not recur.
-
 ### One unexplained `Periapsis.Data.Tests` failure — [reported 2026-10-07, plan 077 review]
 
 The first data-test run of the 077 review reported 1 failure of 675; the next five runs, before and after
 the review's changes, all passed and the failing test's name was not captured. The new 077 settings tests use
 unique temp files, so they are unlikely causes. If it recurs, capture the test name
 (`dotnet test --logger "console;verbosity=normal"`) before re-running.
-
-### Plan 076 deferred — electric charge items not built — [recorded 2026-10-07, plan 076]
-
-Plan 076 closed with these open (task doc has the detail): HUD EC readout; part-window generation/draw lines;
-`DeployAnimationPresenter` rendering the sim's tracking angle (visual and generation can disagree); tracking
-angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ~~ion engines
-on EC~~ (done 2026-10-09, plan 082); ~~rover motor draw~~ (done 2026-10-08 on the 077
-branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unpowered control-loss rule
-(ticked in 076 but never enforced); fuel cells, drills/ISRU, lab and
-probe hibernation toggles; the per-step EC benchmark (the step still allocates, because the inventory is
-immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
-
-### Crew and EVA: deferred limits — [design gaps, plan 071]
-
-- Control can only move to vessels inside the physics bubble (2.5 km); no tracking-view switching.
-- No interiors, portraits, experience or traits; roles only colour the suit.
-- The person outside and flags are primitive stand-ins (never the install's models); a proper model is an art task.
-- No EVA chute, ladders or grabbing; a person cannot hold on to a moving vessel.
-- The part catalogue's `kerbalEVA` entry declares no seats, so `DescribeCrew` shows "1/0 seats" for a person outside (cosmetic).
-- Flight has no part right-click menu; EVA buttons live in the crew panel.
-
-### Re-entry: an unshielded stack tumbles broadside and burns whole — [measured 2026-10-04, plan 070]
-
-Pod + FL-T400 + LV-T30, engine first: at 3200 m/s, -10 deg and at 2600 m/s, -5 deg the stack holds
-engine-first for 15-40 s, then turns broadside (89 deg off retrograde, stability assist on), and the pod,
-whose limit is lowest (1200 K), overheats first, then the engine, then the tank: a total loss in both
-cases (070 Outcome). Plan 070 expected the engine/tank to go and the pod to survive. The overheat path
-itself works (one batch per step, survivors keep flying between losses); the gap is aerodynamic — no
-part of this stack is a heat shield, and nothing holds it engine-first. Revisit with ablation (070
-Future 1) and once the atmosphere profile above is settled.
-
-### No belly landing: gear can only retract while unloaded — [verified 2026-10-05, plan 072c]
-
-With every contact element retracted, a landed craft falls back to the legacy surface hold, which assumes
-a nose-up rocket: an upright plane retracting its gear on the runway ended 7.8 m up, standing on its tail,
-and stayed there after re-extending ("out of probe range"). 072c therefore refuses to retract gear or legs
-that carry load ("carrying load"; G reports "gear is carrying load"). A real fix is hull contact for a
-landed craft without gear.
 
 ### Rigid-part graze recorded as an impact on every frame for an SPH rover — [verified 2026-10-03, plan 069]
 
@@ -233,39 +168,12 @@ The fins now make flat-plate-scale lift and damp a pitch disturbance clearly fas
 alone (task doc, Block 3). **Still open:** confirm the scale against a stock-UI lift readout for
 one surface at a stated speed and AoA; `liftDragMultiplier` on induced drag is the same question.
 
-### Body lift from drag cubes not implemented — [design gap, 049]
-
-`Physics.cfg` ships a `BodyLift` curve set and `bodyLiftMultiplier = 18` ("lift from
-non-lifting/control-surface parts"), and the user reports that bodies do lift in the reference game.
-`DragCubeSampler` produces pure drag. Tanks, fuselages and nose cones therefore make no lift.
-Needed for spaceplanes and for realistic high-AoA rocket behaviour. Own plan.
-
 ### Lift stall angle — [observation, 049]
 
 The user reports lift peaking and falling off between 15° and 20° in the reference game. The shipped
 `Default` lift curve peaks at sin α = 0.5 (30°, Cl 0.90), and the sampler evaluates it directly. If
 the stall is earlier in the game, some step between AoA and the curve differs from this reading.
 Needs a measurement, not a curve edit.
-
-### Rotor/propeller blades make no lift — [design gap, 049]
-
-6 stock blades name `liftingSurfaceCurve = Custom` with inline curves. The reader keeps the name and
-the sampler skips surfaces whose curve set `Physics.cfg` does not define, so these make no lift.
-
-**Follow-up (not in 049):** no mid-air spawn for a glider lift-vs-weight test. File for when an
-air-spawn point exists.
-
-### Drag-cube label ignores deployment state — [design gap, 048]
-
-Parts whose cubes are deployment states (`RETRACTED;EXTENDED_A;…`, `A;B`, `0;1`, …) always use one
-fixed label: the retracted/packed one if there is one, otherwise the first stored label. That applies
-to 89 of 491 resolved part entries. Deployed solar panels, antennas, gear and similar keep their
-stowed drag. `Fairing;Clean` is handled: `Fairing` when a part hangs off the fairing node, else
-`Clean`. Fix when parts have animation/deploy state in the sim.
-
-**Narrowed by plan 050:** the five `ModuleParachute` parts now fly the cube of their deployment state
-(`PACKED` / `SEMIDEPLOYED` / `DEPLOYED`, blended across transitions) through
-`VesselDragOcclusion.CubeOverrides`. Everything else in the 89 is still open.
 
 ### Normal maps show no visible surface detail — [open, reported 2026-09-27 after plan 055]
 
@@ -329,77 +237,6 @@ Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054
 The asteroid/comet shapes change most outside the chutes (TypeI: 17x). No reference exists for
 them; that is expected from the reading, not verified.
 
-### Chute canopy not drawn — [plan 054 built; open until the user confirms in flight]
-
-The sim deploys chutes; Unity draws the part's packed model throughout. No canopy mesh or animation.
-The user wants it soon: the canopy is information, not decoration. It is how the player sees that the
-chute is out and working (semi-deployed vs fully deployed vs cut).
-
-**Plan 054:** `ChuteCanopyPresenter` hides the cap and shows the canopy from semi-deploy until cut,
-scales it with the model's own `semiDeploy*`/`fullyDeploy*` clips sampled at `DeployFraction`, and
-turns it to trail along the surface-relative airflow (canopy local +Z, from the chute dump: the axis
-the clips stretch). Open points: the airflow sign and `invertCanopy` (unapplied, meaning unknown)
-are unconfirmed until seen in flight.
-
-**Rigging lines drew solid (user, 2026-09-27):** every part material was built opaque. The Mk1's
-material is old-format shader index 9, now decoded as main texture + normal map + cutoff 0.5
-(`docs/02` §7.2) and rendered alpha-tested. Named `KSP/Alpha/Cutoff*` materials (23 refs) take the
-same path. The other four chutes' canopy textures carry no alpha under their UVs, so they stay opaque.
-
-Scope (moved to plan 054 when 053 became mass units):
-- identify the canopy transform and the deploy animation clips in the chute `.mu` files, by dumping
-  the candidates and asking the user, not by inference (memory: dump assets for visual ID);
-- drive visibility and scale/animation from `ParachuteState` (phase + `DeployFraction`) already on
-  the vessel record;
-- orient the canopy into the airflow;
-- hide it on cut.
-
-052's HUD tint (armed yellow / open green / cut red) is the stopgap.
-
-### Chute heating and destruction not modelled — [deferred, 050]
-
-`chuteMaxTemp`, `machHeatMultBase` and the other heat keys are not read. A chute opened at any speed
-survives.
-
-**Plan 070 update:** the chute *part* now heats like any other part, against its own `maxTemp`
-(`parachuteSingle`: 2500 K), and can overheat and be destroyed. The canopy-specific keys are still unread,
-so a deployed canopy has no separate limit; this entry stays open for that (070 Future 5).
-
-### Space-centre buildings and ground have no collision — [verified], expected for 036d
-
-`docs/plans/036d-space-center-site-build.md` §"Not built": the 425 `MeshCollider`, 173 `BoxCollider`,
-and 73 `CapsuleCollider` components on the 33 tier prefabs (`docs/17` §8.3) are not instantiated.
-A vessel can fly through the assembly building. The plan is explicit that this is a known limitation
-of the first iteration: *"Adding them is new reverse-engineering, not implementation."* Recorded here
-so it is not diagnosed as a regression.
-
-**Additional symptom (plan 041):** a wheeled rover parked on the KSC runway/surrounding terrain
-does not sit — wheels slip and vehicle drifts freely as if in a bathtub, because the runway surface
-beneath it has no collider. This affects rover behaviour identically to the buildings: the entire
-site geometry (paved connectors, launchpad, runway, terrain splat meshes) is rendered but carries
-zero colliders. Ground-level physics contacts land only on the terrain clipmap generated by
-`BodyRenderer` (which *does* have collision via `FlightGroundCollider`), but that clipmap only covers
-the immediate vicinity of the primary vessel's CoM and stops outside the space-centre footprint.
-Until the 33 site prefabs get colliders, any craft within ~50 m of the hub will exhibit floaty/slidy
-behaviour rather than firm grip. Not fixable without either decoding collider data from the
-reference install or hand-authoring approximations. Deferred per the original plan scope.
-
-**Plan 068 update:** wheels and legs no longer depend on any Unity collider. Each element probes the
-ground in the sim (`GroundProbe`: terrain heightfield plus the pad deck plane), so the runway, the pad
-deck and open terrain hold a rover with real grip. `FlightGroundCollider` is now unused (plan 068
-Future 1). Building roofs and other facility geometry are still uncollided: a wheel on a roof is held
-only by the rigid collision spheres (plan 062).
-
-**Plan 069 update:** the runway is drivable ground end to end. Its six slabs
-(`End09/End27/Section1-4_Mesh`), the 0.5 m runway box slab (`col_box_Plane`) and the ground fillers are
-ground-tagged, so the rigid sweep no longer hits their edges as walls; each wheel/leg is raycast against
-ground-tagged colliders and rides the slab (preferred over the terrain within 0.15 m). Measured along the
-whole strip: the slab tops are **0.03-0.05 m under the terrain heightfield** on every frame, and every
-section joint is crossed at 19-28 m/s with peak pitch 0.5 deg (plan 069 Outcome). The 0.43 m step and
-1.7 m section spread quoted in the plan's Problem were readings against the pre-066 site placement; with
-066's decal they no longer reproduce. Roofs remain uncollided for wheels (plan 069 Future 1).
-
-
 ### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
 per-vertex mask probe
 
@@ -414,12 +251,6 @@ grass-region UV1 coordinates (the GPU-decompress→ReadPixels probe path that pr
 aerial plan). If every channel reads ~identically at both, the mask content itself does not encode
 asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
 tonight ("not a big deal right now"); deferred.
-
-### Space-centre buildings rendered in bind pose — [reported], expected for 036d
-
-12 facility prefabs carry `SkinnedMeshRenderer` components with `m_BindPose` element order undetermined
-(`docs/14` §7.19.9, `docs/20` §12 item 7). They render in their rest pose rather than animated.
-This is expected until skeletal animation is implemented.
 
 ### Atmospheric density profile is too fat at altitude — [blocked]
 
@@ -477,14 +308,6 @@ Candidates listed: `OnControllerColliderHit` reporting a normal from a different
 grip check assumes; the two-`Move()`-call split reintroducing a small uncancelled slide; or the
 per-step correction simply being too weak. Accepted for Milestone 1 and explicitly deprioritised by
 the user. Future Enhancement 8 in the same file carries an unexecuted redesign.
-
-### Vessel–vessel collision is a bounding sphere, not part geometry — [reported]
-
-`docs/plans/023c-docking-and-translation-rcs.md:138` and `sim/Physics/VesselActivationRanges.cs:8`
-(*"collision used while more than one vessel is unpacked. **Not part colliders.**"*). Orbit
-unpack/pack (200 m / 350 m) resolves sphere collisions, so two long docks can pass through each
-other, or a small probe can bounce off a sphere far larger than the target's visible hull. Part mesh
-colliders are Future Enhancement 1.
 
 ### Smaller code-level wrongness — [reported]
 
@@ -586,16 +409,9 @@ On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 
 clip's piston stroke is 0.49 m. The visual is capped at the stroke (piston fully home), so the sim's
 suspension distance and the model's stroke disagree. Check the leg's suspension spec against the model.
 
-### Visible sun tracking disagrees with generation's body +Y approximation — [reported, plan 074 Block D]
-
-Deploy animation presenters track the sun visually (radiators rotate their `pivotName` toward the
-snapshot's sun direction; panels once the owner picks their pivot, docs/21 §6.1), but the
-electrical generation estimate still uses the body +Y approximation (plan 072c). A panel that
-visually faces the sun may not generate at its tracked-normal maximum. Future 2: generation from
-each panel's tracked normal instead of body +Y.
-
 ---
 
-This list holds open entries only. A plan that fixes one deletes it here and names it on the plan's
-`**Fixes:**` line; the plan's Problem and Outcome are the record. Entries fixed before 2026-10-09 are in git history
+This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A
+plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**` line; the plan's Problem and Outcome
+are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
