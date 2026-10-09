@@ -5,6 +5,7 @@ static class Walk
     static readonly Dictionary<uint,int> Fixed = new()
     {
         {1,  4},    // payload-less marker
+        {6,  28},   // box collider: size xyz, centre xyz (plan 103, docs/02 §8.9)
         {22, 4},    // payload-less marker
         {23, 40},
         {26, 21},

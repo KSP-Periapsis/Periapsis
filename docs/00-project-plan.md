@@ -254,8 +254,9 @@ intent and not licence.
       name 87/87; state vs occupancy (`type = Crew`): aboard ⇒ `Assigned` 85/85, `Assigned` ⇒ aboard 85/87; EVA
       vessels single-PART `kerbalEVA`/`kerbalEVAfemale` (n = 2), flags single-PART `flag` 98/98. Tool:
       `analysis-tools/savecrewcensus.py`.
-- [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). Current bar **701/702**;
-      sole residual `decouplerRadialHDM.mu` (`02` §8.9). Done for 702/702 when that residual closes.
+- [x] **`.mu` loader in product `Periapsis/data/`** (from clean-room Round 3). **702/702** whole files parse with **0** naked-header
+      recoveries (2026-10-10, plan 103): the last residual, `decouplerRadialHDM.mu`'s 28-byte gap, is tag 6, a
+      box collider (size then centre, `02` §8.9 "Closed", [P], 1 chunk in 1 of 702 files). Earlier bar was 701/702.
       **Object tree matches rule P in 702/702** (2026-10-08, plan 079). `MuMeshExtractor` carried the retracted
       tag-8 `N == 0` (16 → 12 bytes, `02` §8.8.1) and tag-2 trailer (5 → 1 byte, §8.10) sizes. Each swallowed
       a tag-1 close marker in 11 files, nesting later siblings under the wrong parent; 9 of them visibly

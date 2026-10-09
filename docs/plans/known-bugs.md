@@ -14,14 +14,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Large radial decoupler draws magenta and without its plate — [verified 2026-10-08, plan 079 review]
-
-`radialDecoupler1-2` (`decouplerRadialHDM/model.mu`) renders only its rod assembly, in the magenta
-missing-shader colour, before and after plan 079 (captures `unity/Temp/captures/079/sheets/radialDecoupler1-2.png`).
-The plate `base` is missing. Its mesh follows the 28 unexplained bytes after `base`'s transform (`02` §8.9),
-so it is likely not extracted. Six of these are on stock `Kerbal X`. `OBS-2026-10-08` describes what it should
-look like.
-
 ### Relaunching several craft in one play session leaves later craft as placeholder cubes — [observed 2026-10-08, plan 079 review]
 
 In one play session the harness launched in turn: `Kerbal X` ×3 (`LaunchStock`), `unity/clamp-test.craft`

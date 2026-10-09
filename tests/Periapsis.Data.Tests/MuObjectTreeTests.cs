@@ -235,11 +235,11 @@ public class MuObjectTreeTests
         _out.WriteLine($"version-0 files {v0Files}, renderers {renderers}, one index inside the table {inside}");
         foreach (var o in outside) _out.WriteLine("  outside: " + o);
         Assert.Equal(6, v0Files);
-        Assert.Equal(35, renderers);
-        // decouplerRadialHDM: its material table does not parse (docs/02 §8.9 residual), so its one index cannot
-        // land inside it.
-        Assert.Equal(34, inside);
-        Assert.All(outside, o => Assert.StartsWith("decouplerRadialHDM/", o));
+        // Plan 103: decouplerRadialHDM now parses whole (tag 6 box collider, docs/02 §8.9), so its `base` renderer
+        // and its material table are read and every version-0 renderer lands inside its table.
+        Assert.Equal(36, renderers);
+        Assert.Equal(36, inside);
+        Assert.Empty(outside);
     }
 
     [Fact]

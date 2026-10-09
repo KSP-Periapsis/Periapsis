@@ -9,8 +9,9 @@ trailer §8.10, zero-material tag 8 §8.8.1), and with them the "naked object he
 described **does not exist**: all 6,296 objects in the corpus are introduced by a tag-0 marker. Container
 framing, header, materials, textures, meshes, animation, skinning and per-vertex arrays all confirmed; tag 8
 is variable-length (§8.8.1); file-level **tag 12 is optional** (§5.4). **All 14 old-format shader indices
-decoded** (§7.2, plan 055): 370/370 payloads exact, property-name assignments [P]. Outstanding: **one**
-residual file (`decouplerRadialHDM.mu`, 28-byte gap — §8.9); 62 animation paths in 6 files (5 of them
+decoded** (§7.2, plan 055): 370/370 payloads exact, property-name assignments [P]. The last
+whole-file residual (`decouplerRadialHDM.mu`, 28-byte gap) is closed by **tag 6, a box collider** (§8.9 "Closed",
+plan 103): **702 of 702** files now parse byte-exactly in this project's loader. Outstanding: 62 animation paths in 6 files (5 of them
 skinned) still disagree with the hierarchy at immediate-child strictness; the 11th transform float's
 meaning, which leaves a scale-axis ambiguity on 182 objects (§10 item 5); tag 8 flag semantics and
 mesh-header `13` unknown.
@@ -620,6 +621,7 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | Tag | Size | Content |
 |---|---|---|
 | 0 | 4 | child-object marker; an object record follows |
+| 6 | 28 | **box collider** [P] — six floats: size xyz, then centre xyz (§8.9 "Closed"); 1 chunk in the corpus |
 | 1 | 4 | **object close marker** — ends the current object's chunk list (§8.9.1); no payload |
 | 22 | 4 | payload-less marker |
 | 8 | variable | **renderer** — see §8.8.1, corrects an earlier draft's fixed-14-byte claim |
@@ -740,8 +742,9 @@ That is 12 bytes for count 1, the same total as the `N == 0` row above. The two 
 which bytes are the index. Read with the newer layout, the first byte of `count` is taken for a flag, a zero
 byte for `N`, and the index for padding. The "2-byte tail" is the last two bytes of the index.
 
-- **Falsification test run:** the index lands inside its file's material table in 34 of 35. The exception is
-  `decouplerRadialHDM`, whose material table does not parse (§8.9 residual), so the table is empty.
+- **Falsification test run:** the index lands inside its file's material table in 34 of 35 at the time. The exception was
+  `decouplerRadialHDM`, whose material table did not parse (§8.9 residual); with tag 6 read (plan 103) the table
+  parses and it is **36 of 36** (one renderer, `base`, was also newly reachable).
 - **Not padding:** the index varies inside a file. `launchClamp1` uses 0 for the head, arm and anchor, and 1
   (`truss`, shader index 8, alpha cutoff) for the two truss meshes. `ladderTelescopic` uses 0 (`Ladder`) and 1
   (`Bay`) in 16 and 8 renderers, splitting along the ladder and bay meshes.
@@ -1030,13 +1033,15 @@ mysteries with mesh/animation sizing bugs. After §8.2.2 and §8.5:
 
 | Stop reason | Files | Status |
 |---|---|---|
-| Genuinely unrecognised span between transform and mesh | **1** | `decouplerRadialHDM/model.mu` only — see below |
+| Genuinely unrecognised span between transform and mesh | **1** → **0** | `decouplerRadialHDM/model.mu` only; closed by tag 6 (plan 103) — see below |
 | Previously “mesh fails to size” / multi-submesh / sub-tag 20 | 0 remaining under corrected rules | closed by G10–G12 |
 | Tag 2 / tag 25 outliers cited in older drafts | 0 remaining under the clean-room 701/702 run | closed or absorbed |
 
-Exactly **one** stock file remains non-byte-exact under a reader that implements this document through draft 9.
+Exactly **one** stock file remained non-byte-exact under a reader that implements this document through draft 9;
+plan 103 closed it (below).
 
-**The one open case, documented precisely rather than guessed further.** In the same
+**The one open case, documented precisely rather than guessed further. [Closed by plan 103 — see "Closed" below; the
+account that follows is kept as the record of what was unknown.]** In the same
 `decouplerRadialHDM.mu`, a child object named `base` (itself reached correctly via the tag-24-absent fix
 above) has a completely ordinary-looking 10-float transform ending at byte 11774, immediately followed by
 one more repeated float (`1.2716`, matching its own scale field — the same "extra trailing float" shape
@@ -1048,6 +1053,32 @@ bytes. Tag 23's shape (`uint32, six floats, 0xFFFFFFFF, float`, §8.8) was check
 `0xFFFFFFFF` appears anywhere in the span. This is the last open thread from the termination investigation;
 see `analysis-tools/muprobe/hexat` mode (`hexat decouplerRadialHDM 11725 11850`) to reproduce the exact bytes
 without re-deriving the offsets.
+
+**Closed (plan 103) — the gap is a box collider, tag 6 [P].** Re-reading the 28 bytes at byte 11778 of the same file
+(base's transform ends with its repeated float there):
+
+| Offset | Bytes | Reading |
+|---|---|---|
+| 11778 | `06 00 00 00` | tag **6** |
+| 11782 | 0.04, 0.84, 1.79583 | three floats — **size** |
+| 11794 | 0.0, 1.49e-8, 2.98e-8 | three floats — **centre**, zero to float noise |
+| 11806 | `07 00 00 00`, `0d 00 00 00`, 328, 1, … | the mesh chunk, as above |
+
+4 + 6 × 4 = 28 bytes, exactly the gap. Size-then-centre is the order a box collider's fields serialise in; the
+alternative (centre then size) would give a 1.5e-8 m box 1.8 m away from its own object. A 0.04 × 0.84 × 1.80 m
+box is a thin plate, the shape of `base` itself (scale 1.2732, 1, 1, rotated a quarter turn), which is why it reads
+as a collider. The earlier "four plausible floats, then two words that don't resemble floats" reading split the
+six floats at the wrong place: the second half is three float-noise values, not two non-floats.
+Tag 6 is also an ordinary chunk (no length prefix, fixed 28 bytes), so a reader needs it in its object-chunk table;
+the loader reads it into the object's box collider.
+
+- **Falsification test run (plan 103):** with tag 6 read, all **702 of 702** `.mu` files extract with **0** naked-header
+  recoveries, and tag 6 occurs in **1 of 702** files (1 chunk, format version 0) — `decouplerRadialHDM` only, so
+  the label stays [P]: one instance cannot show the field order or that every version-0 file lacks the chunk. After
+  the fix the file's material table is non-empty and `base` carries a visual mesh.
+- Whole-file byte-exactness is by this project's loader (`MuMeshExtractor`); `analysis-tools/muprobe` `walk` measures
+  object spans only and is unchanged by this chunk (5593 of 5613 spans before and after, the 20 stuck spans being
+  mesh-chunk cases, not this file); its fixed-size table now lists tag 6 (28 bytes).
 
 Four things remain ruled out from the earlier investigation, unchanged by this resolution:
 
@@ -1283,9 +1314,9 @@ four or those systems go dark.
 
 Ordered by how much they block an implementation.
 
-1. **`decouplerRadialHDM/model.mu` only** — unexplained **28-byte** span after child `base` transform before
-   the mesh chunk (§8.9). Not an unknown chunk type. The sole remaining whole-file residual under draft 9
-   mesh rules (**701/702**).
+1. ~~**`decouplerRadialHDM/model.mu` only**~~ — **closed by plan 103 [P]**: the 28-byte span after child `base`'s
+   transform is tag 6, a box collider (size xyz, centre xyz; §8.9 "Closed"). It was the sole remaining whole-file
+   residual (**701/702**); the loader now parses **702/702**. One instance in the corpus, hence [P].
 2. ~~**True parent/child depth**~~ — **closed in draft 10; see §8.9.1.** The mechanism this item asked for
    ("what terminates an object's chunk list") is **tag 1**, which §8.8 had recorded as a payload-less marker
    of unknown purpose. A reader that treats it as "end of this object's chunk list, return to caller" and
@@ -1389,6 +1420,7 @@ called `.mbm` critical on the strength of its reference count; that was wrong.
 | Tag-25 chunks parsing under the §8.7 model | 1005 of 1006 (99.9%) |
 | Object spans consumed exactly by the §8.8 chunk table | 5593 of 5613 (99.6%) |
 | Whole files byte-exact (termination + mesh corrections, draft 9; unchanged by draft 10) | **701 of 702 (99.9%)** |
+| Whole files parsed by this project's loader with tag 6 read as a box collider (plan 103) | **702 of 702**, 0 naked-header recoveries |
 | Files where `tag1Count == objects − 1 − endDepth` (the close-marker account, §8.9.1) | **701 of 702**; the exception is the one file that does not parse |
 | Objects walked corpus-wide | 6,296 |
 | Un-prefixed ("naked") object headers, after the §8.8.1 / §8.10 sizing corrections | **0** (was 157) |

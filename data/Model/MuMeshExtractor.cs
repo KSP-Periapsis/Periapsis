@@ -187,6 +187,7 @@ public static class MuMeshExtractor
             uint lastVc = 0;
             var haveMesh = false;
             int[]? rendererMaterials = null;
+            Periapsis.Data.Scene.SceneBoxCollider? boxCollider = null;
 
             while (!r.Eof)
             {
@@ -217,6 +218,23 @@ public static class MuMeshExtractor
                 if (!IsKnownObjectChunkTag(tag))
                     break;
 
+                // Plan 103 (docs/02 §8.9): tag 6 is a box collider, size then centre (6 floats).
+                if (tag == 6)
+                {
+                    r.ReadUInt32();
+                    if (r.Remaining < 24)
+                    {
+                        error = "tag 6 truncated";
+                        return false;
+                    }
+                    var bs = ReadFloats(r, 3);
+                    var bc = ReadFloats(r, 3);
+                    boxCollider = new Periapsis.Data.Scene.SceneBoxCollider(
+                        new Periapsis.Data.Scene.PrimitiveColliderCommon(0, 0, 0, 0, false, true),
+                        bs[0], bs[1], bs[2], bc[0], bc[1], bc[2]);
+                    continue;
+                }
+
                 if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, diag, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error, currentPath))
                     return false;
             }
@@ -228,6 +246,7 @@ public static class MuMeshExtractor
                 scale ?? new float[] { 1, 1, 1 },
                 objectMeshes,
                 children,
+                boxCollider: boxCollider,
                 materialIndices: rendererMaterials);
 
             return true;
@@ -240,7 +259,7 @@ public static class MuMeshExtractor
     }
 
     private static bool IsKnownObjectChunkTag(uint tag) =>
-        tag is 0 or 1 or 2 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
+        tag is 0 or 1 or 2 or 6 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
 
     /// <summary>
     /// Read a chunk and add meshes to the object-specific list, children to the children list.
