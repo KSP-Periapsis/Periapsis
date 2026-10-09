@@ -21,13 +21,6 @@ for a light plane, and above ~10 km it pitched up past the hold to 75° and stal
 air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
 "Lifting-surface lift scale" below, plan 049), not the engines.
 
-### One unexplained `Periapsis.Data.Tests` failure — [reported 2026-10-07, plan 077 review]
-
-The first data-test run of the 077 review reported 1 failure of 675; the next five runs, before and after
-the review's changes, all passed and the failing test's name was not captured. The new 077 settings tests use
-unique temp files, so they are unlikely causes. If it recurs, capture the test name
-(`dotnet test --logger "console;verbosity=normal"`) before re-running.
-
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The

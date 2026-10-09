@@ -16,14 +16,26 @@ public class BodyElevationSamplerAllocationTests
         var sampler = BodyElevationSampler.BuildFromBindings(new[] { new HeightBinding(map, 1000, 0) }, new[] { decal });
         sampler.AddSiteFlatten(new BodyElevationSampler.SiteFlatten(5, 0.1, 0.2, 600000, 2500, 5000, 1.0));
 
-        for (int i = 0; i < 100; i++)
-            sampler.TryGetRenderElevationMetres(5, 0.1, 0.2, out _);
+        // Plan 110: warm up with the very loop that is measured (every branch it reaches is compiled before the
+        // count starts), then take the least of three counts. The runtime can allocate on this thread once in a while
+        // (tiered-compilation call counting under a loaded parallel test run: 1 failure in ~15 full-suite runs, 0 in 15
+        // isolated runs), which a single count reads as a regression. A real per-sample allocation shows in every
+        // count (10,000 calls), so the minimum still catches it.
+        static void Sweep(BodyElevationSampler s)
+        {
+            for (int i = 0; i < 10_000; i++)
+                s.TryGetRenderElevationMetres(5, 0.1 + i * 1e-7, 0.2 + i * 1e-7, out _); // inside site + decal
+        }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10_000; i++)
-            sampler.TryGetRenderElevationMetres(5, 0.1 + i * 1e-7, 0.2 + i * 1e-7, out _); // inside site + decal
-        long after = GC.GetAllocatedBytesForCurrentThread();
+        Sweep(sampler);
+        long least = long.MaxValue;
+        for (int run = 0; run < 3; run++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Sweep(sampler);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
 
-        Assert.Equal(0, after - before);
+        Assert.Equal(0, least);
     }
 }
