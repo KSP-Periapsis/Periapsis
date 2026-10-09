@@ -142,6 +142,11 @@ the mesh's tangent count, and read back the repacked texture. The suspects, in o
 (Blit/ReadPixels orientation or the channel swap), (2) tangents, (3) Standard material setup, e.g. a
 missing keyword refresh on runtime materials. Swap in a known test normal map to separate (1) from (2–3).
 
+*Plan 101 (2026-10-09):* measured on the decoupler: `_NORMALMAP` on, `_BumpMap` the repacked 2048×1024 RGBA32 with
+mips, tangents 1116/1116, repacked values centred on 128 with real detail (sd 6.2 / 3.5). Collision hulls were being
+drawn over every part with the same material (plan 101 removed them), which flattens any surface. Recheck the radiator
+panels by eye before investigating further.
+
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 
 User reference from the original: Mk1 pod + one Mk16 lands at **5.2 m/s**. Before plan 054 we

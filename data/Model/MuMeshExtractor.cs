@@ -111,7 +111,7 @@ public static class MuMeshExtractor
     /// </summary>
     public static MeshData ParseMeshPayload(MuBinaryReader r, bool isCollision = false)
     {
-        if (!TryReadMeshPayload(r, null, isCollision, out var mesh, out var error) || mesh is null)
+        if (!TryReadMeshPayload(r, null, isCollision, isSkinned: false, out var mesh, out var error) || mesh is null)
             throw new InvalidDataException(error ?? "mesh payload failed");
         return mesh;
     }
@@ -312,7 +312,7 @@ public static class MuMeshExtractor
                 return true;
             case 7:
                 r.ReadUInt32();
-                if (!TryReadMeshPayload(r, objectName, isCollision: false, out var m7, out error) || m7 is null)
+                if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: false, out var m7, out error) || m7 is null)
                     return false;
                 allMeshes.Add(m7);
                 objectMeshes.Add(m7);
@@ -328,7 +328,7 @@ public static class MuMeshExtractor
                 }
                 r.ReadByte();
                 r.ReadByte();
-                if (!TryReadMeshPayload(r, objectName, isCollision: true, out var m25, out error) || m25 is null)
+                if (!TryReadMeshPayload(r, objectName, isCollision: true, isSkinned: false, out var m25, out error) || m25 is null)
                     return false;
                 allMeshes.Add(m25);
                 objectMeshes.Add(m25);
@@ -367,7 +367,7 @@ public static class MuMeshExtractor
         }
     }
 
-    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, out MeshData? mesh, out string? error)
+    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, bool isSkinned, out MeshData? mesh, out string? error)
     {
         error = null;
         mesh = null;
@@ -479,7 +479,7 @@ public static class MuMeshExtractor
             submeshes.Add(new SubmeshData(indices));
         }
 
-        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, isCollision: isCollision);
+        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, isCollision: isCollision, isSkinned: isSkinned);
         return true;
     }
 
@@ -510,7 +510,7 @@ public static class MuMeshExtractor
                 _ = r.ReadString();
 
             // After bone names: same mesh stream as tag 7 (starts with 13)
-            if (!TryReadMeshPayload(r, objectName, isCollision: false, out var mesh, out error) || mesh is null)
+            if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: true, out var mesh, out error) || mesh is null)
                 return false;
             // Skinned mesh may have already consumed bone weight sub-tag 20 inside payload
             meshes.Add(mesh);

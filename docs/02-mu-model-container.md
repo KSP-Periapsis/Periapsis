@@ -751,6 +751,33 @@ byte for `N`, and the index for padding. The "2-byte tail" is the last two bytes
 This is `[P]`, not `[C]`, because count is 1 everywhere: a count of 2 has never been seen, so the counted form
 is inferred from the field, not observed.
 
+### 8.8.2 Which meshes are drawn: tag 8, or tag 9 **[P]** (plan 101)
+
+An object's renderer is its tag-8 chunk (§8.8.1); a tag-9 mesh (§8.12) is its own skinned renderer and has no tag 8.
+A tag-7 mesh on an object with no tag 8 therefore has no renderer to draw it. Census over all **702** `.mu` files
+(`RendererPresence101Tests`, 702 of 702 extracted), counting objects that have at least one non-collision mesh:
+
+| Group | Objects |
+|---|---|
+| With a visual (tag 7 / tag 9) mesh | **3,728** |
+| ... has a tag-8 renderer | **2,846** |
+| ... no tag 8, skinned (tag 9) | **29** |
+| ... neither | **853** |
+| ... ... name contains `col` (case-insensitive) | 663 |
+| ... ... other | 190 (16 under `Internal` / `Spaces`, 174 elsewhere) |
+
+The 174 "other" objects outside crew interiors: **144** alternate flag-part meshes (`*Portrait.00N` / `*Landscape.00N`
+in six `flagSize*Meshes.mu` files), **24** `Cylinder_001`..`Cylinder_012` objects in the two deprecated service-bay
+models (`zDeprecated/.../ServiceBay_125.mu`, `ServiceBay_250.mu`; not skinned, no tag 8), and **2** `Anchor` objects in
+the two IVA navball props. One object has both a skinned and a non-skinned visual mesh and no tag 8: `DrillBody` in
+`Squad/Parts/Resources/RadialDrill/TriBitDrill.mu`.
+
+**Rule, applied uniformly [P]:** a tag-7 mesh is drawn only when its object has a tag-8 renderer; a tag-9 mesh is drawn
+as its own renderer. So `DrillBody` keeps its skinned mesh and drops the non-skinned one, and the deprecated service-bay
+cylinders and the two `Anchor` objects are not drawn; none of those is a live flight-scene part. Evidence is the census
+only: the rule matches the object-and-renderer model but is not checked against the shipped game's rendering, hence
+`[P]`. Dropped meshes also get no mesh filter, since nothing looks them up.
+
 ### 8.10 Tag 2 — animation **[C]**
 
 ```

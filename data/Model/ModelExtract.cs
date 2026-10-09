@@ -25,7 +25,8 @@ public sealed class MeshData
         string? name = null,
         int[]? materialIndices = null,
         float[]? colors = null,
-        bool isCollision = false)
+        bool isCollision = false,
+        bool isSkinned = false)
     {
         Positions = positions ?? throw new ArgumentNullException(nameof(positions));
         Submeshes = submeshes ?? throw new ArgumentNullException(nameof(submeshes));
@@ -37,6 +38,7 @@ public sealed class MeshData
         MaterialIndices = materialIndices;
         Colors = colors;
         IsCollision = isCollision;
+        IsSkinned = isSkinned;
     }
 
     /// <summary>Interleaved xyz (length = vertexCount × 3).</summary>
@@ -66,6 +68,12 @@ public sealed class MeshData
     /// colliders and render geometry to renderers without relying on node-name heuristics.
     /// </summary>
     public bool IsCollision { get; }
+
+    /// <summary>
+    /// True when this mesh was read through a tag-9 skinned-mesh chunk (docs/02 §8.8), which is its own
+    /// renderer and carries no tag-8 chunk. False for tag-7 and tag-25 meshes.
+    /// </summary>
+    public bool IsSkinned { get; }
 
     public int VertexCount => Positions.Length / 3;
     public int IndexCount => Submeshes.Sum(s => s.Indices.Length);

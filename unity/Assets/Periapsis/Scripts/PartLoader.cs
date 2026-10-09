@@ -511,6 +511,15 @@ namespace Periapsis.UnityIntegration
                 else visualMeshes.Add(md);
             }
 
+            // Plan 101: an object's renderer is its tag-8 chunk (docs/02 §8.8.2). A tag-7 mesh on an object
+            // with no tag 8 is geometry the model does not render (alternate flag meshes, unrendered hulls),
+            // so it gets neither MeshRenderer nor MeshFilter (nothing looks such a mesh up). A tag-9 skinned
+            // mesh is its own renderer and is kept.
+            if (node.MaterialIndices == null)
+            {
+                visualMeshes.RemoveAll(m => !m.IsSkinned);
+            }
+
             if (node.Meshes.Count > 0)
             {
                 if (colliderMeshes.Count > 0)
