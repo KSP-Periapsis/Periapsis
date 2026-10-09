@@ -76,14 +76,6 @@ the camera, or a separate shadow-casting light, or culling layers), never the pl
 the near/far clip and the floating-origin scale so cascades are stable; settings toggle under plan 032c's
 graphics quality.
 
-### Same-stage tanks drain one after another, not evenly — [measured 2026-10-09, plan 085 review]
-
-Within an engine's feed set, tanks of equal `Stage` drain in list order (plan 084 orders only by stage). On `Kerbal X`
-the core drains one side's outer booster before the other's, so one side goes light first, and on that side the
-next pair starts draining while the opposite outer booster still holds fuel. That gives a lateral CoM shift, and it
-staggers burnout across a symmetric pair. The fix is to drain equal-stage tanks in proportion to their contents.
-That changes ordinary stacks too, so it needs its own plan with a torque check.
-
 ### Two quick stage presses can leave the primary as a dropped stage — [reported 2026-10-07, plan 077 review]
 
 A stage press queued before the session was ready, then a second press, gave two decouples in quick
@@ -637,6 +629,12 @@ each panel's tracked normal instead of body +Y.
 ---
 
 ## Resolved
+
+### Same-stage tanks drained one after another, not evenly — [fixed 2026-10-09, plan 086]
+
+Within a feed set, tanks of one stage now drain together, each in proportion to what it holds. Live on `Kerbal X`:
+the six stage-6 tanks read 0.3970 full each after 8 s and all emptied on the same step; stage 5 was untouched until
+then. Nose drift with SAS off over that burn was 0.07°.
 
 ### The HUD stage fuel bar summed every tank, not the current stage's — [fixed 2026-10-09, plan 085]
 

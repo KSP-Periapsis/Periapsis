@@ -456,7 +456,7 @@ public class FuelLineCrossFeed084Tests
     }
 
     [Fact]
-    public void Drain_keeps_list_order_within_a_stage_and_ignores_tanks_outside_the_set()
+    public void Drain_shares_within_a_stage_and_ignores_tanks_outside_the_set()
     {
         var inv = new ResourceInventory(1000, new[]
         {
@@ -467,8 +467,9 @@ public class FuelLineCrossFeed084Tests
 
         var (after, _) = inv.Drain("LiquidFuel", 50, new HashSet<int> { 0, 1 });
 
-        Assert.True(System.Math.Abs(after.Tanks[0].Amount - 50) < 1e-9);
-        Assert.True(System.Math.Abs(after.Tanks[1].Amount - 100) < 1e-9);
+        // Plan 086: equal-stage tanks drain together, not in list order.
+        Assert.True(System.Math.Abs(after.Tanks[0].Amount - 75) < 1e-9);
+        Assert.True(System.Math.Abs(after.Tanks[1].Amount - 75) < 1e-9);
         Assert.True(System.Math.Abs(after.Tanks[2].Amount - 100) < 1e-9);
     }
 

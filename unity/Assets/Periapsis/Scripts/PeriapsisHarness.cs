@@ -2657,6 +2657,76 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>"stage: n tanks, amount/max, fill min..max" per tank stage (highest first) for one resource.</summary>
+        private static string FillBalanceByStage(Sim.Resources.ResourceInventory inv, string resource)
+        {
+            var stages = new SortedDictionary<int, double[]>();
+            foreach (var t in inv.Tanks)
+            {
+                if (t.Definition.Name != resource || t.MaxAmount <= 0) continue;
+                var fill = t.Amount / t.MaxAmount;
+                if (!stages.TryGetValue(t.Stage, out var s))
+                {
+                    s = new double[] { 0, 0, 0, double.MaxValue, double.MinValue };
+                    stages[t.Stage] = s;
+                }
+                s[0] += 1;
+                s[1] += t.Amount;
+                s[2] += t.MaxAmount;
+                if (fill < s[3]) s[3] = fill;
+                if (fill > s[4]) s[4] = fill;
+            }
+            var sb = new StringBuilder();
+            foreach (var stage in stages.Keys.Reverse())
+            {
+                var s = stages[stage];
+                sb.AppendLine("  stage " + stage + ": " + s[0].ToString("F0") + " tanks, "
+                    + s[1].ToString("F1") + "/" + s[2].ToString("F1")
+                    + ", fill min " + s[3].ToString("F4") + " max " + s[4].ToString("F4")
+                    + ", spread " + (s[4] - s[3]).ToString("F4"));
+            }
+            return sb.Length == 0 ? "  (none)\n" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 086: burn at full throttle with stability assist off for <paramref name="seconds"/> of sim time
+        /// and report, per tank stage, the LiquidFuel tank count, summed amount/max and the min and max fill
+        /// fraction across that stage's tanks (equal stages drain together, so the spread stays near zero),
+        /// plus the attitude change in degrees and the final angular speed. Stability assist is restored.
+        /// </summary>
+        public static string DrainBalanceReport(double seconds, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+            var inv0 = session.PrimaryInventory;
+            if (inv0 == null) return "no inventory";
+            var sb = new StringBuilder();
+            sb.AppendLine("before:");
+            sb.Append(FillBalanceByStage(inv0, "LiquidFuel"));
+
+            var sasBefore = session.StabilityAssistEnabled;
+            var attitude0 = session.EffectiveAttitude;
+            SetStabilityAssist(false);
+            SetControls(1, 0);
+            StepSim(Mathf.Max(1, (int)System.Math.Round(seconds / dt)), dt);
+            SetControls(0, 0);
+
+            var inv1 = session.PrimaryInventory;
+            var attitude1 = session.EffectiveAttitude;
+            var spin = session.AngularVelocity.Magnitude;
+            session.StabilityAssistEnabled = sasBefore;
+            if (inv1 == null) return sb + "no inventory after the burn";
+
+            sb.AppendLine("after " + seconds.ToString("F1") + " s:");
+            sb.Append(FillBalanceByStage(inv1, "LiquidFuel"));
+            var cos = Sim.Math.Vec3.Dot(attitude0.Rotate(Sim.Math.Vec3.UnitZ), attitude1.Rotate(Sim.Math.Vec3.UnitZ));
+            var angle = System.Math.Acos(System.Math.Max(-1.0, System.Math.Min(1.0, cos))) * 180.0 / System.Math.PI;
+            sb.AppendLine("nose attitude change: " + angle.ToString("F2") + " deg, |angular velocity| at end: "
+                + spin.ToString("F4") + " rad/s, SAS restored to " + (sasBefore ? "on" : "off"));
+            return sb.ToString();
+        }
+
         private static double TotalOf(Sim.Resources.ResourceInventory inv, string resource)
         {
             double total = 0;

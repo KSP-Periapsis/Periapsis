@@ -184,9 +184,10 @@ public sealed class ResourceInventory
 
     /// <summary>
     /// Drain resource units restricted to a set of tank indices (plan 046 Phase B).
-    /// Among the allowed set, tanks with the higher <see cref="ResourceTank.Stage"/> drain first, then list
-    /// order (plan 084): a stage number is the stage at which the tank is dropped, so the tanks that go
-    /// soonest run dry before the ones that stay. Per-tank NoFlow is still honoured.
+    /// Among the allowed set, tanks with the higher <see cref="ResourceTank.Stage"/> drain first (plan 084): a
+    /// stage number is the stage at which the tank is dropped, so the tanks that go soonest run dry before
+    /// the ones that stay. Tanks of one stage drain together (plan 086), each losing a share proportional to
+    /// what it holds, so they run dry on the same step. Per-tank NoFlow is still honoured.
     /// </summary>
     public (ResourceInventory Inventory, double DrainedUnits) Drain(
         string resourceName,
@@ -212,21 +213,44 @@ public sealed class ResourceInventory
             return byStage != 0 ? byStage : a.CompareTo(b);
         });
 
-        foreach (var i in order)
+        var start = 0;
+        while (start < order.Count && remaining > 0)
         {
-            if (remaining <= 0)
-                break;
-            if (!string.Equals(list[i].Definition.Name, resourceName, StringComparison.Ordinal))
-                continue;
-            if (list[i].FlowMode == ResourceFlowMode.NoFlow)
-                continue;
-            if (list[i].Amount <= 0)
-                continue;
+            // [start, end) is one stage group (the order is sorted by stage, highest first).
+            var stage = list[order[start]].Stage;
+            var end = start;
+            double groupTotal = 0;
+            while (end < order.Count && list[order[end]].Stage == stage)
+            {
+                var t = list[order[end]];
+                if (string.Equals(t.Definition.Name, resourceName, StringComparison.Ordinal)
+                    && t.FlowMode != ResourceFlowMode.NoFlow
+                    && t.Amount > 0)
+                    groupTotal += t.Amount;
+                end++;
+            }
 
-            var (tank, drained) = list[i].TryDrain(remaining);
-            list[i] = tank;
-            totalDrained += drained;
-            remaining -= drained;
+            if (groupTotal > 0)
+            {
+                var take = System.Math.Min(remaining, groupTotal);
+                var emptyAll = take >= groupTotal;
+                for (var k = start; k < end; k++)
+                {
+                    var i = order[k];
+                    var t = list[i];
+                    if (!string.Equals(t.Definition.Name, resourceName, StringComparison.Ordinal)
+                        || t.FlowMode == ResourceFlowMode.NoFlow
+                        || t.Amount <= 0)
+                        continue;
+
+                    var share = emptyAll ? t.Amount : take * (t.Amount / groupTotal);
+                    var (tank, drained) = t.TryDrain(share);
+                    list[i] = emptyAll ? t.WithAmount(0) : tank;
+                    totalDrained += drained;
+                }
+                remaining -= take;
+            }
+            start = end;
         }
 
         if (totalDrained == 0)
