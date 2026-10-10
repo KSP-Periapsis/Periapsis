@@ -5,20 +5,31 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
+using Periapsis.Sim.Resources;
 using Periapsis.Sim.Thermal;
 
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>One part's temperature for the HUD, overlay and harness (plan 070 §G).</summary>
 /// <param name="ExposedFraction">Windward face area over total face area: how much of the part meets the flow.</param>
+/// <param name="AblatorUnits">Ablator left on the part, resource units (plan 118); 0 with none.</param>
+/// <param name="AblatorMaxUnits">Ablator the part holds when full, resource units; 0 for a part with no ablator.</param>
 public readonly record struct PartThermalReadout(
     string InstanceId,
     string Title,
     double Kelvin,
     double LimitKelvin,
     double ExposedFraction,
-    double ExposedArea)
+    double ExposedArea,
+    double AblatorUnits = 0,
+    double AblatorMaxUnits = 0)
 {
+    /// <summary>True when the part carries ablator (full or spent).</summary>
+    public bool HasAblator => AblatorMaxUnits > 0;
+
+    /// <summary>Ablator left as a fraction of full, 0 with none.</summary>
+    public double AblatorFraction => AblatorMaxUnits > 0 ? AblatorUnits / AblatorMaxUnits : 0;
+
     /// <summary>Temperature as a fraction of the limit.</summary>
     public double Ratio => LimitKelvin > 0 ? Kelvin / LimitKelvin : 0;
 }
@@ -144,6 +155,8 @@ public sealed partial class DemoFreePlaySession
         }
 
         var stored = entry.PartTemperatures;
+        var inventory = entry.Inventory as ResourceInventory;
+        var ablatorTankIndex = new int[parts.Count];
         var inputs = new PartThermalInput[parts.Count];
         var temps = new double[parts.Count];
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -156,9 +169,27 @@ public sealed partial class DemoFreePlaySession
             var heat = _burningEnginePartIds.Contains(p.PartInstanceId)
                 ? PartThermalModel.EngineHeat(keys.HeatProduction, _controls.Throttle)
                 : 0;
+            ablatorTankIndex[i] = -1;
+            double ablatorKg = 0;
+            AblatorSpec? ablatorSpec = null;
+            double ablatorMaxKg = 0;
+            if (_ablatorsByPartName is not null && inventory is not null
+                && _ablatorsByPartName.TryGetValue(p.PartName, out var ablator))
+            {
+                ablatorTankIndex[i] = AblatorTankIndex(inventory, p.PartInstanceId, ablator.ResourceName);
+                if (ablatorTankIndex[i] >= 0)
+                {
+                    var at = inventory.Tanks[ablatorTankIndex[i]];
+                    ablatorKg = AblatorKg(at, at.Amount);
+                    ablatorMaxKg = AblatorKg(at, at.MaxAmount);
+                    ablatorSpec = new AblatorSpec(ablator.LossExp, ablator.LossConst,
+                        ablator.PyrolysisLossFactor * 1000.0, ablator.ReentryConductivity, ablator.AblationTempThresh);
+                }
+            }
             inputs[i] = new PartThermalInput(p.PartInstanceId,
                 PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
-                keys.LimitKelvin, keys.Emissivity, exposed, total > 0 ? total : FallbackRadiatingArea, heat);
+                keys.LimitKelvin, keys.Emissivity, exposed, total > 0 ? total : FallbackRadiatingArea, heat,
+                ablatorKg, ablatorSpec, ablatorMaxKg);
             temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
         }
 
@@ -171,16 +202,59 @@ public sealed partial class DemoFreePlaySession
                     ThermalKeys(parts[i].PartName).Conductivity, ThermalKeys(parts[j].PartName).Conductivity)));
         }
 
-        var (next, overheated) = PartThermalModel.Step(inputs, temps, links, flow, deltaTime);
+        var stepResult = PartThermalModel.StepAblating(inputs, temps, links, flow, deltaTime);
+        var next = stepResult.Temperatures;
+        var overheated = stepResult.Overheated;
         var map = new Dictionary<string, double>(parts.Count, StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
             map[parts[i].PartInstanceId] = next[i];
         World.SetPartTemperatures(PrimaryVesselIndex, map);
+        DrainAblator(inventory, ablatorTankIndex, stepResult.AblatorLostKg);
         RefreshThermalReadouts(map, exposure);
         LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
         if (overheated.Count > 0)
             ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
+    }
+
+    /// <summary>Tank index of <paramref name="resourceName"/> owned by the part, or -1.</summary>
+    private static int AblatorTankIndex(ResourceInventory inventory, string partInstanceId, string resourceName)
+    {
+        for (var i = 0; i < inventory.Tanks.Count; i++)
+        {
+            var t = inventory.Tanks[i];
+            if (string.Equals(t.OwnerPartInstanceId, partInstanceId, StringComparison.Ordinal)
+                && string.Equals(t.Definition.Name, resourceName, StringComparison.Ordinal))
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Kilograms per unit of a tank's resource; an unknown (zero) density counts as 1 kg per unit (plan 118: the stock figure).</summary>
+    private static double AblatorKgPerUnit(ResourceTank tank) =>
+        tank.Definition.DensityKgPerUnit > 0 ? tank.Definition.DensityKgPerUnit : 1.0;
+
+    private static double AblatorKg(ResourceTank tank, double units) => units * AblatorKgPerUnit(tank);
+
+    /// <summary>
+    /// Plan 118 §5: take each part's ablator loss out of its own tank, so vessel mass, the resource panel and the
+    /// save follow. The mass the next physics step reads is the inventory's.
+    /// </summary>
+    private void DrainAblator(ResourceInventory? inventory, int[] tankIndex, double[] lostKg)
+    {
+        if (inventory is null)
+            return;
+        List<ResourceTank>? tanks = null;
+        for (var i = 0; i < tankIndex.Length; i++)
+        {
+            if (tankIndex[i] < 0 || lostKg[i] <= 0)
+                continue;
+            tanks ??= new List<ResourceTank>(inventory.Tanks);
+            var tank = tanks[tankIndex[i]];
+            tanks[tankIndex[i]] = tank.WithAmount(tank.Amount - lostKg[i] / AblatorKgPerUnit(tank));
+        }
+        if (tanks is not null)
+            World.ReplaceInventory(PrimaryVesselIndex, inventory.WithTanks(tanks));
     }
 
     /// <summary>Radiating area for a part with no drag cube, m^2. [H]</summary>
@@ -267,6 +341,7 @@ public sealed partial class DemoFreePlaySession
             return;
         }
         var previous = _thermalReadouts.ToDictionary(r => r.InstanceId, StringComparer.Ordinal);
+        var inventory = World.Vessels[PrimaryVesselIndex].Inventory as ResourceInventory;
         var list = new List<PartThermalReadout>(parts.Count);
         foreach (var p in parts)
         {
@@ -286,7 +361,19 @@ public sealed partial class DemoFreePlaySession
             var title = p.PartName;
             if (_partCatalogueByName is not null && _partCatalogueByName.TryGetValue(p.PartName, out var def))
                 title = PartNameResolver.ResolveDisplayName(def, Localization);
-            list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea));
+            double ablatorLeft = 0, ablatorMax = 0;
+            if (inventory is not null && _ablatorsByPartName is not null
+                && _ablatorsByPartName.TryGetValue(p.PartName, out var ablatorEntry))
+            {
+                var ti = AblatorTankIndex(inventory, p.PartInstanceId, ablatorEntry.ResourceName);
+                if (ti >= 0)
+                {
+                    ablatorLeft = inventory.Tanks[ti].Amount;
+                    ablatorMax = inventory.Tanks[ti].MaxAmount;
+                }
+            }
+            list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea,
+                ablatorLeft, ablatorMax));
         }
         list.Sort((a, b) => b.Ratio.CompareTo(a.Ratio));
         _thermalReadouts = list;

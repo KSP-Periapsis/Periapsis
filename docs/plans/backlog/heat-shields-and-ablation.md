@@ -1,6 +1,6 @@
 # heat-shields-and-ablation.md — Heat shields ablate; chutes have their own heat limit
 
-**Status:** STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+**Status:** STUB, ablation half taken by plan 118 (2026-10-10); the canopy heat limits remain. Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-heat-shields-and-ablation.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 

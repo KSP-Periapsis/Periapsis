@@ -955,7 +955,8 @@ namespace Periapsis.UnityIntegration
                           $"HUD: {HeatIndicator.Shown ?? "(hidden)"}");
             foreach (var r in session.ThermalReadouts)
                 sb.AppendLine($"  {r.Title,-32} {r.InstanceId,-28} {r.Kelvin,7:F1} / {r.LimitKelvin,5:F0} K ({r.Ratio:P1}) " +
-                              $"exposed {r.ExposedArea:F2} m2 ({r.ExposedFraction:P0})");
+                              $"exposed {r.ExposedArea:F2} m2 ({r.ExposedFraction:P0})" +
+                              (r.HasAblator ? $" ablator {r.AblatorUnits:F1}/{r.AblatorMaxUnits:F0} ({r.AblatorFraction:P0})" : ""));
             if (session.LastOverheat is { } o)
                 sb.AppendLine($"last overheat UT {o.Time:F2}: {o.Message}");
             return sb.ToString();
@@ -985,6 +986,8 @@ namespace Periapsis.UnityIntegration
 
             var peaks = new System.Collections.Generic.Dictionary<string, (string Title, double Kelvin, double Ratio, double Limit)>();
             var events = new StringBuilder();
+            // Plan 118: ablator per part: title, units at the first step, max, units left, time it ran dry (-1 = not yet).
+            var ablators = new System.Collections.Generic.Dictionary<string, (string Title, double Start, double Max, double Left, double EmptyAt)>();
             var lastOverheat = session.LastOverheat is { } o0 ? o0.Time : double.NaN;
             double peakG = 0, peakMs = 0, sumMs = 0, peakHottest = 0;
             var steps = 0;
@@ -1017,8 +1020,21 @@ namespace Periapsis.UnityIntegration
                 sumMs += session.LastThermalMilliseconds;
                 peakHottest = System.Math.Max(peakHottest, session.HottestThermalRatio);
                 foreach (var r in session.ThermalReadouts)
+                {
                     if (!peaks.TryGetValue(r.InstanceId, out var pk) || r.Kelvin > pk.Kelvin)
                         peaks[r.InstanceId] = (r.Title, r.Kelvin, r.Ratio, r.LimitKelvin);
+                    if (r.HasAblator)
+                    {
+                        var known = ablators.TryGetValue(r.InstanceId, out var ab);
+                        var emptyAt = known ? ab.EmptyAt : -1.0;
+                        if (emptyAt < 0 && r.AblatorUnits <= 1e-6 && known)
+                        {
+                            emptyAt = steps * dt * warp;
+                            events.AppendLine($"  t={emptyAt:F1} s alt {altitude / 1000:F1} km speed {speed:F0} m/s: {r.Title} ablator ran dry");
+                        }
+                        ablators[r.InstanceId] = (r.Title, known ? ab.Start : r.AblatorUnits, r.AblatorMaxUnits, r.AblatorUnits, emptyAt);
+                    }
+                }
                 if (steps % (int)System.Math.Max(1, traceEverySeconds / (dt * warp)) == 0)
                 {
                     var nose = session.EffectiveAttitude.Rotate(Sim.Math.Vec3.UnitZ);
@@ -1049,6 +1065,10 @@ namespace Periapsis.UnityIntegration
                           $"thermal step {sumMs / System.Math.Max(steps, 1):F3} ms mean / {peakMs:F3} peak; parts now {PrimaryPartCount(session)}");
             foreach (var kv in peaks.OrderByDescending(k => k.Value.Ratio))
                 sb.AppendLine($"  peak {kv.Value.Title,-32} {kv.Key,-28} {kv.Value.Kelvin,7:F1} / {kv.Value.Limit,5:F0} K ({kv.Value.Ratio:P1})");
+            foreach (var kv in ablators)
+                sb.AppendLine($"  ablator {kv.Value.Title,-32} {kv.Key,-28} {kv.Value.Left,7:F1} left of {kv.Value.Start:F1} " +
+                              $"(max {kv.Value.Max:F0}); used {(kv.Value.Start > 0 ? 1 - kv.Value.Left / kv.Value.Start : 0):P1}" +
+                              (kv.Value.EmptyAt >= 0 ? $"; ran dry at t={kv.Value.EmptyAt:F1} s" : ""));
             sb.Append(events.Length > 0 ? events.ToString() : "  no overheat\n");
             return sb.ToString();
         }

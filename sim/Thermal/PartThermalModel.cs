@@ -10,6 +10,9 @@ namespace Periapsis.Sim.Thermal;
 /// <param name="ExposedArea">m^2 of drag-cube face area facing the flow, after occlusion (windward cosine-weighted).</param>
 /// <param name="TotalArea">m^2 of drag-cube face area in all six directions: the radiating area.</param>
 /// <param name="HeatWatts">Internal heat added, W (engines: <see cref="PartThermalModel.EngineHeat"/>).</param>
+/// <param name="AblatorKg">Ablator the part carries now, kg (plan 118). 0 with no ablator.</param>
+/// <param name="Ablator">The part's ablation parameters, or null for a part that does not ablate.</param>
+/// <param name="AblatorMaxKg">Ablator the part holds when full, kg: the loss rate scales with it, not with what remains.</param>
 public readonly record struct PartThermalInput(
     string InstanceId,
     double HeatCapacity,
@@ -17,7 +20,35 @@ public readonly record struct PartThermalInput(
     double Emissivity,
     double ExposedArea,
     double TotalArea,
-    double HeatWatts);
+    double HeatWatts,
+    double AblatorKg = 0,
+    AblatorSpec? Ablator = null,
+    double AblatorMaxKg = 0);
+
+/// <summary>
+/// One shield's ablation parameters as <see cref="PartThermalModel"/> uses them (plan 118). Every use is [H]:
+/// the keys are read from <c>ModuleAblator</c>, what they mean is designed.
+/// </summary>
+/// <param name="LossExp">Arrhenius exponent, K (negative): <c>rate = LossConst exp(LossExp / T)</c>.</param>
+/// <param name="LossConst">Rate prefactor, 1/s.</param>
+/// <param name="PyrolysisJPerKg">Heat carried away per kg of ablator lost, J/kg.</param>
+/// <param name="ReentryConductivity">Factor on conduction to the neighbours while the shield ablates.</param>
+/// <param name="ThresholdKelvin">Nothing is lost at or below this temperature.</param>
+public readonly record struct AblatorSpec(
+    double LossExp,
+    double LossConst,
+    double PyrolysisJPerKg,
+    double ReentryConductivity,
+    double ThresholdKelvin);
+
+/// <summary>
+/// Result of <see cref="PartThermalModel.StepAblating"/>: <see cref="PartThermalModel.Step"/>'s output plus the
+/// ablator each part lost this step, kg (indexed like the parts).
+/// </summary>
+public readonly record struct ThermalStepResult(
+    double[] Temperatures,
+    IReadOnlyList<int> Overheated,
+    double[] AblatorLostKg);
 
 /// <summary>A conductive link between two parts (indices into the input list) and its conductance, W/K.</summary>
 public readonly record struct ThermalLink(int A, int B, double ConductanceWattsPerKelvin);
@@ -151,6 +182,22 @@ public static class PartThermalModel
         ThermalFlow flow,
         double deltaTime)
     {
+        var r = StepAblating(parts, temperatures, links, flow, deltaTime);
+        return (r.Temperatures, r.Overheated);
+    }
+
+    /// <summary>
+    /// <see cref="Step"/> with ablation (plan 118): parts carrying an <see cref="AblatorSpec"/> and ablator
+    /// lose it inside each substep, which cools them and (while they ablate) insulates their links. Parts
+    /// without one behave exactly as in <see cref="Step"/>.
+    /// </summary>
+    public static ThermalStepResult StepAblating(
+        IReadOnlyList<PartThermalInput> parts,
+        IReadOnlyList<double> temperatures,
+        IReadOnlyList<ThermalLink>? links,
+        ThermalFlow flow,
+        double deltaTime)
+    {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(temperatures);
         if (temperatures.Count != parts.Count)
@@ -159,8 +206,18 @@ public static class PartThermalModel
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
 
         var t = new double[parts.Count];
+        var ablator = new double[parts.Count];
+        var lost = new double[parts.Count];
+        var anyAblator = false;
         for (var i = 0; i < t.Length; i++)
+        {
             t[i] = temperatures[i];
+            if (parts[i].Ablator is not null)
+            {
+                ablator[i] = System.Math.Max(parts[i].AblatorKg, 0);
+                anyAblator = true;
+            }
+        }
 
         if (deltaTime > 0)
         {
@@ -169,9 +226,21 @@ public static class PartThermalModel
             for (var s = 0; s < substeps; s++)
             {
                 if (links is not null)
-                    Conduct(parts, t, links, h);
+                    Conduct(parts, t, links, h, anyAblator ? ablator : null);
                 for (var i = 0; i < t.Length; i++)
                     t[i] = ConvectAndRadiate(parts[i], t[i], flow, h);
+                if (anyAblator)
+                {
+                    for (var i = 0; i < t.Length; i++)
+                    {
+                        if (parts[i].Ablator is { } spec && ablator[i] > 0)
+                        {
+                            var dm = Ablate(spec, parts[i].HeatCapacity, ref t[i], ablator[i], parts[i].AblatorMaxKg, h);
+                            ablator[i] -= dm;
+                            lost[i] += dm;
+                        }
+                    }
+                }
             }
         }
 
@@ -179,11 +248,47 @@ public static class PartThermalModel
         for (var i = 0; i < t.Length; i++)
             if (t[i] > parts[i].LimitKelvin)
                 over.Add(i);
-        return (t, over);
+        return new ThermalStepResult(t, over, lost);
     }
 
+    /// <summary>
+    /// Fraction of its full ablator mass a shield loses per second at <paramref name="kelvin"/> (plan 118, [H]):
+    /// <c>LossConst exp(LossExp / T)</c> above the threshold, 0 at or below it.
+    /// </summary>
+    public static double AblationRatePerSecond(AblatorSpec spec, double kelvin) =>
+        kelvin > spec.ThresholdKelvin && kelvin > 0 ? spec.LossConst * System.Math.Exp(spec.LossExp / kelvin) : 0;
+
+    /// <summary>
+    /// One substep of ablation (plan 118, [H]): loses <c>min(m, rate m_max h)</c> kg, removes
+    /// <c>PyrolysisJPerKg x</c> that from the part's heat, and returns the kg lost. The loss is capped so the
+    /// cooling never takes the part below the threshold (it stops where it would stop ablating), which keeps
+    /// the heat removed equal to <c>PyrolysisJPerKg x kg lost</c> at any step size.
+    /// </summary>
+    private static double Ablate(AblatorSpec spec, double heatCapacity, ref double t, double ablatorKg, double maxKg, double h)
+    {
+        var rate = AblationRatePerSecond(spec, t);
+        if (rate <= 0 || spec.PyrolysisJPerKg <= 0)
+            return 0;
+        // Zeroth order in what remains: a constant mass rate at this temperature, so a hot shield runs dry.
+        var dm = System.Math.Min(ablatorKg, rate * System.Math.Max(maxKg, ablatorKg) * h);
+        var maxDm = (t - spec.ThresholdKelvin) * heatCapacity / spec.PyrolysisJPerKg;
+        dm = System.Math.Min(dm, System.Math.Max(maxDm, 0));
+        t -= spec.PyrolysisJPerKg * dm / heatCapacity;
+        return dm;
+    }
+
+    /// <summary>
+    /// Factor on a link's conductance from one end's ablator (plan 118, [H]): a shield insulates while it still
+    /// has ablator and is hot enough to ablate. The smaller factor of a link's two ends applies.
+    /// </summary>
+    private static double Insulation(PartThermalInput p, double ablatorKg, double kelvin) =>
+        p.Ablator is { } spec && ablatorKg > 0 && kelvin > spec.ThresholdKelvin
+            ? System.Math.Clamp(spec.ReentryConductivity, 0, 1)
+            : 1.0;
+
     /// <summary>Conduction only, one substep: exact two-lump implicit exchange per link, in place.</summary>
-    private static void Conduct(IReadOnlyList<PartThermalInput> parts, double[] t, IReadOnlyList<ThermalLink> links, double h)
+    private static void Conduct(IReadOnlyList<PartThermalInput> parts, double[] t, IReadOnlyList<ThermalLink> links, double h,
+        double[]? ablator)
     {
         foreach (var link in links)
         {
@@ -192,6 +297,9 @@ public static class PartThermalModel
             var ca = parts[link.A].HeatCapacity;
             var cb = parts[link.B].HeatCapacity;
             var g = link.ConductanceWattsPerKelvin * h;
+            if (ablator is not null)
+                g *= System.Math.Min(Insulation(parts[link.A], ablator[link.A], t[link.A]),
+                    Insulation(parts[link.B], ablator[link.B], t[link.B]));
             var q = g * (t[link.A] - t[link.B]) / (1 + g * (1 / ca + 1 / cb));
             t[link.A] -= q / ca;
             t[link.B] += q / cb;

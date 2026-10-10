@@ -412,6 +412,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Lifting-surface join by part name (built from PartCatalogue at create time).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? _liftingSurfacesByPartName;
 
+    /// <summary>Heat-shield ablator data per part name, from the part catalogue (plan 118).</summary>
+    private readonly IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? _ablatorsByPartName;
+
     /// <summary>Parachute module data per part name, from the part catalogue (plan 050).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? _parachuteDataByPartName;
 
@@ -632,7 +635,8 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null,
         string? rcsResolutionFailure = null,
-        HashSet<string>? launchClampPartNames = null)
+        HashSet<string>? launchClampPartNames = null,
+        IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null)
     {
         World = world;
         BodiesSource = bodiesSource;
@@ -656,6 +660,7 @@ public sealed partial class DemoFreePlaySession
         _dragCubesByPartName = dragCubesByPartName;
         _liftingSurfacesByPartName = liftingSurfacesByPartName;
         _parachuteDataByPartName = parachuteDataByPartName;
+        _ablatorsByPartName = ablatorsByPartName;
         _reactionWheelsByPartName = reactionWheelsByPartName;
         _rcsByPartName = rcsByPartName;
         _gimbalsByPartName = gimbalsByPartName;
@@ -2329,6 +2334,7 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.ActiveRadiatorEcEntry>? activeRadiatorsByPartName = null;
         HashSet<string>? decouplerPartNames = null;
         HashSet<string>? launchClampPartNames = null;
+        IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2338,6 +2344,7 @@ public sealed partial class DemoFreePlaySession
             parachuteDataByPartName = Data.Parts.ParachuteData
                 .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
             reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
+            ablatorsByPartName = Data.Parts.AblatorData.BuildByPartName(catalogue.Parts);
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
 
             // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
@@ -2569,7 +2576,8 @@ public sealed partial class DemoFreePlaySession
             resourceDensities: externalResourceDensities,
             parachuteDataByPartName: parachuteDataByPartName,
             rcsResolutionFailure: rcsResolutionFailure,
-            launchClampPartNames: launchClampPartNames);
+            launchClampPartNames: launchClampPartNames,
+            ablatorsByPartName: ablatorsByPartName);
 
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
