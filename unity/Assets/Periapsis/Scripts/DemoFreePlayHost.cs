@@ -1000,7 +1000,9 @@ namespace Periapsis.UnityIntegration
                 return;
             var primary = Session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
             var parts = primary.AssemblyParts;
-            var key = primary.Kind + "|" + (parts != null && parts.Count > 0 ? parts[0].PartInstanceId : primary.Vessel.Name);
+            // The switch count is in the key: two copies of one craft share part ids and a name (plan 122).
+            var key = primary.Kind + "|" + (parts != null && parts.Count > 0 ? parts[0].PartInstanceId : primary.Vessel.Name)
+                + "|" + Session.ControlSwitchCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (key == _lastPrimaryKey)
                 return;
             var first = _lastPrimaryKey == null;
@@ -1829,6 +1831,25 @@ namespace Periapsis.UnityIntegration
             sb.Append(v.X.ToString(fmt, inv)).Append(',');
             sb.Append(v.Y.ToString(fmt, inv)).Append(',');
             sb.Append(v.Z.ToString(fmt, inv)).Append(',');
+        }
+
+        /// <summary>
+        /// Plan 122 harness seam: add one more craft from <paramref name="absoluteCraftPath"/> in a circular orbit around
+        /// body <paramref name="bodyId"/>, leaving the primary and every other vessel as they are, so control can be
+        /// switched to it. Returns the new vessel's index, or -1 with a warning.
+        /// </summary>
+        public int AddVesselInOrbit(string absoluteCraftPath, int bodyId, double altitudeMetres, double meanAnomalyDegrees)
+        {
+            if (Session == null || _partCatalogue == null)
+            {
+                Debug.LogWarning("[Periapsis] AddVesselInOrbit: no session or part catalogue");
+                return -1;
+            }
+            var index = Session.TryAddOrbitalVessel(
+                absoluteCraftPath, _partCatalogue, _resourceDensities, bodyId, altitudeMetres, meanAnomalyDegrees);
+            if (index < 0)
+                Debug.LogWarning("[Periapsis] AddVesselInOrbit: could not add " + absoluteCraftPath + " around body " + bodyId);
+            return index;
         }
 
         /// <summary>

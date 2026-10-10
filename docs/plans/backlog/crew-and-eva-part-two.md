@@ -12,7 +12,7 @@ Lift the limits plan 071 shipped with: switch control to vessels outside the phy
 
 #### Crew and EVA: deferred limits — [design gaps, plan 071]
 
-- Control can only move to vessels inside the physics bubble (2.5 km); no tracking-view switching.
+- ~~Control can only move to vessels inside the physics bubble (2.5 km)~~ Done: plan 122 (any range, any body). No tracking-view switching yet.
 - No interiors, portraits, experience or traits; roles only colour the suit.
 - The person outside and flags are primitive stand-ins (never the install's models); a proper model is an art task.
 - No EVA chute, ladders or grabbing; a person cannot hold on to a moving vessel.

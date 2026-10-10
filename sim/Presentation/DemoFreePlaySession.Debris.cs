@@ -323,6 +323,11 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in shifted)
             _unpacked[kv.Key] = kv.Value;
+        _heldAttitudeBodyFixed.Remove(index);
+        var shiftedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => kv.Key > index ? kv.Key - 1 : kv.Key, kv => kv.Value);
+        _heldAttitudeBodyFixed.Clear();
+        foreach (var kv in shiftedHeld)
+            _heldAttitudeBodyFixed[kv.Key] = kv.Value;
         _debrisOcclusion.Clear();
 
         if (TargetVesselIndex is int target)

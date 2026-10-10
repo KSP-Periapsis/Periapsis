@@ -2658,6 +2658,7 @@ public sealed partial class DemoFreePlaySession
 
         _unpacked.Clear();
         _separating.Clear();
+        _heldAttitudeBodyFixed.Clear();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -3650,6 +3651,7 @@ public sealed partial class DemoFreePlaySession
             resourceDensities: resourceDensities, currentStage: maxIstg, meanAnomalyRadians: 0,
             vesselName: VesselNameFor(craft, absoluteCraftPath));
 
+        _heldAttitudeBodyFixed.Clear();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -3698,6 +3700,54 @@ public sealed partial class DemoFreePlaySession
         LastDockFailureReason = null;
         SetViewMode(FlightViewMode.Orbit);
         return true;
+    }
+
+    /// <summary>
+    /// Developer fixture (plan 122): add one more craft, from <paramref name="absoluteCraftPath"/>, in a circular orbit
+    /// <paramref name="altitudeMetres"/> above the surface of body <paramref name="bodyId"/>, at the given mean anomaly.
+    /// The primary and every other vessel are left alone, so control can be switched to it. Returns its index,
+    /// or -1 when the craft or body cannot be used.
+    /// </summary>
+    public int TryAddOrbitalVessel(
+        string absoluteCraftPath,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        int bodyId,
+        double altitudeMetres,
+        double meanAnomalyDegrees)
+    {
+        if (string.IsNullOrEmpty(absoluteCraftPath) || !File.Exists(absoluteCraftPath) || catalogue.Parts.Count == 0)
+            return -1;
+        BodyRecord? found = null;
+        foreach (var b in World.Bodies)
+        {
+            if (b.Id == bodyId)
+                found = b;
+        }
+        if (found is not { } body || body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
+            return -1;
+
+        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
+        var partNames = assembly.Parts.Select(p => p.PartName).ToList();
+        var maxIstg = 0;
+        foreach (var part in assembly.Parts)
+        {
+            if (part.Stage is int stage && stage > maxIstg)
+                maxIstg = stage;
+        }
+
+        var spawned = CraftSpawn.ToCircularOrbit(
+            craft, catalogue, body, altitudeMetres, UniversalTime,
+            allowMissingParts: true, useAssemblyCom: true,
+            resourceDensities: resourceDensities, currentStage: maxIstg,
+            meanAnomalyRadians: meanAnomalyDegrees * System.Math.PI / 180.0,
+            vesselName: VesselNameFor(craft, absoluteCraftPath));
+        var rel = spawned.Vessel.RelativeState(body.Mu);
+        var attitude = FlightControls.LookRotation(rel.Velocity, rel.Position);
+        World.AddVessel(spawned.Vessel, spawned.Inventory, partNames, sit: null,
+            assemblyParts: assembly.Parts, attitude: attitude);
+        return World.Vessels.Count - 1;
     }
 
     /// <summary>
@@ -3764,6 +3814,7 @@ public sealed partial class DemoFreePlaySession
             meanAnomalyRadians: meanAnomalyOffset,
             vesselName: VesselNameFor(craft, absoluteCraftPath));
 
+        _heldAttitudeBodyFixed.Clear();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -4743,6 +4794,13 @@ public sealed partial class DemoFreePlaySession
             if (entry.LandedBodyFixed is not null)
             {
                 // Held on the surface by World's rails step; integrating it would drop it (plan 064).
+                _unpacked.Remove(i);
+                continue;
+            }
+            if (entry.Vessel.DominantBodyId != body.Id)
+            {
+                // Plan 122: another body's vessel is nowhere near the primary, and its state is not in this
+                // body's frame: it stays on rails.
                 _unpacked.Remove(i);
                 continue;
             }

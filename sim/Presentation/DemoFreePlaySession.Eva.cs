@@ -31,11 +31,16 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Largest speed relative to the vessel at which boarding is allowed, m/s. [H]</summary>
     public const double BoardingMaxRelativeSpeedMetresPerSecond = 2.5;
 
-    /// <summary>Farthest a vessel may be to take control of it (inside the physics bubble), m. [H]</summary>
-    public const double SwitchRangeMetres = VesselActivationRanges.OrbitUnpackMetres;
-
     /// <summary>Mass of a flag, kg. [H]</summary>
     public const double FlagMassKg = 10.0;
+
+    /// <summary>
+    /// Plan 122: the attitude of each vessel held on the ground by a control switch, in the body-fixed frame. A held
+    /// vessel's world record keeps an inertial attitude, which the turning body leaves behind; control returns to it
+    /// with this turned back to the body's angle at that time, so it comes back as it stood (a held craft left for a
+    /// minute otherwise returns tilted by the body's rotation, about 0.017 degrees a second at the home body).
+    /// </summary>
+    private readonly Dictionary<int, Quat> _heldAttitudeBodyFixed = new();
 
     private (EvaInput Input, int Steps)? _evaInputOverride;
     private bool _evaOnGround;
@@ -55,12 +60,19 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Harness seam: hold an EVA input for <paramref name="steps"/> steps, overriding the controls.</summary>
     public void SetEvaInputOverride(EvaInput input, int steps) => _evaInputOverride = steps > 0 ? (input, steps) : null;
 
+    /// <summary>
+    /// How many times control has moved to another vessel (plan 122). A host that watches for a change of
+    /// controlled vessel cannot tell two copies of the same craft apart by name or part ids; this tells it.
+    /// </summary>
+    public int ControlSwitchCount { get; private set; }
+
     // ── Control switching ────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Take control of vessel <paramref name="index"/> (plan 071b §13). Only vessels inside the physics
-    /// bubble (<see cref="SwitchRangeMetres"/>) and not flags. The vessel left behind keeps flying in the
-    /// bubble, or is held where it stands if it was on the ground. Returns null, or why not.
+    /// Take control of vessel <paramref name="index"/> (plan 071b §13, plan 122): any vessel, wherever it is, on
+    /// any body; not a flag or a released clamp. The vessel left behind is held where it stands if it was on the
+    /// ground, keeps flying in the bubble if it is within <see cref="VesselActivationRanges.OrbitPackMetres"/> of the
+    /// new primary on the same body, and otherwise goes to rails on its orbit. Returns null, or why not.
     /// </summary>
     public string? SwitchControlTo(int index)
     {
@@ -72,14 +84,16 @@ public sealed partial class DemoFreePlaySession
             return "a released clamp cannot be controlled";
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
-        var target = PositionOf(index, body);
-        if (target is not { } t || (t.Position - phys.Position).Magnitude > SwitchRangeMetres)
-            return "too far: only vessels inside the physics bubble";
+        // Plan 122: the outgoing vessel stays in the bubble only when the new primary is on the same body and close
+        // (PositionOf is null across bodies); anywhere else it goes to rails.
+        var outgoingStaysInBubble = PositionOf(index, body) is { } t
+            && (t.Position - phys.Position).Magnitude <= VesselActivationRanges.OrbitPackMetres;
 
         // The outgoing primary: its current state into the world, and held if it was standing.
         CommitFlightToWorld();
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
         World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
+        var outgoingAttitude = EffectiveAttitude;
         var outgoingLanded = IsLanded || _evaOnGround;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
@@ -90,10 +104,23 @@ public sealed partial class DemoFreePlaySession
         _separating.Clear();
         var outgoing = remap(PrimaryVesselIndex);
         _unpacked.Remove(PrimaryVesselIndex);
+        // Plan 122: a held vessel control returns to stands as it did when it was left, in the body's frame.
+        if (incomingHeld && _heldAttitudeBodyFixed.Remove(PrimaryVesselIndex, out var standing))
+        {
+            var incomingBody = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
+            var angle = incomingBody.RotationAngleAt(UniversalTime);
+            World.SetAttitude(PrimaryVesselIndex, (Quat.FromAxisAngle(Vec3.UnitZ, angle) * standing).Normalized);
+        }
         if (outgoingLanded)
+        {
             World.SetLandedBodyFixed(outgoing, outgoingBodyFixed);
-        else
+            _heldAttitudeBodyFixed[outgoing] =
+                (Quat.FromAxisAngle(Vec3.UnitZ, -body.RotationAngleAt(phys.UniversalTime)) * outgoingAttitude).Normalized;
+        }
+        else if (outgoingStaysInBubble)
             _unpacked[outgoing] = phys;
+        else
+            World.SetOnRails(outgoing, true); // its record is already the rails form (CommitFlightToWorld above)
 
         // The incoming primary: its state from the bubble when it was there, else from its record.
         if (incomingHeld)
@@ -107,8 +134,10 @@ public sealed partial class DemoFreePlaySession
             _flight = FlightSession.FromPhysics(p, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
                 .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
         }
-        else if (_flight is { Mode: FlightMode.Rails } && TryPositionPhysics(PrimaryVesselIndex, body) is { } fromRails)
+        else if (_flight is { Mode: FlightMode.Rails }
+            && TryPositionPhysics(PrimaryVesselIndex, FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId)) is { } fromRails)
         {
+            // Plan 122: the incoming vessel's own body, not the old primary's: gravity, atmosphere and terrain follow it.
             _flight = FlightSession.FromPhysics(fromRails, null, World.Vessels[PrimaryVesselIndex].Vessel.Name)
                 .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
         }
@@ -117,6 +146,7 @@ public sealed partial class DemoFreePlaySession
         _evaOnGround = incomingHeld && PrimaryKind == VesselKind.Eva;
         // Plan 078, decision 1: released clamps are left behind when the player changes vessel.
         RemoveAllClampFixtures();
+        ControlSwitchCount++;
         return null;
     }
 
@@ -127,6 +157,10 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in moved)
             _unpacked[kv.Key] = kv.Value;
+        var movedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
+        _heldAttitudeBodyFixed.Clear();
+        foreach (var kv in movedHeld)
+            _heldAttitudeBodyFixed[kv.Key] = kv.Value;
         if (TargetVesselIndex is int target)
             TargetVesselIndex = remap(target);
         if (_pendingAutoCaptureIndex is int capture)
@@ -163,6 +197,7 @@ public sealed partial class DemoFreePlaySession
             return;
         World.RemoveVessel(index);
         _unpacked.Remove(index);
+        _heldAttitudeBodyFixed.Remove(index);
         RemapVesselIndices(i => i > index ? i - 1 : i);
         if (TargetVesselIndex == index)
             TargetVesselIndex = null;

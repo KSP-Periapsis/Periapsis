@@ -28,7 +28,7 @@ public class GimbalEndToEndTests
 {
     // A pod with no reaction wheels, and an engine that gimbals 5 degrees — the stock cone on the
     // engines that carry the narrowest one. Masses are in stock tonnes (converted to kg on load).
-    private const string GimballedPartsText = """
+    internal const string GimballedPartsText = """
         PART
         {
             name = test.pod
@@ -76,7 +76,7 @@ public class GimbalEndToEndTests
 
     // Engine below the pod, so the lever arm runs along body -Z — the ordinary aft mounting the
     // deflection sign convention is written for.
-    private const string GimballedCraftText = """
+    internal const string GimballedCraftText = """
         ship = Gimbal Test
         version = periapsis-test
         type = VAB

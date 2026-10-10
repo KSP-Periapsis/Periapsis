@@ -793,7 +793,25 @@ namespace Periapsis.UnityIntegration
             return session == null ? "no session" : session.PlantFlag(name) ?? "ok";
         }
 
-        /// <summary>Plan 071: take control of vessel <paramref name="vesselIndex"/> (inside the physics bubble). "ok" or why not.</summary>
+        /// <summary>
+        /// Plan 122: add a second vessel from the install craft named <paramref name="stockCraftName"/> (a bare name such as
+        /// "Kerbal X", or a path) in a circular orbit <paramref name="altitudeMetres"/> above body <paramref name="bodyId"/>
+        /// at <paramref name="meanAnomalyDegrees"/>. The primary is not replaced, so SwitchTo(index) can take control of it.
+        /// Returns "ok, vessel index N" or why not.
+        /// </summary>
+        public static string SpawnVesselInOrbit(string stockCraftName, int bodyId, double altitudeMetres, double meanAnomalyDegrees)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var path = ResolveCraftPath(stockCraftName);
+            if (string.IsNullOrEmpty(path))
+                return "craft not found: " + stockCraftName;
+            var index = host.AddVesselInOrbit(path, bodyId, altitudeMetres, meanAnomalyDegrees);
+            return index < 0 ? "failed (see the console)" : "ok, vessel index " + index;
+        }
+
+        /// <summary>Plan 071: take control of vessel <paramref name="vesselIndex"/> (any vessel, any body; plan 122). "ok" or why not.</summary>
         public static string SwitchTo(int vesselIndex)
         {
             var session = CurrentSession();
