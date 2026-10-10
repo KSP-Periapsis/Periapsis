@@ -21,6 +21,10 @@ for a light plane, and above ~10 km it pitched up past the hold to 75° and stal
 air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
 "Lifting-surface lift scale" below, plan 049), not the engines.
 
+*Plan 112 (2026-10-10):* control surfaces had no lift and never deflected. With both fixed, the `Aeris 4A` rotates at
+~60 m/s, lifts off at ~143 m/s (before: no rotation, ~343 m/s) and holds a 15° climb to 8.4 km (fuel ran out there).
+What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface lift scale" below).
+
 ### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The

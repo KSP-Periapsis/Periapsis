@@ -609,7 +609,8 @@ public sealed class FlightSession
         bool isGroundedAndWheeled = false,
         IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null,
         Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
-        Quat? controlFrame = null)
+        Quat? controlFrame = null,
+        Periapsis.Sim.Aero.ControlSurfaceState? controlSurfaces = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodies);
@@ -704,12 +705,38 @@ public sealed class FlightSession
         double[]? lastRcsTranslationFiringThrusters = null;
         double[]? lastRcsTorqueFiringThrusters = null;
 
+        // Control surfaces (plan 112 M2): the parts that deflect, found once per call. The surface state is the caller's;
+        // it forgets surfaces that are gone (staged away) and, with none left, everything.
+        IReadOnlyList<ControlSurface>? surfaceList = null;
+        if (attitudeDynamicsActive && controlSurfaces is not null)
+        {
+            var found = ControlSurfaces.Find(
+                bodyFrameParts!, liftingSurfacesByPartName, dragOcclusion?.DisabledLiftingSurfaces);
+            surfaceList = found.Count > 0 ? found : null;
+            controlSurfaces.Retain(surfaceList ?? System.Array.Empty<ControlSurface>());
+            if (surfaceList is null)
+                controlSurfaces.Reset();
+        }
+
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
             var body = FindBody(bodies, phys.DominantBodyId);
             if (attitudeDynamicsActive)
             {
+                // What the surfaces can do in this sub-step's air, measured from the lift the physics applies. Zero
+                // without air or airspeed, and then the surfaces relax to neutral (ControlSurfaces.Advance).
+                ControlSurfaceAuthority? surfaceAuthority = null;
+                if (surfaceList is not null && atmosphere is { } surfaceAtmosphere
+                    && PhysicsIntegrator.TryAirflowBody(
+                        phys.Position, phys.Velocity, currentAttitude.Orientation, surfaceAtmosphere,
+                        body.RotationPeriod, out var airflowBody, out var airflowMach, out var airflowDensity))
+                {
+                    surfaceAuthority = ControlSurfaces.Measure(
+                        surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!);
+                }
+                var surfaceCommand = Vec3.Zero;
+
                 var controlTorque = Vec3.Zero;
                 var gimbalPitch = 0.0;
                 var gimbalYaw = 0.0;
@@ -719,7 +746,8 @@ public sealed class FlightSession
                 var rcsTranslationAccel = Vec3.Zero;
                 if (controls is { } c)
                 {
-                    var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 };
+                    var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 }
+                        || surfaceList is not null;
                     var translation = ControlFrames.TranslationForceInFrame(
                         k, c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
                     lastRcsTranslationFiringThrusters = translation.FiringThrusters;
@@ -740,8 +768,10 @@ public sealed class FlightSession
                             gimbalMounts,
                             throttle,
                             holdAttitude,
-                            isGroundedAndWheeled);
+                            isGroundedAndWheeled,
+                            surfaceAuthority?.Authority ?? default);
 
+                        surfaceCommand = result.SurfaceCommand;
                         controlTorque = result.Torque;
                         gimbalPitch = result.GimbalPitchRadians;
                         gimbalYaw = result.GimbalYawRadians;
@@ -787,12 +817,25 @@ public sealed class FlightSession
                     }
                 }
 
+                // Surfaces move toward the command at their actuator speed, then the aero below samples them at
+                // that deflection: the torque they make comes out of the lift, never added here (plan 112 M2).
+                var stepOcclusion = dragOcclusion;
+                if (surfaceList is not null && controlSurfaces is not null)
+                {
+                    ControlSurfaces.Advance(controlSurfaces, surfaceList, surfaceAuthority, surfaceCommand, dt);
+                    stepOcclusion = dragOcclusion is not null
+                        ? dragOcclusion with { ControlSurfaceDeflections = controlSurfaces.DeflectionsRadians }
+                        : new Aero.VesselDragOcclusion(
+                            new Dictionary<string, double[]>(), new Dictionary<string, string>(),
+                            ControlSurfaceDeflections: controlSurfaces.DeflectionsRadians);
+                }
+
                 Aero.VesselAeroResult aeroBreakdown;
                 (phys, inv, lastAExtra, currentAttitude, lastThrustAccelWorldFrame, lastAeroAccelWorldFrame, aeroBreakdown) = PoweredPhysics.StepWithAttitude(
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
                     vesselPhysics!, momentOfInertia!.Value, controlTorque, thruster, firing, atmosphere,
                     flowMode, throttle, thrustDirectionOverride, body.RotationPeriod, liftingSurfacesByPartName,
-                    dragOcclusion: dragOcclusion,
+                    dragOcclusion: stepOcclusion,
                     gimbalPitchRadians: gimbalPitch, gimbalYawRadians: gimbalYaw,
                     extraWorldAcceleration: rcsTranslationAccel,
                     thrusterGroups: thrusterGroups,

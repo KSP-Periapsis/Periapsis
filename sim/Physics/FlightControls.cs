@@ -197,7 +197,20 @@ public readonly record struct FlightControls(
         /// Per-thruster duty cycle for RCS thrusters that fired for torque (plan 029).
         /// Same length as the input RCS thruster list. Null when no RCS thrusters provided.
         /// </summary>
-        double[]? RcsFiringThrusters = null);
+        double[]? RcsFiringThrusters = null,
+        /// <summary>
+        /// The command the control law gave the aerodynamic control surfaces (plan 112 M2): pitch (X), yaw (Y), roll (Z),
+        /// each in [-1, 1], in the same frame the law runs in (the control frame; <c>ControlFrames</c> does not rotate it).
+        /// Zero when no surface authority was supplied.
+        /// </summary>
+        Vec3 SurfaceCommand = default,
+        /// <summary>
+        /// The part of the demanded torque the surfaces are expected to supply (plan 112 M2), N·m, same frame as
+        /// <see cref="Torque"/>. <b>Not</b> part of <see cref="Torque"/>: the surfaces' torque comes out of the lift the
+        /// aero sampler computes at the deflection this command produces, so adding it here would count it twice.
+        /// It is credited against the demand so the wheels and RCS are not asked for the same torque.
+        /// </summary>
+        Vec3 SurfaceTorque = default);
 
     /// <summary>
     /// Default time constant for the rate controller: the time it would take to null a body-rate
@@ -365,7 +378,8 @@ public readonly record struct FlightControls(
         IReadOnlyList<GimbalMount>? gimbalMounts = null,
         double throttle = 1.0,
         Quat? holdAttitude = null,
-        bool isGroundedAndWheeled = false)
+        bool isGroundedAndWheeled = false,
+        Vec3 surfaceAuthority = default)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
@@ -380,6 +394,10 @@ public readonly record struct FlightControls(
         var commandedRate = isGroundedAndWheeled
             ? new Vec3(0, 0, controls.RollRate)
             : new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+
+        // What the player is commanding by hand, before the hold loop below adds its own rates: the surfaces answer the
+        // stick directly (plan 112 M2), not the hold's rate.
+        var playerRate = commandedRate;
 
         // PER-AXIS CAPACITY (docs/plans/026 Block 1). Computed once, here, ahead of both the
         // attitude-hold block and the blend/saturation code below, so the two cannot disagree about
@@ -638,6 +656,31 @@ public readonly record struct FlightControls(
         // input and wheels are reserved for SAS damping. When RCS is off or has no thrusters,
         // wheels take the remainder as before.
         var afterGimbal = demand - gimbal;
+
+        // AERODYNAMIC CONTROL SURFACES, after the gimbal and before RCS and wheels (plan 112 M2).
+        //
+        // `surfaceAuthority` is what the surfaces can do right now: per control axis, the torque of full deflection
+        // (N.m, >= 0), measured by ControlSurfaces from the lift the physics will apply. On an axis the player is
+        // commanding, the command is the stick itself (full stick = full deflection, the rate error plays no part), as an
+        // aircraft's stick works. On an axis the player is not commanding the command is the shortfall the gimbal did not
+        // cover, divided by the authority, so with assist off (demand zeroed above) it is zero and with assist on the
+        // surfaces take the load the engine could not.
+        //
+        // The torque a surface makes is NOT added to the result: it comes out of the deflected lift in the aero sampler.
+        // What is done here is crediting it against the demand, in the demand's own direction and no more than the demand,
+        // so the wheels and RCS behind it are not asked to supply the same torque (plan 024's no-double-counting rule).
+        var surfaceCommand = Vec3.Zero;
+        var surfaceCredit = Vec3.Zero;
+        if (surfaceAuthority.SqrMagnitude > 0)
+        {
+            var (ux, cx) = SurfaceAxis(surfaceAuthority.X, playerRate.X, afterGimbal.X);
+            var (uy, cy) = SurfaceAxis(surfaceAuthority.Y, playerRate.Y, afterGimbal.Y);
+            var (uz, cz) = SurfaceAxis(surfaceAuthority.Z, playerRate.Z, afterGimbal.Z);
+            surfaceCommand = new Vec3(ux, uy, uz);
+            surfaceCredit = new Vec3(cx, cy, cz);
+            afterGimbal -= surfaceCredit;
+        }
+
         Vec3 rw;
         Vec3 rcs;
 
@@ -730,7 +773,35 @@ public readonly record struct FlightControls(
             gimbal,
             rcs,
             residualForce,
-            rcsFiringThrusters);
+            rcsFiringThrusters,
+            surfaceCommand,
+            surfaceCredit);
+    }
+
+    /// <summary>
+    /// One control axis of the surface blend: the command in [-1, 1] and the torque credited against the demand.
+    /// </summary>
+    /// <param name="authority">Full-deflection torque on this axis, N.m.</param>
+    /// <param name="playerRate">The player's commanded rate on this axis, rad/s (zero when not commanding).</param>
+    /// <param name="remaining">Demand left after the gimbal, N.m (zero when assist is off and the axis uncommanded).</param>
+    private static (double Command, double Credit) SurfaceAxis(double authority, double playerRate, double remaining)
+    {
+        if (authority <= 1e-9)
+            return (0.0, 0.0);
+
+        // Full stick is the civility ceiling's rate (45 deg/s, the host's attitudeRateDegrees).
+        var stick = playerRate / AttitudeHoldCivilityCeilingRadPerSec;
+        var command = System.Math.Abs(stick) > 1e-9
+            ? System.Math.Clamp(stick, -1.0, 1.0)
+            : System.Math.Clamp(remaining / authority, -1.0, 1.0);
+
+        var supplied = command * authority;
+        var credit = 0.0;
+        if (remaining > 0)
+            credit = System.Math.Clamp(supplied, 0.0, remaining);
+        else if (remaining < 0)
+            credit = System.Math.Clamp(supplied, remaining, 0.0);
+        return (command, credit);
     }
 
     /// <summary>Clamp <paramref name="value"/> into [−<paramref name="limit"/>, +<paramref name="limit"/>].</summary>

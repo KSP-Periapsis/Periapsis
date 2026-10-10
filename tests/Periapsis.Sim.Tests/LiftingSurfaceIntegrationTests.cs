@@ -438,4 +438,41 @@ public class LiftingSurfaceIntegrationTests
         Assert.True(System.Math.Abs(resultAlongNormal.NetForce.Y) > System.Math.Abs(resultInPlane.NetForce.Y),
             "normal-aligned flow should produce more lift than in-plane flow");
     }
+
+    /// <summary>
+    /// Plan 112 M1: a control-surface entry (same area, curve set and axis rules as a wing) sampled at 5 degrees
+    /// of attack gives the same lift as a wing of that area, perpendicular to the flow and opposing the flow's
+    /// component along the normal.
+    /// </summary>
+    [Fact]
+    public void Control_surface_entry_lifts_like_a_wing_of_the_same_area()
+    {
+        var physics = DragCubeSamplerTests.Fixture();
+        const double area = 1.5;
+        var entries = new Dictionary<string, LiftingSurfaceEntry>
+        {
+            ["wing"] = new LiftingSurfaceEntry("wing", area, "Default"),
+            ["elevon"] = new LiftingSurfaceEntry("elevon", area, "Default",
+                ControlRangeDegrees: 15, ControlAreaFraction: 1, ActuatorSpeedDegreesPerSecond: 30, ControlTransformName: "elevon"),
+        };
+        var velocity = 150.0 * new Vec3(0, -System.Math.Sin(5 * Deg), -System.Math.Cos(5 * Deg));
+        var emptyDrag = new Dictionary<string, PartDragCubes>();
+
+        Vec3 Lift(string name)
+        {
+            var parts = new List<CraftAssemblyPart> { new CraftAssemblyPart(name + "_1", name, new Pose(new Vec3(0, 0, 2), Quat.Identity), null) };
+            var r = VesselAeroSampler.Sample(Quat.Identity, velocity, 0.4, 1.0, parts, emptyDrag, physics, liftingSurfacesByPartName: entries);
+            return PerpendicularToFlow(r.LiftForce, velocity);
+        }
+
+        var wing = Lift("wing");
+        var elevon = Lift("elevon");
+        Assert.True(wing.Magnitude > 1.0, $"expected lift, got {wing.Magnitude}");
+        Assert.Equal(wing.X, elevon.X, 9);
+        Assert.Equal(wing.Y, elevon.Y, 9);
+        Assert.Equal(wing.Z, elevon.Z, 9);
+        // Flow has a -Y component along the normal (-UnitY): lift pushes +Y, perpendicular to the flow.
+        Assert.True(elevon.Y > 0);
+        Assert.Equal(0, Vec3.Dot(elevon, velocity.Normalized), 6);
+    }
 }

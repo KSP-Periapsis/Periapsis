@@ -365,6 +365,22 @@ public sealed partial class DemoFreePlaySession
     private Aero.VesselDragOcclusion? _dragOcclusion;
 
     /// <summary>
+    /// Deflection of every control surface on the flown vessel (plan 112 M2). The one mutable carrier: surfaces move toward
+    /// the control law's command at their actuator speed, so the state must outlive a step.
+    /// </summary>
+    private readonly Aero.ControlSurfaceState _controlSurfaces = new();
+
+    /// <summary>
+    /// Control-surface deflections, radians, keyed by part instance id (plan 112 M2), in the lifting-surface sampler's
+    /// angle-of-attack sense. Empty when the vessel has no control surface or no attitude dynamics have run.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> ControlSurfaceDeflectionsRadians => _controlSurfaces.DeflectionsRadians;
+
+    /// <summary>The surfaces' last command (control frame pitch, yaw, roll in [-1, 1]) and their full-deflection authority.</summary>
+    public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
+        (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);
+
+    /// <summary>
     /// Plan 048 Decision 2 load report: how many part entries fell back to their first drag-cube
     /// label, of how many. Null when none did or no drag cubes are loaded. The host logs it.
     /// </summary>
@@ -4575,7 +4591,8 @@ public sealed partial class DemoFreePlaySession
                 holdAttitude: _holdAttitude,
                 isGroundedAndWheeled: _isRover,
                 thrusterGroups: thrusterGroups,
-                controlFrame: ControlFrame);
+                controlFrame: ControlFrame,
+                controlSurfaces: _controlSurfaces);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
             if (IsClampHeld)
                 inventory = inventoryBefore;

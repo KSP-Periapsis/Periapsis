@@ -351,34 +351,15 @@ public static class VesselAeroSampler
                 && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
                 && physics.LiftingSurfaceCurves.TryGetValue(surfData.CurveSetName, out var curveSet))
             {
-                var partToVessel = orientation * part.LocalPose.Rotation;
-                var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
+                double deflection = 0;
+                dragOcclusion?.ControlSurfaceDeflections?.TryGetValue(part.PartInstanceId, out deflection);
 
-                // Surface normal: the module's axis (transformDir/transformSign, default +Z) through
-                // the body basis, then through partToVessel.
-                var axisLocal = surfData.NormalAxis switch
-                {
-                    'X' => Vec3.UnitX,
-                    'Y' => Vec3.UnitY,
-                    _ => Vec3.UnitZ,
-                } * surfData.NormalSign;
-                var surfaceNormalVessel = partToVessel.Rotate(bodyBasis.Rotate(axisLocal));
-
-                // sin(α) = v̂ · n̂. Negate so lift opposes the normal component of the flow.
-                var vHat = velocityRelativeToAtmosphere.Normalized;
-                var sinAlpha = Vec3.Dot(vHat, surfaceNormalVessel);
-                var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
-
-                var liftSample = LiftingSurfaceSampler.Sample(
-                    curveSet,
-                    angleOfAttack, speed, mach, density, surfData.Area, physics);
-
-                var liftForceVessel = LiftingSurfaceSampler.Force(
-                    liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
+                var (liftForceVessel, partLiftTorque) = SampleLiftingSurface(
+                    part, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density,
+                    physics, deflection);
 
                 liftForce += liftForceVessel;
                 netForce += liftForceVessel;
-                var partLiftTorque = Vec3.Cross(part.LocalPose.Position, liftForceVessel);
                 liftTorque += partLiftTorque;
                 netTorque += partLiftTorque;
             }
@@ -390,6 +371,74 @@ public static class VesselAeroSampler
         }
 
         return new VesselAeroResult(netForce, netTorque, dragForce, dragTorque, liftForce, liftTorque);
+    }
+
+
+    /// <summary>
+    /// One lifting or control surface's aerodynamic force and torque about the centre of mass, in the same frame as
+    /// <paramref name="velocityRelativeToAtmosphere"/> and the part's pose (the vessel frame; see
+    /// <see cref="Sample"/>). Extracted from <see cref="Sample"/> so the control-surface authority measurement
+    /// (<see cref="ControlSurfaces"/>) samples exactly the surface the physics applies.
+    /// </summary>
+    /// <param name="deflectionRadians">
+    /// Control-surface deflection (plan 112 M2 <c>[H]</c>), in the angle-of-attack sense of <see cref="LiftingSurfaceSampler"/>:
+    /// positive raises the angle of attack of the deflected fraction. The entry's <c>ControlAreaFraction</c> of the
+    /// area flies at <c>angle of attack + deflection</c>, the rest at the plain angle. Rotating the normal about
+    /// <c>n × v̂</c> by the deflection changes <c>asin(v̂·n)</c> by exactly that angle, so the angle is added
+    /// directly and no hinge geometry is needed. Ignored for a surface with no control range (a wing).
+    /// </param>
+    /// <returns>Force (N) and torque (N·m) in the vessel frame; the lever arm is the part's CoM-relative position.</returns>
+    public static (Vec3 Force, Vec3 Torque) SampleLiftingSurface(
+        CraftAssemblyPart part,
+        LiftingSurfaceEntry surfData,
+        LiftingSurfaceCurveSet curveSet,
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        double speed,
+        double mach,
+        double density,
+        PhysicsConfig physics,
+        double deflectionRadians = 0)
+    {
+        var partToVessel = orientation * part.LocalPose.Rotation;
+        var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
+
+        // Surface normal: the module's axis (transformDir/transformSign, default +Z) through
+        // the body basis, then through partToVessel.
+        var axisLocal = surfData.NormalAxis switch
+        {
+            'X' => Vec3.UnitX,
+            'Y' => Vec3.UnitY,
+            _ => Vec3.UnitZ,
+        } * surfData.NormalSign;
+        var surfaceNormalVessel = partToVessel.Rotate(bodyBasis.Rotate(axisLocal));
+
+        // sin(α) = v̂ · n̂. Negate so lift opposes the normal component of the flow.
+        var vHat = velocityRelativeToAtmosphere.Normalized;
+        var sinAlpha = Vec3.Dot(vHat, surfaceNormalVessel);
+        var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
+
+        Vec3 force;
+        if (deflectionRadians != 0 && surfData.ControlRangeDegrees is not null)
+        {
+            // Split area (plan 112 M2): the fixed part at the plain angle, the deflecting fraction at angle + δ.
+            // Both samples share the lift plane and flow direction, so their forces simply add.
+            var movingFraction = System.Math.Clamp(surfData.ControlAreaFraction ?? 1.0, 0.0, 1.0);
+            var fixedSample = LiftingSurfaceSampler.Sample(
+                curveSet, angleOfAttack, speed, mach, density, surfData.Area * (1.0 - movingFraction), physics);
+            var movingSample = LiftingSurfaceSampler.Sample(
+                curveSet, angleOfAttack + deflectionRadians, speed, mach, density, surfData.Area * movingFraction, physics);
+            force = LiftingSurfaceSampler.Force(fixedSample, velocityRelativeToAtmosphere, surfaceNormalVessel)
+                + LiftingSurfaceSampler.Force(movingSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
+        }
+        else
+        {
+            var liftSample = LiftingSurfaceSampler.Sample(
+                curveSet, angleOfAttack, speed, mach, density, surfData.Area, physics);
+            force = LiftingSurfaceSampler.Force(liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
+        }
+
+        return (force, Vec3.Cross(part.LocalPose.Position, force));
     }
 
 }

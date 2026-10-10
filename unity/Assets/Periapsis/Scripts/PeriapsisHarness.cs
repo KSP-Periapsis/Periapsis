@@ -1760,9 +1760,15 @@ namespace Periapsis.UnityIntegration
             var hud = host.Session.BuildFlightHudSnapshot();
             var speed = hud.HasValue ? hud.Value.SurfaceSpeedMetresPerSecond : double.NaN;
             var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var cs = host.Session.ControlSurfaceReadout;
+            var defl = new StringBuilder();
+            foreach (var kv in host.Session.ControlSurfaceDeflectionsRadians)
+                defl.Append(' ').Append(kv.Key).Append('=').Append((kv.Value * 180.0 / System.Math.PI).ToString("F1", ci));
             return string.Format(ci, "drag {0:F1} N, lift {1:F1} N, surface speed {2:F2} m/s, drag/v^2 {3:F4}, alt {4:F0} m",
                 f.DragMagnitudeNewtons, f.LiftMagnitudeNewtons, speed, f.DragMagnitudeNewtons / (speed * speed),
-                hud.HasValue ? hud.Value.RadarAltitudeMetres : double.NaN);
+                hud.HasValue ? hud.Value.RadarAltitudeMetres : double.NaN)
+                + System.Environment.NewLine + string.Format(ci, "  surfaces: command ({0:F2}, {1:F2}, {2:F2}) authority ({3:F0}, {4:F0}, {5:F0}) N m; deflections deg:{6}",
+                    cs.Command.X, cs.Command.Y, cs.Command.Z, cs.AuthorityNewtonMetres.X, cs.AuthorityNewtonMetres.Y, cs.AuthorityNewtonMetres.Z, defl);
         }
 
         /// <summary>

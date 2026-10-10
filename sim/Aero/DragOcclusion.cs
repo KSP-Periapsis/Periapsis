@@ -23,12 +23,19 @@ namespace Periapsis.Sim.Aero;
 /// Part instance id → the part's <c>CoPOffset</c> in its own axes (plan 070). The sampler applies
 /// that part's drag there instead of at the part origin. Parts without the key are absent.
 /// </param>
+/// <param name="ControlSurfaceDeflections">
+/// Part instance id → the control surface's current deflection, radians, in the lifting-surface sampler's
+/// angle-of-attack sense (positive raises the deflected fraction's angle of attack; plan 112 M2). The sampler
+/// reads it per part: the surface's <c>ControlAreaFraction</c> of its area then flies at angle of attack plus
+/// the deflection. Parts without the key are neutral.
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
     IReadOnlyDictionary<string, string> CubeLabels,
     IReadOnlyCollection<string>? DisabledLiftingSurfaces = null,
     IReadOnlyDictionary<string, DragCube>? CubeOverrides = null,
-    IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null);
+    IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null,
+    IReadOnlyDictionary<string, double>? ControlSurfaceDeflections = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

@@ -101,12 +101,14 @@ public static class ControlFrames
         IReadOnlyList<FlightControls.GimbalMount>? gimbalMounts = null,
         double throttle = 1.0,
         Quat? holdAttitude = null,
-        bool isGroundedAndWheeled = false)
+        bool isGroundedAndWheeled = false,
+        Vec3 surfaceAuthority = default)
     {
         if (IsIdentity(k))
             return FlightControls.ControlTorque(
                 controls, current, momentOfInertia, reactionWheelTorque, rcsThrusters, rcsEnabled,
-                responseTimeSeconds, stabilityAssist, gimbalMounts, throttle, holdAttitude, isGroundedAndWheeled);
+                responseTimeSeconds, stabilityAssist, gimbalMounts, throttle, holdAttitude, isGroundedAndWheeled,
+                surfaceAuthority);
 
         var kInv = k.Inverse;
         var result = FlightControls.ControlTorque(
@@ -121,7 +123,8 @@ public static class ControlFrames
             MountsToControlFrame(gimbalMounts, kInv),
             throttle,
             holdAttitude is { } hold ? (hold * k).Normalized : null,
-            isGroundedAndWheeled);
+            isGroundedAndWheeled,
+            surfaceAuthority);
 
         return result with
         {
@@ -130,6 +133,9 @@ public static class ControlFrames
             GimbalTorque = k.Rotate(result.GimbalTorque),
             RcsTorque = k.Rotate(result.RcsTorque),
             ResidualTranslationForce = k.Rotate(result.ResidualTranslationForce),
+            // SurfaceCommand stays control frame (per-axis fractions); the credited torque goes back to body like the rest.
+            // surfaceAuthority is control frame, per axis.
+            SurfaceTorque = k.Rotate(result.SurfaceTorque),
         };
     }
 

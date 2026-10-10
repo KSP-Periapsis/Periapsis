@@ -252,25 +252,12 @@ public static class PhysicsIntegrator
             if (!aeroReady)
                 return a;
 
-            var atm = atmosphere!.Value;
-            var altitude = atm.Altitude(r.Magnitude);
-            var density = atm.SampleAltitude(altitude).Density;
-
-            // Atmosphere co-rotation correction (plan 021a): subtract the inertial surface
-            // velocity of the rotating body so that vAtm is the velocity relative to the
-            // co-rotating air mass. Apply in WORLD frame first, then rotate into BODY frame.
-            var vAtm = v - Frames.BodyFixedFrame.SurfaceVelocity(r, rotationPeriodSeconds);
-            var speed = vAtm.Magnitude;
-            if (density <= 0 || speed == 0)
+            // Frame reconciliation (see this method's remarks): the airflow is rotated from WORLD into BODY
+            // frame first, then Quat.Identity is passed as VesselAeroSampler.Sample's own "orientation" —
+            // bodyFrameParts and the rotated velocity now share one frame (body) with no further composition.
+            if (!TryAirflowBody(r, v, attitude.Orientation, atmosphere!.Value, rotationPeriodSeconds,
+                    out var velocityBody, out var mach, out var density))
                 return a;
-
-            var mach = ComputeMach(atm, altitude, speed);
-
-            // Frame reconciliation (see this method's remarks): rotate the WORLD-frame velocity
-            // (corrected for atmosphere co-rotation) into BODY frame first, then pass Quat.Identity
-            // as VesselAeroSampler.Sample's own "orientation" — bodyFrameParts and this rotated
-            // velocity now share one frame (body) with no further composition needed.
-            var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);
             var result = VesselAeroSampler.Sample(
                 Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!,
                 liftingSurfacesByPartName: liftingSurfacesByPartName,
@@ -316,6 +303,34 @@ public static class PhysicsIntegrator
         var dampingFactor = System.Math.Max(0.0, 1.0 - angularDragMultiplier * densityRatio * deltaTime);
         var damped = afterTorque with { AngularVelocity = afterTorque.AngularVelocity * dampingFactor };
         return (newState, damped, netAero);
+    }
+
+    /// <summary>
+    /// The airflow past a vessel at world position <paramref name="r"/> and inertial velocity <paramref name="v"/>:
+    /// velocity relative to the co-rotating air in the BODY frame, the Mach number and the air density. False (and
+    /// zeros) when there is no air or no relative motion. The one place this is computed, shared by
+    /// <see cref="StepWithAttitude"/>'s aero and the control-surface authority measurement (plan 112 M2).
+    /// </summary>
+    internal static bool TryAirflowBody(
+        Vec3 r, Vec3 v, Quat orientation, AtmosphereSource atmosphere, double? rotationPeriodSeconds,
+        out Vec3 velocityBody, out double mach, out double density)
+    {
+        velocityBody = Vec3.Zero;
+        mach = 0;
+        var altitude = atmosphere.Altitude(r.Magnitude);
+        density = atmosphere.SampleAltitude(altitude).Density;
+
+        // Atmosphere co-rotation correction (plan 021a): subtract the inertial surface
+        // velocity of the rotating body so that vAtm is the velocity relative to the
+        // co-rotating air mass. Apply in WORLD frame first, then rotate into BODY frame.
+        var vAtm = v - Frames.BodyFixedFrame.SurfaceVelocity(r, rotationPeriodSeconds);
+        var speed = vAtm.Magnitude;
+        if (density <= 0 || speed == 0)
+            return false;
+
+        mach = ComputeMach(atmosphere, altitude, speed);
+        velocityBody = orientation.Inverse.Rotate(vAtm);
+        return true;
     }
 
     /// <summary>

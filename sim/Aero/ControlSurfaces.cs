@@ -1,0 +1,280 @@
+using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Aero;
+
+/// <summary>
+/// The deflection of every control surface on the flying vessel (plan 112 M2): the one mutable carrier in an otherwise
+/// immutable flight session. It holds each surface's current deflection between steps, because a surface moves toward
+/// its target at the actuator speed and so remembers where it got to. The session owns one and hands it to
+/// <c>FlightSession.AdvancePowered</c>, which advances it every sub-step and feeds it to the aero sampler as
+/// <see cref="VesselDragOcclusion.ControlSurfaceDeflections"/>.
+/// </summary>
+public sealed class ControlSurfaceState
+{
+    private readonly Dictionary<string, double> _deflections = new(StringComparer.Ordinal);
+
+    /// <summary>Part instance id → deflection, radians, in <see cref="VesselAeroSampler.SampleLiftingSurface"/>'s sense.</summary>
+    public IReadOnlyDictionary<string, double> DeflectionsRadians => _deflections;
+
+    /// <summary>
+    /// The per-axis command the control law gave the surfaces in the last sub-step: pitch (X), yaw (Y), roll (Z), each in
+    /// [-1, 1], in the CONTROL frame (plan 089). Zero when no surface took part.
+    /// </summary>
+    public Vec3 LastCommand { get; internal set; }
+
+    /// <summary>
+    /// The full-deflection torque authority the surfaces offered the control law in the last sub-step, N·m per control
+    /// axis (pitch X, yaw Y, roll Z), non-negative. Zero without airspeed.
+    /// </summary>
+    public Vec3 LastAuthority { get; internal set; }
+
+    /// <summary>Deflection of one surface in radians; zero for an unknown id.</summary>
+    public double DeflectionOf(string partInstanceId) =>
+        _deflections.TryGetValue(partInstanceId, out var d) ? d : 0.0;
+
+    internal void Set(string partInstanceId, double radians) => _deflections[partInstanceId] = radians;
+
+    /// <summary>Forget every surface not in <paramref name="surfaces"/> (staged away, or a different vessel).</summary>
+    internal void Retain(IReadOnlyList<ControlSurface> surfaces)
+    {
+        if (_deflections.Count == 0)
+            return;
+        List<string>? stale = null;
+        foreach (var id in _deflections.Keys)
+        {
+            var found = false;
+            for (var i = 0; i < surfaces.Count && !found; i++)
+                found = string.Equals(surfaces[i].PartInstanceId, id, StringComparison.Ordinal);
+            if (!found)
+                (stale ??= new List<string>()).Add(id);
+        }
+        if (stale is not null)
+            foreach (var id in stale)
+                _deflections.Remove(id);
+    }
+
+    /// <summary>Back to neutral, nothing remembered.</summary>
+    public void Reset()
+    {
+        _deflections.Clear();
+        LastCommand = Vec3.Zero;
+        LastAuthority = Vec3.Zero;
+    }
+}
+
+/// <summary>A part that can deflect: a lifting-surface entry with a control range.</summary>
+/// <param name="PartIndex">Index into the vessel's part list.</param>
+/// <param name="PartInstanceId">The part's instance id (the key of <see cref="ControlSurfaceState"/>).</param>
+/// <param name="Entry">The lifting-surface entry (area, curve set, normal axis, control fraction).</param>
+/// <param name="RangeRadians">Maximum deflection either way, radians (<c>ctrlSurfaceRange</c>).</param>
+/// <param name="SpeedRadiansPerSecond">Actuator speed, radians per second (<c>actuatorSpeed</c> is degrees per second [H]).</param>
+public readonly record struct ControlSurface(
+    int PartIndex,
+    string PartInstanceId,
+    LiftingSurfaceEntry Entry,
+    double RangeRadians,
+    double SpeedRadiansPerSecond);
+
+/// <summary>
+/// What the control surfaces can do right now (plan 112 M2): which control axes each takes part in and with which sign,
+/// and the total full-deflection torque they offer on each axis. Measured from the lift the physics itself applies, not
+/// derived from geometry.
+/// </summary>
+/// <param name="Surfaces">The surfaces, in part-list order.</param>
+/// <param name="Signs">
+/// Per surface, per CONTROL axis (pitch X, yaw Y, roll Z): +1 or −1 when the surface takes part in that axis (its
+/// full positive deflection makes torque of that sign about it), 0 when it does not.
+/// </param>
+/// <param name="Responses">
+/// Per surface, the torque change of a full positive deflection about the centre of mass, N·m, in the CONTROL frame.
+/// </param>
+/// <param name="Authority">Sum over surfaces of |response| on each axis the surface takes part in, N·m.</param>
+public sealed record ControlSurfaceAuthority(
+    IReadOnlyList<ControlSurface> Surfaces,
+    IReadOnlyList<Vec3> Signs,
+    IReadOnlyList<Vec3> Responses,
+    Vec3 Authority);
+
+/// <summary>
+/// Control-surface deflection (plan 112 M2): which way each surface moves for pitch, yaw and roll, how much torque that
+/// buys, and how a command becomes a deflection.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Signs come from measured torque response, not geometry.</b> A surface's response is the torque change about the
+/// centre of mass of a full positive deflection (<see cref="VesselAeroSampler.SampleLiftingSurface"/> at the range, minus
+/// the same at neutral) at the current flight condition, expressed in the control frame. It takes part in an axis when
+/// that axis holds at least <see cref="ParticipationShare"/> of the response's L1 norm (the three axes' absolute values
+/// summed), with the sign of the response. An elevon on a wing therefore takes part in pitch and roll; a rudder in yaw
+/// only; a canard in pitch.
+/// </para>
+/// <para>
+/// <b>Physics stays physical.</b> Nothing here adds a torque. The deflection only changes what the aero sampler computes
+/// (<see cref="VesselDragOcclusion.ControlSurfaceDeflections"/>); the torque comes out of the lift forces. The control
+/// law is told the authority only so it can ask for a deflection instead of asking the wheels for the same torque
+/// (plan 024's rule for the gimbal: no double counting).
+/// </para>
+/// <para>
+/// The response is measured from neutral and changes with the flight condition: it scales with dynamic pressure, and
+/// beyond the stall angle of attack the lift curve falls, so a surface's sign on an axis can flip there. That is what a
+/// stalled surface does; it is left as it falls out of the sampler.
+/// </para>
+/// </remarks>
+public static class ControlSurfaces
+{
+    /// <summary>An axis takes part when it holds at least this share of a surface's response (L1 norm).</summary>
+    public const double ParticipationShare = 0.10;
+
+    /// <summary>
+    /// Actuator speed assumed when a module gives none, degrees per second [H]. Every stock control surface carries
+    /// <c>actuatorSpeed</c> (25–40); the unit is not established.
+    /// </summary>
+    public const double DefaultActuatorSpeedDegreesPerSecond = 30.0;
+
+    private const double Epsilon = 1e-9;
+
+    /// <summary>
+    /// The surfaces among <paramref name="parts"/>: parts with a lifting-surface entry that has a positive control range,
+    /// skipping those whose lifting surface is disabled.
+    /// </summary>
+    public static IReadOnlyList<ControlSurface> Find(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName,
+        IReadOnlyCollection<string>? disabledLiftingSurfaces = null)
+    {
+        Guard.ThrowIfNull(parts);
+        if (liftingSurfacesByPartName is null)
+            return System.Array.Empty<ControlSurface>();
+
+        List<ControlSurface>? found = null;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (!liftingSurfacesByPartName.TryGetValue(part.PartName, out var entry)
+                || entry.ControlRangeDegrees is not { } range || range <= 0
+                || disabledLiftingSurfaces?.Contains(part.PartInstanceId) == true)
+                continue;
+            var speedDegrees = entry.ActuatorSpeedDegreesPerSecond is { } s && s > 0
+                ? s
+                : DefaultActuatorSpeedDegreesPerSecond;
+            (found ??= new List<ControlSurface>()).Add(new ControlSurface(
+                i, part.PartInstanceId, entry, range * System.Math.PI / 180.0, speedDegrees * System.Math.PI / 180.0));
+        }
+        return found ?? (IReadOnlyList<ControlSurface>)System.Array.Empty<ControlSurface>();
+    }
+
+    /// <summary>
+    /// The torque change about the centre of mass (vessel frame, N·m) when <paramref name="surface"/> goes from neutral to
+    /// full positive deflection at the given flow. Zero when the part has no curve set or the air does not move.
+    /// </summary>
+    /// <param name="parts">CoM-relative vessel-frame parts, as <see cref="VesselAeroSampler.Sample"/> takes them.</param>
+    /// <param name="velocityVessel">Velocity relative to the air, in the same frame as the parts.</param>
+    public static Vec3 FullDeflectionResponse(
+        ControlSurface surface,
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 velocityVessel,
+        double mach,
+        double density,
+        PhysicsConfig physics)
+    {
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(physics);
+        var speed = velocityVessel.Magnitude;
+        if (speed <= 0 || density <= 0
+            || !physics.LiftingSurfaceCurves.TryGetValue(surface.Entry.CurveSetName, out var curveSet))
+            return Vec3.Zero;
+
+        var part = parts[surface.PartIndex];
+        var neutral = VesselAeroSampler.SampleLiftingSurface(
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, 0.0);
+        var full = VesselAeroSampler.SampleLiftingSurface(
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians);
+        return full.Torque - neutral.Torque;
+    }
+
+    /// <summary>
+    /// Measure what <paramref name="surfaces"/> can do at this flow: each one's response, its axes and signs, and the total
+    /// authority per control axis.
+    /// </summary>
+    /// <param name="parts">CoM-relative vessel-frame parts (the aero sampler's input).</param>
+    /// <param name="controlFrame">
+    /// The body-frame rotation <c>K</c> of the vessel's control part (plan 089); pitch, yaw and roll are about its X, Y, Z.
+    /// </param>
+    /// <param name="velocityVessel">Velocity relative to the air in the vessel (body) frame.</param>
+    public static ControlSurfaceAuthority Measure(
+        IReadOnlyList<ControlSurface> surfaces,
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Quat controlFrame,
+        Vec3 velocityVessel,
+        double mach,
+        double density,
+        PhysicsConfig physics)
+    {
+        Guard.ThrowIfNull(surfaces);
+        var kInv = controlFrame.Inverse;
+        var signs = new Vec3[surfaces.Count];
+        var responses = new Vec3[surfaces.Count];
+        double authX = 0, authY = 0, authZ = 0;
+
+        for (var i = 0; i < surfaces.Count; i++)
+        {
+            // Body-frame torque, then into the control frame: the law's pitch is about the control frame's X.
+            var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics));
+            responses[i] = response;
+
+            var ax = System.Math.Abs(response.X);
+            var ay = System.Math.Abs(response.Y);
+            var az = System.Math.Abs(response.Z);
+            var total = ax + ay + az;
+            if (total <= Epsilon)
+                continue;
+
+            double sx = 0, sy = 0, sz = 0;
+            if (ax / total >= ParticipationShare) { sx = System.Math.Sign(response.X); authX += ax; }
+            if (ay / total >= ParticipationShare) { sy = System.Math.Sign(response.Y); authY += ay; }
+            if (az / total >= ParticipationShare) { sz = System.Math.Sign(response.Z); authZ += az; }
+            signs[i] = new Vec3(sx, sy, sz);
+        }
+
+        return new ControlSurfaceAuthority(surfaces, signs, responses, new Vec3(authX, authY, authZ));
+    }
+
+    /// <summary>
+    /// Move every surface toward its target for <paramref name="deltaTime"/> seconds. A surface's target is
+    /// <c>range × clamp(Σ command_axis × sign_axis)</c>; a surface that takes part in no axis (or all of them when
+    /// <paramref name="authority"/> is null, i.e. no airflow to measure) targets neutral. The deflection moves toward the
+    /// target at most <c>actuatorSpeed × dt</c>.
+    /// </summary>
+    /// <param name="command">Per control axis (pitch X, yaw Y, roll Z), each in [-1, 1].</param>
+    public static void Advance(
+        ControlSurfaceState state,
+        IReadOnlyList<ControlSurface> surfaces,
+        ControlSurfaceAuthority? authority,
+        Vec3 command,
+        double deltaTime)
+    {
+        Guard.ThrowIfNull(state);
+        Guard.ThrowIfNull(surfaces);
+        for (var i = 0; i < surfaces.Count; i++)
+        {
+            var surface = surfaces[i];
+            var target = 0.0;
+            if (authority is not null && i < authority.Signs.Count)
+            {
+                var sign = authority.Signs[i];
+                var raw = command.X * sign.X + command.Y * sign.Y + command.Z * sign.Z;
+                target = surface.RangeRadians * System.Math.Clamp(raw, -1.0, 1.0);
+            }
+
+            var current = state.DeflectionOf(surface.PartInstanceId);
+            var step = surface.SpeedRadiansPerSecond * deltaTime;
+            var next = current + System.Math.Clamp(target - current, -step, step);
+            state.Set(surface.PartInstanceId, next);
+        }
+        state.LastCommand = command;
+        state.LastAuthority = authority?.Authority ?? Vec3.Zero;
+    }
+}

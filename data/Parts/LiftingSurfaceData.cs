@@ -76,6 +76,10 @@ public sealed class LiftingSurfaceData
         return values.Count > 0 && !string.IsNullOrWhiteSpace(values[0]) ? values[0].Trim() : null;
     }
 
+    private static double? ParseOptional(string? text) =>
+        text is not null && double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+
     private static bool TryParse(PartDefinition part, out LiftingSurfaceEntry? entry)
     {
         Guard.ThrowIfNull(part);
@@ -91,7 +95,10 @@ public sealed class LiftingSurfaceData
                 continue;
 
             var names = node.GetValues("name");
-            if (names.Count == 0 || !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
+            if (names.Count == 0)
+                continue;
+            var isControl = string.Equals(names[0], ControlModuleName, StringComparison.Ordinal);
+            if (!isControl && !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
                 continue;
 
             // Reference area: deflectionLiftCoeff key. Present on every ModuleLiftingSurface instance
@@ -124,13 +131,27 @@ public sealed class LiftingSurfaceData
                 && First(node, "attachNodeName") is { Length: > 0 } nodeName)
                 requiredFreeNode = nodeName.StartsWith("node_", StringComparison.Ordinal) ? nodeName : "node_stack_" + nodeName;
 
+            double? range = null, areaFraction = null, actuatorSpeed = null;
+            string? controlTransform = null;
+            if (isControl)
+            {
+                range = ParseOptional(First(node, "ctrlSurfaceRange"));
+                areaFraction = ParseOptional(First(node, "ctrlSurfaceArea"));
+                actuatorSpeed = ParseOptional(First(node, "actuatorSpeed"));
+                controlTransform = First(node, "transformName");
+            }
+
             entry = new LiftingSurfaceEntry(
                 PartName: part.JoinKey,
                 Area: area * SquareMetresPerLiftRating,
                 CurveSetName: curve,
                 NormalAxis: axis,
                 NormalSign: sign,
-                RequiredFreeNodeKey: requiredFreeNode);
+                RequiredFreeNodeKey: requiredFreeNode,
+                ControlRangeDegrees: range,
+                ControlAreaFraction: areaFraction,
+                ActuatorSpeedDegreesPerSecond: actuatorSpeed,
+                ControlTransformName: controlTransform);
             return true;
         }
 
@@ -142,6 +163,12 @@ public sealed class LiftingSurfaceData
     public const string ModuleName = "ModuleLiftingSurface";
 
     /// <summary>
+    /// Control-surface module (plan 112): a lifting surface that also deflects. 15 stock parts carry it
+    /// and none of them also carries <see cref="ModuleName"/>; the first matching module wins.
+    /// </summary>
+    public const string ControlModuleName = "ModuleControlSurface";
+
+    /// <summary>
     /// Literal node name every part module is wrapped in (<c>MODULE { name = ... }</c>).
     /// </summary>
     public const string ModuleNodeName = "MODULE";
@@ -149,7 +176,7 @@ public sealed class LiftingSurfaceData
     /// <summary>Default lifting-surface curve-set when the module does not specify one.</summary>
     public const string DefaultCurveSet = "Default";
 
-    /// <summary>All parts that carry a <c>ModuleLiftingSurface</c> module.</summary>
+    /// <summary>All parts that carry a <c>ModuleLiftingSurface</c> or <c>ModuleControlSurface</c> module.</summary>
     public IReadOnlyList<LiftingSurfaceEntry> Entries => _entries;
 
     /// <summary>Total PARTs inspected that carry at least one <c>MODULE</c> node.</summary>
@@ -192,4 +219,12 @@ public readonly record struct LiftingSurfaceEntry(
     /// <c>nodeEnabled = True</c> + <c>attachNodeName</c>), else null. <c>[H]</c> on meaning: a capsule
     /// bottom or heat shield only meets the air while nothing is attached below it.
     /// </summary>
-    string? RequiredFreeNodeKey = null);
+    string? RequiredFreeNodeKey = null,
+    /// <summary>Control surfaces only: <c>ctrlSurfaceRange</c>, the full deflection in degrees (else null).</summary>
+    double? ControlRangeDegrees = null,
+    /// <summary>Control surfaces only: <c>ctrlSurfaceArea</c>, the deflecting fraction of the area (else null).</summary>
+    double? ControlAreaFraction = null,
+    /// <summary>Control surfaces only: <c>actuatorSpeed</c>, degrees per second <c>[H]</c> (else null).</summary>
+    double? ActuatorSpeedDegreesPerSecond = null,
+    /// <summary>Control surfaces only: <c>transformName</c>, the deflecting transform (else null; 13 of 15 name one).</summary>
+    string? ControlTransformName = null);
