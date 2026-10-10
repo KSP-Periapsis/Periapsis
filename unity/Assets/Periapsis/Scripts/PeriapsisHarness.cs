@@ -941,8 +941,22 @@ namespace Periapsis.UnityIntegration
             var mode = (attitude ?? "").ToLowerInvariant();
             if (mode == "retrograde" || mode == "prograde")
             {
-                var nose = mode == "prograde" ? velocityBodyFixed : velocityBodyFixed * -1;
-                var attitudeBodyFixed = FromTo(Sim.Math.Vec3.UnitZ, nose);
+                // Plan 125 review: aim the CONTROL frame (the cockpit's nose and top), not body +Z. For a plane the control
+                // frame is turned 90 degrees from body +Z, so pointing body +Z along the flight left the plane tumbling.
+                // Control +Z goes along the nose direction and control +Y towards local up (wings level), then the
+                // control frame is taken back out: ControlAttitude = attitude * ControlFrame.
+                var nose = (mode == "prograde" ? velocityBodyFixed : velocityBodyFixed * -1).Normalized;
+                var aim = FromTo(Sim.Math.Vec3.UnitZ, nose);
+                var wantedTop = up - nose * Sim.Math.Vec3.Dot(up, nose);
+                if (wantedTop.Magnitude > 1e-6)
+                {
+                    wantedTop = wantedTop.Normalized;
+                    var top = aim.Rotate(Sim.Math.Vec3.UnitY);
+                    var roll = System.Math.Atan2(Sim.Math.Vec3.Dot(Sim.Math.Vec3.Cross(top, wantedTop), nose),
+                        Sim.Math.Vec3.Dot(top, wantedTop));
+                    aim = (Sim.Math.Quat.FromAxisAngle(nose, roll) * aim).Normalized;
+                }
+                var attitudeBodyFixed = (aim * session.ControlFrame.Inverse).Normalized;
                 session.SetPrimaryAttitude((Sim.Math.Quat.FromAxisAngle(Sim.Math.Vec3.UnitZ, theta) * attitudeBodyFixed).Normalized);
             }
 

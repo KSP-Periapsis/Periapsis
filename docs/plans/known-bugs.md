@@ -25,6 +25,12 @@ air were ample at the time (270 kN, air supply ~18× demand). Both point at lift
 ~60 m/s, lifts off at ~143 m/s (before: no rotation, ~343 m/s) and holds a 15° climb to 8.4 km (fuel ran out there).
 What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface lift scale" below).
 
+*Plan 126 (2026-10-10), a drag data point:* stock `Mallard`, placed level at 3 km and 120 m/s with stability assist
+off and every surface neutral, reads **136 kN of drag against 50 kN of lift** (drag/v² 9.7; an effective drag area of
+~22 m² at q ≈ 6.3 kPa). Lift-to-drag of ~0.4 for a plane in level flight means drag is too high as well as lift too
+low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s in 10 s. Both scales belong to the 049
+question; the measurement is here so a fix can be checked against it.
+
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
