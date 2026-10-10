@@ -220,4 +220,84 @@ public static class DragCubeSampler
         var torque = Vec3.Cross(centre, force);
         return new DragCubeSample(force, torque, dragArea, dynamicPressure);
     }
+
+    /// <summary>
+    /// Diagnostic (plan 127): which face carries the most of <see cref="Sample"/>'s drag area for this flow. Repeats
+    /// <see cref="Sample"/>'s per-face terms (same occlusion, same curves) and changes nothing it computes.
+    /// </summary>
+    /// <returns>
+    /// The face index 0..5 with the largest <c>area·Cd·facing</c> term (-1 when none contributes), that face's area
+    /// after occlusion, its raw area, its share of the summed drag area, the summed drag area itself, and the
+    /// projected windward area <c>Σ area·max(cos, 0)</c> (after occlusion).
+    /// </returns>
+    public static (int Face, double Area, double RawArea, double Share, double DragArea, double ProjectedArea) DominantFace(
+        DragCube cube,
+        Vec3 velocityDirectionPartFrame,
+        double speed,
+        double mach,
+        double density,
+        PhysicsConfig physics,
+        IReadOnlyList<double>? faceAreaReductions = null)
+    {
+        Guard.ThrowIfNull(cube);
+        Guard.ThrowIfNull(physics);
+
+        var vHat = velocityDirectionPartFrame.Normalized;
+        if (vHat.SqrMagnitude == 0 || speed == 0 || density == 0)
+            return (-1, 0, 0, 0, 0, 0);
+
+        var curves = DragCurves.For(physics);
+        var tip = curves.Tip.Evaluate(mach);
+        var surface = curves.Surface.Evaluate(mach);
+        var tail = curves.Tail.Evaluate(mach);
+        var cdPower = curves.CdPower.Evaluate(mach);
+
+        var best = -1;
+        var bestTerm = 0.0;
+        var bestArea = 0.0;
+        var total = 0.0;
+        var projected = 0.0;
+        for (var i = 0; i < 6; i++)
+        {
+            var area = cube.Faces[i].Area;
+            if (faceAreaReductions is not null && i < faceAreaReductions.Count)
+            {
+                area -= faceAreaReductions[i];
+                if (area < 0)
+                    area = 0;
+            }
+
+            if (area <= 0)
+                continue;
+
+            var cos = Vec3.Dot(FaceNormals[i], vHat);
+            var windward = cos > 0 ? cos : 0;
+            var leeward = cos < 0 ? -cos : 0;
+            var grazing = 1 - System.Math.Abs(cos);
+            projected += area * windward;
+
+            var facing = windward * tip + leeward * tail + grazing * surface;
+            if (facing <= 0)
+                continue;
+
+            var shapedCd = curves.Cd.Evaluate(cube.Faces[i].Coefficient, extrapolate: true);
+            if (shapedCd < 0)
+                shapedCd = 0;
+            var cd = cdPower == 1 ? shapedCd : System.Math.Pow(shapedCd, cdPower);
+            if (double.IsNaN(cd) || double.IsInfinity(cd))
+                continue;
+
+            var term = area * cd * facing;
+            total += term;
+            if (term > bestTerm)
+            {
+                bestTerm = term;
+                best = i;
+                bestArea = area;
+            }
+        }
+
+        var raw = best >= 0 ? cube.Faces[best].Area : 0;
+        return (best, bestArea, raw, total > 0 ? bestTerm / total : 0, total, projected);
+    }
 }

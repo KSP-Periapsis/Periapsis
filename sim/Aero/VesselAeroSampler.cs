@@ -348,7 +348,8 @@ public static class VesselAeroSampler
         string dragCubeLabel = DefaultDragCubeLabel,
         IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
         VesselDragOcclusion? dragOcclusion = null,
-        bool? bodyLift = null)
+        bool? bodyLift = null,
+        VesselAeroBreakdown? breakdown = null)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -358,6 +359,10 @@ public static class VesselAeroSampler
             throw new ArgumentOutOfRangeException(nameof(mach));
         if (density < 0)
             throw new ArgumentOutOfRangeException(nameof(density));
+
+        // Plan 127: opt-in per-part breakdown, explicit sink first, else the one riding on the occlusion record.
+        var sink = breakdown ?? dragOcclusion?.BreakdownSink;
+        sink?.Clear();
 
         var speed = velocityRelativeToAtmosphere.Magnitude;
         if (speed == 0 || density == 0)
@@ -374,6 +379,15 @@ public static class VesselAeroSampler
         {
             bool hadDragCube = false;
             DragCube? partCube;
+
+            // Plan 127 breakdown accumulators (used only when a sink is attached).
+            var bkCubeForce = Vec3.Zero;
+            var bkSurfaceForce = Vec3.Zero;
+            var bkDragArea = 0.0;
+            var bkFace = -1;
+            double bkFaceArea = 0, bkFaceRaw = 0, bkShare = 0, bkProjected = 0;
+            double bkLift = 0, bkInduced = 0, bkBodyLift = 0;
+            var bkSurface = false;
             {
                 // Override cube first (plan 050); then label lookup (plan 048).
                 var cube = ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion);
@@ -406,6 +420,18 @@ public static class VesselAeroSampler
                         physics, reductions);
 
                     var forceVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Force));
+                    if (sink is not null)
+                    {
+                        bkCubeForce = forceVesselFrame;
+                        var dom = DragCubeSampler.DominantFace(cube, velocityPartFrame, speed, mach, density,
+                            physics, reductions);
+                        bkDragArea = sample.DragArea;
+                        bkFace = dom.Face;
+                        bkFaceArea = dom.Area;
+                        bkFaceRaw = dom.RawArea;
+                        bkShare = dom.Share;
+                        bkProjected = dom.ProjectedArea;
+                    }
                     var torqueVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Torque));
 
                     dragForce += forceVesselFrame;
@@ -446,6 +472,18 @@ public static class VesselAeroSampler
                 netForce += liftForceVessel;
                 liftTorque += partLiftTorque;
                 netTorque += partLiftTorque;
+
+                if (sink is not null)
+                {
+                    // The force is exactly lift·liftDir − induced·v̂, so the flow-aligned part is the induced drag
+                    // and the rest is lift.
+                    var vHatSurface = velocityRelativeToAtmosphere.Normalized;
+                    var induced = -Vec3.Dot(liftForceVessel, vHatSurface);
+                    bkInduced = induced;
+                    bkLift = (liftForceVessel + vHatSurface * induced).Magnitude;
+                    bkSurfaceForce += liftForceVessel;
+                    bkSurface = true;
+                }
             }
 
             // Body lift (plan 120 [H]): a part with a drag cube and no lifting-surface entry lifts when the flow
@@ -466,7 +504,16 @@ public static class VesselAeroSampler
                 netForce += bodyForce;
                 liftTorque += bodyTorque;
                 netTorque += bodyTorque;
+                bkBodyLift = bodyForce.Magnitude;
+                bkSurfaceForce += bodyForce;
+                bkSurface = true;
             }
+
+            if (sink is not null && (hadDragCube || bkSurface))
+                sink.Add(new PartAeroBreakdown(
+                    part.PartInstanceId, part.PartName, bkCubeForce.Magnitude, bkCubeForce, bkDragArea,
+                    bkFace, bkFaceArea, bkFaceRaw, bkShare, bkProjected, bkLift, bkInduced, bkBodyLift,
+                    bkSurfaceForce));
 
             // If neither drag cube nor lifting surface resolved, skip this part.
             if (!hadDragCube && (liftingSurfacesByPartName is null

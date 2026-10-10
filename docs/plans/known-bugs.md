@@ -29,7 +29,8 @@ What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface li
 off and every surface neutral, reads **136 kN of drag against 50 kN of lift** (drag/v² 9.7; an effective drag area of
 ~22 m² at q ≈ 6.3 kPa). Lift-to-drag of ~0.4 for a plane in level flight means drag is too high as well as lift too
 low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s in 10 s. Both scales belong to the 049
-question; the measurement is here so a fix can be checked against it.
+question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
+trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 

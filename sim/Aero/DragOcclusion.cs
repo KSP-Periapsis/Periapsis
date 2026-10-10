@@ -33,6 +33,10 @@ namespace Periapsis.Sim.Aero;
 /// <param name="NoBodyLift">
 /// Part instance ids that make no body lift (plan 120): compound parts, struts and fuel lines. Null when none.
 /// </param>
+/// <param name="BreakdownSink">
+/// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
+/// Diagnostic only; null in normal flight.
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
     IReadOnlyDictionary<string, string> CubeLabels,
@@ -40,7 +44,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, DragCube>? CubeOverrides = null,
     IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null,
     IReadOnlyDictionary<string, double>? ControlSurfaceDeflections = null,
-    IReadOnlyCollection<string>? NoBodyLift = null);
+    IReadOnlyCollection<string>? NoBodyLift = null,
+    VesselAeroBreakdown? BreakdownSink = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

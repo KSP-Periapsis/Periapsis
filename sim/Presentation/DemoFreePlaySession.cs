@@ -385,6 +385,27 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public IReadOnlyDictionary<string, double> ControlSurfaceCubeBlendFractions => _controlSurfaces.CubeBlendFractions;
 
+    private readonly Aero.VesselAeroBreakdown _aeroBreakdown = new();
+    private bool _captureDragBreakdown;
+
+    /// <summary>
+    /// Plan 127 diagnostic: while true, the primary's aero sampling fills <see cref="LastDragBreakdown"/> (the last
+    /// sample of the last physics step). Off by default so normal flight pays nothing; the harness turns it on.
+    /// </summary>
+    public bool CaptureDragBreakdown
+    {
+        get => _captureDragBreakdown;
+        set
+        {
+            _captureDragBreakdown = value;
+            if (!value)
+                _aeroBreakdown.Clear();
+        }
+    }
+
+    /// <summary>The primary's per-part aero breakdown from the last physics step, empty unless <see cref="CaptureDragBreakdown"/> is on.</summary>
+    public IReadOnlyList<Aero.PartAeroBreakdown> LastDragBreakdown => _aeroBreakdown.Parts;
+
     /// <summary>The surfaces' last command (control frame pitch, yaw, roll in [-1, 1]) and their full-deflection authority.</summary>
     public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
         (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);
@@ -4650,6 +4671,8 @@ public sealed partial class DemoFreePlaySession
             var stepOcclusion = _dragOcclusion is not null && stepCubeOverrides is not null
                 ? _dragOcclusion with { CubeOverrides = stepCubeOverrides }
                 : _dragOcclusion;
+            if (_captureDragBreakdown && stepOcclusion is not null)
+                stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
 
             // Resolve the stability hold target. Three cases:
             // 1. Assist off → no hold attitude at all.

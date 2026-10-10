@@ -1872,6 +1872,87 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 127: switch the primary's per-part aero breakdown capture on or off. Off by default so normal flight pays
+        /// nothing. Turn it on, step the sim at least once (any <c>Step</c> or a frame of play), then call
+        /// <see cref="DragBreakdown"/>.
+        /// </summary>
+        public static string SetDragBreakdown(bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            host.Session.CaptureDragBreakdown = on;
+            return "drag breakdown capture " + (on ? "on (step the sim, then DragBreakdown)" : "off");
+        }
+
+        /// <summary>
+        /// Plan 127: angle of attack and sideslip of the primary, from the control frame (control +Z nose, +Y top, +X
+        /// right) and the velocity relative to the turning atmosphere. Positive AoA is the flow coming from below the
+        /// nose (nose above the flight path); positive sideslip is the flow coming from the right.
+        /// </summary>
+        public static string AngleOfAttack()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var s = host != null ? host.Session : null;
+            if (s == null || !s.TryPrimaryPhys(out var phys, out var body)) return "no session / no primary physics";
+            var air = phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+            if (air.Magnitude < 1e-6) return "no airspeed";
+            var c = s.ControlAttitude;
+            var nose = c.Rotate(Sim.Math.Vec3.UnitZ);
+            var top = c.Rotate(Sim.Math.Vec3.UnitY);
+            var right = c.Rotate(Sim.Math.Vec3.UnitX);
+            var v = air.Normalized;
+            var aoa = System.Math.Atan2(-Sim.Math.Vec3.Dot(v, top), Sim.Math.Vec3.Dot(v, nose)) * 180 / System.Math.PI;
+            var slip = System.Math.Asin(System.Math.Clamp(Sim.Math.Vec3.Dot(v, right), -1.0, 1.0)) * 180 / System.Math.PI;
+            return "AoA " + aoa.ToString("F2") + " deg, sideslip " + slip.ToString("F2") + " deg, airspeed " + air.Magnitude.ToString("F1") + " m/s";
+        }
+
+        /// <summary>
+        /// Plan 127: the primary's per-part aero breakdown from the last physics step, the top <paramref name="top"/>
+        /// parts by cube drag, with category totals: cube drag, lifting-surface induced drag and lift. Columns: cube drag
+        /// (N), the drag area Σ A·Cd·facing (m²), the dominant face in the part's own axes with its area after occlusion
+        /// and before (m²) and its share of the drag area, the projected windward area (m²), lift, induced drag and body
+        /// lift (N). Needs <see cref="SetDragBreakdown"/> on and a step taken since.
+        /// </summary>
+        public static string DragBreakdown(int top = 15)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+            var parts = session.LastDragBreakdown;
+            if (parts.Count == 0)
+                return session.CaptureDragBreakdown
+                    ? "no breakdown yet: step the sim once with air and airspeed"
+                    : "capture is off: call SetDragBreakdown(true) and step the sim first";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            double cube = 0, induced = 0, lift = 0, body = 0, cubeArea = 0;
+            foreach (var p in parts)
+            {
+                cube += p.CubeDragNewtons;
+                induced += p.InducedDragNewtons;
+                lift += p.LiftNewtons;
+                body += p.BodyLiftNewtons;
+                cubeArea += p.DragArea;
+            }
+            var ordered = new System.Collections.Generic.List<Periapsis.Sim.Aero.PartAeroBreakdown>(parts);
+            ordered.Sort((a, b) => (b.CubeDragNewtons + b.InducedDragNewtons).CompareTo(a.CubeDragNewtons + a.InducedDragNewtons));
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Format(ci,
+                "{0} parts: cube drag {1:F0} N (drag area {2:F2} m2), induced drag {3:F0} N, lift {4:F0} N, body lift {5:F0} N, total drag {6:F0} N",
+                parts.Count, cube, cubeArea, induced, lift, body, cube + induced));
+            var count = System.Math.Min(System.Math.Max(top, 1), ordered.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var p = ordered[i];
+                sb.AppendLine(string.Format(ci,
+                    "  {0,-26} cube {1,8:F0} N  CdA {2,6:F2}  face {3} {4:F2}/{5:F2} m2 ({6:P0})  proj {7:F2} m2  lift {8:F0}  ind {9:F0}  body {10:F0}",
+                    p.PartInstanceId, p.CubeDragNewtons, p.DragArea, p.DominantFaceName, p.DominantFaceArea,
+                    p.DominantFaceRawArea, p.DominantShare, p.ProjectedArea, p.LiftNewtons, p.InducedDragNewtons,
+                    p.BodyLiftNewtons));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 107: drop the primary from <paramref name="heightMetres"/> above the ground beside the pad, stage once
         /// (the chute), then step at <paramref name="dt"/> until landed or <paramref name="maxSeconds"/>, reporting
         /// radar altitude, surface speed and the chute's deploy state every <paramref name="everySeconds"/>, plus the
