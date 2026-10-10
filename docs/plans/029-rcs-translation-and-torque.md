@@ -198,11 +198,11 @@ exists yet, a small colored sphere or line that fades over 0.2–0.5 seconds is 
 - [x] `ResolveDirections` loads `.mu` models and extracts transform directions (`RcsData.ResolveDirections`)
 - [x] Translation fires only directionally-appropriate thrusters (`RcsTranslationTests.Directional_plus_X/minus_X_command_fires_only_...`)
 - [x] Off-CoM translation produces measurable torque (testable) (`RcsTranslationTests.Off_CoM_thruster_produces_coupled_torque`)
-- [ ] Rotation thrusters produce measurable residual translation (testable)
+- [x] Rotation thrusters produce measurable residual translation (testable) (`RcsRotationResidual142Tests`, plan 142)
 - [x] `FiringThrusters` per-thruster duty cycle exposed in result types (`FlightControls` result `FiringThrusters` / `RcsFiringThrusters`)
 - [ ] Smoke puffs visible at firing thruster positions in the live scene
 - [ ] Flight test: translation feels correct, no unexpected spin
-- [ ] Flight test: rotation doesn't drift the craft off course
+- [x] Flight test: rotation doesn't drift the craft off course (plan 142 `RcsRotationDrift`: 0.0012 m/s in 5 s)
 - [ ] Flight test: smoke puffs confirm correct thruster selection
 - [x] Existing RCS tests updated or replaced (`RcsTranslationTests`, `RcsThrusterBuildTests`)
 - [x] `dotnet test` passes (Sim 1812/1812, plan 109)

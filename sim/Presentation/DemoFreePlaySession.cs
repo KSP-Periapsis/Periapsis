@@ -3050,7 +3050,7 @@ public sealed partial class DemoFreePlaySession
         // warp a coasting capsule (throttle 0) stayed on the rails path through the air: no drag, no heating, no landing
         // (it flew through a 29.6 km periapsis at 2.2 km/s with its orbit unchanged). StepPowered's AdvancePowered enters
         // physics wherever the density is above zero.
-        else if (_controls.Throttle > 0 || inPhysics || IsLanded || PrimaryInsideAtmosphere())
+        else if (_controls.Throttle > 0 || inPhysics || IsLanded || PrimaryInsideAtmosphere() || RcsFiringDemanded())
         {
             StepPowered(deltaTime);
         }
@@ -3323,6 +3323,24 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Last good burn direction per node (keyed by the node value, so an edit is a new
     /// key); see <see cref="NodeBurnDirection"/>. Pruned to the plan's current nodes.</summary>
     private readonly Dictionary<ManoeuvreNode, Vec3> _lastNodeBurnDirection = new();
+
+    /// <summary>
+    /// True when RCS is on and the player is commanding a translation or a rotation. Plan 142: RCS thrusters push the
+    /// vessel as well as turning it (a translation command is pure force, and a rotation command's thrusters do not
+    /// cancel when the layout is off-centre), but a craft coasting on rails integrates no force at all. While this is
+    /// true the step runs in physics, so the net force reaches the velocity; it hands back to rails on the first step
+    /// the commands stop.
+    /// </summary>
+    private bool RcsFiringDemanded() =>
+        RcsEnabled
+        && _rcsByPartName is { Count: > 0 } rcsParts
+        && World.Vessels.Count > PrimaryVesselIndex
+        && World.Vessels[PrimaryVesselIndex].AssemblyParts is { } demandParts
+        && demandParts.Any(p => p.PartName is not null && rcsParts.ContainsKey(p.PartName))
+        && (System.Math.Abs(_controls.TranslateRight) + System.Math.Abs(_controls.TranslateUp)
+            + System.Math.Abs(_controls.TranslateForward) > 1e-9
+            || System.Math.Abs(_controls.PitchRate) + System.Math.Abs(_controls.YawRate)
+            + System.Math.Abs(_controls.RollRate) > 1e-9);
 
     /// <summary>
     /// Advance rotation alone under real control torque — the rails-coast counterpart to the
@@ -4507,7 +4525,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 138: on rails the call below passes no atmosphere, so FlightSession's own "enter physics where the density
         // is above zero" check could never fire and only firing an engine left the rails. Inside the air, leave them here.
-        if (_flight.Mode == FlightMode.Rails && PrimaryInsideAtmosphere())
+        if (_flight.Mode == FlightMode.Rails && (PrimaryInsideAtmosphere() || RcsFiringDemanded()))
             _flight = _flight.EnterPhysics(World.Bodies, inventory.TotalMassKg);
 
         var inventoryBefore = inventory;

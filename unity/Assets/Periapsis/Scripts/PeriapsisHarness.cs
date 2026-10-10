@@ -4203,6 +4203,120 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 142: hold a full rotation command about <paramref name="axis"/> ("pitch", "yaw" or "roll") for
+        /// <paramref name="seconds"/> of sim time on the current primary vessel, with RCS on and stability assist off,
+        /// stepping the session synchronously at 0.02 s, then release. Reports the velocity change (total, the part gravity
+        /// accounts for, and the remainder attributable to the rotation firing, in inertial axes and in the vessel frame at
+        /// the start attitude: forward, up, right), the angular rate reached, the RCS propellant used, and the orbit
+        /// before and after. RCS state, stability assist and the commands are restored afterwards; the spin the run
+        /// built up is NOT nulled (assist is back on, so it damps).
+        /// </summary>
+        public static string RcsRotationDrift(string axis, double seconds)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var start, out var body))
+                return "no session / no primary physics";
+            var key = axis == null ? "" : axis.Trim().ToLowerInvariant();
+            if (key != "pitch" && key != "yaw" && key != "roll")
+                return "axis must be pitch, yaw or roll";
+
+            const double dt = 0.02;
+            var rate = Sim.Physics.FlightControls.AttitudeHoldCivilityCeilingRadPerSec;
+            var pitch = key == "pitch" ? rate : 0.0;
+            var yaw = key == "yaw" ? rate : 0.0;
+            var roll = key == "roll" ? rate : 0.0;
+            var mu = body.Mu;
+            var radius = body.EquatorialRadius ?? 0.0;
+
+            var rcsBefore = session.RcsEnabled;
+            var assistBefore = session.StabilityAssistEnabled;
+            var c0 = session.CurrentControls;
+            var throttle = c0.Throttle;
+            var monoBefore = RcsPropellantKg(session);
+            var orbitBefore = AscentOrbit(start.Position, start.Velocity, mu, radius);
+            var attitude0 = c0.Attitude;
+            var forward = attitude0.Rotate(Sim.Math.Vec3.UnitZ);
+            var up = attitude0.Rotate(Sim.Math.Vec3.UnitY);
+            var right = attitude0.Rotate(Sim.Math.Vec3.UnitX);
+
+            session.RcsEnabled = true;
+            session.StabilityAssistEnabled = false;
+
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var gravityDv = Sim.Math.Vec3.Zero;
+            var peakRate = 0.0;
+            var firingSeen = 0;
+            for (var i = 0; i < steps; i++)
+            {
+                if (session.TryPrimaryPhys(out var before, out _))
+                {
+                    var r = before.Position.Magnitude;
+                    if (r > 0.0)
+                        gravityDv = gravityDv + before.Position * (-mu / (r * r * r) * dt);
+                }
+                session.SetControls(WithRates(session.CurrentControls, throttle, pitch, yaw, roll));
+                session.Step(dt);
+                var w = session.AngularVelocity.Magnitude;
+                if (w > peakRate) peakRate = w;
+                var fired = session.LastRcsTorqueFiringThrusters;
+                if (fired != null)
+                    foreach (var f in fired)
+                        if (f > 1e-6) { firingSeen++; break; }
+            }
+
+            var omega = session.AngularVelocity;
+            var omegaControl = session.ControlFrame.Inverse.Rotate(omega);
+            session.SetControls(WithRates(session.CurrentControls, throttle, 0.0, 0.0, 0.0));
+            session.RcsEnabled = rcsBefore;
+            session.StabilityAssistEnabled = assistBefore;
+
+            if (!session.TryPrimaryPhys(out var end, out _))
+                return "lost the primary vessel";
+            var orbitAfter = AscentOrbit(end.Position, end.Velocity, mu, radius);
+            var dvTotal = end.Velocity - start.Velocity;
+            var dvRcs = dvTotal - gravityDv;
+            var monoUsed = monoBefore - RcsPropellantKg(session);
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+
+            string Split(Sim.Math.Vec3 v) =>
+                "forward " + Sim.Math.Vec3.Dot(v, forward).ToString("F4", ci)
+                + " up " + Sim.Math.Vec3.Dot(v, up).ToString("F4", ci)
+                + " right " + Sim.Math.Vec3.Dot(v, right).ToString("F4", ci);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("RcsRotationDrift " + key + " for " + (steps * dt).ToString("F1", ci) + " s (RCS on, assist off, throttle "
+                + throttle.ToString("F2", ci) + ", command " + rate.ToString("F4", ci) + " rad/s, thrusters "
+                + (session.LastRcsThrusters != null ? session.LastRcsThrusters.Count : 0) + ", steps with torque thrusters firing "
+                + firingSeen + "/" + steps + ")");
+            sb.AppendLine("dv total  " + dvTotal.Magnitude.ToString("F4", ci) + " m/s");
+            sb.AppendLine("dv gravity (sum of g*dt) " + gravityDv.Magnitude.ToString("F4", ci) + " m/s");
+            sb.AppendLine("dv rotation firing (total minus gravity) " + dvRcs.Magnitude.ToString("F4", ci)
+                + " m/s, vessel frame at start: " + Split(dvRcs));
+            sb.AppendLine("angular rate: peak " + peakRate.ToString("F4", ci) + " rad/s, end " + omega.Magnitude.ToString("F4", ci)
+                + " rad/s, body " + BodyVec(omega) + ", control frame (pitch, yaw, roll) " + BodyVec(omegaControl));
+            sb.AppendLine("RCS propellant used " + monoUsed.ToString("F3", ci) + " kg (" + monoBefore.ToString("F3", ci) + " -> "
+                + RcsPropellantKg(session).ToString("F3", ci) + ")");
+            sb.AppendLine("orbit before: Ap " + FormatApsis(orbitBefore.Apoapsis) + " Pe " + FormatApsis(orbitBefore.Periapsis)
+                + " e " + orbitBefore.Eccentricity.ToString("F5", ci));
+            sb.AppendLine("orbit after:  Ap " + FormatApsis(orbitAfter.Apoapsis) + " Pe " + FormatApsis(orbitAfter.Periapsis)
+                + " e " + orbitAfter.Eccentricity.ToString("F5", ci));
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] RcsRotationDrift\n" + result);
+            return result;
+        }
+
+        /// <summary>Plan 142: total monopropellant mass (kg) on the primary vessel.</summary>
+        private static double RcsPropellantKg(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            double kg = 0;
+            if (session.PrimaryInventory != null)
+                foreach (var t in session.PrimaryInventory.Tanks)
+                    if (t.Definition.Name == "MonoPropellant") kg += t.Amount * t.Definition.DensityKgPerUnit;
+            return kg;
+        }
+
+        /// <summary>
         /// Hold a spring slider in the docked tool (by GameObject name, e.g. "Slider_prograde") at a
         /// deflection in -1..1 for some real seconds, as a held drag would.
         /// </summary>
