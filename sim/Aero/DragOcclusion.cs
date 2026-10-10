@@ -209,12 +209,18 @@ public static class DragOcclusion
                 continue;
             }
 
-            var dirA = DirectionToOther(parts[c.A], parts[c.B]);
-            var dirB = DirectionToOther(parts[c.B], parts[c.A]);
-            if (dirA.SqrMagnitude == 0 || dirB.SqrMagnitude == 0)
-                continue;
-            var faceA = FindClosestFaceIndex(dirA);
-            var faceB = FindClosestFaceIndex(dirB);
+            int faceA, faceB;
+            if (MatchStackNodes(parts[c.A], parts[c.B], partDefinitionsByName) is { } matched)
+                (faceA, faceB) = matched;
+            else
+            {
+                var dirA = DirectionToOther(parts[c.A], parts[c.B]);
+                var dirB = DirectionToOther(parts[c.B], parts[c.A]);
+                if (dirA.SqrMagnitude == 0 || dirB.SqrMagnitude == 0)
+                    continue;
+                faceA = FindClosestFaceIndex(dirA);
+                faceB = FindClosestFaceIndex(dirB);
+            }
             var stackOverlap = System.Math.Min(cubeA.Faces[faceA].Area, cubeB.Faces[faceB].Area);
             if (stackOverlap <= 0)
                 continue;
@@ -275,6 +281,59 @@ public static class DragOcclusion
             }
             return false;
         }
+    }
+
+    /// <summary>
+    /// The faces two stack-attached parts touch through, found from their definitions' stack nodes (plan 132): of every
+    /// pair of one stack node on each part whose world directions oppose, the pair whose world positions lie closest
+    /// together; each part's face is the one its node points along. Null when either part has no definition or no
+    /// opposing pair exists (the caller then falls back to the direction between the two origins).
+    /// <para>
+    /// Why not the direction between origins: a node may sit at the part origin. The Poodle's top node is at 0|0|0, so a
+    /// 0.6 m flat tank whose origin lies 0.18 m below that point is "below" it by origin, and the Poodle's bottom face
+    /// was reduced instead of its top. Why not the craft's node key: the two craft writers disagree on what the key
+    /// names (see the class remarks); node positions do not depend on that.
+    /// </para>
+    /// </summary>
+    private static (int FaceA, int FaceB)? MatchStackNodes(CraftAssemblyPart a, CraftAssemblyPart b,
+        IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName)
+    {
+        if (!partDefinitionsByName.TryGetValue(a.PartName, out var defA)
+            || !partDefinitionsByName.TryGetValue(b.PartName, out var defB))
+            return null;
+        var nodesA = defA.GetAttachmentNodes().Where(n => AttachmentNode.IsStackKey(n.Key)).ToList();
+        var nodesB = defB.GetAttachmentNodes().Where(n => AttachmentNode.IsStackKey(n.Key)).ToList();
+        var best = double.PositiveInfinity;
+        (int, int)? result = null;
+        var between = b.LocalPose.Position - a.LocalPose.Position;
+        var towardB = between.SqrMagnitude > 0 ? between.Normalized : Vec3.Zero;
+        foreach (var na in nodesA)
+        {
+            var dirA = new Vec3(na.DirX, na.DirY, na.DirZ);
+            if (dirA.SqrMagnitude == 0)
+                continue;
+            var worldDirA = a.LocalPose.Rotation.Rotate(dirA).Normalized;
+            var worldPosA = a.LocalPose.Position + a.LocalPose.Rotation.Rotate(new Vec3(na.PosX, na.PosY, na.PosZ));
+            foreach (var nb in nodesB)
+            {
+                var dirB = new Vec3(nb.DirX, nb.DirY, nb.DirZ);
+                if (dirB.SqrMagnitude == 0)
+                    continue;
+                var worldDirB = b.LocalPose.Rotation.Rotate(dirB).Normalized;
+                if (Vec3.Dot(worldDirA, worldDirB) > -0.5)
+                    continue;
+                var worldPosB = b.LocalPose.Position + b.LocalPose.Rotation.Rotate(new Vec3(nb.PosX, nb.PosY, nb.PosZ));
+                // Nodes at equal distances (a definition that puts every node at its origin) are told apart by which
+                // pair faces the other part's origin, the old rule; the 1e-4 m weight lets it decide ties only.
+                var distance = (worldPosA - worldPosB).Magnitude - 1e-4 * Vec3.Dot(worldDirA, towardB);
+                if (distance < best)
+                {
+                    best = distance;
+                    result = (FindClosestFaceIndex(dirA), FindClosestFaceIndex(dirB));
+                }
+            }
+        }
+        return result;
     }
 
     /// <summary>Direction from <paramref name="part"/>'s origin to <paramref name="other"/>'s, in <paramref name="part"/>'s frame.</summary>

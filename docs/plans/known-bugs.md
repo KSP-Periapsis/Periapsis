@@ -32,17 +32,6 @@ low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s i
 question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
 trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
-### The stock Ariane 5 tumbles at max Q under a prograde hold — [measured 2026-10-10, plans 128/131]
-
-`AscentToOrbitReport(80000, 80, 12)` with the stock `Ariane 5`: two large solid boosters and a Mainsail core, a Poodle
-upper stage, and a fairing with 8 radial ore tanks inside. Under prograde hold the navball pitch reads 80.8° at 41 s
-(6.7 km, 35 kPa), 58.1° at 51 s and 1.8° at 61 s; it dives through 87 kPa and crashes.
-
-Plan 131's fairing shell halves the lead of the centre of lateral pressure (2.04 → 0.83 m ahead of the CoM in a 5°
-sideslip), but it stays ahead. `Kerbal X` (many gimbals) holds a 15° turn to orbit. Next: compare the aero torque with
-the control authority (gimbal, reaction wheel) through max Q (`DescribeAero` plus `DragBreakdown`). Also check the
-ore tanks' contents and the CoM height; a steeper or later kick may hold it.
-
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
