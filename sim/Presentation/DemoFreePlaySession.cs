@@ -4671,8 +4671,21 @@ public sealed partial class DemoFreePlaySession
             // applied thrust could not physically produce, which is exactly the momentum
             // inconsistency 024's Solution section forbids. `_maxThrustByPartName` still decides
             // how the total is DIVIDED between mounts; it must not decide the total.
+            // Plan 163: "the thrust this step will actually apply" excludes dry groups. ThrustForceNewtons is the nameplate
+            // sum of every activated engine, so burned-out boosters still on the craft (plan 162's solid motors) kept
+            // lending the live engine their gimbal torque.
+            var liveThrustNewtons = ThrustForceNewtons;
+            HashSet<string>? liveEngineIds = null;
+            if (thrusterGroups is not null)
+            {
+                var liveGroups = ActiveEngines.LiveGroups(thrusterGroups, inventory);
+                liveThrustNewtons = liveGroups.Sum(g => g.Thruster.ThrustForceNewtons);
+                liveEngineIds = new HashSet<string>(
+                    liveGroups.SelectMany(g => g.EnginePartIndices).Select(i => assemblyParts[i].PartInstanceId),
+                    StringComparer.Ordinal);
+            }
             var gimbalMounts = BuildGimbalMountsForVessel(
-                assemblyParts, centreOfMass, ThrustForceNewtons);
+                assemblyParts, centreOfMass, liveThrustNewtons, liveEngineIds);
 
             // AERO WANTS CoM-RELATIVE PARTS IN THE VESSEL BODY FRAME, and `assemblyParts` are
             // neither. VesselAeroSampler's parameter is literally named `comRelativeParts` and its
@@ -5661,11 +5674,13 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyList<FlightControls.GimbalMount> BuildGimbalMountsForVessel(
         IReadOnlyList<CraftAssemblyPart> parts,
         Vec3 centreOfMass,
-        double totalThrustNewtons)
+        double totalThrustNewtons,
+        HashSet<string>? liveEngineIds = null)
     {
-        var activated = World.Vessels.Count > PrimaryVesselIndex
+        // Plan 163: when the step knows which engines can fire, only those carry a gimbal share.
+        var activated = liveEngineIds ?? (World.Vessels.Count > PrimaryVesselIndex
             ? World.Vessels[PrimaryVesselIndex].ActivatedPartIds
-            : null;
+            : null);
         return BuildGimbalMounts(parts, centreOfMass, _gimbalsByPartName, _maxThrustByPartName, totalThrustNewtons, activated);
     }
 

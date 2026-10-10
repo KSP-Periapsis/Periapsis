@@ -66,8 +66,8 @@ public class GimbalEndToEndTests
             RESOURCE
             {
                 name = LiquidFuel
-                amount = 400
-                maxAmount = 400
+                amount = 4000
+                maxAmount = 4000
                 flowMode = ALL_VESSEL
                 stage = 0
             }
