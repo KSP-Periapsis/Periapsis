@@ -358,12 +358,6 @@ Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces duri
   consumed and stays (GameObject trees included) in the static store for the session; there is no
   release hook if the hub is never entered. Minor memory, no functional effect.
 
-### Landing-leg visual compression exceeds the strut's stroke — [verified, plan 074 live check]
-
-On the pad, Kerbal X's `landingLeg1-2` legs report 0.53 m compression of a 0.95 m suspension, but the deploy
-clip's piston stroke is 0.49 m. The visual is capped at the stroke (piston fully home), so the sim's
-suspension distance and the model's stroke disagree. Check the leg's suspension spec against the model.
-
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

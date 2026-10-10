@@ -1222,15 +1222,36 @@ namespace Periapsis.UnityIntegration
                     if (deploy != null && deploy.TryGetPosed(suspensionTransform, out var posedSusp, out _))
                         restPosition = posedSusp;
 
-                    var travel = Mathf.Clamp((float)compressionMetres, 0f, (float)wheel.SuspensionDistanceMetres);
+                    var travelMetres = Mathf.Clamp((float)compressionMetres, 0f, (float)wheel.SuspensionDistanceMetres);
                     // Plan 074: a strut the deploy clip slides compresses back along that stroke,
                     // never past its stowed end (docs/21 §3.5). Otherwise the generic local −Y.
-                    if (deploy != null && deploy.TryGetStroke(suspensionTransform, out var stroke))
-                        suspensionTransform.localPosition = restPosition - stroke.normalized * Mathf.Min(travel, stroke.magnitude);
+                    // Plan 141: the sim's compression is vessel metres, localPosition is the strut parent's
+                    // units. The part's rescale and the model's own scale (1.25 × 1.5 on landingLeg1-2)
+                    // sit between them, so convert along the direction of travel.
+                    var stroke = Vector3.zero;
+                    var hasStroke = deploy != null && deploy.TryGetStroke(suspensionTransform, out stroke);
+                    var travelDirection = hasStroke ? -stroke.normalized : Vector3.down;
+                    var travel = travelMetres / MetresPerLocalUnit(suspensionTransform.parent, clone.transform.parent, travelDirection);
+                    if (hasStroke)
+                        suspensionTransform.localPosition = restPosition + travelDirection * Mathf.Min(travel, stroke.magnitude);
                     else
-                        suspensionTransform.localPosition = restPosition + new Vector3(0f, -travel, 0f);
+                        suspensionTransform.localPosition = restPosition + travelDirection * travel;
                 }
             }
+        }
+
+        /// <summary>
+        /// Vessel metres per local unit of <paramref name="localSpace"/> along <paramref name="localDirection"/>,
+        /// measured against <paramref name="metreSpace"/> (the vessel root, one unit per metre in the sim). 1 when
+        /// either space is missing or degenerate.
+        /// </summary>
+        private static float MetresPerLocalUnit(Transform localSpace, Transform metreSpace, Vector3 localDirection)
+        {
+            if (localSpace == null || localDirection.sqrMagnitude < 1e-8f)
+                return 1f;
+            var world = localSpace.TransformVector(localDirection.normalized);
+            var metres = metreSpace != null ? metreSpace.InverseTransformVector(world).magnitude : world.magnitude;
+            return metres > 1e-6f ? metres : 1f;
         }
 
         // ------------------------------------------------------------------
