@@ -5806,6 +5806,15 @@ public sealed partial class DemoFreePlaySession
             return IsLanded;
         }
 
+        // Plan 115: a landed craft is pinned AT the contact radius, so one far above it has lost its surface (the
+        // roof or ledge under it ended). Pinning it would teleport it down; it falls instead, and lands through
+        // the normal touchdown and impact path.
+        if (IsLanded && radius > contact + LandedDetachMetres)
+        {
+            ReleaseLanded("surface lost beneath");
+            return false;
+        }
+
         if (IsLanded)
         {
             if (onPadDeck)
@@ -5861,6 +5870,18 @@ public sealed partial class DemoFreePlaySession
         }
 
         return true;
+    }
+
+    /// <summary>How far above its contact radius a landed craft may be before it counts as having lost its surface (m).</summary>
+    public const double LandedDetachMetres = 2.0;
+
+    private void ReleaseLanded(string reason)
+    {
+        IsLanded = false;
+        ClearPadDeckLatch(reason);
+        _restingSurfaceRadiusMetres = 0;
+        _groundClearanceMetres = null;
+        _contactSettled = null;
     }
 
     public bool TryPrimaryPhys(out PhysicsState phys, out BodyRecord body)
@@ -5955,6 +5976,10 @@ public sealed partial class DemoFreePlaySession
     {
         var radius = _restingSurfaceRadiusMetres > 0 ? _restingSurfaceRadiusMetres : 0.0;
         isPadDeck = false;
+
+        // Plan 115: a roof the wheels stand on is ground for the range gate, impact check and altitude readouts.
+        if (TryCurrentRoofPlane(out var roof) && roof.PointBodyFixed.Magnitude > radius)
+            radius = roof.PointBodyFixed.Magnitude;
 
         if (SpawnedOnPad && (_standingOnPadDeck || IsInPadFootprint(phys)))
         {
@@ -6390,7 +6415,9 @@ public sealed partial class DemoFreePlaySession
             // surface, and without this its legs never took the load back once extended.
             var isPadDeck = SpawnedOnPad && body.Id == PadBodyId && IsInPadFootprint(phys)
                 && _restingSurfaceRadiusMetres <= PadBodyFixedPosition.Magnitude + RoofAboveGroundMetres;
-            if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres)
+            // Plan 115: a wheel or leg standing on a reported roof takes the wheel path; the rigid rest is for
+            // craft with no wheel on it.
+            if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres && !IsStandingOnRoofPlane)
                 return Decide(false, "on a roof");
         }
 
@@ -6428,8 +6455,12 @@ public sealed partial class DemoFreePlaySession
             return Decide(false, "no contact radius");
         if (preBodyFixed.Magnitude - surfaceUnder > reach + 1.0)
         {
-            // Out of reach: airborne. A lift-off already cleared IsLanded through the dwell below.
+            // Out of reach: airborne. A lift-off already cleared IsLanded through the dwell below; a craft whose
+            // surface vanished from under it (the roof it stood on ended, plan 115) never reaches that dwell, so
+            // it is un-landed here, or the legacy hold below would pin it to the terrain far beneath.
             _contactLoadedSeconds = 0;
+            if (IsLanded)
+                ReleaseLanded("out of probe range");
             return Decide(false, "out of probe range");
         }
 
@@ -6471,7 +6502,7 @@ public sealed partial class DemoFreePlaySession
         var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe);
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
-            _hullPoints, _hullStates);
+            _hullPoints, _hullStates, HullProbe(baseProbe, reach));
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
@@ -6583,12 +6614,73 @@ public sealed partial class DemoFreePlaySession
         _siteSurfaceHitsUt = UniversalTime;
     }
 
+    // ---- Building roofs as ground (plan 115) --------------------------------------------------
+
+    private ContactSurfaceHit? _roofPlane;
+    private double _roofPlaneUt;
+
+    /// <summary>
+    /// Report the roof a wheel or leg stands on (plan 115): the hit a wheel's ray found on a facility collider that
+    /// is not ground-tagged (a building). While it is current (<see cref="SiteSurfaceHitMaxAgeSeconds"/>, as the
+    /// site hits) it is ground: the facility rigid rest yields to the wheel path, hull points get it as a preferred
+    /// bounded plane, and wheels with no per-element hit of their own use it. A null report is "measured, no wheel
+    /// on a roof" and clears it; never calling this leaves a report to age out.
+    /// </summary>
+    public void ReportRoofPlane(ContactSurfaceHit? plane)
+    {
+        _roofPlane = plane;
+        _roofPlaneUt = UniversalTime;
+    }
+
+    /// <summary>The reported roof plane while current, else false.</summary>
+    private bool TryCurrentRoofPlane(out ContactSurfaceHit plane)
+    {
+        if (_roofPlane is { } p && UniversalTime - _roofPlaneUt <= SiteSurfaceHitMaxAgeSeconds)
+        {
+            plane = p;
+            return true;
+        }
+        plane = default;
+        return false;
+    }
+
+    /// <summary>Whether a wheel or leg is standing on a reported roof right now (plan 115).</summary>
+    public bool IsStandingOnRoofPlane => TryCurrentRoofPlane(out _);
+
+    /// <summary>The collider name of the current roof plane, or null (diagnostic, plan 115).</summary>
+    public string? RoofPlaneSource => TryCurrentRoofPlane(out var p) ? p.Source : null;
+
+    /// <summary>
+    /// The shared probe for the hull points: while a roof plane is current it is preferred, over a patch wide
+    /// enough to cover the craft, so a tipped rover rests on the roof instead of falling to the terrain below.
+    /// </summary>
+    private IGroundProbe HullProbe(IGroundProbe baseProbe, double craftReachMetres)
+    {
+        if (!TryCurrentRoofPlane(out var roof))
+            return baseProbe;
+        return new PreferredGroundProbe(
+            new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed,
+                2.0 * craftReachMetres + SiteSurfacePatchRadiusMetres),
+            baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
+    }
+
     /// <summary>Per-element bounded planes from the last report, or null when none is current.</summary>
     private IGroundProbe?[]? SiteSurfaceProbes(int elementCount, IGroundProbe baseProbe)
     {
         if (_siteSurfaceHits is not { } hits || hits.Length != elementCount
             || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds)
-            return null;
+        {
+            // No per-element report to trust: a current roof plane stands in for every element. With a report,
+            // its null entries are measured ("no roof under this wheel") and are not overridden.
+            if (!TryCurrentRoofPlane(out var roof))
+                return null;
+            var fallback = new IGroundProbe?[elementCount];
+            for (var i = 0; i < elementCount; i++)
+                fallback[i] = new PreferredGroundProbe(
+                    new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, SiteSurfacePatchRadiusMetres),
+                    baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
+            return fallback;
+        }
         var probes = new IGroundProbe?[elementCount];
         var any = false;
         for (var i = 0; i < elementCount; i++)
@@ -6634,6 +6726,14 @@ public sealed partial class DemoFreePlaySession
                 .TryCast(anchor, axis, reach, out var siteHit)
             && siteHit.Distance <= best + SiteSurfaceBelowTerrainToleranceMetres)
             source = h.Source;
+        // Plan 115: with no per-element report to trust, the roof plane stands in (as SiteSurfaceProbes composes it).
+        else if ((_siteSurfaceHits is not { } own || own.Length != elements.Length
+                  || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds)
+                 && TryCurrentRoofPlane(out var roof)
+                 && new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, SiteSurfacePatchRadiusMetres)
+                     .TryCast(anchor, axis, reach, out var roofHit)
+                 && roofHit.Distance <= best + SiteSurfaceBelowTerrainToleranceMetres)
+            source = roof.Source;
         return source;
     }
 

@@ -25,6 +25,22 @@ air were ample at the time (270 kN, air supply ~18× demand). Both point at lift
 ~60 m/s, lifts off at ~143 m/s (before: no rotation, ~343 m/s) and holds a 15° climb to 8.4 km (fuel ran out there).
 What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface lift scale" below).
 
+### Craft held in mid-air on a stale facility rest beside the Administration building — [measured 2026-10-10, plan 115 review]
+
+To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft falls and records a 24.3 m/s
+"impact" (also a teleport artefact: see the next paragraph). It then hangs **4.86 m above** the building's ground
+collider:
+- `Describe` reports a resting surface "on a facility" at 1.84 m below the root, with 0 of 10 wheels loaded and
+  not drivable.
+- A sphere-cast census of the facility layer under the whole craft finds nothing within 12 m except
+  `col_administration_building_modern_ground`, 6.5 m down.
+
+So `_restingSurfaceRadiusMetres` (plan 044) is stale: the probe's "nothing there" report does not clear it in this
+state. The same happens on main before plan 115.
+
+The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
+artefact in the impact readout, not real falls.
+
 ### Shadow cost not measured outside the Editor — [measured 2026-10-10, plan 113]
 
 Sun shadows (plan 113) cost 0.4–2.8 ms per frame in Editor play, in two on/off pairs on the pad; the Editor timing is

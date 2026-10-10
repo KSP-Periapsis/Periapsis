@@ -258,6 +258,8 @@ public static class GroundContactDynamics
     /// ground; null or empty for none.</param>
     /// <param name="hullStates">Per-hull-point state (friction anchor), read and replaced. Same length as
     /// <paramref name="hullPointsVesselFrame"/>; required when that is non-empty.</param>
+    /// <param name="hullProbe">Plan 115: replaces <paramref name="probe"/> for the hull points (a roof plane
+    /// preferred over the terrain). Null uses the shared probe.</param>
     public static (GroundContactState State, ContactSummary Summary) Step(
         GroundContactState state,
         double massKg,
@@ -271,7 +273,8 @@ public static class GroundContactDynamics
         Vec3 externalTorqueVesselFrame = default,
         IReadOnlyList<IGroundProbe?>? elementProbes = null,
         IReadOnlyList<Vec3>? hullPointsVesselFrame = null,
-        ContactElementState[]? hullStates = null)
+        ContactElementState[]? hullStates = null,
+        IGroundProbe? hullProbe = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -319,7 +322,7 @@ public static class GroundContactDynamics
         }
 
         // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
-        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, probe, deltaTime) : null;
+        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime) : null;
         var hullPenetration = hullCount > 0 ? new double[hullCount] : null;
         var peakHullClosing = 0.0;
 

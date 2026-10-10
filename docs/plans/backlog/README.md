@@ -15,5 +15,4 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`body-lift`](body-lift.md) | Body lift from drag cubes |
 | [`rotor-blade-lift`](rotor-blade-lift.md) | Rotor and propeller blades make lift |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state |
-| [`wheels-on-facility-roofs`](wheels-on-facility-roofs.md) | Wheels and legs ride building roofs |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |

@@ -134,6 +134,10 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Probe: checking {spheres.Count} spheres (swept), " +
                           $"vessel pos={referencePos}, layer mask={FacilityCollisionBuilder.CollisionLayerMask}");
 
+            // Plan 115: the wheel rays go first, so the roofs they stand on are known before the sweep and the
+            // support cast treat them as ground this frame.
+            QueryContactSurfaces(session, phys, body);
+
             LastSweepHit = null;
             var contacts = new List<ObstacleContact>();
             var collisionMask = FacilityCollisionBuilder.CollisionLayerMask;
@@ -165,7 +169,7 @@ namespace Periapsis.UnityIntegration
                 if (Physics.SphereCast(clearCentre, radius, sweepDir, out var hit,
                     sweepDistance, collisionMask))
                 {
-                    if (FacilityCollisionBuilder.IsGroundSurface(hit.collider))
+                    if (FacilityCollisionBuilder.IsGroundSurface(hit.collider) || _roofColliders.Contains(hit.collider))
                         continue;
 
                     allClear = false;
@@ -207,7 +211,6 @@ namespace Periapsis.UnityIntegration
             session.ReportFacilityContacts(contacts, collisionReady: true);
 
             QuerySupportSurface(session, spheres, attitude, referencePos, logThisFrame);
-            QueryContactSurfaces(session, phys, body);
         }
 
         [Header("Contact surfaces (plan 069)")]
@@ -218,6 +221,10 @@ namespace Periapsis.UnityIntegration
         public float contactRayMarginMetres = 0.5f;
 
         private readonly RaycastHit[] _contactHits = new RaycastHit[16];
+
+        // Plan 115: the non-ground facility colliders (building roofs) a wheel or leg ray stands on this frame. The
+        // sweep and the support cast skip them, so the wheels hold the craft instead of the rigid rest.
+        private readonly HashSet<Collider> _roofColliders = new HashSet<Collider>();
 
         /// <summary>The facility collider the last sweep struck, or null when it swept clear (plan 069 diagnostic).</summary>
         public string LastSweepHit { get; private set; }
@@ -236,9 +243,13 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void QueryContactSurfaces(DemoFreePlaySession session, PhysicsState phys, Periapsis.Sim.Bodies.BodyRecord body)
         {
+            _roofColliders.Clear();
             var elements = session.ContactReadouts;
             if (elements.Count == 0)
+            {
+                session.ReportRoofPlane(null);
                 return;
+            }
             var start = System.Diagnostics.Stopwatch.GetTimestamp();
 
             var theta = body.RotationAngleAt(session.UniversalTime);
@@ -251,6 +262,8 @@ namespace Periapsis.UnityIntegration
             var mask = FacilityCollisionBuilder.CollisionLayerMask;
 
             var hits = new ContactSurfaceHit?[elements.Count];
+            ContactSurfaceHit? roofPlane = null;
+            var roofRadius = double.MinValue;
             for (var i = 0; i < elements.Count; i++)
             {
                 var e = elements[i];
@@ -269,16 +282,33 @@ namespace Periapsis.UnityIntegration
                 }
 
                 if (best is { } b)
-                    hits[i] = new ContactSurfaceHit(WorldToBodyFixed(b.point),
-                        WorldDirectionToBodyFixed(b.normal).Normalized, b.collider.name);
+                {
+                    var point = WorldToBodyFixed(b.point);
+                    hits[i] = new ContactSurfaceHit(point, WorldDirectionToBodyFixed(b.normal).Normalized, b.collider.name);
+                    // Plan 115: a hit on a collider that is not ground-tagged is a roof. The highest one is the plane
+                    // the session treats as ground for the hull points and the rigid-rest gate.
+                    if (!FacilityCollisionBuilder.IsGroundSurface(b.collider))
+                    {
+                        _roofColliders.Add(b.collider);
+                        if (point.Magnitude > roofRadius)
+                        {
+                            roofRadius = point.Magnitude;
+                            roofPlane = hits[i];
+                        }
+                    }
+                }
             }
 
             session.ReportContactSurfaceHits(hits);
+            session.ReportRoofPlane(roofPlane);
             LastContactRaycastMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
                                              System.Diagnostics.Stopwatch.Frequency;
         }
 
-        /// <summary>Nearest ground-tagged, upward-facing hit along the ray (walls and roofs are not wheel surfaces).</summary>
+        /// <summary>
+        /// Nearest upward-facing facility hit along the ray (plan 115): a ground-tagged slab, or a roof. Walls are
+        /// rejected by the normal test, not by the tag.
+        /// </summary>
         private bool TryNearestGroundHit(Vector3 from, Vector3 direction, float length, int mask, out RaycastHit nearest)
         {
             nearest = default;
@@ -287,8 +317,6 @@ namespace Periapsis.UnityIntegration
             for (var k = 0; k < n; k++)
             {
                 var h = _contactHits[k];
-                if (!FacilityCollisionBuilder.IsGroundSurface(h.collider))
-                    continue;
                 if (Vector3.Dot(h.normal, -direction) < supportMinNormalDotUp)
                     continue;
                 if (!found || h.distance < nearest.distance)
@@ -350,7 +378,7 @@ namespace Periapsis.UnityIntegration
             if (Physics.SphereCast(castOrigin, supportCastRadiusMetres, -localUpUnity,
                 out var hit, castDistance, collisionMask))
             {
-                if (FacilityCollisionBuilder.IsGroundSurface(hit.collider))
+                if (FacilityCollisionBuilder.IsGroundSurface(hit.collider) || _roofColliders.Contains(hit.collider))
                 {
                     session.ReportSupportingSurface(null);
                     return;
@@ -384,6 +412,7 @@ namespace Periapsis.UnityIntegration
             _frameCounter = 0;
             _lastClearBodyFixed = null;
             _lastClearAttitude = null;
+            _roofColliders.Clear();
         }
 
         // ---- Collider frame -------------------------------------------------------------------
