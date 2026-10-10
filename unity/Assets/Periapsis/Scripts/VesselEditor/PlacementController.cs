@@ -259,10 +259,6 @@ namespace Periapsis.UnityIntegration
                 if (mouse != null && mouse.leftButton.wasPressedThisFrame && !rightHeld)
                 {
                     var overUi = IsPointerOverUi(mouse);
-                    Debug.Log("[Periapsis.Move] idle-click overUi=" + overUi
-                        + " tool=" + (_controller != null ? _controller.Draft.HangarTool.ToString() : "no-ctrl")
-                        + " gizmo=" + (OffsetGizmo != null)
-                        + " uiHits=" + UiHitNames());
                     if (!overUi)
                         HandleIdleLeftClick();
                 }
@@ -1563,35 +1559,18 @@ namespace Periapsis.UnityIntegration
             return false;
         }
 
-        private string UiHitNames()
-        {
-            if (_uiRaycastHits == null || _uiRaycastHits.Count == 0)
-                return "(none)";
-            var s = "";
-            for (var i = 0; i < _uiRaycastHits.Count && i < 5; i++)
-            {
-                if (i > 0)
-                    s += ", ";
-                var go = _uiRaycastHits[i].gameObject;
-                s += go != null ? go.name : "?";
-            }
-            return s;
-        }
-
         private void HandleIdleLeftClick()
         {
             var camera = Camera.main;
             var mouse = Mouse.current;
             if (camera == null || mouse == null || _controller == null)
             {
-                Debug.Log("[Periapsis.Move] HandleIdleLeftClick abort camera/mouse/controller");
                 return;
             }
 
             var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
             if (OffsetGizmo != null && OffsetGizmo.TryBeginHandleDrag(ray))
             {
-                Debug.Log("[Periapsis.Move] click consumed as gizmo drag");
                 return;
             }
 
@@ -1602,20 +1581,14 @@ namespace Periapsis.UnityIntegration
 
             if (!TryRaycastSurfaceHit(ray, out var hit))
             {
-                Debug.Log("[Periapsis.Move] 3D raycast miss");
                 if (OffsetGizmo != null)
                     OffsetGizmo.ClearSelection();
                 return;
             }
 
             var instanceIndex = FindInstanceIndex(hit.transform);
-            Debug.Log("[Periapsis.Move] hit='" + hit.transform.name
-                + "' idx=" + instanceIndex
-                + " tool=" + tool
-                + " entries=" + _controller.Draft.Entries.Count);
             if (instanceIndex < 0)
             {
-                Debug.Log("[Periapsis.Move] FindInstanceIndex failed for '" + hit.transform.name + "'");
                 if (OffsetGizmo != null)
                     OffsetGizmo.ClearSelection();
                 return;
@@ -1624,17 +1597,11 @@ namespace Periapsis.UnityIntegration
             var entries = _controller.Draft.Entries;
             if (instanceIndex >= entries.Count)
             {
-                Debug.Log("[Periapsis.Move] idx >= entry count");
                 return;
             }
 
             var entry = entries[instanceIndex];
             var connected = _controller.Draft.IsConnectedToRoot(entry.EntryId);
-            Debug.Log("[Periapsis.Move] entry=" + entry.EntryId
-                + " part=" + entry.PartName
-                + " connected=" + connected
-                + " parent=" + entry.ParentEntryId
-                + " isRoot=" + string.Equals(entry.EntryId, _controller.Draft.RootEntryId, System.StringComparison.Ordinal));
 
             // Plan 052 Block 8: double-click on a part centres the camera pivot on it.
             var now = Time.unscaledTime;
@@ -1645,7 +1612,6 @@ namespace Periapsis.UnityIntegration
                 if (cam != null)
                 {
                     cam.CentreOnWorldPoint(hit.point);
-                    Debug.Log($"[Periapsis.Move] double-click centred camera on '{entry.PartName}' Y={hit.point.y:F1}");
                 }
                 _lastLeftClickTime = 0f;
                 _lastLeftClickEntryId = null;
@@ -1656,14 +1622,12 @@ namespace Periapsis.UnityIntegration
 
             if (duplicate && tool == EditorHangarTool.Place)
             {
-                Debug.Log("[Periapsis.Move] Shift-duplicate (Place)");
                 TryDuplicatePart();
                 return;
             }
 
             if (tool == EditorHangarTool.Place || !connected)
             {
-                Debug.Log("[Periapsis.Move] pick-up path tool=" + tool + " connected=" + connected);
                 if (OffsetGizmo != null)
                     OffsetGizmo.ClearSelection();
                 TryPickOffPart();
@@ -1676,7 +1640,6 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            Debug.Log("[Periapsis.Move] Select '" + entry.EntryId + "' for " + tool);
             OffsetGizmo.Select(entry.EntryId);
         }
 
