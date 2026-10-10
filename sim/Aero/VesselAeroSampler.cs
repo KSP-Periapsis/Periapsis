@@ -300,6 +300,8 @@ public static class VesselAeroSampler
                     (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
                 : Vec3.Zero;
             double exposed = 0, total = 0;
+            // Inside a closed fairing (plan 131): nothing faces the flow; the radiating area stays.
+            var shielded = dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true;
             for (var i = 0; i < 6; i++)
             {
                 var area = cube.Faces[i].Area;
@@ -307,7 +309,7 @@ public static class VesselAeroSampler
                 if (reductions is not null && i < reductions.Length)
                     area -= reductions[i];
                 var cos = Vec3.Dot(DragCubeSampler.FaceNormals[i], vHat);
-                if (area > 0 && cos > 0)
+                if (area > 0 && cos > 0 && !shielded)
                     exposed += area * cos;
             }
             result[part.PartInstanceId] = (exposed, total);
@@ -322,7 +324,11 @@ public static class VesselAeroSampler
         if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
             return null;
         DragCube? cube = null;
-        if (dragOcclusion?.CubeOverrides is not null
+        // A closed payload fairing flies its shell (plan 131), whatever else would override its cube.
+        if (dragOcclusion?.ShellCubes is not null
+            && dragOcclusion.ShellCubes.TryGetValue(part.PartInstanceId, out var shellCube))
+            cube = shellCube;
+        if (cube is null && dragOcclusion?.CubeOverrides is not null
             && dragOcclusion.CubeOverrides.TryGetValue(part.PartInstanceId, out var overrideCube))
             cube = overrideCube;
         if (cube is null && dragOcclusion is not null
@@ -377,6 +383,10 @@ public static class VesselAeroSampler
 
         foreach (var part in comRelativeParts)
         {
+            // Inside a closed payload fairing (plan 131): no drag, lift or body lift.
+            if (dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true)
+                continue;
+
             bool hadDragCube = false;
             DragCube? partCube;
 

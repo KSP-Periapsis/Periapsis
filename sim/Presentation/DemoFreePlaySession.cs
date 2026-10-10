@@ -2972,7 +2972,8 @@ public sealed partial class DemoFreePlaySession
                         {
                             var isEngine = IsEnginePart(part, _partCatalogueByName);
                             var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
-                            if (isEngine || isParachute)
+                            // Plan 131: a payload fairing deploys with its stage; its shell stops being applied.
+                            if (isEngine || isParachute || part.Fairing is not null)
                                 ActivateThisPart(PrimaryVesselIndex, part.PartInstanceId);
                         }
                     }
@@ -4668,9 +4669,14 @@ public sealed partial class DemoFreePlaySession
             // record is rebuilt only when the part list changes, and must not keep a stale override.
             // Deployables (gear, legs, antennas, radiators, panels) follow their deploy state (plan 111).
             var stepCubeOverrides = DeployCubeOverrides(PrimaryVesselIndex, assemblyParts, chuteCubeOverrides);
-            var stepOcclusion = _dragOcclusion is not null && stepCubeOverrides is not null
-                ? _dragOcclusion with { CubeOverrides = stepCubeOverrides }
-                : _dragOcclusion;
+            // Payload fairings (plan 131): a fairing is deployed once it is in the activated set; the closed ones shield
+            // what is inside and fly their shell. Applied to the cached record, before the per-step cube overrides.
+            var fairingOcclusion = _dragOcclusion is not null
+                ? Aero.FairingAero.Apply(_dragOcclusion, entry.ActivatedPartIds)
+                : null;
+            var stepOcclusion = fairingOcclusion is not null && stepCubeOverrides is not null
+                ? fairingOcclusion with { CubeOverrides = stepCubeOverrides }
+                : fairingOcclusion;
             if (_captureDragBreakdown && stepOcclusion is not null)
                 stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
 

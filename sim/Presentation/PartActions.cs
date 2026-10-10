@@ -125,13 +125,16 @@ public sealed partial class DemoFreePlaySession
             && _wheelsByPartName.TryGetValue(partName, out var wheel)
             && (wheel.Kind == WheelKind.Leg || wheel.Deployable);
 
-        // ActivatePart: enabled when the part is an engine, parachute, or decoupler
-        if (isEngine || isParachute || isDecoupler)
+        // Plan 131: a payload fairing deploys through the same activation as an engine or chute.
+        var isFairing = part.Fairing is not null;
+
+        // ActivatePart: enabled when the part is an engine, parachute, decoupler, or fairing
+        if (isEngine || isParachute || isDecoupler || isFairing)
         {
             var alreadyActivated = entry.ActivatedPartIds?.Contains(partInstanceId) ?? false;
             actions.Add(new PartAction(
                 ActionActivatePart,
-                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : "Stage decoupler",
+                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : isFairing ? "Deploy fairing" : "Stage decoupler",
                 isControlled && !alreadyActivated,
                 !isControlled ? "not controlled" : alreadyActivated ? "already active" : null));
         }
@@ -462,7 +465,10 @@ public sealed partial class DemoFreePlaySession
         var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
         var isDecoupler = _decouplerPartNames?.Contains(part.PartName) ?? false;
 
-        if (isEngine || isParachute)
+        // Plan 131: a fairing is deployed once it is in the activated set (nothing else to start).
+        var isFairing = part.Fairing is not null;
+
+        if (isEngine || isParachute || isFairing)
         {
             // Add to activated set
             var activated = new HashSet<string>(

@@ -1901,7 +1901,18 @@ namespace Periapsis.UnityIntegration
                 f.DragMagnitudeNewtons, f.LiftMagnitudeNewtons, speed, f.DragMagnitudeNewtons / (speed * speed),
                 hud.HasValue ? hud.Value.RadarAltitudeMetres : double.NaN)
                 + System.Environment.NewLine + string.Format(ci, "  surfaces: command ({0:F2}, {1:F2}, {2:F2}) authority ({3:F0}, {4:F0}, {5:F0}) N m; deflections deg:{6}",
-                    cs.Command.X, cs.Command.Y, cs.Command.Z, cs.AuthorityNewtonMetres.X, cs.AuthorityNewtonMetres.Y, cs.AuthorityNewtonMetres.Z, defl);
+                    cs.Command.X, cs.Command.Y, cs.Command.Z, cs.AuthorityNewtonMetres.X, cs.AuthorityNewtonMetres.Y, cs.AuthorityNewtonMetres.Z, defl)
+                + FairingLines(host.Session);
+        }
+
+        /// <summary>
+        /// Plan 131: one line per payload fairing of the primary - closed or deployed, how many parts sit inside the shell,
+        /// and the closed shell's frontal area. Empty when the vessel has no fairing.
+        /// </summary>
+        private static string FairingLines(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            var text = session.DescribeFairings();
+            return text.Length == 0 ? string.Empty : System.Environment.NewLine + text.TrimEnd();
         }
 
         /// <summary>

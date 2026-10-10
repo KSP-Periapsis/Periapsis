@@ -72,6 +72,8 @@ public sealed partial class DemoFreePlaySession
         {
             bodyParts = ToBodyFrameAboutCom(parts!, CraftAssembly.ComputeCom(parts!));
             occlusion = DebrisOcclusion(index, parts!);
+            if (occlusion is not null)
+                occlusion = Aero.FairingAero.Apply(occlusion, entry.ActivatedPartIds);
             if (occlusion is not null && DeployCubeOverrides(index, parts!, chuteCubes) is { } cubeOverrides)
                 occlusion = occlusion with { CubeOverrides = cubeOverrides };
         }

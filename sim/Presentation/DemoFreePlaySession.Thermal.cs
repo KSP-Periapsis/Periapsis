@@ -197,6 +197,8 @@ public sealed partial class DemoFreePlaySession
                     ? DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
                         VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
                     : null;
+            if (occlusion is not null)
+                occlusion = FairingAero.Apply(occlusion, entry.ActivatedPartIds);
             velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
             exposure = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
                 dragOcclusion: occlusion);

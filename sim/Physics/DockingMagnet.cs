@@ -274,7 +274,8 @@ public static class DockingMagnet
                 // Keep a fuel line's target through the "#dock" renames (plan 084).
                 FuelLineTargetInstanceId: part.FuelLineTargetInstanceId is { } ft && newIdByOld.TryGetValue(ft, out var nt)
                     ? nt
-                    : null));
+                    : null,
+                Fairing: part.Fairing));
         }
 
         return merged;

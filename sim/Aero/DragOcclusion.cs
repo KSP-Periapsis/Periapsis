@@ -33,6 +33,18 @@ namespace Periapsis.Sim.Aero;
 /// <param name="NoBodyLift">
 /// Part instance ids that make no body lift (plan 120): compound parts, struts and fuel lines. Null when none.
 /// </param>
+/// <param name="Fairings">
+/// Payload fairings of the vessel with the parts inside each (plan 131), from <see cref="FairingAero.FindEnclosures"/>. Null
+/// when the vessel has none. Static per part list; <see cref="FairingAero.Apply"/> turns it into the two state fields below.
+/// </param>
+/// <param name="ShieldedParts">
+/// Part instance ids inside a closed fairing (plan 131): they make no drag, lift, body lift or convective heat. Null when
+/// none. Set per step by <see cref="FairingAero.Apply"/>.
+/// </param>
+/// <param name="ShellCubes">
+/// Fairing instance id → the drag cube of its closed shell (plan 131). Read by the sampler before <c>CubeOverrides</c>.
+/// Null when no fairing is closed. Set per step by <see cref="FairingAero.Apply"/>.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -45,7 +57,10 @@ public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null,
     IReadOnlyDictionary<string, double>? ControlSurfaceDeflections = null,
     IReadOnlyCollection<string>? NoBodyLift = null,
-    VesselAeroBreakdown? BreakdownSink = null);
+    VesselAeroBreakdown? BreakdownSink = null,
+    IReadOnlyList<FairingEnclosure>? Fairings = null,
+    IReadOnlyCollection<string>? ShieldedParts = null,
+    IReadOnlyDictionary<string, DragCube>? ShellCubes = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -236,9 +251,14 @@ public static class DragOcclusion
                 noBodyLift.Add(part.PartInstanceId);
         }
 
+        // Payload fairings (plan 131): the parts inside each shell and the shell's own cube. The state (closed or
+        // deployed) is applied per step by FairingAero.Apply; Compute returns it closed-agnostic.
+        var fairings = FairingAero.FindEnclosures(parts, cubes);
+
         return new VesselDragOcclusion(reductions, labels, disabled,
             CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null,
-            NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null);
+            NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null,
+            Fairings: fairings.Count > 0 ? fairings : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {
