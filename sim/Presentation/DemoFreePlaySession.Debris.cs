@@ -252,11 +252,12 @@ public sealed partial class DemoFreePlaySession
     {
         if (_flight?.ActivePhysics is not { } primary)
             return;
-        var primaryRadius = VesselActivationRanges.CollisionRadius(World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var primaryRadius = CollisionReach(World.Vessels[PrimaryVesselIndex].AssemblyParts);
         var changed = false;
         // Plan 090: resolve every held piece against the primary at the start of the pass, then apply
         // the summed corrections once, so the result does not depend on the order of the vessels.
         var snapshot = primary;
+        var primaryAttitude = EffectiveAttitude;
         var primaryPosition = Vec3.Zero;
         var primaryVelocity = Vec3.Zero;
         for (var i = 0; i < World.Vessels.Count; i++)
@@ -268,7 +269,7 @@ public sealed partial class DemoFreePlaySession
             if (entry.Vessel.DominantBodyId != primary.DominantBodyId)
                 continue;
             var pos = entry.Vessel.RelativeState(body.Mu).Position;
-            var otherRadius = VesselActivationRanges.CollisionRadius(entry.AssemblyParts);
+            var otherRadius = CollisionReach(entry.AssemblyParts);
             if ((pos - primary.Position).Magnitude >= primaryRadius + otherRadius)
             {
                 // Out of reach: a separating piece resting clear of the primary is a normal piece from now on.
@@ -279,8 +280,9 @@ public sealed partial class DemoFreePlaySession
                 continue;
             var held = new PhysicsState(body.Id, pos, BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
                 primary.UniversalTime, HeldPieceCollisionMassKg);
-            if (!VesselActivationRanges.TryComputeSphereCollision(
-                    snapshot, held, primaryRadius, otherRadius,
+            if (!TryComputeVesselCollision(
+                    snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
+                    held, entry.Attitude ?? Quat.Identity, entry.AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out _, out _))
                 continue;
             primaryPosition += positionA;

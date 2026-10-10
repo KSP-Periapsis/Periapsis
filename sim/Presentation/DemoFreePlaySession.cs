@@ -260,6 +260,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
 
+    /// <summary>Struts and fuel lines (plan 114): left out of vessel-vessel collision boxes.</summary>
+    private readonly HashSet<string> _compoundPartNames = new(StringComparer.Ordinal);
+
     // Plan 062: crash tolerance (m/s) keyed by part join key, built once from the catalogue.
     private readonly IReadOnlyDictionary<string, double>? _crashToleranceByPartId;
 
@@ -689,6 +692,11 @@ public sealed partial class DemoFreePlaySession
             }
             _crashToleranceByPartId = tol;
             _dryMassByPartId = mass;
+            foreach (var kvp in _partCatalogueByName)
+            {
+                if (PartStagingEligibility.IsCompoundPart(kvp.Value))
+                    _compoundPartNames.Add(kvp.Key);
+            }
         }
         // Synthetic ballistic profile: if drag cube join is unavailable (they live in
         // PartDatabase.cfg inside sharedassets9.assets), use Physics.cfg scalars for defaults.
@@ -3667,6 +3675,20 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Developer fixture (plan 114): move and push the primary while it is in physics, inertial frame, to
+    /// set up a collision pass in the harness. False when the primary is on rails.
+    /// </summary>
+    public bool NudgePrimary(Vec3 positionChange, Vec3 velocityChange)
+    {
+        if (_flight?.ActivePhysics is not { } phys)
+            return false;
+        phys = phys with { Position = phys.Position + positionChange, Velocity = phys.Velocity + velocityChange };
+        _flight = FlightSession.FromPhysics(phys, _flight.Policy, _flight.Name)
+            .WithAttitude(_flight.Attitude ?? _attitude);
+        return true;
+    }
+
+    /// <summary>
     /// Wipe the current vessels and put two copies of <paramref name="absoluteCraftPath"/> in a
     /// circular 100 km orbit, <see cref="OrbitalDockingPairSeparationMetres"/> apart along-track,
     /// with the second already targeted. Primary is in physics so RCS translation works.
@@ -4817,30 +4839,118 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    /// <summary>
+    /// Plan 114: two vessels collide by their parts' boxes when both have boxes, and by their bounding spheres
+    /// otherwise (no drag cubes). While a docking-port pair is within <see cref="DockingMagnet.AcquireRangeMetres"/>,
+    /// the two port parts and the parts they hang off do not collide, so the magnet and capture take over there.
+    /// Returns the same four changes as <see cref="VesselActivationRanges.TryComputeSphereCollision"/>.
+    /// </summary>
+    private bool TryComputeVesselCollision(
+        in PhysicsState a,
+        Quat attitudeA,
+        IReadOnlyList<CraftAssemblyPart>? partsA,
+        double radiusA,
+        in PhysicsState b,
+        Quat attitudeB,
+        IReadOnlyList<CraftAssemblyPart>? partsB,
+        double radiusB,
+        out Vec3 positionChangeA,
+        out Vec3 velocityChangeA,
+        out Vec3 positionChangeB,
+        out Vec3 velocityChangeB)
+    {
+        var boxesA = VesselCollisionShape.PartBoxes(partsA, _partExtentsByPartName, attitudeA, CompoundPartIds(partsA));
+        var boxesB = boxesA.Count == 0
+            ? boxesA
+            : VesselCollisionShape.PartBoxes(partsB, _partExtentsByPartName, attitudeB, CompoundPartIds(partsB));
+        if (boxesA.Count == 0 || boxesB.Count == 0)
+            return VesselActivationRanges.TryComputeSphereCollision(
+                a, b, radiusA, radiusB,
+                out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
+
+        HashSet<string>? skipA = null;
+        HashSet<string>? skipB = null;
+        if (DockingMagnet.TryBestPair(
+                DockingMagnet.PortsOn(partsA), attitudeA, a.Position,
+                DockingMagnet.PortsOn(partsB), attitudeB, b.Position,
+                out _, out _, out var portA, out var portB))
+        {
+            skipA = PortAndParentIds(partsA, portA.PartInstanceId);
+            skipB = PortAndParentIds(partsB, portB.PartInstanceId);
+        }
+
+        if (VesselPartCollision.DeepestContact(a, b, boxesA, boxesB, radiusA, radiusB, skipA, skipB) is { } contact)
+            LastVesselPartContact = contact;
+        return VesselPartCollision.TryCompute(
+            a, b, boxesA, boxesB, radiusA, radiusB, skipA, skipB,
+            out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
+    }
+
+    /// <summary>
+    /// The deepest part pair of the latest vessel-vessel box contact (plan 114), for the harness; null until one
+    /// happens. Part A is on the primary.
+    /// </summary>
+    public VesselPartContact? LastVesselPartContact { get; private set; }
+
+    /// <summary>
+    /// Broad-phase radius of a vessel (plan 114): the larger of the bounding sphere (part origins) and the reach of
+    /// its part boxes, which also covers a wide part sideways of the axis. Rotation does not change either.
+    /// </summary>
+    private double CollisionReach(IReadOnlyList<CraftAssemblyPart>? parts) =>
+        System.Math.Max(VesselActivationRanges.CollisionRadius(parts),
+            VesselPartCollision.Reach(VesselCollisionShape.PartBoxes(
+                parts, _partExtentsByPartName, Quat.Identity, CompoundPartIds(parts))));
+
+    private HashSet<string>? CompoundPartIds(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (parts is null || _compoundPartNames.Count == 0)
+            return null;
+        HashSet<string>? ids = null;
+        foreach (var p in parts)
+        {
+            if (p.PartName is not null && _compoundPartNames.Contains(p.PartName))
+                (ids ??= new HashSet<string>(StringComparer.Ordinal)).Add(p.PartInstanceId);
+        }
+        return ids;
+    }
+
+    private static HashSet<string> PortAndParentIds(IReadOnlyList<CraftAssemblyPart>? parts, string? portId)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (portId is null || parts is null)
+            return ids;
+        ids.Add(portId);
+        foreach (var p in parts)
+            if (p.PartInstanceId == portId && p.ParentInstanceId is { } parent)
+                ids.Add(parent);
+        return ids;
+    }
+
     private void ResolveUnpackedCollisions(BodyRecord body)
     {
         if (_flight?.ActivePhysics is not { } primary || _unpacked.Count == 0)
             return;
 
-        var primaryRadius = VesselActivationRanges.CollisionRadius(
-            World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var primaryRadius = CollisionReach(World.Vessels[PrimaryVesselIndex].AssemblyParts);
         var changedPrimary = false;
 
         // Plan 090: every piece is resolved against the primary as it stood at the start of the pass,
         // and the primary's corrections are summed and applied once. Resolving through a primary the
         // previous piece had already moved made two mirror-image pieces get different results.
         var snapshot = primary;
+        var primaryAttitude = EffectiveAttitude;
         var primaryPosition = Vec3.Zero;
         var primaryVelocity = Vec3.Zero;
         foreach (var index in new List<int>(_unpacked.Keys))
         {
             var other = _unpacked[index];
-            var otherRadius = VesselActivationRanges.CollisionRadius(World.Vessels[index].AssemblyParts);
+            var otherRadius = CollisionReach(World.Vessels[index].AssemblyParts);
             if (IsExemptFromPrimaryCollision(index, (other.Position - snapshot.Position).Magnitude,
                     primaryRadius + otherRadius))
                 continue;
-            if (!VesselActivationRanges.TryComputeSphereCollision(
-                    snapshot, other, primaryRadius, otherRadius,
+            if (!TryComputeVesselCollision(
+                    snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
+                    other, World.Vessels[index].Attitude ?? Quat.Identity, World.Vessels[index].AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out var positionB, out var velocityB))
                 continue;
             primaryPosition += positionA;

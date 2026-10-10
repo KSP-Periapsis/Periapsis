@@ -17,4 +17,3 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state |
 | [`wheels-on-facility-roofs`](wheels-on-facility-roofs.md) | Wheels and legs ride building roofs |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
-| [`part-geometry-vessel-collision`](part-geometry-vessel-collision.md) | Vessels collide by their parts, not a bounding sphere |

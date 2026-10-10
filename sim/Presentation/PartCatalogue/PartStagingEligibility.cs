@@ -151,6 +151,22 @@ public static class PartStagingEligibility
     }
 
     /// <summary>
+    /// True if <paramref name="part"/> is a compound part (plan 114): a strut or fuel line, whose
+    /// <c>CModuleLinkedMesh</c> stretches its mesh between two arbitrary attach points. Its drag-cube box
+    /// does not say where the part is, so it takes no part in vessel-vessel collision.
+    /// </summary>
+    public static bool IsCompoundPart(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (string.Equals(GetModuleName(node), "CModuleLinkedMesh", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// True if <paramref name="part"/> carries at least one <c>MODULE</c> node whose <c>name</c>
     /// is in <see cref="StageActionModuleNames"/>. Scans <see cref="PartDefinition.SourceNode"/>
     /// directly (the same generic-tree-access pattern <c>CraftPart</c> uses) rather than adding a

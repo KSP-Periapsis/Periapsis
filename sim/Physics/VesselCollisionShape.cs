@@ -37,6 +37,9 @@ public enum VesselCollisionShapeLevel
 /// </param>
 public readonly record struct CollisionSphere(Vec3 CentreBodyMetres, double RadiusMetres, string? PartInstanceId = null);
 
+/// <summary>One part's oriented box (plan 114), centre relative to the vessel's centre of mass.</summary>
+public readonly record struct PartBox(string PartInstanceId, OrientedBox Box);
+
 /// <summary>
 /// Derives the vessel's collision sphere list via plan 042 Decision 3's precedence chain:
 /// authored collision-mesh bounds first, visual bounds second, single bounding sphere last.
@@ -238,6 +241,51 @@ public static class VesselCollisionShape
                 clearance = below;
         }
         return anyCube ? clearance : null;
+    }
+
+    /// <summary>
+    /// Every counted part's <c>DragCube</c> box as an oriented box (plan 114), centre relative to the vessel's centre
+    /// of mass, in the frame <paramref name="attitude"/> carries the vessel body frame into. The frame chain is the one
+    /// <see cref="BoxClearanceBelowCentre"/> uses: assembly offsets go through
+    /// <see cref="CraftAssembly.AssemblyToBodyPosition"/>, then <paramref name="attitude"/>. A part with no cube is
+    /// left out; the caller falls back to the bounding sphere when the list is empty.
+    /// </summary>
+    /// <param name="parts">The craft's parts, assembly frame. The centre of mass is taken over all of them.</param>
+    /// <param name="partExtentsByPartName"><c>DragCube</c> per part name.</param>
+    /// <param name="attitude">Carries the vessel body frame into the frame the boxes are returned in.</param>
+    /// <param name="excludedPartInstanceIds">Part instance ids whose boxes are left out. They still count towards the
+    /// centre of mass.</param>
+    public static IReadOnlyList<PartBox> PartBoxes(
+        IReadOnlyList<CraftAssemblyPart>? parts,
+        IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
+        Quat attitude,
+        ISet<string>? excludedPartInstanceIds = null)
+    {
+        if (parts is null || parts.Count == 0 || partExtentsByPartName is null || partExtentsByPartName.Count == 0)
+            return Array.Empty<PartBox>();
+
+        var com = CraftAssembly.ComputeCom(parts);
+        Vec3 ToFrame(Vec3 assemblyOffset) => attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyOffset));
+
+        var boxes = new List<PartBox>();
+        foreach (var p in parts)
+        {
+            if (excludedPartInstanceIds is not null && excludedPartInstanceIds.Contains(p.PartInstanceId))
+                continue;
+            if (p.PartName is not { } name || !partExtentsByPartName.TryGetValue(name, out var cube))
+                continue;
+
+            var rot = p.LocalPose.Rotation;
+            var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+            var half = new Vec3(cube.Extent.X * 0.5, cube.Extent.Y * 0.5, cube.Extent.Z * 0.5);
+            boxes.Add(new PartBox(p.PartInstanceId, new OrientedBox(
+                ToFrame(p.LocalPose.Position + rot.Rotate(centreLocal) - com),
+                ToFrame(rot.Rotate(Vec3.UnitX)),
+                ToFrame(rot.Rotate(Vec3.UnitY)),
+                ToFrame(rot.Rotate(Vec3.UnitZ)),
+                half)));
+        }
+        return boxes;
     }
 
     /// <summary>Spacing (m) under which two support points count as one.</summary>

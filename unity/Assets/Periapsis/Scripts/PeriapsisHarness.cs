@@ -3851,6 +3851,100 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 114: after <see cref="SpawnDockingPair"/>, shift the primary <paramref name="lateralMetres"/> sideways
+        /// (perpendicular to the line between the two craft and to local up) so it closes past the target instead of
+        /// port to port, then step at 0.02 s for <paramref name="seconds"/>. Logs every step where the relative
+        /// velocity jumps by more than 0.02 m/s (a collision), the closest centre distance, the old bounding-sphere
+        /// sum for comparison, and whether the pair docked. With <paramref name="manualDock"/> false the dock gate is
+        /// not used: only the collision/magnet auto-capture can dock. <paramref name="startDistanceMetres"/> above 0 first
+        /// moves the primary along the line so the two centres start that far apart.
+        /// </summary>
+        public static string CollisionPassReport(double lateralMetres, double seconds, bool manualDock = false,
+            double startDistanceMetres = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            if (!s.TargetVesselIndex.HasValue) return "no target (SpawnDockingPair first)";
+            var target = s.TargetVesselIndex.Value;
+            if (!s.TryPrimaryPhys(out var phys, out var body)) return "primary not in physics";
+            var toTarget = s.World.Vessels[target].Vessel.RelativeState(body.Mu).Position - phys.Position;
+            var side = Sim.Math.Vec3.Cross(toTarget, phys.Position).Normalized;
+            // A 40 m approach drifts ~6 m sideways from relative orbital motion before it closes, so a head-on
+            // test starts close: move the primary along the line until the centres are startDistanceMetres apart.
+            var along = startDistanceMetres > 0
+                ? toTarget.Normalized * (toTarget.Magnitude - startDistanceMetres)
+                : Sim.Math.Vec3.Zero;
+            s.NudgePrimary(side * lateralMetres + along, Sim.Math.Vec3.Zero);
+            var sphereSum = Sim.Physics.VesselActivationRanges.CollisionRadius(
+                    s.World.Vessels[Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts)
+                + Sim.Physics.VesselActivationRanges.CollisionRadius(s.World.Vessels[target].AssemblyParts);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("lateral=" + lateralMetres.ToString("F2") + " m  oldSphereSum=" + sphereSum.ToString("F2") + " m");
+            const double dt = 0.02;
+            var steps = (int)System.Math.Round(seconds / dt);
+            var startVessels = s.World.Vessels.Count;
+            var minDist = double.MaxValue;
+            var minAt = 0.0;
+            var contacts = 0;
+            Sim.Math.Vec3? lastRel = null;
+            var result = "no dock within " + seconds.ToString("F0") + " s";
+            for (var i = 0; i <= steps; i++)
+            {
+                var t = i * dt;
+                if (s.World.Vessels.Count < startVessels)
+                {
+                    result = "docked (auto-capture) at t=" + t.ToString("F2") + " s";
+                    break;
+                }
+                if (!s.TryPrimaryPhys(out phys, out body)) { result = "primary left physics"; break; }
+                var other = s.World.Vessels[target].Vessel.RelativeState(body.Mu);
+                var d = (other.Position - phys.Position).Magnitude;
+                if (d < minDist) { minDist = d; minAt = t; }
+                var rel = other.Velocity - phys.Velocity;
+                if (lastRel.HasValue && (rel - lastRel.Value).Magnitude > 0.02)
+                {
+                    contacts++;
+                    if (contacts <= 8)
+                    {
+                        var pair = s.LastVesselPartContact is { } c
+                            ? PartNameOf(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, c.PartA) + " / " +
+                              PartNameOf(target, c.PartB) + " depth=" + c.Depth.ToString("F3")
+                            : "sphere";
+                        sb.AppendLine("contact t=" + t.ToString("F2") + " s  dist=" + d.ToString("F2") +
+                            " m  dv=" + (rel - lastRel.Value).Magnitude.ToString("F3") + " m/s  " + pair);
+                    }
+                }
+                lastRel = rel;
+                if (manualDock && s.BuildFlightHudSnapshot() is { CanDock: true })
+                {
+                    result = s.TryDockWithTarget()
+                        ? "docked (manual) at t=" + t.ToString("F2") + " s"
+                        : "dock failed: " + s.LastDockFailureReason;
+                    break;
+                }
+                if (i < steps)
+                    s.Step(dt);
+            }
+            sb.AppendLine("contacts=" + contacts + "  minDist=" + minDist.ToString("F2") + " m at t=" + minAt.ToString("F2") +
+                " s  relSpeedEnd=" + (lastRel.HasValue ? lastRel.Value.Magnitude.ToString("F3") : "-") + " m/s");
+            sb.AppendLine(result);
+            return sb.ToString();
+        }
+
+        private static string PartNameOf(int vesselIndex, string partInstanceId)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var parts = host != null && host.Session != null ? host.Session.World.Vessels[vesselIndex].AssemblyParts : null;
+            if (parts != null)
+                foreach (var p in parts)
+                    if (p.PartInstanceId == partInstanceId)
+                        return p.PartName;
+            return partInstanceId;
+        }
+
+        /// <summary>
         /// Plan 094: "undock here" on a port of the controlled vessel, through the session's part action (the
         /// path the part window takes). <paramref name="partNameOrId"/> is a part instance id, or a part name
         /// fragment (the first docking port whose joint is docked wins when several match). Returns the result
