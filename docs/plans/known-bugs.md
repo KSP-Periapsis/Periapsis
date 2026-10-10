@@ -57,8 +57,10 @@ the same stack.
 
 ### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148, 151]
 
-- *Plan 145:* arms now run to the nozzle transforms. The `Super-Heavy Lander`'s ~0.12 rad/s roll on a 5 s lateral
-  translate did not change, so it comes from the translation law's duty on that port layout [H], not the arm.
+- *Plan 152:* the `Super-Heavy Lander`'s ~0.13 rad/s turn during a 5 s lateral translate (assist off) is the real
+  coupled torque of its port layout about the CoM (`TranslationForce` sums r × F; nothing balances it, as with
+  unbalanced RCS in the reference game). With stability assist on, the same translate keeps the nose within 1.25 deg.
+  Not a defect; a torque-balancing translation law would be a feature.
 - *Plan 148:* push axis is local -Y of each nozzle node (31/31 decidable nozzles on 6 parts push away from their
   side). Two parts disagree with that test [H]: `mk1-3pod` (nozzle pairs; +Y wins 8/8 against each pair's centroid)
   and `vernierEngine` (single nozzle along its own axis, test ill-posed). *Plan 151:* nozzle arms now drop the model root's own position like the drawn model; with that, `linearRcs` fits -Y
