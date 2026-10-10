@@ -176,7 +176,10 @@ public sealed partial class DemoFreePlaySession
             var scalar = _physicsConfig?.MachTemperatureScalar ?? 21.0;
             var exponent = _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75;
             flow = new ThermalFlow(ambient,
-                PartThermalModel.RecoveryTemperature(ambient, speed, mach, scalar, exponent),
+                PartThermalModel.RecoveryTemperature(ambient, speed, mach, scalar, exponent,
+                    _physicsConfig?.MachTempLerpStartMach ?? PartThermalModel.MachBandLow,
+                    _physicsConfig?.MachTempLerpEndMach ?? PartThermalModel.MachBandHigh,
+                    _physicsConfig?.MachTempLerpExponent ?? 1.0),
                 PartThermalModel.ConvectiveCoefficient(density, speed));
         }
 

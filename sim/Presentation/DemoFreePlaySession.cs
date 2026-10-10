@@ -8711,7 +8711,10 @@ public sealed partial class DemoFreePlaySession
                     var vAtm = (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Magnitude;
                     recoveryKelvin = Thermal.PartThermalModel.RecoveryTemperature(ambient, vAtm,
                         PhysicsIntegrator.ComputeMach(rAtm, rAlt, vAtm),
-                        _physicsConfig?.MachTemperatureScalar ?? 21.0, _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75);
+                        _physicsConfig?.MachTemperatureScalar ?? 21.0, _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75,
+                        _physicsConfig?.MachTempLerpStartMach ?? Thermal.PartThermalModel.MachBandLow,
+                        _physicsConfig?.MachTempLerpEndMach ?? Thermal.PartThermalModel.MachBandHigh,
+                        _physicsConfig?.MachTempLerpExponent ?? 1.0);
                 }
                 inputsReady = true;
             }

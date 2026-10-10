@@ -85,7 +85,10 @@ public sealed class PhysicsConfig
         double machTemperatureScalar,
         double machTemperatureVelocityExponent,
         double thermalMaxIntegrationWarp,
-        double analyticLerpRateSkin)
+        double analyticLerpRateSkin,
+        double machTempLerpStartMach = 2.0,
+        double machTempLerpEndMach = 5.0,
+        double machTempLerpExponent = 1.0)
     {
         DragMultiplier = dragMultiplier;
         DragCubeMultiplier = dragCubeMultiplier;
@@ -106,7 +109,26 @@ public sealed class PhysicsConfig
         MachTemperatureVelocityExponent = machTemperatureVelocityExponent;
         ThermalMaxIntegrationWarp = thermalMaxIntegrationWarp;
         AnalyticLerpRateSkin = analyticLerpRateSkin;
+        MachTempLerpStartMach = machTempLerpStartMach;
+        MachTempLerpEndMach = machTempLerpEndMach;
+        MachTempLerpExponent = machTempLerpExponent;
     }
+
+    /// <summary>
+    /// <c>newtonianMachTempLerpStartMach</c> (plan 130): the Mach number where the shock temperature starts to take over
+    /// from the low-Mach one. The key's own comment: "The mach number at which to begin lerping between the low-mach
+    /// shock temperature and convective coefficient and the high-mach ones". Corpus value 2.
+    /// </summary>
+    public double MachTempLerpStartMach { get; }
+
+    /// <summary><c>newtonianMachTempLerpEndMach</c> (plan 130): the Mach number by which only the high-Mach values are used. Corpus 5.</summary>
+    public double MachTempLerpEndMach { get; }
+
+    /// <summary>
+    /// <c>newtonianMachTempLerpExponent</c> (plan 130): the exponent applied to the lerp fraction; per its comment "powers
+    /// &gt;1 imply slow start fast finish". Corpus value 3. Absent from a config, 1 (linear) keeps plan 070's blend.
+    /// </summary>
+    public double MachTempLerpExponent { get; }
 
     // --- §1.4.1 aerodynamic force scalars ---------------------------------------------------
 
@@ -236,6 +258,9 @@ public sealed class PhysicsConfig
         var machTemperatureVelocityExponent = ReadDouble(file, "machTemperatureVelocityExponent", 0.75);
         var thermalMaxIntegrationWarp = ReadDouble(file, "thermalMaxIntegrationWarp", 100.0);
         var analyticLerpRateSkin = ReadDouble(file, "analyticLerpRateSkin", 0.003);
+        var machTempLerpStart = ReadDouble(file, "newtonianMachTempLerpStartMach", 2.0);
+        var machTempLerpEnd = ReadDouble(file, "newtonianMachTempLerpEndMach", 5.0);
+        var machTempLerpExponent = ReadDouble(file, "newtonianMachTempLerpExponent", 1.0);
 
         return new PhysicsConfig(
             dragMultiplier,
@@ -256,7 +281,10 @@ public sealed class PhysicsConfig
             machTemperatureScalar,
             machTemperatureVelocityExponent,
             thermalMaxIntegrationWarp,
-            analyticLerpRateSkin);
+            analyticLerpRateSkin,
+            machTempLerpStart,
+            machTempLerpEnd,
+            machTempLerpExponent);
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)

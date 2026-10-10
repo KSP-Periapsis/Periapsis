@@ -170,7 +170,11 @@ public class AscentHeatBudget129Tests
         _out.WriteLine($"Mach {battery.Mach:F2}: stagnation (total) temperature {stagnation:F0} K, model recovery {battery.RecoveryKelvin:F0} K, " +
                        $"battery limit {battery.LimitKelvin:F0} K, heat flux {battery.ConvectiveCoefficient * (battery.RecoveryKelvin - battery.Kelvin) / 1e6:F2} MW/m2");
         Assert.True(stagnation < battery.LimitKelvin, "with the stagnation value the battery would settle below its limit");
-        Assert.True(battery.RecoveryKelvin > battery.LimitKelvin, "the model's recovery temperature is what puts the battery over its limit");
+        // Plan 130 changed this: with the shipped blend exponent (Physics.cfg newtonianMachTempLerpExponent = 3) the recovery
+        // temperature at Mach 3.3 is ~1,100-1,350 K instead of plan 070's linear ~2,230 K, so the battery's limit is no
+        // longer exceeded at this flow. Before plan 130 this asserted the opposite.
+        Assert.True(battery.RecoveryKelvin < battery.LimitKelvin,
+            $"with the shipped blend the recovery temperature ({battery.RecoveryKelvin:F0} K) stays under the battery's limit");
         var burnable = session.ThermalBudget("").Where(x => x.ExposedArea > 1e-3 && x.LimitKelvin < battery.RecoveryKelvin)
             .OrderBy(x => x.HeatCapacity / (x.ConvectiveCoefficient * x.ExposedArea)).Take(8);
         foreach (var x in burnable)

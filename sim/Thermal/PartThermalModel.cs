@@ -157,12 +157,24 @@ public static class PartThermalModel
     /// the shock temperature <c>scalar x v^exponent</c> (<c>Physics.cfg</c>). Never below the
     /// stagnation value.
     /// </summary>
+    /// <remarks>
+    /// Plan 130: the band and the shape of the blend come from <c>Physics.cfg</c> when the caller passes them
+    /// (<c>newtonianMachTempLerpStartMach</c> 2, <c>…EndMach</c> 5, <c>…Exponent</c> 3: the lerp fraction is raised to
+    /// that power, "slow start fast finish" per the key's comment, [C as config documentation]). The defaults (2, 5,
+    /// linear) are plan 070's blend. With the shipped exponent the recovery temperature at Mach 3.3 drops from ~2,230 K
+    /// to ~1,330 K, which is what burned a stock rocket's radial batteries on an ordinary ascent (plan 129). Above the
+    /// band end nothing changes. The low-Mach side stays the stagnation temperature [H]; the config's own low-Mach
+    /// shock temperature (<c>newtonianTemperatureFactor</c> × speed) is not adopted here.
+    /// </remarks>
     public static double RecoveryTemperature(double ambientKelvin, double speed, double mach,
-        double machTemperatureScalar, double machTemperatureVelocityExponent)
+        double machTemperatureScalar, double machTemperatureVelocityExponent,
+        double lerpStartMach = MachBandLow, double lerpEndMach = MachBandHigh, double lerpExponent = 1.0)
     {
         var stagnation = ambientKelvin * (1 + 0.2 * mach * mach);
         var shock = machTemperatureScalar * System.Math.Pow(System.Math.Max(speed, 0), machTemperatureVelocityExponent);
-        var w = System.Math.Clamp((mach - MachBandLow) / (MachBandHigh - MachBandLow), 0, 1);
+        var span = lerpEndMach - lerpStartMach;
+        var fraction = span > 1e-9 ? System.Math.Clamp((mach - lerpStartMach) / span, 0, 1) : (mach >= lerpEndMach ? 1.0 : 0.0);
+        var w = System.Math.Pow(fraction, System.Math.Max(lerpExponent, 1e-6));
         return System.Math.Max(stagnation, (1 - w) * stagnation + w * shock);
     }
 

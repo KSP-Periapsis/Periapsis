@@ -32,20 +32,6 @@ low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s i
 question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
 trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
-### Stock rocket loses radial batteries to ascent heating — [measured 2026-10-10, plan 128]
-
-`AscentToOrbitReport(80000, 80, 15)` with the stock `Kerbal X`: at t = 110.6 s, 38.4 km and 1,093 m/s, both radial
-"Z-400 Rechargeable Battery" parts (`maxTemp` 1200 K) overheated and were destroyed. The ascent was ordinary: a 15°
-kick at 80 m/s, prograde hold, max Q 36 kPa, apoapsis 80 km reached at 40.9 km. With a 10° kick (steeper, slower low
-down) the hottest part peaked at 66 % and nothing was lost.
-
-A stock rocket flown a common way losing parts on the way up points at plan 070's [H] convective scale, or at how
-exposed radial parts are, being too hot for ascent speeds. Plan 070 tuned against re-entry cases and one 13-part ascent
-(64 %). Re-tune against this case with `ReentryRun`-style tracing of the battery's exposure and heat flux before
-changing a scale.
-
-*Plan 129 (budget measured, no defect found):* the Z-400 here is `ksp_r_largeBatteryPack` (20 kg, `maxTemp` 1200, no other thermal keys, so the 0.12 / 1.0 / 0.4 defaults). At 38.4 km, 1,093 m/s (Mach 3.31, density 0.0277 kg/m3) it has capacity 16,000 J/K, exposed 0.164 m2 of 1.366 m2, h = 4,535 W/m2K and a recovery temperature of 2,234 K against a flow total temperature of 865 K: about 1.46 MW in, 5 W radiated, conduction to its parent tank (Rockomax16, 240 W/K, link present) about -0.4 kW. Time constant C/(hA) is 21.5 s and it reaches 1200 K after 16.6 s at that flow. Mass, link, area and keys are as designed. The cause is the [H] recovery blend (070): over Mach 2..5 it moves toward the shock temperature, 2,234 K at Mach 3.3, which any light part with a limit under it and a small exposed area passes within seconds (also the ladder bay, tau 5 s). With the stagnation value (865 K) the battery would settle below its limit. Fixing it means changing the blend or the Mach band, which needs the `ReentryRun` cases re-checked live; `HeatBudget("battery")` in the harness reads the budget.
-
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
