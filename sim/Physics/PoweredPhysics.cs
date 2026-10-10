@@ -478,6 +478,10 @@ public static class PoweredPhysics
         };
     }
 
+    /// <summary>Plan 153: recursion cap and the remainder below which a burnout step just coasts.</summary>
+    private const int MaxGroupBurnoutDepth = 16;
+    private const double MinBurnoutRemainderSeconds = 1e-12;
+
     /// <summary>
     /// Per-group feed path (plan 046 Phase B). Each group drains from its own feed tanks.
     /// The caller passes only live groups and a thruster combined from them; t_fire is the minimum
@@ -494,7 +498,8 @@ public static class PoweredPhysics
         double throttle,
         Vec3? thrustDirectionOverride,
         double? rotationPeriodSeconds,
-        IReadOnlyList<ActiveEngines.ThrusterGroup> thrusterGroups)
+        IReadOnlyList<ActiveEngines.ThrusterGroup> thrusterGroups,
+        int depth = 0)
     {
         // Jet thrust scales per group (plan 091 [H]); null when no group is a jet, so rockets take the old path.
         var jetScales = GroupJetScales(thrusterGroups, state.Position, state.Velocity, atmosphere, rotationPeriodSeconds);
@@ -548,8 +553,25 @@ public static class PoweredPhysics
         if (tFire >= deltaTime)
             return (afterBurn, inv, aBurn);
 
-        // Coast remainder after empty
         var coastDt = deltaTime - tFire;
+
+        // Plan 153: one group ran dry mid-step; the others keep burning for the remainder. Step it again from the
+        // post-burn state through the same method (LiveGroups drops the dry group). The step's acceleration is the
+        // time-weighted mean of the segments, so the reported thrust is what the step really applied.
+        if (depth < MaxGroupBurnoutDepth && coastDt >= MinBurnoutRemainderSeconds)
+        {
+            var liveAfter = ActiveEngines.LiveGroups(thrusterGroups, inv);
+            if (liveAfter.Count > 0)
+            {
+                var (afterRest, invRest, aRest) = StepWithThrusterGroups(
+                    afterBurn, inv, mu, coastDt, CombineGroups(liveAfter), atmosphere, aeroProfile,
+                    throttle, thrustDirectionOverride, rotationPeriodSeconds, liveAfter, depth + 1);
+                var aMean = (aBurn * tFire + aRest * coastDt) / deltaTime;
+                return (afterRest, invRest, aMean);
+            }
+        }
+
+        // Coast remainder after empty
         var aCoast = SampleExtra(
             afterBurn.Position, afterBurn.Velocity, inv.TotalMassKg, Vec3.Zero, atmosphere, aeroProfile, rotationPeriodSeconds);
         var afterCoast = StepMotion(
@@ -585,7 +607,8 @@ public static class PoweredPhysics
         IReadOnlyDictionary<string, Data.Parts.LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
         Vec3 extraWorldAcceleration = default,
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null,
-        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null)
+        Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
+        int depth = 0)
     {
         // Per-group feed (plan 046 Phase B): drop dry groups and fly on the live ones' combined
         // thrust. An empty live list means every section is dry, so propMassAvailable is 0: coast.
@@ -692,8 +715,26 @@ public static class PoweredPhysics
         if (tFire >= deltaTime)
             return (afterBurnState, invAfter, aBurn, attitudeAfterBurn, thrustBurn, aeroBurn, burnAero);
 
-        // Coast remainder after empty
         var coastDt = deltaTime - tFire;
+
+        // Plan 153: one group ran dry mid-step; the others keep burning for the remainder. Step it again from the
+        // post-burn state (the entry drops dry groups); report the time-weighted mean of the segments.
+        if (thrusterGroups is { Count: > 0 } && depth < MaxGroupBurnoutDepth && coastDt >= MinBurnoutRemainderSeconds
+            && ActiveEngines.LiveGroups(thrusterGroups, invAfter).Count > 0)
+        {
+            var rest = StepWithThrusterAttitude(
+                afterBurnState, invAfter, mu, coastDt, thruster, attitudeAfterBurn, bodyFrameParts,
+                dragCubesByPartName, vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, throttle,
+                thrustDirectionOverride, rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration,
+                thrusterGroups, dragOcclusion, depth + 1);
+            var wBurn = tFire / deltaTime;
+            var wRest = coastDt / deltaTime;
+            var restAero = rest.Item7.NetForce.SqrMagnitude > 0 ? rest.Item7 : burnAero;
+            return (rest.Item1, rest.Item2, aBurn * wBurn + rest.Item3 * wRest, rest.Item4,
+                thrustBurn * wBurn + rest.Item5 * wRest, aeroBurn * wBurn + rest.Item6 * wRest, restAero);
+        }
+
+        // Coast remainder after empty
         var (thrustCoast, aeroCoast) = SplitExtraVesselAero(
             afterBurnState.Position, afterBurnState.Velocity, invAfter.TotalMassKg, extraWorldAcceleration,
             attitudeAfterBurn, atmosphere, bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds,
