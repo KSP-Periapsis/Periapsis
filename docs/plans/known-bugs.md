@@ -32,6 +32,18 @@ low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s i
 question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
 trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
+### Stock rocket loses radial batteries to ascent heating — [measured 2026-10-10, plan 128]
+
+`AscentToOrbitReport(80000, 80, 15)` with the stock `Kerbal X`: at t = 110.6 s, 38.4 km and 1,093 m/s, both radial
+"Z-400 Rechargeable Battery" parts (`maxTemp` 1200 K) overheated and were destroyed. The ascent was ordinary: a 15°
+kick at 80 m/s, prograde hold, max Q 36 kPa, apoapsis 80 km reached at 40.9 km. With a 10° kick (steeper, slower low
+down) the hottest part peaked at 66 % and nothing was lost.
+
+A stock rocket flown a common way losing parts on the way up points at plan 070's [H] convective scale, or at how
+exposed radial parts are, being too hot for ascent speeds. Plan 070 tuned against re-entry cases and one 13-part ascent
+(64 %). Re-tune against this case with `ReentryRun`-style tracing of the battery's exposure and heat flux before
+changing a scale.
+
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the

@@ -2283,6 +2283,439 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 128: fly the launched rocket from the pad to orbit through the real flight path, synchronously at 0.02 s,
+        /// and report. Throttle 1 and stability assist on; stage until an engine burns; at <paramref name="turnStartSpeed"/>
+        /// airspeed tilt the control frame <paramref name="kickDegrees"/> from local up toward the spin direction (minimal
+        /// rotation, so no roll) and hold that attitude until the velocity has followed it (or 25 s), then hold prograde;
+        /// auto-stage (no engine burning, or applied thrust below 75 % of its peak since the last stage, at least 1 s apart,
+        /// only while a stage with an engine or decoupler remains); cut throttle at the target apoapsis (trimming it back on
+        /// in the air while drag pulls the apoapsis under the target); coast on prograde to 20 s before apoapsis; burn
+        /// prograde until the periapsis passes target minus 10 km or the fuel is gone. Launch first (stock rocket on the pad);
+        /// this method does not launch. The orbit comes from the physics state (vis-viva), not the rails elements.
+        /// Report: a row every 10 s, events (stages, flame-outs, lost parts, overheats, impacts), peaks, the final orbit,
+        /// propellant left, a thrust over mass Δv estimate and the outcome.
+        /// </summary>
+        public static string AscentToOrbitReport(double targetApoapsisMetres = 80000, double turnStartSpeed = 80,
+            double kickDegrees = 10, double maxSeconds = 900)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var start, out var body))
+                return "no session / no primary physics";
+
+            const double dt = 0.02;
+            const double stageGap = 1.0;
+            const double thrustDropFraction = 0.75;
+            const double reportEvery = 10.0;
+            const double coastLeadSeconds = 20.0;
+            const double kickFollowDegrees = 1.5;
+            const double kickFollowTimeout = 25.0;
+            const double gravityStandard = 9.80665;
+            var radius = body.EquatorialRadius ?? 0.0;
+            var mu = body.Mu;
+            var atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
+            var maxSteps = (int)System.Math.Round(maxSeconds / dt);
+            var sb = new StringBuilder();
+            sb.AppendLine($"AscentToOrbitReport target Ap {targetApoapsisMetres / 1000:F0} km, turn at {turnStartSpeed:F0} m/s, kick {kickDegrees:F1} deg, limit {maxSeconds:F0} s");
+
+            double t = 0;
+            string outcomeNote = null;
+            var timedOut = false;
+
+            // --- 1. Lift-off: throttle 1, assist on (hold the current attitude), stage until an engine burns.
+            session.StabilityAssistEnabled = true;
+            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Current;
+            SetAscentControls(session, 1.0, false);
+            for (var press = 1; press <= 6 && session.BurningEnginePartIds.Count <= 0; press++)
+            {
+                var partsBefore = PrimaryPartCount(session);
+                SetAscentControls(session, 1.0, true);
+                session.Step(dt);
+                t += dt;
+                for (var i = 0; i < 25; i++)
+                {
+                    SetAscentControls(session, 1.0, false);
+                    session.Step(dt);
+                    t += dt;
+                }
+                sb.AppendLine($"  t={t:F1} s lift-off stage press {press}: parts {partsBefore} -> {PrimaryPartCount(session)}, " +
+                              $"counter {session.CurrentStage}, engines burning {session.BurningEnginePartIds.Count}");
+            }
+            if (session.BurningEnginePartIds.Count <= 0)
+            {
+                SetAscentControls(session, 0.0, false);
+                sb.AppendLine("outcome: no engine lit after 6 stage presses");
+                return sb.ToString();
+            }
+
+            var phase = 0; // 0 climb, 1 coast, 2 circularise
+            var kicked = false;
+            var holdPrograde = false;
+            double kickAt = 0;
+            var trimming = false;
+            var airborne = false;
+            double lastStageAt = t - 1000.0;
+            // Plan 128 review: an engine needs a moment to light after the throttle comes up from 0, so "no engine
+            // burning" right then meant nothing and staged away a stage that still had fuel.
+            double throttleUpAt = t - 1000.0;
+            var throttleWasUp = false;
+            double peakThrust = 0;
+            double noEngineSince = -1;
+            string stageWhy = null;
+            var partsBeforeStage = 0;
+            double peakQ = 0, peakG = 0, peakHot = 0, dvUsed = 0;
+            double nextReport = t;
+            var previousBurning = new HashSet<string>(session.BurningEnginePartIds);
+            var previousParts = PrimaryPartCount(session);
+            var lastOverheat = session.LastOverheat is { } o0 ? o0.Time : double.NaN;
+            var lastImpact = session.LastImpact is { } i0 ? i0.Time : double.NaN;
+            var previousVelocity = start.Velocity;
+            var previousUt = start.UniversalTime;
+            var havePrevious = false;
+            var finished = false;
+            double lastMaxThrust = 0;
+            double circMinSpread = double.PositiveInfinity;
+            double circStartedAt = 0;
+
+            for (var step = 0; step < maxSteps && !finished; step++)
+            {
+                if (!session.TryPrimaryPhys(out var ph, out _))
+                {
+                    outcomeNote = "lost the primary vessel";
+                    break;
+                }
+                var pos = ph.Position;
+                var vel = ph.Velocity;
+                var r = pos.Magnitude;
+                var altitude = r - radius;
+                var surfaceVelocity = vel - Sim.Frames.BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod);
+                var airspeed = surfaceVelocity.Magnitude;
+                var orbit = AscentOrbit(pos, vel, mu, radius);
+                var radialSpeed = Sim.Math.Vec3.Dot(pos, vel) / System.Math.Max(r, 1.0);
+                var thrust = session.AppliedThrustNewtons;
+                var burning = session.BurningEnginePartIds.Count;
+                if (altitude > 200) airborne = true;
+                if (session.ThrustForceNewtons > 1000.0) lastMaxThrust = session.ThrustForceNewtons;
+
+                // Peaks. Proper acceleration = change of inertial velocity plus gravity, skipped just after a stage.
+                var dynamicPressure = 0.5 * session.LastAir.Density * session.LastAir.Airspeed * session.LastAir.Airspeed;
+                peakQ = System.Math.Max(peakQ, dynamicPressure);
+                peakHot = System.Math.Max(peakHot, session.HottestThermalRatio);
+                var dUt = ph.UniversalTime - previousUt;
+                if (havePrevious && dUt > 1e-6)
+                {
+                    var proper = (vel - previousVelocity) * (1.0 / dUt) + pos * (mu / (r * r * r));
+                    if (t - lastStageAt > 0.5)
+                        peakG = System.Math.Max(peakG, proper.Magnitude / gravityStandard);
+                    if (ph.Mass > 1e-6)
+                        dvUsed += thrust / ph.Mass * dUt;
+                }
+                previousVelocity = vel;
+                previousUt = ph.UniversalTime;
+                havePrevious = true;
+
+                // Events.
+                var burningNow = new HashSet<string>(session.BurningEnginePartIds);
+                var stoppedIds = new List<string>();
+                foreach (var id in previousBurning)
+                    if (!burningNow.Contains(id)) stoppedIds.Add(id);
+                if (stoppedIds.Count > 0)
+                {
+                    var appliedThrottle = session.CurrentControls.Throttle;
+                    var label = t - lastStageAt < 2.0 ? "engine stopped at a stage: "
+                        : appliedThrottle <= 0.01 ? "engine shut down (throttle 0): " : "FLAME-OUT: ";
+                    sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km: " + label + string.Join(", ", stoppedIds));
+                }
+                previousBurning = burningNow;
+                var partsNow = PrimaryPartCount(session);
+                if (partsNow != previousParts && t - lastStageAt >= 2.0)
+                    sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km speed {airspeed:F0} m/s: PARTS LOST, parts {previousParts} -> {partsNow}");
+                previousParts = partsNow;
+                if (session.LastOverheat is { } o && !(System.Math.Abs(o.Time - lastOverheat) <= 1e-9))
+                {
+                    lastOverheat = o.Time;
+                    sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km speed {airspeed:F0} m/s: OVERHEAT {o.Message}");
+                }
+                if (session.LastImpact is { } im && !(System.Math.Abs(im.Time - lastImpact) <= 1e-9))
+                {
+                    lastImpact = im.Time;
+                    sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km speed {airspeed:F0} m/s: IMPACT {im.FormattedMessage}");
+                }
+
+                // Report row.
+                if (t >= nextReport)
+                {
+                    nextReport += reportEvery;
+                    var pitch = session.BuildFlightHudSnapshot() is { } hud ? hud.PitchDegrees : double.NaN;
+                    sb.AppendLine($"t={t:F0} s [{(phase == 0 ? "climb" : phase == 1 ? "coast" : "circ")}] alt {altitude / 1000:F1} km " +
+                                  $"airspeed {airspeed:F0} m/s pitch {pitch:F1} Ap {FormatApsis(orbit.Apoapsis)} Pe {FormatApsis(orbit.Periapsis)} " +
+                                  $"stage {session.CurrentStage} thrust {thrust / 1000.0:F1} kN q {dynamicPressure / 1000.0:F2} kPa " +
+                                  $"hottest {session.HottestThermalRatio:P0} parts {partsNow}");
+                }
+
+                // --- 2. Kick, then 5. phases.
+                var throttle = session.CurrentControls.Throttle;
+                if (phase == 0)
+                {
+                    throttle = 1.0;
+                    if (!kicked && airspeed >= turnStartSpeed)
+                    {
+                        var up = pos.Normalized;
+                        var east = Sim.Math.Vec3.Cross(Sim.Math.Vec3.UnitZ, up);
+                        east = east.SqrMagnitude > 1e-12 ? east.Normalized : Sim.Math.Vec3.UnitX;
+                        var k = kickDegrees * System.Math.PI / 180.0;
+                        var wanted = up * System.Math.Cos(k) + east * System.Math.Sin(k);
+                        var noseNow = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+                        session.SetPrimaryAttitude((FromTo(noseNow, wanted) * session.EffectiveAttitude).Normalized);
+                        kicked = true;
+                        kickAt = t;
+                        sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km airspeed {airspeed:F0} m/s: kick {kickDegrees:F1} deg from up toward the spin direction");
+                    }
+                    if (kicked && !holdPrograde && airspeed > 1.0)
+                    {
+                        var nose = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+                        var off = AngleDeg(nose, surfaceVelocity);
+                        if (off < kickFollowDegrees || t - kickAt > kickFollowTimeout)
+                        {
+                            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Prograde;
+                            holdPrograde = true;
+                            sb.AppendLine($"  t={t:F1} s hold prograde (nose {off:F1} deg off the velocity)");
+                        }
+                    }
+                    if (orbit.Apoapsis >= targetApoapsisMetres)
+                    {
+                        throttle = 0.0;
+                        phase = 1;
+                        if (!holdPrograde)
+                        {
+                            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Prograde;
+                            holdPrograde = true;
+                        }
+                        sb.AppendLine($"  t={t:F1} s apoapsis {orbit.Apoapsis / 1000:F1} km reached at alt {altitude / 1000:F1} km: throttle 0, coast");
+                    }
+                }
+                else if (phase == 1)
+                {
+                    // Drag pulls the apoapsis down while still in the air: burn a little more when it falls under the target.
+                    var inAir = session.LastAir.Density > 1e-5 && altitude < atmosphereTop;
+                    if (inAir && orbit.Apoapsis < targetApoapsisMetres - 500.0) trimming = true;
+                    if (!inAir || orbit.Apoapsis >= targetApoapsisMetres) trimming = false;
+                    if (trimming != (throttle > 0.5))
+                        sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km: " + (trimming ? "trim burn on (Ap " + FormatApsis(orbit.Apoapsis) + ")" : "trim burn off"));
+                    throttle = trimming ? 1.0 : 0.0;
+                    // Needed delta-v: circular speed at the apoapsis radius minus the speed there (vis-viva). Burn time from
+                    // the current max thrust and mass (a mid-burn stage is not modelled). Start at half the burn time before Ap.
+                    var rAp = orbit.Apoapsis + radius;
+                    var semiMajor = (rAp + orbit.Periapsis + radius) / 2.0;
+                    var speedAtAp = System.Math.Sqrt(System.Math.Max(0.0, mu * (2.0 / rAp - 1.0 / semiMajor)));
+                    var plannedDv = System.Math.Max(0.0, System.Math.Sqrt(mu / rAp) - speedAtAp);
+                    var maxThrust = lastMaxThrust;
+                    var burnSeconds = maxThrust > 1000.0 && ph.Mass > 1e-6 ? plannedDv * ph.Mass / maxThrust : 2.0 * coastLeadSeconds;
+                    if (!trimming && !double.IsInfinity(orbit.Apoapsis) && (orbit.TimeToApoapsis <= burnSeconds / 2.0 || radialSpeed < 0))
+                    {
+                        phase = 2;
+                        throttle = 1.0;
+                        circMinSpread = double.PositiveInfinity;
+                        circStartedAt = t;
+                        session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Current; // the burn is steered horizontally
+                        sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km: circularise burn, planned dv {plannedDv:F0} m/s, burn {burnSeconds:F0} s " +
+                                      $"(max thrust {maxThrust / 1000.0:F0} kN, mass {ph.Mass:F0}), {orbit.TimeToApoapsis:F0} s to apoapsis, Ap {FormatApsis(orbit.Apoapsis)} Pe {FormatApsis(orbit.Periapsis)}");
+                    }
+                }
+                else
+                {
+                    throttle = 1.0;
+                    // Harness steering (plan 128 review): burn along the horizontal, not prograde. A low-thrust upper stage
+                    // starts its burn long before apoapsis while prograde still points up, and burning there ran the
+                    // orbit to escape. The attitude is set directly each step, a test pilot's cheat, not a game mode.
+                    var upNow = ph.Position.Normalized;
+                    var vNow = ph.Velocity;
+                    var horizontal = vNow - upNow * Sim.Math.Vec3.Dot(vNow, upNow);
+                    if (horizontal.Magnitude > 1.0)
+                    {
+                        var wantNose = horizontal.Normalized;
+                        var noseNow = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+                        session.SetPrimaryAttitude((FromTo(noseNow, wantNose) * session.EffectiveAttitude).Normalized);
+                    }
+                    var spread = orbit.Apoapsis - orbit.Periapsis;
+                    var stopReason = "";
+                    if (orbit.Eccentricity < 0.01) stopReason = "e under 0.01";
+                    else if (orbit.Eccentricity >= 1.0 || orbit.Apoapsis > targetApoapsisMetres + 500000.0)
+                        stopReason = "orbit running away (e " + orbit.Eccentricity.ToString("F3") + ")";
+                    else if (orbit.Periapsis >= targetApoapsisMetres - 10000.0 && orbit.Apoapsis > targetApoapsisMetres + 20000.0)
+                        stopReason = "Pe at target minus 10 km with Ap over target plus 20 km";
+                    // Growing spread only means "past circular" once the periapsis is up at the target: from a steep
+                    // ascent the spread first shrinks and then grows again while the periapsis is still underground.
+                    else if (t - circStartedAt > 3.0 && orbit.Periapsis >= targetApoapsisMetres - 10000.0
+                             && spread > circMinSpread + 500.0) stopReason = "Ap minus Pe is growing again";
+                    circMinSpread = System.Math.Min(circMinSpread, spread);
+                    if (stopReason.Length > 0)
+                    {
+                        throttle = 0.0;
+                        finished = true;
+                        sb.AppendLine($"  t={t:F1} s circularise done ({stopReason}): Ap {FormatApsis(orbit.Apoapsis)} Pe {FormatApsis(orbit.Periapsis)} e {orbit.Eccentricity:F4}");
+                    }
+                }
+
+                // --- 3. Auto-stage (only with the throttle up).
+                var stage = false;
+                if (throttle > 0.5 && !throttleWasUp)
+                    throttleUpAt = t;
+                throttleWasUp = throttle > 0.5;
+                if (throttle > 0.5)
+                {
+                    peakThrust = System.Math.Max(peakThrust, thrust);
+                    var want = "";
+                    if (t - lastStageAt >= stageGap)
+                    {
+                        if (burning <= 0 && t - throttleUpAt >= 1.0) want = "no engine burning";
+                        else if (peakThrust > 0 && thrust < thrustDropFraction * peakThrust)
+                            want = $"thrust {thrust / 1000.0:F0} kN fell under {thrustDropFraction:P0} of its {peakThrust / 1000.0:F0} kN peak";
+                    }
+                    if (want.Length > 0)
+                    {
+                        if (AscentStageAvailable(session))
+                        {
+                            stage = true;
+                            stageWhy = want;
+                            partsBeforeStage = partsNow;
+                            lastStageAt = t;
+                            peakThrust = 0;
+                            noEngineSince = -1;
+                        }
+                        else if (burning <= 0)
+                        {
+                            if (noEngineSince < 0) noEngineSince = t;
+                            if (t - noEngineSince > 1.5)
+                            {
+                                outcomeNote = $"out of fuel and stages at t={t:F0} s in the {(phase == 0 ? "climb" : "circularise burn")}";
+                                throttle = 0.0;
+                                finished = true;
+                            }
+                        }
+                    }
+                    if (burning > 0) noEngineSince = -1;
+                }
+                else
+                {
+                    peakThrust = 0;
+                    noEngineSince = -1;
+                }
+
+                SetAscentControls(session, throttle, stage);
+                session.Step(dt);
+                t += dt;
+
+                if (stageWhy != null && stage)
+                {
+                    sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km speed {airspeed:F0} m/s: STAGE ({stageWhy}): parts {partsBeforeStage} -> " +
+                                  $"{PrimaryPartCount(session)}, counter {session.CurrentStage}");
+                    stageWhy = null;
+                }
+                if (session.IsCrashed)
+                {
+                    outcomeNote = $"crashed at t={t:F1} s";
+                    break;
+                }
+                if (airborne && session.IsLanded && t > 15.0)
+                {
+                    outcomeNote = $"fell back and landed at t={t:F1} s";
+                    break;
+                }
+                if (step == maxSteps - 1 && !finished) timedOut = true;
+            }
+
+            SetAscentControls(session, 0.0, false);
+
+            // --- 6. Final report.
+            var crashed = session.IsCrashed;
+            var finalOrbit = session.TryPrimaryPhys(out var end, out _)
+                ? AscentOrbit(end.Position, end.Velocity, mu, radius)
+                : (Apoapsis: double.NaN, Periapsis: double.NaN, Eccentricity: double.NaN, TimeToApoapsis: double.NaN);
+            var inventory = session.PrimaryInventory;
+            string outcome;
+            if (crashed) outcome = "crashed";
+            else if (finalOrbit.Eccentricity < 1.0 && finalOrbit.Periapsis > atmosphereTop) outcome = "orbit";
+            else if (timedOut) outcome = "time up";
+            else outcome = "sub-orbital";
+            sb.AppendLine($"peaks: max Q {peakQ / 1000.0:F2} kPa, max {peakG:F2} g, hottest part ratio {peakHot:P0}");
+            sb.AppendLine($"final orbit: Ap {FormatApsis(finalOrbit.Apoapsis)} Pe {FormatApsis(finalOrbit.Periapsis)} e {finalOrbit.Eccentricity:F4}, " +
+                          $"atmosphere top {atmosphereTop / 1000:F0} km");
+            sb.AppendLine($"propellant left: LiquidFuel {(inventory?.PropellantMass("LiquidFuel") ?? double.NaN):F1} kg, " +
+                          $"Oxidizer {(inventory?.PropellantMass("Oxidizer") ?? double.NaN):F1} kg, " +
+                          $"SolidFuel {(inventory?.PropellantMass("SolidFuel") ?? double.NaN):F1} kg; " +
+                          $"delta-v used (thrust over mass, no drag or gravity loss split) {dvUsed:F0} m/s; elapsed {t:F1} s; parts now {PrimaryPartCount(session)}");
+            if (outcomeNote != null)
+                sb.AppendLine("note: " + outcomeNote);
+            sb.AppendLine("outcome: " + outcome);
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] AscentToOrbitReport\n" + result);
+            return result;
+        }
+
+        /// <summary>Plan 128: the session's controls with a throttle and a stage request, zero rotation rates.</summary>
+        private static void SetAscentControls(Periapsis.Sim.Presentation.DemoFreePlaySession session, double throttle, bool stage)
+        {
+            var c = session.CurrentControls;
+            session.SetControls(new Sim.Physics.FlightControls(
+                throttle, c.Attitude, 0.0, 0.0, 0.0,
+                StageRequested: stage,
+                TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                TranslateForward: c.TranslateForward, Brake: c.Brake));
+        }
+
+        /// <summary>
+        /// Plan 128: true while pressing stage would fire something useful: a stack row at or below the counter holding an
+        /// engine or a decoupler (a parachute-only stage does not count).
+        /// </summary>
+        private static bool AscentStageAvailable(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            if (!(session.BuildFlightHudSnapshot() is { } snap) || snap.StageStack == null)
+                return session.CurrentStage > 0;
+            foreach (var row in snap.StageStack)
+                if (row.Stage <= session.CurrentStage && (row.EngineCount > 0 || row.DecouplerCount > 0))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Plan 128: apoapsis and periapsis altitude (m), eccentricity and seconds to the next apoapsis from a body-relative
+        /// state, by vis-viva. Apoapsis and time are +infinity on an escape orbit; time is 0 on a circle.
+        /// </summary>
+        private static (double Apoapsis, double Periapsis, double Eccentricity, double TimeToApoapsis) AscentOrbit(
+            Sim.Math.Vec3 position, Sim.Math.Vec3 velocity, double mu, double radius)
+        {
+            var r = position.Magnitude;
+            var energy = velocity.SqrMagnitude / 2.0 - mu / r;
+            var h = Sim.Math.Vec3.Cross(position, velocity).Magnitude;
+            if (energy >= 0.0)
+            {
+                var eHyper = System.Math.Sqrt(1.0 + 2.0 * energy * h * h / (mu * mu));
+                return (double.PositiveInfinity, h * h / (mu * (1.0 + eHyper)) - radius, eHyper, double.PositiveInfinity);
+            }
+            var a = -mu / (2.0 * energy);
+            var e = System.Math.Sqrt(System.Math.Max(0.0, 1.0 - h * h / (mu * a)));
+            var timeToApoapsis = 0.0;
+            if (e > 1e-6)
+            {
+                var p = a * (1.0 - e * e);
+                var nu = System.Math.Acos(System.Math.Max(-1.0, System.Math.Min(1.0, (p / r - 1.0) / e)));
+                if (Sim.Math.Vec3.Dot(position, velocity) < 0.0) nu = 2.0 * System.Math.PI - nu;
+                var ecc = 2.0 * System.Math.Atan2(System.Math.Sqrt(1.0 - e) * System.Math.Sin(nu / 2.0),
+                    System.Math.Sqrt(1.0 + e) * System.Math.Cos(nu / 2.0));
+                var m = ecc - e * System.Math.Sin(ecc);
+                m -= 2.0 * System.Math.PI * System.Math.Floor(m / (2.0 * System.Math.PI));
+                var n = System.Math.Sqrt(mu / (a * a * a));
+                timeToApoapsis = (m < System.Math.PI ? System.Math.PI - m : 3.0 * System.Math.PI - m) / n;
+            }
+            return (a * (1.0 + e) - radius, a * (1.0 - e) - radius, e, timeToApoapsis);
+        }
+
+        private static string FormatApsis(double metres) =>
+            double.IsInfinity(metres) || double.IsNaN(metres) ? "none" : (metres / 1000.0).ToString("F1") + " km";
+
+        /// <summary>
         /// Plan 092: the running mode of every two-mode engine of the primary as <c>partInstanceId=engineID</c>, joined
         /// by commas; <c>-</c> when no engine has two modes.
         /// </summary>
