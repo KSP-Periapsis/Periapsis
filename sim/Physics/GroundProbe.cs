@@ -349,8 +349,10 @@ public sealed class CombinedGroundProbe : IGroundProbe
 /// <summary>
 /// A site surface found under one contact element by the presentation layer's raycast (plan 069): the
 /// hit point and normal in body-fixed frame, and the collider that supplied it, for diagnostics.
+/// Plan 149: <paramref name="IsRoof"/> marks a hit on a collider that is not ground-tagged (a building top); only
+/// hull-point reports set it.
 /// </summary>
-public readonly record struct ContactSurfaceHit(Vec3 PointBodyFixed, Vec3 NormalBodyFixed, string Source);
+public readonly record struct ContactSurfaceHit(Vec3 PointBodyFixed, Vec3 NormalBodyFixed, string Source, bool IsRoof = false);
 
 /// <summary>
 /// A plane through a reported hit, honoured only within <c>patchRadius</c> of the reported point

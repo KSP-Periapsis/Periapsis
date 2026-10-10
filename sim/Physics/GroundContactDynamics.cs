@@ -260,6 +260,9 @@ public static class GroundContactDynamics
     /// <paramref name="hullPointsVesselFrame"/>; required when that is non-empty.</param>
     /// <param name="hullProbe">Plan 115: replaces <paramref name="probe"/> for the hull points (a roof plane
     /// preferred over the terrain). Null uses the shared probe.</param>
+    /// <param name="hullProbes">Plan 149: optional per-hull-point probe, parallel to
+    /// <paramref name="hullPointsVesselFrame"/>, that replaces <paramref name="hullProbe"/> (or the shared probe) for
+    /// that point's own cast: a building top the point itself found. Null entries, or a null array, fall back.</param>
     public static (GroundContactState State, ContactSummary Summary) Step(
         GroundContactState state,
         double massKg,
@@ -274,7 +277,8 @@ public static class GroundContactDynamics
         IReadOnlyList<IGroundProbe?>? elementProbes = null,
         IReadOnlyList<Vec3>? hullPointsVesselFrame = null,
         ContactElementState[]? hullStates = null,
-        IGroundProbe? hullProbe = null)
+        IGroundProbe? hullProbe = null,
+        IReadOnlyList<IGroundProbe?>? hullProbes = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -322,7 +326,7 @@ public static class GroundContactDynamics
         }
 
         // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
-        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime) : null;
+        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime, hullProbes) : null;
         var hullPenetration = hullCount > 0 ? new double[hullCount] : null;
         var peakHullClosing = 0.0;
 
@@ -415,7 +419,8 @@ public static class GroundContactDynamics
     /// under the CoM extended over the craft.
     /// </summary>
     private static HullPlane[] CastHullPlanes(
-        in GroundContactState state, IReadOnlyList<Vec3> hullPoints, IGroundProbe probe, double deltaTime)
+        in GroundContactState state, IReadOnlyList<Vec3> hullPoints, IGroundProbe probe, double deltaTime,
+        IReadOnlyList<IGroundProbe?>? pointProbes = null)
     {
         var planes = new HullPlane[hullPoints.Count];
         var down = state.Position.SqrMagnitude > 1e-12 ? -state.Position.Normalized : -Vec3.UnitY;
@@ -429,8 +434,10 @@ public static class GroundContactDynamics
         // Twice the hull radius: on a slope the surface can be nearer along its normal than along down.
         // The CoM itself may start underground (a spawn or teleport): when the plain cast finds nothing, one more
         // is made from HullDeepProbeLiftMetres above it.
-        if (!CastFromAbove(probe, state.Position, up, down, 0.0, 2.0 * (radius + travel) + HullReachMarginMetres,
-                HullDeepProbeLiftMetres, out var centreHit))
+        var haveCentre = CastFromAbove(probe, state.Position, up, down, 0.0, 2.0 * (radius + travel) + HullReachMarginMetres,
+            HullDeepProbeLiftMetres, out var centreHit);
+        // Plan 149: with no per-point probe a missing centre hit means nothing is in reach, as before.
+        if (!haveCentre && pointProbes is null)
             return planes;
 
         for (var i = 0; i < hullPoints.Count; i++)
@@ -438,14 +445,20 @@ public static class GroundContactDynamics
             var r = state.Attitude.Rotate(hullPoints[i]);
             var point = state.Position + r;
             var travelled = (state.Velocity + Vec3.Cross(omega, r)).Magnitude * deltaTime;
-            var height = Vec3.Dot(point - centreHit.Point, centreHit.Normal);
-            if (height > travelled + HullReachMarginMetres)
+            // Plan 149: a point's own probe (a building top it found itself) replaces the shared one for its cast and
+            // is not gated by the plane under the CoM: that plane is the terrain, and the building top it stands on can
+            // be metres above it (or the terrain metres out of the centre cast's reach).
+            var ownProbe = pointProbes is { } pp && i < pp.Count ? pp[i] : null;
+            var height = haveCentre ? Vec3.Dot(point - centreHit.Point, centreHit.Normal) : 0.0;
+            if (ownProbe is null && height > travelled + HullReachMarginMetres)
+                continue;
+            if (ownProbe is null && !haveCentre)
                 continue;
 
             // Cast from at least the point's own depth below the gating plane plus the lift, so a point that
             // starts underground still finds the surface above it instead of a bogus plane at its own origin.
             var lift = System.Math.Max(HullCastLiftMetres, HullCastLiftMetres - height);
-            if (CastFromAbove(probe, point, up, down, lift, travelled + HullReachMarginMetres, 0.0, out var hit))
+            if (CastFromAbove(ownProbe ?? probe, point, up, down, lift, travelled + HullReachMarginMetres, 0.0, out var hit))
                 planes[i] = new HullPlane(true, hit.Point, hit.Normal);
         }
         return planes;

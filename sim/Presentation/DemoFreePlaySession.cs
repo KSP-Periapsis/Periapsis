@@ -6574,7 +6574,9 @@ public sealed partial class DemoFreePlaySession
                 && _restingSurfaceRadiusMetres <= PadBodyFixedPosition.Magnitude + RoofAboveGroundMetres;
             // Plan 115: a wheel or leg standing on a reported roof takes the wheel path; the rigid rest is for
             // craft with no wheel on it.
-            if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres && !IsStandingOnRoofPlane)
+            // Plan 149: nor does a hull point standing on a roof (a craft balanced on a ledge can tip).
+            if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres && !IsStandingOnRoofPlane
+                && HullRoofHitCount == 0)
                 return Decide(false, "on a roof");
         }
 
@@ -6659,7 +6661,7 @@ public sealed partial class DemoFreePlaySession
         var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe);
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
-            _hullPoints, _hullStates, HullProbe(baseProbe, reach));
+            _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe));
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
@@ -6788,6 +6790,79 @@ public sealed partial class DemoFreePlaySession
         _roofPlane = plane;
         _roofPlaneUt = UniversalTime;
     }
+
+    // ---- Hull points finding buildings themselves (plan 149) ----------------------------------
+
+    private ContactSurfaceHit?[]? _hullSurfaceHits;
+    private double _hullSurfaceHitsUt;
+
+    /// <summary>The craft hull points, vessel frame relative to the CoM (plan 149), for the presentation probe; empty without a hull.</summary>
+    public IReadOnlyList<Vec3> HullPointsVesselFrame => (IReadOnlyList<Vec3>?)_hullPoints ?? Array.Empty<Vec3>();
+
+    /// <summary>
+    /// Plan 149: report the surface found straight below each hull point (indexed as
+    /// <see cref="HullPointsVesselFrame"/>); an entry with <see cref="ContactSurfaceHit.IsRoof"/> is a building top.
+    /// A null entry is "measured, nothing". Hits age out as the site hits do
+    /// (<see cref="SiteSurfaceHitMaxAgeSeconds"/>). While a current hit is on a roof the rigid-rest "on a roof"
+    /// early-out does not apply, so the hull contact path can tip a craft off a narrow ledge.
+    /// </summary>
+    public void ReportHullSurfaceHits(IReadOnlyList<ContactSurfaceHit?> hits)
+    {
+        Guard.ThrowIfNull(hits);
+        var copy = new ContactSurfaceHit?[hits.Count];
+        for (var i = 0; i < copy.Length; i++)
+            copy[i] = hits[i];
+        _hullSurfaceHits = copy;
+        _hullSurfaceHitsUt = UniversalTime;
+    }
+
+    // Plan 149 review: inside the pad footprint the pad deck owns the support (plan 072c). Measured live: the hull
+    // rays found the pad's FX receiver box as a "roof" 0.2 m off the deck and took the pod off the deck path.
+    private ContactSurfaceHit?[]? CurrentHullSurfaceHits() =>
+        _hullSurfaceHits is { } h && _hullPoints is { } p && h.Length == p.Length
+        && UniversalTime - _hullSurfaceHitsUt <= SiteSurfaceHitMaxAgeSeconds
+        && !(SpawnedOnPad && TryPrimaryPhys(out var phys, out var body) && body.Id == PadBodyId && IsInPadFootprint(phys))
+            ? h : null;
+
+    /// <summary>Number of current hull-point hits on non-ground colliders, building tops (plan 149 diagnostic).</summary>
+    public int HullRoofHitCount
+    {
+        get
+        {
+            var n = 0;
+            if (CurrentHullSurfaceHits() is { } hits)
+                foreach (var h in hits)
+                    if (h is { IsRoof: true })
+                        n++;
+            return n;
+        }
+    }
+
+    /// <summary>
+    /// Per-hull-point bounded planes from the last report (plan 149), as <see cref="SiteSurfaceProbes"/> composes
+    /// them. Only roof hits get a plane: a ground-tagged hit is the terrain/deck the base probe already finds. Null
+    /// when no roof hit is current; a null entry falls back to the shared hull probe.
+    /// </summary>
+    private IGroundProbe?[]? HullSurfaceProbes(IGroundProbe baseProbe)
+    {
+        if (CurrentHullSurfaceHits() is not { } hits)
+            return null;
+        var probes = new IGroundProbe?[hits.Length];
+        var any = false;
+        for (var i = 0; i < hits.Length; i++)
+        {
+            if (hits[i] is not { IsRoof: true } h)
+                continue;
+            probes[i] = new PreferredGroundProbe(
+                new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, HullSurfacePatchRadiusMetres),
+                baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
+            any = true;
+        }
+        return any ? probes : null;
+    }
+
+    /// <summary>Plan 149: how far (m) a hull point's own roof hit is extended as a plane. Small, so a ledge's edge ends the plane about where it ends.</summary>
+    public const double HullSurfacePatchRadiusMetres = 1.0;
 
     /// <summary>The reported roof plane while current, else false.</summary>
     private bool TryCurrentRoofPlane(out ContactSurfaceHit plane)
@@ -6928,6 +7003,20 @@ public sealed partial class DemoFreePlaySession
             else
                 line += ", site none";
             sb.AppendLine(line);
+        }
+        // Plan 149: the hull points' own downward hits.
+        if (_hullSurfaceHits is not { } hullHits)
+            sb.AppendLine("hull hits: never reported");
+        else
+        {
+            var sources = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var h in hullHits)
+                if (h is { } hh)
+                    sources[(hh.IsRoof ? "roof " : "ground ") + hh.Source] = sources.GetValueOrDefault(
+                        (hh.IsRoof ? "roof " : "ground ") + hh.Source) + 1;
+            sb.AppendLine($"hull hits: {hullHits.Length} points, age {UniversalTime - _hullSurfaceHitsUt:F3} s, " +
+                          $"{hullHits.Count(x => x != null)} hit, {HullRoofHitCount} on roofs" +
+                          (sources.Count > 0 ? " [" + string.Join(", ", sources.Select(kv => $"{kv.Key} x{kv.Value}")) + "]" : ""));
         }
         return sb.ToString();
     }

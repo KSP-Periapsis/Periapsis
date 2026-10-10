@@ -137,6 +137,8 @@ namespace Periapsis.UnityIntegration
             // Plan 115: the wheel rays go first, so the roofs they stand on are known before the sweep and the
             // support cast treat them as ground this frame.
             QueryContactSurfaces(session, phys, body);
+            // Plan 149: then the hull points' own rays, which add the roofs they stand on to the same set.
+            QueryHullSurfaces(session, phys, body);
 
             LastSweepHit = null;
             var contacts = new List<ObstacleContact>();
@@ -313,6 +315,47 @@ namespace Periapsis.UnityIntegration
             session.ReportRoofPlane(roofPlane);
             LastContactRaycastMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
                                              System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        [Tooltip("Plan 149: how far below each hull point its downward surface ray reaches past the lift (metres).")]
+        public float hullRayReachMetres = 3f;
+
+        /// <summary>
+        /// Plan 149: for each hull point, cast straight down (body-fixed radial) from <see cref="contactRayLiftMetres"/>
+        /// above it and report the nearest upward-facing facility hit, so a craft's belly resting on a building top is
+        /// seen by the hull contact path. A hit on a collider that is not ground-tagged is a roof: it joins
+        /// <c>_roofColliders</c> (the sweep and the support cast skip it, as for plan 115 wheels). Null entry = measured,
+        /// nothing. Runs after <see cref="QueryContactSurfaces"/>, which clears the roof set.
+        /// </summary>
+        private void QueryHullSurfaces(DemoFreePlaySession session, PhysicsState phys, Periapsis.Sim.Bodies.BodyRecord body)
+        {
+            var points = session.HullPointsVesselFrame;
+            if (points.Count == 0)
+                return;
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var comBodyFixed = BodyFixedFrame.FromInertial(phys.Position, theta);
+            if (comBodyFixed.Magnitude < 1e-9)
+                return;
+            var up = comBodyFixed.Normalized;
+            var attitudeBodyFixed = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+            var mask = FacilityCollisionBuilder.CollisionLayerMask;
+            var direction = BodyFixedDirectionToWorld(-up).normalized;
+            var length = contactRayLiftMetres + hullRayReachMetres;
+
+            var hits = new ContactSurfaceHit?[points.Count];
+            for (var i = 0; i < points.Count; i++)
+            {
+                var point = comBodyFixed + attitudeBodyFixed.Rotate(points[i]);
+                var from = BodyFixedToWorld(point + up * contactRayLiftMetres);
+                if (!TryNearestGroundHit(from, direction, length, mask, out var hit))
+                    continue;
+                var roof = !FacilityCollisionBuilder.IsGroundSurface(hit.collider);
+                if (roof)
+                    _roofColliders.Add(hit.collider);
+                hits[i] = new ContactSurfaceHit(
+                    WorldToBodyFixed(hit.point), WorldDirectionToBodyFixed(hit.normal).Normalized, hit.collider.name, roof);
+            }
+            session.ReportHullSurfaceHits(hits);
         }
 
         /// <summary>

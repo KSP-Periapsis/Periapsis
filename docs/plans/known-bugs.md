@@ -55,25 +55,6 @@ Reading: the turn is the expected aerodynamics of this stack, and a shieldless p
 070's "the pod survives" expectation is the questionable part. Kept open only to check against a reference flight of
 the same stack.
 
-### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
-
-To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
-building's raised parapet wall (`Administration/FacilityCollision/col_polySurface852`), belly on the wall top and
-wheels hanging over both sides, 4.86 m above the building's ground collider:
-- 0 of 10 wheels are loaded;
-- the plan 044 rigid rest holds the CoM height on the support hit;
-- the craft never tips or slides off as a real one balanced on a 0.5 m wall would.
-
-**Correction.** Plan 115 recorded this as a stale resting surface. That was wrong. The facility census behind it cast
-along the site transform's up, which is not local up there, so it missed the wall. Plan 116's probe diagnostics
-(`VesselCollisionProbe.LastSupport`) show the support cast hitting the wall every frame.
-
-The real gap is that the rigid rest has no tipping: it pins height and ignores the balance of the craft over the
-contact.
-
-The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
-artefact in the impact readout, not real falls.
-
 ### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148]
 
 - *Plan 145:* arms now run to the nozzle transforms. The `Super-Heavy Lander`'s ~0.12 rad/s roll on a 5 s lateral
