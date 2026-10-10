@@ -92,5 +92,7 @@ scriptable):
   | Runway | Unchanged: 10/10 on `col_End09_Mesh`, total load 123.6 kN against a weight of 124.3 kN |
   | Pad (`Kerbal X`) | Rests latched; staging and lift-off normal |
 
-- **Found, not fixed.** The craft held in mid-air beside the Administration building is a stale plan 044 rest, the
-  same on main: see known-bugs.
+- **Found, not fixed.** A craft held 4.9 m up at the Administration building, the same on main.
+  - **Correction (plan 116).** At first this was read as a stale plan 044 rest. The census behind that reading cast
+    along the wrong up axis. The craft is actually balanced on the building's parapet wall.
+  - **The real gap.** The rigid rest has no tipping (see known-bugs).

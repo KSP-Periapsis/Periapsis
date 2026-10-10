@@ -70,10 +70,10 @@ namespace Periapsis.UnityIntegration
         {
             var session = _host != null ? _host.Session : null;
             if (session == null)
-                return;
+                { LastSkipReason = "no session"; return; }
 
             if (Mathf.Abs(WorldScale.Factor - 1f) > 1e-4f)
-                return;
+                { LastSkipReason = "world scale"; return; }
 
             if (!session.FacilityCollisionReady)
             {
@@ -82,7 +82,7 @@ namespace Periapsis.UnityIntegration
                     Debug.Log("[Periapsis] Probe: FacilityCollisionReady=false, waiting...");
                     _loggedReady = true;
                 }
-                return;
+                { LastSkipReason = "facility not ready"; return; }
             }
 
             if (!_loggedReady)
@@ -93,18 +93,18 @@ namespace Periapsis.UnityIntegration
 
             var spheres = session.GetFacilityCollisionSpheres(); // plan 068: wheels and legs use the contact probe
             if (spheres == null || spheres.Count == 0)
-                return;
+                { LastSkipReason = "no spheres"; return; }
 
             _frameCounter++;
             bool logThisFrame = diagnosticLogEveryNFrames > 0 &&
                                 (_frameCounter % diagnosticLogEveryNFrames) == 1;
 
             if (!session.TryPrimaryPhys(out var phys, out var body))
-                return;
+                { LastSkipReason = "no primary physics"; return; }
 
             var theta = body.RotationAngleAt(session.UniversalTime);
             if (!TryBeginColliderFrame(session, theta))
-                return;
+                { LastSkipReason = "no collider frame"; return; }
 
             // Plan 099: sphere offsets are rotated in the body-fixed frame (as QueryContactSurfaces does) and mapped
             // with BodyFixedDirectionToWorld. The inertial attitude swung every offset about the spin axis by theta
@@ -210,6 +210,7 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Probe: reporting {contacts.Count} swept contacts to session.");
             session.ReportFacilityContacts(contacts, collisionReady: true);
 
+            LastSkipReason = null;
             QuerySupportSurface(session, spheres, attitude, referencePos, logThisFrame);
         }
 
@@ -225,6 +226,15 @@ namespace Periapsis.UnityIntegration
         // Plan 115: the non-ground facility colliders (building roofs) a wheel or leg ray stands on this frame. The
         // sweep and the support cast skip them, so the wheels hold the craft instead of the rigid rest.
         private readonly HashSet<Collider> _roofColliders = new HashSet<Collider>();
+
+        /// <summary>
+        /// Plan 116 diagnostic: why the last <see cref="MeasureAndReport"/> stopped before reporting, or null when it ran
+        /// through. A skip reports nothing, and the session keeps its previous resting surface.
+        /// </summary>
+        public string LastSkipReason { get; private set; }
+
+        /// <summary>Plan 116 diagnostic: what the last support cast found ("collider r=radius"), or "none", or a filter reason.</summary>
+        public string LastSupport { get; private set; }
 
         /// <summary>The facility collider the last sweep struck, or null when it swept clear (plan 069 diagnostic).</summary>
         public string LastSweepHit { get; private set; }
@@ -337,6 +347,7 @@ namespace Periapsis.UnityIntegration
         {
             if (!session.TryPrimaryPhys(out var phys, out var body))
             {
+                LastSupport = "null (path 1)";
                 session.ReportSupportingSurface(null);
                 return;
             }
@@ -345,6 +356,7 @@ namespace Periapsis.UnityIntegration
             var posBodyFixed = BodyFixedFrame.FromInertial(phys.Position, theta);
             if (posBodyFixed.Magnitude < 1e-9)
             {
+                LastSupport = "null (path 2)";
                 session.ReportSupportingSurface(null);
                 return;
             }
@@ -380,6 +392,7 @@ namespace Periapsis.UnityIntegration
             {
                 if (FacilityCollisionBuilder.IsGroundSurface(hit.collider) || _roofColliders.Contains(hit.collider))
                 {
+                    LastSupport = "null (path 3)";
                     session.ReportSupportingSurface(null);
                     return;
                 }
@@ -387,6 +400,7 @@ namespace Periapsis.UnityIntegration
                 var normalDotUp = Vector3.Dot(hit.normal, localUpUnity);
                 if (normalDotUp < supportMinNormalDotUp)
                 {
+                    LastSupport = "null (path 4)";
                     session.ReportSupportingSurface(null);
                     return;
                 }
@@ -397,10 +411,12 @@ namespace Periapsis.UnityIntegration
                     Debug.Log($"[Periapsis] Probe: support hit on '{hit.collider.name}' " +
                               $"radius={supportRadius:F3} m");
 
+                LastSupport = hit.collider.name + " r=" + supportRadius.ToString("F3");
                 session.ReportSupportingSurface(supportRadius);
             }
             else
             {
+                LastSupport = "none";
                 session.ReportSupportingSurface(null);
             }
         }

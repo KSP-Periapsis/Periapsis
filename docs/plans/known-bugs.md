@@ -25,18 +25,21 @@ air were ample at the time (270 kN, air supply ~18× demand). Both point at lift
 ~60 m/s, lifts off at ~143 m/s (before: no rotation, ~343 m/s) and holds a 15° climb to 8.4 km (fuel ran out there).
 What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface lift scale" below).
 
-### Craft held in mid-air on a stale facility rest beside the Administration building — [measured 2026-10-10, plan 115 review]
+### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
-To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft falls and records a 24.3 m/s
-"impact" (also a teleport artefact: see the next paragraph). It then hangs **4.86 m above** the building's ground
-collider:
-- `Describe` reports a resting surface "on a facility" at 1.84 m below the root, with 0 of 10 wheels loaded and
-  not drivable.
-- A sphere-cast census of the facility layer under the whole craft finds nothing within 12 m except
-  `col_administration_building_modern_ground`, 6.5 m down.
+To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
+building's raised parapet wall (`Administration/FacilityCollision/col_polySurface852`), belly on the wall top and
+wheels hanging over both sides, 4.86 m above the building's ground collider:
+- 0 of 10 wheels are loaded;
+- the plan 044 rigid rest holds the CoM height on the support hit;
+- the craft never tips or slides off as a real one balanced on a 0.5 m wall would.
 
-So `_restingSurfaceRadiusMetres` (plan 044) is stale: the probe's "nothing there" report does not clear it in this
-state. The same happens on main before plan 115.
+**Correction.** Plan 115 recorded this as a stale resting surface. That was wrong. The facility census behind it cast
+along the site transform's up, which is not local up there, so it missed the wall. Plan 116's probe diagnostics
+(`VesselCollisionProbe.LastSupport`) show the support cast hitting the wall every frame.
+
+The real gap is that the rigid rest has no tipping: it pins height and ignores the balance of the craft over the
+contact.
 
 The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
 artefact in the impact readout, not real falls.
