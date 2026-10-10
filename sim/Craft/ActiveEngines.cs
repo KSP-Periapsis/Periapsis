@@ -455,7 +455,12 @@ public static class ActiveEngines
                 continue;
 
             var feedSections = reach[sectionIdx];
-            var feedKey = string.Join(",", feedSections);
+            // Plan 162: engines that burn different propellants never share a group, so a solid motor on a liquid
+            // tank is not merged into the liquid engine's group (which would give it the liquid mix).
+            var mixSignature = (stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
+                ? string.Join("+", stockSpec.Propellants.Select(p => $"{p.Name}:{p.Ratio:R}:{p.IgnoreForIsp}"))
+                : "demo:" + (DemoEngineModule.TryFindOnPart(def, out var demoSig) ? demoSig.Resource : "");
+            var feedKey = string.Join(",", feedSections) + "|" + mixSignature;
             if (!enginesByFeed.TryGetValue(feedKey, out var entry))
             {
                 entry = (feedSections, new List<int>());
