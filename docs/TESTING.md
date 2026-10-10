@@ -221,3 +221,20 @@ with it every step keeps `IsLanded` false for as long as it does so, while the c
 Stop setting attitude once any contact is loaded (`LastContactSummary.LoadedContactCount + HullContactCount > 0`),
 or steer through the controls instead.
 
+## Sweeps: fly stock craft through the harness reports (plans 153–163)
+
+Sweeping the stock craft through the end-to-end reports found more real defects in one night than targeted tests
+did: engine groups cutting out at a booster burnout (153), a jetpack sinking a person through the pad (156), a
+landed craft reloading at orbital speed (160) and coming back underground after a switch (161), solid motors
+burning liquid fuel (162), dry engines lending gimbal torque (163). The recipe:
+
+- `Launch(<stock name>, "pad"|"runway")`, then `AscentToOrbitReport()` (rockets), `TakeoffReport` / `Drive`
+  (planes, rovers), `DeorbitAndLandReport` (chutes home), `SpawnVesselInOrbit(name, bodyId, alt, 0)` + `SwitchTo` +
+  `PoweredLandingReport()` (landers on airless bodies), `Eva` + `MeasureEva`, `Quicksave` / `Quickload`, `SwitchTo`
+  away and back across warps.
+- Read the event lines, not just the outcome: a flame-out naming an engine that keeps burning, a planned thrust that
+  does not match the engines left, a speed that equals the circular speed at that radius, parts lost without a stage.
+- Rule out the craft before the game: several stock craft are payloads (`Orbiter 1A`, `Rover + Skycrane`) or carry
+  reduced tank loads in the craft file itself; `Kerbal 2` is a sounding rocket by design.
+- A miss in an orbital approach of ~6 m over 48 s is relative-orbit drift, not a docking fault.
+
