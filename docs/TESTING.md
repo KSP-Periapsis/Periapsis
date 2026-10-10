@@ -212,3 +212,12 @@ independent cross-check.
   spawn — plan 042b raised a spawn constant on a theory the hold overwrote every frame.
 - **`Describe()` states when the session is null.** Numbers read before that are the raw spawn
   placement and mean nothing.
+
+## Pitfall: `SetPrimaryAttitude` resets contact state (plan 159)
+
+`DemoFreePlaySession.SetPrimaryAttitude` is a placement tool: it clears the hold and calls `ResetContactState`
+(friction anchors, the settled pose and the landed/lift-off dwell timers). A harness autopilot that points the nose
+with it every step keeps `IsLanded` false for as long as it does so, while the craft visibly stands on its legs.
+Stop setting attitude once any contact is loaded (`LastContactSummary.LoadedContactCount + HullContactCount > 0`),
+or steer through the controls instead.
+

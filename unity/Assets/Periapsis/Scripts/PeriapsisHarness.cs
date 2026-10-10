@@ -2839,6 +2839,10 @@ namespace Periapsis.UnityIntegration
         private static void LandingAimNose(Periapsis.Sim.Presentation.DemoFreePlaySession session, Sim.Math.Vec3 direction)
         {
             if (direction.SqrMagnitude < 1e-18) return;
+            // Plan 159: SetPrimaryAttitude is a placement tool and resets the contact state, landing dwell included.
+            // Called every step with legs on the ground it kept IsLanded false indefinitely; once anything touches,
+            // the craft's own contacts and stability assist hold it.
+            if (session.LastContactSummary.LoadedContactCount + session.LastContactSummary.HullContactCount > 0) return;
             var noseNow = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
             session.SetPrimaryAttitude((FromTo(noseNow, direction) * session.EffectiveAttitude).Normalized);
         }
@@ -3008,7 +3012,7 @@ namespace Periapsis.UnityIntegration
                 if (session.IsLanded || stillOnContactsSeconds >= 2.0)
                 {
                     if (double.IsNaN(landedAt))
-                        sb.AppendLine($"  landed signal: {(session.IsLanded ? "IsLanded" : "2 s still on loaded contacts (IsLanded still false)")}");
+                        sb.AppendLine($"  landed signal: {(session.IsLanded ? "IsLanded" : "2 s still on loaded contacts (IsLanded still false)")}; contact decision: {session.LastContactDecision}");
                     if (double.IsNaN(landedAt))
                     {
                         landedAt = t;

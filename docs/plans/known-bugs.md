@@ -26,14 +26,6 @@ drag the plane leaves the runway near 300 m/s at ~15° AoA and loops. Needs a fl
 dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` still crashes"). Until then plane
 acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponseReport`, not `ClimbReport`.
 
-### `IsLanded` can lag far behind a craft standing on its legs — [measured 2026-10-10, plan 158]
-
-`Two-Stage Lander` on the first moon after `PoweredLandingReport`'s descent: 4/4 legs loaded (14.1 of 14.5 kN), CoM
-still, tilt 0.04°, and `IsLanded` stayed false for 180 s of synchronous `session.Step(0.02)`; it was true at the next
-live-loop query. On two later runs it turned true within 3 s. The dwell (`ContactLandedDwellSeconds` 0.25 s on
-`LoadedContactCount + HullContactCount > 0`) looks right, so the gap is upstream — which path the step took. Things
-that read `IsLanded` (landed HUD, saves, staging locks) may be wrong in that window.
-
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 
 `Kerbal X` capsule (`mk1-3pod` + `parachuteLarge`), `DeorbitAndLandReport(30000)`: the canopy goes Deploying at

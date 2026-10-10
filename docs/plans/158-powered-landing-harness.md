@@ -45,7 +45,9 @@ Repeat with `Super-Heavy Lander`. Anything that fails is a finding (game bug or 
 
 Both: deorbit to 50 m/s horizontal, gear down at 2 km (0 → 4 legs), suicide burn from ~1.1–1.5 km at ~200 m/s.
 
-**Found:** `IsLanded` lags. On the first run the `Two-Stage Lander` stood still on 4 loaded legs (14.1 kN of 14.5 kN
+**Correction (plan 159):** not a game bug. The report pointed the nose with `SetPrimaryAttitude` every step, and that
+placement call resets the contact state including the 0.25 s landing dwell. Original note, kept as the record:
+`IsLanded` lags. On the first run the `Two-Stage Lander` stood still on 4 loaded legs (14.1 kN of 14.5 kN
 weight) for 180 s of synchronous stepping with `IsLanded` false; it read true in the live loop afterwards. On the
 later runs it turned true within the 3 s settle. The report therefore also accepts "2 s still on loaded contacts"
 and prints which signal fired. Filed in known-bugs.
