@@ -38,7 +38,7 @@ public class ControlSurfaces112Tests
             n.Name == LiftingSurfaceData.ModuleNodeName
             && n.GetValues("name") is { Count: > 0 } names
             && names[0] == LiftingSurfaceData.ControlModuleName));
-        var controls = data.Entries.Where(e => e.ControlRangeDegrees != null).ToList();
+        var controls = data.Entries.Where(e => e.ControlRangeDegrees != null && !e.IsAirbrake).ToList();
         _out.WriteLine($"ModuleControlSurface: {controls.Count} of {withModule} parts parsed ({catalogue.Parts.Count} parts in catalogue)");
         _out.WriteLine("part | area m2 | range deg | ctrl area | actuator | transform | axis sign | cube X/Y/Z area | broad | match");
 
@@ -76,5 +76,86 @@ public class ControlSurfaces112Tests
         // No part carries both modules, and wings carry none of the control fields.
         Assert.All(data.Entries.Where(e => e.ControlRangeDegrees == null), e => Assert.Null(e.ControlTransformName));
         Assert.True(mismatches.Count == 0, "normal axis differs from the broad drag-cube face: " + string.Join(", ", mismatches));
+    }
+
+    [Fact]
+    public void Corpus_has_one_airbrake_entry_with_its_module_values()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
+        if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
+
+        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var data = LiftingSurfaceData.Build(catalogue.Parts);
+
+        var withModule = catalogue.Parts.Count(p => p.SourceNode.Nodes.Any(n =>
+            n.Name == LiftingSurfaceData.ModuleNodeName
+            && n.GetValues("name") is { Count: > 0 } names
+            && names[0] == LiftingSurfaceData.AeroSurfaceModuleName));
+        var airbrakes = data.Entries.Where(e => e.IsAirbrake).ToList();
+        _out.WriteLine($"ModuleAeroSurface: {airbrakes.Count} of {withModule} parts parsed; "
+            + $"control surfaces {data.Entries.Count(e => e.ControlRangeDegrees != null && !e.IsAirbrake)}");
+
+        Assert.Equal(1, withModule);
+        var brake = Assert.Single(airbrakes);
+        Assert.Equal("airbrake1", brake.PartName);
+        Assert.Equal(70.0, brake.ControlRangeDegrees!.Value, 6);
+        Assert.Equal(1.0, brake.ControlAreaFraction!.Value, 6);
+        Assert.Equal(20.0, brake.ActuatorSpeedDegreesPerSecond!.Value, 6);
+        Assert.Equal("Flap", brake.ControlTransformName);
+        Assert.Equal("SpeedBrake", brake.CurveSetName);
+        Assert.Equal(0.38 * LiftingSurfaceData.SquareMetresPerLiftRating, brake.Area, 6);
+        Assert.True(brake.IgnorePitch);
+        Assert.True(brake.IgnoreYaw);
+        Assert.False(brake.IgnoreRoll);
+        // The 15 control surfaces are the plan 112 set, none of them an airbrake.
+        Assert.Equal(15, data.Entries.Count(e => e.ControlRangeDegrees != null && !e.IsAirbrake));
+    }
+
+    [Fact]
+    public void Control_surface_cubes_name_neutral_and_both_full_deflections()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
+        var cubesPath = Path.Combine(root, "PartDatabase.cfg");
+        if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
+
+        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var cubes = DragCubeSet.ParseFile(cubesPath);
+        var data = LiftingSurfaceData.Build(catalogue.Parts);
+        var surfaces = data.Entries.Where(e => e.ControlRangeDegrees != null).ToList();
+
+        var withAll = 0;
+        var posBelowZero = new List<string>();
+        var posAboveZero = new List<string>();
+        _out.WriteLine("part | transform | neutral Z areas A/B | pos Z A/B centreZ | neg Z A/B centreZ | pos Y | neg Y");
+        foreach (var e in surfaces.OrderBy(e => e.PartName, StringComparer.Ordinal))
+        {
+            var pc = cubes.Parts.FirstOrDefault(p => p.Url.EndsWith("/" + e.PartName, StringComparison.Ordinal));
+            if (pc == null) { _out.WriteLine($"{e.PartName} | no cubes"); continue; }
+            if (!pc.ByLabel.TryGetValue("neutral", out var n) || !pc.ByLabel.TryGetValue("fullDeflectionPos", out var pos)
+                || !pc.ByLabel.TryGetValue("fullDeflectionNeg", out var neg))
+            {
+                _out.WriteLine($"{e.PartName} | labels: {string.Join(",", pc.ByLabel.Keys)}");
+                continue;
+            }
+            withAll++;
+            if (!e.IsAirbrake)
+                (pos.Centre.Z < 0 ? posBelowZero : posAboveZero).Add(e.PartName);
+            // First stored label is what the sampler flies at neutral (no Default): it must be "neutral".
+            Assert.Equal("neutral", pc.Cubes[0].Label);
+            _out.WriteLine($"{e.PartName} | {e.ControlTransformName} | {n.ZA.Area:F3}/{n.ZB.Area:F3} | "
+                + $"{pos.ZA.Area:F3}/{pos.ZB.Area:F3} c{pos.Centre.Z:F3} | {neg.ZA.Area:F3}/{neg.ZB.Area:F3} c{neg.Centre.Z:F3} | "
+                + $"{pos.YA.Area:F3}/{pos.YB.Area:F3} | {neg.YA.Area:F3}/{neg.YB.Area:F3}");
+        }
+        _out.WriteLine($"{withAll} of {surfaces.Count} control surfaces and airbrakes have all three cubes");
+        Assert.Equal(surfaces.Count, withAll);
+        // Sign evidence (plan 125): fullDeflectionPos is displaced toward assembly -Z (body +Y, trailing edge up) on 13 of the 15
+        // control surfaces; the two exceptions are the tiny-offset canard and a winglet.
+        _out.WriteLine($"fullDeflectionPos centre Z < 0: {posBelowZero.Count} of 15; exceptions: {string.Join(", ", posAboveZero)}");
+        Assert.Equal(13, posBelowZero.Count);
+        Assert.Equal(new[] { "AdvancedCanard", "R8winglet" }, posAboveZero.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 }

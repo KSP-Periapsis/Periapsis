@@ -393,7 +393,8 @@ public class LiftingSurfaceIntegrationTests
             // Plan 049: modules may name their curve set (liftingSurfaceCurve). Stock names only
             // these; the old assertion that every entry is Default held only because the reader
             // ignored the key.
-            Assert.Contains(entry.CurveSetName, new[] { LiftingSurfaceData.DefaultCurveSet, "CapsuleBottom", "Custom" });
+            // Plan 125: the airbrake (ModuleAeroSurface) names SpeedBrake.
+            Assert.Contains(entry.CurveSetName, new[] { LiftingSurfaceData.DefaultCurveSet, "CapsuleBottom", "Custom", "SpeedBrake" });
         }
     }
 

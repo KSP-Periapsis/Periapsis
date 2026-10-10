@@ -35,7 +35,20 @@ public sealed class ControlSurfaceState
     public double DeflectionOf(string partInstanceId) =>
         _deflections.TryGetValue(partInstanceId, out var d) ? d : 0.0;
 
-    internal void Set(string partInstanceId, double radians) => _deflections[partInstanceId] = radians;
+    private readonly Dictionary<string, double> _blends = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Part instance id → signed drag-cube blend fraction <c>deflection / range</c> in [-1, 1] (plan 125): positive is the
+    /// fraction toward <c>fullDeflectionPos</c>, negative toward <c>fullDeflectionNeg</c>. A readout; the cube itself is
+    /// built from the deflection in <see cref="DragCubeBlend.ForDeflection"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> CubeBlendFractions => _blends;
+
+    internal void Set(string partInstanceId, double radians, double rangeRadians)
+    {
+        _deflections[partInstanceId] = radians;
+        _blends[partInstanceId] = rangeRadians > 0 ? System.Math.Clamp(radians / rangeRadians, -1.0, 1.0) : 0.0;
+    }
 
     /// <summary>Forget every surface not in <paramref name="surfaces"/> (staged away, or a different vessel).</summary>
     internal void Retain(IReadOnlyList<ControlSurface> surfaces)
@@ -53,19 +66,23 @@ public sealed class ControlSurfaceState
         }
         if (stale is not null)
             foreach (var id in stale)
+            {
                 _deflections.Remove(id);
+                _blends.Remove(id);
+            }
     }
 
     /// <summary>Back to neutral, nothing remembered.</summary>
     public void Reset()
     {
         _deflections.Clear();
+        _blends.Clear();
         LastCommand = Vec3.Zero;
         LastAuthority = Vec3.Zero;
     }
 }
 
-/// <summary>A part that can deflect: a lifting-surface entry with a control range.</summary>
+/// <summary>A part that can deflect: a lifting-surface entry with a control range (a control surface or, plan 125, an airbrake).</summary>
 /// <param name="PartIndex">Index into the vessel's part list.</param>
 /// <param name="PartInstanceId">The part's instance id (the key of <see cref="ControlSurfaceState"/>).</param>
 /// <param name="Entry">The lifting-surface entry (area, curve set, normal axis, control fraction).</param>
@@ -221,6 +238,10 @@ public static class ControlSurfaces
 
         for (var i = 0; i < surfaces.Count; i++)
         {
+            // An airbrake takes no part in steering (plan 125): zero response, no signs.
+            if (surfaces[i].Entry.IsAirbrake)
+                continue;
+
             // Body-frame torque, then into the control frame: the law's pitch is about the control frame's X.
             var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics));
             responses[i] = response;
@@ -249,12 +270,17 @@ public static class ControlSurfaces
     /// target at most <c>actuatorSpeed × dt</c>.
     /// </summary>
     /// <param name="command">Per control axis (pitch X, yaw Y, roll Z), each in [-1, 1].</param>
+    /// <param name="brake">
+    /// The brake input (plan 125). An airbrake ignores the steering command and targets +range while this is on, neutral
+    /// otherwise, whether or not there is airflow to measure; no other surface reads it.
+    /// </param>
     public static void Advance(
         ControlSurfaceState state,
         IReadOnlyList<ControlSurface> surfaces,
         ControlSurfaceAuthority? authority,
         Vec3 command,
-        double deltaTime)
+        double deltaTime,
+        bool brake = false)
     {
         Guard.ThrowIfNull(state);
         Guard.ThrowIfNull(surfaces);
@@ -262,7 +288,9 @@ public static class ControlSurfaces
         {
             var surface = surfaces[i];
             var target = 0.0;
-            if (authority is not null && i < authority.Signs.Count)
+            if (surface.Entry.IsAirbrake)
+                target = brake ? surface.RangeRadians : 0.0;
+            else if (authority is not null && i < authority.Signs.Count)
             {
                 var sign = authority.Signs[i];
                 var raw = command.X * sign.X + command.Y * sign.Y + command.Z * sign.Z;
@@ -272,7 +300,7 @@ public static class ControlSurfaces
             var current = state.DeflectionOf(surface.PartInstanceId);
             var step = surface.SpeedRadiansPerSecond * deltaTime;
             var next = current + System.Math.Clamp(target - current, -step, step);
-            state.Set(surface.PartInstanceId, next);
+            state.Set(surface.PartInstanceId, next, surface.RangeRadians);
         }
         state.LastCommand = command;
         state.LastAuthority = authority?.Authority ?? Vec3.Zero;

@@ -97,7 +97,8 @@ public sealed class LiftingSurfaceData
             var names = node.GetValues("name");
             if (names.Count == 0)
                 continue;
-            var isControl = string.Equals(names[0], ControlModuleName, StringComparison.Ordinal);
+            var isAirbrake = string.Equals(names[0], AeroSurfaceModuleName, StringComparison.Ordinal);
+            var isControl = isAirbrake || string.Equals(names[0], ControlModuleName, StringComparison.Ordinal);
             if (!isControl && !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
                 continue;
 
@@ -140,6 +141,7 @@ public sealed class LiftingSurfaceData
                 actuatorSpeed = ParseOptional(First(node, "actuatorSpeed"));
                 controlTransform = First(node, "transformName");
             }
+            static bool Flag(string? text) => string.Equals(text, "True", StringComparison.OrdinalIgnoreCase);
 
             entry = new LiftingSurfaceEntry(
                 PartName: part.JoinKey,
@@ -151,7 +153,11 @@ public sealed class LiftingSurfaceData
                 ControlRangeDegrees: range,
                 ControlAreaFraction: areaFraction,
                 ActuatorSpeedDegreesPerSecond: actuatorSpeed,
-                ControlTransformName: controlTransform);
+                ControlTransformName: controlTransform,
+                IsAirbrake: isAirbrake,
+                IgnorePitch: isControl && Flag(First(node, "ignorePitch")),
+                IgnoreYaw: isControl && Flag(First(node, "ignoreYaw")),
+                IgnoreRoll: isControl && Flag(First(node, "ignoreRoll")));
             return true;
         }
 
@@ -167,6 +173,12 @@ public sealed class LiftingSurfaceData
     /// and none of them also carries <see cref="ModuleName"/>; the first matching module wins.
     /// </summary>
     public const string ControlModuleName = "ModuleControlSurface";
+
+    /// <summary>
+    /// Airbrake module (plan 125): <c>airbrake1</c> is the only stock part with it. It carries the same keys as
+    /// <see cref="ControlModuleName"/> and becomes a control-surface entry with <see cref="LiftingSurfaceEntry.IsAirbrake"/>.
+    /// </summary>
+    public const string AeroSurfaceModuleName = "ModuleAeroSurface";
 
     /// <summary>
     /// Literal node name every part module is wrapped in (<c>MODULE { name = ... }</c>).
@@ -227,4 +239,12 @@ public readonly record struct LiftingSurfaceEntry(
     /// <summary>Control surfaces only: <c>actuatorSpeed</c>, degrees per second <c>[H]</c> (else null).</summary>
     double? ActuatorSpeedDegreesPerSecond = null,
     /// <summary>Control surfaces only: <c>transformName</c>, the deflecting transform (else null; 13 of 15 name one).</summary>
-    string? ControlTransformName = null);
+    string? ControlTransformName = null,
+    /// <summary>Plan 125: the entry came from <c>ModuleAeroSurface</c> (an airbrake: deflects on the brake input, not on steering).</summary>
+    bool IsAirbrake = false,
+    /// <summary>Plan 125: the module's <c>ignorePitch</c> (control surfaces and airbrakes only; false otherwise).</summary>
+    bool IgnorePitch = false,
+    /// <summary>Plan 125: the module's <c>ignoreYaw</c>.</summary>
+    bool IgnoreYaw = false,
+    /// <summary>Plan 125: the module's <c>ignoreRoll</c>.</summary>
+    bool IgnoreRoll = false);

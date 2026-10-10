@@ -379,6 +379,12 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public IReadOnlyDictionary<string, double> ControlSurfaceDeflectionsRadians => _controlSurfaces.DeflectionsRadians;
 
+    /// <summary>
+    /// Signed drag-cube blend fraction of every control surface and airbrake, <c>deflection / range</c> (plan 125): positive
+    /// toward its <c>fullDeflectionPos</c> cube, negative toward <c>fullDeflectionNeg</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> ControlSurfaceCubeBlendFractions => _controlSurfaces.CubeBlendFractions;
+
     /// <summary>The surfaces' last command (control frame pitch, yaw, roll in [-1, 1]) and their full-deflection authority.</summary>
     public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
         (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);

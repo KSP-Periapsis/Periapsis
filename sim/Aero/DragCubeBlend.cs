@@ -98,6 +98,34 @@ public static class DragCubeBlend
     }
 
     /// <summary>
+    /// Control-surface cube labels (plan 125; byte-matched data literals from <c>PartDatabase.cfg</c>): all 15 control
+    /// surfaces and the airbrake ship these three.
+    /// </summary>
+    public const string NeutralLabel = "neutral", FullDeflectionPosLabel = "fullDeflectionPos",
+        FullDeflectionNegLabel = "fullDeflectionNeg";
+
+    /// <summary>
+    /// The cube a control surface flies with when deflected <paramref name="deflectionRadians"/> of a full
+    /// <paramref name="rangeRadians"/> (plan 125): <c>neutral</c> at zero, blended linearly toward
+    /// <c>fullDeflectionPos</c> for a positive deflection (in the lifting-surface sampler's angle-of-attack sense)
+    /// and <c>fullDeflectionNeg</c> for a negative one, at fraction <c>|d| / range</c> (<c>[H]</c>: the data gives the
+    /// end states, not the path). Null when the part lacks any of the three labels or the range is not positive.
+    /// </summary>
+    public static DragCube? ForDeflection(PartDragCubes cubes, double deflectionRadians, double rangeRadians)
+    {
+        Guard.ThrowIfNull(cubes);
+        if (rangeRadians <= 0)
+            return null;
+        var map = cubes.ByLabel;
+        if (!map.TryGetValue(NeutralLabel, out var neutral)
+            || !map.TryGetValue(FullDeflectionPosLabel, out var pos)
+            || !map.TryGetValue(FullDeflectionNegLabel, out var neg))
+            return null;
+        var fraction = System.Math.Clamp(System.Math.Abs(deflectionRadians) / rangeRadians, 0.0, 1.0);
+        return Blend(neutral, deflectionRadians >= 0 ? pos : neg, fraction);
+    }
+
+    /// <summary>
     /// The cube a chute flies with in <paramref name="state"/> (plan 050): packed while stowed, armed
     /// or cut; semi-deployed and deployed when settled; a linear blend across each opening
     /// transition (<c>[H]</c>: the data gives the end states, not the path). Null when the part

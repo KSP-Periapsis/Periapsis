@@ -718,6 +718,13 @@ public sealed class FlightSession
                 controlSurfaces.Reset();
         }
 
+        // Steering surfaces (not airbrakes) are what the control law may lean on instead of the wheels (plan 125).
+        var hasSteeringSurfaces = false;
+        if (surfaceList is not null)
+            for (var si = 0; si < surfaceList.Count && !hasSteeringSurfaces; si++)
+                hasSteeringSurfaces = !surfaceList[si].Entry.IsAirbrake;
+        Dictionary<string, Data.Parts.DragCube>? deflectionCubes = null;
+
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
@@ -747,7 +754,7 @@ public sealed class FlightSession
                 if (controls is { } c)
                 {
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 }
-                        || surfaceList is not null;
+                        || hasSteeringSurfaces;
                     var translation = ControlFrames.TranslationForceInFrame(
                         k, c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
                     lastRcsTranslationFiringThrusters = translation.FiringThrusters;
@@ -822,11 +829,40 @@ public sealed class FlightSession
                 var stepOcclusion = dragOcclusion;
                 if (surfaceList is not null && controlSurfaces is not null)
                 {
-                    ControlSurfaces.Advance(controlSurfaces, surfaceList, surfaceAuthority, surfaceCommand, dt);
+                    ControlSurfaces.Advance(
+                        controlSurfaces, surfaceList, surfaceAuthority, surfaceCommand, dt,
+                        brake: controls is { } brakeControls && brakeControls.Brake > 0.5);
+
+                    // Every deflected surface flies the cube of its deflection (plan 125). A surface at neutral keeps the
+                    // ordinary label choice (the first label, which is "neutral" on all 16 stock parts), so nothing
+                    // changes for a craft that is not deflecting.
+                    deflectionCubes?.Clear();
+                    foreach (var surface in surfaceList)
+                    {
+                        var deflection = controlSurfaces.DeflectionOf(surface.PartInstanceId);
+                        if (System.Math.Abs(deflection) <= 1e-9
+                            || effectiveDragCubes is null
+                            || !effectiveDragCubes.TryGetValue(surface.Entry.PartName, out var surfaceCubes)
+                            || Aero.DragCubeBlend.ForDeflection(surfaceCubes, deflection, surface.RangeRadians) is not { } deflected)
+                            continue;
+                        if (deflectionCubes is null)
+                            deflectionCubes = new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal);
+                        if (deflectionCubes.Count == 0 && dragOcclusion?.CubeOverrides is { } baseOverrides)
+                            foreach (var (id, cube) in baseOverrides)
+                                deflectionCubes[id] = cube;
+                        deflectionCubes[surface.PartInstanceId] = deflected;
+                    }
+                    IReadOnlyDictionary<string, Data.Parts.DragCube>? stepCubeOverrides =
+                        deflectionCubes is { Count: > 0 } ? deflectionCubes : dragOcclusion?.CubeOverrides;
                     stepOcclusion = dragOcclusion is not null
-                        ? dragOcclusion with { ControlSurfaceDeflections = controlSurfaces.DeflectionsRadians }
+                        ? dragOcclusion with
+                        {
+                            ControlSurfaceDeflections = controlSurfaces.DeflectionsRadians,
+                            CubeOverrides = stepCubeOverrides,
+                        }
                         : new Aero.VesselDragOcclusion(
                             new Dictionary<string, double[]>(), new Dictionary<string, string>(),
+                            CubeOverrides: stepCubeOverrides,
                             ControlSurfaceDeflections: controlSurfaces.DeflectionsRadians);
                 }
 

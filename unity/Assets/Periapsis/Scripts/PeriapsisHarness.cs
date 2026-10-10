@@ -1844,7 +1844,12 @@ namespace Periapsis.UnityIntegration
             var cs = host.Session.ControlSurfaceReadout;
             var defl = new StringBuilder();
             foreach (var kv in host.Session.ControlSurfaceDeflectionsRadians)
+            {
                 defl.Append(' ').Append(kv.Key).Append('=').Append((kv.Value * 180.0 / System.Math.PI).ToString("F1", ci));
+                // Plan 125: the drag-cube blend the surface flies (signed: + toward fullDeflectionPos, - toward fullDeflectionNeg).
+                if (host.Session.ControlSurfaceCubeBlendFractions.TryGetValue(kv.Key, out var blend))
+                    defl.Append(" (cube blend ").Append(blend.ToString("+0.00;-0.00;0.00", ci)).Append(')');
+            }
             return string.Format(ci, "drag {0:F1} N, lift {1:F1} N, surface speed {2:F2} m/s, drag/v^2 {3:F4}, alt {4:F0} m",
                 f.DragMagnitudeNewtons, f.LiftMagnitudeNewtons, speed, f.DragMagnitudeNewtons / (speed * speed),
                 hud.HasValue ? hud.Value.RadarAltitudeMetres : double.NaN)
