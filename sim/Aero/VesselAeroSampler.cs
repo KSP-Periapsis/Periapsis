@@ -404,6 +404,9 @@ public static class VesselAeroSampler
             double bkFaceArea = 0, bkFaceRaw = 0, bkShare = 0, bkProjected = 0;
             double bkLift = 0, bkInduced = 0, bkBodyLift = 0;
             var bkSurface = false;
+            // Plan 155: per-part moments about the CoM, the same terms added to dragTorque / liftTorque.
+            var bkCubeTorque = Vec3.Zero;
+            var bkSurfaceTorque = Vec3.Zero;
             // Plan 154: internal drag model, only while the surface itself acts (not disabled, curve set known).
             var internalDrag = InternalDragModelEnabled
                 && liftingSurfacesByPartName is not null
@@ -474,6 +477,7 @@ public static class VesselAeroSampler
                             leverArm += partToVessel.Rotate(bodyBasis.Rotate(cop));
                         var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
                         dragTorque += partTorque;
+                        bkCubeTorque = partTorque;
                         netTorque += partTorque;
                     }
                 }
@@ -502,6 +506,7 @@ public static class VesselAeroSampler
                 netForce += liftForceVessel;
                 liftTorque += partLiftTorque;
                 netTorque += partLiftTorque;
+                bkSurfaceTorque += partLiftTorque;
 
                 if (sink is not null)
                 {
@@ -534,6 +539,7 @@ public static class VesselAeroSampler
                 netForce += bodyForce;
                 liftTorque += bodyTorque;
                 netTorque += bodyTorque;
+                bkSurfaceTorque += bodyTorque;
                 bkBodyLift = bodyForce.Magnitude;
                 bkSurfaceForce += bodyForce;
                 bkSurface = true;
@@ -543,7 +549,7 @@ public static class VesselAeroSampler
                 sink.Add(new PartAeroBreakdown(
                     part.PartInstanceId, part.PartName, bkCubeForce.Magnitude, bkCubeForce, bkDragArea,
                     bkFace, bkFaceArea, bkFaceRaw, bkShare, bkProjected, bkLift, bkInduced, bkBodyLift,
-                    bkSurfaceForce));
+                    bkSurfaceForce, bkCubeTorque, bkSurfaceTorque));
 
             // If neither drag cube nor lifting surface resolved, skip this part.
             if (!hadDragCube && (liftingSurfacesByPartName is null

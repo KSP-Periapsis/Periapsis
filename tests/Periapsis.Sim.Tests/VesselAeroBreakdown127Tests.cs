@@ -113,6 +113,30 @@ public class VesselAeroBreakdown127Tests
     }
 
     [Fact]
+    public void Plan155_part_torques_sum_to_the_drag_and_lift_torques()
+    {
+        var sink = new VesselAeroBreakdown();
+        var result = Sample(sink, new Vec3(8, -30, -110), out _);
+
+        var cube = Vec3.Zero;
+        var surface = Vec3.Zero;
+        foreach (var p in sink.Parts)
+        {
+            cube += p.CubeTorque;
+            surface += p.SurfaceTorque;
+        }
+
+        Assert.True(result.DragTorque.Magnitude > 1e-6);
+        Assert.True(result.LiftTorque.Magnitude > 1e-6);
+        Assert.Equal(result.DragTorque.X, cube.X, 6);
+        Assert.Equal(result.DragTorque.Y, cube.Y, 6);
+        Assert.Equal(result.DragTorque.Z, cube.Z, 6);
+        Assert.Equal(result.LiftTorque.X, surface.X, 6);
+        Assert.Equal(result.LiftTorque.Y, surface.Y, 6);
+        Assert.Equal(result.LiftTorque.Z, surface.Z, 6);
+    }
+
+    [Fact]
     public void A_sink_changes_no_result()
     {
         var flow = new Vec3(8, -30, -110);

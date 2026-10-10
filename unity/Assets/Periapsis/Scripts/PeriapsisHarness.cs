@@ -2004,6 +2004,79 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 155: place the primary like <c>PlaceOnReentry(altitude, speed, 0, "prograde")</c>, then pitch it nose-up
+        /// by <paramref name="aoaDegrees"/> (negative = nose down). The turn is about the control frame's pitch axis
+        /// (nose x top, world frame), so it does not depend on the control frame's handedness; it is verified by
+        /// reading <see cref="AngleOfAttack"/> back, which is appended to the result.
+        /// </summary>
+        public static string PlaceAtAngleOfAttack(double altitudeMetres, double speedMetresPerSecond, double aoaDegrees)
+        {
+            var placed = PlaceOnReentry(altitudeMetres, speedMetresPerSecond, 0, "prograde");
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null) return placed;
+
+            var c = session.ControlAttitude;
+            var nose = c.Rotate(Sim.Math.Vec3.UnitZ);
+            var top = c.Rotate(Sim.Math.Vec3.UnitY);
+            var axis = Sim.Math.Vec3.Cross(nose, top);
+            if (axis.Magnitude < 1e-9) return placed + " | no pitch axis";
+            var turn = Sim.Math.Quat.FromAxisAngle(axis.Normalized, aoaDegrees * System.Math.PI / 180);
+            var turned = (turn * c * session.ControlFrame.Inverse).Normalized;
+            session.SetPrimaryAttitude(turned);
+            return placed + $" | pitched {aoaDegrees:F2} deg | " + AngleOfAttack();
+        }
+
+        /// <summary>
+        /// Plan 155: the pitch moment of the primary's last aero sample, per part and in total. Pitch is control-frame
+        /// pitch about the nose-by-top axis with NOSE UP POSITIVE: a stable airframe has a moment of the opposite sign
+        /// to its angle of attack (negative at +AoA).
+        /// <para>Frame: the sampler runs in the BODY frame (identity orientation, body-frame parts, body-frame airflow;
+        /// <c>PoweredPhysics</c>), so each part's <c>CubeTorque</c>/<c>SurfaceTorque</c> are body-frame N.m about the CoM.
+        /// The control frame is <c>ControlAttitude = Orientation * ControlFrame</c>, so a body vector in control axes is
+        /// <c>ControlFrame.Inverse.Rotate(v)</c> (as the other harness readouts do for angular velocity). Rotating the nose
+        /// toward the top is about control Z x Y = -X, hence nose-up pitch = -(control X component).</para>
+        /// Needs <see cref="SetDragBreakdown"/> on and a step taken since. Columns: cube, surface, sum (N.m), sorted by
+        /// |sum|; totals per kind and the net.
+        /// </summary>
+        public static string PitchMomentBreakdown(int top = 12)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var session = host.Session;
+            var parts = session.LastDragBreakdown;
+            if (parts.Count == 0)
+                return session.CaptureDragBreakdown
+                    ? "no breakdown yet: step the sim once with air and airspeed"
+                    : "capture is off: call SetDragBreakdown(true) and step the sim first";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var kInv = session.ControlFrame.Inverse;
+            var rows = new System.Collections.Generic.List<(string Id, double Cube, double Surface)>();
+            double cubeTotal = 0, surfaceTotal = 0;
+            foreach (var p in parts)
+            {
+                var cube = -kInv.Rotate(p.CubeTorque).X;
+                var surface = -kInv.Rotate(p.SurfaceTorque).X;
+                cubeTotal += cube;
+                surfaceTotal += surface;
+                rows.Add((p.PartInstanceId, cube, surface));
+            }
+            rows.Sort((a, b) => System.Math.Abs(b.Cube + b.Surface).CompareTo(System.Math.Abs(a.Cube + a.Surface)));
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Format(ci,
+                "{0} parts, pitch moment (nose up +): cube {1:F0} N.m, surface {2:F0} N.m, net {3:F0} N.m. {4}",
+                parts.Count, cubeTotal, surfaceTotal, cubeTotal + surfaceTotal, AngleOfAttack()));
+            var count = System.Math.Min(System.Math.Max(top, 1), rows.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var r = rows[i];
+                sb.AppendLine(string.Format(ci, "  {0,-26} cube {1,9:F0}  surface {2,9:F0}  sum {3,9:F0}",
+                    r.Id, r.Cube, r.Surface, r.Cube + r.Surface));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 107: drop the primary from <paramref name="heightMetres"/> above the ground beside the pad, stage once
         /// (the chute), then step at <paramref name="dt"/> until landed or <paramref name="maxSeconds"/>, reporting
         /// radar altitude, surface speed and the chute's deploy state every <paramref name="everySeconds"/>, plus the
@@ -2254,8 +2327,11 @@ namespace Periapsis.UnityIntegration
         /// the landed and crashed flags. Stops early on a crash. Ends with the maximum altitude and the altitude at which
         /// applied thrust first fell below half its sea-level value. Assumes one craft per play session, on the ground
         /// at the start.
+        /// Plan 155: with <paramref name="raiseGearAt"/> above 0, the gear is toggled once (the G key) when radar height
+        /// first passes that many metres, as a pilot would. Runway-launched planes start with it down; flying through
+        /// Mach 1 with it down pitches the plane nose-down past its elevators (plan 155).
         /// </summary>
-        public static string ClimbReport(double seconds, double pitchDegrees)
+        public static string ClimbReport(double seconds, double pitchDegrees, double raiseGearAt = 0)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var session = host != null ? host.Session : null;
@@ -2276,6 +2352,7 @@ namespace Periapsis.UnityIntegration
             var seaLevelThrustN = double.NaN;
             var fadeAltitude = double.NaN;
             var stopped = "";
+            var gearRaised = false;
             for (var i = 0; i <= steps; i++)
             {
                 if (!(session.BuildFlightHudSnapshot() is { } hud))
@@ -2311,6 +2388,12 @@ namespace Periapsis.UnityIntegration
                 }
                 if (i == steps)
                     break;
+
+                if (raiseGearAt > 0 && !gearRaised && !session.IsLanded && hud.RadarAltitudeMetres > raiseGearAt)
+                {
+                    gearRaised = true;
+                    sb.AppendLine($"t={i * dt:F1}s radar {hud.RadarAltitudeMetres:F0} m: gear toggled ({session.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, null, Sim.Presentation.DemoFreePlaySession.ActionToggleGear) ?? "ok"})");
+                }
 
                 var pitchInput = 0.0;
                 if (!session.IsLanded || session.LastAir.Airspeed > groundPitchSpeed)

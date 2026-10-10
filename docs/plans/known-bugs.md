@@ -17,17 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Planes pitch down and tumble above about Mach 1 — [measured 2026-10-10, plan 154]
+### Harness `ClimbReport` cannot fly the stock plane since plan 154 — [measured 2026-10-10, plan 155]
 
-Stock `Aeris 4A`, `PlaceOnReentry(3000, v, 0, "prograde")`, throttle 0, no input, AoA after 1/2/3/4 s:
-- 330 m/s: −2.1, −1.7, 0.2, 2.5° (holds).
-- 360 m/s: −4.9, −10.3, −23.3, −77° (tumbles). 420 m/s: −18°, then backwards.
-- Same with plan 154's rule switched off at 420 m/s (−6.8, −20.4, −81°, 177°); at 360 m/s the old wing-cube drag
-  pulled it under Mach 1 in 2 s and it recovered.
-So it is not plan 154's doing, but since 154 the plane reaches Mach 1 at low altitude in ~30 s on its own and the
-`ClimbReport(300, 15)` flight crashes there. Suspects, unmeasured: the centre of lift moving forward as the wings'
-`liftMach` falls past Mach 1 while the fuselage's cube drag (DRAG_TIP's Mach peak) acts ahead of the CoM; elevator
-authority falling with `liftMach`. Measure the pitch moment by part (`DragBreakdown` + lift torque) at 330 vs 380 m/s.
+Not a game defect. Plan 155 measured the `Aeris 4A`: statically stable and controllable to ≥ 420 m/s with the gear
+up; with the gear down a nose-down trim moment from the gear's transonic cube drag (−34 kN·m at 300 m/s → −180 kN·m
+at 420 m/s) overpowers the elevators above ~Mach 1. `ClimbReport` holds nose attitude, so with plan 154's lower
+drag the plane leaves the runway near 300 m/s at ~15° AoA and loops. Needs a flight-path autopilot with
+dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` still crashes"). Until then plane
+acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponseReport`, not `ClimbReport`.
 
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 

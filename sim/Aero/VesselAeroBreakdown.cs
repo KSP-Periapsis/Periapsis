@@ -20,6 +20,8 @@ namespace Periapsis.Sim.Aero;
 /// <param name="InducedDragNewtons">Lifting-surface induced drag, N (along the flow, opposing it).</param>
 /// <param name="BodyLiftNewtons">Magnitude of the body-lift force, N (0 while body lift is off).</param>
 /// <param name="SurfaceForce">Lifting-surface plus body-lift force, vessel frame, N. The parts' sums equal <see cref="VesselAeroResult.LiftForce"/>.</param>
+/// <param name="CubeTorque">Plan 155: the about-CoM moment the drag cube adds to <see cref="VesselAeroResult.DragTorque"/> for this part, N·m, in the frame <see cref="VesselAeroSampler.Sample"/> works in (the BODY frame when called as the session calls it: identity orientation, body-frame parts; control frame = <c>ControlFrame.Inverse</c> applied to it). Zero when the part has no cube or flies its internal drag model. The parts' sums equal <c>DragTorque</c>.</param>
+/// <param name="SurfaceTorque">Plan 155: the about-CoM moment of the lifting surface plus body lift, N·m, same frame. The parts' sums equal <see cref="VesselAeroResult.LiftTorque"/>.</param>
 public readonly record struct PartAeroBreakdown(
     string PartInstanceId,
     string PartName,
@@ -34,7 +36,9 @@ public readonly record struct PartAeroBreakdown(
     double LiftNewtons,
     double InducedDragNewtons,
     double BodyLiftNewtons,
-    Vec3 SurfaceForce)
+    Vec3 SurfaceForce,
+    Vec3 CubeTorque = default,
+    Vec3 SurfaceTorque = default)
 {
     /// <summary>The names of face indices 0..5, in the part's own axes.</summary>
     public static readonly string[] FaceNames = { "+X", "-X", "+Y", "-Y", "+Z", "-Z" };
