@@ -2402,6 +2402,8 @@ namespace Periapsis.UnityIntegration
             // Plan 128 review: an engine needs a moment to light after the throttle comes up from 0, so "no engine
             // burning" right then meant nothing and staged away a stage that still had fuel.
             double throttleUpAt = t - 1000.0;
+            var noEffectPresses = 0;
+            var stagedOnce = false;
             var throttleWasUp = false;
             double peakThrust = 0;
             double noEngineSince = -1;
@@ -2543,7 +2545,9 @@ namespace Periapsis.UnityIntegration
                 {
                     // Drag pulls the apoapsis down while still in the air: burn a little more when it falls under the target.
                     var inAir = session.LastAir.Density > 1e-5 && altitude < atmosphereTop;
-                    if (inAir && orbit.Apoapsis < targetApoapsisMetres - 500.0) trimming = true;
+                    // Plan 133: a 2 km margin; at 500 m a high-thrust craft that reached the target low (ComSat Lx at 24 km)
+                    // toggled a trim burn every 0.3 s for minutes.
+                    if (inAir && orbit.Apoapsis < targetApoapsisMetres - 2000.0) trimming = true;
                     if (!inAir || orbit.Apoapsis >= targetApoapsisMetres) trimming = false;
                     if (trimming != (throttle > 0.5))
                         sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km: " + (trimming ? "trim burn on (Ap " + FormatApsis(orbit.Apoapsis) + ")" : "trim burn off"));
@@ -2584,7 +2588,8 @@ namespace Periapsis.UnityIntegration
                     }
                     var spread = orbit.Apoapsis - orbit.Periapsis;
                     var stopReason = "";
-                    if (orbit.Eccentricity < 0.01) stopReason = "e under 0.01";
+                    // Plan 133: a near-circular orbit still inside the air is not done (the GDLV3 stopped at 80.7 x 67.7 km).
+                    if (orbit.Eccentricity < 0.01 && orbit.Periapsis > atmosphereTop + 1000.0) stopReason = "e under 0.01";
                     else if (orbit.Eccentricity >= 1.0 || orbit.Apoapsis > targetApoapsisMetres + 500000.0)
                         stopReason = "orbit running away (e " + orbit.Eccentricity.ToString("F3") + ")";
                     else if (orbit.Periapsis >= targetApoapsisMetres - 10000.0 && orbit.Apoapsis > targetApoapsisMetres + 20000.0)
@@ -2617,10 +2622,15 @@ namespace Periapsis.UnityIntegration
                         else if (peakThrust > 0 && thrust < thrustDropFraction * peakThrust)
                             want = $"thrust {thrust / 1000.0:F0} kN fell under {thrustDropFraction:P0} of its {peakThrust / 1000.0:F0} kN peak";
                     }
+                    // Plan 133: a press that changed nothing (no part dropped, nothing lit) counts; after two such presses
+                    // the stack is spent, so stop pressing (ComSat Lx pressed every second all the way to the ground).
+                    if (stagedOnce && t - lastStageAt >= stageGap && t - lastStageAt < stageGap + dt * 1.5)
+                        noEffectPresses = partsNow == partsBeforeStage && burning <= 0 ? noEffectPresses + 1 : 0;
                     if (want.Length > 0)
                     {
-                        if (AscentStageAvailable(session))
+                        if (noEffectPresses < 2 && AscentStageAvailable(session))
                         {
+                            stagedOnce = true;
                             stage = true;
                             stageWhy = want;
                             partsBeforeStage = partsNow;
