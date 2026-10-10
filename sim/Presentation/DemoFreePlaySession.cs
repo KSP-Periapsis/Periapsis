@@ -3046,7 +3046,11 @@ public sealed partial class DemoFreePlaySession
             // Plan 071b: the controlled person walks or flies on their own model.
             StepEva(deltaTime);
         }
-        else if (_controls.Throttle > 0 || inPhysics || IsLanded)
+        // Plan 138: a craft coasting on rails at 1x must leave the rails inside an atmosphere. Before this, after any time
+        // warp a coasting capsule (throttle 0) stayed on the rails path through the air: no drag, no heating, no landing
+        // (it flew through a 29.6 km periapsis at 2.2 km/s with its orbit unchanged). StepPowered's AdvancePowered enters
+        // physics wherever the density is above zero.
+        else if (_controls.Throttle > 0 || inPhysics || IsLanded || PrimaryInsideAtmosphere())
         {
             StepPowered(deltaTime);
         }
@@ -4500,6 +4504,11 @@ public sealed partial class DemoFreePlaySession
 
         if (_flight is not { Mode: FlightMode.Physics })
             _flight = FlightSession.FromRails(entry.Vessel);
+
+        // Plan 138: on rails the call below passes no atmosphere, so FlightSession's own "enter physics where the density
+        // is above zero" check could never fire and only firing an engine left the rails. Inside the air, leave them here.
+        if (_flight.Mode == FlightMode.Rails && PrimaryInsideAtmosphere())
+            _flight = _flight.EnterPhysics(World.Bodies, inventory.TotalMassKg);
 
         var inventoryBefore = inventory;
         var tryHandoff = RailsHandoffAllowed() && CanHandoffFromSurface(_flight.ActivePhysics);

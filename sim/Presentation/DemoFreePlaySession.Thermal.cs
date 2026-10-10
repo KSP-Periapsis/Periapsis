@@ -552,6 +552,14 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The atmosphere of the primary's dominant body, or null.</summary>
+    /// <summary>
+    /// Plan 138: whether the primary is inside its body's atmosphere (density above zero at its radius). Rails or physics
+    /// alike; false with no atmosphere data.
+    /// </summary>
+    private bool PrimaryInsideAtmosphere() =>
+        TryPrimaryPhys(out var phys, out _) && PrimaryAtmosphere() is { } atm
+        && atm.SampleRadialDistance(phys.Position.Magnitude).Density > 0;
+
     private AtmosphereSource? PrimaryAtmosphere() =>
         TryPrimaryPhys(out var phys, out _) && _atmospheresByBodyId is { Count: > 0 }
         && _atmospheresByBodyId.TryGetValue(phys.DominantBodyId, out var atm)
