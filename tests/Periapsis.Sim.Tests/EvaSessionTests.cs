@@ -182,6 +182,21 @@ public class EvaSessionTests
     }
 
     [Fact]
+    public void Jetpack_Up_TooWeakToLift_KeepsThemStandingOnTheGround()
+    {
+        // Plan 156: 400 N on ~115 kg is 3.5 m/s^2 against 9.8 m/s^2 here; holding up must not sink them through the ground.
+        var session = CreatePodOnTheGround();
+        var name = session.PrimaryCrew.Values.Single().Single();
+        Assert.Null(session.GoEva(name));
+        Run(session, 1.0);
+        session.SetEvaInputOverride(new EvaInput(Up: 1), 150);
+        Run(session, 3.0);
+        Assert.True(session.EvaOnGround);
+        Assert.False(session.IsCrashed);
+        Assert.InRange(Altitude(session), EvaMotion.RadiusMetres - 0.01, EvaMotion.RadiusMetres + 0.01);
+    }
+
+    [Fact]
     public void LaunchSite_SurvivesASave()
     {
         var session = CreatePodOnTheGround();

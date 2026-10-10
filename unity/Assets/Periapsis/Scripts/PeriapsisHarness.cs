@@ -776,7 +776,7 @@ namespace Periapsis.UnityIntegration
             var gravityDv = (G(a.Position) + G(b.Position)) * (0.5 * (b.UniversalTime - a.UniversalTime));
             var nonGravity = (b.Velocity - v0) - gravityDv;
             return $"moved {d.Magnitude:F3} m in {seconds:F2} s ({d.Magnitude / seconds:F3} m/s), of which {Sim.Math.Vec3.Dot(d, radialUp):F3} m along up; " +
-                   $"inertial speed change {(b.Velocity - v0).Magnitude:F3} m/s, without gravity {nonGravity.Magnitude:F3} m/s; propellant {p0:F4} -> {p1:F4}; " + DescribeEva();
+                   $"inertial speed change {(b.Velocity - v0).Magnitude:F3} m/s, without gravity {nonGravity.Magnitude:F3} m/s (plan 156: {Sim.Math.Vec3.Dot(nonGravity, a.Position.Normalized):F3} of it along local up); propellant {p0:F4} -> {p1:F4}; " + DescribeEva();
         }
 
         /// <summary>Plan 071: the controlled person climbs into the nearest free seat in reach. "ok" or why not.</summary>

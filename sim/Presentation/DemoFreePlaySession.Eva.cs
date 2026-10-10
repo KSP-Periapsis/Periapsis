@@ -375,7 +375,14 @@ public sealed partial class DemoFreePlaySession
         var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
         var grounded = ContactProbe(body).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
         var height = grounded ? Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) : double.MaxValue;
-        var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && input.Up <= 0
+        // Plan 156: the jetpack lifts off the ground only when its upward push beats gravity. Treating any up input as
+        // flight dropped a standing person into the free-flight step, which has no ground: on the home body the pack
+        // (3.5 m/s^2 against 9.8) sank them through the pad deck and the terrain.
+        var surfaceGravity = body.Mu / posBf.SqrMagnitude;
+        var jetpackLift = input.Up > 0 && propellant > 0
+            ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)
+            : 0.0;
+        var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
                        && Vec3.Dot(velBf, up) <= 0.5;
         LastEvaClearanceMetres = grounded ? height : null;
 
