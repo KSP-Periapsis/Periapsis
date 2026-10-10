@@ -32,14 +32,25 @@ low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s i
 question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
 trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
-### Re-entry: an unshielded stack tumbles broadside and burns whole — [measured 2026-10-04, plan 070; restored 2026-10-10]
+### Re-entry: an unshielded stack turns broadside and burns — [re-measured 2026-10-10, plan 135; likely physical]
 
-Restored from the heat-shield backlog stub when plans 118/119 closed it; this aerodynamic half was not part of them.
-Pod + FL-T400 + LV-T30, engine first, at 3200 m/s and −10° (and at 2600 m/s and −5°): the stack holds engine-first for
-15–40 s, then turns broadside (89° off retrograde, stability assist on). The pod, whose limit is lowest (1200 K),
-overheats first, then the engine, then the tank: a total loss in both cases. Plan 070 expected the engine and tank to go
-and the pod to survive. Re-measure after plans 130 (heating blend) and 132 (stack occlusion), which both change this
-case.
+Plan 070: Pod + FL-T400 + LV-T30, engine first, at 3200 m/s and −10° (also 2600 m/s, −5°). It held engine-first
+for 15–40 s, then turned broadside with stability assist on, and the pod, engine and tank all overheated. 070 expected
+the pod to survive.
+
+*Plan 135 re-measure, after plans 130 and 132.* Harness test craft: pod, FL-T400, LV-T30, plus 2 legs and 2 OX-4L
+panels. `PlaceOnReentry(70000, 3200, −10, "retrograde")`, then `ReentryRun`:
+- **Full tank.** Off retrograde: 3° at 10 s, 12° at 20 s, 89° at 30 s; the spin reaches 5.8 rad/s. Everything
+  overheats; crashed at 85 s.
+- **Empty tank.** Off retrograde: 3° at 10 s, 10° at 20 s, 31° at 30 s. The tank overheats at 36.8 s; the bare pod
+  then flies straight (0–1°) and overheats at 69 s, having no heat shield.
+- **`DragBreakdown` at 15 s (full tank).** 70 % of the drag (CdA 1.55 of 2.24 m²) is on the leading engine face; the
+  trailing pod (0.03 m²) is in the wake. With the centre of mass mid-tank, the drag acts ahead of it: a dart flown
+  backwards, unstable. Emptying the tank moves the centre of mass toward the engine and slows the turn, as expected.
+
+Reading: the turn is the expected aerodynamics of this stack, and a shieldless pod at 3.2 km/s burning is expected too.
+070's "the pod survives" expectation is the questionable part. Kept open only to check against a reference flight of
+the same stack.
 
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
