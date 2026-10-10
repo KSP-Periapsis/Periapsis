@@ -450,13 +450,14 @@ namespace Periapsis.UnityIntegration
 
             _toolRail = _railCanvasGo.AddComponent<UiToolRail>();
 
-            // Plan 077: the five flight tools, in the plan's order. They read the host's session
+            // Plan 077 (and 123): the flight tools, in the plan's order. They read the host's session
             // when they run, so a session created or replaced after this build is picked up.
             _toolRail.Register(ResourcesTool.Create(_host));
             _toolRail.Register(ManoeuvreTool.Create(_host));
             _toolRail.Register(TransferTool.Create(_host));
             _toolRail.Register(DockingTool.Create(_host));
             _toolRail.Register(CrewTool.Create(_host));
+            _toolRail.Register(VesselsTool.Create(_host));
             _toolRail.Build(_railCanvasGo.transform);
 
             // Block D persistence: save the docked tool id when it changes.

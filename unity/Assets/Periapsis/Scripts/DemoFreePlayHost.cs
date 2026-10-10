@@ -993,6 +993,19 @@ namespace Periapsis.UnityIntegration
         private static double KeyAxis(Keyboard keyboard, Key positive, Key negative) =>
             (keyboard[positive].isPressed ? 1.0 : 0.0) - (keyboard[negative].isPressed ? 1.0 : 0.0);
 
+        /// <summary>
+        /// Plan 123: the Vessels tool's switch button. Same body as the take-control key: switch, tell the player
+        /// on failure, and move the camera onto the new vessel.
+        /// </summary>
+        public void SwitchControlFromTool(int index)
+        {
+            if (Session == null) return;
+            var failed = Session.SwitchControlTo(index);
+            if (failed != null)
+                FlightMessage.Show("Cannot take control: " + failed);
+            RetargetCameraOnSwitch(GetComponent<SolarSystemCamera>());
+        }
+
         /// <summary>When control has moved to another vessel, focus the camera on it (closer for a person outside).</summary>
         private void RetargetCameraOnSwitch(SolarSystemCamera solarCam)
         {

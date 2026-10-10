@@ -76,12 +76,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public string? SwitchControlTo(int index)
     {
-        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
-            return "no such vessel";
-        if (World.Vessels[index].Kind == VesselKind.Flag)
-            return "a flag cannot be controlled";
-        if (World.Vessels[index].Kind == VesselKind.GroundFixture)
-            return "a released clamp cannot be controlled";
+        if (SwitchRefusal(index) is { } refusal)
+            return refusal;
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         // Plan 122: the outgoing vessel stays in the bubble only when the new primary is on the same body and close
@@ -162,7 +158,11 @@ public sealed partial class DemoFreePlaySession
         foreach (var kv in movedHeld)
             _heldAttitudeBodyFixed[kv.Key] = kv.Value;
         if (TargetVesselIndex is int target)
-            TargetVesselIndex = remap(target);
+        {
+            // Plan 123: a vessel that becomes the controlled one is no longer a target.
+            var remapped = remap(target);
+            TargetVesselIndex = remapped == PrimaryVesselIndex ? null : remapped;
+        }
         if (_pendingAutoCaptureIndex is int capture)
             _pendingAutoCaptureIndex = remap(capture);
         _debrisOcclusion.Clear();
