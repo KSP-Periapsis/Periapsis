@@ -114,6 +114,9 @@ compile leaves the old `unity/Library/ScriptAssemblies/Assembly-CSharp.dll` in p
 nothing, and play mode keeps running the old code (a new harness method is then "not found"). Check the DLL's
 timestamp against your edit, and grep `%LOCALAPPDATA%/Unity/Editor/Editor.log` for `error CS`. Refresh while
 stopped: a recompile that lands after you press Play throws you back out of play mode.
+Git counts as editing: a `git checkout`, merge or squash that changes any file under `unity/Assets` while the Editor
+is in play mode triggers a recompile and domain reload mid-play, and the host's session is gone ("no session",
+`IsFlightReady` false, with no error logged). Stop play before branch work, or restart play after it.
 
 ### Writing a flight test
 

@@ -1355,7 +1355,15 @@ public sealed partial class DemoFreePlaySession
         if (_flight?.ActivePhysics is { } live)
         {
             var body = FindBody(World, live.DominantBodyId);
-            World.ReplaceVessel(PrimaryVesselIndex, RailsFromPhysics(live, body, _flight.Name));
+            // Plan 160: a landed craft is saved as the state it rests in (the ground's own velocity), so the
+            // ORBIT is the near-radial ellipse through its position, not a ground-level circular record.
+            var landedNow = IsLanded && !IsCrashed;
+            var record = landedNow && LandedRailsFromPhysics(live, body, _flight.Name) is { } held
+                ? held
+                : RailsFromPhysics(live, body, _flight.Name);
+            World.ReplaceVessel(PrimaryVesselIndex, record);
+            if (World.Vessels[PrimaryVesselIndex].LandedBodyFixed is null)
+                World.SetLandedMark(PrimaryVesselIndex, landedNow);
         }
         World.SetOnRails(PrimaryVesselIndex, _flight?.ActivePhysics is null);
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
@@ -1387,6 +1395,7 @@ public sealed partial class DemoFreePlaySession
         var attitude = vessel.Attitude ?? EffectiveAttitude;
         var attitudeState = new AttitudeState(attitude, Vec3.Zero);
         var onPad = false;
+        var restoreLanded = false;
         if (vessel.OnRails)
         {
             _flight = FlightSession.FromRails(vessel.Vessel);
@@ -1402,6 +1411,16 @@ public sealed partial class DemoFreePlaySession
             // deck is what holds it, and the host builds the space centre only for a pad craft.
             // Resetting this unconditionally left a pad quicksave with no deck and no site.
             onPad = IsInPadFootprint(phys);
+            // Plan 160: a craft saved on the ground comes back resting on it, at the ground's own velocity.
+            if (string.Equals(vessel.Sit, "LANDED", StringComparison.Ordinal) && vessel.Kind == VesselKind.Craft)
+            {
+                restoreLanded = true;
+                phys = phys with { Velocity = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod) };
+                _flight = FlightSession.FromPhysics(phys, _flight.Policy, vessel.Vessel.Name)
+                    .WithAttitude(attitudeState);
+                // World's rails step would hold it as a piece; the session owns the primary.
+                World.SetLandedBodyFixed(PrimaryVesselIndex, null);
+            }
         }
         _attitude = attitudeState;
         _controls = new FlightControls(vessel.Throttle ?? 0, attitude);
@@ -1409,7 +1428,7 @@ public sealed partial class DemoFreePlaySession
         ResetEngineSpool(vessel.Throttle ?? 0);
         SpawnedOnPad = onPad;
         ClearPadDeckLatch("loaded vessel state applied");
-        IsLanded = false;
+        IsLanded = restoreLanded;
 
         RecomputeThrusterFromActivated();
         NormaliseCrewStatuses();
@@ -7243,6 +7262,25 @@ public sealed partial class DemoFreePlaySession
     /// bookkeeping at the current position so a parked / radial-ascent state
     /// does not throw inside <see cref="TwoBody.ElementsFromState"/>.
     /// </summary>
+    /// <summary>
+    /// Plan 160: rails record for a craft resting on the ground: its position carried by the body's rotation
+    /// (surface velocity). Null when that has no angular momentum (a body that does not turn).
+    /// </summary>
+    private static RailsVessel? LandedRailsFromPhysics(PhysicsState phys, BodyRecord body, string? name)
+    {
+        var v = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+        if (!CanFormRails(phys with { Velocity = v }))
+            return null;
+        try
+        {
+            return (phys with { Velocity = v }).ToRails(body.Mu, name);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private static RailsVessel RailsFromPhysics(PhysicsState phys, BodyRecord body, string? name)
     {
         if (CanFormRails(phys))

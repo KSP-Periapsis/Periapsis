@@ -469,6 +469,22 @@ public sealed class World
         _vessels[index] = updated;
     }
 
+    /// <summary>
+    /// Plan 160: mark (or unmark) vessel <paramref name="index"/> as sitting on the ground in the save
+    /// (<c>sit = LANDED</c>) without holding it in World's rails step. The session owns a landed primary's
+    /// physics; this only makes its record say where it rests. Null clears a LANDED mark.
+    /// </summary>
+    public void SetLandedMark(int index, bool landed)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        if (landed)
+            _vessels[index] = entry with { Sit = "LANDED" };
+        else if (string.Equals(entry.Sit, "LANDED", StringComparison.Ordinal))
+            _vessels[index] = entry with { Sit = null };
+    }
+
     private void UpdateBodyPositions(double universalTime)
     {
         var (positions, velocities) = BodyPropagator.ComputeAll(Bodies, universalTime);
