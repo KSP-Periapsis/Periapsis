@@ -17,6 +17,25 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Planes pitch down and tumble above about Mach 1 — [measured 2026-10-10, plan 154]
+
+Stock `Aeris 4A`, `PlaceOnReentry(3000, v, 0, "prograde")`, throttle 0, no input, AoA after 1/2/3/4 s:
+- 330 m/s: −2.1, −1.7, 0.2, 2.5° (holds).
+- 360 m/s: −4.9, −10.3, −23.3, −77° (tumbles). 420 m/s: −18°, then backwards.
+- Same with plan 154's rule switched off at 420 m/s (−6.8, −20.4, −81°, 177°); at 360 m/s the old wing-cube drag
+  pulled it under Mach 1 in 2 s and it recovered.
+So it is not plan 154's doing, but since 154 the plane reaches Mach 1 at low altitude in ~30 s on its own and the
+`ClimbReport(300, 15)` flight crashes there. Suspects, unmeasured: the centre of lift moving forward as the wings'
+`liftMach` falls past Mach 1 while the fuselage's cube drag (DRAG_TIP's Mach peak) acts ahead of the CoM; elevator
+authority falling with `liftMach`. Measure the pitch moment by part (`DragBreakdown` + lift torque) at 330 vs 380 m/s.
+
+### Main chute full-open jolt — [measured 2026-10-10, observation]
+
+`Kerbal X` capsule (`mk1-3pod` + `parachuteLarge`), `DeorbitAndLandReport(30000)`: the canopy goes Deploying at
+1.4 km and 140 m/s and reaches 6 m/s about 8 s later; the run's peak is **29.7 g**. The cube blend is linear in the
+deploy fraction (`deploymentSpeed` 0.12 /s), so most of the DEPLOYED area arrives in the first second. No reference
+reading; check the original's full-open deceleration before changing anything.
+
 ### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
 
 Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off

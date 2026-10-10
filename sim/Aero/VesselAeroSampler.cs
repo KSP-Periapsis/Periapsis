@@ -111,6 +111,12 @@ public static class VesselAeroSampler
     /// </summary>
     public static readonly bool BodyLiftEnabled = false;
 
+    /// <summary>
+    /// Plan 154: surfaces with <c>useInternalDragModel</c> skip their drag cube. A switch so the harness can A/B the
+    /// rule in flight; true in play.
+    /// </summary>
+    public static bool InternalDragModelEnabled { get; set; } = true;
+
     /// <summary>The <c>Physics.cfg</c> <c>LIFTING_SURFACE</c> curve set body lift reads.</summary>
     public const string BodyLiftCurveSetName = "BodyLift";
 
@@ -398,6 +404,13 @@ public static class VesselAeroSampler
             double bkFaceArea = 0, bkFaceRaw = 0, bkShare = 0, bkProjected = 0;
             double bkLift = 0, bkInduced = 0, bkBodyLift = 0;
             var bkSurface = false;
+            // Plan 154: internal drag model, only while the surface itself acts (not disabled, curve set known).
+            var internalDrag = InternalDragModelEnabled
+                && liftingSurfacesByPartName is not null
+                && liftingSurfacesByPartName.TryGetValue(part.PartName, out var internalSurf)
+                && internalSurf.UseInternalDragModel
+                && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
+                && physics.LiftingSurfaceCurves.ContainsKey(internalSurf.CurveSetName);
             {
                 // Override cube first (plan 050); then label lookup (plan 048).
                 var cube = ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion);
@@ -444,18 +457,25 @@ public static class VesselAeroSampler
                     }
                     var torqueVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Torque));
 
-                    dragForce += forceVesselFrame;
-                    netForce += forceVesselFrame;
-                    // Lever arm is the part's already CoM-relative position (Block 1's rebase), moved to
-                    // the part's centre of pressure when it declares one (plan 070: CoPOffset, in the
-                    // part's own axes, through the same body basis and part rotation as the cube).
-                    var leverArm = part.LocalPose.Position;
-                    if (dragOcclusion?.CentreOfPressureOffsets is { } cops
-                        && cops.TryGetValue(part.PartInstanceId, out var cop))
-                        leverArm += partToVessel.Rotate(bodyBasis.Rotate(cop));
-                    var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
-                    dragTorque += partTorque;
-                    netTorque += partTorque;
+                    // Plan 154: a surface with useInternalDragModel takes its drag from the surface curves (added
+                    // below), not from the cube. The cube is still sampled (occlusion, breakdown area/face).
+                    if (internalDrag)
+                        bkCubeForce = Vec3.Zero;
+                    else
+                    {
+                        dragForce += forceVesselFrame;
+                        netForce += forceVesselFrame;
+                        // Lever arm is the part's already CoM-relative position (Block 1's rebase), moved to
+                        // the part's centre of pressure when it declares one (plan 070: CoPOffset, in the
+                        // part's own axes, through the same body basis and part rotation as the cube).
+                        var leverArm = part.LocalPose.Position;
+                        if (dragOcclusion?.CentreOfPressureOffsets is { } cops
+                            && cops.TryGetValue(part.PartInstanceId, out var cop))
+                            leverArm += partToVessel.Rotate(bodyBasis.Rotate(cop));
+                        var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
+                        dragTorque += partTorque;
+                        netTorque += partTorque;
+                    }
                 }
             }
 

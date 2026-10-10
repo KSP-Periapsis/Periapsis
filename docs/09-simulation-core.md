@@ -363,8 +363,12 @@ orientation has no explicit axis on the module. Both were wrong: the check only 
 area pairing below was also recorded without being applied: `deflectionLiftCoeff` 7.8 ↔ 27.41 m²
 (`MainWing.cfg`), 5.0 ↔ 16.5 m² (`delta.cfg`), 0.12 ↔ 0.42 m² (`basicFin.cfg`), i.e. area ≈ 3.5 ×
 the coefficient. A public description of the game's behaviour gives 1.0 ↔ 3.51 m², adopted as
-`LiftingSurfaceData.SquareMetresPerLiftRating`. The `useInternalDragModel` key does not affect this
-implementation.
+`LiftingSurfaceData.SquareMetresPerLiftRating`. **`useInternalDragModel` (plan 154, `[P]`).** The key
+is `True` on all 45 wing-like modules (20 `ModuleLiftingSurface` wings/fins/blades, 24 `ModuleControlSurface`, 1
+`ModuleAeroSurface`) and `False` on all 37 body modules (capsules, heat shields, Mk2 parts, EVA suits). Rule: with `True`
+the surface's own curve drag (`drag` x `dragMach` x q x area, plus induced drag) is used instead of the part's drag cube;
+with `False` the cube stays. The cube is still computed for occlusion, heating and the breakdown; a disabled surface
+keeps its cube.
 
 **Lift scale `[H]` (plan 049).** Lift = Cl × liftMach × q × area, **without** `liftMultiplier`.
 `Physics.cfg`'s comment says Cl is also multiplied by the global lift multiplier (0.036); with it,

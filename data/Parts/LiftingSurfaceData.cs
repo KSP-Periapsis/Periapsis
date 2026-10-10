@@ -157,7 +157,8 @@ public sealed class LiftingSurfaceData
                 IsAirbrake: isAirbrake,
                 IgnorePitch: isControl && Flag(First(node, "ignorePitch")),
                 IgnoreYaw: isControl && Flag(First(node, "ignoreYaw")),
-                IgnoreRoll: isControl && Flag(First(node, "ignoreRoll")));
+                IgnoreRoll: isControl && Flag(First(node, "ignoreRoll")),
+                UseInternalDragModel: Flag(First(node, "useInternalDragModel")));
             return true;
         }
 
@@ -247,4 +248,9 @@ public readonly record struct LiftingSurfaceEntry(
     /// <summary>Plan 125: the module's <c>ignoreYaw</c>.</summary>
     bool IgnoreYaw = false,
     /// <summary>Plan 125: the module's <c>ignoreRoll</c>.</summary>
-    bool IgnoreRoll = false);
+    bool IgnoreRoll = false,
+    /// <summary>
+    /// Plan 154: the module's <c>useInternalDragModel</c> (absent = false). <c>[P]</c>: the surface's own curve drag
+    /// replaces the part's drag cube. Stock: True on all 45 wing-like parts, False on all 37 body parts.
+    /// </summary>
+    bool UseInternalDragModel = false);

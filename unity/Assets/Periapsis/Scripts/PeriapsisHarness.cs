@@ -965,6 +965,13 @@ namespace Periapsis.UnityIntegration
             return $"placed at {altitudeMetres / 1000:F1} km, {speedMetresPerSecond:F0} m/s, {flightPathAngleDegrees:F1} deg, attitude {mode}";
         }
 
+        /// <summary>Plan 154: switch the internal drag model rule (surfaces skip their drag cube) for an A/B flight.</summary>
+        public static string SetInternalDragModel(bool on)
+        {
+            Sim.Aero.VesselAeroSampler.InternalDragModelEnabled = on;
+            return "internal drag model " + (on ? "on" : "off");
+        }
+
         /// <summary>Plan 070 tuning: set the model's three [H] scales (NaN keeps a value) and return all three.</summary>
         public static string SetThermalScales(double convective = double.NaN, double engineWatts = double.NaN, double conduction = double.NaN)
         {
