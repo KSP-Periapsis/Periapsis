@@ -170,6 +170,22 @@ occlusion). What remains is the gap to 5.2 m/s.
    flow, so this is backwards. If the axial reading took the sideways value, drag would rise ~1.35x
    and the descent would land near 5.6 m/s. Not patched: it touches every part's drag, including
    the 048 ascent reference.
+   *Plan 117 (2026-10-10): the axis half of this lead is refuted by the cube itself.* `PartDatabase.cfg`,
+   `parachuteSingle` `DEPLOYED`:
+   - Face pairs (area m², coefficient, depth): 72.79/7.57/4.94 ×2, then 52.78/8.568/4.172 and 52.78/6.533/14.99,
+     then 73.5/7.51/4.55 ×2. Box size (8.26, 17.83, 8.21).
+   - The middle pair fills 52.78 / (8.26 × 8.21) = **0.78** of its face of the box, which is a disk (π/4 = 0.785):
+     that is the canopy seen along its axis. So the middle pair is Y, the stack axis, and the X, X, Y, Y, Z, Z
+     order holds.
+   - The outer pairs fill 0.49–0.50 of 17.83 × 8.2 m: the canopy plus its lines, seen side-on.
+   - So the cube **itself** gives more area × coefficient sideways (72.79 × 7.57 = 551) than along the axis
+     (52.78 × 8.568 = 452, or × 6.533 = 345). The sideways > axial reading above follows the data; it is not a
+     mapping error.
+
+   What remains of the lead is `docs/09` Q5a, the sign within the Y pair. The two Y faces differ in coefficient
+   (8.568 at depth 4.17 against 6.533 at depth 14.99), so which one meets the rising flow under a falling pod is a
+   factor of 1.31 in canopy drag: about 6.52 → 5.7 m/s if the 8.568 face is the right one. That stays an observation
+   question (Q5a's own test).
 2. Low-Mach `DRAG_MULTIPLIER` 0.5.
 3. Leeward face handling.
 4. The altitude of the reference reading.
