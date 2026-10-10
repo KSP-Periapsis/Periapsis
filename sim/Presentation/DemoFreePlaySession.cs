@@ -5190,6 +5190,10 @@ public sealed partial class DemoFreePlaySession
             var directions = rcs.ResolvedDirections;
             if (directions.Count > 0)
             {
+                // The resolved directions are in the part's own (unplaced) body frame. A radially attached block is
+                // placed turned, so each direction must be carried by the part's orientation, exactly as the arm is
+                // carried by its position (plan 144). Left unrotated, every block of a ring pushed the same way.
+                var partRotation = CraftAssembly.AssemblyToBodyOrientation(part.LocalPose.Rotation);
                 // One thruster per nozzle direction. Thrust is divided equally among nozzles
                 // since the config's thrusterPower is per-part total.
                 var perNozzleThrust = rcs.ThrustNewtons / directions.Count;
@@ -5200,7 +5204,7 @@ public sealed partial class DemoFreePlaySession
                         perNozzleThrust,
                         rcs.VacuumIspSeconds,
                         rcs.ResourceName,
-                        Direction: new Vec3(dir.X, dir.Y, dir.Z)));
+                        Direction: partRotation.Rotate(new Vec3(dir.X, dir.Y, dir.Z))));
                 }
             }
             else

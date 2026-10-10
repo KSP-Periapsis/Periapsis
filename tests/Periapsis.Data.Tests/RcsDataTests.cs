@@ -117,4 +117,35 @@ PART
         Assert.NotNull(entry.ResolvedDirections);
         Assert.Empty(entry.ResolvedDirections);
     }
+
+    [Fact]
+    public void BuildByPartName_reads_the_model_from_a_MODEL_child_node()
+    {
+        // Plan 144: current stock parts declare `MODEL { model = ... }`; reading only the PART key left 6 of 8 stock RCS
+        // parts without a model and so without directions.
+        var part = PartDefinition.Parse(@"
+PART
+{
+    name = testRcs
+    mass = 0.05
+    MODEL
+    {
+        model = Some/Path/rcsModel
+    }
+    MODULE
+    {
+        name = ModuleRCSFX
+        thrusterPower = 1
+        resourceName = MonoPropellant
+        thrusterTransformName = RCSthruster
+        atmosphereCurve
+        {
+            key = 0 240
+        }
+    }
+}");
+        var entry = Assert.Single(RcsData.BuildByPartName(new[] { part }).Values);
+
+        Assert.Equal("Some/Path/rcsModel", entry.ModelPath);
+    }
 }

@@ -93,7 +93,24 @@ public static class RcsData
             if (found)
             {
                 // Block 1: parse the model path from the PART node itself.
+                // Plan 144: current stock parts name the model inside a MODEL child node
+                // (`MODEL { model = Squad/Parts/... }`), not as a key on the PART node. Reading only the PART key
+                // found no model for 6 of the 8 stock RCS parts, so no directions resolved and every nozzle fell back
+                // to the omnidirectional pool. The three legacy parts that use `mesh = x.mu` (relative to the config
+                // file's directory, which a PartDefinition does not carry) still resolve nothing.
                 var modelPath = FirstValue(def.SourceNode, "model");
+                if (string.IsNullOrEmpty(modelPath))
+                {
+                    foreach (var child in def.SourceNode.Nodes)
+                    {
+                        if (string.Equals(child.Name, "MODEL", StringComparison.Ordinal)
+                            && FirstValue(child, "model") is { Length: > 0 } inner)
+                        {
+                            modelPath = inner;
+                            break;
+                        }
+                    }
+                }
 
                 byName[def.JoinKey] = new RcsEntry(
                     def.JoinKey,
