@@ -55,6 +55,42 @@ public class ParachuteDataTests
         Assert.Equal(0.5, large.AutoCutSpeed, 9);
     }
     /// <summary>
+    /// Plan 119 §1: the canopy thermal keys, against the census table. Denominator: parts carrying
+    /// <c>ModuleParachute</c> (5 of 5 stock chutes).
+    /// </summary>
+    [Fact]
+    public void Corpus_canopy_thermal_keys_match_the_census()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
+        if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
+
+        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var data = ParachuteData.Build(catalogue.Parts);
+        foreach (var e in data.Entries)
+            _out.WriteLine($"  {e.PartName}: max={e.CanopyMaxTempKelvin} machMult={e.MachHeatMultBase} massPerArea={e.CanopyThermalMassPerArea}");
+        _out.WriteLine($"canopy keys read for {data.Entries.Count} chutes");
+
+        var expected = new (string Part, double Max, double Mach, double Mass)[]
+        {
+            ("parachuteSingle", 650, 1.0, ParachuteData.DefaultCanopyThermalMassPerArea),
+            ("parachuteLarge", 650, 1.0, ParachuteData.DefaultCanopyThermalMassPerArea),
+            ("parachuteRadial", 650, 1.0, ParachuteData.DefaultCanopyThermalMassPerArea),
+            ("radialDrogue", 1100, 0.5, 0.08),
+            ("parachuteDrogue", 1600, 0.25, 0.09),
+        };
+        Assert.Equal(expected.Length, data.Entries.Count);
+        foreach (var (part, max, mach, mass) in expected)
+        {
+            var e = data.Entries.Single(x => x.PartName == part);
+            Assert.Equal(max, e.CanopyMaxTempKelvin, 9);
+            Assert.Equal(mach, e.MachHeatMultBase, 9);
+            Assert.Equal(mass, e.CanopyThermalMassPerArea, 9);
+        }
+    }
+
+    /// <summary>
     /// Plan 054: every stock chute names a canopy, and each named clip and transform exists in its
     /// model. Denominator: parts carrying <c>ModuleParachute</c>.
     /// </summary>

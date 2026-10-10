@@ -956,9 +956,42 @@ namespace Periapsis.UnityIntegration
             foreach (var r in session.ThermalReadouts)
                 sb.AppendLine($"  {r.Title,-32} {r.InstanceId,-28} {r.Kelvin,7:F1} / {r.LimitKelvin,5:F0} K ({r.Ratio:P1}) " +
                               $"exposed {r.ExposedArea:F2} m2 ({r.ExposedFraction:P0})" +
-                              (r.HasAblator ? $" ablator {r.AblatorUnits:F1}/{r.AblatorMaxUnits:F0} ({r.AblatorFraction:P0})" : ""));
+                              (r.HasAblator ? $" ablator {r.AblatorUnits:F1}/{r.AblatorMaxUnits:F0} ({r.AblatorFraction:P0})" : "") +
+                              (r.InstanceId.EndsWith(Sim.Thermal.CanopyThermalModel.ReadoutSuffix, System.StringComparison.Ordinal) ? " [canopy]" : ""));
+            var chutes = session.ParachuteStates;
+            if (chutes != null && chutes.Count > 0)
+                sb.AppendLine("chutes: " + string.Join(", ", chutes.Select(c => $"{c.Key}={c.Value.Phase}" +
+                    (session.ChutesWaitingForSafeOpen.Contains(c.Key) ? " (armed - waiting for safe)" : ""))));
             if (session.LastOverheat is { } o)
                 sb.AppendLine($"last overheat UT {o.Time:F2}: {o.Message}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 119: deploy every chute on the primary through the session's own part action (the player's
+        /// "Deploy parachute"): each stowed chute is armed, and opens once the air is thick enough. Returns one
+        /// line per chute with the action's result and the chute's phase before. A hand deploy skips the safe-open wait
+        /// (plan 119 §6): it opens at once, and can burn. An armed chute waiting for a safe open is forced open too.
+        /// </summary>
+        public static string DeployChutesNow()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var states = session.ParachuteStates;
+            if (states == null || states.Count == 0)
+                return "no chutes on the primary (or no step has run yet)";
+            var sb = new StringBuilder();
+            foreach (var kv in states.ToArray())
+            {
+                var before = kv.Value.Phase;
+                var result = before == Sim.Craft.ParachutePhase.Stowed || before == Sim.Craft.ParachutePhase.Armed
+                    ? session.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, kv.Key,
+                        Sim.Presentation.DemoFreePlaySession.ActionParachuteDeploy) ?? "ok"
+                    : "skipped";
+                sb.AppendLine($"  {kv.Key}: was {before}, deploy -> {result}");
+            }
             return sb.ToString();
         }
 
@@ -989,6 +1022,8 @@ namespace Periapsis.UnityIntegration
             // Plan 118: ablator per part: title, units at the first step, max, units left, time it ran dry (-1 = not yet).
             var ablators = new System.Collections.Generic.Dictionary<string, (string Title, double Start, double Max, double Left, double EmptyAt)>();
             var lastOverheat = session.LastOverheat is { } o0 ? o0.Time : double.NaN;
+            // Plan 119: canopy lines: title, peak K, limit, last K seen.
+            var canopies = new System.Collections.Generic.Dictionary<string, (string Title, double Peak, double Limit, double Last)>();
             double peakG = 0, peakMs = 0, sumMs = 0, peakHottest = 0;
             var steps = 0;
             var reason = "time up";
@@ -1023,6 +1058,12 @@ namespace Periapsis.UnityIntegration
                 {
                     if (!peaks.TryGetValue(r.InstanceId, out var pk) || r.Kelvin > pk.Kelvin)
                         peaks[r.InstanceId] = (r.Title, r.Kelvin, r.Ratio, r.LimitKelvin);
+                    if (r.InstanceId.EndsWith(Sim.Thermal.CanopyThermalModel.ReadoutSuffix, System.StringComparison.Ordinal))
+                    {
+                        if (!canopies.TryGetValue(r.InstanceId, out var cp))
+                            events.AppendLine($"  t={steps * dt * warp:F1} s alt {altitude / 1000:F1} km speed {speed:F0} m/s: {r.Title} opened at {r.Kelvin:F0} K");
+                        canopies[r.InstanceId] = (r.Title, System.Math.Max(r.Kelvin, canopies.ContainsKey(r.InstanceId) ? cp.Peak : 0), r.LimitKelvin, r.Kelvin);
+                    }
                     if (r.HasAblator)
                     {
                         var known = ablators.TryGetValue(r.InstanceId, out var ab);
@@ -1065,6 +1106,8 @@ namespace Periapsis.UnityIntegration
                           $"thermal step {sumMs / System.Math.Max(steps, 1):F3} ms mean / {peakMs:F3} peak; parts now {PrimaryPartCount(session)}");
             foreach (var kv in peaks.OrderByDescending(k => k.Value.Ratio))
                 sb.AppendLine($"  peak {kv.Value.Title,-32} {kv.Key,-28} {kv.Value.Kelvin,7:F1} / {kv.Value.Limit,5:F0} K ({kv.Value.Ratio:P1})");
+            foreach (var kv in canopies)
+                sb.AppendLine($"  canopy {kv.Value.Title,-32} {kv.Key,-28} peak {kv.Value.Peak,7:F1} / {kv.Value.Limit,5:F0} K, last {kv.Value.Last:F1} K");
             foreach (var kv in ablators)
                 sb.AppendLine($"  ablator {kv.Value.Title,-32} {kv.Key,-28} {kv.Value.Left,7:F1} left of {kv.Value.Start:F1} " +
                               $"(max {kv.Value.Max:F0}); used {(kv.Value.Start > 0 ? 1 - kv.Value.Left / kv.Value.Start : 0):P1}" +

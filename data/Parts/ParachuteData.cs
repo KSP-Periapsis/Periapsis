@@ -93,7 +93,13 @@ public sealed class ParachuteData
                 DeployAltitude: deployAlt,
                 SemiDeploymentSpeed: semiSpeed,
                 DeploymentSpeed: fullSpeed,
-                AutoCutSpeed: cutSpeed);
+                AutoCutSpeed: cutSpeed,
+                CanopyMaxTempKelvin: TryParseDouble(node, "chuteMaxTemp", out var chuteMax) && chuteMax > 0
+                    ? chuteMax : DefaultCanopyMaxTempKelvin,
+                MachHeatMultBase: TryParseDouble(node, "machHeatMultBase", out var machMult) && machMult > 0
+                    ? machMult : 1.0,
+                CanopyThermalMassPerArea: TryParseDouble(node, "chuteThermalMassPerArea", out var massPerArea) && massPerArea > 0
+                    ? massPerArea : DefaultCanopyThermalMassPerArea);
             return true;
         }
 
@@ -112,6 +118,12 @@ public sealed class ParachuteData
         return double.TryParse(values[0], System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out value);
     }
+
+    /// <summary>Canopy limit when the module names none, K. [H] — the stock main-chute value.</summary>
+    public const double DefaultCanopyMaxTempKelvin = 650.0;
+
+    /// <summary>Canopy thermal mass per area when the module names none, t/m^2. [H] — the mean of the two drogues (0.08, 0.09).</summary>
+    public const double DefaultCanopyThermalMassPerArea = 0.085;
 
     /// <summary>Module name confirmed against the reference install.</summary>
     public const string ModuleName = "ModuleParachute";
@@ -181,13 +193,19 @@ public sealed class ParachuteData
 /// <param name="SemiDeploymentSpeed">Rate of the packed → semi-deployed transition, fraction per second [H].</param>
 /// <param name="DeploymentSpeed">Rate of the semi-deployed → fully deployed transition, fraction per second [H].</param>
 /// <param name="AutoCutSpeed">Speed (m/s) below which a landed chute is cut [P].</param>
+/// <param name="CanopyMaxTempKelvin">Canopy temperature above which it burns away (<c>chuteMaxTemp</c>, plan 119) [H on the use].</param>
+/// <param name="MachHeatMultBase">Factor on the canopy's convective heating (<c>machHeatMultBase</c>; absent: 1) [H on the use].</param>
+/// <param name="CanopyThermalMassPerArea">Canopy mass per area, t/m^2 (<c>chuteThermalMassPerArea</c>; absent: 0.085) [H on the use].</param>
 public readonly record struct ParachuteEntry(
     string PartName,
     double MinAirPressureToOpen,
     double DeployAltitude,
     double SemiDeploymentSpeed,
     double DeploymentSpeed,
-    double AutoCutSpeed);
+    double AutoCutSpeed,
+    double CanopyMaxTempKelvin = ParachuteData.DefaultCanopyMaxTempKelvin,
+    double MachHeatMultBase = 1.0,
+    double CanopyThermalMassPerArea = ParachuteData.DefaultCanopyThermalMassPerArea);
 
 /// <summary>Presentation keys of one <c>ModuleParachute</c> (plan 054). Names are byte-matched transform/clip names.</summary>
 /// <param name="CapName">Transform hidden once the chute opens (may be empty).</param>

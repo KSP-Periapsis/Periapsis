@@ -208,11 +208,13 @@ public sealed partial class DemoFreePlaySession
             var chutePhase = entry.ParachuteStates is { } chutes && chutes.TryGetValue(partInstanceId, out var ps)
                 ? ps.Phase : ParachutePhase.Stowed;
 
+            // Plan 119 §6: an armed chute waiting for a safe open can still be opened by hand.
+            var canForce = chutePhase == ParachutePhase.Armed && ChutesWaitingForSafeOpen.Contains(partInstanceId);
             actions.Add(new PartAction(
                 ActionParachuteDeploy,
                 "Deploy parachute",
-                isControlled && chutePhase == ParachutePhase.Stowed,
-                !isControlled ? "not controlled" : chutePhase != ParachutePhase.Stowed ? $"phase is {chutePhase}" : null));
+                isControlled && (chutePhase == ParachutePhase.Stowed || canForce),
+                !isControlled ? "not controlled" : chutePhase != ParachutePhase.Stowed && !canForce ? $"phase is {chutePhase}" : null));
 
             var isOpen = chutePhase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
                 or ParachutePhase.Deploying or ParachutePhase.Deployed;
@@ -747,6 +749,19 @@ public sealed partial class DemoFreePlaySession
             StringComparer.Ordinal);
         activated.Add(partInstanceId);
         World.SetActivatedPartIds(vesselIndex, activated);
+
+        // Plan 119 §6: a hand deploy is the player's risk. It opens as soon as the pressure allows, without the
+        // safe-open wait that staging gets, so mark the chute Armed and Forced.
+        var phase = entry.ParachuteStates is { } known && known.TryGetValue(partInstanceId, out var current)
+            ? current.Phase : ParachutePhase.Stowed;
+        if (phase is ParachutePhase.Stowed or ParachutePhase.Armed)
+        {
+            var forced = entry.ParachuteStates is { } existing
+                ? new Dictionary<string, ParachuteState>(existing, StringComparer.Ordinal)
+                : new Dictionary<string, ParachuteState>(StringComparer.Ordinal);
+            forced[partInstanceId] = new ParachuteState(ParachutePhase.Armed, 0.0, Forced: true);
+            World.SetParachuteStates(vesselIndex, forced);
+        }
         return null;
     }
 

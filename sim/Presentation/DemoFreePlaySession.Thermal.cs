@@ -141,15 +141,18 @@ public sealed partial class DemoFreePlaySession
         // Exposure: the same cubes, occlusion and body frame VesselAeroSampler.Sample is fed (StepPowered).
         IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> exposure =
             new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        IReadOnlyList<CraftAssemblyPart>? bodyParts = null;
+        VesselDragOcclusion? occlusion = null;
+        var velocityBody = Vec3.Zero;
         if (_dragCubesByPartName is not null)
         {
-            var bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
-            var occlusion = ReferenceEquals(_dragOcclusionParts, parts) ? _dragOcclusion
+            bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
+            occlusion = ReferenceEquals(_dragOcclusionParts, parts) ? _dragOcclusion
                 : _partCatalogueByName is not null
                     ? DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
                         VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
                     : null;
-            var velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
+            velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
             exposure = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
                 dragOcclusion: occlusion);
         }
@@ -210,12 +213,131 @@ public sealed partial class DemoFreePlaySession
             map[parts[i].PartInstanceId] = next[i];
         World.SetPartTemperatures(PrimaryVesselIndex, map);
         DrainAblator(inventory, ablatorTankIndex, stepResult.AblatorLostKg);
+        StepCanopies(parts, bodyParts, occlusion, velocityBody, temps, index, flow, ambient, deltaTime);
         RefreshThermalReadouts(map, exposure);
         LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
         if (overheated.Count > 0)
             ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
     }
+
+    // ── Plan 119: parachute canopy heat ──
+    // Persistence (plan 119 §5): the canopy temperature is NOT saved. It lives here, per session, and a chute that is open
+    // with no entry (a loaded game, a vessel switch, a new session) is seeded again from its part's temperature. Entries
+    // for chutes that are no longer open are dropped every step.
+    private readonly Dictionary<string, double> _canopyKelvin = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _canopyExposedArea = new(StringComparer.Ordinal);
+
+    /// <summary>The canopy temperature of an open chute on the primary, K; false when it has none (stowed, armed, cut, or not a chute).</summary>
+    public bool TryGetCanopyKelvin(string partInstanceId, out double kelvin) =>
+        _canopyKelvin.TryGetValue(partInstanceId, out kelvin);
+
+    /// <summary>
+    /// Test and harness seam: set an open chute's canopy temperature on the active vessel. False when the chute has no
+    /// canopy temperature (it is not open).
+    /// </summary>
+    public bool SetCanopyTemperature(string partInstanceId, double kelvin)
+    {
+        if (!_canopyKelvin.ContainsKey(partInstanceId))
+            return false;
+        _canopyKelvin[partInstanceId] = kelvin;
+        RefreshThermalReadouts(World.Vessels[PrimaryVesselIndex].PartTemperatures
+            ?? new Dictionary<string, double>(StringComparer.Ordinal), null);
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 119 §2/§3: heat every open canopy on the primary one step, seed the ones that just opened from their part's
+    /// temperature, drop the ones that closed, and cut any canopy above its limit through the chute's own cut path
+    /// (the part stays, the packed cube returns). The message goes out through <see cref="LastOverheat"/>.
+    /// </summary>
+    private void StepCanopies(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<CraftAssemblyPart>? bodyParts,
+        VesselDragOcclusion? occlusion, Vec3 velocityBody, double[] partTemps, Dictionary<string, int> index,
+        ThermalFlow flow, double ambient, double deltaTime)
+    {
+        var states = World.Vessels[PrimaryVesselIndex].ParachuteStates;
+        if (_parachuteDataByPartName is not { Count: > 0 } || _dragCubesByPartName is null || bodyParts is null
+            || states is not { Count: > 0 })
+        {
+            _canopyKelvin.Clear();
+            _canopyExposedArea.Clear();
+            return;
+        }
+
+        // The deployed cube of each open chute, as the drag samples it.
+        List<CraftAssemblyPart>? openBody = null;
+        Dictionary<string, DragCube>? cubes = null;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var id = parts[i].PartInstanceId;
+            if (!_parachuteDataByPartName.ContainsKey(parts[i].PartName)
+                || !states.TryGetValue(id, out var state) || !state.IsOpen
+                || !_dragCubesByPartName.TryGetValue(parts[i].PartName, out var partCubes)
+                || DragCubeBlend.ForParachuteState(state, partCubes) is not { } cube)
+                continue;
+            (openBody ??= new List<CraftAssemblyPart>()).Add(bodyParts[i]);
+            (cubes ??= new Dictionary<string, DragCube>(StringComparer.Ordinal))[id] = cube;
+        }
+
+        if (openBody is null || cubes is null)
+        {
+            _canopyKelvin.Clear();
+            _canopyExposedArea.Clear();
+            return;
+        }
+
+        var chuteOcclusion = occlusion is not null
+            ? occlusion with { CubeOverrides = cubes }
+            : new VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>(), CubeOverrides: cubes);
+        var areas = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, openBody, _dragCubesByPartName,
+            dragOcclusion: chuteOcclusion);
+
+        foreach (var stale in _canopyKelvin.Keys.Where(k => !cubes.ContainsKey(k)).ToList())
+        {
+            _canopyKelvin.Remove(stale);
+            _canopyExposedArea.Remove(stale);
+        }
+
+        List<string>? burntIds = null;
+        List<string>? burntTitles = null;
+        foreach (var part in openBody)
+        {
+            var id = part.PartInstanceId;
+            var module = _parachuteDataByPartName[part.PartName];
+            var area = areas.TryGetValue(id, out var a) ? a.ExposedArea : 0.0;
+            if (!_canopyKelvin.TryGetValue(id, out var kelvin))
+                kelvin = index.TryGetValue(id, out var pi) ? partTemps[pi] : ambient;
+            kelvin = CanopyThermalModel.Step(kelvin, area, module, flow, deltaTime);
+            _canopyKelvin[id] = kelvin;
+            _canopyExposedArea[id] = area;
+            if (CanopyThermalModel.IsBurnt(kelvin, module))
+            {
+                (burntIds ??= new List<string>()).Add(id);
+                (burntTitles ??= new List<string>()).Add(PartTitle(part.PartName));
+            }
+        }
+
+        if (burntIds is null || burntTitles is null)
+            return;
+        var next = new Dictionary<string, ParachuteState>(states, StringComparer.Ordinal);
+        foreach (var id in burntIds)
+        {
+            next[id] = states[id].ManualCut();
+            _canopyKelvin.Remove(id);
+            _canopyExposedArea.Remove(id);
+        }
+        World.SetParachuteStates(PrimaryVesselIndex, next);
+        _lastOverheat = (UniversalTime, burntIds, FormatCanopyBurnMessage(burntTitles));
+    }
+
+    /// <summary>"Mk16 canopy burned"; several at once: "A, B canopies burned".</summary>
+    public static string FormatCanopyBurnMessage(IReadOnlyList<string> titles) =>
+        titles.Count == 1 ? titles[0] + " canopy burned" : string.Join(", ", titles) + " canopies burned";
+
+    private string PartTitle(string partName) =>
+        _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var def)
+            ? PartNameResolver.ResolveDisplayName(def, Localization)
+            : partName;
 
     /// <summary>Tank index of <paramref name="resourceName"/> owned by the part, or -1.</summary>
     private static int AblatorTankIndex(ResourceInventory inventory, string partInstanceId, string resourceName)
@@ -322,6 +444,15 @@ public sealed partial class DemoFreePlaySession
                 map[p.PartInstanceId] = PartThermalModel.RelaxOnRails(t, ambient, deltaTime, rate, ThermalKeys(p.PartName).LimitKelvin);
         }
         World.SetPartTemperatures(PrimaryVesselIndex, map);
+        if (_canopyKelvin.Count > 0 && _parachuteDataByPartName is not null)
+        {
+            foreach (var p in parts)
+            {
+                if (_canopyKelvin.TryGetValue(p.PartInstanceId, out var ck)
+                    && _parachuteDataByPartName.TryGetValue(p.PartName, out var chute))
+                    _canopyKelvin[p.PartInstanceId] = PartThermalModel.RelaxOnRails(ck, ambient, deltaTime, rate, chute.CanopyMaxTempKelvin);
+            }
+        }
         RefreshThermalReadouts(map, null);
     }
 
@@ -374,6 +505,19 @@ public sealed partial class DemoFreePlaySession
             }
             list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea,
                 ablatorLeft, ablatorMax));
+        }
+        // Plan 119 §4: an open canopy is its own line.
+        if (_canopyKelvin.Count > 0 && _parachuteDataByPartName is not null)
+        {
+            foreach (var p in parts)
+            {
+                if (!_canopyKelvin.TryGetValue(p.PartInstanceId, out var ck)
+                    || !_parachuteDataByPartName.TryGetValue(p.PartName, out var chute))
+                    continue;
+                var area = _canopyExposedArea.TryGetValue(p.PartInstanceId, out var ca) ? ca : 0.0;
+                list.Add(new PartThermalReadout(p.PartInstanceId + CanopyThermalModel.ReadoutSuffix,
+                    PartTitle(p.PartName) + " canopy", ck, chute.CanopyMaxTempKelvin, area > 0 ? 1.0 : 0.0, area));
+            }
         }
         list.Sort((a, b) => b.Ratio.CompareTo(a.Ratio));
         _thermalReadouts = list;

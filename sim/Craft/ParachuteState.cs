@@ -31,7 +31,8 @@ public enum ParachutePhase
 
 /// <summary>
 /// Per-instance parachute state (plan 050): the phase, and the progress of the transition in
-/// progress. <see cref="DeployFraction"/> is 0..1 through <see cref="ParachutePhase.SemiDeploying"/>
+/// progress. <see cref="Forced"/> marks an Armed chute the player deployed by hand: it opens as soon as the pressure
+/// allows, without the safe-open wait (plan 119 §6). <see cref="DeployFraction"/> is 0..1 through <see cref="ParachutePhase.SemiDeploying"/>
 /// and <see cref="ParachutePhase.Deploying"/>, 1 in the two settled open phases, and 0 otherwise.
 /// </summary>
 /// <remarks>
@@ -41,7 +42,8 @@ public enum ParachutePhase
 /// </remarks>
 public readonly record struct ParachuteState(
     ParachutePhase Phase = ParachutePhase.Stowed,
-    double DeployFraction = 0.0)
+    double DeployFraction = 0.0,
+    bool Forced = false)
 {
     /// <summary>True in any phase where the canopy is out (semi-deploying through deployed).</summary>
     public bool IsOpen => Phase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
@@ -60,6 +62,10 @@ public readonly record struct ParachuteState(
     /// <param name="isLanded">Whether the vessel is resting on the surface.</param>
     /// <param name="surfaceSpeedMetresPerSecond">Speed relative to the rotating surface, m/s.</param>
     /// <param name="dt">Step length, seconds.</param>
+    /// <param name="safeToOpen">
+    /// Plan 119 §6: whether the canopy's equilibrium temperature here is below its safe-open limit. An Armed chute that
+    /// is not <see cref="Forced"/> waits, staying Armed, until this is true.
+    /// </param>
     public static ParachuteState Step(
         ParachuteState current,
         ParachuteEntry module,
@@ -68,7 +74,8 @@ public readonly record struct ParachuteState(
         double heightAboveGroundMetres,
         bool isLanded,
         double surfaceSpeedMetresPerSecond,
-        double dt)
+        double dt,
+        bool safeToOpen = true)
     {
         var s = current;
         var remaining = System.Math.Max(0.0, dt);
@@ -86,6 +93,8 @@ public readonly record struct ParachuteState(
 
                 case ParachutePhase.Armed:
                     if (ambientPressureAtm < module.MinAirPressureToOpen)
+                        return s;
+                    if (!s.Forced && !safeToOpen)
                         return s;
                     s = new ParachuteState(ParachutePhase.SemiDeploying, 0.0);
                     continue;

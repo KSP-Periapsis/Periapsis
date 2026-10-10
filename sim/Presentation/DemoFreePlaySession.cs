@@ -8522,6 +8522,15 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    private static readonly HashSet<string> EmptyIdSet = new(StringComparer.Ordinal);
+    private IReadOnlyCollection<string> _chutesWaitingForSafeOpen = EmptyIdSet;
+
+    /// <summary>
+    /// Plan 119 §6: armed chutes on the primary that have the air pressure to open but are waiting for the flow to be
+    /// safe for the canopy ("armed, waiting for safe"). A manually deployed chute never waits.
+    /// </summary>
+    public IReadOnlyCollection<string> ChutesWaitingForSafeOpen => _chutesWaitingForSafeOpen;
+
     /// <summary>
     /// Advance every chute on the primary vessel one step (plan 050) and return the drag cube each
     /// one flies with this step, keyed by part instance id; null when the vessel has no chutes.
@@ -8550,8 +8559,9 @@ public sealed partial class DemoFreePlaySession
             ? World.Vessels[vesselIndex].ParachuteStates
             : null;
         Dictionary<string, Craft.ParachuteState>? next = null;
-        double pressureAtm = 0, radarM = 0, surfaceSpeed = 0;
+        double pressureAtm = 0, radarM = 0, surfaceSpeed = 0, recoveryKelvin = 0;
         var inputsReady = false;
+        HashSet<string>? waiting = null;
 
         foreach (var part in assemblyParts)
         {
@@ -8571,6 +8581,15 @@ public sealed partial class DemoFreePlaySession
                 surfaceSpeed = body.RotationPeriod is double period
                     ? (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, period)).Magnitude
                     : phys.Velocity.Magnitude;
+                // Plan 119 §6: the recovery temperature here, which bounds what a canopy opened now could reach.
+                if (atmosphere is { } rAtm)
+                {
+                    var ambient = AmbientKelvin(rAtm, phys, out _, out var rAlt);
+                    var vAtm = (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Magnitude;
+                    recoveryKelvin = Thermal.PartThermalModel.RecoveryTemperature(ambient, vAtm,
+                        PhysicsIntegrator.ComputeMach(rAtm, rAlt, vAtm),
+                        _physicsConfig?.MachTemperatureScalar ?? 21.0, _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75);
+                }
                 inputsReady = true;
             }
 
@@ -8583,7 +8602,10 @@ public sealed partial class DemoFreePlaySession
                 heightAboveGroundMetres: radarM,
                 isLanded: isLanded ?? IsLanded,
                 surfaceSpeedMetresPerSecond: surfaceSpeed,
-                dt: deltaTime);
+                dt: deltaTime,
+                safeToOpen: Thermal.CanopyThermalModel.IsSafeToOpen(recoveryKelvin, module));
+            if (state.Phase == Craft.ParachutePhase.Armed && pressureAtm >= module.MinAirPressureToOpen && !state.Forced)
+                (waiting ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
             (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
 
             if (Aero.DragCubeBlend.ForParachuteState(state, cubes) is { } cube)
@@ -8592,6 +8614,8 @@ public sealed partial class DemoFreePlaySession
 
         if (World.Vessels.Count > vesselIndex)
             World.SetParachuteStates(vesselIndex, next);
+        if (vesselIndex == PrimaryVesselIndex)
+            _chutesWaitingForSafeOpen = waiting ?? EmptyIdSet;
 
         return overrides;
     }
