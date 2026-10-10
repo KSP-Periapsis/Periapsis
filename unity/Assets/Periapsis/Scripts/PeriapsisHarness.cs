@@ -2562,7 +2562,10 @@ namespace Periapsis.UnityIntegration
                     var speedAtAp = System.Math.Sqrt(System.Math.Max(0.0, mu * (2.0 / rAp - 1.0 / semiMajor)));
                     var plannedDv = System.Math.Max(0.0, System.Math.Sqrt(mu / rAp) - speedAtAp);
                     var maxThrust = lastMaxThrust;
-                    var burnSeconds = maxThrust > 1000.0 && ph.Mass > 1e-6 ? plannedDv * ph.Mass / maxThrust : 2.0 * coastLeadSeconds;
+                    // Plan 140: the session's per-stage burn estimate (the burn bar's) knows a nearly empty stage hands over
+                    // to a weaker one; the last thrust seen did not, and Science Jr started its burn far too late.
+                    var burnSeconds = session.EstimateBurnDurationSeconds(plannedDv)
+                        ?? (maxThrust > 1000.0 && ph.Mass > 1e-6 ? plannedDv * ph.Mass / maxThrust : 2.0 * coastLeadSeconds);
                     if (!trimming && !double.IsInfinity(orbit.Apoapsis) && (orbit.TimeToApoapsis <= burnSeconds / 2.0 || radialSpeed < 0))
                     {
                         phase = 2;
@@ -2586,6 +2589,15 @@ namespace Periapsis.UnityIntegration
                     if (horizontal.Magnitude > 1.0)
                     {
                         var wantNose = horizontal.Normalized;
+                        // Plan 140: a weak upper stage that starts low and slow sinks while it burns flat (Science Jr fell from
+                        // 79 km back into the air). While falling with the periapsis still in the air, pitch up 0.5 deg per
+                        // m/s of sink, at most 45 deg.
+                        var sink = -Sim.Math.Vec3.Dot(vNow, upNow);
+                        if (sink > 0.0 && orbit.Periapsis < atmosphereTop)
+                        {
+                            var pitchUp = System.Math.Min(45.0, 0.5 * sink) * System.Math.PI / 180.0;
+                            wantNose = (wantNose * System.Math.Cos(pitchUp) + upNow * System.Math.Sin(pitchUp)).Normalized;
+                        }
                         var noseNow = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
                         session.SetPrimaryAttitude((FromTo(noseNow, wantNose) * session.EffectiveAttitude).Normalized);
                     }

@@ -38,4 +38,4 @@ Not run: `Z-MAP Satellite Launch Kit`, `PT Series Munsplorer`, `Kerbal 1-5`, `Ro
   is nearly empty, the burn starts too late for the weaker next stage. `Science Jr` failed this way on a re-run: the
   core flamed out 0.2 s into the burn, the 60 kN upper stage started at 517 m/s, and it sank back into the air and burned
   up. It reached orbit earlier only because a trim burn had emptied the core first.
-- **Fix if needed:** plan with the thrust of the stage that will do most of the burn.
+- **Fixed in plan 140:** the per-stage burn estimate, plus a pitch-up while sinking in the burn.
