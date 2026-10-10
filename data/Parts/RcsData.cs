@@ -324,23 +324,26 @@ public static class RcsData
     /// <summary>
     /// Plan 145: model-frame positions of the nozzle transforms, in the same order as the directions
     /// <see cref="CollectDirections"/> yields. Each is the chain of local transforms from the model root (the root's own
-    /// scale included, as the loader applies it) times <paramref name="modelScale"/> (the part's rescaleFactor, the same
+    /// scale and rotation included and its own position dropped, as the loader does) times <paramref name="modelScale"/> (the part's rescaleFactor, the same
     /// factor <see cref="PartDefinition.ModelScale"/> gives the drawn model). Assembly frame converted to body frame.
     /// </summary>
     private static List<Vec3d>? CollectPositions(ObjectNode root, string targetName, double modelScale)
     {
         var result = new List<Vec3d>();
-        var found = WalkToTarget(root, targetName, (0, 0, 0, 1), new Vec3d(0, 0, 0), new Vec3d(1, 1, 1), modelScale, result);
+        var found = WalkToTarget(root, targetName, (0, 0, 0, 1), new Vec3d(0, 0, 0), new Vec3d(1, 1, 1), modelScale, result,
+            isRoot: true);
         return found ? result : null;
     }
 
     private static bool WalkToTarget(
         ObjectNode node, string targetName,
         (double x, double y, double z, double w) parentRot, Vec3d parentPos, Vec3d parentScale,
-        double modelScale, List<Vec3d> output)
+        double modelScale, List<Vec3d> output, bool isRoot = false)
     {
         var rot = MultiplyQuaternions(parentRot, NodeToQuaternion(node));
-        var pos = ChildOrigin(node, parentRot, parentPos, parentScale);
+        // Plan 151: the model root's own position is scene junk and the loader zeroes it (PartLoader, docs/18 §10.9);
+        // its rotation and scale are kept. Including it put the vernier's nozzle 2.5 m from where it is drawn.
+        var pos = isRoot ? parentPos : ChildOrigin(node, parentRot, parentPos, parentScale);
         var scale = new Vec3d(parentScale.X * Component(node.Scale, 0, 1), parentScale.Y * Component(node.Scale, 1, 1),
             parentScale.Z * Component(node.Scale, 2, 1));
 

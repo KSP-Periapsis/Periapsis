@@ -274,4 +274,27 @@ PART
             Assert.True(checkedCount > 0);
         }
     }
+
+    [Fact]
+    public void Corpus_single_nozzle_parts_drop_the_model_root_position()
+    {
+        // Plan 151: the loader zeroes the .mu root's own position; nozzle arms must too. With it included the
+        // vernier's nozzle sat 2.58 m from the part origin and linearRcs's 0.36 m. Print every arm and the cosine
+        // between push and offset (a port pushes away from the side its nozzle sits on).
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var (catalogue, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
+        foreach (var name in new[] { "linearRcs", "vernierEngine", "RCSLinearSmall" })
+        {
+            var e = rcs[name];
+            Assert.NotNull(e.Positions);
+            var p = e.Positions![0];
+            var d = e.ResolvedDirections[0];
+            var mag = System.Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
+            var cos = mag < 1e-9 ? 0 : (p.X * d.X + p.Y * d.Y + p.Z * d.Z) / mag;
+            System.Console.WriteLine($"{name}: nozzle ({p.X:F3},{p.Y:F3},{p.Z:F3}) |{mag:F3}| m, push ({d.X:F2},{d.Y:F2},{d.Z:F2}), cos {cos:F2}");
+            Assert.True(mag < 0.5, $"{name} nozzle {mag:F3} m from the part origin");
+        }
+    }
 }

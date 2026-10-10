@@ -55,15 +55,14 @@ Reading: the turn is the expected aerodynamics of this stack, and a shieldless p
 070's "the pod survives" expectation is the questionable part. Kept open only to check against a reference flight of
 the same stack.
 
-### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148]
+### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148, 151]
 
 - *Plan 145:* arms now run to the nozzle transforms. The `Super-Heavy Lander`'s ~0.12 rad/s roll on a 5 s lateral
   translate did not change, so it comes from the translation law's duty on that port layout [H], not the arm.
 - *Plan 148:* push axis is local -Y of each nozzle node (31/31 decidable nozzles on 6 parts push away from their
   side). Two parts disagree with that test [H]: `mk1-3pod` (nozzle pairs; +Y wins 8/8 against each pair's centroid)
-  and `vernierEngine` (single nozzle along its own axis, test ill-posed). Also open: nozzle positions include the
-  model root's own local position (`linearRcs` root at z -0.279, vernier root at 1.274 × scale 2 → a 2.5 m arm);
-  whether the loader keeps that offset is unchecked. Table in plan 148 "Found on the way".
+  and `vernierEngine` (single nozzle along its own axis, test ill-posed). *Plan 151:* nozzle arms now drop the model root's own position like the drawn model; with that, `linearRcs` fits -Y
+  too, the vernier's arm is 0.23 m (was 2.58) and its axis is still undecided. Table in plan 148 "Found on the way".
 - The force sign (along the nozzle model's forward axis) is self-consistent with the stock ring layouts but not
   checked against a reference.
 
