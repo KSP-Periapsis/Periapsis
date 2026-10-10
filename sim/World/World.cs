@@ -448,9 +448,18 @@ public sealed class World
         // orbit to elementise. Keep the vessel's record where it is (null) instead of throwing.
         if (Vec3.Cross(position, velocity).Magnitude < 1e-9)
             return null;
-        var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, velocity),
-            epoch: universalTime, bodyRefId: vessel.DominantBodyId);
-        return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
+        // Plan 161: a body turning so slowly that the surface state is a degenerate ellipse (e within 1e-10
+        // of 1) has no usable record either; leave the vessel's own, the body-fixed point carries the hold.
+        try
+        {
+            var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, velocity),
+                epoch: universalTime, bodyRefId: vessel.DominantBodyId);
+            return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

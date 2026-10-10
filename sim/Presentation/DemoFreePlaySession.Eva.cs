@@ -119,6 +119,9 @@ public sealed partial class DemoFreePlaySession
             World.SetOnRails(outgoing, true); // its record is already the rails form (CommitFlightToWorld above)
 
         // The incoming primary: its state from the bubble when it was there, else from its record.
+        // Plan 161: the held point is the truth for a standing craft; its rails record may be a circular
+        // bookkeeping record (a surface state with no usable orbit), so restore from the body-fixed point.
+        Vec3? incomingBodyFixed = incomingHeld ? World.Vessels[PrimaryVesselIndex].LandedBodyFixed : null;
         if (incomingHeld)
             World.SetLandedBodyFixed(PrimaryVesselIndex, null);
         // The launch site is the same for every vessel of this flight: keep the pad deck available.
@@ -135,6 +138,18 @@ public sealed partial class DemoFreePlaySession
         {
             // Plan 122: the incoming vessel's own body, not the old primary's: gravity, atmosphere and terrain follow it.
             _flight = FlightSession.FromPhysics(fromRails, null, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+                .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
+        }
+        if (incomingBodyFixed is { } heldPoint && PrimaryKind == VesselKind.Craft)
+        {
+            var heldBody = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
+            var heldPosition = BodyFixedFrame.ToInertial(heldPoint, heldBody.RotationAngleAt(UniversalTime));
+            var heldMass = World.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
+            _flight = FlightSession.FromPhysics(
+                    new PhysicsState(heldBody.Id, heldPosition,
+                        BodyFixedFrame.SurfaceVelocity(heldPosition, heldBody.RotationPeriod), UniversalTime,
+                        heldMass > 0 ? heldMass : 1.0),
+                    _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
                 .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
         }
         ResetPrimaryCaches();

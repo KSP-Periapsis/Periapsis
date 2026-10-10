@@ -93,4 +93,8 @@ public sealed class LandedSaveLoad160Tests
     /// <summary>Almost no angular momentum at rest: the old path wrote a ground-level circular orbit (orbital speed on load).</summary>
     [Fact]
     public void Landed_on_nearly_static_body_round_trips() => RoundTrip(BodyText(200000, 6.51e10, 1.0e8), 0);
+
+    /// <summary>Plan 161: a surface state too slow to elementise saves a circular record; sit = LANDED still restores it landed.</summary>
+    [Fact]
+    public void Landed_on_effectively_static_body_round_trips() => RoundTrip(BodyText(200000, 6.51e10, 1.0e12), 0);
 }
