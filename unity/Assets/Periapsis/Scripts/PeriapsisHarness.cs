@@ -2814,6 +2814,358 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
+        /// <summary>
+        /// Plan 158: the body under the primary, for picking a powered-landing test: id, name, radius, surface gravity and
+        /// whether it has an atmosphere, plus the current altitude.
+        /// </summary>
+        public static string DescribeBodyBelow()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var phys, out var body))
+                return "no session / no primary physics";
+            var radius = body.EquatorialRadius ?? 0.0;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
+            var gravity = radius > 0.0 ? body.Mu / (radius * radius) : double.NaN;
+            return string.Format(ci,
+                "body {0} (id {1}): radius {2:F0} m, surface gravity {3:F3} m/s2, atmosphere {4}{5}, craft altitude {6:F0} m",
+                body.Name ?? "(unnamed)", body.Id, radius, gravity, Yes(atmosphereTop > 0.0),
+                atmosphereTop > 0.0 ? " (top " + (atmosphereTop / 1000.0).ToString("F0", ci) + " km)" : "",
+                phys.Position.Magnitude - radius);
+        }
+
+        /// <summary>Plan 158: point the control nose (body +Z) at a world direction by the shortest rotation, no roll.</summary>
+        private static void LandingAimNose(Periapsis.Sim.Presentation.DemoFreePlaySession session, Sim.Math.Vec3 direction)
+        {
+            if (direction.SqrMagnitude < 1e-18) return;
+            var noseNow = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+            session.SetPrimaryAttitude((FromTo(noseNow, direction) * session.EffectiveAttitude).Normalized);
+        }
+
+        /// <summary>Plan 158: how many parts of the primary are fully or partly deployed (legs, gear, panels).</summary>
+        private static int LandingExtendedCount(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            var index = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            if (session.World.Vessels.Count <= index || session.World.Vessels[index].AssemblyParts == null) return 0;
+            var entry = session.World.Vessels[index];
+            var count = 0;
+            foreach (var p in entry.AssemblyParts)
+            {
+                var phase = session.DeployStateOf(entry, p.PartInstanceId).Phase;
+                if (phase == Sim.Craft.DeployPhase.Extended || phase == Sim.Craft.DeployPhase.Extending) count++;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Plan 158: fly a powered landing on an airless body from orbit through the real flight path, synchronously, and
+        /// report. The primary must be in orbit (not landed) of a body with no atmosphere. Attitude is set directly each
+        /// step (a test pilot's cheat, as in the ascent's circularise burn) with the stability assist on.
+        /// Control law: (1) align the nose with surface-retrograde (60 s limit), burn at full throttle until the horizontal
+        /// surface speed is under 50 m/s. (2) Descent: hold surface-retrograde while the horizontal surface speed is over
+        /// 5 m/s, else local up. h = radar height (centre of mass over the ground) minus how far the craft reaches below its
+        /// centre of mass (<c>LowestPointBelowComMetres</c>); v = descent rate; g = local gravity; a = maximum thrust over
+        /// mass; the throttle waits (0) until the stopping requirement (v^2 / (2 h) + g) / a reaches 0.9, then follows
+        /// ((v^2 - touchdown^2) / (2 max(h, 0.5)) + g) / (a cos tilt), clamped 0..1, which also holds the touchdown speed
+        /// under 10 m. The gear key is pressed once under 2 km radar height when deploying changes anything. Auto-staging:
+        /// no engine burning 1 s after the throttle came up, or maximum thrust under 75 % of its peak since the last
+        /// stage, at least 1 s apart, never a parachute row, two presses that change nothing end it. It stops on
+        /// landed (then runs 3 s more to see whether it stays up), crashed, a lost vessel or the time limit.
+        /// </summary>
+        public static string PoweredLandingReport(double maxSeconds = 900, double touchdownSpeed = 2.0, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var start, out var body))
+                return "no session / no primary physics";
+            if ((body.AtmosphereTopAltitude ?? 0.0) > 0.0)
+                return "not an airless body: " + DescribeBodyBelow();
+            if (session.IsLanded || session.IsCrashed)
+                return "the primary is already landed or crashed: start from orbit (SpawnVesselInOrbit)";
+            if (dt <= 0.0 || dt > 0.1) dt = 0.02;
+
+            const double alignDegrees = 5.0;
+            const double alignTimeout = 60.0;
+            const double horizontalDone = 50.0;
+            const double retroAbove = 5.0;
+            const double gearAltitude = 2000.0;
+            const double burnStartThrottle = 0.9;
+            const double stageGap = 1.0;
+            const double thrustDropFraction = 0.75;
+            const double reportEvery = 10.0;
+            const double settleSeconds = 3.0;
+            var radius = body.EquatorialRadius ?? 0.0;
+            var mu = body.Mu;
+            var maxSteps = (int)System.Math.Round(maxSeconds / dt);
+            var sb = new StringBuilder();
+            sb.AppendLine($"PoweredLandingReport touchdown {touchdownSpeed:F1} m/s, limit {maxSeconds:F0} s, dt {dt:F3} s");
+            sb.AppendLine("  " + DescribeBodyBelow());
+            var startOrbit = AscentOrbit(start.Position, start.Velocity, mu, radius);
+            var partsAtStart = PrimaryPartCount(session);
+            sb.AppendLine($"start: Ap {FormatApsis(startOrbit.Apoapsis)} Pe {FormatApsis(startOrbit.Periapsis)} alt {(start.Position.Magnitude - radius) / 1000:F1} km, " +
+                          $"mass {start.Mass:F0} kg, parts {partsAtStart}, stage counter {session.CurrentStage}, extended parts {LandingExtendedCount(session)}");
+
+            session.StabilityAssistEnabled = true;
+            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Current;
+            SetAscentControls(session, 0.0, false);
+
+            double t = 0;
+            var phase = 0; // 0 align, 1 deorbit burn, 2 descent
+            double phaseStart = 0;
+            var latched = false;
+            var gearDone = false;
+            double throttle = 0;
+            double lastStageAt = -1000.0, throttleUpAt = -1000.0;
+            var throttleWasUp = false;
+            double peakMaxThrust = 0, lastMaxThrust = 0;
+            var noEffectPresses = 0;
+            var pendingEvaluation = false;
+            var partsBeforePress = 0;
+            string stageWhy = null;
+            var partsPrev = partsAtStart;
+            var partsLostUnexpected = 0;
+            var lastImpact = session.LastImpact is { } i0 ? i0.Time : double.NaN;
+            double nextReport = 0;
+            double minClearance = double.PositiveInfinity;
+            double lastVert = 0, lastHoriz = 0, lastH = double.NaN, lastRadar = double.NaN, lastLowest = double.NaN;
+            string outcome = null;
+            var stillOnContactsSeconds = 0.0;
+            var landedAt = double.NaN;
+            var lowestLogged = false;
+
+            for (var step = 0; step < maxSteps; step++)
+            {
+                if (!session.TryPrimaryPhys(out var ph, out _))
+                {
+                    outcome = "lost the primary vessel";
+                    break;
+                }
+                var pos = ph.Position;
+                var up = pos.Normalized;
+                var r = pos.Magnitude;
+                var surfaceVelocity = ph.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod);
+                var vertical = Sim.Math.Vec3.Dot(surfaceVelocity, up); // up positive
+                var horizontalVec = surfaceVelocity - up * vertical;
+                var horizontal = horizontalVec.Magnitude;
+                var descentRate = System.Math.Max(0.0, -vertical);
+                var gravity = mu / (r * r);
+                session.TryGetPrimaryAltitudes(out var radar, out _);
+                // Lowest point of the craft above the ground: the centre of mass height minus how far the craft reaches below it.
+                var lowestBelowCom = session.LowestPointBelowComMetres(up);
+                var h = radar - lowestBelowCom;
+                var nose = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+                var burning = session.BurningEnginePartIds.Count;
+                if (session.ThrustForceNewtons > 1000.0) lastMaxThrust = session.ThrustForceNewtons;
+                var accel = ph.Mass > 1e-6 ? lastMaxThrust / ph.Mass : 0.0;
+                if (!session.IsLanded && !session.IsCrashed) minClearance = System.Math.Min(minClearance, h);
+
+                if (!lowestLogged)
+                {
+                    lowestLogged = true;
+                    sb.AppendLine($"  craft reaches {lowestBelowCom:F2} m below its centre of mass (lowest part box along local up)");
+                }
+
+                // Events.
+                var partsNow = PrimaryPartCount(session);
+                if (partsNow != partsPrev)
+                {
+                    if (t - lastStageAt >= 2.0)
+                    {
+                        partsLostUnexpected += partsPrev - partsNow;
+                        sb.AppendLine($"  t={t:F1} s radar {radar:F1} m speed {surfaceVelocity.Magnitude:F1} m/s: PARTS LOST, parts {partsPrev} -> {partsNow}");
+                    }
+                    partsPrev = partsNow;
+                }
+                if (session.LastImpact is { } im && !(System.Math.Abs(im.Time - lastImpact) <= 1e-9))
+                {
+                    lastImpact = im.Time;
+                    sb.AppendLine($"  t={t:F1} s radar {radar:F1} m speed {surfaceVelocity.Magnitude:F1} m/s: IMPACT {im.FormattedMessage}");
+                }
+
+                if (t >= nextReport)
+                {
+                    nextReport += reportEvery;
+                    var fuel = session.PrimaryInventory?.PropellantMass("LiquidFuel") ?? double.NaN;
+                    sb.AppendLine($"t={t:F0} s [{(phase == 0 ? "align" : phase == 1 ? "deorbit" : latched ? "burn" : "fall")}] radar {radar:F0} m h {h:F1} m " +
+                                  $"down {descentRate:F1} m/s horiz {horizontal:F1} m/s throttle {throttle:F2} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN " +
+                                  $"a {accel:F2} g {gravity:F2} stage {session.CurrentStage} LiquidFuel {fuel:F0} kg parts {partsNow}");
+                }
+
+                if (session.IsCrashed)
+                {
+                    outcome = "crashed";
+                    break;
+                }
+                // Plan 158 live run: on legs on the first moon the craft stood still on 4 loaded legs for 180 s while IsLanded
+                // stayed false under synchronous stepping (it read true in the live loop afterwards). Standing still on
+                // loaded contacts for 2 s also counts, and the report says which signal fired.
+                if (!session.IsLanded && session.LastContactSummary.LoadedContactCount > 0
+                    && System.Math.Abs(vertical) < 0.3 && horizontal < 0.3)
+                    stillOnContactsSeconds += dt;
+                else
+                    stillOnContactsSeconds = 0;
+                if (session.IsLanded || stillOnContactsSeconds >= 2.0)
+                {
+                    if (double.IsNaN(landedAt))
+                        sb.AppendLine($"  landed signal: {(session.IsLanded ? "IsLanded" : "2 s still on loaded contacts (IsLanded still false)")}");
+                    if (double.IsNaN(landedAt))
+                    {
+                        landedAt = t;
+                        sb.AppendLine($"  t={t:F1} s LANDED: last pre-contact vertical {lastVert:F2} m/s (down negative), horizontal {lastHoriz:F2} m/s, clearance then {lastH:F2} m");
+                    }
+                    if (t - landedAt >= settleSeconds)
+                    {
+                        outcome = "landed";
+                        break;
+                    }
+                    SetAscentControls(session, 0.0, false);
+                    session.Step(dt);
+                    t += dt;
+                    continue;
+                }
+                lastVert = vertical;
+                lastHoriz = horizontal;
+                lastH = h;
+                lastRadar = radar;
+                lastLowest = lowestBelowCom;
+
+                // --- Phases.
+                var wantDir = horizontal > retroAbove ? surfaceVelocity * -1.0 : up;
+                var requiredThrottle = accel > 1e-6
+                    ? ((descentRate * descentRate - touchdownSpeed * touchdownSpeed) / (2.0 * System.Math.Max(h, 0.5)) + gravity)
+                      / (accel * System.Math.Max(0.5, Sim.Math.Vec3.Dot(nose, up)))
+                    : 0.0;
+                var stopNeeded = accel > 1e-6
+                    ? (descentRate * descentRate / (2.0 * System.Math.Max(h, 0.5)) + gravity) / accel
+                    : 0.0;
+                if (phase == 0)
+                {
+                    throttle = 0.0;
+                    LandingAimNose(session, horizontal > 1.0 ? surfaceVelocity * -1.0 : up);
+                    var off = AngleDeg(nose, horizontal > 1.0 ? surfaceVelocity * -1.0 : up);
+                    if (off <= alignDegrees || t - phaseStart > alignTimeout)
+                    {
+                        sb.AppendLine($"  t={t:F1} s nose {off:F1} deg from surface-retrograde after {t - phaseStart:F1} s: deorbit burn, horizontal {horizontal:F0} m/s");
+                        phase = 1;
+                        phaseStart = t;
+                    }
+                }
+                else if (phase == 1)
+                {
+                    LandingAimNose(session, horizontal > 1.0 ? surfaceVelocity * -1.0 : up);
+                    throttle = 1.0;
+                    if (horizontal < horizontalDone || stopNeeded >= burnStartThrottle)
+                    {
+                        sb.AppendLine($"  t={t:F1} s deorbit burn done: horizontal {horizontal:F1} m/s, down {descentRate:F1} m/s, radar {radar:F0} m, burned {t - phaseStart:F1} s");
+                        phase = 2;
+                        phaseStart = t;
+                        throttle = 0.0;
+                    }
+                }
+                if (phase == 2)
+                {
+                    LandingAimNose(session, wantDir);
+                    if (!gearDone && radar < gearAltitude)
+                    {
+                        gearDone = true;
+                        var before = LandingExtendedCount(session);
+                        var result = session.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, null, Sim.Presentation.DemoFreePlaySession.ActionToggleGear) ?? "ok";
+                        var after = LandingExtendedCount(session);
+                        // The key lowers when anything is up and raises only when all are down: undo a raise.
+                        if (after < before)
+                        {
+                            session.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, null, Sim.Presentation.DemoFreePlaySession.ActionToggleGear);
+                            result += " (it retracted, pressed again)";
+                        }
+                        sb.AppendLine($"  t={t:F1} s radar {radar:F0} m: gear toggled ({result}), extended parts {before} -> {LandingExtendedCount(session)}");
+                    }
+                    if (!latched && stopNeeded >= burnStartThrottle)
+                    {
+                        latched = true;
+                        sb.AppendLine($"  t={t:F1} s suicide burn starts: radar {radar:F0} m h {h:F0} m down {descentRate:F1} m/s horiz {horizontal:F1} m/s a {accel:F2} g {gravity:F2} m/s2");
+                    }
+                    throttle = latched ? System.Math.Max(0.0, System.Math.Min(1.0, requiredThrottle)) : 0.0;
+                }
+
+                // --- Auto-stage (only while burning with intent).
+                var stage = false;
+                var want = throttle > 0.05;
+                if (want && !throttleWasUp) throttleUpAt = t;
+                throttleWasUp = want;
+                if (lastMaxThrust > peakMaxThrust) peakMaxThrust = lastMaxThrust;
+                if (want && t - lastStageAt >= stageGap)
+                {
+                    if (pendingEvaluation)
+                    {
+                        noEffectPresses = partsNow == partsBeforePress && burning <= 0 ? noEffectPresses + 1 : 0;
+                        pendingEvaluation = false;
+                    }
+                    string why = null;
+                    if (burning <= 0 && t - throttleUpAt >= 1.0) why = "no engine burning";
+                    else if (peakMaxThrust > 0 && lastMaxThrust < thrustDropFraction * peakMaxThrust)
+                        why = $"max thrust {lastMaxThrust / 1000.0:F0} kN fell under {thrustDropFraction:P0} of its {peakMaxThrust / 1000.0:F0} kN peak";
+                    if (why != null)
+                    {
+                        var next = DeorbitNextRow(session);
+                        if (noEffectPresses < 2 && next is { } row && row.ParachuteCount <= 0 && (row.EngineCount > 0 || row.DecouplerCount > 0)
+                            && AscentStageAvailable(session))
+                        {
+                            stage = true;
+                            stageWhy = why;
+                            partsBeforePress = partsNow;
+                            pendingEvaluation = true;
+                            lastStageAt = t;
+                            throttleUpAt = t;
+                            peakMaxThrust = 0;
+                        }
+                    }
+                }
+
+                SetAscentControls(session, throttle, stage);
+                session.Step(dt);
+                t += dt;
+                if (stage)
+                {
+                    sb.AppendLine($"  t={t:F1} s radar {radar:F0} m: STAGE ({stageWhy}): parts {partsNow} -> {PrimaryPartCount(session)}, counter {session.CurrentStage}");
+                    partsPrev = PrimaryPartCount(session);
+                }
+                if (step == maxSteps - 1) outcome = "time up";
+            }
+
+            SetAscentControls(session, 0.0, false);
+
+            // --- Final report.
+            if (outcome == null) outcome = "time up";
+            var tilt = double.NaN;
+            var finalVertical = double.NaN;
+            var finalHoriz = double.NaN;
+            if (session.TryPrimaryPhys(out var end, out _))
+            {
+                var endUp = end.Position.Normalized;
+                tilt = AngleDeg(session.EffectiveAttitude.Rotate(Sim.Math.Vec3.UnitZ), endUp);
+                var endSurface = end.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(end.Position, body.RotationPeriod);
+                finalVertical = Sim.Math.Vec3.Dot(endSurface, endUp);
+                finalHoriz = (endSurface - endUp * finalVertical).Magnitude;
+            }
+            var inventory = session.PrimaryInventory;
+            sb.AppendLine($"touchdown (last step before contact): vertical {lastVert:F2} m/s, horizontal {lastHoriz:F2} m/s, clearance {lastH:F2} m " +
+                          $"(radar {lastRadar:F2} m, craft reaches {lastLowest:F2} m below its centre of mass)");
+            sb.AppendLine($"smallest lowest-point clearance seen: {minClearance:F2} m");
+            sb.AppendLine($"after {(double.IsNaN(landedAt) ? 0.0 : settleSeconds):F0} s settle: tilt from local up {tilt:F1} deg, vertical {finalVertical:F2} m/s, horizontal {finalHoriz:F2} m/s, " +
+                          $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)}");
+            sb.AppendLine($"parts {partsAtStart} -> {PrimaryPartCount(session)} ({partsLostUnexpected} lost outside a stage press); " +
+                          $"propellant left: LiquidFuel {(inventory?.PropellantMass("LiquidFuel") ?? double.NaN):F1} kg, Oxidizer {(inventory?.PropellantMass("Oxidizer") ?? double.NaN):F1} kg, " +
+                          $"MonoPropellant {(inventory?.PropellantMass("MonoPropellant") ?? double.NaN):F1} kg; elapsed {t:F1} s");
+            if (session.IsCrashed && session.LastImpact is { } lastIm)
+                sb.AppendLine("impact: " + lastIm.FormattedMessage);
+            sb.AppendLine("outcome: " + outcome);
+
+            var text = sb.ToString();
+            Debug.Log("[Periapsis.Harness] PoweredLandingReport\n" + text);
+            return text;
+        }
+
         /// <summary>Plan 128: the session's controls with a throttle and a stage request, zero rotation rates.</summary>
         private static void SetAscentControls(Periapsis.Sim.Presentation.DemoFreePlaySession session, double throttle, bool stage)
         {

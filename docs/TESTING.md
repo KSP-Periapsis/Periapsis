@@ -40,6 +40,8 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.DescribeRcsThrusters()` | Each RCS thruster: position, thrust, direction or `OMNI`, then "directional N of M" (plan 148) |
 | `PeriapsisHarness.SetTranslateInputs(right, up, forward)` / `ReleaseTranslateInputs()` | Hold RCS translation in the live loop so frames render while firing (plan 150) |
 | `PeriapsisHarness.DescribeRcsPuffs()` | Live RCS smoke puffs: thruster, age, duty, world start (nozzle) and end (exhaust tip) (plan 150) |
+| `PeriapsisHarness.PoweredLandingReport(maxSeconds, touchdownSpeed, dt)` | Powered landing from orbit on an airless body: surface-retrograde deorbit burn, suicide burn, gear once under 2 km, auto-stage; reports touchdown speeds, tilt, parts lost, propellant left (plan 158) |
+| `PeriapsisHarness.DescribeBodyBelow()` | Body id/name, radius, surface gravity, atmosphere yes/no, for picking a landing test body (plan 158) |
 | `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:
