@@ -4210,6 +4210,8 @@ namespace Periapsis.UnityIntegration
         /// the start attitude: forward, up, right), the angular rate reached, the RCS propellant used, and the orbit
         /// before and after. RCS state, stability assist and the commands are restored afterwards; the spin the run
         /// built up is NOT nulled (assist is back on, so it damps).
+        /// Plan 143: <paramref name="axis"/> may also be a full translate command, "forward", "back", "up", "down",
+        /// "right" or "left"; the remainder is then the translation firing.
         /// </summary>
         public static string RcsRotationDrift(string axis, double seconds)
         {
@@ -4218,8 +4220,12 @@ namespace Periapsis.UnityIntegration
             if (session == null || !session.TryPrimaryPhys(out var start, out var body))
                 return "no session / no primary physics";
             var key = axis == null ? "" : axis.Trim().ToLowerInvariant();
-            if (key != "pitch" && key != "yaw" && key != "roll")
-                return "axis must be pitch, yaw or roll";
+            var tForward = key == "forward" ? 1.0 : key == "back" ? -1.0 : 0.0;
+            var tUp = key == "up" ? 1.0 : key == "down" ? -1.0 : 0.0;
+            var tRight = key == "right" ? 1.0 : key == "left" ? -1.0 : 0.0;
+            var translating = System.Math.Abs(tForward) + System.Math.Abs(tUp) + System.Math.Abs(tRight) > 0.5;
+            if (key != "pitch" && key != "yaw" && key != "roll" && !translating)
+                return "axis must be pitch, yaw, roll, forward, back, up, down, right or left";
 
             const double dt = 0.02;
             var rate = Sim.Physics.FlightControls.AttitudeHoldCivilityCeilingRadPerSec;
@@ -4255,11 +4261,11 @@ namespace Periapsis.UnityIntegration
                     if (r > 0.0)
                         gravityDv = gravityDv + before.Position * (-mu / (r * r * r) * dt);
                 }
-                session.SetControls(WithRates(session.CurrentControls, throttle, pitch, yaw, roll));
+                session.SetControls(WithTranslate(WithRates(session.CurrentControls, throttle, pitch, yaw, roll), tRight, tUp, tForward));
                 session.Step(dt);
                 var w = session.AngularVelocity.Magnitude;
                 if (w > peakRate) peakRate = w;
-                var fired = session.LastRcsTorqueFiringThrusters;
+                var fired = translating ? session.LastRcsTranslationFiringThrusters : session.LastRcsTorqueFiringThrusters;
                 if (fired != null)
                     foreach (var f in fired)
                         if (f > 1e-6) { firingSeen++; break; }
@@ -4267,7 +4273,7 @@ namespace Periapsis.UnityIntegration
 
             var omega = session.AngularVelocity;
             var omegaControl = session.ControlFrame.Inverse.Rotate(omega);
-            session.SetControls(WithRates(session.CurrentControls, throttle, 0.0, 0.0, 0.0));
+            session.SetControls(WithTranslate(WithRates(session.CurrentControls, throttle, 0.0, 0.0, 0.0), 0.0, 0.0, 0.0));
             session.RcsEnabled = rcsBefore;
             session.StabilityAssistEnabled = assistBefore;
 
@@ -4286,12 +4292,12 @@ namespace Periapsis.UnityIntegration
 
             var sb = new StringBuilder();
             sb.AppendLine("RcsRotationDrift " + key + " for " + (steps * dt).ToString("F1", ci) + " s (RCS on, assist off, throttle "
-                + throttle.ToString("F2", ci) + ", command " + rate.ToString("F4", ci) + " rad/s, thrusters "
+                + throttle.ToString("F2", ci) + ", command " + (translating ? "translate " + key : rate.ToString("F4", ci) + " rad/s") + ", thrusters "
                 + (session.LastRcsThrusters != null ? session.LastRcsThrusters.Count : 0) + ", steps with torque thrusters firing "
-                + firingSeen + "/" + steps + ")");
+                + firingSeen + "/" + steps + (translating ? ", translate command" : "") + ")");
             sb.AppendLine("dv total  " + dvTotal.Magnitude.ToString("F4", ci) + " m/s");
             sb.AppendLine("dv gravity (sum of g*dt) " + gravityDv.Magnitude.ToString("F4", ci) + " m/s");
-            sb.AppendLine("dv rotation firing (total minus gravity) " + dvRcs.Magnitude.ToString("F4", ci)
+            sb.AppendLine("dv " + (translating ? "translation" : "rotation") + " firing (total minus gravity) " + dvRcs.Magnitude.ToString("F4", ci)
                 + " m/s, vessel frame at start: " + Split(dvRcs));
             sb.AppendLine("angular rate: peak " + peakRate.ToString("F4", ci) + " rad/s, end " + omega.Magnitude.ToString("F4", ci)
                 + " rad/s, body " + BodyVec(omega) + ", control frame (pitch, yaw, roll) " + BodyVec(omegaControl));
@@ -4305,6 +4311,14 @@ namespace Periapsis.UnityIntegration
             Debug.Log("[Periapsis.Harness] RcsRotationDrift\n" + result);
             return result;
         }
+
+        /// <summary>Plan 143: <paramref name="c0"/> with the three translate commands replaced.</summary>
+        private static Sim.Physics.FlightControls WithTranslate(Sim.Physics.FlightControls c0, double right, double up, double forward) =>
+            new Sim.Physics.FlightControls(
+                c0.Throttle, c0.Attitude, c0.PitchRate, c0.YawRate, c0.RollRate,
+                StageRequested: c0.StageRequested,
+                TranslateRight: right, TranslateUp: up,
+                TranslateForward: forward, Brake: c0.Brake);
 
         /// <summary>Plan 142: total monopropellant mass (kg) on the primary vessel.</summary>
         private static double RcsPropellantKg(Periapsis.Sim.Presentation.DemoFreePlaySession session)

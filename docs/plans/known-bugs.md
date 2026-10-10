@@ -71,6 +71,16 @@ contact.
 The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
 artefact in the impact readout, not real falls.
 
+### Lateral RCS translation spins the Super-Heavy Lander — [measured 2026-10-10, plan 143]
+
+Stock `Super-Heavy Lander` in a 100 km orbit, assist off, `RcsRotationDrift("right", 5)`:
+- 5 s of full right-translate gives a **1.38 rad/s yaw**;
+- the 5.91 m/s from RCS is smeared to 4.93 forward and 3.25 right as the craft turns.
+
+The same run with `forward` holds 0.008 rad/s. Whether this is physical (ports far from the CoM along the stack, with
+coupling at gain 1.0, plan 029) or a sign or arm error in the coupled torque (`TranslationForce`'s `coupledTorque`) is
+not yet known. Next step: `DescribeRcs`-style per-nozzle positions against the CoM, and a hand torque calculation.
+
 ### Shadow cost not measured outside the Editor — [measured 2026-10-10, plan 113]
 
 Sun shadows (plan 113) cost 0.4–2.8 ms per frame in Editor play, in two on/off pairs on the pad; the Editor timing is
