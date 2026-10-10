@@ -1,0 +1,9 @@
+body       (a) isothermal   (b) hydro, surface g   (c) hydro, fitted g
+Kerbin       20.2% @  26978        726.8% @  62301        10.3% @  62301 (g=12.228)
+Laythe        5.6% @   5250          3.3% @  22000         7.6% @  38000 (g=7.942)
+Eve          77.4% @  40000        100.0% @  80000        83.0% @  80000 (g=7.698)
+Duna         31.1% @  12000       2198.1% @  35000        42.5% @  35000 (g=6.590)
+Jool        295.6% @ 170000     403809.2% @ 170000      2572.6% @ 170000 (g=23.419)
+
+(d) Kerbin vs Earth reference atmosphere with altitudes x0.8077: worst 3.27%, rms ln err 0.0155
+    temperature-curve knees / reference layer tops: 8815.22/11000 = 0.8014, 16050.39/20000 = 0.8025

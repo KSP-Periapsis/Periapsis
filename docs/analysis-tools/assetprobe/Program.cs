@@ -162,6 +162,11 @@ static class Program
             AtmoCurve.Run(files, args.Length > 2 ? args[2] : AtmoCurve.CelestialBodyScriptId, args.Length > 3 ? args[3] : null);
             return;
         }
+        if (mode == "curvescan")
+        {
+            CurveScan.Run(files, args.Length > 2 ? args[2] : AtmoCurve.CelestialBodyScriptId, args.Length > 3 ? args[3] : null);
+            return;
+        }
         if (mode == "blobprobe") { BlobProbe.Run(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 64); return; }
         if (mode == "blobchannels") { BlobChannels.Run(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
         if (mode == "mapassets") { MapAssets.Run(files, args[2]); return; }

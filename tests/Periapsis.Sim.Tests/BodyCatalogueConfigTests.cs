@@ -84,4 +84,54 @@ public class BodyCatalogueConfigTests
         Assert.True(cat.Bodies.ContainsKey(2));
         Assert.False(cat.Bodies.ContainsKey(99));
     }
+
+    private const string StockBodyWithCurves = """
+        BODY
+        {
+        	id = 5
+        	name = Kerbin
+        	mu = 3.5316e12
+        	radius = 600000
+        	soi = 84159286
+        	parent = 1
+        	atmTop = 70000
+        	atmSeaLevelPressureKPa = 101.325
+        	atmMolarMass = 0.0289644
+        	atmAdiabaticIndex = 1.4
+        	ATM_TEMPERATURE_CURVE
+        	{
+        		key = 0 288.15 0 -0.008125
+        		key = 70000 186.946 0 0
+        	}
+        	PRESSURE_NODE
+        }
+        """;
+
+    [Fact]
+    public void Stock_atmosphere_without_pressure_node_keeps_scale_height_fallback()
+    {
+        var cat = BodyCatalogueConfig.Parse(StockBodyWithCurves.Replace("PRESSURE_NODE", ""));
+
+        var stock = cat.Atmospheres[5].Stock!;
+        Assert.False(stock.HasStoredPressureCurve);
+    }
+
+    [Fact]
+    public void Stock_atmosphere_reads_ATM_PRESSURE_CURVE_node()
+    {
+        var cat = BodyCatalogueConfig.Parse(StockBodyWithCurves.Replace("PRESSURE_NODE", """
+            ATM_PRESSURE_CURVE
+            	{
+            		key = 0 101.325 0 -0.0015
+            		key = 35000 0.2 -0.00003 -0.00003
+            		key = 70000 0 0 0
+            	}
+            """));
+
+        var stock = cat.Atmospheres[5].Stock!;
+        Assert.True(stock.HasStoredPressureCurve);
+        Assert.Equal(3, stock.PressureKeyframes!.Count);
+        Assert.Equal(200.0, stock.SampleAltitude(35_000).Pressure!.Value, 6);
+        Assert.Equal(0.0, stock.SampleAltitude(70_000).Density);
+    }
 }

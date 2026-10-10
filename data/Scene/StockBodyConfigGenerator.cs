@@ -20,6 +20,12 @@ public static class StockBodyConfigGenerator
     public const string AtmTemperatureCurveNode = "ATM_TEMPERATURE_CURVE";
 
     /// <summary>
+    /// Child node holding the stored pressure-against-altitude curve (kilopascals against metres, docs/16 §5.5).
+    /// Optional: a catalogue generated before it existed has none and keeps the scale-height fallback.
+    /// </summary>
+    public const string AtmPressureCurveNode = "ATM_PRESSURE_CURVE";
+
+    /// <summary>
     /// Fixed body name → ID mapping. The star is always 1 (root), then inner→outer
     /// planets, then moons by parent. Keys are data literals (docs/06 §3) — strings the
     /// loader must byte-match from the install, not project-chosen names.
@@ -200,6 +206,19 @@ public static class StockBodyConfigGenerator
                         $"{FormatDouble(kf.InTangent)} {FormatDouble(kf.OutTangent)}");
                 }
                 sb.AppendLine("	}");
+
+                if (atmData.PressureCurve is { Count: > 0 } pressureCurve)
+                {
+                    sb.AppendLine($"	{AtmPressureCurveNode}");
+                    sb.AppendLine("	{");
+                    foreach (var kf in pressureCurve)
+                    {
+                        sb.AppendLine(
+                            $"		key = {FormatDouble(kf.Time)} {FormatDouble(kf.Value)} " +
+                            $"{FormatDouble(kf.InTangent)} {FormatDouble(kf.OutTangent)}");
+                    }
+                    sb.AppendLine("	}");
+                }
             }
         }
 

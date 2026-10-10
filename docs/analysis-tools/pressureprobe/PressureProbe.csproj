@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Observation instrument for Q-16-pressure-model. Builds against the reference install's public
+       assemblies (reference only; nothing from the install is copied or redistributed).
+       Pass the install root:  dotnet build -c Release -p:KspInstall="<path to the install root>"  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>PressureProbe</AssemblyName>
+    <RootNamespace>PressureProbe</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <Target Name="RequireKspInstall" BeforeTargets="BeforeBuild" Condition="'$(KspInstall)' == ''">
+    <Error Text="Pass the reference install root: -p:KspInstall=&quot;&lt;path&gt;&quot;" />
+  </Target>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Assembly-CSharp"><HintPath>$(KspInstall)\KSP_x64_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(KspInstall)\KSP_x64_Data\Managed\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(KspInstall)\KSP_x64_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule" Condition="Exists('$(KspInstall)\KSP_x64_Data\Managed\UnityEngine.InputLegacyModule.dll')"><HintPath>$(KspInstall)\KSP_x64_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

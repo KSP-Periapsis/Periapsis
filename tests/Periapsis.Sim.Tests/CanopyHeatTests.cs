@@ -267,7 +267,10 @@ public class CanopyHeatTests
     [Fact]
     public void Session_StagedChute_AtReentrySpeed_WaitsArmed_OpensOnceSlow_AndLands()
     {
-        var s = FallingSession(20000, 1400, out var dir);
+        // 13 km, not 20 km: with the stored pressure profile (docs/16 §5.5, plan 146) the air at 20 km is ~4x thinner than
+        // the old scale-height placeholder gave, thin enough that the canopy is safe to open at once. 13 km restores
+        // the regime this test is about: fast, dense enough to burn the canopy, so it must wait.
+        var s = FallingSession(13000, 1400, out var dir);
         if (s == null) return;
         try
         {
@@ -330,7 +333,7 @@ public class CanopyHeatTests
     [Fact]
     public void Session_StagedChute_ForcedByHandWhileWaiting_OpensAtOnce()
     {
-        var s = FallingSession(20000, 1400, out var dir);
+        var s = FallingSession(13000, 1400, out var dir); // 13 km: see the note on the test above
         if (s == null) return;
         try
         {

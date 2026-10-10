@@ -195,4 +195,93 @@ public class AtmosphereReaderTests
             Assert.Equal(90f, second[^1].Time);
         });
     }
+
+    /// <summary>
+    /// docs/16 §5.5: the eighth <c>AnimationCurve</c> is a stored pressure profile. Keyframe counts, the domain
+    /// (0 … <c>atmosphereDepth</c>), the final value 0, strictly increasing times and non-increasing values hold
+    /// on 5 of 5 bodies; <c>value[0]</c> equals the scalar sea-level pressure on 4 of 5, with <c>Jool</c> at
+    /// exactly 10/3 of it (§6 Q7, unexplained).
+    /// </summary>
+    [Theory]
+    [InlineData("Kerbin", 21, 101.325, 70000f)]
+    [InlineData("Laythe", 8, 60.795, 50000f)]
+    [InlineData("Eve", 9, 506.625, 90000f)]
+    [InlineData("Duna", 5, 6.755, 50000f)]
+    [InlineData("Jool", 7, 5066.25, 200000f)]
+    public void PressureCurve_MatchesSpecShape(string body, int keyframeCount, double firstValueKPa, float depth)
+    {
+        var survey = Survey();
+        if (survey == null)
+            return;
+
+        var data = Assert.Single(survey.Where(e => e.Name == body)).Data;
+        Assert.NotNull(data);
+        var curve = data!.PressureCurve;
+        Assert.NotNull(curve);
+
+        Assert.Equal(keyframeCount, curve!.Count);
+        Assert.Equal(0f, curve[0].Time);
+        Assert.Equal(depth, curve[^1].Time);
+        Assert.Equal(firstValueKPa, curve[0].Value, 3);
+        Assert.Equal(0f, curve[^1].Value);
+
+        for (var i = 1; i < curve.Count; i++)
+        {
+            Assert.True(curve[i].Time > curve[i - 1].Time, $"{body}: times not strictly increasing at {i}");
+            Assert.True(curve[i].Value <= curve[i - 1].Value, $"{body}: value rose at {i}");
+        }
+
+        Assert.All(curve, k =>
+        {
+            Assert.Equal(0, k.WeightedMode);
+            Assert.Equal(1f / 3f, k.InWeight, 6);
+            Assert.Equal(1f / 3f, k.OutWeight, 6);
+        });
+
+        var shared = data.PressureCurveKeyframes();
+        Assert.NotNull(shared);
+        Assert.Equal(keyframeCount, shared!.Count);
+    }
+
+    /// <summary>docs/16 §5.5: `Kerbin`'s curve, keyframe by keyframe on altitude and pressure (the full table).</summary>
+    [Fact]
+    public void HomeBody_PressureCurve_ReproducesSpecTable()
+    {
+        var survey = Survey();
+        if (survey == null)
+            return;
+
+        var curve = Assert.Single(survey.Where(e => e.Name == "Kerbin")).Data!.PressureCurve!;
+        var expected = new (double H, double P)[]
+        {
+            (0, 101.325), (1241.03, 84.0292), (2439.59, 69.6814), (3597.11, 57.78), (4714.94, 47.9086),
+            (5794.41, 39.7215), (6836.79, 32.9317), (7843.33, 27.3011), (8815.22, 22.6321), (10786.42, 15.3684),
+            (12101.40, 11.8731), (13417.05, 9.1728), (16678.47, 4.84226), (21143.10, 2.0501),
+            (26977.92, 0.690593), (33593.82, 0.220173), (42081.87, 0.0576847), (49312.13, 0.0175379),
+            (56669.95, 0.00459182), (62300.84, 0.00149707), (70000, 0),
+        };
+
+        Assert.Equal(expected.Length, curve.Count);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i].H, curve[i].Time, tolerance: 0.01);
+            Assert.Equal(expected[i].P, curve[i].Value, tolerance: Math.Max(expected[i].P * 1e-5, 1e-9));
+        }
+    }
+
+    /// <summary>The scalar and the curve agree at altitude zero on four bodies; `Jool` is 10/3 (docs/16 §6 Q7).</summary>
+    [Fact]
+    public void PressureCurve_StartsAtScalarSeaLevelPressure_ExceptJool()
+    {
+        var survey = Survey();
+        if (survey == null)
+            return;
+
+        foreach (var entry in survey.Where(e => e.HasAtmosphere))
+        {
+            var data = entry.Data!;
+            var ratio = data.PressureCurve![0].Value / data.SeaLevelPressureKPa;
+            Assert.Equal(entry.Name == "Jool" ? 10.0 / 3.0 : 1.0, ratio, 4);
+        }
+    }
 }

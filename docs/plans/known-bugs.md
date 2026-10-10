@@ -3,6 +3,9 @@
 Collected during implementation. Each entry names the plan/feature, the symptom, and any
 diagnosis so far. Fix or triage when the relevant area is next touched.
 
+Only game problems belong here. Editor-only resource use is not one: the Editor's Mono heap growing to tens of
+GB before it collects is expected on the 64 GB development machine. Do not log it.
+
 Entries are marked with how much confidence to place in them:
 
 - **[verified]** — read in the code, or observed in a log/profile during the session that recorded it.
@@ -91,35 +94,6 @@ default distance or 2 cascades. The setting already turns shadows off.
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
 500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
-
-### Editor Mono heap reaches ~17–28 GB — Editor-side, not the game — [measured 2026-09-28]
-
-Measured over MCP (`Profiler.GetMonoHeapSizeLong` / `GetMonoUsedSizeLong`, live = used after `GC.Collect`):
-
-| State | Live | Heap |
-|---|---|---|
-| Fresh Editor, never entered Play, t = 348 s (444 collections so far) | 348 MB | 20.9 GB |
-| Another fresh Editor, idle, t = 46 s | 993 MB (9.3 GB before the collect) | 16.5 GB |
-| Same, LoadingScene done | 1.39 GB | 17.1 GB |
-| Same, flight on the pad, 189 terrain chunks | 1.50 GB (native 3.5 GB, ≈ all GPU driver) | 18.7 GB |
-
-So the game itself is ~1.5 GB live and a launch adds ~1.7 GB of heap; the peak is built **before Play**. Mono's
-Boehm GC never returns heap to the OS, so the process keeps whatever peak garbage reached.
-
-CORRECTION: earlier versions blamed first the 058 sampler garbage, then "a transient allocation during load".
-The never-played Editor reading refutes both.
-
-Likely cause (not yet proven per event): **domain reloads driven by the AI Assistant MCP bridge**
-(`com.unity.ai.assistant` 2.19.0-pre.2). Editor.log for the 20.9 GB session shows 4 forced
-"Reloading assemblies due to reload request … after forced synchronous recompile" (9–15 s each), each after an
-MCP relay client connected (two client ids in one session), and 74 `AssetDatabase.Refresh()` calls — the
-package's `GetConsoleLogs` tool refreshes on every call (`GetConsoleLogsTool.cs:67`), which turns into a
-recompile + reload whenever synced DLLs or scripts changed. Forcing a reload from MCP kills the bridge (it lives
-in the domain), so the per-reload heap cost has to be measured with a user-triggered reload: read the heap,
-recompile once by hand, read it again.
-
-Mitigations to try: fewer console reads from agents between edits; batch script/DLL changes so one reload
-covers them; Editor restart when the heap is high. None of this affects a player build.
 
 ### Ascent drag — altitude residual — [open]
 
@@ -268,7 +242,18 @@ aerial plan). If every channel reads ~identically at both, the mask content itse
 asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
 tonight ("not a big deal right now"); deferred.
 
-### Atmospheric density profile is too fat at altitude — [blocked]
+### Atmospheric density profile is too fat at altitude — [fixed in plan 146; only the reference-install reading is pending]
+
+**Update 2026-10-10 (plan 146).** The "blocked on `Q-16-pressure-model`" paragraph below is superseded: the
+install stores a pressure-against-altitude curve (`docs/16` §5.5), and `StockAtmosphere` now samples it, so the
+profile is no longer the 10,134 m scale-height placeholder. The stored curve is ~4x thinner than the placeholder at
+20 km and ~15x thinner at 34 km. Still to do: (1) confirm in the reference install that the original reads this
+curve (`Q-16-pressure-model`, three readings, now P1); (2) **re-tune plan 070's `ConvectiveScale`** with the same
+harness runs, as the paragraph below says; (3) re-check plan 027's ascent numbers. The text below is kept as the
+record of the symptom.
+
+**Update 2026-10-10 (plan 146 live re-check).** (2) and (3) done: shield-first re-entry 62.5 % (was 65 %), ascent to
+orbit `Kerbal X` peak 29 % (was 64 %); `ConvectiveScale` stays 150 (plan 146 "Live re-check"). Only (1) is open.
 
 **Plan 070 consequence:** re-entry heating starts at the top of the atmosphere. A capsule placed at 70 km
 and 2300 m/s decelerates 0.5 g in its first 10 s, where the real profile would give almost nothing, and
@@ -284,11 +269,12 @@ fights drag comparable to its own weight, which is why it reached only 367 m/s b
 from the real drag cubes is 0.66–0.74 — sensible — so the fault is the density it multiplies, not the
 cube data.
 
-Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against the
-install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
+*(Superseded — was:)* Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against
+the install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
 human at the reference install. No plan currently owns this — it is orphaned between 027 (closed)
 and the observation queue (unrun). Also flagged at `docs/plans/019-atmosphere-and-drag.md:342` and
-`docs/16-atmosphere-data.md` §6.1.
+`docs/16-atmosphere-data.md` §6.1. *(The hydrostatic integral was in fact tested against the stored curve and
+does not reproduce it for 4 of 5 bodies, `docs/16` §5.5 — the curve is read, not computed.)*
 
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 

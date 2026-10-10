@@ -20,7 +20,7 @@ static class AtmoCurve
 {
     public const string CelestialBodyScriptId = "336B6C216939DF4710FA42DF36EECF85"; // doc 14 SS7.6 / doc 16 header
 
-    class Body
+    internal class Body
     {
         public string File = "";
         public long PathId;
@@ -51,7 +51,7 @@ static class AtmoCurve
     // way GameObjectMode.ScriptIdOwners does it (the scriptId component sits directly on the body's own
     // GameObject, doc 14 SS7.6 -- no ancestry walk needed, unlike the PQS auxiliary scriptIds PqsProbe.cs
     // handles).
-    static List<Body> LoadBodies(string[] files, string scriptIdHex)
+    internal static List<Body> LoadBodies(string[] files, string scriptIdHex)
     {
         var target = Convert.FromHexString(scriptIdHex);
         var result = new List<Body>();

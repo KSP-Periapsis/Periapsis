@@ -164,8 +164,15 @@ public static class BodyCatalogueConfig
                     $"'{Periapsis.Data.Scene.StockBodyConfigGenerator.AtmTemperatureCurveNode}' child node with the temperature curve.");
 
             var temperatureCurve = CurveNode.Parse(curveNode);
+
+            // Optional: absent in catalogues generated before docs/16 §5.5 — those keep the scale-height fallback.
+            var pressureNode = node.Nodes.FirstOrDefault(
+                n => string.Equals(n.Name, Periapsis.Data.Scene.StockBodyConfigGenerator.AtmPressureCurveNode, StringComparison.Ordinal));
+            var pressureCurve = pressureNode is null ? null : CurveNode.Parse(pressureNode);
+
             var stock = StockAtmosphere.Create(
-                name ?? $"BODY{id}", pressureKPa, molarMass, adiabaticIndex, temperatureCurve, top, stockR);
+                name ?? $"BODY{id}", pressureKPa, molarMass, adiabaticIndex, temperatureCurve, top, stockR,
+                pressureCurve);
             atmosphereSource = AtmosphereSource.FromStock(stock);
             atmosphereTop = stock.TopAltitude;
         }

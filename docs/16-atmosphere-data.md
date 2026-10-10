@@ -1,6 +1,10 @@
 # Atmosphere Data — `CelestialBody`'s Atmospheric Fields
 
-**Status:** draft 2 — closes `15-celestial-body-data.md` §8 item 6, which recorded a concrete but unconfirmed
+**Status:** draft 3 (2026-10-10) — **a stored pressure-against-altitude curve exists** (§5.5): each body's block
+holds eight `AnimationCurve`s, not two, and the eighth is a pressure profile; draft 2's §6 Q4 ("nothing past
+curve 2 has been examined") is answered, §3.2's altitude-compression figure is corrected, and §6 Q6 is
+narrowed. Everything below this paragraph is draft 2's text, corrected in place where §5.5 overturns it.
+Draft 2 — closes `15-celestial-body-data.md` §8 item 6, which recorded a concrete but unconfirmed
 lead in a region "full of overlap artefacts that were never carefully separated into real fields". The region
 is now fully explained: three `double` physical constants followed by a Unity `AnimationCurve` whose
 `Keyframe` records are **28 bytes** long. That stride is the entire reason the earlier scans produced noise —
@@ -213,8 +217,16 @@ constant, and that is the strongest single result in this document.** The real-w
 288.15 K, an isothermal tropopause layer at **216.65 K**, a rise to 228.65 K at 32 km, a further rise to
 270.65 K at 47 km, and a fall to 214.65 K at 71 km. Keyframes 1, 2, 4, 5, 6 and 7 carry those five constants
 **exactly** — not approximately, and not one of them, but the whole published sequence in the published order.
-The altitudes are compressed (the layer breakpoints land at roughly a quarter of their real-world heights,
-consistent with a body of about a tenth Earth's radius), but the temperatures are the ISA's own numbers.
+The altitudes are compressed (the layer breakpoints land at about 0.80 of their real-world heights), but the
+temperatures are the ISA's own numbers.
+
+> **Correction (draft 3).** Draft 2 said the breakpoints land at "roughly a quarter" of the real-world heights,
+> "consistent with a body of about a tenth Earth's radius". Both halves were wrong. The ratios are
+> 8,815.22 / 11,000 = 0.801, 16,050.39 / 20,000 = 0.803, 25,729.23 / 32,000 = 0.804, 37,879.44 / 47,000 = 0.806,
+> 41,129.24 / 51,000 = 0.806, 57,440.13 / 71,000 = 0.809 — about 0.80–0.81, not 0.25. The earlier figure was
+> never computed from the table above it; it was a remembered impression, and the radius it was reconciled with
+> was then a coincidence fitted to the wrong number. The ratio matters: §5.5 shows the same ≈0.8 compression in
+> the stored pressure curve.
 
 The `216.65` that `15` §8 item 6 flagged as a lead is keyframe 2's `value` field. The lead was correct.
 
@@ -365,6 +377,9 @@ distinguish it from other degree-domain readings, and settling it needs the beha
 
 ### 5.4 What this leaves open
 
+> **Draft 3 note.** The remark below that nothing past curve 2 was examined is superseded by §5.5, which found six
+> more curves, one of them a pressure profile.
+
 `N2` equals curve 1's own `N` only for `Kerbin` (9 = 9); the other four show curve 2 with a uniform `N2=4`
 against curve-1 `N` values of 6, 6, 7, 8 — so curve 2 is not simply curve 1's own altitude breakpoints
 re-expressed in different units, even setting the domain difference aside. Whether the two curves are combined
@@ -373,6 +388,93 @@ something else that happens to also range 0–90, are not decidable from the byt
 (§6 Q1). What *is* now closed: the encoding (§3.1's `Keyframe` layout, re-confirmed independently on this
 curve), the full numeric content for all five bodies (§5.1), and two of the three candidate readings draft 1
 declined to choose between (fixed-altitude and sea-level-pressure, both refuted; §5.2/§5.3).
+
+### 5.5 The other six curves, and the eighth is a pressure profile **[C for the structure; [P] for the meaning]**
+
+*(Draft 3. §5 above stopped at curve 2 because the block's field walk stopped there; §5.4 and §6 Q4 both said
+"nothing past curve 2 has been examined". It had not been looked at, and it holds the answer to Q4.)*
+
+**Method — an oracle that does not depend on the field walk.** A serialized `AnimationCurve` is
+`int32 N`, `N` × 28-byte `Keyframe`, then the `int32`s `(m_PreInfinity, m_PostInfinity, m_RotationOrder)` =
+`(2, 2, 4)` (§3.1). `assetprobe curvescan` accepts a 4-byte-aligned offset in a body's custom data as a curve
+only if `1 ≤ N ≤ 64`, the three `int32`s at `+4+28N` are exactly `(2,2,4)`, **and** every keyframe has
+`weightedMode = 0` and both weights `1/3`. Random bytes pass the middle test with probability ≈ 2⁻⁹⁶, so an
+accepted offset is a curve, and the scan runs over the whole custom data, not just where a walk has reached.
+
+**Result.** On the 6 bodies that carry a populated curve 1 (the five of §2.1 plus `Sun`), the scan finds **exactly
+8 curves in each, at identical relative positions**, separated by fixed-size gaps:
+
+| # | `Kerbin` offset | `N` (`Kerbin`) | Domain | What it holds |
+|---|---|---|---|---|
+| 1 | `+448` | 9 | altitude 0…`atmosphereDepth` | temperature, K (§3) |
+| 2 | `+724` | 9 | 0…90 | §5's bias curve (`[H]`) |
+| 3 | `+1000` | 6 | 0…90 | a second 0…90 curve, values 9→5 (`Kerbin`); **not previously known**, unidentified |
+| 4, 5 | `+1192`, `+1244` | 1, 1 | — | Unity empty-curve default (a single `(0,0)` key) |
+| 6 | `+1296` | 8 | altitude 0…`atmosphereDepth` | values 1→1.2 (`Kerbin`, `Laythe`), 1→2 (`Eve`), 1→1 (`Duna`), 0→1.5 (`Jool`); **unidentified**, altitude-keyed, dimensionless-looking |
+| 7 | `+1552` | 1 | — | empty default |
+| **8** | **`+1660`** | **21** | **altitude 0…`atmosphereDepth`** | **pressure, kPa, 101.325 → 0** |
+
+The gaps between consecutive curves are 8, 8, 8, 8, 16, 64 bytes (identical on all 6 bodies). The 8-byte gaps
+carry `int32 0` and a `float32` equal to the preceding curve's domain end (`70000.0` after curve 1, `90.0` after
+curves 2 and 3, ±`float32` max after curve 5); the 16- and 64-byte gaps were not decoded. Curves 4, 5 and 7
+are empty on all six. Of the eight slots, the five bodies populate 1, 2, 3, 6 and 8; **`Sun` populates only 1
+and 8** (a temperature curve over 0–600,000 m and a pressure curve 16 → 0 kPa over the same span).
+
+**Curve 8 passes every check a pressure profile must (6 of 6 bodies):** times strictly increasing; values
+non-increasing; first time 0; last time exactly equal to curve 1's last time (= `atmosphereDepth`, §3.3); last
+value exactly 0; and `value[0]` equals the scalar sea-level pressure of §2 on **5 of 6** (`Kerbin` 101.325,
+`Laythe` 60.795, `Eve` 506.625, `Duna` 6.755, `Sun` 16 kPa, each to every stored digit). The sixth, `Jool`, starts
+at 5,066.25 — **exactly 10/3 of its scalar 1,519.875** — a discrepancy with no explanation here (§6 Q7).
+
+`Kerbin`'s curve 8 in full (altitude m → kPa; the full set for every body is in `curvescan-output.txt`):
+
+| h | 0 | 1,241.03 | 2,439.59 | 3,597.11 | 4,714.94 | 5,794.41 | 6,836.79 | 7,843.33 | 8,815.22 | 10,786.42 | 12,101.40 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| p | 101.325 | 84.0292 | 69.6814 | 57.7800 | 47.9086 | 39.7215 | 32.9317 | 27.3011 | 22.6321 | 15.3684 | 11.8731 |
+
+| h | 13,417.05 | 16,678.47 | 21,143.10 | 26,977.92 | 33,593.82 | 42,081.87 | 49,312.13 | 56,669.95 | 62,300.84 | 70,000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| p | 9.1728 | 4.84226 | 2.0501 | 0.690593 | 0.220173 | 0.0576847 | 0.0175379 | 0.00459182 | 0.00149707 | 0 |
+
+**Why `[P]` and not `[C]` for "this is the pressure profile".** Structure, endpoints and the scalar-equality are
+byte facts (`[C]`). That the curve is *used* as pressure-against-altitude by the original at run time is a
+behavioural claim the bytes cannot settle, and a curve that merely *looks* like pressure (a density-shaped table
+scaled to it, say) is not excluded by anything above. `observations/QUEUE.md` Q-16-pressure-model is reframed to
+exactly this confirmation (two or three pressure readings).
+
+**Run-time check in the reconstruction (`observations/OBS-2026-10-10-pressure-curve-reconstruction.md`, reconstruction-sourced, `[P]` ceiling).** The reconstruction's own pressure function, sampled at 203–219 altitudes per body, returns this curve on **5 of 5 bodies**: worst relative error 0.0013 % (`Kerbin`), 0.0011 % (`Eve`), 0.0324 % (`Laythe`), 0.46 % (`Duna`) and 0.62 % (`Jool`), the last two confined to the final 1,000 m below the top at ≤ 2.1e-8 kPa absolute (single-precision rounding, `[H]`). So the curve is not merely present but is what the function uses, `[P]`; the shipped-game check (`analysis-tools/pressureprobe/`) would lift the cap.
+
+**It is not a hydrostatic integral of the temperature curve with the body's own gravity** `[C]` as a negative
+result over 5 bodies (`atmopressurefit.py`, output in `atmopressurefit-output.txt`). Worst relative error against
+the stored keys, over the keys below the last:
+
+| Body | (a) isothermal exp., best single H | (b) integral of curve 1, surface gravity (`15` §5) | (c) same, gravity fitted | 
+|---|---|---|---|
+| `Kerbin` | 20.2 % | 726.8 % | 10.3 % (needs g = 12.23 m/s², surface is 9.81) |
+| `Laythe` | 5.6 % | **3.3 %** | 7.6 % |
+| `Eve` | 77.4 % | 100 % | 83 % |
+| `Duna` | 31.1 % | 2,198 % | 42.5 % |
+| `Jool` | 296 % | 403,809 % | 2,573 % |
+
+Only `Laythe` is explained by a physical model (b), and only to ~3 %. For `Kerbin`, the gravity each key's own
+tangent implies (`gEff = −out/p · R·T(h)/M`) is 11.96–12.26 m/s², a constant ≈ 1.25 × the surface value, which is
+what a standard-atmosphere profile with **altitudes compressed by a single factor** produces: an Earth reference
+atmosphere with altitudes × 0.808 fits `Kerbin`'s curve to 3.3 % worst / 1.55 % rms, and 0.808 is the same
+compression the temperature curve's breakpoints show (0.80–0.81, §3.2's correction). So `Kerbin`'s pressure curve
+is a compressed copy of an Earth profile, not derived from `Kerbin`'s gravity — `[P]`, a fit, not a proof.
+`Eve`, `Duna`, `Jool` fit nothing physical; their keyframe altitudes are round numbers (`Eve` 15,000 / 25,000 /
+40,000 / 50,000 / 60,000 / 70,000 / 80,000 / 90,000; `Duna` 12,000 / 20,000 / 35,000 / 50,000) — hand-authored
+tables, `[P]`.
+
+**Consequence for an implementation:** the pressure profile must be read from curve 8, not computed. Neither the
+isothermal model nor the barometric formula (the two candidates Q-16-pressure-model offered) reproduces it for
+4 of 5 bodies. Density follows from the ideal-gas law with the stored temperature, `ρ = P·M / (R·T(h))` — `[H]`
+as a statement about the original; it is this project's own choice and is internally consistent.
+
+**Negative result — what was not found.** Curves 3 and 6's meaning, and the bytes in the 16- and 64-byte gaps and
+after curve 8 (`Kerbin`: 5,560 bytes), are undecoded. 11 of 17 bodies (the vacuum ones) show only 6 curves under
+this oracle, all empty: their trailing slots use different keyframe constants (weights not `1/3`), so the oracle
+rejects them; the position of their curve 8 was not established.
 
 ---
 
@@ -393,15 +495,16 @@ declined to choose between (fixed-altitude and sea-level-pressure, both refuted;
 3. **The fields immediately preceding sea-level pressure.** `Laythe` reads a `double` of `282` at `P−8` and
    `Eve` a `float32` of `3.8984375` at `P−8`; the region between the third `#autoLOC_*` key (`15` §3) and `P`
    has not been walked. It is bounded and reachable with the same method used here, just not yet done.
-4. **Whether a pressure-against-altitude curve is stored at all** — **narrowed by elimination, not answered.**
-   Sea-level pressure is a scalar and the temperature profile is a curve; the second `AnimationCurve` (§5) is
-   now fully read across all five bodies and its time axis (fixed 0–90, independent of `atmosphereDepth`) and
-   value axis (no clean relationship to sea-level pressure, §5.3) both behave in ways a pressure-vs-altitude
-   curve would not — so **this specific curve is probably not the answer to Q4**, which redirects rather than
-   closes the question. A stored pressure curve, if one exists, must lie elsewhere in the object (the region
-   `P` onward is now fully accounted for by §2–§5's fields; nothing past curve 2 has been examined, §5.4) or
-   may genuinely not be stored, computed instead from pressure, molar mass, adiabatic index and temperature —
-   all four of which are now in hand, which remains a reason it might not need storing.
+4. **Whether a pressure-against-altitude curve is stored at all** — **answered in draft 3: yes, `[C]` that it is
+   stored, `[P]` that it is the pressure profile (§5.5).** Draft 2's reasoning — "this specific curve [2] is
+   probably not the answer, so a stored pressure curve must lie elsewhere or not exist, since all four inputs to
+   computing it are in hand" — was right about curve 2 and wrong in its conclusion, for a reason worth keeping:
+   it treated "the region `P` onward is now fully accounted for" as established when only the first two curves
+   had been read, and it argued that pressure *might not need storing* from physics (the barometric formula)
+   without testing that the formula reproduces anything. Both were skipped checks, not evidence: §5.5's
+   structural oracle found the curve in minutes, and its fit table shows the barometric formula does **not**
+   reproduce the stored profile for 4 of 5 bodies. What remains open is only behavioural: that the original
+   *uses* curve 8 at run time (`observations/QUEUE.md` Q-16-pressure-model).
 5. **Whether `atmosphereDepth` is genuinely a separate field** (§3.3) or the tail of a structure whose other
    members happen to be zero. Checked on one body only.
 6. **`Sun`/`Kerbol` carries a genuinely populated temperature curve** (§2.1), unlike the other 11 bodies
@@ -413,6 +516,16 @@ declined to choose between (fixed-altitude and sea-level-pressure, both refuted;
    since that is the one property `Sun` lacks that the five do have). Settling it needs the same kind of
    corpus read this document already does — reading `Sun`'s full object past the end of curve 2 (`P+72+28N+4+28·N2`, unexamined here and on every body, §5.4) —
    not behavioural observation, so it is a natural next `format-docs` task rather than an open design question.
+   **Draft 3 did that read (§5.5): `Sun` populates curves 1 and 8 and nothing between** — a temperature curve and
+   a pressure curve (16 → 0 kPa over 0–600,000 m, scalar sea-level pressure 16 kPa), with curve 2's slot
+   an empty default. So `Sun` is not "temperature but no pressure": by curves 1 and 8 it has an atmosphere in the
+   data, and the five-body frame holds only for curves 2, 3 and 6. Whether the original treats `Sun` as having a
+   pressure profile is a behavioural question; `[H]`.
+7. **`Jool`'s pressure curve starts at 5,066.25 kPa, 10/3 × its scalar sea-level pressure (1,519.875 kPa)** (§5.5).
+   The other four bodies with a curve 8 and a scalar agree exactly. Candidates: the scalar and the curve describe
+   different reference levels (the scalar at the cloud-top "surface", the curve at a deeper datum) `[H]`; or one
+   of them is stale. `Jool` has no surface to stand on, so it affects no flight, but an implementation must pick
+   one — the curve is the choice consistent with the other bodies' use. Undecidable from the bytes.
 
 ---
 
@@ -441,6 +554,11 @@ declined to choose between (fixed-altitude and sea-level-pressure, both refuted;
 | Curve 2 `N2` equal to curve 1's own `N` | 1 of 5 (`Kerbin` only, 9 = 9; the other four are uniformly `N2=4` against `N` of 6/6/7/8) |
 | `CelestialBody` instances (of 17) where curve 1 (temperature) is populated (`N`>0) rather than Unity's empty-curve default | **6 of 17** (`Kerbin`, `Eve`, `Duna`, `Laythe`, `Jool`, and **`Sun`** — §2.1) |
 | `CelestialBody` instances where curve 2 is populated (`N2`>1) | **5 of 17** — the same five bodies as every other atmosphere table in this document; `Sun` is not among them |
+| `CelestialBody` instances (of 17) with exactly 8 curves under the §5.5 oracle | **6 of 17** (`Kerbin`, `Laythe`, `Eve`, `Duna`, `Jool`, `Sun`); the other 11 show 6 empty curves (oracle rejects their trailing slots) |
+| Bodies whose curve 8 passes the pressure-profile checks (strictly increasing time; non-increasing value; 0…`atmosphereDepth`; last value 0) | **6 of 6** |
+| Bodies whose curve 8 `value[0]` equals the scalar sea-level pressure | **5 of 6** (`Jool`: 10/3 ×, §6 Q7) |
+| Bodies whose curve 8 is explained by the barometric formula with surface gravity (≤ 5 %) | **1 of 5** (`Laythe`, 3.3 %); `Sun` excluded (no surface) |
+| Keyframes in curve 8, `Kerbin`/`Laythe`/`Eve`/`Duna`/`Jool`/`Sun` | 21 / 8 / 9 / 5 / 7 / 9 |
 
 ---
 
@@ -485,3 +603,18 @@ question there was "what's actually in this range," the same use `objfloats` was
 ```
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> objfloats sharedassets9.assets 20678 396 780
 ```
+
+`curvescan` (new for §5.5) scans each body's whole custom data for `AnimationCurve`s with the (2,2,4)-trailer and
+`1/3`-weights oracle, independently of the field walk above, lists every curve found (offset, `N`, domain,
+value range, inter-curve gap), tests the eighth as a pressure profile, and prints the implied effective gravity
+of each pressure key. `atmopressurefit.py` then tests curve 8 against the isothermal and barometric models from
+that output alone (no game file read). Reproduces §5.5's tables:
+
+```
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> curvescan > analysis-tools/curvescan-output.txt
+python analysis-tools/atmopressurefit.py analysis-tools/curvescan-output.txt
+```
+
+Committed outputs: `analysis-tools/curvescan-output.txt`, `analysis-tools/atmopressurefit-output.txt`. The scan's
+oracle was validated on the whole corpus: 17 of 17 bodies scanned, 8 curves found on exactly the 6 bodies with a
+populated curve 1, every curve-8 check passing 6 of 6.

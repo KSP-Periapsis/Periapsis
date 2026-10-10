@@ -3,6 +3,9 @@
 **Status: PLAN.** Supersedes the SKETCH content this file previously held. Companion task doc:
 `docs/plans/019-atmosphere-and-drag-task.md`.
 
+> **Update 2026-10-10 (plan 146).** The scale-height placeholder and `Q-16-pressure-model` below are superseded: the install
+> stores a pressure curve (`docs/16` §5.5) and `StockAtmosphere` now samples it. The text is kept as history.
+
 ## Goal
 
 A vessel's ascent profile and reentry heating should be computed from the numbers the stock game

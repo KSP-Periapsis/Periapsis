@@ -187,7 +187,13 @@ public class AtmosphereAndDragTests
             kerbinData.AdiabaticIndex,
             kerbinData.TemperatureCurveKeyframes(),
             kerbinData.AtmosphereDepthMetres,
-            bodyRadius);
+            bodyRadius,
+            kerbinData.PressureCurveKeyframes());
+
+        // docs/16 §5.5: the stored pressure curve survives decode -> generate -> parse, and is what is sampled.
+        Assert.NotNull(kerbinData.PressureCurve);
+        Assert.True(stock.HasStoredPressureCurve);
+        Assert.Equal(21, stock.PressureKeyframes!.Count);
 
         Assert.Equal(expected.SeaLevelPressure, stock.SeaLevelPressure, 6);
         Assert.Equal(expected.MeanMolarMass, stock.MeanMolarMass, 9);

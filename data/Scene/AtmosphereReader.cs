@@ -38,6 +38,11 @@ namespace Periapsis.Data.Scene;
 /// fixed 0–90 domain, <c>[H]</c>, undecided. It is kept raw here purely so the block's extent is known.
 /// </para>
 /// <para>
+/// <b>Draft 3 (docs/16 §5.5):</b> the block holds eight curves, not two; the eighth is a stored pressure profile,
+/// read by walking the fixed gaps after curve 2 and validated (every curve's <c>(2,2,4)</c> trailer; the
+/// pressure curve's domain). Curves 3–7 are walked over, not interpreted.
+/// </para>
+/// <para>
 /// Derived from the bytes of the shipped asset files only. No loader, decompiled or otherwise, was
 /// consulted.
 /// </para>
@@ -144,6 +149,10 @@ public static class AtmosphereReader
         if (second == null)
             return new AtmosphereSurveyEntry(body.Name, temperature.Count, -1, null);
 
+        // The stored pressure curve, the eighth of eight (docs/16 §5.5). `cursor` is at the end of curve 2's
+        // keyframes. A body whose chain does not validate keeps its other data and simply has no pressure curve.
+        var pressure = TryReadPressureCurve(data, cursor, objEnd, atmosphereDepth);
+
         // Presence test (docs/16 draft 2): both curves must be populated. N2 == 1 is Unity's empty-curve
         // default (a single (0,0) keyframe) — that is what excludes `Sun`, whose temperature curve is real.
         if (temperature.Count == 0 || second.Count <= 1)
@@ -171,10 +180,60 @@ public static class AtmosphereReader
             atmosphereDepth,
             second,
             body.CustomDataStart,
-            pressureOffset);
+            pressureOffset,
+            pressure);
 
         return new AtmosphereSurveyEntry(body.Name, temperature.Count, second.Count, block);
     }
+
+    /// <summary>Bytes between the end of curve <c>k</c>'s trailer and curve <c>k+1</c>'s count, k = 2…7 (docs/16 §5.5).</summary>
+    private static readonly int[] CurveGaps = { 8, 8, 8, 8, 16, 64 };
+
+    /// <summary>Size of a curve's <c>(m_PreInfinity, m_PostInfinity, m_RotationOrder)</c> trailer.</summary>
+    private const int CurveTrailerSize = 12;
+
+    /// <summary>
+    /// Walks curves 3…8 from the end of curve 2's keyframes (docs/16 §5.5) and returns the eighth — the stored
+    /// pressure-against-altitude profile, kilopascals against metres — or <c>null</c> when the chain does not
+    /// validate. Every curve in the chain must end in Unity's <c>(2, 2, 4)</c> trailer; the pressure curve must
+    /// also start at altitude 0, have strictly increasing times ending at <paramref name="atmosphereDepth"/>,
+    /// and finite non-negative values. Validation failure is not an error: the body just has no pressure curve.
+    /// </summary>
+    private static IReadOnlyList<UnityKeyframe>? TryReadPressureCurve(
+        byte[] data, long cursor, long objEnd, float atmosphereDepth)
+    {
+        IReadOnlyList<UnityKeyframe>? curve = null;
+        foreach (int gap in CurveGaps)
+        {
+            if (!HasCurveTrailer(data, cursor, objEnd))
+                return null;
+            cursor += CurveTrailerSize + gap;
+            curve = TryReadCurve(data, ref cursor, objEnd);
+            if (curve == null)
+                return null;
+        }
+
+        if (!HasCurveTrailer(data, cursor, objEnd) || curve == null || curve.Count < 2)
+            return null;
+        if (curve[0].Time != 0f || Math.Abs(curve[^1].Time - atmosphereDepth) > 0.01f)
+            return null;
+        for (int i = 0; i < curve.Count; i++)
+        {
+            if (!float.IsFinite(curve[i].Value) || curve[i].Value < 0f ||
+                !float.IsFinite(curve[i].InTangent) || !float.IsFinite(curve[i].OutTangent))
+                return null;
+            if (i > 0 && !(curve[i].Time > curve[i - 1].Time))
+                return null;
+        }
+
+        return curve;
+    }
+
+    private static bool HasCurveTrailer(byte[] data, long at, long objEnd) =>
+        at + CurveTrailerSize <= objEnd &&
+        BitConverter.ToInt32(data, (int)at) == 2 &&
+        BitConverter.ToInt32(data, (int)(at + 4)) == 2 &&
+        BitConverter.ToInt32(data, (int)(at + 8)) == 4;
 
     /// <summary>
     /// Reads <c>int32 count</c> followed by <c>count</c> 28-byte <c>Keyframe</c> records, advancing
@@ -315,6 +374,15 @@ public sealed class AtmosphereData
     /// </summary>
     public IReadOnlyList<UnityKeyframe> SecondCurve { get; }
 
+    /// <summary>
+    /// The stored pressure-against-altitude curve (docs/16 §5.5): kilopascals against metres, from altitude 0 to
+    /// <see cref="AtmosphereDepthMetres"/>, last value 0. <c>null</c> if the curve chain did not validate.
+    /// <c>[P]</c> that it is the pressure profile the original uses (docs/16 §5.5; observation
+    /// Q-16-pressure-model). Its first value equals <see cref="SeaLevelPressureKPa"/> on four of the five bodies;
+    /// <c>Jool</c>'s is 10/3 of it (docs/16 §6 Q7).
+    /// </summary>
+    public IReadOnlyList<UnityKeyframe>? PressureCurve { get; }
+
     /// <summary>The body's <c>customDataStart</c> — the anchor docs/16's offsets are relative to.</summary>
     public long CustomDataStart { get; }
 
@@ -338,7 +406,8 @@ public sealed class AtmosphereData
         float atmosphereDepthMetres,
         IReadOnlyList<UnityKeyframe> secondCurve,
         long customDataStart,
-        int seaLevelPressureOffset)
+        int seaLevelPressureOffset,
+        IReadOnlyList<UnityKeyframe>? pressureCurve = null)
     {
         Name = name;
         SeaLevelPressureKPa = seaLevelPressureKPa;
@@ -354,6 +423,7 @@ public sealed class AtmosphereData
         SecondCurve = secondCurve;
         CustomDataStart = customDataStart;
         SeaLevelPressureOffset = seaLevelPressureOffset;
+        PressureCurve = pressureCurve;
     }
 
     /// <summary>
@@ -367,6 +437,23 @@ public sealed class AtmosphereData
         for (int i = 0; i < result.Length; i++)
         {
             var k = TemperatureCurve[i];
+            result[i] = Periapsis.Sim.Curves.Keyframe.Explicit(k.Time, k.Value, k.InTangent, k.OutTangent);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The stored pressure curve as shared <see cref="Periapsis.Sim.Curves.Keyframe"/>s (kilopascals against
+    /// metres), or <c>null</c> when the body has none. Explicit tangents, as for the temperature curve.
+    /// </summary>
+    public IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? PressureCurveKeyframes()
+    {
+        if (PressureCurve == null)
+            return null;
+        var result = new Periapsis.Sim.Curves.Keyframe[PressureCurve.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var k = PressureCurve[i];
             result[i] = Periapsis.Sim.Curves.Keyframe.Explicit(k.Time, k.Value, k.InTangent, k.OutTangent);
         }
         return result;

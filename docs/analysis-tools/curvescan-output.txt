@@ -1,0 +1,298 @@
+scriptId=336B6C216939DF4710FA42DF36EECF85: 17 CelestialBody instance(s) corpus-wide
+
+== Bop == file=sharedassets9.assets pathId=20444 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Dres == file=sharedassets9.assets pathId=20659 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Duna == file=sharedassets9.assets pathId=20664 P=+396 sealevelPressure=6.75500011 kPa meanMolarMass=0.043 customLen=4156
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+444   N=6   ends@+628   t[0..50000] v[233..160] gapToNext=8B
+    #2 @+636   N=4   ends@+764   t[0..90] v[20..-50] gapToNext=8B
+    #3 @+772   N=4   ends@+900   t[0..90] v[18..5] gapToNext=8B
+    #4 @+908   N=1   ends@+952   t[0..0] v[0..0] gapToNext=8B
+    #5 @+960   N=1   ends@+1004  t[0..0] v[0..0] gapToNext=8B
+    #6 @+1012  N=6   ends@+1196  t[0..50000] v[1..1] gapToNext=16B
+    #7 @+1212  N=1   ends@+1256  t[0..0] v[0..0] gapToNext=64B
+    #8 @+1320  N=5   ends@+1476  t[0..50000] v[6.755..0] tailAfter=2680B
+  pressure curve (#8): N=5 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(50000)=True; last value==0: True; value[0]/sealevelPressure=1
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=4.6687 max=6.8078 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=6.75500011     in=0            out=-0.0007      gEff=4.6687
+    P[ 2] h=12000        p=1.27600002     in=-0.000223    out=-0.000223    gEff=6.8078
+    P[ 3] h=20000        p=0.240999997    in=-4.22E-05    out=-4.22E-05    gEff=5.6874
+    P[ 4] h=35000        p=0.0149999997   in=-2.78707E-06 out=-2.78707E-06 gEff=5.3891
+    P[ 5] h=50000        p=0              in=0            out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=233          in=0            out=-0.000426113
+    T[ 2] h=1000         t=232.800003   in=-0.000573325 out=-0.000573325
+    T[ 3] h=25000        t=153.699997   in=-0.00187708  out=-0.00187708 
+    T[ 4] h=30000        t=150          in=0            out=0           
+    T[ 5] h=45000        t=150          in=0            out=0           
+    T[ 6] h=50000        t=160          in=0.00374691   out=0           
+
+== Eloo == file=sharedassets9.assets pathId=20651 P=+400 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1252
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+472   N=1   ends@+516   t[0..0] v[0..0] gapToNext=8B
+    #2 @+524   N=1   ends@+568   t[0..0] v[0..0] gapToNext=8B
+    #3 @+576   N=1   ends@+620   t[0..0] v[0..0] gapToNext=8B
+    #4 @+628   N=1   ends@+672   t[0..0] v[0..0] gapToNext=8B
+    #5 @+680   N=1   ends@+724   t[0..0] v[0..0] gapToNext=16B
+    #6 @+740   N=1   ends@+784   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Eve == file=sharedassets9.assets pathId=20672 P=+396 sealevelPressure=506.625 kPa meanMolarMass=0.043 customLen=4240
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+444   N=6   ends@+628   t[0..90000] v[420..250] gapToNext=8B
+    #2 @+636   N=4   ends@+764   t[0..90] v[0..-60] gapToNext=8B
+    #3 @+772   N=4   ends@+900   t[0..90] v[9..8] gapToNext=8B
+    #4 @+908   N=1   ends@+952   t[0..0] v[0..0] gapToNext=8B
+    #5 @+960   N=1   ends@+1004  t[0..0] v[0..0] gapToNext=8B
+    #6 @+1012  N=5   ends@+1168  t[0..90000] v[1..2] gapToNext=16B
+    #7 @+1184  N=1   ends@+1228  t[0..0] v[0..0] gapToNext=64B
+    #8 @+1292  N=9   ends@+1560  t[0..90000] v[506.625..0] tailAfter=2680B
+  pressure curve (#8): N=9 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(90000)=True; last value==0: True; value[0]/sealevelPressure=1
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=5.1559 max=7.6109 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=506.625        in=0            out=-0.0442385   gEff=7.0914
+    P[ 2] h=15000        p=95.6891022     in=-0.0130493   out=-0.0130493   gEff=7.3832
+    P[ 3] h=25000        p=18.0733395     in=-0.00301222  out=-0.00301222  gEff=7.6109
+    P[ 4] h=40000        p=3.5            in=-0.000568935 out=-0.000568935 gEff=5.9789
+    P[ 5] h=50000        p=0.121777199    in=-2.02962E-05 out=-2.02962E-05 gEff=5.8008
+    P[ 6] h=60000        p=0.0230007395   in=-3.8335E-06  out=-3.8335E-06  gEff=6.1231
+    P[ 7] h=70000        p=0.00434427802  in=-7.24E-07    out=-7.24E-07    gEff=5.1559
+    P[ 8] h=80000        p=0.000820528308 in=-1.368E-07   out=-1.368E-07   gEff=6.1336
+    P[ 9] h=90000        p=0              in=-2.58E-08    out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=420          in=0            out=-0.0102934  
+    T[ 2] h=15000        t=280          in=-0.00470544  out=-0.00470544 
+    T[ 3] h=50000        t=180          in=0            out=0           
+    T[ 4] h=60000        t=190          in=0            out=0           
+    T[ 5] h=70000        t=160          in=0            out=0           
+    T[ 6] h=90000        t=250          in=0.00589459   out=0           
+
+== Gilly == file=sharedassets9.assets pathId=20647 P=+400 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1252
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+472   N=1   ends@+516   t[0..0] v[0..0] gapToNext=8B
+    #2 @+524   N=1   ends@+568   t[0..0] v[0..0] gapToNext=8B
+    #3 @+576   N=1   ends@+620   t[0..0] v[0..0] gapToNext=8B
+    #4 @+628   N=1   ends@+672   t[0..0] v[0..0] gapToNext=8B
+    #5 @+680   N=1   ends@+724   t[0..0] v[0..0] gapToNext=16B
+    #6 @+740   N=1   ends@+784   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Ike == file=sharedassets9.assets pathId=20626 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Jool == file=sharedassets9.assets pathId=20655 P=+396 sealevelPressure=1519.875 kPa meanMolarMass=0.0022 customLen=13352
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+444   N=7   ends@+656   t[0..200000] v[200..350] gapToNext=8B
+    #2 @+664   N=4   ends@+792   t[0..90] v[30..-40] gapToNext=8B
+    #3 @+800   N=4   ends@+928   t[0..90] v[9..5] gapToNext=8B
+    #4 @+936   N=1   ends@+980   t[0..0] v[0..0] gapToNext=8B
+    #5 @+988   N=1   ends@+1032  t[0..0] v[0..0] gapToNext=8B
+    #6 @+1040  N=4   ends@+1168  t[0..200000] v[0..1.5] gapToNext=16B
+    #7 @+1184  N=1   ends@+1228  t[0..0] v[0..0] gapToNext=64B
+    #8 @+1292  N=7   ends@+1504  t[0..200000] v[5066.25..0] tailAfter=11848B
+  pressure curve (#8): N=7 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(200000)=True; last value==0: True; value[0]/sealevelPressure=3.33333
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=14.3897 max=100.3184 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=5066.25        in=0            out=-0.672397    gEff=100.3184
+    P[ 2] h=10000        p=1519.875       in=-0.134659    out=-0.134659    gEff=62.9617
+    P[ 3] h=29000        p=628.043579     in=-0.0144925   out=-0.0144925   gEff=14.3897
+    P[ 4] h=123450       p=22.2600002     in=-0.00156216  out=-0.00156216  gEff=31.8269
+    P[ 5] h=150000       p=2              in=-0.000136146 out=-0.000136146 gEff=35.8413
+    P[ 6] h=170000       p=0.100000001    in=-1.00128E-05 out=-1.00128E-05 gEff=61.3205
+    P[ 7] h=200000       p=0              in=0            out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=200          in=0            out=-0.00118292 
+    T[ 2] h=29000        t=165          in=-0.00120728  out=-0.00120728 
+    T[ 3] h=123450       t=120          in=0            out=0           
+    T[ 4] h=168000       t=160          in=0.000996794  out=0.000996794 
+    T[ 5] h=187500       t=175          in=0            out=0           
+    T[ 6] h=194000       t=167          in=0            out=0           
+    T[ 7] h=200000       t=350          in=0.0871747    out=0           
+
+== Kerbin == file=sharedassets9.assets pathId=20668 P=+400 sealevelPressure=101.324997 kPa meanMolarMass=0.0289644 customLen=7824
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+448   N=9   ends@+716   t[0..70000] v[288.15..186.946] gapToNext=8B
+    #2 @+724   N=9   ends@+992   t[0..90] v[17..-50] gapToNext=8B
+    #3 @+1000  N=6   ends@+1184  t[0..90] v[9..5] gapToNext=8B
+    #4 @+1192  N=1   ends@+1236  t[0..0] v[0..0] gapToNext=8B
+    #5 @+1244  N=1   ends@+1288  t[0..0] v[0..0] gapToNext=8B
+    #6 @+1296  N=8   ends@+1536  t[0..70000] v[1..1.2] gapToNext=16B
+    #7 @+1552  N=1   ends@+1596  t[0..0] v[0..0] gapToNext=64B
+    #8 @+1660  N=21  ends@+2264  t[0..70000] v[101.325..0] tailAfter=5560B
+  pressure curve (#8): N=21 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(70000)=True; last value==0: True; value[0]/sealevelPressure=1
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=11.9641 max=12.2584 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=101.324997     in=0            out=-0.0150163   gEff=12.2584
+    P[ 2] h=1241.02502   p=84.0291595     in=-0.0128985   out=-0.0128983   gEff=12.2525
+    P[ 3] h=2439.59302   p=69.6813812     in=-0.0110788   out=-0.0110786   gEff=12.2467
+    P[ 4] h=3597.11011   p=57.7800102     in=-0.00951548  out=-0.00951534  gEff=12.2412
+    P[ 5] h=4714.94189   p=47.9086189     in=-0.00817254  out=-0.00817242  gEff=12.2358
+    P[ 6] h=5794.40918   p=39.7214813     in=-0.00701892  out=-0.00701881  gEff=12.2306
+    P[ 7] h=6836.79102   p=32.9316902     in=-0.00602797  out=-0.00602788  gEff=12.2256
+    P[ 8] h=7843.32812   p=27.3010902     in=-0.00517678  out=-0.0051767   gEff=12.2208
+    P[ 9] h=8815.21973   p=22.6320591     in=-0.00444566  out=-0.00444558  gEff=12.2161
+    P[10] h=10786.4199   p=15.3683996     in=-0.00301653  out=-0.00301646  gEff=12.2067
+    P[11] h=12101.4004   p=11.8731298     in=-0.00232927  out=-0.00232922  gEff=12.2004
+    P[12] h=13417.0498   p=9.17279816     in=-0.00179859  out=-0.00179855  gEff=12.1941
+    P[13] h=16678.4707   p=4.84226084     in=-0.000944854 out=-0.000944832 gEff=12.1786
+    P[14] h=21143.0996   p=2.05009699     in=-0.00038941  out=-0.0003894   gEff=12.1573
+    P[15] h=26977.9199   p=0.690592885    in=-0.000125256 out=-0.000125253 gEff=12.1296
+    P[16] h=33593.8203   p=0.220173404    in=-3.62688E-05 out=-3.62679E-05 gEff=12.0984
+    P[17] h=42081.8711   p=0.0576846898   in=-9.06316E-06 out=-9.06297E-06 gEff=12.0585
+    P[18] h=49312.1289   p=0.0175379403   in=-3.0294E-06  out=-3.02933E-06 gEff=12.0246
+    P[19] h=56669.9492   p=0.00459182402  in=-8.82717E-07 out=-8.827E-07   gEff=11.9903
+    P[20] h=62300.8398   p=0.00149707205  in=-3.07709E-07 out=-3.07703E-07 gEff=11.9641
+    P[21] h=70000        p=0              in=0            out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=288.149994   in=0            out=-0.008125   
+    T[ 2] h=8815.21973   t=216.649994   in=-0.00809697  out=0           
+    T[ 3] h=16050.3896   t=216.649994   in=0            out=0.00124216  
+    T[ 4] h=25729.2305   t=228.649994   in=0.00123747   out=0.00346493  
+    T[ 5] h=37879.4414   t=270.649994   in=0.00344855   out=0           
+    T[ 6] h=41129.2383   t=270.649994   in=0            out=-0.00344419 
+    T[ 7] h=57440.1289   t=214.649994   in=-0.00342242  out=-0.00244459 
+    T[ 8] h=68797.8828   t=186.945999   in=-0.00243385  out=0           
+    T[ 9] h=70000        t=186.945999   in=0            out=0           
+
+== Laythe == file=sharedassets9.assets pathId=20612 P=+400 sealevelPressure=60.795 kPa meanMolarMass=0.0289644 customLen=2036
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+448   N=8   ends@+688   t[0..50000] v[277..214] gapToNext=8B
+    #2 @+696   N=4   ends@+824   t[0..90] v[5..-30] gapToNext=8B
+    #3 @+832   N=4   ends@+960   t[0..90] v[6..2] gapToNext=8B
+    #4 @+968   N=1   ends@+1012  t[0..0] v[0..0] gapToNext=8B
+    #5 @+1020  N=1   ends@+1064  t[0..0] v[0..0] gapToNext=8B
+    #6 @+1072  N=7   ends@+1284  t[0..50000] v[1..1.2] gapToNext=16B
+    #7 @+1300  N=1   ends@+1344  t[0..0] v[0..0] gapToNext=64B
+    #8 @+1408  N=8   ends@+1648  t[0..50000] v[60.795..0] tailAfter=388B
+  pressure curve (#8): N=8 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(50000)=True; last value==0: True; value[0]/sealevelPressure=1
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=6.8226 max=9.6157 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=60.7949982     in=0            out=-0.00521638  gEff=6.8226
+    P[ 2] h=5250         p=33.4089813     in=-0.00425271  out=-0.00425271  gEff=7.5273
+    P[ 3] h=10000        p=17.7860508     in=-0.00240777  out=-0.00240777  gEff=8.0052
+    P[ 4] h=17000        p=7.10057688     in=-0.00109206  out=-0.00109206  gEff=9.6157
+    P[ 5] h=22000        p=3.81242108     in=-0.000467701 out=-0.000467701 gEff=8.2933
+    P[ 6] h=31000        p=1.312482       in=-0.000196177 out=-0.000196177 gEff=8.7100
+    P[ 7] h=38000        p=0.510405481    in=-7.85581E-05 out=-7.85581E-05 gEff=8.7922
+    P[ 8] h=50000        p=0              in=0            out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=277          in=0            out=-0.00928571 
+    T[ 2] h=5250         t=206          in=-0.00925368  out=0           
+    T[ 3] h=10000        t=206          in=0            out=0.00141962  
+    T[ 4] h=17000        t=217.800003   in=0.00141426   out=0.00395992  
+    T[ 5] h=22000        t=235.5        in=0.0039412    out=-0.000258154
+    T[ 6] h=31000        t=203          in=-0.00391134  out=-0.000762321
+    T[ 7] h=38000        t=199          in=0            out=0.00147843  
+    T[ 8] h=50000        t=214          in=0            out=0           
+
+== Minmus == file=sharedassets9.assets pathId=20639 P=+400 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1252
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+472   N=1   ends@+516   t[0..0] v[0..0] gapToNext=8B
+    #2 @+524   N=1   ends@+568   t[0..0] v[0..0] gapToNext=8B
+    #3 @+576   N=1   ends@+620   t[0..0] v[0..0] gapToNext=8B
+    #4 @+628   N=1   ends@+672   t[0..0] v[0..0] gapToNext=8B
+    #5 @+680   N=1   ends@+724   t[0..0] v[0..0] gapToNext=16B
+    #6 @+740   N=1   ends@+784   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Moho == file=sharedassets9.assets pathId=20676 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Mun == file=sharedassets9.assets pathId=20643 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Pol == file=sharedassets9.assets pathId=20258 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Sun == file=sharedassets9.assets pathId=20678 P=+396 sealevelPressure=16 kPa meanMolarMass=0.0022 customLen=17712
+  8 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+444   N=6   ends@+628   t[0..600000] v[5840..10000] gapToNext=8B
+    #2 @+636   N=1   ends@+680   t[0..0] v[0..0] gapToNext=8B
+    #3 @+688   N=1   ends@+732   t[0..0] v[0..0] gapToNext=8B
+    #4 @+740   N=1   ends@+784   t[0..0] v[0..0] gapToNext=8B
+    #5 @+792   N=1   ends@+836   t[0..0] v[0..0] gapToNext=8B
+    #6 @+844   N=1   ends@+888   t[0..0] v[0..0] gapToNext=16B
+    #7 @+904   N=1   ends@+948   t[0..0] v[0..0] gapToNext=64B
+    #8 @+1012  N=9   ends@+1280  t[0..600000] v[16..0] tailAfter=16432B
+  pressure curve (#8): N=9 times strictly increasing=True; values non-increasing=True; domain 0..atmosphereDepth(600000)=True; last value==0: True; value[0]/sealevelPressure=1
+  implied g_eff = -outTangent/P * R*T(h)/M per keyframe: min=-0.0000 max=29234.0415 m/s2 (compare with the body's surface gravity, doc 15)
+    P[ 1] h=0            p=16             in=0            out=0            gEff=-0.0000
+    P[ 2] h=5000         p=8.30000019     in=-0.001532    out=-0.001532    gEff=3364.4603
+    P[ 3] h=10000        p=0.680000007    in=-0.00117805  out=-0.00117805  gEff=29234.0415
+    P[ 4] h=10753.0898   p=0.300954014    in=-2.96097E-05 out=-2.96097E-05 gEff=1656.1771
+    P[ 5] h=14194.0098   p=0.261317909    in=-8.41565E-07 out=-8.41565E-07 gEff=53.6125
+    P[ 6] h=350000       p=0.100000001    in=-7.49481E-07 out=-7.49481E-07 gEff=166.3790
+    P[ 7] h=400000       p=0.0399999991   in=-7.05211E-07 out=-7.05211E-07 gEff=393.4427
+    P[ 8] h=590000       p=1.99999995E-05 in=-6.21053E-09 out=-6.21053E-09 gEff=11000.0657
+    P[ 9] h=600000       p=0              in=0            out=0           
+  temperature curve (#1), for the fit:
+    T[ 1] h=0            t=5840         in=0            out=-0.278026   
+    T[ 2] h=10000        t=4465         in=-0.0144788   out=-0.0144788  
+    T[ 3] h=50000        t=4000         in=-0.00717929  out=0.00385397  
+    T[ 4] h=250000       t=5800         in=0.000998979  out=0.000998979 
+    T[ 5] h=500000       t=6000         in=0.00135272   out=0.00135272  
+    T[ 6] h=600000       t=10000        in=0.0637132    out=0           
+
+== Tylo == file=sharedassets9.assets pathId=20548 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+== Vall == file=sharedassets9.assets pathId=20593 P=+396 sealevelPressure=101.325 kPa meanMolarMass=0.0289644 customLen=1248
+  6 AnimationCurve(s) found by the (2,2,4)+1/3-weights oracle over the whole custom data
+    #1 @+468   N=1   ends@+512   t[0..0] v[0..0] gapToNext=8B
+    #2 @+520   N=1   ends@+564   t[0..0] v[0..0] gapToNext=8B
+    #3 @+572   N=1   ends@+616   t[0..0] v[0..0] gapToNext=8B
+    #4 @+624   N=1   ends@+668   t[0..0] v[0..0] gapToNext=8B
+    #5 @+676   N=1   ends@+720   t[0..0] v[0..0] gapToNext=16B
+    #6 @+736   N=1   ends@+780   t[0..0] v[0..0] tailAfter=468B
+  NOTE: expected 8 curves, found 6
+
+totals: 17 CelestialBody instance(s) scanned, 17 with at least one curve, 6 of 17 with exactly 8 curves, 6 of 6 whose 8th curve passes the pressure-curve checks
