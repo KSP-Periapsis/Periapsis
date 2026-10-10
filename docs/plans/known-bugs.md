@@ -32,6 +32,15 @@ low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s i
 question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
 trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
+### Re-entry: an unshielded stack tumbles broadside and burns whole — [measured 2026-10-04, plan 070; restored 2026-10-10]
+
+Restored from the heat-shield backlog stub when plans 118/119 closed it; this aerodynamic half was not part of them.
+Pod + FL-T400 + LV-T30, engine first, at 3200 m/s and −10° (and at 2600 m/s and −5°): the stack holds engine-first for
+15–40 s, then turns broadside (89° off retrograde, stability assist on). The pod, whose limit is lowest (1200 K),
+overheats first, then the engine, then the tank: a total loss in both cases. Plan 070 expected the engine and tank to go
+and the pod to survive. Re-measure after plans 130 (heating blend) and 132 (stack occlusion), which both change this
+case.
+
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the
@@ -292,20 +301,6 @@ header still says "Status: DONE".
 | `sim/Craft/EditorAssemblyDraftCraftWriter.cs` | `missionFlag` and `vesselType` are stubs (`size` is real since 051). |
 | `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
-
-### Editor: cannot attach a chute to the pod top on a loaded craft — [reported 2026-09-26], needs repro
-
-The user could not add a parachute to the top of the pod in `orbit.craft` (a file written by the 051
-writer). Ruled out:
-- the file: `EditorAssemblyDraftCraftLoader` loads it with the real catalogue, and the pod's
-  `node_stack_top` is not occupied in the draft;
-- attach rules: the pod is `1,0,1,1,0`, the chute `1,0,0,1,0`, and both nodes are size 0.
-
-So the block is in `PlacementController`'s snap path (`EvaluateCandidate`: 0.5 m snap radius, the
-raycast target part, `IsNodeOccupied`, `AttachmentCompatibility`). A later session in the same
-Editor did attach a chute to a pod top. Needs the exact steps: fresh load versus in-session, and
-whether the ghost snaps at all. The per-click `[Periapsis.Move]` traces in `PlacementController`
-stay until this is diagnosed; the per-frame snap logs were removed.
 
 ### Plan acceptance boxes left unchecked — [reported; narrowed by plan 109]
 

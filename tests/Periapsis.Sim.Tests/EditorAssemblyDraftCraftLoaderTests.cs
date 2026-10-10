@@ -695,4 +695,92 @@ PART
         Assert.Equal(3, ok.Draft.Entries.Count);
         Assert.NotEmpty(ok.Warnings);
     }
+
+    // ---- Plan 134: part names with a _<digits> inside, and the missing parent-side attN ----
+
+    private static PartCatalogue Plan134Catalogue()
+    {
+        var lines = new System.Collections.Generic.List<string>();
+        void Part(string name, bool top)
+        {
+            lines.Add("PART");
+            lines.Add("{");
+            lines.Add("    name = " + name);
+            lines.Add("    mass = 0.5");
+            if (top)
+                lines.Add("    node_stack_top = 0,1,0, 0,1,0, 1");
+            lines.Add("    node_stack_bottom = 0,-1,0, 0,-1,0, 1");
+            lines.Add("}");
+        }
+        Part("mk1pod_v2", true);
+        Part("parachuteSingle", false);
+        Part("Decoupler_1", true);
+        Part("fuelTankSmall", true);
+        return PartCatalogue.FromText(string.Join(Environment.NewLine, lines));
+    }
+
+    private static string Plan134Pod(bool chute, bool parentSide) =>
+        PartBlock("758808386", "mk1pod_v2", 0,
+            chute
+                ? (parentSide ? new[] { "top,parachuteSingle_758808387", "bottom,Decoupler_1_758808388" } : Array.Empty<string>())
+                : (parentSide ? new[] { "bottom,Decoupler_1_758808388" } : Array.Empty<string>()),
+            chute
+                ? new[] { "parachuteSingle_758808387", "Decoupler_1_758808388" }
+                : new[] { "Decoupler_1_758808388" });
+
+    private static string Plan134Tail() =>
+        PartBlock("758808387", "parachuteSingle", 2, new[] { "bottom,mk1pod_v2_758808386" }, Array.Empty<string>())
+        + PartBlock("758808388", "Decoupler_1", -2,
+            new[] { "top,mk1pod_v2_758808386", "bottom,fuelTankSmall_758808389" }, new[] { "fuelTankSmall_758808389" })
+        + PartBlock("758808389", "fuelTankSmall", -4, new[] { "top,Decoupler_1_758808388" }, Array.Empty<string>());
+
+    private static EditorAssemblyDraft LoadPlan134(string text, out IReadOnlyList<string> warnings)
+    {
+        var result = EditorAssemblyDraftCraftLoader.Load(StockCraft(text), Plan134Catalogue());
+        var ok = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        warnings = ok.Warnings;
+        return ok.Draft;
+    }
+
+    [Fact]
+    public void Load_part_name_with_underscore_digit_keeps_the_parent_side_node()
+    {
+        var draft = LoadPlan134(Plan134Pod(chute: true, parentSide: true) + Plan134Tail(), out var warnings);
+
+        var pod = draft.Entries.Single(e => e.PartName == "mk1pod_v2");
+        var decoupler = draft.Entries.Single(e => e.PartName == "Decoupler_1");
+        Assert.Equal(pod.EntryId, decoupler.ParentEntryId);
+        Assert.Equal("node_stack_bottom", decoupler.ParentNodeKey);
+        Assert.Equal("node_stack_top", decoupler.ChildNodeKey);
+        Assert.True(draft.IsNodeOccupied(pod.EntryId, "node_stack_bottom"));
+        Assert.True(draft.IsNodeOccupied(pod.EntryId, "node_stack_top"));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void Load_without_chute_leaves_the_pod_top_free()
+    {
+        var tail = Plan134Tail();
+        // Drop the chute block (the first PART of the tail).
+        tail = tail.Substring(tail.IndexOf("PART", 4, StringComparison.Ordinal));
+        var draft = LoadPlan134(Plan134Pod(chute: false, parentSide: true) + tail, out _);
+
+        var pod = draft.Entries.Single(e => e.PartName == "mk1pod_v2");
+        Assert.True(draft.IsNodeOccupied(pod.EntryId, "node_stack_bottom"));
+        Assert.False(draft.IsNodeOccupied(pod.EntryId, "node_stack_top"));
+    }
+
+    [Fact]
+    public void Load_missing_parent_side_attN_picks_the_parent_node_by_geometry()
+    {
+        // Same craft, but the pod lists no attN: only the children name their own node. The child's
+        // value must never be reused as the pod's node (the decoupler's own "top" is not the pod's top).
+        var draft = LoadPlan134(Plan134Pod(chute: false, parentSide: false) + Plan134Tail().Substring(
+            Plan134Tail().IndexOf("PART", 4, StringComparison.Ordinal)), out _);
+
+        var pod = draft.Entries.Single(e => e.PartName == "mk1pod_v2");
+        var decoupler = draft.Entries.Single(e => e.PartName == "Decoupler_1");
+        Assert.Equal("node_stack_bottom", decoupler.ParentNodeKey);
+        Assert.False(draft.IsNodeOccupied(pod.EntryId, "node_stack_top"));
+    }
 }

@@ -508,6 +508,126 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 134: read-only report of what <see cref="EvaluateCandidate"/> would decide for every node of
+        /// the entry <paramref name="targetEntryId"/> with <paramref name="partName"/> in hand. Takes the
+        /// catalogue definition directly, so no ghost, no mouse and no state change. One line per node:
+        /// key, kind, occupied (and by which entry), mating node, compatibility verdict, world position.
+        /// The 0.5 m snap radius is a hover test and is not part of the report (see the last line).
+        /// </summary>
+        public string DiagnoseAttach(string partName, string targetEntryId)
+        {
+            var controller = _controller != null ? _controller : FindFirstObjectByType<VesselEditorController>();
+            var catalogueUI = _catalogueUI != null ? _catalogueUI : FindFirstObjectByType<PartCatalogueUI>();
+            if (controller == null || catalogueUI == null)
+                return "no editor controller or catalogue";
+            if (!catalogueUI.TryGetPartByName(partName, out var held) || held == null)
+                return "held part not in catalogue: " + partName;
+
+            var draft = controller.Draft;
+            var entries = draft.Entries;
+            var parentIndex = -1;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                if (string.Equals(entries[i].EntryId, targetEntryId, System.StringComparison.Ordinal))
+                {
+                    parentIndex = i;
+                    break;
+                }
+            }
+            if (parentIndex < 0)
+                return "no entry " + targetEntryId + " (entries=" + entries.Count + ")";
+
+            var parentEntry = entries[parentIndex];
+            if (!catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
+                return "target part not in catalogue: " + parentEntry.PartName;
+
+            var renderer = PreviewRenderer;
+            Transform instance = null;
+            if (renderer != null && parentIndex < renderer.Instances.Count && renderer.Instances[parentIndex] != null)
+                instance = renderer.Instances[parentIndex].transform;
+
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("DiagnoseAttach held=").Append(partName)
+              .Append(" target=").Append(targetEntryId).Append(' ').Append(parentEntry.PartName)
+              .Append(" entries=").Append(entries.Count)
+              .Append(" instance=").Append(instance != null ? "yes" : "NO")
+              .Append(" heldRules=").Append(RulesText(held.AttachRules))
+              .Append(" targetRules=").Append(RulesText(parentPart.AttachRules)).Append('\n');
+
+            var nodes = parentPart.GetAttachmentNodes();
+            if (nodes.Count == 0)
+                sb.Append("  (target part has no attach nodes)\n");
+            foreach (var node in nodes)
+            {
+                var surface = AttachmentNode.IsSurfaceKey(node.Key);
+                sb.Append("  ").Append(node.Key).Append(surface ? " surface" : " stack");
+
+                var occupiedBy = FindOccupant(entries, parentEntry.EntryId, node.Key);
+                sb.Append(" occupied=").Append(occupiedBy ?? (surface ? "n/a" : "no"));
+
+                if (surface)
+                {
+                    sb.Append(" skipped=surface-node\n");
+                    continue;
+                }
+
+                if (TryGetMatingNode(held, node, out var childNode))
+                    sb.Append(" mate=").Append(childNode.Key);
+                else
+                {
+                    sb.Append(" mate=NONE\n");
+                    continue;
+                }
+
+                var compat = AttachmentCompatibility.Evaluate(
+                    inHandNode: childNode,
+                    inHandAttachRules: held.AttachRules,
+                    placedNode: node,
+                    placedAttachRules: parentPart.AttachRules);
+                sb.Append(" legal=").Append(compat.IsLegal ? "yes" : "NO")
+                  .Append(" confidence=").Append(compat.Confidence);
+
+                var local = NodeLocalPosition(node);
+                sb.Append(" local=(").Append(local.x.ToString("F3", ci)).Append(',')
+                  .Append(local.y.ToString("F3", ci)).Append(',').Append(local.z.ToString("F3", ci)).Append(')');
+                if (instance != null)
+                {
+                    var w = instance.TransformPoint(local);
+                    sb.Append(" world=(").Append(w.x.ToString("F3", ci)).Append(',')
+                      .Append(w.y.ToString("F3", ci)).Append(',').Append(w.z.ToString("F3", ci)).Append(')');
+                }
+                sb.Append(" wouldSnap=").Append(occupiedBy == null && compat.IsLegal ? "yes" : "NO").Append('\n');
+            }
+            sb.Append("  note: hover also needs the held node within 0.5 m of the target node (not evaluated here)\n");
+            return sb.ToString();
+        }
+
+        private static string RulesText(bool[] rules)
+        {
+            if (rules == null) return "null";
+            var chars = new char[rules.Length];
+            for (var i = 0; i < rules.Length; i++)
+                chars[i] = rules[i] ? '1' : '0';
+            return new string(chars);
+        }
+
+        /// <summary>Describes which draft entry holds <paramref name="nodeKey"/> of <paramref name="entryId"/>, or null.</summary>
+        private static string FindOccupant(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId, string nodeKey)
+        {
+            if (AttachmentNode.IsSurfaceKey(nodeKey))
+                return null;
+            foreach (var e in entries)
+            {
+                if (e.EntryId == entryId && e.ChildNodeKey == nodeKey)
+                    return e.EntryId + "(own child node, parent=" + e.ParentEntryId + ")";
+                if (e.ParentEntryId == entryId && e.ParentNodeKey == nodeKey)
+                    return e.EntryId + " " + e.PartName;
+            }
+            return null;
+        }
+
+        /// <summary>
         /// Compute a free-floating ghost position when not snapped to a candidate node.
         /// Projects the mouse cursor onto a 2D editor plane through the craft cluster
         /// centre — restricting movement to 2D so snapping is easier (no depth axis to

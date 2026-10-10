@@ -7136,6 +7136,19 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 134: read-only report of why <paramref name="partName"/> would or would not snap onto each
+        /// attach node of entry <paramref name="entryId"/> (occupancy and occupant, mating node,
+        /// compatibility, world position). Changes nothing. Call it before and after
+        /// <see cref="EditorSaveCraft"/> + <see cref="EditorLoadCraft"/> and compare.
+        /// </summary>
+        public static string EditorDiagnoseAttach(string partName, string entryId)
+        {
+            var placement = Object.FindObjectOfType<PlacementController>();
+            if (placement == null) return "no PlacementController";
+            return placement.DiagnoseAttach(partName, entryId);
+        }
+
+        /// <summary>
         /// Plan 075: perform the still-right-click on entry <paramref name="entryId"/>'s preview part,
         /// through the placement controller's own raycast, at that part's render-bounds centre on
         /// screen. Returns which entry the click resolved to (the window opens for that one).

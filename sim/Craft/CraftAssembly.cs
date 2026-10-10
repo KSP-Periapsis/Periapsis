@@ -181,7 +181,7 @@ public sealed class CraftAssembly
                 ParentInstanceId: parentByChild.TryGetValue(cp.PartValue, out var linkedParent)
                     ? linkedParent
                     : parentByChild.Count > 0 ? null : ReadParentInstanceId(cp),
-                AttachLinks: ReadAttachLinks(cp),
+                AttachLinks: ReadAttachLinks(cp, idSet),
                 FuelLineTargetInstanceId: cp.FuelLineTarget is { } tgt
                     && IsFuelLine(def, cp.GetPartName())
                     && instanceBySuffix.TryGetValue(tgt, out var tgtInstance)
@@ -374,7 +374,7 @@ public sealed class CraftAssembly
     /// <c>node,otherInstanceId</c>. Entries whose other id is empty or <c>Null</c> are skipped. Null
     /// when the part has none.
     /// </summary>
-    internal static IReadOnlyList<CraftAttachLink>? ReadAttachLinks(CraftPart craftPart)
+    internal static IReadOnlyList<CraftAttachLink>? ReadAttachLinks(CraftPart craftPart, ISet<string>? knownIds = null)
     {
         Guard.ThrowIfNull(craftPart);
         List<CraftAttachLink>? links = null;
@@ -388,7 +388,7 @@ public sealed class CraftAssembly
                 if (comma <= 0 || comma >= raw.Length - 1)
                     continue;
                 var node = raw.Substring(0, comma).Trim();
-                var other = OtherInstanceId(raw.Substring(comma + 1).Trim());
+                var other = OtherInstanceId(raw.Substring(comma + 1).Trim(), knownIds);
                 if (node.Length == 0 || other.Length == 0 || string.Equals(other, "Null", StringComparison.Ordinal)
                     || other.StartsWith("Null_", StringComparison.Ordinal))
                     continue;
@@ -414,6 +414,29 @@ public sealed class CraftAssembly
     {
         var match = OtherIdPattern.Match(text);
         return match.Success ? match.Groups[1].Value : text;
+    }
+
+    /// <summary>
+    /// As <see cref="OtherInstanceId(string)"/>, but when <paramref name="knownIds"/> (the document's own part
+    /// values) is given, the longest known id that the text equals or starts with (followed by <c>_</c> or
+    /// <c>|</c>) wins. Plan 134: the pattern alone cannot tell the part <c>Decoupler_1_758808388</c> (a name
+    /// with a <c>_1</c> in it, as the project's own writer emits for a catalogue name like <c>Decoupler_1</c>)
+    /// from <c>HeatShield1_4294567862_0|...</c> (an id plus a geometry tail), and read the first as
+    /// <c>Decoupler_1</c>, which names no part. Falls back to the pattern when no known id fits.
+    /// </summary>
+    public static string OtherInstanceId(string text, ISet<string>? knownIds)
+    {
+        if (knownIds is not null && knownIds.Count > 0)
+        {
+            if (knownIds.Contains(text))
+                return text;
+            for (var i = text.Length - 1; i > 0; i--)
+            {
+                if ((text[i] == '_' || text[i] == '|') && knownIds.Contains(text.Substring(0, i)))
+                    return text.Substring(0, i);
+            }
+        }
+        return OtherInstanceId(text);
     }
 
     private static readonly System.Text.RegularExpressions.Regex OtherIdPattern =
