@@ -84,7 +84,7 @@ public sealed class PartCatalogue
     {
         Guard.ThrowIfNull(file);
         var list = new List<PartDefinition>();
-        Collect(file.Nodes, list);
+        Collect(file.Nodes, list, null);
         return new PartCatalogue(list);
     }
 
@@ -134,7 +134,7 @@ public sealed class PartCatalogue
                 }
 
                 var before = parts.Count;
-                Collect(result.File.Nodes, parts);
+                Collect(result.File.Nodes, parts, Path.GetDirectoryName(Path.GetFullPath(path)));
                 if (isDeprecated)
                     for (var i = before; i < parts.Count; i++)
                         deprecated.Add(parts[i]);
@@ -165,13 +165,17 @@ public sealed class PartCatalogue
         return false;
     }
 
-    private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list)
+    private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, string? configDirectory)
     {
         foreach (var n in nodes)
         {
             if (PartDefinition.TryParse(n, out var def) && def is not null)
+            {
+                // Plan 148: remember which directory declared the part, for legacy `mesh =` resolution.
+                def.ConfigDirectory = configDirectory;
                 list.Add(def);
-            Collect(n.Nodes, list);
+            }
+            Collect(n.Nodes, list, configDirectory);
         }
     }
 }

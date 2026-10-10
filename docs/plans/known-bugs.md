@@ -74,13 +74,15 @@ contact.
 The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
 artefact in the impact readout, not real falls.
 
-### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145]
+### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148]
 
 - *Plan 145:* arms now run to the nozzle transforms. The `Super-Heavy Lander`'s ~0.12 rad/s roll on a 5 s lateral
   translate did not change, so it comes from the translation law's duty on that port layout [H], not the arm.
-- `RCSBlock`, `RCSBlock_v2` and `RCSblock_01_small` declare `mesh = x.mu`, which is relative to the part's config
-  directory. `PartDefinition` does not carry that directory, so they resolve no directions and keep the
-  omnidirectional fallback.
+- *Plan 148:* push axis is local -Y of each nozzle node (31/31 decidable nozzles on 6 parts push away from their
+  side). Two parts disagree with that test [H]: `mk1-3pod` (nozzle pairs; +Y wins 8/8 against each pair's centroid)
+  and `vernierEngine` (single nozzle along its own axis, test ill-posed). Also open: nozzle positions include the
+  model root's own local position (`linearRcs` root at z -0.279, vernier root at 1.274 × scale 2 → a 2.5 m arm);
+  whether the loader keeps that offset is unchecked. Table in plan 148 "Found on the way".
 - The force sign (along the nozzle model's forward axis) is self-consistent with the stock ring layouts but not
   checked against a reference.
 

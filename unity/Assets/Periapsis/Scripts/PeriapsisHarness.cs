@@ -4203,6 +4203,33 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 148: one line per RCS thruster of the primary vessel (index, CoM-relative position, thrust, and the
+        /// direction or OMNI), then "directional N of M".
+        /// </summary>
+        public static string DescribeRcsThrusters()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var list = host.Session.LastRcsThrusters;
+            if (list == null) return "no RCS thrusters yet (LastRcsThrusters is null before the first step)";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            var directional = 0;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var t = list[i];
+                var d = t.Direction;
+                var omni = d.X * d.X + d.Y * d.Y + d.Z * d.Z < 1e-12;
+                if (!omni) directional++;
+                sb.AppendLine(string.Format(ci, "  [{0}] pos ({1:F3}, {2:F3}, {3:F3})  thrust {4:F1} N  {5}", i,
+                    t.ComRelativePosition.X, t.ComRelativePosition.Y, t.ComRelativePosition.Z, t.ThrustNewtons,
+                    omni ? "OMNI" : string.Format(ci, "dir ({0:F3}, {1:F3}, {2:F3})", d.X, d.Y, d.Z)));
+            }
+            sb.AppendLine("directional " + directional + " of " + list.Count);
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 142: hold a full rotation command about <paramref name="axis"/> ("pitch", "yaw" or "roll") for
         /// <paramref name="seconds"/> of sim time on the current primary vessel, with RCS on and stability assist off,
         /// stepping the session synchronously at 0.02 s, then release. Reports the velocity change (total, the part gravity

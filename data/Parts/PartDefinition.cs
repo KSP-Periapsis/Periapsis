@@ -90,6 +90,13 @@ public sealed class PartDefinition
     /// </summary>
     public bool[] AttachRules { get; }
 
+    /// <summary>
+    /// Plan 148: directory of the <c>.cfg</c> file this PART node came from; null when parsed from text. Legacy
+    /// <c>mesh = x.mu</c> keys are relative to it (docs/03 model-resolution rule). Set by
+    /// <see cref="PartCatalogue.FromDirectory"/>.
+    /// </summary>
+    public string? ConfigDirectory { get; internal set; }
+
     /// <summary>Full PART config node (opaque retention).</summary>
     public ConfigNode SourceNode { get; }
 

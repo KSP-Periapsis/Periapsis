@@ -169,4 +169,109 @@ PART
         }
         System.Console.WriteLine($"linearRcs positions: {string.Join("; ", entry.Positions.Select(p => $"({p.X:F3},{p.Y:F3},{p.Z:F3})"))} modelScale {entry.ModelScale}");
     }
+
+    private const string LegacyMeshPart = @"
+PART
+{
+    name = legacyRcs
+    mesh = rcsBlock105.mu
+    mass = 0.05
+    MODULE
+    {
+        name = ModuleRCSFX
+        thrusterPower = 1
+        thrusterTransformName = RCSthruster
+    }
+}";
+
+    [Fact]
+    public void Legacy_mesh_key_without_a_config_directory_stays_unresolved()
+    {
+        // Plan 148: text-parsed parts have no directory to resolve `mesh` against.
+        var part = PartDefinition.Parse(LegacyMeshPart);
+        Assert.Null(part.ConfigDirectory);
+        var entry = Assert.Single(RcsData.BuildByPartName(new[] { part }).Values);
+        Assert.Null(entry.ModelPath);
+    }
+
+    [Fact]
+    public void Legacy_mesh_key_with_a_config_directory_becomes_an_absolute_model_path()
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rcsparts148-" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        PartDefinition part;
+        try
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "legacy.cfg"), LegacyMeshPart);
+            var (catalogue, _) = PartCatalogue.FromDirectory(dir);
+            part = Assert.Single(catalogue.Parts);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(dir, true);
+        }
+        Assert.Equal(System.IO.Path.GetFullPath(dir), part.ConfigDirectory);
+        var entry = Assert.Single(RcsData.BuildByPartName(new[] { part }).Values);
+        Assert.NotNull(entry.ModelPath);
+        Assert.True(System.IO.Path.IsPathRooted(entry.ModelPath!));
+        Assert.EndsWith("rcsBlock105.mu", entry.ModelPath);
+        Assert.Equal(System.IO.Path.Combine(dir, "rcsBlock105.mu"), entry.ModelPath);
+    }
+
+    [Fact]
+    public void Corpus_legacy_mesh_rcs_parts_resolve_directions_and_positions()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gameData = System.IO.Path.Combine(root, "GameData");
+        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+
+        var withDir = catalogue.Parts.Count(p => !string.IsNullOrEmpty(p.ConfigDirectory));
+        System.Console.WriteLine($"ConfigDirectory set on {withDir} of {catalogue.Parts.Count} parts");
+        Assert.Equal(catalogue.Parts.Count, withDir);
+
+        var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
+        var counts = new Dictionary<string, int>();
+        foreach (var name in new[] { "RCSBlock_v2", "RCSblock_01_small", "RCSBlock" })
+        {
+            var entry = rcs[name];
+            counts[name] = entry.ResolvedDirections.Count;
+            System.Console.WriteLine($"{name}: {entry.ResolvedDirections.Count} directions, model {entry.ModelPath}");
+            Assert.True(entry.ResolvedDirections.Count > 0, $"{name} resolved no directions");
+            Assert.NotNull(entry.Positions);
+            Assert.Equal(entry.ResolvedDirections.Count, entry.Positions!.Count);
+            System.Console.WriteLine($"{name} positions: {string.Join("; ", entry.Positions.Select(p => $"({p.X:F3},{p.Y:F3},{p.Z:F3})"))}");
+            foreach (var p in entry.Positions)
+            {
+                var mag = System.Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
+                Assert.True(mag < 0.5, $"{name} nozzle offset {mag:F3} m from the part origin");
+            }
+        }
+        Assert.Equal(counts["RCSBlock_v2"], counts["RCSblock_01_small"]);
+        // Plan 148: every nozzle transform counts (observed: 9 on the v2 models, 4 on the deprecated block), not the first.
+        Assert.Equal(9, counts["RCSBlock_v2"]);
+        Assert.Equal(4, counts["RCSBlock"]);
+        // Plan 148: a block nozzle pushes away from its own side of the block: cos < -0.7 with its offset from the
+        // nozzle centroid (nozzles within 1 cm of the centroid are skipped).
+        foreach (var name in new[] { "RCSBlock_v2", "RCSblock_01_small", "RCSBlock" })
+        {
+            var e = rcs[name];
+            var pos = e.Positions!;
+            double cx = pos.Average(p => p.X), cy = pos.Average(p => p.Y), cz = pos.Average(p => p.Z);
+            var checkedCount = 0;
+            for (var i = 0; i < pos.Count; i++)
+            {
+                double ox = pos[i].X - cx, oy = pos[i].Y - cy, oz = pos[i].Z - cz;
+                var om = System.Math.Sqrt(ox * ox + oy * oy + oz * oz);
+                if (om < 0.01) continue;
+                var d = e.ResolvedDirections[i];
+                var dm = System.Math.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
+                var cos = (d.X * ox + d.Y * oy + d.Z * oz) / (om * dm);
+                Assert.True(cos < -0.7, $"{name} nozzle {i}: cos {cos:F2} with its offset from the centroid");
+                checkedCount++;
+            }
+            System.Console.WriteLine($"{name}: {checkedCount} of {pos.Count} nozzles checked against the centroid rule");
+            Assert.True(checkedCount > 0);
+        }
+    }
 }

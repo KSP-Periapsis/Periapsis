@@ -112,6 +112,17 @@ public static class RcsData
                     }
                 }
 
+                // Plan 148: the legacy `mesh = x.mu` key is relative to the declaring config's directory. With a known
+                // directory it becomes an absolute path; without one it stays unresolved (omnidirectional fallback).
+                if (string.IsNullOrEmpty(modelPath)
+                    && FirstValue(def.SourceNode, "mesh") is { Length: > 0 } mesh
+                    && !string.IsNullOrEmpty(def.ConfigDirectory))
+                {
+                    if (!mesh.EndsWith(".mu", StringComparison.OrdinalIgnoreCase))
+                        mesh += ".mu";
+                    modelPath = Path.Combine(def.ConfigDirectory, mesh.Trim());
+                }
+
                 byName[def.JoinKey] = new RcsEntry(
                     def.JoinKey,
                     thrust,
@@ -215,7 +226,7 @@ public static class RcsData
         var modelPath = entry.ModelPath!;
         if (!modelPath.EndsWith(".mu", StringComparison.OrdinalIgnoreCase))
             modelPath += ".mu";
-        var fullPath = Path.Combine(installRoot, "GameData", modelPath);
+        var fullPath = FullModelPath(modelPath, installRoot);
 
         if (!File.Exists(fullPath))
             return null;
@@ -233,28 +244,21 @@ public static class RcsData
         if (extract.RootObject is null)
             return null;
 
-        // Find the named transform in the hierarchy.
-        var found = FindTransform(extract.RootObject, entry.ThrusterTransformName!);
-        if (found is null)
-            return null;
-
-        // Collect directions from the transform and its children.
-        // The accumulated rotation from root to the found transform is computed during the search.
-        var accumRot = AccumulateRotation(extract.RootObject, entry.ThrusterTransformName!);
-
+        // Plan 148: visit every transform carrying the thruster name (depth-first, hierarchy order, not searching inside
+        // a match), each with its own accumulated rotation. Stopping at the first one gave a multi-nozzle block a
+        // single direction.
         var directions = new List<Vec3d>();
-        CollectDirections(found, accumRot, directions);
-
-        if (directions.Count == 0)
-        {
-            // If the named transform itself has no children, use its own forward direction.
-            var localForward = new Vec3d(0, 0, 1);
-            var worldDir = RotateByQuaternion(accumRot, localForward);
-            directions.Add(ConvertAssemblyToBodyFrame(worldDir));
-        }
+        var matched = false;
+        CollectMatchedDirections(extract.RootObject, entry.ThrusterTransformName!, (0, 0, 0, 1), directions, ref matched);
+        if (!matched)
+            return null;
 
         return directions;
     }
+
+    /// <summary>Plan 148: a rooted model path (from a legacy <c>mesh</c> key) is used as-is; otherwise it is under GameData.</summary>
+    private static string FullModelPath(string modelPath, string installRoot) =>
+        Path.IsPathRooted(modelPath) ? modelPath : Path.Combine(installRoot, "GameData", modelPath);
 
     /// <summary>Nozzle positions parallel to the directions, or null when the count does not line up.</summary>
     private static IReadOnlyList<Vec3d>? TryResolvePositions(RcsEntry entry, string installRoot, int expectedCount)
@@ -264,7 +268,7 @@ public static class RcsData
             modelPath += ".mu";
         try
         {
-            var extract = MuMeshExtractor.ExtractFile(Path.Combine(installRoot, "GameData", modelPath));
+            var extract = MuMeshExtractor.ExtractFile(FullModelPath(modelPath, installRoot));
             if (extract.RootObject is null)
                 return null;
             var list = CollectPositions(extract.RootObject, entry.ThrusterTransformName!, entry.ModelScale);
@@ -276,91 +280,43 @@ public static class RcsData
         }
     }
 
-    /// <summary>
-    /// Find a named transform in the hierarchy. Returns the node or null.
-    /// </summary>
-    private static ObjectNode? FindTransform(ObjectNode root, string name)
+    /// <summary>Plan 148: directions for every transform named <paramref name="name"/>; per match, the leaf/children rule applies.</summary>
+    private static void CollectMatchedDirections(
+        ObjectNode node, string name, (double x, double y, double z, double w) parentRot, List<Vec3d> directions, ref bool matched)
     {
-        if (string.Equals(root.Name, name, StringComparison.Ordinal))
-            return root;
-        foreach (var child in root.Children)
-        {
-            var found = FindTransform(child, name);
-            if (found != null)
-                return found;
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Accumulate rotation (as quaternion xyzw doubles) from root to the named transform.
-    /// Returns the accumulated rotation as (x, y, z, w).
-    /// </summary>
-    private static (double x, double y, double z, double w) AccumulateRotation(
-        ObjectNode root, string targetName)
-    {
-        // BFS/DFS to find the path from root to target, accumulating rotations.
-        return AccumulateRotationRecursive(root, targetName, (0, 0, 0, 1));
-    }
-
-    private static (double x, double y, double z, double w) AccumulateRotationRecursive(
-        ObjectNode node, string targetName, (double x, double y, double z, double w) parentRot)
-    {
-        // Combine parent rotation with this node's local rotation.
-        var localRot = NodeToQuaternion(node);
-        var combined = MultiplyQuaternions(parentRot, localRot);
-
-        if (string.Equals(node.Name, targetName, StringComparison.Ordinal))
-            return combined;
-
-        foreach (var child in node.Children)
-        {
-            var result = AccumulateRotationRecursive(child, targetName, combined);
-            // If we found the target, the result will differ from identity-only propagation.
-            // We can't easily signal "not found" with a quaternion, so we use a different approach.
-            if (ContainsTarget(child, targetName))
-                return result;
-        }
-
-        // Target not in this subtree — return identity (caller will ignore this).
-        return (0, 0, 0, 1);
-    }
-
-    private static bool ContainsTarget(ObjectNode node, string name)
-    {
+        var rot = MultiplyQuaternions(parentRot, NodeToQuaternion(node));
         if (string.Equals(node.Name, name, StringComparison.Ordinal))
-            return true;
+        {
+            matched = true;
+            CollectDirections(node, rot, directions);
+            return;
+        }
         foreach (var child in node.Children)
-            if (ContainsTarget(child, name))
-                return true;
-        return false;
+            CollectMatchedDirections(child, name, rot, directions, ref matched);
     }
 
     /// <summary>
-    /// Collect push directions from a transform and its children recursively.
-    /// If the node has children, collect from children (not from the node itself).
-    /// If the node has no children, use its own forward direction.
+    /// Collect push directions from a transform and its children recursively. <paramref name="rotation"/> is the
+    /// accumulated rotation from the model root <b>including</b> <paramref name="node"/>'s own, the same chain
+    /// <see cref="WalkToTarget"/> uses for positions. A node with children defers to them; a leaf yields its push axis.
+    /// Plan 148: the push axis is the transform's local <b>-Y</b>, not +Z. Corpus probe over the nozzles of the multi-nozzle
+    /// RCS parts, offset from the nozzle centroid: local -Y is anti-parallel (cos &lt; -0.7) for 9 of 9 nozzles on
+    /// RCSBlock_v2 and RCSblock_01_small and 4 of 4 on RCSBlock; no other of the six axes exceeds 0 of those. The earlier
+    /// code also composed the matched node's rotation twice (once into the parent rotation passed in, once again here).
     /// </summary>
     private static void CollectDirections(
         ObjectNode node,
-        (double x, double y, double z, double w) parentRotation,
+        (double x, double y, double z, double w) rotation,
         List<Vec3d> directions)
     {
         if (node.Children.Count > 0)
         {
-            // Accumulate this node's rotation and recurse into children.
-            var localRot = NodeToQuaternion(node);
-            var combined = MultiplyQuaternions(parentRotation, localRot);
             foreach (var child in node.Children)
-                CollectDirections(child, combined, directions);
+                CollectDirections(child, MultiplyQuaternions(rotation, NodeToQuaternion(child)), directions);
         }
         else
         {
-            // Leaf node: extract its forward direction.
-            var localRot = NodeToQuaternion(node);
-            var worldRot = MultiplyQuaternions(parentRotation, localRot);
-            var localForward = new Vec3d(0, 0, 1);
-            var worldDir = RotateByQuaternion(worldRot, localForward);
+            var worldDir = RotateByQuaternion(rotation, new Vec3d(0, -1, 0));
             directions.Add(ConvertAssemblyToBodyFrame(worldDir));
         }
     }
@@ -394,10 +350,12 @@ public static class RcsData
             return true;
         }
 
+        // Plan 148: keep walking after a match so every same-named transform contributes, in hierarchy order.
+        var any = false;
         foreach (var child in node.Children)
             if (WalkToTarget(child, targetName, rot, pos, scale, modelScale, output))
-                return true;
-        return false;
+                any = true;
+        return any;
     }
 
     private static void CollectLeafPositions(

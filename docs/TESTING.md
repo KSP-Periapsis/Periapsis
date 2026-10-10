@@ -37,6 +37,7 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.PlaceBesideFacility(name, d)` | Park it `d` metres off a facility's centre |
 | `PeriapsisHarness.DropTest(h, v, lateral)` | Drop onto terrain `lateral` m off the pad, CoM `h` m up, `v` m/s down (plan 062) |
 | `PeriapsisHarness.DescribeImpact()` | Vessels, parts, dry mass, spheres along local up, and the last impact |
+| `PeriapsisHarness.DescribeRcsThrusters()` | Each RCS thruster: position, thrust, direction or `OMNI`, then "directional N of M" (plan 148) |
 | `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:
