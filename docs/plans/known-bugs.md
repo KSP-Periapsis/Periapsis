@@ -78,9 +78,13 @@ the same stack.
   unbalanced RCS in the reference game). With stability assist on, the same translate keeps the nose within 1.25 deg.
   Not a defect; a torque-balancing translation law would be a feature.
 - *Plan 148:* push axis is local -Y of each nozzle node (31/31 decidable nozzles on 6 parts push away from their
-  side). Two parts disagree with that test [H]: `mk1-3pod` (nozzle pairs; +Y wins 8/8 against each pair's centroid)
-  and `vernierEngine` (single nozzle along its own axis, test ill-posed). *Plan 151:* nozzle arms now drop the model root's own position like the drawn model; with that, `linearRcs` fits -Y
+  side). One part is still undecided [H]: `vernierEngine` (single nozzle along its own axis, test ill-posed). *Plan 151:* nozzle arms now drop the model root's own position like the drawn model; with that, `linearRcs` fits -Y
   too, the vernier's arm is 0.23 m (was 2.58) and its axis is still undecided. Table in plan 148 "Found on the way".
+  *Plan 157:* `mk1-3pod` is settled for -Y. Its 8 nozzles sit in corner pairs whose members are perpendicular (at
+  (+0.9, +0.75) and (+0.75, +0.9): pushes −Y and −X), so each corner pushes inward on both axes and exhausts outward;
+  the pair-centroid test was ill-posed for perpendicular pairs. Live, pod alone in orbit: translate up/right →
+  +0.276 m/s in the commanded direction in 3 s (0.058 rad/s coupled turn: the ring sits 0.18 m behind the CoM);
+  forward → 0.0007 m/s — every nozzle lies in the ring plane, so the model gives this pod no fore/aft RCS.
 - The force sign (along the nozzle model's forward axis) is self-consistent with the stock ring layouts but not
   checked against a reference.
 
