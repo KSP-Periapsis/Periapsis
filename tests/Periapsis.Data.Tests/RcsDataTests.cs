@@ -148,4 +148,25 @@ PART
 
         Assert.Equal("Some/Path/rcsModel", entry.ModelPath);
     }
+
+    [Fact]
+    public void Corpus_linearRcs_nozzle_position_is_resolved_and_near_the_part_origin()
+    {
+        // Plan 145: each nozzle carries its own position (metres, part body frame).
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gameData = System.IO.Path.Combine(root, "GameData");
+        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
+        var entry = rcs["linearRcs"];
+
+        Assert.NotNull(entry.Positions);
+        Assert.Equal(entry.ResolvedDirections.Count, entry.Positions!.Count);
+        foreach (var p in entry.Positions)
+        {
+            var mag = System.Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
+            Assert.True(mag < 0.5, $"nozzle offset {mag:F3} m from the part origin");
+        }
+        System.Console.WriteLine($"linearRcs positions: {string.Join("; ", entry.Positions.Select(p => $"({p.X:F3},{p.Y:F3},{p.Z:F3})"))} modelScale {entry.ModelScale}");
+    }
 }

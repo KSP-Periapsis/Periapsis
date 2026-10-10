@@ -118,7 +118,8 @@ public static class RcsData
                     resource ?? "MonoPropellant",
                     isp > 0 ? isp : DefaultVacuumIspSeconds,
                     ThrusterTransformName: thrusterTransformName,
-                    ModelPath: modelPath);
+                    ModelPath: modelPath,
+                    ModelScale: def.ModelScale);
             }
         }
 
@@ -190,7 +191,7 @@ public static class RcsData
             var directions = TryResolveDirections(entry, installRoot);
             if (directions is { Count: > 0 })
             {
-                result[kvp.Key] = entry with { Directions = directions };
+                result[kvp.Key] = entry with { Directions = directions, Positions = TryResolvePositions(entry, installRoot, directions.Count) };
             }
             else
             {
@@ -253,6 +254,26 @@ public static class RcsData
         }
 
         return directions;
+    }
+
+    /// <summary>Nozzle positions parallel to the directions, or null when the count does not line up.</summary>
+    private static IReadOnlyList<Vec3d>? TryResolvePositions(RcsEntry entry, string installRoot, int expectedCount)
+    {
+        var modelPath = entry.ModelPath!;
+        if (!modelPath.EndsWith(".mu", StringComparison.OrdinalIgnoreCase))
+            modelPath += ".mu";
+        try
+        {
+            var extract = MuMeshExtractor.ExtractFile(Path.Combine(installRoot, "GameData", modelPath));
+            if (extract.RootObject is null)
+                return null;
+            var list = CollectPositions(extract.RootObject, entry.ThrusterTransformName!, entry.ModelScale);
+            return list is { Count: > 0 } && list.Count == expectedCount ? list : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -344,6 +365,70 @@ public static class RcsData
         }
     }
 
+    /// <summary>
+    /// Plan 145: model-frame positions of the nozzle transforms, in the same order as the directions
+    /// <see cref="CollectDirections"/> yields. Each is the chain of local transforms from the model root (the root's own
+    /// scale included, as the loader applies it) times <paramref name="modelScale"/> (the part's rescaleFactor, the same
+    /// factor <see cref="PartDefinition.ModelScale"/> gives the drawn model). Assembly frame converted to body frame.
+    /// </summary>
+    private static List<Vec3d>? CollectPositions(ObjectNode root, string targetName, double modelScale)
+    {
+        var result = new List<Vec3d>();
+        var found = WalkToTarget(root, targetName, (0, 0, 0, 1), new Vec3d(0, 0, 0), new Vec3d(1, 1, 1), modelScale, result);
+        return found ? result : null;
+    }
+
+    private static bool WalkToTarget(
+        ObjectNode node, string targetName,
+        (double x, double y, double z, double w) parentRot, Vec3d parentPos, Vec3d parentScale,
+        double modelScale, List<Vec3d> output)
+    {
+        var rot = MultiplyQuaternions(parentRot, NodeToQuaternion(node));
+        var pos = ChildOrigin(node, parentRot, parentPos, parentScale);
+        var scale = new Vec3d(parentScale.X * Component(node.Scale, 0, 1), parentScale.Y * Component(node.Scale, 1, 1),
+            parentScale.Z * Component(node.Scale, 2, 1));
+
+        if (string.Equals(node.Name, targetName, StringComparison.Ordinal))
+        {
+            CollectLeafPositions(node, rot, pos, scale, modelScale, output);
+            return true;
+        }
+
+        foreach (var child in node.Children)
+            if (WalkToTarget(child, targetName, rot, pos, scale, modelScale, output))
+                return true;
+        return false;
+    }
+
+    private static void CollectLeafPositions(
+        ObjectNode node, (double x, double y, double z, double w) rot, Vec3d pos, Vec3d scale,
+        double modelScale, List<Vec3d> output)
+    {
+        if (node.Children.Count == 0)
+        {
+            output.Add(ConvertAssemblyToBodyFrame(pos * modelScale));
+            return;
+        }
+        foreach (var child in node.Children)
+        {
+            var childPos = ChildOrigin(child, rot, pos, scale);
+            var childRot = MultiplyQuaternions(rot, NodeToQuaternion(child));
+            var childScale = new Vec3d(scale.X * Component(child.Scale, 0, 1), scale.Y * Component(child.Scale, 1, 1),
+                scale.Z * Component(child.Scale, 2, 1));
+            CollectLeafPositions(child, childRot, childPos, childScale, modelScale, output);
+        }
+    }
+
+    /// <summary>Origin of <paramref name="node"/> in the model root's space, given its parent's accumulated transform.</summary>
+    private static Vec3d ChildOrigin(ObjectNode node, (double x, double y, double z, double w) parentRot, Vec3d parentPos, Vec3d parentScale)
+    {
+        var local = new Vec3d(Component(node.Position, 0) * parentScale.X, Component(node.Position, 1) * parentScale.Y,
+            Component(node.Position, 2) * parentScale.Z);
+        return parentPos + RotateByQuaternion(parentRot, local);
+    }
+
+    private static double Component(float[] v, int i, double fallback = 0) => v.Length > i ? v[i] : fallback;
+
     /// <summary>Convert an ObjectNode's float rotation (xyzw) to a double quaternion tuple.</summary>
     private static (double x, double y, double z, double w) NodeToQuaternion(ObjectNode node)
     {
@@ -412,7 +497,16 @@ public static class RcsData
         /// Directions are in the BODY frame (same as ComRelativePosition), after
         /// handedness conversion from the .mu (Unity left-handed) model.
         /// </summary>
-        IReadOnlyList<Vec3d>? Directions = null)
+        IReadOnlyList<Vec3d>? Directions = null,
+        /// <summary>
+        /// Plan 145: the rescaleFactor-scaled factor from model units to metres (<see cref="PartDefinition.ModelScale"/>).
+        /// </summary>
+        double ModelScale = 1.0,
+        /// <summary>
+        /// Plan 145: per-nozzle positions (metres, part's body frame, relative to the part origin), parallel to
+        /// <see cref="Directions"/>. Null when not resolved; the caller then uses the part origin.
+        /// </summary>
+        IReadOnlyList<Vec3d>? Positions = null)
     {
         /// <summary>Directions, never null — empty list when unresolved.</summary>
         public IReadOnlyList<Vec3d> ResolvedDirections => Directions ?? EmptyDirections;

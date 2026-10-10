@@ -71,10 +71,10 @@ contact.
 The large "impacts" right after `PlaceOverFacility` (24–47 m/s, "nothing broke") from a 3 m drop are a teleport
 artefact in the impact readout, not real falls.
 
-### RCS nozzle geometry approximations — [verified in code, plan 144]
+### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145]
 
-- Thruster arms are measured from the CoM to the **part origin**, not the nozzle transform. A translate command on the
-  `Super-Heavy Lander` still adds ~0.12 rad/s of roll in 5 s; part of that may be this.
+- *Plan 145:* arms now run to the nozzle transforms. The `Super-Heavy Lander`'s ~0.12 rad/s roll on a 5 s lateral
+  translate did not change, so it comes from the translation law's duty on that port layout [H], not the arm.
 - `RCSBlock`, `RCSBlock_v2` and `RCSblock_01_small` declare `mesh = x.mu`, which is relative to the part's config
   directory. `PartDefinition` does not carry that directory, so they resolve no directions and keep the
   omnidirectional fallback.

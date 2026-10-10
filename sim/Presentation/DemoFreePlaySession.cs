@@ -5197,10 +5197,17 @@ public sealed partial class DemoFreePlaySession
                 // One thruster per nozzle direction. Thrust is divided equally among nozzles
                 // since the config's thrusterPower is per-part total.
                 var perNozzleThrust = rcs.ThrustNewtons / directions.Count;
-                foreach (var dir in directions)
+                var positions = rcs.Positions is { } ps && ps.Count == directions.Count ? ps : null;
+                for (var n = 0; n < directions.Count; n++)
                 {
+                    var dir = directions[n];
+                    // Plan 145: the arm is the nozzle's own position (part origin + part orientation x nozzle offset),
+                    // not the part origin, when the model gave one.
+                    var arm = positions is null
+                        ? bodyPos
+                        : bodyPos + partRotation.Rotate(new Vec3(positions[n].X, positions[n].Y, positions[n].Z));
                     thrusters.Add(new FlightControls.RcsThruster(
-                        bodyPos,
+                        arm,
                         perNozzleThrust,
                         rcs.VacuumIspSeconds,
                         rcs.ResourceName,

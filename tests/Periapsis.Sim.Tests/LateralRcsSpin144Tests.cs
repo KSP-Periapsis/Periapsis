@@ -106,6 +106,7 @@ public class LateralRcsSpin144Tests
         }
         _out.WriteLine($"firing {firing}; hand sum F {V(handForce)}, TranslationForce.BodyForce {V(result.BodyForce)}");
         _out.WriteLine($"hand sum r x F {V(handTorque)} vs coupledTorque {V(result.CoupledTorque)}");
+        _out.WriteLine($"PLAN145 net torque {V(handTorque)} N m (plan 144, part-origin arms: (12, -20, -1286))");
         _out.WriteLine($"expected rate after 5 s = |tau|/I*5 = {handTorque.Magnitude / inertia * 5:F3} rad/s (before plan 144: 1.38 measured)");
         _out.WriteLine($"translation dv over 5 s = {handForce.Magnitude / mass * 5:F2} m/s");
 
