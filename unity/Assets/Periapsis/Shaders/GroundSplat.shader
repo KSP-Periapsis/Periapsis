@@ -15,6 +15,8 @@
 // saturate(dot(normal, lightDir)) with the same `diff * 0.7 + 0.3` ambient floor, so the
 // ground stays in step with the terrain and buildings around it.
 //
+// Receives the main directional light's shadow (plan 113) and has a shadow-caster pass.
+//
 // Single ForwardAdd-free pass: the ground is large, flat and lit by the one directional light;
 // body/site lighting has no second light to add (same reasoning as Water.shader).
 Shader "Periapsis/GroundSplat"
@@ -54,7 +56,10 @@ Shader "Periapsis/GroundSplat"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            // Sun shadow receiving (plan 113).
+            #pragma multi_compile_fwdbase
             #include "UnityCG.cginc"
+            #include "AutoLight.cginc"
 
             struct appdata
             {
@@ -70,7 +75,9 @@ Shader "Periapsis/GroundSplat"
                 float2 uv1 : TEXCOORD1;
                 float3 worldNormal : TEXCOORD2;
                 float3 worldPos : TEXCOORD3;
-                float4 vertex : SV_POSITION;
+                // Named `pos` because the AutoLight shadow macros read it.
+                float4 pos : SV_POSITION;
+                SHADOW_COORDS(4)
             };
 
             sampler2D _BlendMaskTexture;
@@ -90,11 +97,12 @@ Shader "Periapsis/GroundSplat"
             v2f vert(appdata v)
             {
                 v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = v.uv;
                 o.uv1 = v.uv1;
+                TRANSFER_SHADOW(o)
                 return o;
             }
 
@@ -132,9 +140,42 @@ Shader "Periapsis/GroundSplat"
 
                 float3 norm = normalize(i.worldNormal);
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
-                float diffuse = saturate(dot(norm, lightDir)) * 0.7 + 0.3;
+                // Shadow scales the direct 0.7 term only; the 0.3 ambient floor stays.
+                float diffuse = saturate(dot(norm, lightDir)) * SHADOW_ATTENUATION(i) * 0.7 + 0.3;
 
                 return fixed4(albedo * diffuse, 1.0);
+            }
+            ENDCG
+        }
+
+        // Shadow caster (plan 113). The ground is not displaced in this shader, so the stock caster
+        // is exact. Also puts it into the camera depth texture, which the forward directional-light
+        // shadow collection needs.
+        Pass
+        {
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On ZTest LEqual
+            CGPROGRAM
+            #pragma vertex vertShadow
+            #pragma fragment fragShadow
+            #pragma multi_compile_shadowcaster
+            #include "UnityCG.cginc"
+
+            struct v2fShadow
+            {
+                V2F_SHADOW_CASTER;
+            };
+
+            v2fShadow vertShadow(appdata_base v)
+            {
+                v2fShadow o;
+                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                return o;
+            }
+
+            float4 fragShadow(v2fShadow i) : SV_Target
+            {
+                SHADOW_CASTER_FRAGMENT(i)
             }
             ENDCG
         }

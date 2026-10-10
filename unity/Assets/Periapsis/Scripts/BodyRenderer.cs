@@ -47,6 +47,17 @@ namespace Periapsis.UnityIntegration
         private bool _catalogInitialized;
         private bool _surfaceMode;
 
+        [Header("Sun shadows (plan 113)")]
+        [Tooltip("Sun shadow darkness, 0 (none) to 1 (black).")]
+        [Range(0f, 1f)]
+        public float sunShadowStrength = 0.8f;
+
+        [Tooltip("Sun shadow depth bias.")]
+        public float sunShadowBias = 0.05f;
+
+        [Tooltip("Sun shadow normal bias.")]
+        public float sunShadowNormalBias = 0.4f;
+
         [Header("LOD")]
         [Tooltip("Camera distance multiplier for the close/SOI boundary (× body display radius).")]
         public float closeLodMultiplier = 15f;
@@ -470,9 +481,21 @@ namespace Periapsis.UnityIntegration
             {
                 _sunLight.type = LightType.Directional;
                 _sunLight.intensity = 1.0f;
-                // Planet-scale meshes self-shadow as crawling sky-shadow blotches
-                // (cascade acne on 7 km facets). Lighting stays Lambert in BodyLOD.
-                _sunLight.shadows = LightShadows.None;
+                // Planet spheres neither cast nor receive (DisablePlanetShadows), because planet-scale
+                // meshes self-shadow as crawling cascade acne on 7 km facets. Craft, facilities,
+                // terrain chunks and the pad ground do (plan 113). Lighting stays Lambert in BodyLOD.
+                var graphics = GraphicsSettingsApplier.LoadOrDefaults();
+                bool shadowsOn = graphics == null || graphics.Shadows;
+                // The start menu applies this on launch, but a scene entered directly (Editor play)
+                // never passes through it; QualitySettings would keep the level's own 150 m distance.
+                GraphicsSettingsApplier.ApplyShadows(graphics);
+                _sunLight.shadows = shadowsOn ? LightShadows.Soft : LightShadows.None;
+                if (shadowsOn)
+                {
+                    _sunLight.shadowStrength = sunShadowStrength;
+                    _sunLight.shadowBias = sunShadowBias;
+                    _sunLight.shadowNormalBias = sunShadowNormalBias;
+                }
             }
             _camera = GetComponent<SolarSystemCamera>();
         }

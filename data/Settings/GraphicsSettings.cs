@@ -51,6 +51,18 @@ public sealed class GraphicsSettings
     /// <summary>Mirrors <c>QualitySettings.vSyncCount</c>: 1 = sync every vblank.</summary>
     public const int DefaultVSyncCount = 1;
 
+    /// <summary>Realtime sun shadows on by default.</summary>
+    public const bool DefaultShadows = true;
+
+    /// <summary>Shadow draw distance in metres (near the focused craft one world unit is one metre).</summary>
+    public const double DefaultShadowDistanceMetres = 600.0;
+
+    /// <summary>Lower clamp of <see cref="ShadowDistanceMetres"/>.</summary>
+    public const double MinShadowDistanceMetres = 50.0;
+
+    /// <summary>Upper clamp of <see cref="ShadowDistanceMetres"/>.</summary>
+    public const double MaxShadowDistanceMetres = 5000.0;
+
     /// <summary>Horizontal pixels, or 0 when no resolution has been chosen yet.</summary>
     public int ResolutionWidth { get; init; }
 
@@ -70,6 +82,30 @@ public sealed class GraphicsSettings
     /// <summary>0 = off, 1 = every vblank, 2 = every second vblank.</summary>
     public int VSyncCount { get; init; } = DefaultVSyncCount;
 
+    /// <summary>Whether the sun casts realtime shadows.</summary>
+    public bool Shadows { get; init; } = DefaultShadows;
+
+    private double _shadowDistanceMetres = DefaultShadowDistanceMetres;
+
+    /// <summary>
+    /// Shadow draw distance in metres, clamped to
+    /// <see cref="MinShadowDistanceMetres"/>..<see cref="MaxShadowDistanceMetres"/>. A non-finite value
+    /// falls back to the default.
+    /// </summary>
+    public double ShadowDistanceMetres
+    {
+        get => _shadowDistanceMetres;
+        init => _shadowDistanceMetres = ClampShadowDistance(value);
+    }
+
+    /// <summary>Clamp a shadow distance into the supported range; NaN or infinity give the default.</summary>
+    public static double ClampShadowDistance(double metres)
+    {
+        if (double.IsNaN(metres) || double.IsInfinity(metres))
+            return DefaultShadowDistanceMetres;
+        return Math.Min(MaxShadowDistanceMetres, Math.Max(MinShadowDistanceMetres, metres));
+    }
+
     /// <summary>True once a resolution has actually been chosen.</summary>
     public bool HasResolution => ResolutionWidth > 0 && ResolutionHeight > 0;
 
@@ -84,5 +120,7 @@ public sealed class GraphicsSettings
         FullscreenMode = FullscreenMode,
         QualityLevel = QualityLevel,
         VSyncCount = VSyncCount,
+        Shadows = Shadows,
+        ShadowDistanceMetres = ShadowDistanceMetres,
     };
 }

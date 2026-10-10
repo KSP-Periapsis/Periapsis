@@ -146,6 +146,47 @@ public class GameSettingsStoreTests
     }
 
     [Fact]
+    public void SaveThenLoad_PreservesShadowSettings()
+    {
+        var graphics = new GraphicsSettings { Shadows = false, ShadowDistanceMetres = 1250.0 };
+
+        GameSettingsStore.Save(GameSettingsFile.Default.WithGraphics(graphics), _path);
+        var loaded = GameSettingsStore.Load(_path);
+
+        Assert.False(loaded.Graphics!.Shadows);
+        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 1250.0) < 1e-9);
+    }
+
+    [Fact]
+    public void ShadowSettings_Defaults_AndClamp()
+    {
+        var defaults = GraphicsSettings.CreateDefault();
+        Assert.True(defaults.Shadows);
+        Assert.True(Math.Abs(defaults.ShadowDistanceMetres - 600.0) < 1e-9);
+
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 1.0 }.ShadowDistanceMetres - 50.0) < 1e-9);
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 99999.0 }.ShadowDistanceMetres - 5000.0) < 1e-9);
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = double.NaN }.ShadowDistanceMetres - 600.0) < 1e-9);
+
+        // WithResolution keeps the shadow settings.
+        var copy = new GraphicsSettings { Shadows = false, ShadowDistanceMetres = 300.0 }.WithResolution(800, 600);
+        Assert.False(copy.Shadows);
+        Assert.True(Math.Abs(copy.ShadowDistanceMetres - 300.0) < 1e-9);
+    }
+
+    [Fact]
+    public void Load_FileWithoutShadowKeys_GetsShadowDefaults()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(_path, "{ \"SchemaVersion\": 1, \"Graphics\": { \"ResolutionWidth\": 1280, \"ResolutionHeight\": 720 } }");
+
+        var loaded = GameSettingsStore.Load(_path);
+
+        Assert.True(loaded.Graphics!.Shadows);
+        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 600.0) < 1e-9);
+    }
+
+    [Fact]
     public void SaveThenLoad_PreservesBoundaryValuesThatMustNotBeConfusedWithDefaults()
     {
         // Zero and negative-adjacent values matter: a store that coerced "0" to a default would

@@ -142,6 +142,8 @@ namespace Periapsis.UnityIntegration
         private TMP_Dropdown _fullscreenDropdown;
         private TMP_Dropdown _qualityDropdown;
         private TMP_Dropdown _vsyncDropdown;
+        private Toggle _shadowsToggle;
+        private Slider _shadowDistanceSlider;
         private Button _applyGraphicsButton;
         private TextMeshProUGUI _graphicsNoteText;
 
@@ -1380,6 +1382,8 @@ namespace Periapsis.UnityIntegration
             if (_vsyncDropdown != null)
                 _vsyncDropdown.onValueChanged.AddListener(OnVSyncChanged);
 
+            BuildShadowRows(parent);
+
             _applyGraphicsButton = UiKit.Button(parent, "ApplyGraphicsButton", "Apply Graphics");
             _applyGraphicsButton.onClick.AddListener(OnApplyGraphics);
 
@@ -1391,6 +1395,133 @@ namespace Periapsis.UnityIntegration
             _graphicsNoteText.raycastTarget = false;
             _graphicsNoteText.textWrappingMode = TextWrappingModes.Normal;
             _graphicsNoteText.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Shadows toggle and distance slider. The slider is 0-1 in <see cref="UiKit.Slider"/>, so the
+        /// distance is mapped through a square so the short range (50-600 m) gets most of the travel.
+        /// </summary>
+        private void BuildShadowRows(Transform parent)
+        {
+            var rowGo = new GameObject("Row_ShadowsToggle");
+            rowGo.transform.SetParent(parent, false);
+            rowGo.AddComponent<RectTransform>();
+            var rowLayoutElement = rowGo.AddComponent<LayoutElement>();
+            rowLayoutElement.flexibleWidth = 1;
+            rowLayoutElement.flexibleHeight = 0;
+            rowLayoutElement.minHeight = DropdownRowHeight;
+            rowLayoutElement.preferredHeight = DropdownRowHeight;
+            var rowLayout = rowGo.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 9;
+            rowLayout.childControlWidth = true;
+            rowLayout.childControlHeight = true;
+            rowLayout.childForceExpandWidth = false;
+            rowLayout.childForceExpandHeight = true;
+
+            var label = CreateText(
+                rowGo.transform, "Label", "Shadows", UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
+            var labelLayoutElement = label.gameObject.AddComponent<LayoutElement>();
+            labelLayoutElement.flexibleWidth = 1;
+            labelLayoutElement.flexibleHeight = 0;
+            label.alignment = TextAlignmentOptions.Left;
+            label.raycastTarget = false;
+
+            _shadowsToggle = UiKit.Toggle(rowGo.transform, "ShadowsToggle", "On", _appliedGraphics.Shadows, DropdownRowHeight);
+            var toggleLayoutElement = _shadowsToggle.gameObject.GetComponent<LayoutElement>();
+            if (toggleLayoutElement == null)
+                toggleLayoutElement = _shadowsToggle.gameObject.AddComponent<LayoutElement>();
+            toggleLayoutElement.minWidth = DropdownControlWidth;
+            toggleLayoutElement.preferredWidth = DropdownControlWidth;
+            toggleLayoutElement.flexibleWidth = 0;
+            toggleLayoutElement.flexibleHeight = 0;
+            toggleLayoutElement.minHeight = DropdownRowHeight;
+            toggleLayoutElement.preferredHeight = DropdownRowHeight;
+            _shadowsToggle.onValueChanged.AddListener(OnShadowsChanged);
+
+            var distanceRow = new GameObject("Row_ShadowDistance");
+            distanceRow.transform.SetParent(parent, false);
+            distanceRow.AddComponent<RectTransform>();
+            var distanceRowElement = distanceRow.AddComponent<LayoutElement>();
+            distanceRowElement.flexibleWidth = 1;
+            distanceRowElement.flexibleHeight = 0;
+            distanceRowElement.minHeight = DropdownRowHeight;
+            distanceRowElement.preferredHeight = DropdownRowHeight;
+            var distanceLayout = distanceRow.AddComponent<HorizontalLayoutGroup>();
+            distanceLayout.spacing = 9;
+            distanceLayout.childControlWidth = true;
+            distanceLayout.childControlHeight = true;
+            distanceLayout.childForceExpandWidth = false;
+            distanceLayout.childForceExpandHeight = true;
+
+            var distanceLabel = CreateText(
+                distanceRow.transform, "Label", "Shadow distance", UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
+            var distanceLabelElement = distanceLabel.gameObject.AddComponent<LayoutElement>();
+            distanceLabelElement.flexibleWidth = 1;
+            distanceLabelElement.flexibleHeight = 0;
+            distanceLabel.alignment = TextAlignmentOptions.Left;
+            distanceLabel.raycastTarget = false;
+
+            _shadowDistanceSlider = UiKit.Slider(
+                distanceRow.transform, "ShadowDistanceSlider",
+                ShadowDistanceToSlider(_appliedGraphics.ShadowDistanceMetres),
+                FormatShadowDistance, OnShadowDistanceChanged);
+            var sliderElement = _shadowDistanceSlider.gameObject.GetComponent<LayoutElement>();
+            if (sliderElement == null)
+                sliderElement = _shadowDistanceSlider.gameObject.AddComponent<LayoutElement>();
+            sliderElement.minWidth = DropdownControlWidth;
+            sliderElement.preferredWidth = DropdownControlWidth;
+            sliderElement.flexibleWidth = 0;
+        }
+
+        private static float ShadowDistanceToSlider(double metres)
+        {
+            double range = GraphicsSettings.MaxShadowDistanceMetres - GraphicsSettings.MinShadowDistanceMetres;
+            double t = (GraphicsSettings.ClampShadowDistance(metres) - GraphicsSettings.MinShadowDistanceMetres) / range;
+            return (float)System.Math.Sqrt(t);
+        }
+
+        private static double SliderToShadowDistance(float value)
+        {
+            double range = GraphicsSettings.MaxShadowDistanceMetres - GraphicsSettings.MinShadowDistanceMetres;
+            double t = Mathf.Clamp01(value);
+            double metres = GraphicsSettings.MinShadowDistanceMetres + range * t * t;
+            // Round to 10 m so the label and the stored value read cleanly.
+            return GraphicsSettings.ClampShadowDistance(System.Math.Round(metres / 10.0) * 10.0);
+        }
+
+        private static string FormatShadowDistance(float sliderValue)
+        {
+            return SliderToShadowDistance(sliderValue).ToString("0", CultureInfo.InvariantCulture) + " m";
+        }
+
+        private void OnShadowsChanged(bool on)
+        {
+            if (_pendingGraphics == null)
+                return;
+
+            _pendingGraphics = BuildSettings(
+                width: _pendingGraphics.ResolutionWidth,
+                height: _pendingGraphics.ResolutionHeight,
+                fullscreenMode: _pendingGraphics.FullscreenMode,
+                qualityLevel: _pendingGraphics.QualityLevel,
+                vsyncCount: _pendingGraphics.VSyncCount,
+                shadows: on,
+                shadowDistanceMetres: _pendingGraphics.ShadowDistanceMetres);
+        }
+
+        private void OnShadowDistanceChanged(float sliderValue)
+        {
+            if (_pendingGraphics == null)
+                return;
+
+            _pendingGraphics = BuildSettings(
+                width: _pendingGraphics.ResolutionWidth,
+                height: _pendingGraphics.ResolutionHeight,
+                fullscreenMode: _pendingGraphics.FullscreenMode,
+                qualityLevel: _pendingGraphics.QualityLevel,
+                vsyncCount: _pendingGraphics.VSyncCount,
+                shadows: _pendingGraphics.Shadows,
+                shadowDistanceMetres: SliderToShadowDistance(sliderValue));
         }
 
         /// <summary>
@@ -1766,6 +1897,14 @@ namespace Periapsis.UnityIntegration
             PopulateDropdown(_fullscreenDropdown, FullscreenModeLabels, IndexOfFullscreenMode(model.FullscreenMode));
             PopulateDropdown(_qualityDropdown, _qualityLevelNames, model.QualityLevel);
             PopulateDropdown(_vsyncDropdown, VSyncLabels, IndexOfVSync(model.VSyncCount));
+
+            if (_shadowsToggle != null)
+                _shadowsToggle.SetIsOnWithoutNotify(model.Shadows);
+            if (_shadowDistanceSlider != null)
+            {
+                var sliderValue = ShadowDistanceToSlider(model.ShadowDistanceMetres);
+                UiKit.SetSliderValue(_shadowDistanceSlider, sliderValue, FormatShadowDistance(sliderValue));
+            }
         }
 
         /// <summary>
@@ -1775,7 +1914,7 @@ namespace Periapsis.UnityIntegration
         /// happens after it. Callers pass named arguments; five positional ints of the same type
         /// would be one transposition away from writing a resolution into the quality field.
         /// </summary>
-        private static GraphicsSettings BuildSettings(int width, int height, int fullscreenMode, int qualityLevel, int vsyncCount)
+        private static GraphicsSettings BuildSettings(int width, int height, int fullscreenMode, int qualityLevel, int vsyncCount, bool shadows, double shadowDistanceMetres)
         {
             return new GraphicsSettings
             {
@@ -1784,6 +1923,8 @@ namespace Periapsis.UnityIntegration
                 FullscreenMode = fullscreenMode,
                 QualityLevel = qualityLevel,
                 VSyncCount = vsyncCount,
+                Shadows = shadows,
+                ShadowDistanceMetres = shadowDistanceMetres,
             };
         }
 
@@ -1798,7 +1939,9 @@ namespace Periapsis.UnityIntegration
                 height: size.y,
                 fullscreenMode: _pendingGraphics.FullscreenMode,
                 qualityLevel: _pendingGraphics.QualityLevel,
-                vsyncCount: _pendingGraphics.VSyncCount);
+                vsyncCount: _pendingGraphics.VSyncCount,
+                shadows: _pendingGraphics.Shadows,
+                shadowDistanceMetres: _pendingGraphics.ShadowDistanceMetres);
         }
 
         private void OnFullscreenModeChanged(int index)
@@ -1814,7 +1957,9 @@ namespace Periapsis.UnityIntegration
                 height: _pendingGraphics.ResolutionHeight,
                 fullscreenMode: FullscreenModeCodes[index],
                 qualityLevel: _pendingGraphics.QualityLevel,
-                vsyncCount: _pendingGraphics.VSyncCount);
+                vsyncCount: _pendingGraphics.VSyncCount,
+                shadows: _pendingGraphics.Shadows,
+                shadowDistanceMetres: _pendingGraphics.ShadowDistanceMetres);
         }
 
         private void OnQualityLevelChanged(int index)
@@ -1827,7 +1972,9 @@ namespace Periapsis.UnityIntegration
                 height: _pendingGraphics.ResolutionHeight,
                 fullscreenMode: _pendingGraphics.FullscreenMode,
                 qualityLevel: index,
-                vsyncCount: _pendingGraphics.VSyncCount);
+                vsyncCount: _pendingGraphics.VSyncCount,
+                shadows: _pendingGraphics.Shadows,
+                shadowDistanceMetres: _pendingGraphics.ShadowDistanceMetres);
         }
 
         private void OnVSyncChanged(int index)
@@ -1840,7 +1987,9 @@ namespace Periapsis.UnityIntegration
                 height: _pendingGraphics.ResolutionHeight,
                 fullscreenMode: _pendingGraphics.FullscreenMode,
                 qualityLevel: _pendingGraphics.QualityLevel,
-                vsyncCount: VSyncValues[index]);
+                vsyncCount: VSyncValues[index],
+                shadows: _pendingGraphics.Shadows,
+                shadowDistanceMetres: _pendingGraphics.ShadowDistanceMetres);
         }
 
         /// <summary>

@@ -52,8 +52,13 @@ Shader "Periapsis/BodyLOD"
             #pragma multi_compile _ UNITY_PASS_BODYLOD_FLAT
             #pragma multi_compile _ HEIGHT_DEBUG
             #pragma multi_compile _ TERRAIN_COLOR
+            // Sun shadow receiving (plan 113). Adds the SHADOWS_SCREEN / cascade variants; a renderer
+            // with receiveShadows off (the planet spheres) compiles to the no-shadow variant, so
+            // SHADOW_ATTENUATION is 1 for it and the planet look is unchanged.
+            #pragma multi_compile_fwdbase
             #include "UnityCG.cginc"
             #include "UnityLightingCommon.cginc"
+            #include "AutoLight.cginc"
 
             struct appdata
             {
@@ -77,7 +82,9 @@ Shader "Periapsis/BodyLOD"
                 float3 worldBitangent : TEXCOORD4;
                 // Interpolated per-vertex elevation in metres; consumed only under TERRAIN_COLOR.
                 float elevation : TEXCOORD5;
-                float4 vertex : SV_POSITION;
+                // Named `pos` because the AutoLight shadow macros read it.
+                float4 pos : SV_POSITION;
+                SHADOW_COORDS(6)
             };
 
             sampler2D _MainTex;
@@ -128,7 +135,7 @@ Shader "Periapsis/BodyLOD"
             v2f vert(appdata v)
             {
                 v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
@@ -140,6 +147,7 @@ Shader "Periapsis/BodyLOD"
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
                 o.worldTangent = worldTangent;
                 o.worldBitangent = cross(o.worldNormal, worldTangent) * tangentSign;
+                TRANSFER_SHADOW(o)
                 return o;
             }
 
@@ -204,7 +212,9 @@ Shader "Periapsis/BodyLOD"
                 // everything above that floor, so a sun hidden from the craft (BodyRenderer fades
                 // the light) darkens the terrain too — this shader used to read only the direction.
                 // (Owner, 2026-10-08: the night side in map view looked lit.)
-                float diff = saturate(dot(norm, lightDir));
+                // The sun's shadow scales the direct term only (not the ambient floor, not the rim).
+                float shadowAtten = SHADOW_ATTENUATION(i);
+                float diff = saturate(dot(norm, lightDir)) * shadowAtten;
                 float dayside = smoothstep(-0.15, 0.15, dot(geomNormal, lightDir));
                 float lightI = max(max(_LightColor0.r, _LightColor0.g), _LightColor0.b);
                 float diffuse = _NightFloor
@@ -380,6 +390,38 @@ Shader "Periapsis/BodyLOD"
 #else
                 return fixed4(diff, diff, diff, 1.0);
 #endif
+            }
+            ENDCG
+        }
+
+        // Shadow caster (plan 113). Vertices are not displaced in this shader, so the stock
+        // caster is exact. Also puts terrain chunks into the camera depth texture, which the
+        // forward directional-light shadow collection needs.
+        Pass
+        {
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On ZTest LEqual
+            CGPROGRAM
+            #pragma vertex vertShadow
+            #pragma fragment fragShadow
+            #pragma multi_compile_shadowcaster
+            #include "UnityCG.cginc"
+
+            struct v2fShadow
+            {
+                V2F_SHADOW_CASTER;
+            };
+
+            v2fShadow vertShadow(appdata_base v)
+            {
+                v2fShadow o;
+                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                return o;
+            }
+
+            float4 fragShadow(v2fShadow i) : SV_Target
+            {
+                SHADOW_CASTER_FRAGMENT(i)
             }
             ENDCG
         }

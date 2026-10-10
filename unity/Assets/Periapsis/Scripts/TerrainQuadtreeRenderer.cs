@@ -355,8 +355,9 @@ namespace Periapsis.UnityIntegration
             var mf = go.GetComponent<MeshFilter>();
             var mr = go.GetComponent<MeshRenderer>();
             mr.sharedMaterial = _terrainMaterial;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
+            // Terrain chunks cast and receive the sun shadow (plan 113); water stays off.
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            mr.receiveShadows = true;
 
             MeshFilter waterFilter = null;
             if (_waterMaterial != null)

@@ -8,7 +8,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
-| [`ground-shadows`](ground-shadows.md) | Craft cast shadows on the ground and on each other |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, part two |
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two |
 | [`heat-shields-and-ablation`](heat-shields-and-ablation.md) | Heat shields ablate; chutes have their own heat limit |

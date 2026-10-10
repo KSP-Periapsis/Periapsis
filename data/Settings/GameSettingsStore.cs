@@ -167,6 +167,8 @@ public static class GameSettingsStore
             FullscreenMode = dto.FullscreenMode,
             QualityLevel = dto.QualityLevel,
             VSyncCount = dto.VSyncCount,
+            Shadows = dto.Shadows,
+            ShadowDistanceMetres = dto.ShadowDistanceMetres,
         };
     }
 
@@ -182,6 +184,8 @@ public static class GameSettingsStore
             FullscreenMode = model.FullscreenMode,
             QualityLevel = model.QualityLevel,
             VSyncCount = model.VSyncCount,
+            Shadows = model.Shadows,
+            ShadowDistanceMetres = model.ShadowDistanceMetres,
         };
     }
 
@@ -280,6 +284,8 @@ public static class GameSettingsStore
         public int FullscreenMode { get; set; } = GraphicsSettings.DefaultFullscreenMode;
         public int QualityLevel { get; set; } = GraphicsSettings.DefaultQualityLevel;
         public int VSyncCount { get; set; } = GraphicsSettings.DefaultVSyncCount;
+        public bool Shadows { get; set; } = GraphicsSettings.DefaultShadows;
+        public double ShadowDistanceMetres { get; set; } = GraphicsSettings.DefaultShadowDistanceMetres;
     }
 
     private sealed class UiDto

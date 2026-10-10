@@ -93,6 +93,27 @@ namespace Periapsis.UnityIntegration
             // vSyncCount is a plain int in Unity, 0-2. Clamp because unlike the quality index there is
             // no project-defined set of levels to fall out of — only nonsense values to reject.
             QualitySettings.vSyncCount = Mathf.Clamp(graphics.VSyncCount, 0, 2);
+
+            ApplyShadows(graphics);
+        }
+
+        /// <summary>
+        /// Apply the realtime shadow settings. Runs after the quality level is set, because
+        /// <c>SetQualityLevel</c> overwrites the shadow fields with that level's own values.
+        /// </summary>
+        /// <remarks>
+        /// The sun light itself reads <see cref="GraphicsSettings.Shadows"/> in
+        /// <c>BodyRenderer.Awake</c>; this sets the project-wide side (distance, cascades, projection).
+        /// </remarks>
+        public static void ApplyShadows(GraphicsSettings graphics)
+        {
+            if (graphics == null)
+                return;
+
+            QualitySettings.shadows = graphics.Shadows ? ShadowQuality.All : ShadowQuality.Disable;
+            QualitySettings.shadowDistance = (float)GraphicsSettings.ClampShadowDistance(graphics.ShadowDistanceMetres);
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowProjection = ShadowProjection.StableFit;
         }
 
         /// <summary>
