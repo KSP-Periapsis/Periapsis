@@ -151,6 +151,13 @@ public class IonEngine082Tests
             title = Test Pod
             category = Pods
             mass = 0.8
+            MODULE
+            {
+                // Plan 121: an uncrewed craft is steered and throttled only through a command part with charge.
+                // No RESOURCE block, so it draws nothing and the EC figures below are unchanged.
+                name = ModuleCommand
+                minimumCrew = 0
+            }
             RESOURCE
             {
                 name = ElectricCharge

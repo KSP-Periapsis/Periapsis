@@ -27,6 +27,46 @@ public sealed class PanelTrackingState
 
     private readonly Dictionary<string, PanelTrackingEntry> _entries;
 
+    /// <summary>
+    /// Wrap an angle to (−π, π] (plan 121). The tracking angle stepped past ±π and kept growing (it read
+    /// 630° in plan 077); one turn is the same panel pose, so only the wrapped value is kept and saved.
+    /// A non-finite angle becomes 0.
+    /// </summary>
+    public static double WrapAngle(double radians)
+    {
+        if (double.IsNaN(radians) || double.IsInfinity(radians))
+            return 0.0;
+        var twoPi = 2.0 * System.Math.PI;
+        if (radians > -System.Math.PI && radians <= System.Math.PI)
+            return radians;
+        var wrapped = radians - twoPi * System.Math.Ceiling((radians - System.Math.PI) / twoPi);
+        // Rounding at the seam can land a hair outside; fold once more.
+        if (wrapped <= -System.Math.PI) wrapped += twoPi;
+        else if (wrapped > System.Math.PI) wrapped -= twoPi;
+        return wrapped;
+    }
+
+    /// <summary>Every tracked panel's current angle in radians, keyed by part instance id (for saving).</summary>
+    public IReadOnlyDictionary<string, double> Angles()
+    {
+        var angles = new Dictionary<string, double>(_entries.Count, StringComparer.Ordinal);
+        foreach (var (id, entry) in _entries)
+            angles[id] = entry.CurrentAngleRadians;
+        return angles;
+    }
+
+    /// <summary>
+    /// Set the angle of an already-tracked panel, keeping its tracking axis (loading a save). Wrapped to (−π, π].
+    /// Returns false when the panel has no entry.
+    /// </summary>
+    public bool SetAngle(string partInstanceId, double radians)
+    {
+        if (partInstanceId is null || !_entries.TryGetValue(partInstanceId, out var entry))
+            return false;
+        _entries[partInstanceId] = entry with { CurrentAngleRadians = WrapAngle(radians) };
+        return true;
+    }
+
     public PanelTrackingState()
     {
         _entries = new Dictionary<string, PanelTrackingEntry>(StringComparer.Ordinal);
@@ -129,7 +169,7 @@ public sealed class PanelTrackingState
 
             var maxStep = TrackingSpeedRadPerSec * deltaTime;
             var step = System.Math.Clamp(delta, -maxStep, maxStep);
-            var newAngle = currentAngle + step;
+            var newAngle = WrapAngle(currentAngle + step);
 
             newEntries[partInstanceId] = new PanelTrackingEntry(newAngle, trackingAxis);
         }
@@ -169,7 +209,7 @@ public sealed class PanelTrackingState
         while (delta > System.Math.PI) delta -= 2.0 * System.Math.PI;
         while (delta < -System.Math.PI) delta += 2.0 * System.Math.PI;
         var maxStep = TrackingSpeedRadPerSec * deltaTime;
-        var next = current + System.Math.Clamp(delta, -maxStep, maxStep);
+        var next = WrapAngle(current + System.Math.Clamp(delta, -maxStep, maxStep));
         _entries[partInstanceId] = new PanelTrackingEntry(next, axis);
         return next;
     }

@@ -91,6 +91,7 @@ namespace Periapsis.UnityIntegration
         private double _lastImpactShownTime;
         private double _lastDebrisLossShownTime = double.NegativeInfinity;
         private double _lastOverheatShownTime = double.NegativeInfinity;
+        private int _lastControlMessageSerial;
         private double _lastCrewLossShownTime = double.NegativeInfinity;
         private double _lastCrewEventShownTime = double.NegativeInfinity;
 
@@ -1177,6 +1178,13 @@ namespace Periapsis.UnityIntegration
             {
                 _lastOverheatShownTime = overheat.Time;
                 FlightMessage.Show(overheat.Message);
+            }
+
+            // Plan 121: an unmanned craft without charge cannot be steered or staged; said once per message.
+            if (Session.LastControlMessage is { } controlMessage && controlMessage.Serial > _lastControlMessageSerial)
+            {
+                _lastControlMessageSerial = controlMessage.Serial;
+                FlightMessage.Show(controlMessage.Message);
             }
             var thermal = Session.ThermalReadouts;
             if (thermal.Count > 0 && !Session.IsCrashed)

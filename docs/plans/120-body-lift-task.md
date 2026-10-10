@@ -31,4 +31,4 @@ Do not commit, do not touch `unity/`, and do not open Unity.
 
 - [x] Multiplier + curve available; body-lift surfaces; switch; sim tests
 - [x] `dotnet test` green, moved tests explained; plugins synced
-- [x] Live: Aeris 4A take-off/climb, Kerbal X ascent, side force (reviewer)
+- [x] Live: Aeris 4A take-off/climb (reviewer). Kerbal X ascent and the side-force check were not run: body lift ships off, so both fly the plan 112 path (corrected in plan 121)

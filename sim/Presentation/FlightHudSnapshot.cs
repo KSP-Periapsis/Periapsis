@@ -82,6 +82,11 @@ public readonly record struct FlightHudSnapshot
     /// <summary>True when stability-assist/SAS is enabled (read from <see cref="DemoFreePlaySession.StabilityAssistEnabled"/>).</summary>
     public bool StabilityAssistEnabled { get; init; }
 
+    /// <summary>
+    /// Why the craft cannot be steered ("No power — no control", plan 121), or null when it can. The HUD shows it.
+    /// </summary>
+    public string? ControlLostReason { get; init; }
+
     /// <summary>The view frame this snapshot was built in (Surface, Orbit, or Docking; never Auto).</summary>
     public FlightViewMode EffectiveViewMode { get; init; }
 

@@ -448,6 +448,10 @@ public static class ElectricalSystem
     /// Plan 078 (owner, 2026-10-08): while the craft is held by launch clamps the ground supplies everything,
     /// so every draw (command modules, wheels, drive motors) is zero. Generation still runs.
     /// </param>
+    /// <param name="lightDrawRate">
+    /// Plan 121: EC per second drawn by the lights that are switched on (<c>ModuleLight</c> <c>resourceAmount</c>
+    /// summed over the on lights). Constant draw like a command module, so it is zero while clamp-held.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -464,7 +468,8 @@ public static class ElectricalSystem
         double? distanceScaleOverride = null,
         IReadOnlyDictionary<string, double>? engineThrustFractions = null,
         double driveDemandFraction = 0.0,
-        bool drawSuspended = false)
+        bool drawSuspended = false,
+        double lightDrawRate = 0.0)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -539,7 +544,7 @@ public static class ElectricalSystem
         }
 
         // d. Compute constant draw (command modules).
-        var constantDraw = drawSuspended ? 0.0 : snapshot.ConstantDrawRate;
+        var constantDraw = drawSuspended ? 0.0 : snapshot.ConstantDrawRate + System.Math.Max(0.0, lightDrawRate);
 
         // e. Variable draw: reaction wheels in proportion to use.
         var demand = drawSuspended ? 0.0 : System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);

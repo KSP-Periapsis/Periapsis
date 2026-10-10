@@ -1,6 +1,6 @@
 # electric-charge-part-two.md — Electric charge, part two
 
-**Status:** STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+**Status:** STUB; plan 121 (2026-10-10) did the control-loss rule, lights (draw, switch, save) and the tracking angle (wrap, save). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-electric-charge-part-two.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 

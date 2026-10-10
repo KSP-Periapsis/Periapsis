@@ -390,6 +390,23 @@ public sealed class ResourceInventory
         }
     }
 
+    /// <summary>Capacity of the pool-only EC tanks (plan 121: a craft with none has no charge to run out of).</summary>
+    public double PoolElectricChargeCapacity
+    {
+        get
+        {
+            double cap = 0;
+            for (var i = 0; i < Tanks.Count; i++)
+            {
+                var tank = Tanks[i];
+                if (tank.EcFlowMode == EcFlowMode.PoolOnly
+                    && string.Equals(tank.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
+                    cap += tank.MaxAmount;
+            }
+            return cap;
+        }
+    }
+
     /// <summary>
     /// Whether every propellant in the mix still has drainable mass (vessel-wide). One empty
     /// propellant starves the engine, so a partly-drained mix is not "drainable".

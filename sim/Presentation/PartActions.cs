@@ -243,8 +243,26 @@ public sealed partial class DemoFreePlaySession
                 ActionDeployLeg, ActionRetractLeg, canRetract: true,
                 retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
 
+        // Lights (plan 121): one toggle per light part. Switching on needs charge; an empty pool turns lights off.
+        if (IsLightPart(partName))
+        {
+            var lightOn = IsLightOn(vesselIndex, partInstanceId);
+            var noPower = !lightOn && LightsHaveNoPower(entry);
+            actions.Add(new PartAction(
+                ActionToggleLight,
+                lightOn ? "Lights off" : "Lights on",
+                isControlled && !noPower,
+                !isControlled ? "not controlled" : noPower ? "no power" : null));
+        }
+
         return actions;
     }
+
+    /// <summary>True when a vessel has charge storage and its pool is empty (a light cannot be switched on).</summary>
+    private static bool LightsHaveNoPower(WorldVessel entry) =>
+        entry.Inventory is Periapsis.Sim.Resources.ResourceInventory inv
+        && inv.PoolElectricChargeCapacity > Periapsis.Sim.Resources.ElectricalSystem.Epsilon
+        && inv.PoolElectricCharge <= Periapsis.Sim.Resources.ElectricalSystem.Epsilon;
 
     private void AddDeployToggle(List<PartAction> actions, WorldVessel entry, string partInstanceId,
         bool isControlled, string noun, string deployId, string retractId, bool canRetract,
@@ -304,6 +322,10 @@ public sealed partial class DemoFreePlaySession
             return ToggleEngineMode(vesselIndex, partInstanceId);
         if (string.Equals(actionId, ActionToggleEngineAutoSwitch, StringComparison.Ordinal))
             return ToggleEngineAutoSwitch(vesselIndex, partInstanceId);
+
+        // Light on/off (plan 121)
+        if (string.Equals(actionId, ActionToggleLight, StringComparison.Ordinal))
+            return SetLight(vesselIndex, partInstanceId, !IsLightOn(vesselIndex, partInstanceId));
 
         // GoEva: the crew member must be in this part.
         if (actionId.StartsWith(ActionGoEvaPrefix, StringComparison.Ordinal))

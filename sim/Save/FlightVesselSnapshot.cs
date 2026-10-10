@@ -41,7 +41,9 @@ public sealed class FlightVesselSnapshot
         double? lastEcAdvanceUt = null,
         IReadOnlyDictionary<string, bool>? engineModes = null,
         IReadOnlyDictionary<string, bool>? engineAutoSwitch = null,
-        IReadOnlyDictionary<string, string>? dockedNames = null)
+        IReadOnlyDictionary<string, string>? dockedNames = null,
+        IReadOnlyDictionary<string, bool>? lightStates = null,
+        IReadOnlyDictionary<string, double>? panelAngles = null)
     {
         Name = name;
         Sit = sit;
@@ -68,6 +70,8 @@ public sealed class FlightVesselSnapshot
         EngineModes = engineModes;
         EngineAutoSwitch = engineAutoSwitch;
         DockedNames = dockedNames;
+        LightStates = lightStates;
+        PanelAngles = panelAngles;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -139,6 +143,12 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Explicit per-part auto-switch choices, or null (plan 092).</summary>
     public IReadOnlyDictionary<string, bool>? EngineAutoSwitch { get; }
+
+    /// <summary>Lights that are on, by part instance id (sparse), or null (plan 121).</summary>
+    public IReadOnlyDictionary<string, bool>? LightStates { get; }
+
+    /// <summary>Saved sun-tracking angles in radians by tracking-panel part id, or null (plan 121).</summary>
+    public IReadOnlyDictionary<string, double>? PanelAngles { get; }
 
     /// <summary>Docking-port part id to the name of the vessel that port arrived with, or null (plan 094).</summary>
     public IReadOnlyDictionary<string, string>? DockedNames { get; }

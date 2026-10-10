@@ -131,7 +131,9 @@ public static class FlightSave
             thrustLimits, deployStates, lastEcAdvanceUt,
             ExtractPartBools(vessel, "PERIAPSIS_ENGINE_MODES"),
             ExtractPartBools(vessel, "PERIAPSIS_ENGINE_AUTO_SWITCH"),
-            DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_DOCKED_NAMES")));
+            DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_DOCKED_NAMES")),
+            ExtractPartBools(vessel, "PERIAPSIS_LIGHT_STATES"),
+            ExtractPartDoubles(vessel, "PERIAPSIS_PANEL_ANGLES"));
         return true;
     }
 
@@ -575,6 +577,32 @@ public static class FlightSave
             if (string.IsNullOrWhiteSpace(partId))
                 continue;
             result[partId] = string.Equals(kv[1].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>Extract a per-part number map from <paramref name="key"/> (plan 121 panel angles).
+    /// Format: <c>partId1=0.5,partId2=-1.25</c>. Unparseable and non-finite entries are skipped.</summary>
+    private static IReadOnlyDictionary<string, double>? ExtractPartDoubles(ConfigNode vessel, string key)
+    {
+        var raw = FirstPair(vessel, key);
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var entry in raw.Split(','))
+        {
+            var kv = entry.Split('=', 2);
+            if (kv.Length != 2)
+                continue;
+            var partId = kv[0].Trim();
+            if (string.IsNullOrWhiteSpace(partId))
+                continue;
+            if (!double.TryParse(kv[1].Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var v) || double.IsNaN(v) || double.IsInfinity(v))
+                continue;
+            result[partId] = v;
         }
 
         return result.Count > 0 ? result : null;

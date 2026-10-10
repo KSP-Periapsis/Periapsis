@@ -1322,6 +1322,9 @@ public sealed partial class DemoFreePlaySession
         // so the saved EC state reflects the full time elapsed.
         CatchUpAllVesselsEc(World.UniversalTime);
 
+        // Plan 121: the panels' tracking angles go onto the world record with the rest.
+        SyncPanelAnglesToWorld();
+
         if (_flight?.ActivePhysics is { } live)
         {
             var body = FindBody(World, live.DominantBodyId);
@@ -1383,6 +1386,15 @@ public sealed partial class DemoFreePlaySession
 
         RecomputeThrusterFromActivated();
         NormaliseCrewStatuses();
+
+        // Plan 121: the EC structure and the panels' sun angles come from the loaded record, not from the craft
+        // the session was created with (whose part ids may coincide), and a throttle held for want of power
+        // is the saved one.
+        _ecSnapshot = null;
+        _panelTracking = null;
+        RebuildEcSnapshot();
+        _controlLost = false;
+        _heldThrottle = vessel.Throttle;
         ManoeuvrePlan.Restore(
             vessel.ManoeuvreNodes ?? System.Array.Empty<Vessel.ManoeuvreNode>(),
             vessel.ManoeuvreSelectedIndex);
@@ -2113,6 +2125,7 @@ public sealed partial class DemoFreePlaySession
             Escaping = escaping,
             RcsEnabled = RcsEnabled,
             StabilityAssistEnabled = StabilityAssistEnabled,
+            ControlLostReason = ControlLostReason,
             EffectiveViewMode = effective,
             RemainingStageBlockCount = blockCount,
             CurrentStageFuelFraction = fuelFraction,
@@ -2710,6 +2723,8 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 076: rebuild EC snapshot after respawn.
         RebuildEcSnapshot();
+        _controlLost = false;
+        _heldThrottle = null;
 
         return true;
     }
@@ -2895,6 +2910,9 @@ public sealed partial class DemoFreePlaySession
         }
 
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
+
+        // Plan 121: an unmanned craft with an empty charge pool cannot be steered, staged or throttled.
+        ApplyControlAuthority();
 
         // Kinematic attitude override — only for vessels that are NOT on the attitude-dynamics path.
         // Running both integrates the same commanded rates twice: the kinematic one snaps instantly
@@ -3156,7 +3174,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void MaintainHoldAttitude(Quat currentOrientation)
     {
-        if (!StabilityAssistEnabled)
+        if (!AssistActive)
         {
             _holdAttitude = null;
             DirectionalHoldResolved = false;
@@ -3310,7 +3328,7 @@ public sealed partial class DemoFreePlaySession
             reactionWheelTorque,
             BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName),
             RcsEnabled,
-            stabilityAssist: StabilityAssistEnabled,
+            stabilityAssist: AssistActive,
             holdAttitude: _holdAttitude,
             isGroundedAndWheeled: _isRover);
 
@@ -4616,7 +4634,7 @@ public sealed partial class DemoFreePlaySession
                 reactionWheelTorque: reactionWheelTorque,
                 rcsThrusters: rcsThrusters,
                 rcsEnabled: RcsEnabled,
-                stabilityAssist: StabilityAssistEnabled,
+                stabilityAssist: AssistActive,
                 gimbalMounts: gimbalMounts,
                 holdAttitude: _holdAttitude,
                 isGroundedAndWheeled: _isRover,
@@ -7065,13 +7083,14 @@ public sealed partial class DemoFreePlaySession
         // Keep tracking angles of panels still aboard, so a structure change does not snap them back.
         var previousTracking = _panelTracking;
         _panelTracking = PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
-        if (previousTracking is not null)
+        foreach (var gen in _ecSnapshot.VariableGenerators)
         {
-            foreach (var gen in _ecSnapshot.VariableGenerators)
-            {
-                if (gen.IsTracking && previousTracking.Get(gen.PartInstanceId) is { } kept)
-                    _panelTracking.Set(gen.PartInstanceId, kept);
-            }
+            if (!gen.IsTracking)
+                continue;
+            if (previousTracking?.Get(gen.PartInstanceId) is { } kept)
+                _panelTracking.Set(gen.PartInstanceId, kept);
+            else if (entry.PanelAngles is { } saved && saved.TryGetValue(gen.PartInstanceId, out var savedAngle))
+                _panelTracking.SetAngle(gen.PartInstanceId, savedAngle); // plan 121: the angle a save carried
         }
         _ecSnapshotParts = entry.AssemblyParts;
         _ecWheelCapacity = _reactionWheelsByPartName is null
@@ -7679,12 +7698,14 @@ public sealed partial class DemoFreePlaySession
             World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
             engineThrustFractions: EngineThrustFractions(entry),
             driveDemandFraction: DriveDemandFraction(),
-            drawSuspended: IsClampHeld);
+            drawSuspended: IsClampHeld,
+            lightDrawRate: LightDrawRate(entry));
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
         RecordSunView(vesselPosition, sunBodyId);
         RecordEcRates(result, deltaTime);
+        SwitchOffLightsWhenEmpty(PrimaryVesselIndex, IsOutOfPower);
         return result.Inventory;
     }
 
@@ -7756,12 +7777,14 @@ public sealed partial class DemoFreePlaySession
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates,
-            drawSuspended: IsClampHeld);
+            drawSuspended: IsClampHeld,
+            lightDrawRate: LightDrawRate(entry));
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
         RecordSunView(vesselPosition, sunBodyId);
         RecordEcRates(result, deltaTime);
+        SwitchOffLightsWhenEmpty(PrimaryVesselIndex, IsOutOfPower);
         return result.Inventory;
     }
 
@@ -7910,10 +7933,19 @@ public sealed partial class DemoFreePlaySession
         var elements = entry.Vessel.Elements;
         var attitude = entry.Attitude ?? Quat.Identity;
         var tracking = PanelTrackingState.BuildInitial(snapshot, entry.AssemblyParts);
+        if (entry.PanelAngles is { } savedAngles)
+        {
+            foreach (var gen in snapshot.VariableGenerators)
+            {
+                if (gen.IsTracking && savedAngles.TryGetValue(gen.PartInstanceId, out var savedAngle))
+                    tracking.SetAngle(gen.PartInstanceId, savedAngle);
+            }
+        }
         var currentInventory = inventory;
 
         var remaining = toUt - fromUt;
         var currentUt = fromUt;
+        var lastDepleted = false;
 
         while (remaining > 1e-9)
         {
@@ -7940,9 +7972,11 @@ public sealed partial class DemoFreePlaySession
                 wheelDemandFraction: 0.0,
                 shadowFactorOverride: shadow ? 0.0 : 1.0,
                 distanceScaleOverride: distScale,
-                drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld);
+                drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld,
+                lightDrawRate: LightDrawRate(entry));
 
             currentInventory = result.Inventory;
+            lastDepleted = result.Depleted;
             currentUt = subUt;
             remaining -= subDt;
         }
@@ -7950,6 +7984,8 @@ public sealed partial class DemoFreePlaySession
         // Write the resulting inventory back to the world.
         World.ReplaceInventory(vesselIndex, currentInventory);
         World.SetLastEcAdvanceUt(vesselIndex, toUt);
+        // Plan 121: lights go out when the pool ran dry (a vessel with no charge storage is not judged).
+        SwitchOffLightsWhenEmpty(vesselIndex, lastDepleted && snapshot.TotalCapacity > 0);
     }
 
     /// <summary>

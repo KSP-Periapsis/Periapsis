@@ -39,6 +39,13 @@ public class LaunchClamp078Tests
             mass = 0.0015
             MODULE
             {
+                // Plan 121: an uncrewed craft is steered only through a command part with charge, so the probe
+                // core is one. No RESOURCE block: it draws nothing, and the EC accounting below is unchanged.
+                name = ModuleCommand
+                minimumCrew = 0
+            }
+            MODULE
+            {
                 name = demo.engine
                 resource = LiquidFuel
                 isp = 250

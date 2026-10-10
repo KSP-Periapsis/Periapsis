@@ -192,6 +192,27 @@ public sealed class World
         _vessels[index] = entry with { EngineAutoSwitch = autoSwitch };
     }
 
+    /// <summary>
+    /// Set which lights are on (plan 121): part instance id to true, sparse (a light that is off has no entry).
+    /// Null clears them all (every light off).
+    /// </summary>
+    public void SetLightStates(int index, IReadOnlyDictionary<string, bool>? lights)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { LightStates = lights };
+    }
+
+    /// <summary>Set the saved sun-tracking angles (radians) of a vessel's tracking panels (plan 121). Null clears them.</summary>
+    public void SetPanelAngles(int index, IReadOnlyDictionary<string, double>? angles)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { PanelAngles = angles };
+    }
+
     /// <summary>Set per-part deploy states on a vessel (plan 072c). Null clears all states.</summary>
     public void SetDeployStates(int index, IReadOnlyDictionary<string, Craft.DeployState>? states)
     {
@@ -518,6 +539,8 @@ public sealed class World
                 LastEcAdvanceUt: snap.LastEcAdvanceUt,
                 EngineModes: snap.EngineModes,
                 EngineAutoSwitch: snap.EngineAutoSwitch,
+                LightStates: snap.LightStates,
+                PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
@@ -674,6 +697,8 @@ public sealed class World
         var bDeployStates = RenameKeys(b.DeployStates, renamed);
         var bEngineModes = RenameKeys(b.EngineModes, renamed);
         var bEngineAutoSwitch = RenameKeys(b.EngineAutoSwitch, renamed);
+        var bLightStates = RenameKeys(b.LightStates, renamed);
+        var bPanelAngles = RenameKeys(b.PanelAngles, renamed);
         var merged = MergeInventories(a.Inventory, bInventory);
 
         // Plan 094: remember which vessel each joined port arrived with, so undocking can name the pieces.
@@ -714,6 +739,8 @@ public sealed class World
             DeployStates: KeepForParts(MergeById(a.DeployStates, bDeployStates), asmParts),
             EngineModes: KeepForParts(MergeById(a.EngineModes, bEngineModes), asmParts),
             EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, bEngineAutoSwitch), asmParts),
+            LightStates: KeepForParts(MergeById(a.LightStates, bLightStates), asmParts),
+            PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts));
 
@@ -842,6 +869,9 @@ public sealed class World
         }
         return kept;
     }
+
+    private static string FormatPartDoubles(IReadOnlyDictionary<string, double> map) =>
+        string.Join(",", map.Select(kv => $"{kv.Key}={ConfigWriter.FormatFloat(kv.Value)}"));
 
     private static string FormatPartBools(IReadOnlyDictionary<string, bool> map) =>
         string.Join(",", map.Select(kv => $"{kv.Key}={(kv.Value ? "true" : "false")}"));
@@ -1526,6 +1556,8 @@ public sealed class World
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
+            LightStates: KeepForParts(parent.LightStates, primaryParts),
+            PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts));
 
@@ -1559,6 +1591,8 @@ public sealed class World
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
+                LightStates: KeepForParts(parent.LightStates, compParts),
+                PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts)));
             debrisCount++;
         }
@@ -2064,6 +2098,8 @@ public sealed class World
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
+            LightStates: KeepForParts(parent.LightStates, primaryParts),
+            PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts));
 
@@ -2085,6 +2121,8 @@ public sealed class World
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
+                LightStates: KeepForParts(parent.LightStates, compParts),
+                PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts)));
             debrisCount++;
         }
@@ -2231,6 +2269,12 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_ENGINE_MODES", FormatPartBools(entry.EngineModes)));
         if (entry.EngineAutoSwitch is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_ENGINE_AUTO_SWITCH", FormatPartBools(entry.EngineAutoSwitch)));
+
+        // Plan 121: lights that are on, and the tracking panels' sun angles.
+        if (entry.LightStates is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_LIGHT_STATES", FormatPartBools(entry.LightStates)));
+        if (entry.PanelAngles is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_PANEL_ANGLES", FormatPartDoubles(entry.PanelAngles)));
 
         // Plan 094: which vessel each docked port arrived with (escaped portId=name pairs)
         if (entry.DockedNames is { Count: > 0 })
@@ -2627,7 +2671,9 @@ public readonly record struct WorldVessel(
     double? LastEcAdvanceUt = null,
     IReadOnlyDictionary<string, bool>? EngineModes = null,
     IReadOnlyDictionary<string, bool>? EngineAutoSwitch = null,
-    IReadOnlyDictionary<string, string>? DockedNames = null);
+    IReadOnlyDictionary<string, string>? DockedNames = null,
+    IReadOnlyDictionary<string, bool>? LightStates = null,
+    IReadOnlyDictionary<string, double>? PanelAngles = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

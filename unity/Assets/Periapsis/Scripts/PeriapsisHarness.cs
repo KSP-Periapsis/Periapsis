@@ -4288,6 +4288,65 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 121: take <paramref name="units"/> of electric charge out of the primary's pool (at least down to zero),
+        /// as a drained probe for the control-loss check. Pass a large number to empty it. Returns the pool before
+        /// and after.
+        /// </summary>
+        public static string DrainCharge(double units)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var before = session.EcState.Ec;
+            session.SetPooledEc(System.Math.Max(0.0, before - units));
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "pool {0:F3} -> {1:F3} of {2:F3}", before, session.EcState.Ec, session.EcState.MaxEc);
+        }
+
+        /// <summary>
+        /// Plan 121: switch every light on the primary on or off through the part action the window uses. Returns how
+        /// many it switched, the first refusal if any (an empty pool refuses "on"), and the EC draw so far.
+        /// </summary>
+        public static string SetLights(bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var result = session.SetAllLights(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, on);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "lights {0}: switched {1}, refusal={2}, draw={3:F4}/s (after the next step)",
+                on ? "on" : "off", result.Switched, result.Refusal ?? "none", session.LastEcDrawRate);
+        }
+
+        /// <summary>
+        /// Plan 121: whether the primary can be steered, why not, the throttle the step holds, the pool and draw, and which
+        /// lights are on.
+        /// </summary>
+        public static string ControlStatus()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                "authority={0} reason={1} throttle={2:F3} assist={3} pool={4:F3}/{5:F3} draw={6:F4}/s gen={7:F4}/s\n",
+                session.HasControlAuthority, session.ControlLostReason ?? "none", session.CurrentControls.Throttle,
+                session.StabilityAssistEnabled, session.EcState.Ec, session.EcState.MaxEc,
+                session.LastEcDrawRate, session.LastEcGenerationRate);
+            var lights = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].LightStates;
+            sb.Append("lights on: ");
+            if (lights == null || lights.Count == 0)
+                sb.Append("none");
+            else
+                sb.Append(string.Join(", ", lights.Keys));
+            sb.AppendLine();
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 076: advance time in <paramref name="count"/> warp chunks of <paramref name="hoursPerStep"/>
         /// hours and print, per chunk, UT, pool, generation, draw, shadow and the body-frame sun direction —
         /// a day/night sweep that also exercises the rails EC path. Leaves the pool half full first so
