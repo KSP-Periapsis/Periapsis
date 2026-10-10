@@ -95,17 +95,6 @@ default distance or 2 cascades. The setting already turns shadows off.
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
 500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
 
-### Ascent drag — altitude residual — [open]
-
-**Resolved (plan 048):** drag occlusion from attachment graph; cube label fallback; frame fix to
-`VesselAeroSampler` (B⁻¹ to part velocity, B to cube force/torque).
-
-**Residual:** a flameout altitude about 4.6 km low at nearly the right speed. The reference
-figures are approximate (~), so this may be within their own uncertainty. Candidates, none measured:
-drag area in the first 20 s (0.4–0.6 m² below Mach 0.8, where the stack is slow and drag matters
-most for altitude), the reference's exact launch conditions, or gravity/thrust detail. Get an exact
-reference altitude/speed-vs-time trace before tuning anything.
-
 ### Lifting-surface lift scale — [open after 049, still measuring]
 
 *Plan 120 (2026-10-10):* body lift is built but ships off (`VesselAeroSampler.BodyLiftEnabled = false`). At either
