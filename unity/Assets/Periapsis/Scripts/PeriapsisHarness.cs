@@ -2370,7 +2370,10 @@ namespace Periapsis.UnityIntegration
             session.StabilityAssistEnabled = true;
             session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Current;
             SetAscentControls(session, 1.0, false);
-            for (var press = 1; press <= 6 && session.BurningEnginePartIds.Count <= 0; press++)
+            // Plan 136: an engine burning is not enough. Some stacks light the core first and the boosters and clamp release
+            // on the next stage (the Z-MAP kit sat on the pad with 168 kN against its weight). Press until the burning
+            // thrust beats the weight.
+            for (var press = 1; press <= 6 && !AscentCanLift(session); press++)
             {
                 var partsBefore = PrimaryPartCount(session);
                 SetAscentControls(session, 1.0, true);
@@ -2724,6 +2727,15 @@ namespace Periapsis.UnityIntegration
         /// Plan 128: true while pressing stage would fire something useful: a stack row at or below the counter holding an
         /// engine or a decoupler (a parachute-only stage does not count).
         /// </summary>
+        /// <summary>Plan 136: an engine burns and its applied thrust exceeds the craft's weight by 5 %.</summary>
+        private static bool AscentCanLift(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            if (session.BurningEnginePartIds.Count <= 0) return false;
+            if (!session.TryPrimaryPhys(out var phys, out var body)) return true;
+            var weight = phys.Mass * body.Mu / phys.Position.SqrMagnitude;
+            return session.AppliedThrustNewtons > 1.05 * weight;
+        }
+
         private static bool AscentStageAvailable(Periapsis.Sim.Presentation.DemoFreePlaySession session)
         {
             if (!(session.BuildFlightHudSnapshot() is { } snap) || snap.StageStack == null)
