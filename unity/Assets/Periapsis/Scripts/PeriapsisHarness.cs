@@ -2783,6 +2783,516 @@ namespace Periapsis.UnityIntegration
             double.IsInfinity(metres) || double.IsNaN(metres) ? "none" : (metres / 1000.0).ToString("F1") + " km";
 
         /// <summary>
+        /// Plan 137: bring the craft home from orbit through the real flight path, synchronously at 0.02 s, and report.
+        /// Run it after <see cref="AscentToOrbitReport"/> (or from any orbit). Phases:
+        /// (1) deorbit: stability assist on, hold retrograde; wait (up to 90 s) until the nose is within 5 degrees of
+        /// retrograde (orbital or surface, whichever is nearer); full throttle until the periapsis is at or under
+        /// <paramref name="targetPeriapsisMetres"/>; stage when no engine burns (1 s after throttle-up, 1 s apart) if a
+        /// stage with an engine or decoupler is next, but never a press that would separate the crewed part;
+        /// (2) strip to the capsule: throttle 0, press stage while the next stage holds an engine or decoupler and no
+        /// chute, and stop before a press that would separate the crewed part or reaches the chute stage;
+        /// (3) coast on hold retrograde (on-rails warp while more than 2 km above the atmosphere top and the per-step
+        /// travel is a small part of that margin; physics warp x1 from there), press the chute stage once, when the
+        /// altitude falls to <paramref name="chuteArmAltitudeMetres"/> (default 0.8 of the atmosphere top), so the
+        /// session's safe-open gate (plan 119) decides when the canopy opens; a row every 10 s;
+        /// (4) stop when landed, crashed, or <paramref name="maxSeconds"/> of game time has passed. Report: events,
+        /// touchdown speed, parts left, whether the crewed part (or the root part on an uncrewed craft) is still part of
+        /// the primary, peak g, peak heat ratio, overheats, part losses, chute open time, altitude and speed.
+        /// "Crewed part" is the first key of the primary's crew map.
+        /// </summary>
+        public static string DeorbitAndLandReport(double targetPeriapsisMetres = 30000, double maxSeconds = 3600,
+            double chuteArmAltitudeMetres = double.NaN, bool railsWarp = true)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !session.TryPrimaryPhys(out var start, out var body))
+                return "no session / no primary physics";
+
+            const double dt = 0.02;
+            const double reportEvery = 10.0;
+            const double alignDegrees = 5.0;
+            const double alignTimeout = 90.0;
+            const double stageGap = 1.0;
+            const double burnLimit = 900.0;
+            const double railsMargin = 2000.0;
+            var radius = body.EquatorialRadius ?? 0.0;
+            var mu = body.Mu;
+            var atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
+            var chuteArmAltitude = double.IsNaN(chuteArmAltitudeMetres) ? 0.8 * atmosphereTop : chuteArmAltitudeMetres;
+            var sb = new StringBuilder();
+            var crewPartId = DeorbitCrewPartId(session, out var crewedFromRoster);
+            var crewAtStart = session.PrimaryCrew.Values.Sum(n => n.Count);
+            var startOrbit = AscentOrbit(start.Position, start.Velocity, mu, radius);
+            var partsAtStart = PrimaryPartCount(session);
+            sb.AppendLine($"DeorbitAndLandReport target Pe {targetPeriapsisMetres / 1000:F0} km, limit {maxSeconds:F0} s, chute press at {chuteArmAltitude / 1000:F1} km, " +
+                          $"rails warp {(railsWarp ? "on" : "off")}");
+            sb.AppendLine($"start: Ap {FormatApsis(startOrbit.Apoapsis)} Pe {FormatApsis(startOrbit.Periapsis)} e {startOrbit.Eccentricity:F4}, " +
+                          $"alt {(start.Position.Magnitude - radius) / 1000:F1} km, parts {partsAtStart}, stage counter {session.CurrentStage}, " +
+                          $"protected part {crewPartId ?? "(none)"} ({(crewedFromRoster ? "crew aboard: " + crewAtStart : "root part, nobody aboard")})");
+
+            var tracker = new DeorbitTracker(session, sb, reportEvery);
+            double t = 0;
+            var lost = false;
+            var timedOut = false;
+            string note = null;
+
+            session.StabilityAssistEnabled = true;
+            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Retrograde;
+            SetAscentControls(session, 0.0, false);
+
+            // --- 1. Deorbit: align, then burn.
+            var burnNeeded = startOrbit.Periapsis > targetPeriapsisMetres;
+            if (burnNeeded)
+            {
+                var alignStart = t;
+                var aligned = false;
+                while (t - alignStart < alignTimeout && t < maxSeconds)
+                {
+                    if (!tracker.Observe(session, t, "align", 1.0)) { lost = true; break; }
+                    var off = DeorbitRetrogradeOffsetDegrees(session);
+                    if (off <= alignDegrees)
+                    {
+                        aligned = true;
+                        sb.AppendLine($"  t={t:F1} s nose {off:F1} deg from retrograde after {t - alignStart:F1} s: burn");
+                        break;
+                    }
+                    session.Step(dt);
+                    t += dt;
+                }
+                if (!aligned && !lost)
+                    sb.AppendLine($"  t={t:F1} s nose still {DeorbitRetrogradeOffsetDegrees(session):F1} deg from retrograde after {alignTimeout:F0} s: burning anyway");
+            }
+            else
+                sb.AppendLine("  periapsis already at or under the target: no burn");
+
+            double burnStart = t;
+            double throttleUpAt = t;
+            double lastStageAt = t - 1000.0;
+            double noEngineSince = -1.0;
+            var noEffectPresses = 0;
+            var pendingEvaluation = false;
+            var partsBeforePress = 0;
+            string burnEnd = null;
+            var dvUsed = 0.0;
+            while (burnNeeded && !lost && burnEnd == null)
+            {
+                if (t >= maxSeconds) { timedOut = true; burnEnd = "time limit"; break; }
+                if (t - burnStart > burnLimit) { burnEnd = $"burn limit {burnLimit:F0} s"; break; }
+                if (!tracker.Observe(session, t, "burn", 1.0)) { lost = true; break; }
+                var orbit = tracker.Orbit;
+                if (orbit.Periapsis <= targetPeriapsisMetres)
+                {
+                    burnEnd = $"periapsis {FormatApsis(orbit.Periapsis)} at or under the target";
+                    break;
+                }
+                if (orbit.Eccentricity >= 1.0)
+                {
+                    burnEnd = "orbit became an escape orbit";
+                    break;
+                }
+                if (session.IsCrashed || session.IsLanded) { burnEnd = "touched the ground during the burn"; break; }
+
+                var burning = session.BurningEnginePartIds.Count;
+                var stage = false;
+                if (burning > 0) noEngineSince = -1.0;
+                if (burning <= 0 && t - throttleUpAt >= 1.0 && t - lastStageAt >= stageGap)
+                {
+                    if (pendingEvaluation)
+                    {
+                        noEffectPresses = PrimaryPartCount(session) == partsBeforePress ? noEffectPresses + 1 : 0;
+                        pendingEvaluation = false;
+                    }
+                    var next = DeorbitNextRow(session);
+                    var allowed = noEffectPresses < 2 && next is { } row0 && row0.ParachuteCount <= 0
+                                  && (row0.EngineCount > 0 || row0.DecouplerCount > 0);
+                    if (allowed && DeorbitPressWouldDropCrew(session, crewPartId, out var dropDetail))
+                    {
+                        allowed = false;
+                        sb.AppendLine($"  t={t:F1} s the next stage press would separate the crewed part ({dropDetail}): not pressed");
+                    }
+                    if (allowed)
+                    {
+                        stage = true;
+                        partsBeforePress = PrimaryPartCount(session);
+                        pendingEvaluation = true;
+                        lastStageAt = t;
+                        throttleUpAt = t;
+                        tracker.LastPressAt = t;
+                    }
+                    else
+                    {
+                        if (noEngineSince < 0) noEngineSince = t;
+                        if (t - noEngineSince > 1.5) { burnEnd = "no engine burning and no stage left to press"; break; }
+                    }
+                }
+                SetAscentControls(session, 1.0, stage);
+                if (session.TryPrimaryPhys(out var burnPhys, out _) && burnPhys.Mass > 1e-6)
+                    dvUsed += session.AppliedThrustNewtons / burnPhys.Mass * dt;
+                var countBefore = session.CurrentStage;
+                session.Step(dt);
+                t += dt;
+                if (stage)
+                    sb.AppendLine($"  t={t:F1} s alt {tracker.Altitude / 1000:F1} km: STAGE during the burn: parts {partsBeforePress} -> " +
+                                  $"{PrimaryPartCount(session)}, counter {countBefore} -> {session.CurrentStage}, engines burning {session.BurningEnginePartIds.Count}");
+            }
+            SetAscentControls(session, 0.0, false);
+            if (burnNeeded)
+            {
+                var afterBurn = session.TryPrimaryPhys(out var burnEndPhys, out _)
+                    ? AscentOrbit(burnEndPhys.Position, burnEndPhys.Velocity, mu, radius)
+                    : (Apoapsis: double.NaN, Periapsis: double.NaN, Eccentricity: double.NaN, TimeToApoapsis: double.NaN);
+                sb.AppendLine($"  t={t:F1} s deorbit burn over after {t - burnStart:F1} s ({burnEnd ?? "ended"}): Ap {FormatApsis(afterBurn.Apoapsis)} " +
+                              $"Pe {FormatApsis(afterBurn.Periapsis)}, delta-v by thrust over mass {dvUsed:F0} m/s");
+            }
+
+            // --- 2. Strip to the capsule.
+            var presses = 0;
+            var stuck = 0;
+            string stripEnd = null;
+            while (!lost && presses < 20 && stripEnd == null)
+            {
+                if (t >= maxSeconds) { timedOut = true; stripEnd = "time limit"; break; }
+                var next = DeorbitNextRow(session);
+                if (!(next is { } row)) { stripEnd = "no stageable parts left"; break; }
+                if (row.ParachuteCount > 0) { stripEnd = $"stage {row.Stage} holds the chutes: kept for the descent"; break; }
+                if (row.EngineCount <= 0 && row.DecouplerCount <= 0) { stripEnd = $"stage {row.Stage} holds nothing to separate"; break; }
+                if (DeorbitPressWouldDropCrew(session, crewPartId, out var detail))
+                {
+                    stripEnd = $"the press of stage {session.CurrentStage} would separate the crewed part ({detail}): stopped before it";
+                    break;
+                }
+                var partsBefore = PrimaryPartCount(session);
+                var counterBefore = session.CurrentStage;
+                presses++;
+                tracker.LastPressAt = t;
+                if (!tracker.Observe(session, t, "strip", 1.0)) { lost = true; break; }
+                SetAscentControls(session, 0.0, true);
+                session.Step(dt);
+                t += dt;
+                for (var i = 0; i < 25 && !lost; i++)
+                {
+                    if (!tracker.Observe(session, t, "strip", 1.0)) { lost = true; break; }
+                    SetAscentControls(session, 0.0, false);
+                    session.Step(dt);
+                    t += dt;
+                }
+                sb.AppendLine($"  t={t:F1} s strip press {presses}: stage {counterBefore}, parts {partsBefore} -> {PrimaryPartCount(session)}, " +
+                              $"counter {session.CurrentStage}, mass {(session.TryPrimaryPhys(out var stripPhys, out _) ? stripPhys.Mass : double.NaN):F0} kg");
+                if (session.CurrentStage == counterBefore && PrimaryPartCount(session) == partsBefore)
+                {
+                    if (++stuck >= 2) stripEnd = "a press changed nothing twice";
+                }
+                else stuck = 0;
+            }
+            if (stripEnd == null) stripEnd = "press limit 20";
+            sb.AppendLine($"  strip over after {presses} press(es): {stripEnd}; parts {PrimaryPartCount(session)}");
+
+            // --- 3 and 4. Coast, re-enter, touchdown.
+            session.StabilityAssistEnabled = true;
+            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Retrograde;
+            var chutePressed = false;
+            var chuteNote = false;
+            var railsSeconds = 0.0;
+            var descentStart = t;
+            double touchdownSpeed = double.NaN, touchdownVertical = double.NaN;
+            string end = null;
+            while (!lost && end == null)
+            {
+                if (t >= maxSeconds) { timedOut = true; end = "time up"; break; }
+                if (!tracker.Observe(session, t, "descent", tracker.LastWarp)) { lost = true; break; }
+                touchdownSpeed = tracker.Airspeed;
+                touchdownVertical = tracker.VerticalSpeed;
+                if (session.IsCrashed) { end = "crashed"; break; }
+                if (session.IsLanded && t - descentStart > 1.0) { end = "landed"; break; }
+
+                var altitude = tracker.Altitude;
+                var stage = false;
+                if (!chutePressed && altitude <= chuteArmAltitude)
+                {
+                    var next = DeorbitNextRow(session);
+                    if (next is { } row && row.ParachuteCount > 0)
+                    {
+                        if (DeorbitPressWouldDropCrew(session, crewPartId, out var chuteDrop))
+                        {
+                            chutePressed = true;
+                            sb.AppendLine($"  t={t:F1} s the chute stage press would separate the crewed part ({chuteDrop}): not pressed");
+                        }
+                        else
+                        {
+                            stage = true;
+                            chutePressed = true;
+                            tracker.LastPressAt = t;
+                            sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km speed {tracker.Airspeed:F0} m/s: CHUTE STAGE pressed (stage {row.Stage}, {row.ParachuteCount} chute(s)), " +
+                                          $"the safe-open gate decides when they open");
+                        }
+                    }
+                    else if (!chuteNote)
+                    {
+                        chuteNote = true;
+                        sb.AppendLine($"  t={t:F1} s alt {altitude / 1000:F1} km: the next stage is not the chute stage " +
+                                      $"({(next is { } r2 ? "stage " + r2.Stage + ", engines " + r2.EngineCount + ", decouplers " + r2.DecouplerCount : "no row")}): chutes not pressed");
+                    }
+                }
+
+                // On-rails warp only well above the air, in small steps against the margin.
+                var rate = 1.0;
+                if (railsWarp && !stage && !chutePressed && altitude > atmosphereTop + railsMargin)
+                {
+                    var room = altitude - atmosphereTop - railsMargin / 2.0;
+                    var seconds = System.Math.Min(5.0, room / (2.0 * (System.Math.Abs(tracker.VerticalSpeed) + 50.0)));
+                    var wanted = seconds / dt;
+                    foreach (var rung in Sim.Time.TimeWarp.Steps)
+                        if (rung > Sim.Time.TimeWarp.PhysicsMaxRate && rung <= wanted) rate = rung;
+                }
+                SetAscentControls(session, 0.0, stage);
+                tracker.LastWarp = rate;
+                session.Step(dt * rate, rate);
+                t += dt * rate;
+                if (rate > 1.0) railsSeconds += dt * rate;
+            }
+            // One last look for the events of the final step (an impact message, an overheat).
+            tracker.Observe(session, t, "end", 1.0);
+            SetAscentControls(session, 0.0, false);
+
+            // --- Report.
+            var crashed = session.IsCrashed;
+            var landed = session.IsLanded && !crashed;
+            var primaryParts = session.World.Vessels.Count > Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex
+                ? session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts
+                : null;
+            var crewPartAlive = crewPartId != null && primaryParts != null && primaryParts.Any(p => p.PartInstanceId == crewPartId);
+            var crewNow = session.PrimaryCrew.Values.Sum(n => n.Count);
+            sb.AppendLine($"touchdown: {(double.IsNaN(touchdownSpeed) ? "n/a" : touchdownSpeed.ToString("F1") + " m/s surface speed, vertical " + touchdownVertical.ToString("F1") + " m/s")}, " +
+                          $"elapsed {t:F0} s ({railsSeconds:F0} s on rails, {t - descentStart:F0} s from the end of the strip)");
+            if (session.LastImpact is { } im)
+                sb.AppendLine($"last impact UT {im.Time:F1}: speed {im.Speed:F1} m/s, {im.FormattedMessage}");
+            sb.AppendLine($"parts left: {PrimaryPartCount(session)} of {partsAtStart} at the start; protected part {crewPartId ?? "(none)"} " +
+                          $"{(crewPartAlive ? "still on the primary" : "GONE")}; crew aboard {crewNow} of {crewAtStart}");
+            sb.AppendLine($"peaks: {tracker.PeakG:F2} g, hottest part ratio {tracker.PeakHot:P0} ({tracker.PeakHotTitle}); " +
+                          $"overheats {tracker.Overheats}, parts lost in flight {tracker.PartsLost}");
+            sb.AppendLine(double.IsNaN(tracker.ChuteOpenAt)
+                ? "chutes: none opened" + (chutePressed ? " (stage pressed)" : " (stage not pressed)")
+                : $"chutes: first open at t={tracker.ChuteOpenAt:F0} s, alt {tracker.ChuteOpenAltitude / 1000:F1} km, speed {tracker.ChuteOpenSpeed:F0} m/s");
+            if (note != null) sb.AppendLine("note: " + note);
+            string outcome;
+            if (lost) outcome = "lost the primary vessel";
+            else if (crashed) outcome = "crashed";
+            else if (landed) outcome = crewPartAlive && (crewAtStart == 0 || crewNow > 0) ? "landed, crewed part intact" : "landed, crewed part lost";
+            else if (timedOut) outcome = "time up";
+            else outcome = "ended";
+            sb.AppendLine("outcome: " + outcome);
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] DeorbitAndLandReport\n" + result);
+            return result;
+        }
+
+        /// <summary>Plan 137: the part to protect: the first part with crew, else the root part (false for fromRoster).</summary>
+        private static string DeorbitCrewPartId(Periapsis.Sim.Presentation.DemoFreePlaySession session, out bool fromRoster)
+        {
+            fromRoster = false;
+            foreach (var pair in session.PrimaryCrew)
+            {
+                if (pair.Value.Count > 0)
+                {
+                    fromRoster = true;
+                    return pair.Key;
+                }
+            }
+            var index = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            if (session.World.Vessels.Count > index && session.World.Vessels[index].AssemblyParts is { } parts)
+                foreach (var p in parts)
+                    if (string.IsNullOrEmpty(p.ParentInstanceId)) return p.PartInstanceId;
+            return null;
+        }
+
+        /// <summary>Plan 137: the stage row the next press fires or reaches: the highest row at or below the counter.</summary>
+        private static Periapsis.Sim.Craft.StageStackRow? DeorbitNextRow(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            if (!(session.BuildFlightHudSnapshot() is { } snap) || snap.StageStack == null) return null;
+            Periapsis.Sim.Craft.StageStackRow? best = null;
+            foreach (var row in snap.StageStack)
+                if (row.Stage <= session.CurrentStage && (!best.HasValue || row.Stage > best.Value.Stage))
+                    best = row;
+            return best;
+        }
+
+        /// <summary>
+        /// Plan 137: true when pressing stage now would cut the crewed part off the primary. The press fires the parts of
+        /// the stage the counter shows; the decouplers of that stage cut their parent edge, and the piece without the root
+        /// leaves. So the crewed part is lost when it sits in the sub-tree of one of those decouplers, or the root part is
+        /// itself in such a sub-tree (never the case for a root). Read from the primary's part tree and the part info's
+        /// decoupler flag.
+        /// </summary>
+        private static bool DeorbitPressWouldDropCrew(Periapsis.Sim.Presentation.DemoFreePlaySession session, string crewPartId, out string detail)
+        {
+            detail = null;
+            var index = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            if (crewPartId == null || session.World.Vessels.Count <= index || !(session.World.Vessels[index].AssemblyParts is { } parts))
+                return false;
+            var stage = session.CurrentStage;
+            var parentOf = new Dictionary<string, string>();
+            foreach (var p in parts) parentOf[p.PartInstanceId] = p.ParentInstanceId;
+            var decouplers = new HashSet<string>();
+            foreach (var p in parts)
+            {
+                if (!p.Stage.HasValue || p.Stage.Value != stage) continue;
+                var info = session.GetPartInfo(index, p.PartInstanceId);
+                if (info.HasValue && info.Value.IsDecoupler) decouplers.Add(p.PartInstanceId);
+            }
+            if (decouplers.Count == 0) return false;
+            var cursor = crewPartId;
+            var guard = 0;
+            while (cursor != null && guard++ < 1000)
+            {
+                if (decouplers.Contains(cursor))
+                {
+                    detail = "it hangs below decoupler " + cursor;
+                    return true;
+                }
+                parentOf.TryGetValue(cursor, out var up);
+                cursor = string.IsNullOrEmpty(up) ? null : up;
+            }
+            return false;
+        }
+
+        /// <summary>Plan 137: angle (degrees) between the nose and retrograde, the nearer of the orbital and surface frames.</summary>
+        private static double DeorbitRetrogradeOffsetDegrees(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+        {
+            if (!session.TryPrimaryPhys(out var ph, out var body)) return 180.0;
+            var nose = session.ControlAttitude.Rotate(Sim.Math.Vec3.UnitZ);
+            var surface = ph.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(ph.Position, body.RotationPeriod);
+            var best = 180.0;
+            if (ph.Velocity.Magnitude > 1.0) best = System.Math.Min(best, AngleDeg(nose, ph.Velocity * -1.0));
+            if (surface.Magnitude > 1.0) best = System.Math.Min(best, AngleDeg(nose, surface * -1.0));
+            return best;
+        }
+
+        /// <summary>
+        /// Plan 137: the readings and tallies of <see cref="DeorbitAndLandReport"/>, taken before each step: altitude and
+        /// speed, the orbit, peak g (proper acceleration from the velocity change, physics steps only and not within half a
+        /// second of a stage press), peak heat, overheats, parts lost outside a press, impacts, chute phase changes, and a
+        /// row every <c>reportEvery</c> seconds of game time.
+        /// </summary>
+        private sealed class DeorbitTracker
+        {
+            private readonly StringBuilder _sb;
+            private readonly double _reportEvery;
+            private readonly Dictionary<string, Sim.Craft.ParachutePhase> _chutePhases = new Dictionary<string, Sim.Craft.ParachutePhase>();
+            private double _nextReport = -1.0;
+            private Sim.Math.Vec3 _previousVelocity;
+            private double _previousUt;
+            private bool _havePrevious;
+            private int _previousParts = -1;
+            private double _lastOverheat;
+            private double _lastImpact;
+
+            public double Altitude, Airspeed, VerticalSpeed;
+            public (double Apoapsis, double Periapsis, double Eccentricity, double TimeToApoapsis) Orbit;
+            public double PeakG, PeakHot;
+            public string PeakHotTitle = "-";
+            public int Overheats, PartsLost;
+            public double ChuteOpenAt = double.NaN, ChuteOpenAltitude, ChuteOpenSpeed;
+            public double LastPressAt = -1000.0;
+            public double LastWarp = 1.0;
+
+            public DeorbitTracker(Periapsis.Sim.Presentation.DemoFreePlaySession session, StringBuilder sb, double reportEvery)
+            {
+                _sb = sb;
+                _reportEvery = reportEvery;
+                _lastOverheat = session.LastOverheat is { } o ? o.Time : double.NaN;
+                _lastImpact = session.LastImpact is { } i ? i.Time : double.NaN;
+            }
+
+            public bool Observe(Periapsis.Sim.Presentation.DemoFreePlaySession session, double t, string label, double warp)
+            {
+                if (!session.TryPrimaryPhys(out var ph, out var body)) return false;
+                var pos = ph.Position;
+                var vel = ph.Velocity;
+                var r = pos.Magnitude;
+                var radius = body.EquatorialRadius ?? 0.0;
+                Altitude = r - radius;
+                var surfaceVelocity = vel - Sim.Frames.BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod);
+                Airspeed = surfaceVelocity.Magnitude;
+                VerticalSpeed = Sim.Math.Vec3.Dot(pos, surfaceVelocity) / System.Math.Max(r, 1.0);
+                Orbit = AscentOrbit(pos, vel, body.Mu, radius);
+
+                var dUt = ph.UniversalTime - _previousUt;
+                if (_havePrevious && warp < 1.5 && dUt > 1e-6 && dUt < 0.5 && t - LastPressAt > 0.5)
+                {
+                    var proper = (vel - _previousVelocity) * (1.0 / dUt) + pos * (body.Mu / (r * r * r));
+                    PeakG = System.Math.Max(PeakG, proper.Magnitude / 9.80665);
+                }
+                _previousVelocity = vel;
+                _previousUt = ph.UniversalTime;
+                _havePrevious = true;
+
+                var hottest = session.ThermalReadouts.Count > 0 ? session.ThermalReadouts[0] : default;
+                if (session.HottestThermalRatio > PeakHot)
+                {
+                    PeakHot = session.HottestThermalRatio;
+                    PeakHotTitle = hottest.Title ?? "-";
+                }
+
+                var parts = PrimaryPartCount(session);
+                if (_previousParts >= 0 && parts < _previousParts && t - LastPressAt >= 2.0)
+                {
+                    PartsLost += _previousParts - parts;
+                    _sb.AppendLine($"  t={t:F1} s alt {Altitude / 1000:F1} km speed {Airspeed:F0} m/s: PARTS LOST, parts {_previousParts} -> {parts}");
+                }
+                _previousParts = parts;
+                if (session.LastOverheat is { } o && !(System.Math.Abs(o.Time - _lastOverheat) <= 1e-9))
+                {
+                    _lastOverheat = o.Time;
+                    Overheats++;
+                    _sb.AppendLine($"  t={t:F1} s alt {Altitude / 1000:F1} km speed {Airspeed:F0} m/s: OVERHEAT {o.Message}");
+                }
+                if (session.LastImpact is { } im && !(System.Math.Abs(im.Time - _lastImpact) <= 1e-9))
+                {
+                    _lastImpact = im.Time;
+                    _sb.AppendLine($"  t={t:F1} s alt {Altitude / 1000:F1} km speed {Airspeed:F0} m/s: IMPACT {im.FormattedMessage}");
+                }
+
+                var chuteText = new StringBuilder();
+                var chutes = session.ParachuteStates;
+                if (chutes != null)
+                {
+                    foreach (var pair in chutes)
+                    {
+                        var phase = pair.Value.Phase;
+                        var waiting = session.ChutesWaitingForSafeOpen.Contains(pair.Key);
+                        if (!_chutePhases.TryGetValue(pair.Key, out var before) || before != phase)
+                        {
+                            if (_chutePhases.ContainsKey(pair.Key))
+                                _sb.AppendLine($"  t={t:F1} s alt {Altitude / 1000:F1} km speed {Airspeed:F0} m/s: chute {pair.Key} {before} -> {phase}" +
+                                               (waiting ? " (waiting for safe)" : ""));
+                            _chutePhases[pair.Key] = phase;
+                        }
+                        if (double.IsNaN(ChuteOpenAt) && pair.Value.IsOpen)
+                        {
+                            ChuteOpenAt = t;
+                            ChuteOpenAltitude = Altitude;
+                            ChuteOpenSpeed = Airspeed;
+                        }
+                        if (chuteText.Length > 0) chuteText.Append(',');
+                        chuteText.Append(phase).Append(waiting ? "(wait)" : "");
+                    }
+                }
+
+                if (_nextReport < 0.0) _nextReport = t;
+                if (t >= _nextReport)
+                {
+                    _nextReport = t + _reportEvery;
+                    _sb.AppendLine($"t={t:F0} s [{label}] alt {Altitude / 1000:F1} km speed {Airspeed:F0} m/s vert {VerticalSpeed:F0} m/s " +
+                                   $"Ap {FormatApsis(Orbit.Apoapsis)} Pe {FormatApsis(Orbit.Periapsis)} stage {session.CurrentStage} " +
+                                   $"hottest {session.HottestThermalRatio:P0} ({hottest.Title} {hottest.Kelvin:F0} K) " +
+                                   $"chutes [{(chuteText.Length > 0 ? chuteText.ToString() : "-")}] parts {parts} warp {warp:F0}x");
+                }
+                return true;
+            }
+        }
+
+        /// <summary>
         /// Plan 092: the running mode of every two-mode engine of the primary as <c>partInstanceId=engineID</c>, joined
         /// by commas; <c>-</c> when no engine has two modes.
         /// </summary>
