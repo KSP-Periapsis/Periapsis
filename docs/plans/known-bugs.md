@@ -44,6 +44,8 @@ exposed radial parts are, being too hot for ascent speeds. Plan 070 tuned agains
 (64 %). Re-tune against this case with `ReentryRun`-style tracing of the battery's exposure and heat flux before
 changing a scale.
 
+*Plan 129 (budget measured, no defect found):* the Z-400 here is `ksp_r_largeBatteryPack` (20 kg, `maxTemp` 1200, no other thermal keys, so the 0.12 / 1.0 / 0.4 defaults). At 38.4 km, 1,093 m/s (Mach 3.31, density 0.0277 kg/m3) it has capacity 16,000 J/K, exposed 0.164 m2 of 1.366 m2, h = 4,535 W/m2K and a recovery temperature of 2,234 K against a flow total temperature of 865 K: about 1.46 MW in, 5 W radiated, conduction to its parent tank (Rockomax16, 240 W/K, link present) about -0.4 kW. Time constant C/(hA) is 21.5 s and it reaches 1200 K after 16.6 s at that flow. Mass, link, area and keys are as designed. The cause is the [H] recovery blend (070): over Mach 2..5 it moves toward the shock temperature, 2,234 K at Mach 3.3, which any light part with a limit under it and a small exposed area passes within seconds (also the ladder bay, tau 5 s). With the stagnation value (865 K) the battery would settle below its limit. Fixing it means changing the blend or the Mach band, which needs the `ReentryRun` cases re-checked live; `HeatBudget("battery")` in the harness reads the budget.
+
 ### A craft perched on a wall top is held there rigidly instead of tipping off — [measured 2026-10-10, plans 115/116]
 
 To reproduce: stock `Crater Crawler`, then `PlaceOverFacility("Administration", 3)`. The craft lands balanced on the

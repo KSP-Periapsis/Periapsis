@@ -123,14 +123,56 @@ public sealed partial class DemoFreePlaySession
 
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
 
+        var snap = BuildThermalSnapshot(entry, parts, phys, atmosphere, body);
+        var ambient = snap.Ambient;
+        var flow = snap.Flow;
+        var inputs = snap.Inputs;
+        var temps = snap.Temps;
+        var index = snap.Index;
+        var links = snap.Links;
+        var inventory = snap.Inventory;
+        var ablatorTankIndex = snap.AblatorTankIndex;
+        var exposure = snap.Exposure;
+        var bodyParts = snap.BodyParts;
+        var occlusion = snap.Occlusion;
+        var velocityBody = snap.VelocityBody;
+
+        var stepResult = PartThermalModel.StepAblating(inputs, temps, links, flow, deltaTime);
+        var next = stepResult.Temperatures;
+        var overheated = stepResult.Overheated;
+        var map = new Dictionary<string, double>(parts.Count, StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            map[parts[i].PartInstanceId] = next[i];
+        World.SetPartTemperatures(PrimaryVesselIndex, map);
+        DrainAblator(inventory, ablatorTankIndex, stepResult.AblatorLostKg);
+        StepCanopies(parts, bodyParts, occlusion, velocityBody, temps, index, flow, ambient, deltaTime);
+        RefreshThermalReadouts(map, exposure);
+        LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        if (overheated.Count > 0)
+            ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
+    }
+
+    /// <summary>Everything one thermal step reads, built from the current state (plan 129 split it out so the budget can be read).</summary>
+    private sealed record ThermalSnapshot(
+        double Ambient, double Density, double Speed, double Mach, ThermalFlow Flow,
+        PartThermalInput[] Inputs, double[] Temps, Dictionary<string, int> Index, List<ThermalLink> Links,
+        ResourceInventory? Inventory, int[] AblatorTankIndex,
+        IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> Exposure,
+        IReadOnlyList<CraftAssemblyPart>? BodyParts, VesselDragOcclusion? Occlusion, Vec3 VelocityBody);
+
+    private ThermalSnapshot BuildThermalSnapshot(Periapsis.Sim.World.WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts,
+        PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body)
+    {
         // The flow, in the frame the atmosphere co-rotates with (plan 021a).
         var ambient = AmbientKelvin(atmosphere, phys, out var density, out var altitude);
         var vAtm = phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
         var speed = vAtm.Magnitude;
         var flow = ThermalFlow.Vacuum(ambient);
+        var machNumber = 0.0;
         if (atmosphere is { } atm && density > 0 && speed > 0)
         {
-            var mach = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
+            var mach = machNumber = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
             var scalar = _physicsConfig?.MachTemperatureScalar ?? 21.0;
             var exponent = _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75;
             flow = new ThermalFlow(ambient,
@@ -205,20 +247,68 @@ public sealed partial class DemoFreePlaySession
                     ThermalKeys(parts[i].PartName).Conductivity, ThermalKeys(parts[j].PartName).Conductivity)));
         }
 
-        var stepResult = PartThermalModel.StepAblating(inputs, temps, links, flow, deltaTime);
-        var next = stepResult.Temperatures;
-        var overheated = stepResult.Overheated;
-        var map = new Dictionary<string, double>(parts.Count, StringComparer.Ordinal);
-        for (var i = 0; i < parts.Count; i++)
-            map[parts[i].PartInstanceId] = next[i];
-        World.SetPartTemperatures(PrimaryVesselIndex, map);
-        DrainAblator(inventory, ablatorTankIndex, stepResult.AblatorLostKg);
-        StepCanopies(parts, bodyParts, occlusion, velocityBody, temps, index, flow, ambient, deltaTime);
-        RefreshThermalReadouts(map, exposure);
-        LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        return new ThermalSnapshot(ambient, density, speed, machNumber, flow, inputs, temps, index, links, inventory,
+            ablatorTankIndex, exposure, bodyParts, occlusion, velocityBody);
+    }
 
-        if (overheated.Count > 0)
-            ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
+    /// <summary>One conduction link of a part: the partner, and the conductance, W/K.</summary>
+    public readonly record struct ThermalLinkReadout(string PartnerInstanceId, string PartnerName, double ConductanceWattsPerKelvin);
+
+    /// <summary>
+    /// One part's heat budget at the current state (plan 129): the thermal inputs the next step would use and the flows
+    /// they give at the part's current temperature. Read-only. Flows are W into the part (convective and conductive
+    /// positive when the part gains heat, radiative positive when it loses it).
+    /// </summary>
+    public sealed record PartThermalBudget(
+        string InstanceId, string PartName, string Title, string? ParentInstanceId,
+        double MassKg, double HeatCapacity, double Kelvin, double LimitKelvin, double Emissivity,
+        double ExposedArea, double TotalArea,
+        double AmbientKelvin, double Density, double Speed, double Mach, double RecoveryKelvin, double ConvectiveCoefficient,
+        double ConvectiveWatts, double RadiativeWatts, double ConductiveWatts, double InternalWatts,
+        IReadOnlyList<ThermalLinkReadout> Links);
+
+    /// <summary>
+    /// Plan 129: the heat budget of every part of the active vessel whose part name or title contains
+    /// <paramref name="partNameFragment"/> (case-insensitive). Empty with no match or no vessel. No behaviour change.
+    /// </summary>
+    public IReadOnlyList<PartThermalBudget> ThermalBudget(string partNameFragment)
+    {
+        var result = new List<PartThermalBudget>();
+        if (World.Vessels.Count <= PrimaryVesselIndex || !TryPrimaryPhys(out var phys, out var body))
+            return result;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } parts)
+            return result;
+        var snap = BuildThermalSnapshot(entry, parts, phys, PrimaryAtmosphere(), body);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var p = parts[i];
+            var title = PartTitle(p.PartName);
+            if (p.PartName.IndexOf(partNameFragment, StringComparison.OrdinalIgnoreCase) < 0
+                && title.IndexOf(partNameFragment, StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+            var input = snap.Inputs[i];
+            var t = snap.Temps[i];
+            var convective = snap.Flow.ConvectiveCoefficient * input.ExposedArea * (snap.Flow.RecoveryKelvin - t);
+            var radiative = input.Emissivity * PartThermalModel.StefanBoltzmann * input.TotalArea
+                * (System.Math.Pow(t, 4) - System.Math.Pow(snap.Flow.AmbientKelvin, 4));
+            var links = new List<ThermalLinkReadout>();
+            var conductive = 0.0;
+            foreach (var link in snap.Links)
+            {
+                var other = link.A == i ? link.B : link.B == i ? link.A : -1;
+                if (other < 0)
+                    continue;
+                links.Add(new ThermalLinkReadout(parts[other].PartInstanceId, parts[other].PartName, link.ConductanceWattsPerKelvin));
+                conductive += link.ConductanceWattsPerKelvin * (snap.Temps[other] - t);
+            }
+            result.Add(new PartThermalBudget(p.PartInstanceId, p.PartName, title, p.ParentInstanceId,
+                p.MassKg ?? FallbackPartMassKg, input.HeatCapacity, t, input.LimitKelvin, input.Emissivity,
+                input.ExposedArea, input.TotalArea,
+                snap.Flow.AmbientKelvin, snap.Density, snap.Speed, snap.Mach, snap.Flow.RecoveryKelvin, snap.Flow.ConvectiveCoefficient,
+                convective, radiative, conductive, input.HeatWatts, links));
+        }
+        return result;
     }
 
     // ── Plan 119: parachute canopy heat ──

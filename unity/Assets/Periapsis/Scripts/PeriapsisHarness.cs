@@ -1000,6 +1000,39 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 129: the heat budget of every part of the active vessel whose part name or title contains
+        /// <paramref name="partNameFragment"/>: mass and capacity, temperature and limit, exposed and total area, the flow
+        /// (ambient, density, speed, Mach, recovery temperature, convective coefficient), the convective, radiative and
+        /// conductive flows in W, and each conduction link with its partner and conductance. Read-only. Run it in flight,
+        /// e.g. after AscentToOrbitReport has been stopped early or from a placed flight (PlaceOnReentry).
+        /// </summary>
+        public static string HeatBudget(string partNameFragment = "battery")
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var budgets = session.ThermalBudget(partNameFragment);
+            if (budgets.Count == 0)
+                return "no part matching '" + partNameFragment + "'";
+            var sb = new StringBuilder();
+            foreach (var b in budgets)
+            {
+                sb.AppendLine($"{b.Title} [{b.PartName}] {b.InstanceId}, parent {b.ParentInstanceId ?? "(none)"}");
+                sb.AppendLine($"  mass used {b.MassKg:F1} kg, capacity {b.HeatCapacity:F0} J/K, T {b.Kelvin:F1} K, limit {b.LimitKelvin:F0} K, emissivity {b.Emissivity:F2}");
+                sb.AppendLine($"  exposed {b.ExposedArea:F3} m2 of total {b.TotalArea:F3} m2");
+                sb.AppendLine($"  flow: ambient {b.AmbientKelvin:F1} K, density {b.Density:F5} kg/m3, speed {b.Speed:F0} m/s, Mach {b.Mach:F2}, " +
+                              $"recovery {b.RecoveryKelvin:F0} K, h {b.ConvectiveCoefficient:F2} W/m2K");
+                sb.AppendLine($"  convective {b.ConvectiveWatts:F0} W, radiative {b.RadiativeWatts:F0} W (loss), conductive {b.ConductiveWatts:F0} W, internal {b.InternalWatts:F0} W");
+                foreach (var l in b.Links)
+                    sb.AppendLine($"  link to {l.PartnerName} {l.PartnerInstanceId}: {l.ConductanceWattsPerKelvin:F1} W/K");
+            }
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] HeatBudget\n" + result);
+            return result;
+        }
+
+        /// <summary>
         /// Plan 119: deploy every chute on the primary through the session's own part action (the player's
         /// "Deploy parachute"): each stowed chute is armed, and opens once the air is thick enough. Returns one
         /// line per chute with the action's result and the chute's phase before. A hand deploy skips the safe-open wait
@@ -2447,10 +2480,11 @@ namespace Periapsis.UnityIntegration
                 {
                     nextReport += reportEvery;
                     var pitch = session.BuildFlightHudSnapshot() is { } hud ? hud.PitchDegrees : double.NaN;
+                    var hottest = session.ThermalReadouts.Count > 0 ? session.ThermalReadouts[0] : default;
                     sb.AppendLine($"t={t:F0} s [{(phase == 0 ? "climb" : phase == 1 ? "coast" : "circ")}] alt {altitude / 1000:F1} km " +
                                   $"airspeed {airspeed:F0} m/s pitch {pitch:F1} Ap {FormatApsis(orbit.Apoapsis)} Pe {FormatApsis(orbit.Periapsis)} " +
                                   $"stage {session.CurrentStage} thrust {thrust / 1000.0:F1} kN q {dynamicPressure / 1000.0:F2} kPa " +
-                                  $"hottest {session.HottestThermalRatio:P0} parts {partsNow}");
+                                  $"hottest {session.HottestThermalRatio:P0} ({hottest.Title} {hottest.Kelvin:F0} K, exposed {hottest.ExposedArea:F2} m2) parts {partsNow}");
                 }
 
                 // --- 2. Kick, then 5. phases.
