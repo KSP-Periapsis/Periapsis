@@ -115,6 +115,10 @@ public sealed class LightData
     public float ColorR { get; init; }
     public float ColorG { get; init; }
     public float ColorB { get; init; }
+    /// <summary>Colour alpha. Present in tag-23 chunks (docs/02 §8.8.3); 1 in every one of them.</summary>
+    public float ColorA { get; init; } = 1f;
+    /// <summary>Layer bit mask the light affects (tag 23, docs/02 §8.8.3). All bits set when the file does not say.</summary>
+    public uint CullingMask { get; init; } = 0xFFFFFFFFu;
     public float Intensity { get; init; }
     public float Range { get; init; }
     public float SpotAngle { get; init; }
@@ -124,6 +128,25 @@ public sealed class LightData
     public float ShadowBias { get; init; }
     public float ShadowNormalBias { get; init; }
     public float ShadowNearPlane { get; init; }
+}
+
+/// <summary>
+/// One tag-23 chunk exactly as stored (docs/02 §8.8.3): the owning object's name and the nine payload words after the
+/// tag word. Diagnostic for the census; <see cref="LightData"/> is the decoded form.
+/// </summary>
+public sealed class RawLightChunk
+{
+    public RawLightChunk(string owner, uint[] words)
+    {
+        Owner = owner ?? "";
+        Words = words ?? throw new ArgumentNullException(nameof(words));
+    }
+
+    /// <summary>Name of the object whose chunk list holds the tag-23 chunk.</summary>
+    public string Owner { get; }
+
+    /// <summary>The nine payload words (36 bytes), little-endian, in file order.</summary>
+    public uint[] Words { get; }
 }
 
 /// <summary>
@@ -326,8 +349,10 @@ public sealed class ModelExtract
         float[]? rootRotation = null,
         ObjectNode? rootObject = null,
         IReadOnlyList<ModelAnimation>? animations = null,
-        int recoveredObjectHeaders = 0)
+        int recoveredObjectHeaders = 0,
+        IReadOnlyList<RawLightChunk>? lightChunks = null)
     {
+        LightChunks = lightChunks ?? Array.Empty<RawLightChunk>();
         ModelName = modelName;
         Version = version;
         Meshes = meshes ?? Array.Empty<MeshData>();
@@ -380,6 +405,12 @@ public sealed class ModelExtract
     /// <c>.mu</c> object stream.
     /// </summary>
     public int RecoveredObjectHeaders { get; }
+
+    /// <summary>
+    /// Every tag-23 chunk in the file in stream order, including those in objects not attached to
+    /// <see cref="RootObject"/>'s tree (docs/02 §8.8.3). Diagnostic denominator for the light census.
+    /// </summary>
+    public IReadOnlyList<RawLightChunk> LightChunks { get; }
 
     public int TotalVertices => Meshes.Sum(m => m.VertexCount);
     public int TotalIndices => Meshes.Sum(m => m.IndexCount);

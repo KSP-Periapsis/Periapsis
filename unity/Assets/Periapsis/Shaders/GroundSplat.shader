@@ -17,8 +17,9 @@
 //
 // Receives the main directional light's shadow (plan 113) and has a shadow-caster pass.
 //
-// Single ForwardAdd-free pass: the ground is large, flat and lit by the one directional light;
-// body/site lighting has no second light to add (same reasoning as Water.shader).
+// Plan 124: a ForwardAdd pass adds the diffuse term of each extra light (a vehicle's spot and point
+// lights) with the same albedo as the base pass. The original "no second light" reasoning held until parts
+// carried lights of their own.
 Shader "Periapsis/GroundSplat"
 {
     Properties
@@ -144,6 +145,101 @@ Shader "Periapsis/GroundSplat"
                 float diffuse = saturate(dot(norm, lightDir)) * SHADOW_ATTENUATION(i) * 0.7 + 0.3;
 
                 return fixed4(albedo * diffuse, 1.0);
+            }
+            ENDCG
+        }
+
+        // Plan 124: extra lights (spot and point lights on vehicle parts). Diffuse only: albedo (identical to the
+        // base pass) x light colour x N.L x attenuation. No ambient floor here; that belongs to ForwardBase.
+        Pass
+        {
+            Tags { "LightMode"="ForwardAdd" }
+            Blend One One
+            ZWrite Off
+            CGPROGRAM
+            #pragma vertex vertAdd
+            #pragma fragment fragAdd
+            #pragma multi_compile_fwdadd
+            #include "UnityCG.cginc"
+            #include "UnityLightingCommon.cginc"
+            #include "AutoLight.cginc"
+
+            struct appdataAdd
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 uv : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+            };
+
+            struct v2fAdd
+            {
+                float2 uv : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+                float3 worldNormal : TEXCOORD2;
+                float3 worldPos : TEXCOORD3;
+                // Named `pos` because the AutoLight macros read it.
+                float4 pos : SV_POSITION;
+                SHADOW_COORDS(4)
+            };
+
+            sampler2D _BlendMaskTexture;
+            sampler2D _NearGrassTexture;
+            sampler2D _FarGrassTexture;
+            sampler2D _TarmacTexture;
+            half _MaskChannel;
+            half _Cutoff;
+            half _FarGrassBlendDistance;
+            half _Tiling;
+            half _NearGrassTiling;
+            half _FarGrassTiling;
+            fixed4 _Color;
+            fixed4 _GrassColor;
+            fixed4 _TarmacColor;
+
+            v2fAdd vertAdd(appdataAdd v)
+            {
+                v2fAdd o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.worldNormal = UnityObjectToWorldNormal(v.normal);
+                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.uv = v.uv;
+                o.uv1 = v.uv1;
+                TRANSFER_SHADOW(o)
+                return o;
+            }
+
+            fixed4 fragAdd(v2fAdd i) : SV_Target
+            {
+                // Albedo: the base pass's arithmetic, line for line.
+                fixed4 mask = tex2D(_BlendMaskTexture, i.uv1);
+                half maskValue;
+                if (_MaskChannel < 0.5) maskValue = mask.r;
+                else if (_MaskChannel < 1.5) maskValue = mask.g;
+                else if (_MaskChannel < 2.5) maskValue = mask.b;
+                else maskValue = mask.a;
+
+                const half kSoftEdge = 0.05;
+                half split = smoothstep(_Cutoff - kSoftEdge, _Cutoff + kSoftEdge, maskValue);
+
+                half4 tarmac = tex2D(_TarmacTexture, i.uv * _Tiling);
+                half4 nearGrass = tex2D(_NearGrassTexture, i.uv * _NearGrassTiling);
+                half4 farGrass = tex2D(_FarGrassTexture, i.uv * _FarGrassTiling);
+                half farWeight = saturate(
+                    distance(_WorldSpaceCameraPos, i.worldPos) / max(_FarGrassBlendDistance, 1e-3));
+                half4 grass = lerp(nearGrass, farGrass, farWeight);
+                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb, tarmac.rgb * _TarmacColor.rgb, split)
+                                * _Color.rgb;
+
+                float3 norm = normalize(i.worldNormal);
+#ifndef USING_DIRECTIONAL_LIGHT
+                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz - i.worldPos);
+#else
+                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
+#endif
+                UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
+                float ndl = saturate(dot(norm, lightDir));
+                return fixed4(albedo * _LightColor0.rgb * (ndl * atten), 1.0);
             }
             ENDCG
         }

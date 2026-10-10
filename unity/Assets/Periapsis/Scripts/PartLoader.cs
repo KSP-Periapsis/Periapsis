@@ -232,7 +232,8 @@ namespace Periapsis.UnityIntegration
 
             if (model.RootObject != null)
             {
-                BuildObjectHierarchy(go, model.RootObject, materials);
+                BuildObjectHierarchy(go, model.RootObject, materials, true, model,
+                    partDef != null ? ModuleLightSpec.TryRead(partDef) : null);
             }
             else
             {
@@ -429,6 +430,42 @@ namespace Periapsis.UnityIntegration
         private static readonly HashSet<string> _wholeArrayLogged = new HashSet<string>();
 
         /// <summary>
+        /// Plan 124: configure a disabled Unity Light from a tag-23 light. Spot (0) and Point (2) only; a directional
+        /// light would light the whole scene and none exists in the install. Culling mask is everything, not the
+        /// file's mask, whose layer numbers mean nothing here [H]. No shadows (cost) [H]. Range is the stored value
+        /// unscaled [H]. Intensity is <see cref="ModelLights.LitIntensity"/>: the part's light-animation end value
+        /// when it has one, else the stored field.
+        /// </summary>
+        private static void AddModelLight(GameObject nodeGo, ObjectNode node, ModelExtract model, ModuleLightSpec? lightSpec)
+        {
+            var data = node.Light;
+            LightType type;
+            if (data.Type == 0) type = LightType.Spot;
+            else if (data.Type == 2) type = LightType.Point;
+            else
+            {
+                Debug.LogWarning("[Periapsis] Light '" + node.Name + "' has unsupported type " + data.Type + "; not built.");
+                return;
+            }
+
+            var intensity = data.Intensity;
+            if (model != null && lightSpec.HasValue
+                && string.Equals(lightSpec.Value.LightName, node.Name, System.StringComparison.Ordinal))
+                intensity = ModelLights.LitIntensity(model, node.Name, lightSpec.Value.AnimationName, data.Intensity);
+
+            var light = nodeGo.AddComponent<Light>();
+            light.type = type;
+            light.color = new Color(data.ColorR, data.ColorG, data.ColorB, 1f);
+            light.intensity = intensity;
+            light.range = Mathf.Max(0.01f, data.Range);
+            if (type == LightType.Spot)
+                light.spotAngle = Mathf.Clamp(data.SpotAngle > 0f ? data.SpotAngle : 30f, 1f, 179f);
+            light.cullingMask = ~0;
+            light.shadows = LightShadows.None;
+            light.enabled = false;
+        }
+
+        /// <summary>
         /// Build Unity hierarchy from ObjectNode tree, applying per-object transforms.
         /// Each ObjectNode becomes a GameObject with its local position, rotation, and scale.
         /// Meshes belonging to each node are combined and attached to that node's GameObject.
@@ -440,7 +477,8 @@ namespace Periapsis.UnityIntegration
         /// - Collider objects: names starting with "COL" or containing "Collider" → MeshCollider
         /// - Fairing objects: names starting with "fairing"/"Shroud" or containing "fairing" → skipped
         /// </summary>
-        private static void BuildObjectHierarchy(GameObject parent, ObjectNode node, Material[] materials, bool isRoot = true)
+        private static void BuildObjectHierarchy(GameObject parent, ObjectNode node, Material[] materials, bool isRoot = true,
+            ModelExtract model = null, ModuleLightSpec? lightSpec = null)
         {
             Debug.Log($"[Periapsis] BuildObjectHierarchy: processing node '{node.Name}' with {node.Meshes.Count} meshes, {node.Children.Count} children, isRoot={isRoot}");
             
@@ -517,6 +555,11 @@ namespace Periapsis.UnityIntegration
                     node.Scale[1],
                     node.Scale[2]);
             }
+
+            // Plan 124 (docs/02 §8.8.3): a node with a light chunk gets a Unity Light, built disabled. Only a
+            // ModuleLight part's presenter ever enables it (PartLightPresenter); other model lights stay off [H].
+            if (node.Light != null)
+                AddModelLight(nodeGo, node, model, lightSpec);
 
             // Handle meshes: colliders get MeshCollider, visual objects get MeshFilter/MeshRenderer
             // Plan 055: an object can hold a visual mesh AND a collision mesh (radiator panels:
@@ -599,7 +642,7 @@ namespace Periapsis.UnityIntegration
             // Recursively build children
             foreach (var child in node.Children)
             {
-                BuildObjectHierarchy(nodeGo, child, materials, isRoot: false);
+                BuildObjectHierarchy(nodeGo, child, materials, isRoot: false, model: model, lightSpec: lightSpec);
             }
         }
 

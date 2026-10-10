@@ -608,6 +608,10 @@ namespace Periapsis.UnityIntegration
                             deployMap[p] = presenter;
                     }
 
+                    // Plan 124: a ModuleLight part's model light follows the session's light switch (set per frame).
+                    if (partDef != null && ModuleLightSpec.TryRead(partDef).HasValue)
+                        PartLightPresenter.Attach(clone, i, partInstanceId, partName);
+
                     // Plan 078 Block C: launch clamp tower and release, from the clamp module data.
                     if (partDef != null && Periapsis.Data.Parts.LaunchClampData.TryParse(partDef, out var clampEntry))
                     {
@@ -925,6 +929,13 @@ namespace Periapsis.UnityIntegration
                         pickBox.size = pb.size;
                     }
                 }
+
+                // Plan 124: lights on a ModuleLight part are on exactly when the session says so (the switch, and the
+                // pool running dry, both land in LightStates).
+                var lightPresenter = child.GetComponent<PartLightPresenter>();
+                if (lightPresenter != null)
+                    lightPresenter.Apply(_host != null && _host.Session != null && part.PartInstanceId != null
+                        && _host.Session.IsLightOn(i, part.PartInstanceId));
 
                 // Plan 078 Block C: launch clamp tower and release. Radial up comes from the body transform.
                 var clamp = child.GetComponent<LaunchClampPresenter>();

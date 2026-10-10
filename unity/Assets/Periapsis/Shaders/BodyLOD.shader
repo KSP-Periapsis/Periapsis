@@ -260,16 +260,23 @@ Shader "Periapsis/BodyLOD"
             ENDCG
         }
 
-        // Forward add pass for extra lights
+        // Forward add pass for extra lights (plan 124: blend state, light direction, colour and attenuation
+        // were missing, so no extra light ever added anything; fixed). Terrain only: the ramp path adds
+        // albedo x light colour x N.L x attenuation. The planet-sphere variants add nothing.
         Pass
         {
-            Tags { "LightMode"="ForwardAdd" "Blend"="One One" }
+            Tags { "LightMode"="ForwardAdd" }
+            Blend One One
+            ZWrite Off
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment fragAdd
+            #pragma multi_compile_fwdadd
             #pragma multi_compile _ UNITY_PASS_BODYLOD_FLAT
             #pragma multi_compile _ TERRAIN_COLOR
             #include "UnityCG.cginc"
+            #include "UnityLightingCommon.cginc"
+            #include "AutoLight.cginc"
 
             struct appdata
             {
@@ -290,7 +297,9 @@ Shader "Periapsis/BodyLOD"
                 float3 worldBitangent : TEXCOORD3;
                 float2 uv : TEXCOORD4;
                 float elevation : TEXCOORD5;
-                float4 vertex : SV_POSITION;
+                // Named `pos` because the AutoLight macros read it.
+                float4 pos : SV_POSITION;
+                SHADOW_COORDS(6)
             };
 
             sampler2D _MainTex;
@@ -331,7 +340,7 @@ Shader "Periapsis/BodyLOD"
             v2f vert(appdata v)
             {
                 v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
@@ -341,13 +350,17 @@ Shader "Periapsis/BodyLOD"
                 float tangentSign = v.tangent.w * unity_WorldTransformParams.w;
                 o.worldTangent = worldTangent;
                 o.worldBitangent = cross(o.worldNormal, worldTangent) * tangentSign;
+                TRANSFER_SHADOW(o)
                 return o;
             }
 
             fixed4 fragAdd(v2f i) : SV_Target
             {
-
+#ifndef USING_DIRECTIONAL_LIGHT
+                float3 lightDir = normalize(_WorldSpaceLightPos0.xyz - i.worldPos);
+#else
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
+#endif
                 float3 geomNormal = normalize(i.worldNormal);
 
                 float normalInfluence = saturate((1.0 - _LodBlend) * _NormalStrength);
@@ -376,19 +389,15 @@ Shader "Periapsis/BodyLOD"
                 tbn[2] = geomNormal;
                 float3 norm = normalize(mul(tangentNormal, tbn));
 
-                float diff = saturate(dot(norm, lightDir));
-
 #ifdef TERRAIN_COLOR
-                // Additive contribution of this extra light against the ramp albedo, mirroring the
-                // _FlatColor.rgb * diff form below (no ambient floor and no rim in an additive
-                // pass — those belong to ForwardBase and would be double-counted here).
-                return fixed4(TerrainRampAlbedo(i.elevation) * diff, 1.0);
-#endif
-
-#ifdef UNITY_PASS_BODYLOD_FLAT
-                return fixed4(_FlatColor.rgb * diff, 1.0);
+                // Additive contribution of this extra light against the ramp albedo (no ambient floor and
+                // no rim in an additive pass; those belong to ForwardBase and would be double-counted).
+                UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
+                float diff = saturate(dot(norm, lightDir)) * atten;
+                return fixed4(TerrainRampAlbedo(i.elevation) * _LightColor0.rgb * diff, 1.0);
 #else
-                return fixed4(diff, diff, diff, 1.0);
+                // Planet spheres: nothing to add (their look is the base pass alone).
+                return fixed4(0, 0, 0, 1.0);
 #endif
             }
             ENDCG

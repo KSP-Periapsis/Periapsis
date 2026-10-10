@@ -246,7 +246,7 @@ payload sizes:
 | Tag | Total chunk size incl. tag | Confidence |
 |---|---|---|
 | 0 | exactly 4 bytes, **1055 of 1055 occurrences** | **[C]** — payload is the child object itself, which begins immediately |
-| 23 | 48 (72 of 83) | [P] |
+| 23 | 48 (72 of 83) | [P] — superseded: 40 incl. tag, §8.8.3; the 48 was 40 plus two tag-1 close markers (§8.8) |
 | 26 | 29 (34 of 55) | [P] — odd size, so contains a string |
 | 27 | 37 (44 of 69) | [P] — contains a string |
 | 29 | 84 (7 of 12) | [P] |
@@ -626,7 +626,7 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | 22 | 4 | payload-less marker |
 | 8 | variable | **renderer** — see §8.8.1, corrects an earlier draft's fixed-14-byte claim |
 | 24 | variable | tag string + layer `uint32` (§5.1) |
-| 23 | 40 | `uint32`, six floats, `0xFFFFFFFF`, float |
+| 23 | 40 | **light** [P] — type `uint32`, intensity, range, colour RGBA (floats), culling mask `uint32`, spot angle float; §8.8.3 (corrects the earlier "`0xFFFFFFFF` constant" reading) |
 | 26 | 21 | byte then four floats |
 | 27 | 29 | byte then six values |
 | 28 | 29 | byte then six values |
@@ -959,6 +959,68 @@ Two negative results from applying it, both useful:
 The consequence for the loader is concrete: **these three chunk types must be decoded, not skipped.** That is
 the entire remaining distance to a complete `.mu` parser.
 
+### 8.8.3 Tag 23 is a light **[P]** (plan 124 M1; census `tests/Periapsis.Data.Tests/LightTag23CensusTests.cs`)
+
+*Derived from the bytes of the shipped `.mu` files only.* The earlier table row read tag 23 as
+`uint32, six floats, 0xFFFFFFFF, float` and left it undecoded. The shape holds; the reading of the sentinel does not.
+
+```
+[23]                        40 bytes including the tag word
+  uint32   type             0 or 2 (never 1)
+  float    intensity        0 .. 10
+  float    range            0.5 .. 1200
+  float x4 colour R,G,B,A   R,G,B in [0,1]; A = 1
+  uint32   culling mask     0xFFFFFFFF in most; a bit set otherwise
+  float    spot angle       degrees, 1 .. 180 (format version 1: the integer 1 instead)
+```
+
+**Census (reference install).** 702 of 702 `.mu` files extract. **93 tag-23 chunks in 47 files**, every one 40 bytes
+including the tag word. All 47 files are consumed byte-exact by the structural walker with that size (47 of 47), so no
+chunk has another size. The earlier "48 (72 of 83)" (§6.1) was 40 plus two tag-1 close markers measured as one span;
+the "11 off-size" spans were the same effect with other marker counts.
+
+| Field | Distribution (denominator 93) |
+|---|---|
+| type | 2: 75; 0: 18; 1: 0 |
+| intensity | 0 .. 10; 0: 10, 0.5: 10, 1: 9, 0.8: 6 (32 distinct) |
+| range | 0.5 .. 1200; 1: 18, 3: 16, 2: 9, 15: 8 (32 distinct) |
+| colour R, G, B | 93 of 93 in [0,1] (24, 41, 31 distinct) |
+| colour A | exactly 1 in 93 of 93 |
+| mask | `FFFFFFFF`: 68; `00828001`: 14; `00110000`: 9; `00000001`: 1; `00010000`: 1 |
+| spot angle | 84 of 93 are finite in 1 .. 180 (30: 61; 60: 4; 50: 3; 107, 121.7, 49.6, 58, 63.7: 2 each; 135, 147, 170, 179 once); the other 9 are the integer 1 |
+| format version | v5: 50, v4: 18, v3: 15, v1: 9, v2: 1 |
+
+**Falsification tests run** (each could have failed; the hypothesis "tag 23 is a light" predicts all four):
+
+| Test | Result |
+|---|---|
+| (a) a `ModuleLight` part's `lightName` names the owning object of a tag-23 chunk in its model | **14 of 14** parts (`spotlight` x10, `Spotlight` x4 on the gear, case-sensitive), and the extractor tree node of that name has `Light` set in 14 of 14 |
+| (b) type takes only small integers | 0 or 2 in 93 of 93. Names agree: owners containing "oint" are type 2 in 35 of 35; owners containing "potlight" are type 0 in 15 of 15 |
+| (c) colour floats in [0,1] | 93 of 93 for R,G,B; alpha 1 in 93 of 93. Names agree with the channel order: `light_1RED` (0.82, 0.11, 0.11), `light_3_naranja` (0.81, 0.59, 0.18), warm whites (1, 0.96, 0.88) |
+| (d) range and angle positive and plausible | range > 0 and intensity >= 0 in 93 of 93; all 18 type-0 chunks have an angle in 1 .. 180 (50 .. 170); no angle above 180 |
+| (e) oracle independent of the chunk: animation curves on light properties (`m_Intensity`, `m_Range`, `m_SpotAngle`, `m_Color.*`, kind component) target an owner | 16 of 20 target a tag-23 owner; the other 4 (`CockpitStandard.mu`, `Point light`, `m_Color.*`) target a path with no such object in the file (a stale curve, not a counter-example); 0 target an existing object that has no tag 23 |
+
+**Labels.**
+
+- **Chunk is 40 bytes and a light component: [C]** — (a), (e) and 47 of 47 byte-exact files.
+- **Type: [P]** — 0 = spot, 2 = point, by the names above and by the angle behaviour (type 0 carries a varied authored
+  angle, type 2 mostly the default 30). Value 1 (directional) never occurs, so that mapping is **[H]** and untested.
+- **Colour order R,G,B,A: [P]** — range test plus the colour names above.
+- **Intensity then range, in that order: [P]** — the other order puts values up to 1200 in the intensity slot and 0 in
+  the range slot (ten chunks have a first float of exactly 0). Gear lights step both fields with part size
+  (0.65, 0.70, 0.75, 0.80 and 600, 800, 1000, 1200).
+- **Mask: [P]** — a variable `uint32` where the old reading had a constant. It is a layer bit set by its value
+  distribution; no test ties individual bits to layers.
+- **Spot angle: [P]** for type 0. Type 2 carries 30 in 61 of 75 and is unused there.
+- **Version 1 tail: [H]** — all 9 version-1 chunks (all type 2) hold mask `00110000` and the integer 1 where later
+  versions hold a mask and a float angle. The extractor decodes that angle as unused (0).
+- **No enabled flag is stored.** The light's on/off state comes from animation (`m_Enabled`, `m_Intensity` curves).
+
+**Consequence for a presenter.** The stored intensity is the authored base, not the lit value. The 10 `ModuleLight`
+models with a `LightAnimation` clip store intensity 0 (8) or 2 (2) and animate `m_Intensity` from 0 up to 1 over the
+dim time (curve end value 1 in 10 of 10); their lit intensity is the curve end, not the stored field. The four gear
+models have no such curve and store 0.65 .. 0.80.
+
 ### 8.9 Object termination **[C — resolved; supersedes an earlier draft of this section]**
 
 An earlier draft of this section reported this as open, on the strength of a claim that **[C]**-labelled
@@ -1049,7 +1111,7 @@ seen elsewhere), landing at byte 11778. What follows there is **not** tag 24, no
 and not the mesh header either: seven `uint32`/float-sized words — `6`, then what read as four more
 plausible floats, then two words that don't resemble floats or recognised tags — before the real mesh
 chunk (`[7][13][328][1]`, correctly signatured) finally begins at byte 11806. That's exactly 28 unaccounted
-bytes. Tag 23's shape (`uint32, six floats, 0xFFFFFFFF, float`, §8.8) was checked and ruled out — no
+bytes. Tag 23's shape (`uint32, six floats, 0xFFFFFFFF, float`, §8.8; the sentinel is in fact a variable culling mask, §8.8.3) was checked and ruled out — no
 `0xFFFFFFFF` appears anywhere in the span. This is the last open thread from the termination investigation;
 see `analysis-tools/muprobe/hexat` mode (`hexat decouplerRadialHDM 11725 11850`) to reproduce the exact bytes
 without re-deriving the offsets.

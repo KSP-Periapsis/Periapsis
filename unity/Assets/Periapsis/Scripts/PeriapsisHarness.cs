@@ -4339,6 +4339,45 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 124: every Unity Light on a ModuleLight part (type, colour, intensity, range, angle, enabled), against
+        /// the session's switch for that part, and the count of model lights that are not on a ModuleLight part
+        /// (those stay disabled).
+        /// </summary>
+        public static string DescribeLights()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            var sb = new System.Text.StringBuilder();
+            var presenters = Object.FindObjectsByType<PartLightPresenter>(FindObjectsSortMode.None);
+            var inPresenter = new System.Collections.Generic.HashSet<Light>();
+            foreach (var p in presenters)
+            {
+                var sessionOn = session != null && p.PartInstanceId != null && session.IsLightOn(p.VesselIndex, p.PartInstanceId);
+                foreach (var l in p.Lights)
+                {
+                    if (l == null) continue;
+                    inPresenter.Add(l);
+                    var c = l.color;
+                    sb.AppendFormat(inv,
+                        "v{0} {1} [{2}] light '{3}': type={4} colour=({5:F3},{6:F3},{7:F3}) intensity={8:F3} range={9:F1} angle={10:F1} enabled={11} sessionOn={12} shadows={13}\n",
+                        p.VesselIndex, p.PartName, p.PartInstanceId, l.name, l.type, c.r, c.g, c.b, l.intensity, l.range,
+                        l.type == LightType.Spot ? l.spotAngle : 0f, l.enabled, sessionOn, l.shadows);
+                }
+            }
+            var other = 0;
+            var otherEnabled = 0;
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+            {
+                if (l.GetComponentInParent<PartPickMarker>() == null || inPresenter.Contains(l)) continue;
+                other++;
+                if (l.enabled) otherEnabled++;
+            }
+            sb.AppendFormat(inv, "{0} ModuleLight part light(s); {1} other part-model light(s), {2} enabled\n", inPresenter.Count, other, otherEnabled);
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 121: whether the primary can be steered, why not, the throttle the step holds, the pool and draw, and which
         /// lights are on.
         /// </summary>

@@ -93,7 +93,7 @@ public static class MuMeshExtractor
         }
 
         return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject, animations,
-            recoveredObjectHeaders: diag.RecoveredObjectHeaders);
+            recoveredObjectHeaders: diag.RecoveredObjectHeaders, lightChunks: diag.LightChunks);
     }
 
     /// <summary>
@@ -103,6 +103,7 @@ public static class MuMeshExtractor
     private sealed class ExtractDiagnostics
     {
         public int RecoveredObjectHeaders;
+        public readonly List<RawLightChunk> LightChunks = new();
     }
 
     /// <summary>
@@ -188,6 +189,7 @@ public static class MuMeshExtractor
             var haveMesh = false;
             int[]? rendererMaterials = null;
             Periapsis.Data.Scene.SceneBoxCollider? boxCollider = null;
+            LightData? light = null;
 
             while (!r.Eof)
             {
@@ -235,7 +237,7 @@ public static class MuMeshExtractor
                     continue;
                 }
 
-                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, diag, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, out error, currentPath))
+                if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, diag, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, ref light, out error, currentPath))
                     return false;
             }
 
@@ -246,6 +248,7 @@ public static class MuMeshExtractor
                 scale ?? new float[] { 1, 1, 1 },
                 objectMeshes,
                 children,
+                light: light,
                 boxCollider: boxCollider,
                 materialIndices: rendererMaterials);
 
@@ -256,6 +259,30 @@ public static class MuMeshExtractor
             error = ex.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Tag 23 (docs/02 §8.8.3): type, intensity, range, colour RGBA, culling mask, spot angle. Labels per the spec:
+    /// layout [P]; the file stores no enabled flag, so <see cref="LightData.Enabled"/> is left at its default.
+    /// A non-finite or out-of-range angle word (format version 1 stores the integer 1 there) decodes as 0 = unused.
+    /// </summary>
+    internal static LightData DecodeLight(uint[] words)
+    {
+        static float F(uint w) => BitConverter.Int32BitsToSingle(unchecked((int)w));
+        var angle = F(words[8]);
+        return new LightData
+        {
+            Type = unchecked((int)words[0]),
+            Enabled = true,
+            Intensity = F(words[1]),
+            Range = F(words[2]),
+            ColorR = F(words[3]),
+            ColorG = F(words[4]),
+            ColorB = F(words[5]),
+            ColorA = F(words[6]),
+            CullingMask = words[7],
+            SpotAngle = float.IsFinite(angle) && angle >= 1f && angle <= 180f ? angle : 0f,
+        };
     }
 
     private static bool IsKnownObjectChunkTag(uint tag) =>
@@ -279,6 +306,7 @@ public static class MuMeshExtractor
         string objectName,
         List<ObjectNode> children,
         ref int[]? rendererMaterials,
+        ref LightData? light,
         out string? error,
         string ownerPath = "")
     {
@@ -305,9 +333,20 @@ public static class MuMeshExtractor
                 r.ReadUInt32();
                 return TryReadRenderer(r, version, out rendererMaterials, out error);
             case 23:
+            {
                 r.ReadUInt32();
-                r.Skip(40 - 4);
+                if (r.Remaining < 36)
+                {
+                    error = "tag 23 truncated";
+                    return false;
+                }
+                var words = new uint[9];
+                for (var i = 0; i < 9; i++)
+                    words[i] = r.ReadUInt32();
+                diag.LightChunks.Add(new RawLightChunk(objectName, words));
+                light = DecodeLight(words);
                 return true;
+            }
             case 26:
                 r.ReadUInt32();
                 r.Skip(21 - 4);
